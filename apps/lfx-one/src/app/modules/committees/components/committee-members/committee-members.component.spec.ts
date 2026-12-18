@@ -8,6 +8,7 @@ import { HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { COMMITTEE_INHERITED_PERMISSION_TOOLTIP } from '@lfx-one/shared/constants';
 import { CommitteeMemberVisibility } from '@lfx-one/shared/enums';
 import {
   Committee,
@@ -839,6 +840,43 @@ describe('CommitteeMembersComponent add-people actions', () => {
       expect(component.effectiveSort()).toBeNull();
       component.toggleSort('email');
       expect(component.effectiveSort()).toBeNull();
+    });
+  });
+
+  describe('permission tag tooltip (#7277)', () => {
+    const PERMISSION_MEMBERS = [
+      { uid: 'member-inherited', username: 'synthetic-reviewer', email: 'reviewer@example.com', first_name: 'Rae', last_name: 'Example' },
+      { uid: 'member-direct', username: 'synthetic-manager', email: 'manager@example.com', first_name: 'Max', last_name: 'Example' },
+      { uid: 'member-plain', username: 'synthetic-member', email: 'member@example.com', first_name: 'Mel', last_name: 'Example' },
+    ] as CommitteeMember[];
+    const PERMISSION_GROUP = {
+      ...WRITER_GROUP,
+      inherited_auditors: [{ username: 'synthetic-reviewer', email: 'reviewer@example.com', name: 'Rae Example' }],
+      writers: [{ username: 'synthetic-manager', email: 'manager@example.com', name: 'Max Example' }],
+    } as Committee;
+
+    /** The rendered tag element (`p-tag`) for each Permission cell, keyed by its visible label. */
+    function permissionTags(): Map<string, Element> {
+      const tags = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="committee-members-permission-tag"]')) as Element[];
+      return new Map(tags.map((host) => [host.textContent?.trim() ?? '', host.querySelector('p-tag')!]));
+    }
+
+    it('explains an inherited Reviewer and leaves direct Manager and Member tags unfocusable', async () => {
+      await setup(PERMISSION_GROUP, { members: PERMISSION_MEMBERS });
+      const tags = permissionTags();
+
+      const inherited = tags.get('Reviewer (inherited)');
+      expect(inherited?.getAttribute('aria-label')).toBe(`Reviewer (inherited) — ${COMMITTEE_INHERITED_PERMISSION_TOOLTIP}`);
+      expect(inherited?.getAttribute('tabindex')).toBe('0');
+      expect(inherited?.getAttribute('role')).toBe('note');
+
+      for (const label of ['Manager', 'Member']) {
+        const tag = tags.get(label);
+        expect(tag).toBeDefined();
+        expect(tag?.hasAttribute('aria-label')).toBe(false);
+        expect(tag?.hasAttribute('tabindex')).toBe(false);
+        expect(tag?.hasAttribute('role')).toBe(false);
+      }
     });
   });
 });

@@ -9,6 +9,7 @@ import type {
   VoteListOutcomeEntry,
   VoteListOutcomeResultTag,
   VoteListOutcomeState,
+  VoteMajorityQuestionOutcome,
   VoteOverviewOutcome,
   VoteResultsQuestion,
   VoteResultsResponse,
@@ -29,6 +30,7 @@ import { buildRankedOverviewOutcome, buildRankedQuestionViews, buildVoteResultsQ
  * - No per-question results: read like a vote with no votes cast, as the detail page shows it — Majority Did not pass,
  *   other methods Decided, with "No votes cast", "N abstain" or "No winner".
  * - One Majority Yes/No question (choices exactly Yes and No): Passed only when Yes wins the verdict, otherwise Did not pass.
+ *   Without a winner the counts lead with "No winner" or "Tied: Yes and No" (#7338), since the list shows no tag.
  * - One Majority question with other choices: Decided when the verdict has a winner, otherwise Did not pass. "Passed"
  *   would be wrong when the winning choice rejects the proposal (e.g. "No, keep the current cadence").
  * - One Plurality question: Decided; the detail page never declares a Plurality vote passed.
@@ -62,7 +64,9 @@ export function buildVoteListOutcome(
   const won = verdict?.result === 'winner';
   if (yesNo) {
     const passed = won && verdict.winnerTexts[0]?.trim().toLowerCase() === 'yes';
-    return final(passed ? VOTE_LIST_OUTCOME_TAG.PASSED : VOTE_LIST_OUTCOME_TAG.DID_NOT_PASS, countTally(results));
+    const counts = countTally(results);
+    const tally = won || !hasOptionVotes(question) ? counts : `${noWinnerLead(verdict)} · ${counts}`;
+    return final(passed ? VOTE_LIST_OUTCOME_TAG.PASSED : VOTE_LIST_OUTCOME_TAG.DID_NOT_PASS, tally);
   }
   const tally = hasOptionVotes(question) && verdict ? overviewTally(buildMajorityOverviewOutcome(question, verdict)) : countTally(results);
   return final(won ? VOTE_LIST_OUTCOME_TAG.DECIDED : VOTE_LIST_OUTCOME_TAG.DID_NOT_PASS, tally);
@@ -83,6 +87,14 @@ function final(tag: VoteListOutcomeResultTag, tally: string | null): Omit<VoteLi
 function isYesNoQuestion(result: PollQuestionResult): boolean {
   const texts = (result.question.choices ?? []).map((choice) => choice.choice_text.trim().toLowerCase()).sort();
   return texts.length === 2 && texts[0] === 'no' && texts[1] === 'yes';
+}
+
+/**
+ * Lead of a Yes/No Majority tally without a winner (#7338): the rows show no verdict pill, so a missed quorum or threshold must
+ * not read as a bare Yes majority. "Tied: Yes and No" for a tie, otherwise "No winner", as the detail Overview labels it.
+ */
+function noWinnerLead(verdict: VoteMajorityQuestionOutcome | undefined): string {
+  return verdict?.result === 'tie' ? `Tied: ${joinNames(verdict.winnerTexts)}` : 'No winner';
 }
 
 /** Whether any option of the question got a vote. */

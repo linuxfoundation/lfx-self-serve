@@ -6,7 +6,7 @@ import type { MetaConfigRefusal } from '../interfaces/campaign.interface';
 import { metaConfigRecord } from './campaign-meta-ad-options.utils';
 import { foldKey } from './campaign-linkedin-config.utils';
 import { goTrimSpace } from './campaign-linkedin.utils';
-import { goParseUuid } from './campaign-reddit-video.utils';
+import { goParseUuid } from './go-uuid.utils';
 
 /**
  * Meta video ads on create (#6332): `metaConfig.variants[].videoAssetId`, held to campaign-service's

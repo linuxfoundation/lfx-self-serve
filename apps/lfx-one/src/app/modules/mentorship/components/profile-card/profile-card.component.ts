@@ -360,7 +360,12 @@ export class ProfileCardComponent implements OnInit {
    * the mentor reloading the page. `switchMap` holds the last summary until the new one arrives,
    * so a refresh never flashes the skeleton back up.
    */
-  private initSummary() {
+  private initSummary(): Signal<LfxProfileSummary | null> {
+    // Browser only (#6983): these reads are credentialed, so a server-rendered copy can't reach the browser and the card
+    // would fetch them twice. A null summary is the skeleton state.
+    if (!isPlatformBrowser(this.platformId)) {
+      return signal<LfxProfileSummary | null>(null);
+    }
     return toSignal<LfxProfileSummary | null>(
       this.userService.identitiesRefresh$.pipe(
         startWith(undefined),

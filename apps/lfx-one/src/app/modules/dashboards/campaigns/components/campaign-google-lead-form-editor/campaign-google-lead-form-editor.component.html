@@ -1,0 +1,151 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div
+  class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-5"
+  role="group"
+  aria-labelledby="google-lead-form-heading"
+  data-testid="implementation-google-lead-form">
+  <p id="google-lead-form-heading" class="block text-xs font-medium text-gray-700">Google Lead Form (optional)</p>
+  <p class="text-xs text-gray-500" data-testid="implementation-google-lead-form-hint">
+    A lead form opens from the Search ad and collects the person's details inside Google, so they don't reach your registration page. Google keeps the leads in
+    the Google Ads account. One form per campaign, Search only. A background image can't be set yet; Google shows its default background.
+  </p>
+  @if (leadForm(); as form) {
+    <lfx-ui-input
+      label="Business name"
+      size="small"
+      [value]="form.businessName"
+      (valueChange)="set('businessName', $event)"
+      [error]="errors().businessName ?? ''"
+      [hint]="lengths().businessName + '/' + limits.businessName + ' characters'"
+      data-testid="implementation-google-lead-form-business-name" />
+    <lfx-ui-input
+      label="Headline"
+      size="small"
+      [value]="form.headline"
+      (valueChange)="set('headline', $event)"
+      [error]="errors().headline ?? ''"
+      [hint]="lengths().headline + '/' + limits.headline + ' characters'"
+      data-testid="implementation-google-lead-form-headline" />
+    <lfx-ui-textarea
+      label="Description"
+      [value]="form.description"
+      (valueChange)="set('description', $event)"
+      [error]="errors().description ?? ''"
+      [hint]="lengths().description + '/' + limits.description + ' characters'"
+      data-testid="implementation-google-lead-form-description" />
+    <div class="flex flex-wrap gap-3">
+      <lfx-ui-select
+        class="w-48"
+        label="Button"
+        size="small"
+        [value]="form.callToActionType"
+        (valueChange)="set('callToActionType', $event)"
+        [error]="errors().callToActionType ?? ''"
+        data-testid="implementation-google-lead-form-cta-type">
+        @for (option of callToActions; track option.value) {
+          <lfx-ui-option [value]="option.value" [label]="option.label" />
+        }
+      </lfx-ui-select>
+      <lfx-ui-input
+        class="min-w-0 flex-1"
+        label="Button text"
+        size="small"
+        [value]="form.callToActionDescription"
+        (valueChange)="set('callToActionDescription', $event)"
+        [error]="errors().callToActionDescription ?? ''"
+        [hint]="lengths().callToActionDescription + '/' + limits.callToActionDescription + ' characters'"
+        data-testid="implementation-google-lead-form-cta-description" />
+    </div>
+    <lfx-ui-input
+      label="Privacy policy URL"
+      size="small"
+      type="url"
+      [value]="form.privacyPolicyUrl"
+      (valueChange)="set('privacyPolicyUrl', $event)"
+      [error]="errors().privacyPolicyUrl ?? ''"
+      hint="Required by Google. Not tagged with the campaign's tracking parameters."
+      data-testid="implementation-google-lead-form-privacy-policy" />
+    <fieldset
+      class="flex flex-col gap-2"
+      [attr.aria-invalid]="errors().fields ? 'true' : null"
+      [attr.aria-describedby]="errors().fields ? 'google-lead-form-fields-error' : null"
+      data-testid="implementation-google-lead-form-fields">
+      <legend class="mb-1 text-xs text-gray-700">Questions</legend>
+      <div class="flex flex-wrap gap-x-4 gap-y-2">
+        @for (row of fieldRows(); track row.value) {
+          <lfx-ui-checkbox
+            [label]="row.label"
+            [checked]="row.checked"
+            (checkedChange)="toggleField(row.value, $event)"
+            [attr.data-testid]="'implementation-google-lead-form-field-' + row.value" />
+        }
+      </div>
+      @if (errors().fields; as message) {
+        <p id="google-lead-form-fields-error" role="alert" class="text-xs text-red-600" data-testid="implementation-google-lead-form-error">{{ message }}</p>
+      }
+    </fieldset>
+    <div class="flex flex-wrap gap-3">
+      <lfx-ui-input
+        class="min-w-0 flex-1"
+        label="Thank-you headline (optional)"
+        size="small"
+        [value]="form.postSubmitHeadline ?? ''"
+        (valueChange)="set('postSubmitHeadline', $event)"
+        [error]="errors().postSubmitHeadline ?? ''"
+        [hint]="lengths().postSubmitHeadline + '/' + limits.postSubmitHeadline + ' characters'"
+        data-testid="implementation-google-lead-form-post-headline" />
+      <lfx-ui-select
+        class="w-48"
+        label="Thank-you button (optional)"
+        size="small"
+        [value]="form.postSubmitCallToActionType ?? ''"
+        (valueChange)="set('postSubmitCallToActionType', $event)"
+        [error]="errors().postSubmitCallToActionType ?? ''"
+        data-testid="implementation-google-lead-form-post-cta-type">
+        @for (option of postSubmitCallToActions; track option.value) {
+          <lfx-ui-option [value]="option.value" [label]="option.label" />
+        }
+      </lfx-ui-select>
+    </div>
+    <lfx-ui-textarea
+      label="Thank-you description (optional)"
+      [value]="form.postSubmitDescription ?? ''"
+      (valueChange)="set('postSubmitDescription', $event)"
+      [error]="errors().postSubmitDescription ?? ''"
+      [hint]="lengths().postSubmitDescription + '/' + limits.postSubmitDescription + ' characters'"
+      data-testid="implementation-google-lead-form-post-description" />
+    <lfx-ui-select
+      class="w-56"
+      label="Lead goal (optional)"
+      size="small"
+      [value]="form.desiredIntent ?? ''"
+      (valueChange)="set('desiredIntent', $event)"
+      [error]="errors().desiredIntent ?? ''"
+      data-testid="implementation-google-lead-form-intent">
+      @for (option of intents; track option.value) {
+        <lfx-ui-option [value]="option.value" [label]="option.label" />
+      }
+    </lfx-ui-select>
+    <lfx-button
+      class="self-start"
+      label="Remove lead form"
+      icon="fa-light fa-trash"
+      size="small"
+      severity="secondary"
+      [outlined]="true"
+      (onClick)="remove()"
+      data-testid="implementation-google-lead-form-remove" />
+  } @else {
+    <lfx-button
+      class="self-start"
+      label="Add a lead form"
+      icon="fa-light fa-plus"
+      size="small"
+      severity="secondary"
+      [outlined]="true"
+      (onClick)="add()"
+      data-testid="implementation-google-lead-form-add" />
+  }
+</div>

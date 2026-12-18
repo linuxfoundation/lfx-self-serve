@@ -58,6 +58,7 @@
               <th scope="col" class="px-3 py-2 text-right font-medium text-gray-500">Clicks</th>
               <th scope="col" class="px-3 py-2 text-right font-medium text-gray-500">CTR</th>
               <th scope="col" class="px-3 py-2 text-right font-medium text-gray-500">Spend ({{ list.currency }})</th>
+              <th scope="col" class="px-3 py-2 text-right font-medium text-gray-500">Action</th>
             </tr>
           </thead>
           <tbody>
@@ -65,6 +66,13 @@
               <tr class="border-b border-gray-100 last:border-0" [attr.data-testid]="'meta-ad-row-' + row.id">
                 <td class="px-3 py-2">
                   <span class="block break-words text-gray-900">{{ row.name }}</span>
+                  @if (row.deliberatelyPaused) {
+                    <lfx-tag
+                      value="Deliberately paused"
+                      severity="warn"
+                      tooltip="Paused here on purpose: resuming the campaign leaves this ad paused until it is resumed here."
+                      [attr.data-testid]="'meta-ad-deliberately-paused-' + row.id" />
+                  }
                   @if (row.listed) {
                     <span class="block break-words text-gray-500" [attr.data-testid]="'meta-ad-creative-' + row.id">Creative: {{ row.creative }}</span>
                   } @else {
@@ -108,6 +116,44 @@
                   } @else {
                     <span class="text-gray-500">Not reported</span>
                   }
+                </td>
+                <td class="px-3 py-2 text-right">
+                  <div class="flex flex-wrap items-center justify-end gap-2">
+                    @if (row.action) {
+                      <button
+                        type="button"
+                        (click)="toggle(row)"
+                        [disabled]="actionsLocked() || row.actionBlockedReason !== ''"
+                        [attr.aria-label]="row.actionLabel + ' ' + row.name"
+                        [attr.aria-busy]="pending()?.adId === row.id && pending()?.kind === 'toggle' ? 'true' : null"
+                        [attr.title]="row.actionBlockedReason || null"
+                        class="rounded-md border border-gray-300 px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                        [attr.data-testid]="'meta-ad-toggle-' + row.id">
+                        @if (pending()?.adId === row.id && pending()?.kind === 'toggle') {
+                          <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
+                        }
+                        {{ row.actionLabel }}
+                      </button>
+                    } @else {
+                      <span class="text-gray-500" [attr.data-testid]="'meta-ad-no-action-' + row.id">{{ row.noActionReason }}</span>
+                    }
+                    @if (row.recordAction) {
+                      <button
+                        type="button"
+                        (click)="recordAction(row)"
+                        [disabled]="actionsLocked() || row.recordActionBlockedReason !== ''"
+                        [attr.aria-label]="row.recordActionLabel + ' ' + row.name"
+                        [attr.aria-busy]="pending()?.adId === row.id && pending()?.kind === 'record' ? 'true' : null"
+                        [attr.title]="row.recordActionBlockedReason || null"
+                        class="rounded-md border border-amber-300 px-2 py-1 text-xs font-medium text-amber-800 hover:bg-amber-50 disabled:opacity-50"
+                        [attr.data-testid]="'meta-ad-record-action-' + row.id">
+                        @if (pending()?.adId === row.id && pending()?.kind === 'record') {
+                          <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
+                        }
+                        {{ row.recordActionLabel }}
+                      </button>
+                    }
+                  </div>
                 </td>
               </tr>
             }

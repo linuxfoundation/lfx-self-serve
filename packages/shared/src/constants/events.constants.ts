@@ -314,6 +314,14 @@ export const TRAVEL_FUND_PENDING_OMITTED_FIELDS = [
 export const TRAVEL_FUND_GITHUB_ACCOUNT_NOT_LINKED_ERROR = 'GITHUB_ACCOUNT_NOT_LINKED';
 /** The error code the server returns when the email named on submit isn't one of the applicant's verified emails. */
 export const TRAVEL_FUND_EMAIL_NOT_VERIFIED_ERROR = 'TRAVEL_FUND_EMAIL_NOT_VERIFIED';
+/**
+ * The error code the server returns when a travel fund or visa letter submit can't resolve the applicant's Salesforce ID
+ * from their own token (#6983). The ID is resolved only on the server, so this is the only place the client learns of it.
+ */
+export const SALESFORCE_ID_NOT_FOUND_ERROR = 'SALESFORCE_ID_NOT_FOUND';
+/** The My Events toast key whose template carries the Contact Support action for a missing Salesforce ID. */
+export const MY_EVENTS_SALESFORCE_ERROR_TOAST_KEY = 'my-events-salesforce-error';
+export const MY_EVENTS_SALESFORCE_ID_MISSING_MESSAGE = 'Your account is missing the required Salesforce ID. Please contact support.';
 
 export const TRAVEL_FUND_GITHUB_REQUIRED_MESSAGE = 'GitHub is required — please connect your GitHub account.';
 export const TRAVEL_FUND_GITHUB_CONNECT_FAILED_MESSAGE = "Couldn't connect GitHub. Please try again.";

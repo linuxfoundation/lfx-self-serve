@@ -62,6 +62,7 @@ import {
   formatCommitteeEngagementMeetings,
   formatInviteExpiry,
   getCommitteeMemberPermissionLabel,
+  getCommitteeMemberPermissionTooltip,
   isCommitteeEngagementRowAtRisk,
   isInviteExpired,
   isLfStaffNonVotingSeat,
@@ -413,6 +414,11 @@ export class CommitteeMembersComponent implements OnInit {
 
   public getMemberPermissionLabel(permission: CommitteePermissionLevel, inherited = false): string {
     return getCommitteeMemberPermissionLabel(permission, inherited);
+  }
+
+  /** Inherited-permission explanation for the Permission tag; empty for direct roles and plain members (#7277). */
+  public getMemberPermissionTooltip(permission: CommitteeMemberPermissionInfo): string {
+    return getCommitteeMemberPermissionTooltip(permission);
   }
 
   public toggleSort(field: CommitteeMemberSortField): void {

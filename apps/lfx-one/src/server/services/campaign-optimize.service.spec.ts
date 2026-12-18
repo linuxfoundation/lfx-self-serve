@@ -37,8 +37,12 @@ import {
   KEYWORD_TARGETING_REMOVAL_UNCONFIRMED_CODE,
   META_AD_SET_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
   META_AD_SET_PAUSE_RECORD_UNCONFIRMED_CODE,
+  META_AD_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
+  META_AD_PAUSE_RECORD_UNCONFIRMED_CODE,
   META_AD_SET_STATUS_OUTCOME_UNCONFIRMED,
   META_AD_SET_STATUS_UNCONFIRMED_CODE,
+  META_AD_STATUS_OUTCOME_UNCONFIRMED,
+  META_AD_STATUS_UNCONFIRMED_CODE,
 } from '@lfx-one/shared/constants';
 import type { Request } from 'express';
 
@@ -405,6 +409,38 @@ describe('CampaignOptimizeService.updateMetaAdSetStatus', () => {
   it('passes an unanswered 4xx (never dispatched) through', async () => {
     const raw = new MicroserviceError('Forbidden', 403, 'FORBIDDEN');
     expect(await failureFor(raw)).toBe(raw);
+  });
+});
+
+describe('CampaignOptimizeService.updateMetaAdStatus', () => {
+  const args = { ...ref, adSetId: '120210000000000888', adId: '120210000000000999', status: 'PAUSED' as const, etag: '"3"' };
+
+  async function failureFor(error: unknown): Promise<MicroserviceError> {
+    proxyRequestWithResponse.mockRejectedValueOnce(error);
+    const caught = await new CampaignOptimizeService().updateMetaAdStatus(req, args).catch((e: unknown) => e);
+    expect(caught).toBeInstanceOf(MicroserviceError);
+    return caught as MicroserviceError;
+  }
+
+  it("POSTs to the ad's own path with the etag as If-Match, and returns the ETag header", async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse({ campaign_id: 'c-1', ad_id: '120210000000000999', outcome: 'APPLIED' }, { etag: '"4"' }));
+
+    const result = await new CampaignOptimizeService().updateMetaAdStatus(req, args);
+
+    const call = proxyRequestWithResponse.mock.calls[0];
+    expect(call[2]).toBe('/projects/tlf/briefs/b-1/campaigns/c-1/meta-ad-sets/120210000000000888/ads/120210000000000999/status');
+    expect(call[5]).toEqual({ status: 'PAUSED' });
+    expect(call[6]).toEqual({ 'If-Match': '"3"' });
+    expect(result.etag).toBe('"4"');
+  });
+
+  it("classifies with the ad's own codes: unanswered is UNCONFIRMED, a record-only 503 is PAUSE_RECORD_UNCONFIRMED", async () => {
+    expect((await failureFor(gatewayError(502))).toResponse()).toMatchObject({
+      code: META_AD_STATUS_UNCONFIRMED_CODE,
+      error: META_AD_STATUS_OUTCOME_UNCONFIRMED,
+    });
+    const record = await failureFor(upstreamError(503, 'the ad WAS paused on Meta, but whether that was recorded on the campaign could not be confirmed'));
+    expect(record.toResponse()).toMatchObject({ code: META_AD_PAUSE_RECORD_UNCONFIRMED_CODE, error: META_AD_PAUSE_RECORD_OUTCOME_UNCONFIRMED });
   });
 });
 

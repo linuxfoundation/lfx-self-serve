@@ -16,6 +16,7 @@ import type {
   ORG_CLA_MANAGER_REFUSALS,
   ORG_CLA_PERMISSION_ACTIONS,
   PROJECT_CLA_DETAIL_TABS,
+  PROJECT_REPOSITORIES_TABS,
 } from '../constants/cla.constants';
 import type { TagSeverity } from './components.interface';
 
@@ -1626,6 +1627,50 @@ export interface ProjectGithubInstallInstructionsInput {
   organizationName: string;
   projectName: string;
   appUrl: string;
+}
+
+export type ProjectRepositoriesTab = (typeof PROJECT_REPOSITORIES_TABS)[number]['id'];
+
+export interface ProjectGitlabGroup {
+  groupId: number;
+  fullPath: string;
+  url: string;
+  installed: boolean;
+  connectionStatus: ProjectGithubConnectionStatus;
+  autoEnabled: boolean;
+  branchProtectionEnabled: boolean;
+  repositoryCount: number;
+  ownedByProject: boolean;
+  installUrl: string | null;
+}
+
+export interface ProjectGitlabGroupList {
+  projectUid: string;
+  groups: ProjectGitlabGroup[];
+}
+
+export interface ProjectGitlabGroupCreate {
+  groupUrl: string;
+}
+
+export interface ProjectGitlabGroupRow extends ProjectGitlabGroup {
+  rowState: ProjectGithubOrganizationRowState;
+  repositoryLabel: string;
+  installLabel: string;
+}
+
+export interface ProjectGitlabGroupsReadyState {
+  kind: 'ready';
+  groups: ProjectGitlabGroup[];
+  canCreate: boolean;
+}
+
+export type ProjectGitlabGroupsState = { kind: 'loading' } | { kind: 'no-access' } | { kind: 'unavailable' } | ProjectGitlabGroupsReadyState;
+
+export interface ProjectGitlabInstallInstructionsInput {
+  fullPath: string;
+  projectName: string;
+  installUrl: string | null;
 }
 
 export type ProjectClaPermissionKey =

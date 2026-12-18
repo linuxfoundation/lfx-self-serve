@@ -72,6 +72,9 @@ import type {
   LinkedInTargetingStaticFacet,
   LinkedInTargetingProfile,
   MetaAdOptionField,
+  MetaBrandSafetyLevel,
+  MetaBrandSafetyTierView,
+  MetaCreateControlKey,
   MetaAdSchedule,
   MetaAdScheduleDayOption,
   MetaAudienceGender,
@@ -112,6 +115,7 @@ import type {
   RedditObjectiveParams,
   RedditVideoGoal,
   SelectableMetaObjective,
+  GoogleBusinessNameEventFoundation,
   GoogleHeadlineJob,
   GoogleCampaignChannel,
   GoogleLegacyAdvice,
@@ -119,6 +123,7 @@ import type {
 } from '../interfaces/campaign.interface';
 import { lfxColors } from './colors.constants';
 import { COUNTRIES } from './countries.constants';
+import { LF_FOUNDATION_ROOT_SLUG } from './persona.constants';
 
 /** Tab definitions for the Campaigns page tab navigation. */
 export const CAMPAIGN_TABS: readonly CampaignTabOption[] = [
@@ -1634,7 +1639,9 @@ export const DEFAULT_META_AUDIENCE_TARGETING: Readonly<MetaAudienceTargetingDraf
  * The Meta call to action, conversion event and optimization goal (#5934), as campaign-service v1.0.38
  * accepts them in `metaConfig` (`docs/api-catalog.md`, MetaConfig; linuxfoundation/lfx-v2-campaign-service#550).
  * Each list starts with campaign-service's default. With a lead form (`leadFormId`, #5940) only
- * `META_LEAD_FORM_CALL_TO_ACTIONS` may be sent.
+ * `META_LEAD_FORM_CALL_TO_ACTIONS` may be sent. GET_OFFER, GET_DETAILS and FIND_OUT_MORE joined the call-to-action
+ * list in campaign-service v1.0.69 (lfx-v2-campaign-service#844, #7418); campaign-service takes them on every
+ * objective except a lead form create.
  */
 export const META_CALL_TO_ACTIONS = [
   'LEARN_MORE',
@@ -1646,6 +1653,9 @@ export const META_CALL_TO_ACTIONS = [
   'DOWNLOAD',
   'WATCH_MORE',
   'CONTACT_US',
+  'GET_OFFER',
+  'GET_DETAILS',
+  'FIND_OUT_MORE',
 ] as const;
 export const META_CONVERSION_EVENTS = ['PURCHASE', 'COMPLETE_REGISTRATION', 'LEAD', 'SUBMIT_APPLICATION', 'SUBSCRIBE'] as const;
 
@@ -1681,6 +1691,102 @@ export const META_LEAD_FORM_PICKER_LOADING = "Loading the Page's lead forms…";
 /** Why a held lead form (restored, or kept after its status changed) holds Create once the Page's forms show it is not ACTIVE (#6107). */
 export const META_LEAD_FORM_INACTIVE_REFUSAL = 'This lead form is no longer active on the Facebook Page. Choose another one.';
 export const META_LEAD_FORM_PICKER_EMPTY = 'This Facebook Page has no lead forms. Create one in Meta Ads Manager, then reload.';
+
+/**
+ * The Meta pixel picker (#7418, brief E6): campaign-service's `GET /projects/{project_id}/meta-ads/pixels`
+ * (lfx-v2-campaign-service#846), served as `GET /api/campaigns/meta/pixels`, fills `metaConfig.pixelId`. The ad account
+ * is shared by every foundation, so the read is answered only on `global_marketing_ops`; anyone else types the id.
+ */
+export const META_PIXEL_PICKER_LOADING = "Loading the Meta ad account's pixels…";
+export const META_PIXEL_PICKER_REASONS = {
+  restricted: "Only the LF marketing team can list the Meta ad account's pixels. Enter the Pixel ID from Meta Events Manager instead.",
+  failed: "Couldn't load the Meta ad account's pixels. Enter the Pixel ID from Meta Events Manager instead.",
+  empty: 'The Meta ad account has no pixels to pick from. Enter the Pixel ID from Meta Events Manager instead.',
+} as const;
+/** The typed Pixel ID box's hint, and the line shown under it while a Conversions create holds no numeric ID. */
+export const META_PIXEL_ID_HINT = 'Find it in Meta Events Manager under Data sources.';
+export const META_PIXEL_ID_REQUIRED = 'A numeric Meta Pixel ID is required for the Conversions objective.';
+export const META_PIXELS_RESTRICTED_CODE = 'META_PIXELS_RESTRICTED';
+export const META_PIXELS_RESTRICTED_MESSAGE =
+  "The Meta ad account's pixels can only be listed by the LF marketing team, because every foundation shares one ad account.";
+export const META_PIXELS_ACCESS_UNAVAILABLE_CODE = 'META_PIXELS_ACCESS_UNAVAILABLE';
+export const META_PIXELS_ACCESS_UNAVAILABLE_MESSAGE = 'Your access to the Meta pixel list could not be verified. Try again in a few minutes.';
+export const META_PIXELS_ACCESS_ERRORS = {
+  restricted: { code: META_PIXELS_RESTRICTED_CODE, message: META_PIXELS_RESTRICTED_MESSAGE },
+  unavailable: { code: META_PIXELS_ACCESS_UNAVAILABLE_CODE, message: META_PIXELS_ACCESS_UNAVAILABLE_MESSAGE },
+} as const;
+
+/**
+ * The Meta campaign spend cap (#7418, brief E7): `metaConfig.spendCap`, in whole units of the ad account's currency like
+ * the budget (lfx-v2-campaign-service#848). campaign-service sends it as Meta's `spend_cap` in minor units, refuses one
+ * finer than a cent, and refuses Meta's "remove the cap" value, 922337203685478 minor units, or more.
+ */
+export const META_SPEND_CAP_MAX_MINOR_UNITS = 922337203685478;
+/**
+ * Meta's published minimum spend cap on a USD account; campaign-service refuses less on one before anything is created.
+ * The tab applies it to every cap because its Meta form is in USD throughout (`budgetUsd`): the LF Meta ad account bills
+ * in USD.
+ */
+export const META_SPEND_CAP_MIN_USD = 100;
+
+/** The Meta ad set's brand-safety tiers (#7418, brief E7), one content filter level each, in the order the tab shows them. */
+export const META_BRAND_SAFETY_TIERS: readonly MetaBrandSafetyTierView[] = [
+  { tier: 'FEED', label: 'Feeds', hint: 'Facebook and Instagram feeds.' },
+  { tier: 'FACEBOOK', label: 'In-content', hint: 'Facebook in-stream video and Reels ads.' },
+  { tier: 'AN', label: 'Audience Network', hint: 'Apps and sites outside Meta.' },
+];
+/** The content filter levels Meta offers on every tier, from the widest inventory to the narrowest. */
+export const META_BRAND_SAFETY_LEVELS: readonly { level: MetaBrandSafetyLevel; label: string }[] = [
+  { level: 'RELAXED', label: 'Expanded' },
+  { level: 'STANDARD', label: 'Moderate' },
+  { level: 'STRICT', label: 'Limited' },
+];
+/** At most this many Publisher Block List ids: a business owns at most 200 block lists (campaign-service `MaxExcludedPublisherLists`). */
+export const META_MAX_EXCLUDED_PUBLISHER_LISTS = 200;
+/** The keys of `metaConfig.brandSafety`, spelled exactly; any other key is refused. */
+export const META_BRAND_SAFETY_KEYS = ['contentFilterLevels', 'excludedPublisherListIds'] as const;
+export const META_PUBLISHER_BLOCK_LISTS_LOADING = "Loading the Meta ad account's block lists…";
+export const META_PUBLISHER_BLOCK_LISTS_REASONS = {
+  restricted: 'Only the LF marketing team can choose block lists, because every foundation shares one Meta ad account.',
+  failed: "Couldn't load the Meta ad account's block lists. Reload the page to try again.",
+  empty: 'The Meta ad account has no block lists. Make one in Meta Business Settings, then reload.',
+} as const;
+export const META_PUBLISHER_BLOCK_LISTS_RESTRICTED_CODE = 'META_PUBLISHER_BLOCK_LISTS_RESTRICTED';
+export const META_PUBLISHER_BLOCK_LISTS_RESTRICTED_MESSAGE = META_PUBLISHER_BLOCK_LISTS_REASONS.restricted;
+export const META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_CODE = 'META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE';
+export const META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_MESSAGE = 'Your access to the Meta block lists could not be verified. Try again in a few minutes.';
+export const META_PUBLISHER_BLOCK_LISTS_ACCESS_ERRORS = {
+  restricted: { code: META_PUBLISHER_BLOCK_LISTS_RESTRICTED_CODE, message: META_PUBLISHER_BLOCK_LISTS_RESTRICTED_MESSAGE },
+  unavailable: { code: META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_CODE, message: META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_MESSAGE },
+} as const;
+
+/**
+ * What the create route says when a Meta create carries one of the #7418 controls this deployment does not send. The
+ * form never sends one in that state, so it comes from a tab opened while it was on: reload, then create again.
+ */
+export const META_CREATE_CONTROL_OFF_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
+  spendCap: 'A Meta spend cap is not available on this deployment. Clear it to create the campaign without one.',
+  brandSafety: 'Meta brand safety is not available on this deployment. Clear it to create the campaign without it.',
+  advantageCreative: 'Meta Advantage+ creative is not available on this deployment. Turn it off to create the campaign.',
+};
+/** Held while the page has not yet heard whether the deployment takes a control the draft holds (a re-read or a failed one). */
+export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
+  spendCap: 'Checking whether a Meta spend cap can be sent.',
+  brandSafety: 'Checking whether Meta brand safety can be sent.',
+  advantageCreative: 'Checking whether Meta Advantage+ creative can be sent.',
+};
+/** Held while the brief is unsaved, since the check reads the saved brief. */
+export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
+  spendCap: "A Meta spend cap can't be checked until this brief is saved. Save the brief, or clear it.",
+  brandSafety: "Meta brand safety can't be checked until this brief is saved. Save the brief, or clear it.",
+  advantageCreative: "Meta Advantage+ creative can't be checked until this brief is saved. Save the brief, or turn it off.",
+};
+/** Held when that check failed, or was cleared with none in flight: the tab offers Retry, so the values entered stay. */
+export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
+  spendCap: 'Could not confirm that a Meta spend cap can be sent. Retry the check, or clear it.',
+  brandSafety: 'Could not confirm that Meta brand safety can be sent. Retry the check, or clear it.',
+  advantageCreative: 'Could not confirm that Meta Advantage+ creative can be sent. Retry the check, or turn it off.',
+};
 
 /**
  * The countries for which Meta requires the EU Digital Services Act disclosures
@@ -3708,12 +3814,17 @@ const GO_URL_USERINFO_BYTE = /[A-Za-z0-9\-._:~!$&'()*+,;=%@]/;
  * - in the path and the fragment, a `%` must start a two-hex-digit escape;
  * - the query is not judged at all by `Parse`;
  * - the authority runs to the first `/` or `?`. Userinfo (before its last `@`) may hold only
- *   `validUserinfo`'s bytes, with valid escapes. The host may hold only the bytes in
- *   {@link GO_URL_HOST_BYTE} below 0x80, and a `%` there must escape a non-ASCII byte or be `%25`.
- *   After the host's last `:` (outside `[...]`) the port is digits only. A bracketed IPv6 host must
- *   close, and only a port may follow it.
+ *   `validUserinfo`'s bytes, with valid escapes; `validUserinfo` walks runes and takes only its ASCII
+ *   set, so a raw non-ASCII character there fails too. The host may hold only the bytes in
+ *   {@link GO_URL_HOST_BYTE} below 0x80, and a `%` there must escape a non-ASCII byte (high nibble 8
+ *   or more) or be `%25`. Outside `[...]` the port starts at the host's FIRST `:` and is digits
+ *   only, so a second `:` fails (Go 1.26+ `urlstrictcolons`), and a `[` anywhere but first fails.
+ *   A bracketed host must close, only a port may follow it, and what it holds must parse as an IPv6
+ *   address (`netip.ParseAddr`, never IPv4); from its first `%25` on, the zone identifier follows Go's
+ *   `encodeZone` rules instead (an escape must decode to `%`, a space or a byte a host may hold raw)
+ *   and must not be empty.
  *
- * Code units at or above 0x80 are allowed where Go allows any non-ASCII byte. A value with no
+ * Elsewhere, code units at or above 0x80 are allowed where Go allows any non-ASCII byte. A value with no
  * `scheme://` prefix is not judged here; the caller's scheme check refuses it.
  */
 export function googleAdsUrlParseFlaw(url: string): boolean {
@@ -3738,7 +3849,7 @@ export function googleAdsUrlParseFlaw(url: string): boolean {
   if (atAt !== -1) {
     const userinfo = authority.slice(0, atAt);
     for (const ch of userinfo) {
-      if (ch.charCodeAt(0) < 0x80 && !GO_URL_USERINFO_BYTE.test(ch)) return true;
+      if (!GO_URL_USERINFO_BYTE.test(ch)) return true;
     }
     if (badPercentEscape(userinfo)) return true;
   }
@@ -3750,35 +3861,84 @@ function badPercentEscape(text: string): boolean {
   return /%(?![0-9A-Fa-f]{2})/.test(text);
 }
 
-/** Go's `parseHost` plus `unescape(host, encodeHost)` for one authority's host (and port). */
+/** Go's `parseHost` plus `unescape` for one authority's host (and port): `encodeHost`, or `encodeZone` for an IPv6 zone. */
 function goHostFlaw(host: string): boolean {
-  let name = host;
-  let colonPort = '';
+  if (host.lastIndexOf('[') > 0) return true;
   if (host.startsWith('[')) {
     const close = host.lastIndexOf(']');
     if (close === -1) return true;
-    colonPort = host.slice(close + 1);
-    name = host.slice(1, close);
-  } else {
-    const colonAt = host.lastIndexOf(':');
-    if (colonAt !== -1) {
-      colonPort = host.slice(colonAt);
-      name = host.slice(0, colonAt);
+    if (!/^(:[0-9]*)?$/.test(host.slice(close + 1))) return true;
+    const inner = host.slice(1, close);
+    const zoneAt = inner.indexOf('%25');
+    const address = zoneAt === -1 ? inner : inner.slice(0, zoneAt);
+    if (goUnescapeFlaw(address, 'host')) return true;
+    if (zoneAt !== -1 && (goUnescapeFlaw(inner.slice(zoneAt), 'zone') || inner.length === zoneAt + 3)) return true;
+    // `netip.ParseAddr` on the unescaped text: it must read as IPv6 (its first `.`, `:` or `%` is a `:`).
+    // An escape left in the address part decodes to a non-ASCII byte, which no IPv6 address holds.
+    return !/^[^.:%]*:/.test(address) || address.includes('%') || !goIpv6Address(address);
+  }
+  const colonAt = host.indexOf(':');
+  if (colonAt !== -1 && !/^:[0-9]*$/.test(host.slice(colonAt))) return true;
+  return goUnescapeFlaw(colonAt === -1 ? host : host.slice(0, colonAt), 'host');
+}
+
+/** Go's `netip` `parseIPv6` on an address whose zone is already split off: hex groups of at most four digits, at most one `::` standing for at least one group, an optional dotted IPv4 tail. */
+function goIpv6Address(text: string): boolean {
+  let rest = text;
+  let ellipsis = -1;
+  if (rest.startsWith('::')) {
+    ellipsis = 0;
+    rest = rest.slice(2);
+    if (rest === '') return true;
+  }
+  let filled = 0;
+  while (filled < 16) {
+    const digits = /^[0-9A-Fa-f]*/.exec(rest)?.[0] ?? '';
+    if (digits.length === 0 || digits.length > 4) return false;
+    if (rest[digits.length] === '.') {
+      if ((ellipsis < 0 && filled !== 12) || filled + 4 > 16) return false;
+      if (!/^(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){3}$/.test(rest) || rest.split('.').some((octet) => Number(octet) > 255)) return false;
+      rest = '';
+      filled += 4;
+      break;
+    }
+    filled += 2;
+    rest = rest.slice(digits.length);
+    if (rest === '') break;
+    if (rest[0] !== ':' || rest.length === 1) return false;
+    rest = rest.slice(1);
+    if (rest[0] === ':') {
+      if (ellipsis >= 0) return false;
+      ellipsis = filled;
+      rest = rest.slice(1);
+      if (rest === '') break;
     }
   }
-  if (colonPort !== '' && !/^:[0-9]*$/.test(colonPort)) return true;
-  for (let i = 0; i < name.length; i++) {
-    const ch = name[i];
-    const code = name.charCodeAt(i);
+  if (rest !== '') return false;
+  return filled < 16 ? ellipsis >= 0 : ellipsis < 0;
+}
+
+/**
+ * Go's `unescape(s, encodeHost)` or `unescape(s, encodeZone)` failing. A raw byte below 0x80 must be one
+ * a host may hold ({@link GO_URL_HOST_BYTE}; Go's `shouldEscape` treats the two modes alike there). A `%`
+ * must start two hex digits; in a host it may escape only a non-ASCII byte (high nibble 8 or more) or be
+ * `%25`, and in a zone only `%25`, a space, or a byte a host may hold raw.
+ */
+function goUnescapeFlaw(text: string, mode: 'host' | 'zone'): boolean {
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
     if (ch === '%') {
-      const escape = name.slice(i, i + 3);
+      const escape = text.slice(i, i + 3);
       if (!/^%[0-9A-Fa-f]{2}$/.test(escape)) return true;
-      // Only a non-ASCII byte, or a literal `%` (`%25`), may be escaped in a host.
-      if (parseInt(escape.slice(1, 2), 16) < 8 && escape !== '%25') return true;
+      if (escape !== '%25') {
+        const value = parseInt(escape.slice(1), 16);
+        if (mode === 'host' && value < 0x80) return true;
+        if (mode === 'zone' && value !== 0x20 && (value >= 0x80 || !GO_URL_HOST_BYTE.test(String.fromCharCode(value)))) return true;
+      }
       i += 2;
       continue;
     }
-    if (code < 0x80 && !GO_URL_HOST_BYTE.test(ch)) return true;
+    if (text.charCodeAt(i) < 0x80 && !GO_URL_HOST_BYTE.test(ch)) return true;
   }
   return false;
 }
@@ -4653,6 +4813,62 @@ export const CAMPAIGN_BID_FAILURE_FALLBACK = 'The bid could not be changed.';
  */
 export const CAMPAIGN_BID_DEFINITE_FAILURE_MARKER = 'was not modified';
 
+// ---------------------------------------------------------------------------
+// LinkedIn targeting change on Optimize (#7404, campaign-service `update-campaign-targeting`, cs#666)
+// ---------------------------------------------------------------------------
+
+/** The platform whose targeting the Optimize tab can replace after launch. */
+export const LINKEDIN_TARGETING_UPDATE_PLATFORM = 'linkedin-ads';
+
+/**
+ * A location `update-campaign-targeting` takes: `urn:li:geo:<id>`, the id without a leading zero and at most 19 digits,
+ * campaign-service's own pattern for `geo_targets` (stricter than `LINKEDIN_GEO_URN_PATTERN`, which a create uses).
+ */
+export const LINKEDIN_TARGETING_UPDATE_GEO_URN_PATTERN = /^urn:li:geo:[1-9][0-9]{0,18}$/;
+
+/** How many distinct locations a targeting change may send: campaign-service's `geo_targets` takes 1 to 100. */
+export const LINKEDIN_TARGETING_UPDATE_MAX_GEO_TARGETS = 100;
+
+/** The facet campaign-service adds as its own include clause when no clause names one (the create's `en_US` locale). */
+export const LINKEDIN_TARGETING_UPDATE_LOCALE_FACET = 'interfaceLocales';
+
+/** What the Optimize panel says before anything is sent: the change replaces the whole targeting. */
+export const LINKEDIN_TARGETING_UPDATE_NOTE =
+  'This replaces the whole audience of the campaign on LinkedIn: every clause, exclusion and location below. Anything not listed here stops being targeted. Status, budget and bid are not changed.';
+
+/** Why a LinkedIn row cannot change its targeting: it does not exist on LinkedIn yet. */
+export const LINKEDIN_TARGETING_UPDATE_UNPROVISIONED_REASON = 'This campaign has not been created on LinkedIn, so its targeting cannot be changed.';
+
+/** Why a LinkedIn row cannot change its targeting: campaign-service adopted it, and refuses to change an adopted campaign's targeting. */
+export const LINKEDIN_TARGETING_UPDATE_ADOPTED_REASON = 'This campaign was adopted, so its targeting is changed in LinkedIn Campaign Manager.';
+
+/** What a targeting change refused with 412 tells the operator. Nothing was changed. */
+export const LINKEDIN_TARGETING_UPDATE_CONFLICT_MESSAGE =
+  'Someone else changed this campaign while you were viewing it, so the targeting was not changed. Refresh the campaign list, then make the change again.';
+
+/** Why the targeting panel cannot submit while a 412 has proved the row's validator stale. */
+export const LINKEDIN_TARGETING_UPDATE_BLOCKED_STALE_REASON =
+  'This campaign changed since the list was read. Refresh the campaign list before changing its targeting.';
+
+/** Why the targeting panel cannot submit while another change of the row is in flight. */
+export const LINKEDIN_TARGETING_UPDATE_BLOCKED_BUSY_REASON = 'Another change to this campaign is still in progress. Change the targeting once it finishes.';
+/** An open panel that started from this session's saved targeting, after a newer write on the row was seen. */
+export const LINKEDIN_TARGETING_UPDATE_BLOCKED_PREFILL_STALE_REASON =
+  'This campaign changed since you opened the panel, so the targeting shown may be out of date. Close the panel and open it again to start over.';
+
+/** The BFF's wording for a targeting change nobody answered: it may already be live on LinkedIn. */
+export const LINKEDIN_TARGETING_UPDATE_OUTCOME_UNCONFIRMED =
+  'The targeting change could not be confirmed and may already have been applied. Verify the targeting in LinkedIn Campaign Manager before retrying.';
+
+/** Shown for a targeting refusal whose response carried no readable message. */
+export const LINKEDIN_TARGETING_UPDATE_FAILURE_FALLBACK = 'The targeting could not be changed.';
+/**
+ * Why the Optimize panel offers no ad segments. campaign-service writes on the account the campaign was created on, and
+ * the campaign list does not say which one that is, so the project's default account's segments could be the wrong ones.
+ */
+export const LINKEDIN_TARGETING_UPDATE_SEGMENTS_WITHHELD =
+  'Ad segments are not offered here, because the campaign may be on another ad account. Add segments in LinkedIn Campaign Manager.';
+
 /** The platforms a negative keyword can be added on (`add-negative-keywords`). */
 export const NEGATIVE_KEYWORD_CAMPAIGN_PLATFORMS: ReadonlySet<string> = new Set<NegativeKeywordCampaignPlatform>([
   'google-ads',
@@ -5497,6 +5713,13 @@ export const REDDIT_TARGETING_EXCLUSION_LISTS: readonly RedditTargetingExclusion
  * `MaxResolvedInterests` (lfx-v2-campaign-service `internal/platform/reddit/targeting_resolution.go`, #573).
  */
 export const REDDIT_TARGETING_LIST_LIMITS = { subreddits: 100, interests: 200 } as const;
+
+/**
+ * The longest Reddit keyword the Implement tab adds, in characters (#7419): campaign-service's `maxKeywordTextLen`, which
+ * its keyword read and removal apply (lfx-v2-campaign-service `internal/platform/reddit/keyword_performance.go`), so a
+ * keyword created here can later be read and removed there.
+ */
+export const REDDIT_KEYWORD_MAX_LENGTH = 200;
 
 /** The Reddit targeting lists the Implement tab can edit, in order (#6108 row 4). */
 export const REDDIT_TARGETING_LISTS: readonly RedditTargetingListView[] = [
@@ -7027,6 +7250,7 @@ export const GOOGLE_CUTOVER_ONLY_CREATE_FIELDS = [
   { field: 'callExtensions', label: 'call extensions' },
   { field: 'promotions', label: 'promotions' },
   { field: 'prices', label: 'price extensions' },
+  { field: 'leadForms', label: 'lead forms' },
   // The Performance Max asset group's search themes (linuxfoundation/lfx-v2-campaign-service#461), judged after the extensions upstream.
   { field: 'performanceMaxSearchThemes', label: 'Performance Max search themes' },
   // The asset group's audience signal (#5262), judged after the themes by the same validator upstream.
@@ -8487,6 +8711,31 @@ export const GOOGLE_COPY_PROJECT_EVENT_NAMES: readonly string[] = [
 export const GOOGLE_COPY_LINUX_FOUNDATION_EVENT_NAMES: readonly string[] = ['Open Source Summit', 'LF Member Summit', 'Open Nexus'];
 
 /**
+ * The name a Google ad's business name falls back to when the brief's is too wide or missing, by the foundation's slug
+ * (#7401): the foundation's full name where it fits Google's 25 characters, otherwise its short name. A foundation
+ * missing here has no fallback, and a name too wide for the field is then left empty for the operator to fill in.
+ */
+export const GOOGLE_BUSINESS_NAME_BY_FOUNDATION: Readonly<Record<string, string>> = {
+  aaif: 'Agentic AI Foundation',
+  cncf: 'CNCF',
+  openssf: 'OpenSSF',
+  pytorch: 'PyTorch Foundation',
+  [LF_FOUNDATION_ROOT_SLUG]: 'Linux Foundation',
+};
+
+/**
+ * Words in an event's name that say which foundation presents it, by that foundation's slug in
+ * {@link GOOGLE_BUSINESS_NAME_BY_FOUNDATION} (#7401), whatever foundation the brief was planned under: a KubeCon
+ * planned under the Linux Foundation is still CNCF's.
+ */
+export const GOOGLE_BUSINESS_NAME_EVENT_FOUNDATIONS: readonly GoogleBusinessNameEventFoundation[] = [
+  { pattern: /\b(?:kubecon|cloudnativecon|cncf)\b/i, slug: 'cncf' },
+  { pattern: /\bpytorch\b/i, slug: 'pytorch' },
+  { pattern: /\bopenssf\b/i, slug: 'openssf' },
+  { pattern: /\b(?:agntcon|mcpcon|mcp dev summit)\b/i, slug: 'aaif' },
+];
+
+/**
  * The comparison shapes that mark a generated EVENT keyword as competitor intent (#5383): "KubeCon
  * alternative", "alternatives to KubeCon", "ArgoCon vs KubeCon", "competitor", "instead of". Someone
  * searching them is shopping away from an event, and for a Linux Foundation event the event named is
@@ -9237,11 +9486,12 @@ export const GOOGLE_COPY_JOB_PROMISE_PATTERNS: readonly RegExp[] = [
 /**
  * The share of its limit a line of Google ad copy has to reach before it is no longer well under it (#7013), as the
  * reviewer set them: a headline 24 of 30, a description 80 of 90 (their "write to the limit" range starts there) and a
- * path 12 of 15.
+ * path 12 of 15. A display ad's long headline (#7399) is as wide as a description, so it is held to the description's share.
  */
-export const GOOGLE_COPY_NEAR_CAP_SHARE: Readonly<Record<'headline' | 'description' | 'path', number>> = {
+export const GOOGLE_COPY_NEAR_CAP_SHARE: Readonly<Record<'headline' | 'description' | 'longHeadline' | 'path', number>> = {
   headline: 0.8,
   description: 80 / 90,
+  longHeadline: 80 / 90,
   path: 0.8,
 };
 

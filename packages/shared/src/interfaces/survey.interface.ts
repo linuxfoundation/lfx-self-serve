@@ -3,6 +3,7 @@
 
 import type { CommitteeReference } from './committee.interface';
 import type { SurveyStatus } from '../enums/survey.enum';
+import type { UiTone } from './uikit.interface';
 
 /**
  * Minimal shape required to evaluate the effective survey status.
@@ -163,6 +164,23 @@ export type SurveyTableRow = Survey & {
   /** Group-link query params: the row's own project slug, so the group opens in its project context */
   groupQueryParams: Record<string, string> | null;
 };
+
+/** Row action of the redesigned group Surveys table. */
+export type GroupSurveyAction = 'edit' | 'take' | 'update' | 'results';
+
+/** Row of the redesigned group Surveys table, precomputed for the template. */
+export interface GroupSurveyRow extends Record<string, unknown> {
+  uid: string;
+  survey: SurveyTableRow;
+  typeLabel: string;
+  /** Null for a draft, which has no responses yet. */
+  responses: { count: number; of: number } | null;
+  statusLabel: string;
+  statusTone: UiTone;
+  /** The main button; drafts also get Delete for managers. */
+  action: GroupSurveyAction | null;
+  canDelete: boolean;
+}
 
 /**
  * A single choice/free-text answer selected by the respondent for a question.

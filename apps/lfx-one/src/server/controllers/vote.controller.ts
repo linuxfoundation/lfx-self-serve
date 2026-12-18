@@ -90,7 +90,7 @@ export class VoteController {
 
   /**
    * GET /votes/status-counts — per-status tab totals; only project parent, name search, committee names and Voting Type affect them.
-   * `group` is one name or up to `VOTE_GROUP_FILTER_MAX` repeated names (#6971); 21+ repeated keys reach here as an object and are rejected.
+   * `group` is one name or up to `VOTE_GROUP_FILTER_MAX` repeated names (#6971); more names, or an object-shaped `group`, are rejected.
    */
   public async getVoteStatusCounts(req: Request, res: Response, next: NextFunction): Promise<void> {
     const startTime = logger.startOperation(req, 'get_vote_status_counts');
@@ -142,11 +142,7 @@ export class VoteController {
       const unsupported = Object.keys(req.query).find((key) => key !== 'uid');
       if (unsupported) throw ServiceValidationError.forField(unsupported, 'Unsupported outcomes parameter', context);
       const { uid } = req.query;
-      // Express's `qs` parser turns more than 20 repeated keys into an index-keyed object ({ 0: 'a', 1: 'b', ... }), not an array
-      let values: unknown = uid;
-      if (typeof uid === 'string') values = [uid];
-      else if (uid && typeof uid === 'object' && !Array.isArray(uid) && Object.keys(uid).every((key, index) => key === String(index)))
-        values = Object.values(uid);
+      const values = typeof uid === 'string' ? [uid] : uid;
       if (
         !Array.isArray(values) ||
         values.length === 0 ||
@@ -965,7 +961,7 @@ export class VoteController {
 
   /**
    * Reads the votes `group` query (#6971, #6781): one nonempty name or 1 to `VOTE_GROUP_FILTER_MAX` repeated nonempty names, trimmed and
-   * de-duplicated; absent means no Group filter. 21+ repeated keys reach here as an object and are rejected. Throws ServiceValidationError.
+   * de-duplicated; absent means no Group filter. More names, or an object-shaped value, are rejected. Throws ServiceValidationError.
    */
   private parseVoteGroupQuery(group: unknown, context: { operation: string; service: string }): string[] {
     const groupValues = typeof group === 'string' ? [group] : group;

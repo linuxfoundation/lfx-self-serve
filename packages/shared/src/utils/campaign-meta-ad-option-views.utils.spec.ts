@@ -37,7 +37,15 @@ describe('metaAdOptionViews', () => {
   });
 
   it('disables the calls to action a lead form cannot carry only while one is sent', () => {
-    expect(disabled('leads', false, true, 'callToAction')).toEqual(['BUY_TICKETS', 'BOOK_NOW', 'WATCH_MORE', 'CONTACT_US']);
+    expect(disabled('leads', false, true, 'callToAction')).toEqual([
+      'BUY_TICKETS',
+      'BOOK_NOW',
+      'WATCH_MORE',
+      'CONTACT_US',
+      'GET_OFFER',
+      'GET_DETAILS',
+      'FIND_OUT_MORE',
+    ]);
     expect(disabled('leads', false, false, 'callToAction')).toEqual([]);
   });
 });

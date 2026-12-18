@@ -3,6 +3,12 @@
 
 import { HttpErrorResponse } from '@angular/common/http';
 import {
+  META_AD_CONFLICT_MESSAGE,
+  META_AD_FAILURE_FALLBACK,
+  META_AD_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
+  META_AD_PAUSE_RECORD_UNCONFIRMED_CODE,
+  META_AD_STATUS_UNCONFIRMED_CODE,
+  META_AD_UNCONFIRMED_MESSAGE,
   META_AD_SET_CONFLICT_MESSAGE,
   META_AD_SET_FAILURE_FALLBACK,
   META_AD_SET_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
@@ -14,7 +20,7 @@ import {
 } from '@lfx-one/shared/constants';
 import { describe, expect, it } from 'vitest';
 
-import { metaAdSetFailureOutcome, metaAdSetWriteLeftValidatorKnown } from './campaign-ad-set-error.utils';
+import { metaAdFailureOutcome, metaAdSetFailureOutcome, metaAdSetWriteLeftValidatorKnown } from './campaign-ad-set-error.utils';
 
 const httpError = (status: number, error: unknown): HttpErrorResponse => new HttpErrorResponse({ status, statusText: 'x', error });
 
@@ -74,6 +80,32 @@ describe('metaAdSetFailureOutcome', () => {
     ['the code but no string error', { message: META_AD_SET_PAUSE_RECORD_OUTCOME_UNCONFIRMED, code: META_AD_SET_PAUSE_RECORD_UNCONFIRMED_CODE }],
   ])('does not take the record-only exception from a body without the envelope (%s)', (_label, body) => {
     expect(metaAdSetFailureOutcome(httpError(503, body))).toEqual({ state: 'unconfirmed', message: META_AD_SET_UNCONFIRMED_MESSAGE });
+  });
+});
+
+// One ad's change, in the ad's words; only the AD's record-only code keeps the BFF's sentence.
+describe('metaAdFailureOutcome', () => {
+  it.each([
+    ['a 412 as a conflict', httpError(412, { error: 'etag mismatch', code: 'PRECONDITION_FAILED' }), { state: 'conflict', message: META_AD_CONFLICT_MESSAGE }],
+    ['a message-less refusal with the fallback', httpError(400, { error: '', code: 'BAD_REQUEST' }), { state: 'failed', message: META_AD_FAILURE_FALLBACK }],
+    ['a gateway page as unconfirmed', httpError(0, null), { state: 'unconfirmed', message: META_AD_UNCONFIRMED_MESSAGE }],
+    [
+      "its status-unconfirmed code in this UI's words",
+      httpError(503, { error: 'the ad status change is unconfirmed', code: META_AD_STATUS_UNCONFIRMED_CODE }),
+      { state: 'unconfirmed', message: META_AD_UNCONFIRMED_MESSAGE },
+    ],
+    [
+      "its record-only code with the BFF's sentence",
+      httpError(503, { error: META_AD_PAUSE_RECORD_OUTCOME_UNCONFIRMED, code: META_AD_PAUSE_RECORD_UNCONFIRMED_CODE }),
+      { state: 'unconfirmed', message: META_AD_PAUSE_RECORD_OUTCOME_UNCONFIRMED },
+    ],
+    [
+      "the AD SET's record-only code in this UI's words",
+      httpError(503, { error: META_AD_SET_PAUSE_RECORD_OUTCOME_UNCONFIRMED, code: META_AD_SET_PAUSE_RECORD_UNCONFIRMED_CODE }),
+      { state: 'unconfirmed', message: META_AD_UNCONFIRMED_MESSAGE },
+    ],
+  ])('reports %s', (_label, error, expected) => {
+    expect(metaAdFailureOutcome(error)).toEqual(expected);
   });
 });
 

@@ -7,6 +7,7 @@ import { MenuComponent } from '@components/menu/menu.component';
 import { VOTE_METHOD_OPTIONS } from '@lfx-one/shared/constants';
 import { PollType } from '@lfx-one/shared/enums';
 import { VoteCreateMenuRow } from '@lfx-one/shared/interfaces';
+import { voteMethodCreateLabel } from '@lfx-one/shared/utils';
 import { MenuItem } from 'primeng/api';
 
 /**
@@ -36,8 +37,7 @@ export class VoteCreateMenuComponent {
     {
       label: 'Vote type',
       items: VOTE_METHOD_OPTIONS.map((option): MenuItem & VoteCreateMenuRow => ({
-        // "Plurality vote" and "Majority vote" read as things to create; "Instant Runoff" and "Condorcet IRV" already name one.
-        label: option.value === PollType.GENERIC || option.value === PollType.MAJORITY ? `${option.label} vote` : option.label,
+        label: voteMethodCreateLabel(option),
         icon: option.icon,
         description: option.description,
         disabled: option.disabled,

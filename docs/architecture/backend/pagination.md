@@ -140,8 +140,8 @@ False/omitted flags preserve the ordinary response shape. Summary and list both 
 status tabs (#3687). It accepts exactly one nonempty `parent=project:<uid>`, plus an optional
 nonempty `name` search, one or more `group` committee names, and an optional `poll_type` that
 must be exactly one known `PollType` value (#6361). `group` may repeat up to
-`VOTE_GROUP_FILTER_MAX` (20) times (#6971): Express's `qs` parser turns a 21st repeated key into an
-index-keyed object, so the BFF caps there and returns a 400 rather than scoping wrongly. Other keys,
+`VOTE_GROUP_FILTER_MAX` (20) times (#6971): Express (4.22.2+) parses repeated keys as an array, so the
+BFF caps the list at 20 and rejects an object-shaped `group` with a 400 rather than scoping wrongly. Other keys,
 repeated values of any other key, a blank or non-string `group`, more than 20 distinct groups and
 unknown or differently cased voting types are rejected; accepted name/group values are trimmed and
 duplicate groups collapse. Unlike the summary, search and Voting Type apply here, because each tab
@@ -164,7 +164,9 @@ read and gate of `GET /api/votes/:uid/results` (`VoteService.readVoteResults`: w
 directly, everyone else only an ended vote they were invited to and not removed from),
 `VOTE_LIST_OUTCOMES_CONCURRENCY` (5) at a time through `settleInBatches`, and the shared Node-safe
 `buildVoteListOutcome` reduces the payload with the vote detail page's own builders, so comments and
-raw tallies never leave the server. `state` is `final` (tag and tally set), `held` (pseudo-anonymous
+raw tallies never leave the server. The list rows show only `tally`, never `tag` (#7338), so a single-question
+Majority Yes/No tally without a winner leads with "No winner" or "Tied: Yes and No" before its counts
+("No winner · 6 Yes · 4 No"). `state` is `final` (tag and tally set), `held` (pseudo-anonymous
 results still held) or `unavailable` (not ended, refused by the gate, or any other per-vote failure,
 which is logged — 403/404 at DEBUG, the rest at WARN — without failing the batch); `held` and
 `unavailable` carry null tag and tally. Entries follow request order.
@@ -174,7 +176,8 @@ repeated `filters_or=committee_name:<group>` per group, which the BFF already fo
 verbatim, so a multi-group list total and its tab count come from the same query-service OR group.
 Recognized `status:`/`poll_type:` clauses are still stripped from `filters` and matched locally.
 Before any upstream call both endpoints require `filters_or` to be one clause or a list of nonblank
-`field:value` clauses; an object (21+ repeated keys), a non-string entry or a blank field or value
+`field:value` clauses; an object (bracketed keys such as `filters_or[a]=`), a non-string entry or a
+blank field or value
 is a 400, never an `[object Object]` upstream term.
 
 Any `filters=status:<x>` clause whose value normalizes to a known `PollStatus` (`active`,

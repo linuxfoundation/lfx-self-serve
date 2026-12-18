@@ -8,7 +8,8 @@ import { Committee, WeeklyBrief, WeeklyBriefCurrentResponse } from '@lfx-one/sha
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { UserService } from '@services/user.service';
 import { WeeklyBriefService } from '@services/weekly-brief.service';
-import { ConfirmationService, MessageService } from 'primeng/api';
+import { UiToastService } from '@shared/uikit/toast/toast.service';
+import { ConfirmationService, MessageService, ToastMessageOptions } from 'primeng/api';
 import { Observable, of, Subject, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -19,8 +20,13 @@ import { GroupWeeklyBriefComponent } from './group-weekly-brief.component';
 @Component({ selector: 'lfx-group-weekly-brief-state', template: '' })
 class StateOnlyBriefComponent extends GroupWeeklyBriefComponent {
   public readonly statusForTest = this.status;
-  public readonly hintsForTest = this.menuHints;
+  public readonly emailReasonForTest = this.emailReason;
+  public readonly slackHintForTest = this.slackHint;
   public readonly emailBlockedForTest = this.emailBlocked;
+
+  public notifyForTest(message: ToastMessageOptions): void {
+    this.notify(message);
+  }
 }
 
 type ServiceMock = Record<'getWeeklyBrief' | 'saveWeeklyBrief' | 'shareWeeklyBrief' | 'shareWeeklyBriefToSlack', ReturnType<typeof vi.fn>>;
@@ -78,6 +84,7 @@ async function setup<T extends GroupWeeklyBriefComponent>(
       },
       { provide: FeatureFlagService, useValue: { getBooleanFlag: vi.fn(() => signal(true)) } },
       { provide: MessageService, useValue: { add: vi.fn() } },
+      { provide: UiToastService, useValue: { show: vi.fn() } },
       ConfirmationService,
       { provide: UserService, useValue: { impersonating: signal(false) } },
     ],
@@ -114,20 +121,23 @@ describe('GroupWeeklyBriefComponent status', () => {
     fixture.destroy();
   });
 
-  it('keeps the generates-used line on the empty state for managers only', async () => {
+  it('drops the generates-used line from the empty state and explains a used-up generate', async () => {
     const fixture = await setup(StateOnlyBriefComponent, of({ brief: null, throttle: THROTTLE }));
-    expect(fixture.componentInstance.statusForTest()).toEqual(
-      expect.objectContaining({ actionLabel: 'Generate Brief', action: 'generate', footnote: '1/2 generates used this week' })
-    );
+    expect(fixture.componentInstance.statusForTest()).toEqual(expect.objectContaining({ actionLabel: 'Generate Brief', action: 'generate', footnote: '' }));
     fixture.componentRef.setInput('canEdit', false);
     expect(fixture.componentInstance.statusForTest()).toEqual(expect.objectContaining({ actionLabel: '', footnote: '' }));
+  });
+
+  it('explains a disabled Generate once the weekly generates run out', async () => {
+    const used = { ...THROTTLE, generates_used: THROTTLE.generates_limit };
+    const fixture = await setup(StateOnlyBriefComponent, of({ brief: null, throttle: used }));
+    expect(fixture.componentInstance.statusForTest()).toEqual(expect.objectContaining({ actionDisabled: true, footnote: 'Weekly generate limit reached' }));
   });
 
   it('disables Try again and explains why once regenerations run out', async () => {
     const used = { ...THROTTLE, regenerations_used: 3 };
     const fixture = await setup(StateOnlyBriefComponent, of({ brief: brief({ state: 'error' }), throttle: used }));
     expect(fixture.componentInstance.statusForTest()).toEqual(expect.objectContaining({ actionDisabled: true, footnote: 'Weekly regeneration limit reached' }));
-    expect(fixture.componentInstance.hintsForTest()[0]).toBe('Weekly regeneration limit reached');
   });
 
   it('skips the current-activity fan-out even for a board, since the redesign has no tally', async () => {
@@ -139,23 +149,37 @@ describe('GroupWeeklyBriefComponent status', () => {
   });
 });
 
+describe('GroupWeeklyBriefComponent toasts', () => {
+  it('shows the brief toasts with the uikit toast in the meetings redesign style', async () => {
+    const fixture = await setup(StateOnlyBriefComponent, of({ brief: brief(), throttle: THROTTLE }));
+    const show = TestBed.inject(UiToastService).show as ReturnType<typeof vi.fn>;
+    fixture.componentInstance.notifyForTest({ severity: 'success', summary: 'Sent', detail: 'Brief sent to the committee Slack channel.' });
+    fixture.componentInstance.notifyForTest({ severity: 'error', summary: 'Share failed', detail: 'Try again.' });
+    fixture.componentInstance.notifyForTest({ severity: 'warn', summary: 'Empty brief', detail: 'Brief text cannot be empty.' });
+    expect(show.mock.calls.map(([config]) => config)).toEqual([
+      { variant: 'dark', message: 'Brief sent to the committee Slack channel.' },
+      { variant: 'error', position: 'bottom-center', message: 'Share failed', description: 'Try again.' },
+      { variant: 'warning', position: 'bottom-center', message: 'Empty brief', description: 'Brief text cannot be empty.' },
+    ]);
+    expect(TestBed.inject(MessageService).add).not.toHaveBeenCalled();
+  });
+});
+
 describe('GroupWeeklyBriefComponent share hints', () => {
   it('explains a missing mailing list and Slack webhook, and blocks the email share', async () => {
     const fixture = await setup(StateOnlyBriefComponent, of({ brief: brief(), throttle: THROTTLE }));
     expect(fixture.componentInstance.emailBlockedForTest()).toBe(true);
-    expect(fixture.componentInstance.hintsForTest()).toEqual([
-      'No mailing list configured for this committee',
-      'No Slack webhook configured for this committee',
-    ]);
+    expect(fixture.componentInstance.emailReasonForTest()).toBe('No mailing list configured for this committee');
+    expect(fixture.componentInstance.slackHintForTest()).toBe('No Slack webhook configured for this committee');
   });
 
   it('asks a group writer without project-writer access to contact an administrator', async () => {
     const fixture = await setup(StateOnlyBriefComponent, of({ brief: brief(), throttle: THROTTLE }));
     fixture.componentRef.setInput('committee', { ...COMMITTEE, has_mailing_list: true, has_slack_webhook: true });
-    expect(fixture.componentInstance.hintsForTest()).toEqual(['Only project writers can email the brief to group members. Ask a project administrator.']);
+    expect(fixture.componentInstance.emailReasonForTest()).toBe('Only project writers can email the brief to group members. Ask a project administrator.');
     fixture.componentRef.setInput('canShareWeeklyBriefByEmail', true);
     expect(fixture.componentInstance.emailBlockedForTest()).toBe(false);
-    expect(fixture.componentInstance.hintsForTest()).toEqual([]);
+    expect(fixture.componentInstance.emailReasonForTest()).toBe('');
   });
 });
 

@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_NOT_FOUND_CODES, PROJECT_GITHUB_ORG_COPY } from '@lfx-one/shared/constants';
+import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_NOT_FOUND_CODES, PROJECT_GITHUB_ORG_COPY, PROJECT_GITLAB_GROUP_COPY } from '@lfx-one/shared/constants';
 import type { Project, ProjectClaFailureState, ProjectClaGroupDetailPageState } from '@lfx-one/shared/interfaces';
-import { githubOrgRejectionCopy } from '@lfx-one/shared/utils';
+import { githubOrgRejectionCopy, gitlabGroupRejectionCopy } from '@lfx-one/shared/utils';
 
 export function projectNotActiveDetail(project: Project): string {
   return `${project.name} is ${project.stage || 'not Active'}.`;
@@ -28,6 +28,15 @@ export function githubOrgAddErrorCopy(error: unknown): string {
     if (error.status === 400) return PROJECT_GITHUB_ORG_COPY.rejectedFallback;
   }
   return PROJECT_GITHUB_ORG_COPY.addFailed;
+}
+
+export function gitlabGroupAddErrorCopy(error: unknown): string {
+  if (error instanceof HttpErrorResponse) {
+    const body = error.error as { code?: unknown; error?: unknown } | null;
+    if (body?.code === PROJECT_CLA_ERROR_CODES.rejected) return gitlabGroupRejectionCopy(typeof body.error === 'string' ? body.error : null);
+    if (error.status === 400) return PROJECT_GITLAB_GROUP_COPY.rejectedFallback;
+  }
+  return PROJECT_GITLAB_GROUP_COPY.addFailed;
 }
 
 export function projectClaGroupDetailFailureState(error: unknown): ProjectClaGroupDetailPageState {

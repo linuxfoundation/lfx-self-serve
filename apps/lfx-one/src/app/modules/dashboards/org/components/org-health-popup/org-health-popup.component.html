@@ -82,5 +82,12 @@
     } @else {
       <p class="text-gray-500 leading-[16px]" data-testid="org-health-popup-unavailable">{{ unavailableText }}</p>
     }
+    @if (footerHint(); as hint) {
+      <div class="h-px bg-gray-200"></div>
+      <p class="flex items-center gap-[6px] text-[11px] leading-[14px] text-blue-600" data-testid="org-health-popup-insights-hint">
+        <i class="fa-light fa-arrow-up-right-from-square text-[10px]" aria-hidden="true"></i>
+        {{ hint }}
+      </p>
+    }
   </div>
 </p-popover>

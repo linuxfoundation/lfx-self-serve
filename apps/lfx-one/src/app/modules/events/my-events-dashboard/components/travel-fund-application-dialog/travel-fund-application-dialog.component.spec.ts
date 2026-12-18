@@ -8,6 +8,9 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { EventsService } from '@app/shared/services/events.service';
 import { UserService } from '@app/shared/services/user.service';
 import {
+  MY_EVENTS_SALESFORCE_ERROR_TOAST_KEY,
+  MY_EVENTS_SALESFORCE_ID_MISSING_MESSAGE,
+  SALESFORCE_ID_NOT_FOUND_ERROR,
   TRAVEL_FUND_EMAIL_NOT_VERIFIED_ON_SUBMIT_MESSAGE,
   TRAVEL_FUND_GITHUB_NOT_LINKED_ON_SUBMIT_MESSAGE,
   TRAVEL_FUND_PENDING_APPLICATION_KEY,
@@ -47,7 +50,6 @@ function providers(data: Record<string, unknown> = {}, events: MyEvent[] = [], i
       provide: UserService,
       useValue: {
         user: signal({ sub: 'auth0|applicant' }),
-        apiGatewayUserId: signal('sfid-1'),
         impersonating: signal(impersonating),
       },
     },
@@ -284,6 +286,53 @@ describe('TravelFundApplicationDialogComponent', () => {
     expect(messageService.add).toHaveBeenCalledOnce();
     expect(messageService.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: TRAVEL_FUND_EMAIL_NOT_VERIFIED_ON_SUBMIT_MESSAGE }));
     expect(state.step()).toBe('about-me');
+    expect(state.submitting()).toBe(false);
+  });
+
+  it('submits without a client-side Salesforce ID, which only the server resolves (#6983)', async () => {
+    const dialog = await createState();
+    const state = dialog as unknown as { selectedEvent: { set(event: MyEvent): void }; aboutMeData: { set(aboutMe: TravelFundAboutMe): void } };
+    const eventsService = TestBed.inject(EventsService) as unknown as { submitTravelFundApplication: ReturnType<typeof vi.fn> };
+    eventsService.submitTravelFundApplication = vi.fn(() => of({ success: true }));
+    state.selectedEvent.set({ ...COMMUNITY_EVENT, id: 'sf-1', isCommunityEvent: false });
+    state.aboutMeData.set({} as TravelFundAboutMe);
+
+    dialog.onSubmitApplication();
+
+    expect(eventsService.submitTravelFundApplication).toHaveBeenCalledOnce();
+    expect(eventsService.submitTravelFundApplication.mock.calls[0][0]).not.toHaveProperty('userId');
+  });
+
+  it('raises the sticky Contact Support toast when the server finds no Salesforce ID (#6983)', async () => {
+    const dialog = await createState();
+    const state = dialog as unknown as {
+      selectedEvent: { set(event: MyEvent): void };
+      aboutMeData: { set(aboutMe: TravelFundAboutMe): void };
+      step: { set(step: string): void; (): string };
+      submitting(): boolean;
+    };
+    const eventsService = TestBed.inject(EventsService) as unknown as { submitTravelFundApplication: ReturnType<typeof vi.fn> };
+    eventsService.submitTravelFundApplication = vi.fn(() =>
+      throwError(() => new HttpErrorResponse({ status: 422, error: { code: SALESFORCE_ID_NOT_FOUND_ERROR, message: 'no id' } }))
+    );
+    const messageService = TestBed.inject(MessageService) as unknown as { add: ReturnType<typeof vi.fn> };
+    state.selectedEvent.set({ ...COMMUNITY_EVENT, id: 'sf-1', isCommunityEvent: false });
+    state.aboutMeData.set({} as TravelFundAboutMe);
+    state.step.set('expenses');
+
+    dialog.onSubmitApplication();
+
+    expect(messageService.add).toHaveBeenCalledOnce();
+    expect(messageService.add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: MY_EVENTS_SALESFORCE_ERROR_TOAST_KEY,
+        severity: 'error',
+        detail: MY_EVENTS_SALESFORCE_ID_MISSING_MESSAGE,
+        data: { showSupport: true },
+        sticky: true,
+      })
+    );
+    expect(state.step()).toBe('expenses');
     expect(state.submitting()).toBe(false);
   });
 

@@ -195,7 +195,8 @@ describe('GroupSettingsDrawerComponent', () => {
     await type('group-settings-description', 'New purpose');
     await click('group-settings-cancel');
 
-    expect(query('group-settings-discard')).not.toBeNull();
+    expect(query('group-settings-discard')?.textContent).toContain('Discard your changes?');
+    expect(document.activeElement?.closest('[data-testid="group-settings-discard-cancel"]')).not.toBeNull();
     await click('group-settings-discard-cancel');
     expect(query('group-settings-drawer')).not.toBeNull();
 

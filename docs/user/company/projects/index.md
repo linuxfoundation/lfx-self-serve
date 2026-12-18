@@ -234,12 +234,12 @@ The trail at the top reads **Projects** followed by the project name. Select **P
 
 The top of the page shows the project's logo, name, and description, with **Source: LFX Insights** linking to the project's page on LFX Insights. To the right are four facts about the project. They do not change with the time range.
 
-| Fact               | What it shows                                                                                                                                           |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **First commit**   | The month and year of the project's earliest commit on its main branch                                                                                  |
-| **Software value** | An estimate, in US dollars, of what it would cost to build the project's code. Its hover text is **Based on Constructive Cost Model (COCOMO)**          |
-| **Health score**   | The same health label as on Projects. Hover or select it to see the breakdown. See [What does the Health label mean?](#what-does-the-health-label-mean) |
-| **Foundation**     | The Linux Foundation foundation the project belongs to, or **Outside LF** for a project that is not part of one                                         |
+| Fact               | What it shows                                                                                                                                                                                                                 |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **First commit**   | The month and year of the project's earliest commit on its main branch                                                                                                                                                        |
+| **Software value** | An estimate, in US dollars, of what it would cost to build the project's code. Its hover text is **Based on Constructive Cost Model (COCOMO)**                                                                                |
+| **Health score**   | The same health label as on Projects. Hover over it (or tab to it) to see the breakdown; select it to open the project on LFX Insights in a new tab. See [What does the Health label mean?](#what-does-the-health-label-mean) |
+| **Foundation**     | The Linux Foundation foundation the project belongs to, or **Outside LF** for a project that is not part of one                                                                                                               |
 
 A dash (**—**) means the fact is not available for that project.
 
