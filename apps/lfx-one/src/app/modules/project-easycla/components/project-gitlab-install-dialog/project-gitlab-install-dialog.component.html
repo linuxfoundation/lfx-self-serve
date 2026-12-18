@@ -1,0 +1,43 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-4 text-sm text-gray-700" data-testid="project-gitlab-install-dialog">
+  <div class="flex flex-col gap-3">
+    <p class="font-semibold text-gray-900" data-testid="project-gitlab-install-group">gitlab.com/{{ fullPath }}</p>
+    @if (installUrl) {
+      <div class="flex flex-col gap-2">
+        <p>{{ copy.dialogIntro }}</p>
+        <ol class="flex list-decimal flex-col gap-1 pl-5" data-testid="project-gitlab-install-steps">
+          @for (step of copy.dialogSteps; track $index) {
+            <li>{{ step }}</li>
+          }
+        </ol>
+        <p class="text-gray-500">{{ copy.dialogAlreadyAuthorized }}</p>
+      </div>
+      <p>{{ copy.dialogOwnerOnly }}</p>
+      <div class="flex flex-wrap items-center gap-1">
+        <span>{{ copy.notOwner }}</span>
+        <lfx-button [label]="copy.copyInstructions" [link]="true" size="small" (onClick)="copyInstructions()" data-testid="project-gitlab-install-copy" />
+      </div>
+    } @else {
+      <p role="alert" data-testid="project-gitlab-install-no-link">{{ copy.noInstallUrl }}</p>
+    }
+  </div>
+
+  <div class="flex flex-wrap justify-end gap-2">
+    <lfx-button [label]="copy.cancel" severity="secondary" [text]="true" size="small" (onClick)="close()" data-testid="project-gitlab-install-cancel" />
+    <lfx-button [label]="copy.done" severity="secondary" [outlined]="true" size="small" (onClick)="close()" data-testid="project-gitlab-install-done" />
+    @if (installUrl) {
+      <lfx-button
+        [label]="copy.install"
+        icon="fa-light fa-arrow-up-right-from-square"
+        iconPos="right"
+        size="small"
+        [href]="installUrl"
+        target="_blank"
+        rel="noopener noreferrer"
+        [ariaLabel]="installLabel"
+        data-testid="project-gitlab-install-app" />
+    }
+  </div>
+</div>
