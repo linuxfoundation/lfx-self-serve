@@ -549,15 +549,17 @@ describe('ProjectGitlabGroupsComponent (#6712)', () => {
       };
     }
 
-    const mount = (repositories: ProjectGitlabRepository[]): GitlabGroupsStateComponent => {
-      listGitlabGroups.mockReturnValue(of({ projectUid: PROJECT_UID, groups: [group({ repositories, repositoryCount: repositories.length })] }));
+    const mountFixture = (repositories: ProjectGitlabRepository[], overrides: Partial<ProjectGitlabGroup> = {}) => {
+      listGitlabGroups.mockReturnValue(of({ projectUid: PROJECT_UID, groups: [group({ repositories, repositoryCount: repositories.length, ...overrides })] }));
       const fixture = TestBed.createComponent(GitlabGroupsStateComponent);
       fixture.componentRef.setInput('projectUid', PROJECT_UID);
       fixture.componentRef.setInput('projectName', 'Synthetic Project');
       fixture.componentRef.setInput('claGroupId', CLA_GROUP_ID);
       fixture.detectChanges();
-      return fixture.componentInstance;
+      return fixture;
     };
+    const mount = (repositories: ProjectGitlabRepository[], overrides: Partial<ProjectGitlabGroup> = {}): GitlabGroupsStateComponent =>
+      mountFixture(repositories, overrides).componentInstance;
     const firstRow = (component: GitlabGroupsStateComponent): ProjectGitlabGroupRow => component['rows']()[0];
 
     beforeEach(() => {
@@ -625,6 +627,36 @@ describe('ProjectGitlabGroupsComponent (#6712)', () => {
 
       expect(component['canEnforce']()).toBe(false);
       expect(confirm).not.toHaveBeenCalled();
+    });
+
+    it('keeps an unreadable group’s stored repositories, allowing unenforcement but not enforcement', () => {
+      const component = mount([repo({ gitlabId: '8', name: 'mine', enforced: true, ownership: 'this-project', claGroupId: CLA_GROUP_ID }), repo()], {
+        connectionStatus: 'connection_failure',
+      });
+      const [mine, free] = firstRow(component).repositoryRows;
+
+      expect(firstRow(component).rowState).toBe('unreadable');
+      expect(mine).toMatchObject({ reachable: false, rowState: 'unreachable' });
+
+      component['onToggleRepository'](free, true);
+      expect(confirm).not.toHaveBeenCalled();
+
+      component['onToggleRepository'](mine, false);
+      lastConfirmation().accept?.();
+      expect(setGitlabRepositoriesEnforced).toHaveBeenCalledWith(PROJECT_UID, CLA_GROUP_ID, { gitlabIds: ['8'], enforced: false });
+    });
+
+    it('opens the settings dialog with GitLab group wording, and closes it when the tab is destroyed', () => {
+      const fixture = mountFixture([]);
+
+      fixture.componentInstance['openSettings'](firstRow(fixture.componentInstance));
+
+      const config = open.mock.calls.at(-1)?.[1] as { header: string; data: ProjectGithubOrgSettingsDialogData };
+      expect(config.header).toBe(PROJECT_GITLAB_GROUP_COPY.settingsTitle);
+      expect(config.data.saveFailed).toBe(PROJECT_GITLAB_GROUP_COPY.settingsSaveFailed);
+
+      fixture.destroy();
+      expect(closeDialog).toHaveBeenCalled();
     });
 
     it('saves group settings through the group config call', () => {

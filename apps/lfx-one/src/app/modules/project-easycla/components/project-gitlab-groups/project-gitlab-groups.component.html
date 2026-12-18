@@ -126,7 +126,7 @@
                   (onClick)="openInstall(row)"
                   [attr.data-testid]="'project-gitlab-group-install-' + row.fullPath" />
               }
-              @if (row.ownedByProject && row.rowState === 'installed') {
+              @if (row.ownedByProject && row.rowState !== 'not-installed') {
                 <div class="flex w-full flex-col gap-2" [attr.data-testid]="'project-gitlab-group-repos-' + row.fullPath">
                   <div class="flex flex-wrap items-center justify-between gap-2">
                     <div class="flex flex-wrap items-center gap-2">

@@ -13,7 +13,7 @@ import { map } from 'rxjs';
 
 export function projectGithubOrgSettingsDialogConfig(data: ProjectGithubOrgSettingsDialogData): DynamicDialogConfig<ProjectGithubOrgSettingsDialogData> {
   return {
-    header: PROJECT_GITHUB_REPO_COPY.settingsTitle,
+    header: data.header ?? PROJECT_GITHUB_REPO_COPY.settingsTitle,
     modal: true,
     closable: true,
     width: '32rem',
@@ -71,7 +71,7 @@ export class ProjectGithubOrgSettingsDialogComponent {
         next: () => this.dialogRef.close(true),
         error: () => {
           this.setSaving(false);
-          this.error.set(this.copy.saveFailed);
+          this.error.set(this.dialogConfig.data?.saveFailed ?? this.copy.saveFailed);
         },
       });
   }

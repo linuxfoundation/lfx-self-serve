@@ -1620,6 +1620,8 @@ export interface ProjectGithubEnforceAllPlan {
 export interface ProjectGithubOrgSettingsDialogData {
   organizationName: string;
   host?: string;
+  header?: string;
+  saveFailed?: string;
   config: ProjectGithubOrganizationConfig;
   save: (config: ProjectGithubOrganizationConfig) => Observable<void>;
 }

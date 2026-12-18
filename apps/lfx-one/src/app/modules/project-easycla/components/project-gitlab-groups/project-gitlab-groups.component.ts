@@ -31,7 +31,7 @@ import { UserService } from '@services/user.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { catchError, filter, map, Observable, of, startWith, switchMap, take } from 'rxjs';
+import { catchError, filter, map, Observable, of, startWith, switchMap, take, tap } from 'rxjs';
 
 import { gitlabGroupAddErrorCopy } from '../../project-easycla.utils';
 import {
@@ -71,6 +71,7 @@ export class ProjectGitlabGroupsComponent {
   private readonly reload = signal(0);
   // The dialog is attached to the document body, so it outlives this tab unless closed here.
   private installDialog: DynamicDialogRef | null = null;
+  private settingsDialog: DynamicDialogRef | null = null;
 
   protected readonly state: Signal<ProjectGitlabGroupsState> = this.initState();
   protected readonly rows = computed((): ProjectGitlabGroupRow[] => this.initRows());
@@ -83,7 +84,10 @@ export class ProjectGitlabGroupsComponent {
   protected readonly switchVersion = this.switchRevision.asReadonly();
 
   public constructor() {
-    this.destroyRef.onDestroy(() => this.installDialog?.close());
+    this.destroyRef.onDestroy(() => {
+      this.installDialog?.close();
+      this.settingsDialog?.close();
+    });
   }
 
   protected onSubmit(event: Event): void {
@@ -150,19 +154,26 @@ export class ProjectGitlabGroupsComponent {
 
   protected openSettings(row: ProjectGitlabGroupRow): void {
     if (!this.canConfigure()) return;
+    this.settingsDialog?.close();
     const ref = this.dialogService.open(
       ProjectGithubOrgSettingsDialogComponent,
       projectGithubOrgSettingsDialogConfig({
         organizationName: row.fullPath,
         host: 'gitlab.com',
+        header: this.copy.settingsTitle,
+        saveFailed: this.copy.settingsSaveFailed,
         config: { autoEnabled: row.autoEnabled, branchProtectionEnabled: row.branchProtectionEnabled },
         save: (config: ProjectGithubOrganizationConfig) =>
           this.projectEasycla.updateGitlabGroupConfig(this.projectUid(), this.claGroupId(), row.groupId, config),
       })
     ) as DynamicDialogRef | null;
+    this.settingsDialog = ref;
     ref?.onClose
       .pipe(
         take(1),
+        tap(() => {
+          if (this.settingsDialog === ref) this.settingsDialog = null;
+        }),
         filter((saved: unknown) => saved === true),
         takeUntilDestroyed(this.destroyRef)
       )
@@ -249,20 +260,28 @@ export class ProjectGitlabGroupsComponent {
   private initRows(): ProjectGitlabGroupRow[] {
     const state = this.state();
     if (state.kind !== 'ready') return [];
-    return state.groups.map((group) => ({
-      ...group,
-      rowState: gitlabGroupRowState(group),
-      repositoryLabel: `${group.repositoryCount} ${group.repositoryCount === 1 ? this.copy.project : this.copy.projects}`,
-      repositoryRows: group.repositories.map((repository) => ({
-        ...repository,
-        rowState: githubRepoRowState(repository, this.claGroupId()),
-        lockReason: githubRepoLockReason(repository, this.claGroupId()),
-        switchLabel: `${this.copy.enforceFor} ${repository.name}`,
-      })),
-      installLabel: `${this.copy.install} ${this.copy.installFor} gitlab.com/${group.fullPath}`,
-      autoEnableLabel: this.autoEnableLabel(group),
-      branchProtectionLabel: `${this.copy.branchProtectionChip}: ${group.branchProtectionEnabled ? this.copy.on : this.copy.off}`,
-    }));
+    return state.groups.map((group) => {
+      const rowState = gitlabGroupRowState(group);
+      // EasyCLA still lists an unreadable group's stored repositories; they stay visible so they can be unenforced, but not enforced.
+      const groupReachable = rowState !== 'unreadable';
+      return {
+        ...group,
+        rowState,
+        repositoryLabel: `${group.repositoryCount} ${group.repositoryCount === 1 ? this.copy.project : this.copy.projects}`,
+        repositoryRows: group.repositories.map((stored) => {
+          const repository = { ...stored, reachable: stored.reachable && groupReachable };
+          return {
+            ...repository,
+            rowState: githubRepoRowState(repository, this.claGroupId()),
+            lockReason: githubRepoLockReason(repository, this.claGroupId()),
+            switchLabel: `${this.copy.enforceFor} ${repository.name}`,
+          };
+        }),
+        installLabel: `${this.copy.install} ${this.copy.installFor} gitlab.com/${group.fullPath}`,
+        autoEnableLabel: this.autoEnableLabel(group),
+        branchProtectionLabel: `${this.copy.branchProtectionChip}: ${group.branchProtectionEnabled ? this.copy.on : this.copy.off}`,
+      };
+    });
   }
 
   private setEnforced(row: ProjectGitlabRepositoryRow, enforced: boolean): void {
