@@ -56,11 +56,15 @@ export class ProjectGithubRepositoriesComponent {
   protected readonly pageSize = PROJECT_GITHUB_REPOS_PAGE_SIZE;
   protected readonly busy = signal(false);
   private readonly revision = signal(0);
+  private readonly staleOrg = signal<ProjectGithubOrganization | null>(null);
   private destroyed = false;
   protected readonly switchVersion = this.revision.asReadonly();
+  // Rows sent before a reload lands can lack the repository ID EasyCLA just created.
+  protected readonly locked = computed((): boolean => this.busy() || this.staleOrg() === this.githubOrg());
 
   protected readonly rows = computed((): ProjectGithubRepositoryRow[] => this.initRows());
-  protected readonly enforceAll = computed((): ProjectGithubEnforceAllPlan => githubOrgEnforceAllPlan(this.githubOrg().repositories, this.claGroupId()));
+  protected readonly enforceAll = computed((): ProjectGithubEnforceAllPlan => githubOrgEnforceAllPlan(this.rows(), this.claGroupId()));
+  protected readonly headerSwitchKey = computed((): string => `${this.switchVersion()}:${this.enforceAll().allEnforced}`);
   protected readonly autoEnableLabel = computed((): string => this.initAutoEnableLabel());
   protected readonly branchProtectionLabel = computed(
     (): string => `${this.copy.branchProtectionChip}: ${this.githubOrg().branchProtectionEnabled ? this.copy.on : this.copy.off}`
@@ -71,7 +75,7 @@ export class ProjectGithubRepositoriesComponent {
   }
 
   protected onToggle(row: ProjectGithubRepositoryRow, checked: boolean): void {
-    if (!this.canEnforce() || this.busy() || (row.rowState === 'unreachable' && (checked || !row.enforced))) {
+    if (!this.canEnforce() || this.locked() || (row.rowState === 'unreachable' && (checked || !row.enforced))) {
       this.resetSwitches();
       return;
     }
@@ -82,14 +86,14 @@ export class ProjectGithubRepositoriesComponent {
       rejectLabel: this.copy.cancel,
       acceptButtonStyleClass: 'p-button-sm',
       rejectButtonStyleClass: 'p-button-secondary p-button-sm p-button-outlined',
-      accept: () => (checked ? this.enforce([row.githubId]) : this.unenforce([row.repositoryId])),
+      accept: () => (checked ? this.enforce([row.githubId]) : this.unenforce([this.currentRepositoryId(row)])),
       reject: () => this.resetSwitches(),
     });
   }
 
   protected onToggleAll(checked: boolean): void {
     const plan = this.enforceAll();
-    if (!this.canEnforce() || this.busy() || plan.disabled) {
+    if (!this.canEnforce() || this.locked() || plan.disabled) {
       this.resetSwitches();
       return;
     }
@@ -145,7 +149,7 @@ export class ProjectGithubRepositoriesComponent {
   }
 
   protected disassociate(): void {
-    if (!this.canDisassociate() || this.busy()) return;
+    if (!this.canDisassociate() || this.locked()) return;
     const { organizationName: orgName, repositories } = this.githubOrg();
     const block = githubOrgDisassociateBlock(repositories);
     if (block) {
@@ -186,7 +190,13 @@ export class ProjectGithubRepositoriesComponent {
     );
   }
 
-  private unenforce(repositoryIds: string[]): void {
+  private unenforce(requestedIds: string[]): void {
+    const repositoryIds = requestedIds.filter((repositoryId) => repositoryId !== '');
+    if (repositoryIds.length === 0) {
+      this.resetSwitches();
+      this.emitChanged();
+      return;
+    }
     const total = repositoryIds.length;
     this.runWrites(
       repositoryIds.map((repositoryId) => () => this.projectEasycla.unenforceGithubRepository(this.projectUid(), repositoryId)),
@@ -243,7 +253,14 @@ export class ProjectGithubRepositoriesComponent {
   }
 
   private emitChanged(): void {
-    if (!this.destroyed) this.changed.emit();
+    if (this.destroyed) return;
+    this.staleOrg.set(this.githubOrg());
+    this.changed.emit();
+  }
+
+  private currentRepositoryId(row: ProjectGithubRepositoryRow): string {
+    const match = this.githubOrg().repositories.find((repository) => (row.githubId ? repository.githubId === row.githubId : repository.name === row.name));
+    return match?.repositoryId ?? '';
   }
 
   private resetSwitches(): void {
