@@ -758,14 +758,20 @@ describe('ImplementationTabComponent google stored images', () => {
       );
     });
 
-    it('drops an upload aimed at a group when the Google fields reset, so the next brief inherits nothing', STATE_ONLY, async () => {
+    it('drops an upload aimed at a group when another brief is seeded, and keeps it on a same-brief re-seed', STATE_ONLY, async () => {
       const upload$ = new Subject<unknown>();
       uploadCreativeAsset.mockReturnValue(upload$);
-      const { c } = await mount(true);
+      const { f, c } = await mount(true);
       splitInto(c, 1);
       c['onGoogleImageUpload'](GROUP_SLOT, new File([new Uint8Array(16)], 'l.png', { type: 'image/png' }));
       expect(c['googleImageUploadSlot']()).toBe(GROUP_SLOT);
 
+      // A re-seed of the same brief keeps the upload, so the draft restore can resume it.
+      c['resetGoogleFields']();
+      expect(c['googleImageUploadSlot']()).toBe(GROUP_SLOT);
+      expect(c['googleImageUploadStatus']()).toBe('uploading');
+
+      f.componentRef.setInput('briefPersistence', { status: 'saved', briefId: 'b-other', message: null, approved: true });
       c['resetGoogleFields']();
       upload$.next({ id: UPLOADED, mimeType: 'image/png', byteSize: 16, checksum: 'ab', created: true });
 

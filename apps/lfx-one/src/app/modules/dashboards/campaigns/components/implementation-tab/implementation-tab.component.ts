@@ -13461,9 +13461,13 @@ export class ImplementationTabComponent implements OnInit {
     // The groups' stored images (#7402) go with them, so a group added for the next brief starts empty rather
     // than inheriting this brief's images by position.
     this.googleHeldImages.update((held) => googleHeldImagesWithinDisplayAdGroups(held, 0));
-    // So does an upload aimed at one of them, running or failed: its result or error would land on the next
-    // brief's group at the same position.
-    if (googleDisplayAdGroupSlotIndex(this.googleImageUploadSlot().split('.')[0]) !== null) this.clearGoogleImageUpload();
+    // So does an upload aimed at one of them, running or failed, when it was for another brief: its result or error
+    // would land on the next brief's group at the same position. A re-seed of the same brief keeps it, so the draft
+    // restore that follows can resume it.
+    const uploadBriefId = this.googleImageUploadPendingBriefId() || this.googleImageUploadFailedBriefId();
+    if (googleDisplayAdGroupSlotIndex(this.googleImageUploadSlot().split('.')[0]) !== null && uploadBriefId !== (this.briefPersistence().briefId ?? '')) {
+      this.clearGoogleImageUpload();
+    }
     this.campaignForm.controls.displayAudiences.reset();
     this.campaignForm.controls.displayExcludedUserLists.reset();
     this.displayAudiencePickedNames.set(new Map());
