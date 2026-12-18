@@ -3026,7 +3026,6 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly redditSentExcludedGeoTargets = computed<string[]>(
     () => redditTargetingExclusionsField(this.redditTargetingExclusions(), this.redditTargetingExclusionsEnabled()).excludedGeoTargets ?? []
   );
-  /** Why the locations cannot be sent with the geo targets and excluded countries the create sends, or `null`; holds Create. */
   /** The Reddit target cost or cost cap (D11), kept whatever the capability says; only the request is gated. */
   protected readonly redditBidStrategy = signal<RedditBidStrategyDraft>(redditBriefReset().bidStrategy);
   /** What the strategy rules read: the draft, the capability, the Bidding control's choice and the objective. */
@@ -3040,6 +3039,7 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly redditBidStrategyShown = computed<boolean>(() => redditBidStrategyShown(this.redditBidStrategyInput()));
   /** Why the held strategy cannot be sent, or `null`; holds Create (`redditBidStrategyRefusal`). */
   protected readonly redditBidStrategyRefusal = computed<string | null>(() => redditBidStrategyRefusal(this.redditBidStrategyInput()));
+  /** Why the locations cannot be sent with the geo targets and excluded countries the create sends, or `null`; holds Create. */
   protected readonly redditSubCountryGeoRefusal = computed<string | null>(() =>
     redditSubCountryGeoDraftRefusal(
       this.redditSubCountryGeoTargets(),
