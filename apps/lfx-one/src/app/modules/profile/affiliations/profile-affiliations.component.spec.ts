@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { signal } from '@angular/core';
+import { PLATFORM_ID, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { CdpProjectAffiliation, EnrichedIdentity, ProjectGroup } from '@lfx-one/shared/interfaces';
@@ -172,5 +172,42 @@ describe('ProfileAffiliationsComponent — primary email does not count as a con
     ]);
 
     expect(comp.hasProfileSetup()).toBe(true);
+  });
+});
+
+/** #6983: the four reads are credentialed, so the server renders the skeleton and the browser fetches them once. */
+describe('ProfileAffiliationsComponent — server render (#6983)', () => {
+  it('issues none of the four loads on the server and keeps the loading state', async () => {
+    const userService = {
+      user: signal(null),
+      impersonating: signal(false),
+      getCdpProjectAffiliations: vi.fn(() => of([])),
+      getWorkExperiences: vi.fn(() => of([])),
+      getIdentities: vi.fn(() => of([])),
+    };
+    const getProjectSlugs = vi.fn(() => of(null));
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      imports: [ProfileAffiliationsComponent],
+      providers: [
+        { provide: PLATFORM_ID, useValue: 'server' },
+        { provide: UserService, useValue: userService },
+        { provide: ProjectService, useValue: { getProjectSlugs } },
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: Router, useValue: { navigate: () => Promise.resolve(true) } },
+        { provide: DialogService, useValue: { open: () => ({ onClose: of(null) }) } },
+      ],
+    });
+
+    const fixture = TestBed.createComponent(ProfileAffiliationsComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(userService.getCdpProjectAffiliations).not.toHaveBeenCalled();
+    expect(getProjectSlugs).not.toHaveBeenCalled();
+    expect(userService.getWorkExperiences).not.toHaveBeenCalled();
+    expect(userService.getIdentities).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.loading()).toBe(true);
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="affiliations-loading"]')).not.toBeNull();
   });
 });

@@ -8,6 +8,7 @@ import { CreateMeetingRsvpRequest, Meeting, MeetingRsvp, MeetingRsvpSubmitError,
 import { occurrenceIdToSeconds } from '@lfx-one/shared/utils';
 import { LensService } from '@services/lens.service';
 import { MeetingService } from '@services/meeting.service';
+import { PendingActionsService } from '@services/pending-actions.service';
 import { UserService } from '@services/user.service';
 import { catchError, defer, filter, finalize, map, Observable, tap, throwError } from 'rxjs';
 
@@ -21,6 +22,7 @@ export class MeetingRsvpService {
   private readonly meetingService = inject(MeetingService);
   private readonly userService = inject(UserService);
   private readonly lensService = inject(LensService);
+  private readonly pendingActionsService = inject(PendingActionsService);
   private readonly submittingIds = signal<ReadonlySet<string>>(new Set());
 
   /** Meetings with an RSVP write in flight; a second write to the same series could be confirmed out of order. */
@@ -61,7 +63,11 @@ export class MeetingRsvpService {
         }),
         filter((savedRsvp) => this.userService.isMeetingRsvpCurrent(savedRsvp, meeting, subject)),
         // Defer personal refetches outside Me without keeping a stale replay on return.
-        tap(() => this.userService.refreshUserMeetings(this.lensService.activeLens() === 'me')),
+        // Clearing the pending-actions cache issues no request; the dashboard refetches on its next read (#6983).
+        tap(() => {
+          this.userService.refreshUserMeetings(this.lensService.activeLens() === 'me');
+          this.pendingActionsService.invalidate();
+        }),
         catchError((error: HttpErrorResponse) => throwError((): MeetingRsvpSubmitError => this.describeFailure(error))),
         finalize(() => this.submittingIds.update((ids) => new Set([...ids].filter((id) => id !== meeting.id))))
       );

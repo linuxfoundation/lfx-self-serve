@@ -7,6 +7,7 @@ import { TestBed } from '@angular/core/testing';
 import { Meeting, MeetingRsvp, MeetingRsvpSubmitError, User } from '@lfx-one/shared/interfaces';
 import { LensService } from '@services/lens.service';
 import { MeetingService } from '@services/meeting.service';
+import { PendingActionsService } from '@services/pending-actions.service';
 import { UserService } from '@services/user.service';
 import { firstValueFrom, of, Subject, throwError, toArray } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -33,6 +34,7 @@ describe('MeetingRsvpService', () => {
   let isMeetingRsvpCurrent: ReturnType<typeof vi.fn>;
   let refreshUserMeetings: ReturnType<typeof vi.fn>;
   let activeLens: ReturnType<typeof signal<string>>;
+  let invalidatePendingActions: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -42,6 +44,7 @@ describe('MeetingRsvpService', () => {
     isMeetingRsvpCurrent = vi.fn(() => true);
     refreshUserMeetings = vi.fn();
     activeLens = signal('me');
+    invalidatePendingActions = vi.fn();
 
     TestBed.configureTestingModule({
       providers: [
@@ -58,6 +61,7 @@ describe('MeetingRsvpService', () => {
           },
         },
         { provide: LensService, useValue: { activeLens } },
+        { provide: PendingActionsService, useValue: { invalidate: invalidatePendingActions } },
       ],
     });
     service = TestBed.inject(MeetingRsvpService);
@@ -166,5 +170,29 @@ describe('MeetingRsvpService', () => {
     createMeetingRsvp.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
 
     expect(await failure()).toEqual({ message: 'Failed to update RSVP. Please try again.', status: 500 });
+  });
+
+  describe('pending-actions invalidation (#6983)', () => {
+    it('clears the cached pending actions after a saved, current RSVP', async () => {
+      await firstValueFrom(service.submit$(MEETING, undefined, 'accepted', 'all'));
+
+      expect(invalidatePendingActions).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps them when the RSVP fails', async () => {
+      createMeetingRsvp.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+
+      await failure();
+
+      expect(invalidatePendingActions).not.toHaveBeenCalled();
+    });
+
+    it('keeps them when the registration ended while the write was in flight', async () => {
+      isMeetingRsvpCurrent.mockReturnValue(false);
+
+      await firstValueFrom(service.submit$(MEETING, undefined, 'accepted', 'all').pipe(toArray()));
+
+      expect(invalidatePendingActions).not.toHaveBeenCalled();
+    });
   });
 });
