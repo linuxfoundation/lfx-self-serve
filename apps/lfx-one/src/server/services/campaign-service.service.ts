@@ -129,6 +129,8 @@ import type {
   CampaignServiceLinkedInLeadForms,
   LinkedInTargetingSearchFacet,
   CampaignServiceMetaLeadForms,
+  CampaignServiceMetaPixels,
+  CampaignServiceMetaPublisherBlockLists,
   CampaignServiceLinkedInAdsCreateAccount,
   CampaignServiceConnection,
   CampaignServiceCreateResult,
@@ -1026,6 +1028,25 @@ export function canSetMetaLeadForm(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaLeadForms);
 }
 
+/** Whether `GET /api/campaigns/meta/pixels` answers and the Implement tab offers the Meta pixel picker (#7418). */
+export function canListMetaPixels(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaPixelList);
+}
+
+/**
+ * Whether a Meta create may carry `metaConfig.spendCap`, `brandSafety` and `advantageCreative` (#7418), one flag each,
+ * each also needing the campaign-service create path. The brand-safety flag also answers the block list read.
+ */
+export function canSetMetaSpendCap(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaSpendCap);
+}
+export function canSetMetaBrandSafety(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaBrandSafety);
+}
+export function canSetMetaAdvantageCreative(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaAdvantageCreative);
+}
+
 /**
  * Whether a Meta create may carry `metaConfig.targeting.interests`, `behaviors` with `workPositions`, and
  * `locales` (#5904 row 4), one flag each, each also needing the campaign-service create path.
@@ -1634,6 +1655,10 @@ export class CampaignServiceClient {
         metaAdScheduleEnabled: canSetMetaAdSchedule(),
         metaFrequencyCapEnabled: canSetMetaFrequencyCap(),
         metaCarouselEnabled: canSetMetaCarousel(),
+        metaPixelListEnabled: canListMetaPixels(),
+        metaSpendCapEnabled: canSetMetaSpendCap(),
+        metaBrandSafetyEnabled: canSetMetaBrandSafety(),
+        metaAdvantageCreativeEnabled: canSetMetaAdvantageCreative(),
         metaVideoEnabled: canSetMetaVideo(),
         // Per caller, so never granted here: `CampaignController.listBriefCampaigns` sets it.
         googleAudienceSegmentsEnabled: false,
@@ -1748,6 +1773,10 @@ export class CampaignServiceClient {
       metaAdScheduleEnabled: canSetMetaAdSchedule(),
       metaFrequencyCapEnabled: canSetMetaFrequencyCap(),
       metaCarouselEnabled: canSetMetaCarousel(),
+      metaPixelListEnabled: canListMetaPixels(),
+      metaSpendCapEnabled: canSetMetaSpendCap(),
+      metaBrandSafetyEnabled: canSetMetaBrandSafety(),
+      metaAdvantageCreativeEnabled: canSetMetaAdvantageCreative(),
       metaVideoEnabled: canSetMetaVideo(),
       // Per caller, so never granted here: `CampaignController.listBriefCampaigns` sets it.
       googleAudienceSegmentsEnabled: false,
@@ -4643,6 +4672,46 @@ export class CampaignServiceClient {
       req,
       'LFX_V2_CAMPAIGN_SERVICE',
       `/projects/${encodePathSegment(projectSlug)}/meta-ads/lead-forms`,
+      'GET'
+    );
+  }
+
+  /**
+   * The pixels of the Meta ad account a create for this project uses (`list-meta-pixels`, lfx-v2-campaign-service#846), for
+   * the Implement tab's pixel picker (#7418). Upstream answers it on `global_marketing_ops` of the path project, the
+   * relation the BFF checks first. Failures are left to the caller.
+   */
+  public async listMetaPixels(req: Request, projectSlug: string): Promise<CampaignServiceMetaPixels> {
+    if (projectSlug === '') {
+      throw ServiceValidationError.forField('project', 'A pixel read requires the project it belongs to.', {
+        operation: 'list_meta_pixels',
+        service: 'campaign_service_client',
+      });
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceMetaPixels>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/meta-ads/pixels`,
+      'GET'
+    );
+  }
+
+  /**
+   * The Publisher Block Lists of the Meta ad account a create for this project uses (`list-meta-publisher-block-lists`,
+   * lfx-v2-campaign-service#848), for the brand-safety picker (#7418). Upstream answers it on `global_marketing_ops` of
+   * the path project, and with a 400 while `META_BRAND_SAFETY_ENABLED` is off. Failures are left to the caller.
+   */
+  public async listMetaPublisherBlockLists(req: Request, projectSlug: string): Promise<CampaignServiceMetaPublisherBlockLists> {
+    if (projectSlug === '') {
+      throw ServiceValidationError.forField('project', 'A block list read requires the project it belongs to.', {
+        operation: 'list_meta_publisher_block_lists',
+        service: 'campaign_service_client',
+      });
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceMetaPublisherBlockLists>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/meta-ads/publisher-block-lists`,
       'GET'
     );
   }

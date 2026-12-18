@@ -127,6 +127,8 @@ import {
   RedditCustomAudiencesResult,
   RedditPixelsResult,
   MetaLeadFormsResult,
+  MetaPixelsResult,
+  MetaPublisherBlockListsResult,
   MetaTargetingSearchResult,
   MetaTargetingSearchType,
   LinkedInAccount,
@@ -933,6 +935,22 @@ export class CampaignService {
    */
   public getMetaLeadForms(projectSlug: string): Observable<MetaLeadFormsResult> {
     return this.http.get<MetaLeadFormsResult>('/api/campaigns/meta/lead-forms', { params: { project: projectSlug } });
+  }
+
+  /**
+   * The pixels of the Meta ad account a create for this project uses, for the Implement tab's pixel picker (#7418). A
+   * coded 403 without `global_marketing_ops` on the project, and a 503 when Meta refuses the read.
+   */
+  public getMetaPixels(projectSlug: string): Observable<MetaPixelsResult> {
+    return this.http.get<MetaPixelsResult>('/api/campaigns/meta/pixels', { params: { project: projectSlug } });
+  }
+
+  /**
+   * The Publisher Block Lists of the Meta ad account a create for this project uses, for the brand-safety picker (#7418).
+   * A coded 403 without `global_marketing_ops`, a 404 while Meta brand safety is off, and a 503 when Meta refuses the read.
+   */
+  public getMetaPublisherBlockLists(projectSlug: string): Observable<MetaPublisherBlockListsResult> {
+    return this.http.get<MetaPublisherBlockListsResult>('/api/campaigns/meta/publisher-block-lists', { params: { project: projectSlug } });
   }
 
   /**

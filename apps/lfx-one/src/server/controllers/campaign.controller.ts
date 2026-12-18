@@ -126,6 +126,13 @@ import {
 import { hasMetaLeadFormKeyVariant, metaLeadFormId, metaLeadFormRefusal } from '@lfx-one/shared/utils/campaign-meta-lead-form.utils';
 import { metaAdFormatToSend, metaCarouselRefusal } from '@lfx-one/shared/utils/campaign-meta-carousel.utils';
 import { metaVariantsToSend, metaVideoRefusal } from '@lfx-one/shared/utils/campaign-meta-video.utils';
+import { metaPixelsFromPayload } from '@lfx-one/shared/utils/campaign-meta-pixels.utils';
+import {
+  compactMetaCreateControls,
+  metaCreateControlsNameBlockLists,
+  metaCreateControlsRefusal,
+  metaPublisherBlockListsFromPayload,
+} from '@lfx-one/shared/utils/campaign-meta-create-controls.utils';
 import {
   compactMetaDeliveryOptions,
   metaAdScheduleRefusal,
@@ -249,6 +256,9 @@ import type {
   RedditCustomAudiencesResult,
   RedditPixelsResult,
   MetaLeadFormsResult,
+  MetaCreateControls,
+  MetaPixelsResult,
+  MetaPublisherBlockListsResult,
 } from '@lfx-one/shared/interfaces';
 import {
   EMAIL_SECONDARY_LINK_LIMIT,
@@ -475,6 +485,8 @@ import {
   META_LEAD_FORMS_OFF_MESSAGE,
   META_LEAD_FORMS_RESTRICTED_CODE,
   META_LEAD_FORMS_RESTRICTED_MESSAGE,
+  META_PIXELS_ACCESS_ERRORS,
+  META_PUBLISHER_BLOCK_LISTS_ACCESS_ERRORS,
   EMAIL_TEMPLATE_SCOPE_MAX_PHRASE_LENGTH,
   EMAIL_TEMPLATE_SCOPE_MAX_PHRASES,
   CAMPAIGN_EMAIL_HERO_IMAGE_EMPTY_MESSAGE,
@@ -548,6 +560,10 @@ import {
   canSetMetaCallToAction,
   canSetMetaConversionEvent,
   canSetMetaLeadForm,
+  canListMetaPixels,
+  canSetMetaSpendCap,
+  canSetMetaBrandSafety,
+  canSetMetaAdvantageCreative,
   canSearchMetaTargeting,
   canSetMetaBehaviorTargeting,
   canSetMetaInterestTargeting,
@@ -1770,6 +1786,8 @@ export class CampaignController {
       const metaFormat = this.metaFormatToForward(body);
       // The Meta Instant Form of a `leads` create (#5940), or none. See `metaLeadFormToForward`.
       const metaLeadFormIdToSend = await this.metaLeadFormToForward(req, projectSlug, body);
+      // The Meta spend cap, brand safety and Advantage+ creative (#7418). See `metaCreateControlsToForward`.
+      const metaCreateControls = await this.metaCreateControlsToForward(req, projectSlug, body);
       // The addresses a NEWSLETTER brief's notes carry, or null for every other create, and
       // whether the stored brief was read as a newsletter. See `emailNoteLinksToVouch`.
       const { noteLinks: emailNoteLinks, storedIsNewsletter } = await this.emailNoteLinksToVouch(req, projectSlug, briefId, body);
@@ -1782,7 +1800,8 @@ export class CampaignController {
         metaDelivery,
         metaFormat,
         emailNoteLinks,
-        storedIsNewsletter
+        storedIsNewsletter,
+        metaCreateControls
       );
 
       // The channel the Google config resolved to, read ONCE for every channel fence below rather
@@ -5604,6 +5623,76 @@ export class CampaignController {
   }
 
   /**
+   * The pixels of the Meta ad account a create for this project uses, for the Implement tab's pixel picker (#7418),
+   * camel-cased (`metaPixelsFromPayload`). The ad account is shared by every foundation, so it is answered on the relation
+   * campaign-service checks first: `global_marketing_ops` on the project (lfx-v2-campaign-service#846), a coded 403 when
+   * refused and a coded 503 when the check cannot be made, both before any upstream call. 404 while the pixel list is
+   * off (`canListMetaPixels`); the picker falls back to a typed id on any failure. campaign-service's own 404 and 503
+   * pass through; an unreadable answer is a 502, never an empty list.
+   */
+  public async getMetaPixels(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'meta_pixels';
+    if (!canListMetaPixels()) {
+      next(this.monitorDisabledError(operation));
+      return;
+    }
+    const projectSlug = this.requireMonitorProject(req, next, operation);
+    if (projectSlug === null) {
+      return;
+    }
+    try {
+      await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta pixel read', META_PIXELS_ACCESS_ERRORS);
+      const startTime = logger.startOperation(req, operation, { viaCampaignService: true });
+      const result: MetaPixelsResult | null = metaPixelsFromPayload(await this.campaignServiceClient.listMetaPixels(req, projectSlug));
+      if (result === null) {
+        throw new MicroserviceError('campaign-service returned an unreadable Meta pixel read.', 502, 'BAD_GATEWAY', {
+          operation,
+          service: 'campaign_controller',
+        });
+      }
+      logger.success(req, operation, startTime, { count: result.pixelCount });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * The Publisher Block Lists of the Meta ad account a create for this project uses, for the brand-safety picker
+   * (#7418), camel-cased (`metaPublisherBlockListsFromPayload`). Answered on `global_marketing_ops` like
+   * {@link getMetaPixels}, and 404 while Meta brand safety is off (`canSetMetaBrandSafety`), since campaign-service
+   * answers the read with a 400 while its own flag is.
+   */
+  public async getMetaPublisherBlockLists(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'meta_publisher_block_lists';
+    if (!canSetMetaBrandSafety()) {
+      next(this.monitorDisabledError(operation));
+      return;
+    }
+    const projectSlug = this.requireMonitorProject(req, next, operation);
+    if (projectSlug === null) {
+      return;
+    }
+    try {
+      await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta block list read', META_PUBLISHER_BLOCK_LISTS_ACCESS_ERRORS);
+      const startTime = logger.startOperation(req, operation, { viaCampaignService: true });
+      const result: MetaPublisherBlockListsResult | null = metaPublisherBlockListsFromPayload(
+        await this.campaignServiceClient.listMetaPublisherBlockLists(req, projectSlug)
+      );
+      if (result === null) {
+        throw new MicroserviceError('campaign-service returned an unreadable Meta block list read.', 502, 'BAD_GATEWAY', {
+          operation,
+          service: 'campaign_controller',
+        });
+      }
+      logger.success(req, operation, startTime, { count: result.blockListCount });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * LinkedIn locations matching `?q=` for the Implement tab's location search (#5545), through campaign-service's
    * targeting typeahead (`search-linkedin-ads-targeting-entities`, `facet=locations`, #643). Unflagged upstream, and any
    * geo URN it returns is one a create accepts on either road, so there is no capability gate; `requireCampaignManager`
@@ -8614,7 +8703,8 @@ export class CampaignController {
     metaDelivery: MetaDeliveryOptions = {},
     metaFormat: MetaAdFormat | null = null,
     emailNoteLinks: readonly string[] | null = null,
-    storedIsNewsletter = false
+    storedIsNewsletter = false,
+    metaCreateControls: MetaCreateControls = {}
   ): Record<string, unknown> {
     const envelope: Record<string, unknown> = {};
     if (body?.hsToken) envelope['hsToken'] = body.hsToken;
@@ -8626,7 +8716,7 @@ export class CampaignController {
     if (linkedInConfig) envelope['linkedInConfig'] = linkedInConfig;
     if (body?.redditConfig) envelope['redditConfig'] = body.redditConfig;
 
-    const metaConfig = this.buildMetaConfig(body, metaTargeting, metaAdOptions, metaLeadFormIdToSend, metaDelivery, metaFormat);
+    const metaConfig = this.buildMetaConfig(body, metaTargeting, metaAdOptions, metaLeadFormIdToSend, metaDelivery, metaFormat, metaCreateControls);
     if (metaConfig) envelope['metaConfig'] = metaConfig;
 
     const microsoftConfig = this.buildMicrosoftConfig(body);
@@ -11341,7 +11431,8 @@ export class CampaignController {
    * `metaDeliveryOptionsToForward` checked (#5904 row 5), and the creative format: only the normalized one
    * `metaFormatToForward` checked (#6331). A variant's `videoAssetId` (#6332) is forwarded only while `canSetMetaVideo()`
    * (`metaVariantsToSend`): the create route refuses it on a Meta create while off, and drops it from a `metaConfig`
-   * riding along on a create that does not select Meta.
+   * riding along on a create that does not select Meta. The spend cap, brand safety and Advantage+ creative: only what
+   * `metaCreateControlsToForward` checked and compacted (#7418).
    */
   private buildMetaConfig(
     body: CampaignCreateRequest,
@@ -11349,7 +11440,8 @@ export class CampaignController {
     adOptions: MetaAdOptions = {},
     leadFormId: string | null = null,
     delivery: MetaDeliveryOptions = {},
-    format: MetaAdFormat | null = null
+    format: MetaAdFormat | null = null,
+    createControls: MetaCreateControls = {}
   ): Record<string, unknown> | null {
     if (!body?.metaConfig) return null;
 
@@ -11359,6 +11451,9 @@ export class CampaignController {
     delete rest.adSchedule;
     delete rest.frequencyCap;
     delete rest.format;
+    delete rest.spendCap;
+    delete rest.brandSafety;
+    delete rest.advantageCreative;
     for (const { key } of META_AD_OPTION_FIELDS) delete rest[key];
     return {
       ...rest,
@@ -11368,6 +11463,7 @@ export class CampaignController {
       ...(leadFormId !== null ? { leadFormId } : {}),
       ...delivery,
       ...(format !== null ? { format } : {}),
+      ...createControls,
       ...(rest.variants !== undefined ? { variants: metaVariantsToSend(rest.variants, canSetMetaVideo()) } : {}),
     };
   }
@@ -11446,6 +11542,36 @@ export class CampaignController {
       throw ServiceValidationError.forField(refusal.field, refusal.message, { operation, service: 'campaign_controller' });
     }
     return compactMetaAdOptions(meta);
+  }
+
+  /**
+   * The `metaConfig.spendCap`, `brandSafety` and `advantageCreative` a create sends (#7418):
+   *
+   * - a control present while this deployment does not send it (`canSetMetaSpendCap`, `canSetMetaBrandSafety`,
+   *   `canSetMetaAdvantageCreative`): 400, never a silent drop. `advantageCreative: false` is the default and passes;
+   * - a value that breaks campaign-service's rules (`metaCreateControlsRefusal`): 400 naming the field;
+   * - excluded block lists from a caller without `global_marketing_ops` on the project: 403; a check that cannot be
+   *   made: 503. They name lists of the ad account every foundation shares, and campaign-service checks the same
+   *   relation (lfx-v2-campaign-service#848);
+   * - otherwise the compacted fields (`compactMetaCreateControls`). The keys are spelled exactly: `metaConfigKeyVariant`
+   *   refused any other spelling first.
+   */
+  private async metaCreateControlsToForward(req: Request, projectSlug: string, body: CampaignCreateRequest): Promise<MetaCreateControls> {
+    const operation = 'campaign_create';
+    const meta = metaConfigRecord(body?.metaConfig);
+    if (!meta) return {};
+    const refusal = metaCreateControlsRefusal(meta, {
+      spendCap: canSetMetaSpendCap(),
+      brandSafety: canSetMetaBrandSafety(),
+      advantageCreative: canSetMetaAdvantageCreative(),
+    });
+    if (refusal !== null) {
+      throw ServiceValidationError.forField(refusal.field, refusal.message, { operation, service: 'campaign_controller' });
+    }
+    if (metaCreateControlsNameBlockLists(meta)) {
+      await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta block lists', META_PUBLISHER_BLOCK_LISTS_ACCESS_ERRORS);
+    }
+    return compactMetaCreateControls(meta);
   }
 
   /**
