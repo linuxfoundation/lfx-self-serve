@@ -5,8 +5,8 @@ import { Routes } from '@angular/router';
 import { CDP_COMPANY_DEFAULT_SECTION, CDP_COMPANY_SECTION_META } from '@lfx-one/shared/constants';
 
 /**
- * Pages of a CDP company, `/company/{CDP id}/{page}`. `overview`, `projects` and `people` are the Company Lens Overview,
- * Projects and People pages themselves, the pages a non-member company with an account gets, reading the same endpoints
+ * Pages of a CDP company, `/company/{CDP id}/{page}`. `overview`, `projects`, `people` and `contributions` are the Company
+ * Lens Overview, Projects, People and Code Contributions pages themselves, the pages a non-member company with an account gets, reading the same endpoints
  * by the CDP id. Every other section is routable:
  * which ones are off is the server's answer, delivered with the page, so an off section renders "off by design" in place.
  * Titles are static — a CDP company's name never reaches the document title before the server has answered.
@@ -33,7 +33,7 @@ export const CDP_COMPANY_ROUTES: Routes = [
   {
     path: 'contributions',
     data: { lens: 'org', title: CDP_COMPANY_SECTION_META.contributions.label },
-    loadComponent: () => import('./cdp-company-contributions/cdp-company-contributions.component').then((m) => m.CdpCompanyContributionsComponent),
+    loadComponent: () => import('../org/org-contributions/org-contributions.component').then((m) => m.OrgContributionsComponent),
   },
   {
     path: 'profile',

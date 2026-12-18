@@ -100,6 +100,7 @@ import {
   servedOrgScopeForCaption,
 } from '@lfx-one/shared/utils';
 import { AccountContextService } from '@services/account-context.service';
+import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
 import { OrgLensOrgScopeService } from '@services/org-lens-org-scope.service';
 import { OrgLensEmptyStateService } from '@services/org-lens-empty-state.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
@@ -143,6 +144,8 @@ import {
 })
 export class OrgContributionsComponent {
   private readonly accountContext = inject(AccountContextService);
+  // The company on screen: the selected account, or a CDP company (`/company/{CDP id}/contributions`, lfx-self-serve#6612).
+  private readonly lensCompany = inject(OrgOverviewCompanyService);
   private readonly orgScopeService = inject(OrgLensOrgScopeService);
   private readonly dataService = inject(ContributionsService);
   private readonly drawer = inject(PersonDetailDrawerService);
@@ -152,6 +155,17 @@ export class OrgContributionsComponent {
   private readonly orgRoleGrantsService = inject(OrgRoleGrantsService);
   protected readonly emptyState = inject(OrgLensEmptyStateService);
   protected readonly isEmployeeView = inject(OrgLensViewModeService).isEmployeeView;
+  /**
+   * A CDP company (lfx-self-serve#6612): LF staff only, counts only. It has no role grants, no roll-up and no related
+   * organizations, and its tables already leave out CDP team members, so the team-member and organization-scope filters
+   * do not apply to it.
+   */
+  protected readonly isCdp = this.lensCompany.isCdp;
+  /**
+   * The employee filter and the person panel are off in the all employee view and for a CDP company. The Commits feed is
+   * off in the all employee view only: a CDP company's commits name the committer, with no employee filter or panel.
+   */
+  protected readonly hidesPeople = computed(() => this.isEmployeeView() || this.isCdp());
 
   protected readonly dateRangeOptions: OrgLensTimeRangeOption[] = [...ORG_LENS_TIME_RANGE_OPTIONS];
   protected readonly pageSizeOptions: number[] = [...CONTRIBUTIONS_PAGE_SIZE_OPTIONS];
@@ -207,13 +221,16 @@ export class OrgContributionsComponent {
   // The last name each employee id was listed under, so a pick the foundation-narrowed options drop keeps its label.
   private readonly employeeLabels = new Map<string, string>();
 
-  // Page-level state (e.g. `contractor-no-grant`, `could-not-load`) replacing the page, or null when it renders.
-  protected readonly pageState = this.emptyState.pageState;
+  // Page-level state (e.g. `contractor-no-grant`, `could-not-load`) replacing the page, or null when it renders. A CDP
+  // company's page is decided by the CDP shell, so no account page state applies to it.
+  protected readonly pageState = computed(() => (this.isCdp() ? null : this.emptyState.pageState()));
+  protected readonly settled = computed(() => this.isCdp() || this.emptyState.settled());
   protected readonly correlationId = this.orgRoleGrantsService.correlationId;
 
-  protected readonly isRollUp = this.accountContext.isRollUp;
-  protected readonly hasCompany = computed(() => !!this.accountContext.selectedAccount().uid);
-  protected readonly companyName = computed(() => this.accountContext.selectedAccount().accountName);
+  protected readonly isRollUp = computed(() => !this.isCdp() && this.accountContext.isRollUp());
+  private readonly companyKey = computed(() => this.lensCompany.company().lensKey);
+  protected readonly hasCompany = computed(() => !!this.companyKey());
+  protected readonly companyName = computed(() => this.lensCompany.company().name);
 
   // The resolved org the Employees selection belongs to (null until the first org resolves); the org-change clear moves it.
   private readonly employeesOrgUid = signal<string | null>(null);
@@ -231,7 +248,7 @@ export class OrgContributionsComponent {
 
   private readonly organizations = computed<readonly OrgLensRowOrganization[] | null>(() => {
     const served = this.servedOrganizations();
-    return served && this.isRollUp() && served.orgUid === this.accountContext.selectedAccount().uid ? served.organizations : null;
+    return served && this.isRollUp() && served.orgUid === this.companyKey() ? served.organizations : null;
   });
   private readonly pickedCompany = computed(() => this.filterValues().company ?? '');
   protected readonly company: Signal<string | null> = computed(() => {
@@ -267,10 +284,7 @@ export class OrgContributionsComponent {
   protected readonly moreFiltersExpanded = signal(false);
   protected readonly hiddenFilterCount: Signal<number> = computed(() => this.initHiddenFilterCount());
 
-  private readonly orgUid$ = toObservable(this.accountContext.selectedAccount).pipe(
-    map((account) => account.uid),
-    distinctUntilChanged()
-  );
+  private readonly orgUid$ = toObservable(this.companyKey).pipe(distinctUntilChanged());
 
   protected readonly response: Signal<OrgContributionsResponse> = this.initResponse();
 
@@ -456,7 +470,7 @@ export class OrgContributionsComponent {
   }
 
   protected openCommitterPanel(commit: OrgContributionCommitRowVm): void {
-    if (!commit.personKey) {
+    if (!commit.personKey || this.hidesPeople()) {
       return;
     }
     const query = this.query();
@@ -536,7 +550,7 @@ export class OrgContributionsComponent {
     const values = this.filterValues();
     const selectionOrgUid = this.employeesOrgUid();
     // Between an org change and its clear, the selection still holds the previous org's people: send none.
-    const staleEmployees = selectionOrgUid !== null && selectionOrgUid !== this.accountContext.selectedAccount().uid;
+    const staleEmployees = selectionOrgUid !== null && selectionOrgUid !== this.companyKey();
     const companySortRefused = !this.isRollUp();
     const repoSortRefused = companySortRefused && this.sort() === ORG_CONTRIBUTIONS_COMPANY_SORT;
     const commitSortRefused = companySortRefused && this.commitSort() === ORG_CONTRIBUTIONS_COMPANY_SORT;
@@ -551,8 +565,8 @@ export class OrgContributionsComponent {
       foundation: values.foundation ?? '',
       // The controls are already trimmed in the constructor; clamp again so the request can never exceed the server's cap.
       projects: (values.projects ?? []).slice(0, CONTRIBUTIONS_MAX_FILTER_VALUES),
-      // The employee filter lists named people, so the all employee view never sends it (the server answers 403 to it).
-      employees: staleEmployees || this.isEmployeeView() ? [] : (values.employees ?? []).slice(0, CONTRIBUTIONS_MAX_FILTER_VALUES),
+      // The employee filter lists named people, so the all employee view and a CDP company never send it (the server refuses it).
+      employees: staleEmployees || this.hidesPeople() ? [] : (values.employees ?? []).slice(0, CONTRIBUTIONS_MAX_FILTER_VALUES),
       teamMembers: values.teamMembers ?? DEFAULT_ORG_TEAM_MEMBERS,
       orgScope: values.orgScope ?? DEFAULT_ORG_SCOPE,
       sort: repoSortRefused ? 'commits' : this.sort(),
@@ -572,8 +586,7 @@ export class OrgContributionsComponent {
       query.foundation.length > 0 ||
       query.projects.length > 0 ||
       query.employees.length > 0 ||
-      query.teamMembers !== DEFAULT_ORG_TEAM_MEMBERS ||
-      query.orgScope !== DEFAULT_ORG_SCOPE ||
+      (!this.isCdp() && (query.teamMembers !== DEFAULT_ORG_TEAM_MEMBERS || query.orgScope !== DEFAULT_ORG_SCOPE)) ||
       this.pickedCompany().length > 0 ||
       !sameOrgCommitFilters(query, DEFAULT_ORG_COMMIT_FILTERS)
     );
@@ -583,14 +596,15 @@ export class OrgContributionsComponent {
     const query = this.query();
     return [
       orgCodeFilterValues(query).metric !== DEFAULT_ORG_CODE_MEASURE,
-      query.teamMembers !== DEFAULT_ORG_TEAM_MEMBERS,
-      query.orgScope !== DEFAULT_ORG_SCOPE,
+      !this.isCdp() && query.teamMembers !== DEFAULT_ORG_TEAM_MEMBERS,
+      !this.isCdp() && query.orgScope !== DEFAULT_ORG_SCOPE,
     ].filter(Boolean).length;
   }
 
   private initWindowCaption(): string {
     const query = this.query();
-    const orgScope = servedOrgScopeForCaption(query.orgScope, this.orgScopeInfo());
+    // A CDP company is one crowd.dev organization, and its tables hold only the activity LFX Insights counts.
+    const orgScope = this.isCdp() ? 'insights' : servedOrgScopeForCaption(query.orgScope, this.orgScopeInfo());
     const window = describeContributionsWindow(query.dateRange);
     if (!this.isRollUp()) return describeContributionsCaption({ ...query, orgScope }, this.companyName(), window);
     const company = this.company();
@@ -599,7 +613,7 @@ export class OrgContributionsComponent {
   }
 
   private initRollUpOrgScope(): Signal<OrgLensOrgScope | null> {
-    const request = computed(() => ({ orgUid: this.accountContext.selectedAccount().uid, rollUp: this.isRollUp(), company: this.company() ?? '' }));
+    const request = computed(() => ({ orgUid: this.companyKey(), rollUp: this.isRollUp(), company: this.company() ?? '' }));
     return toSignal(
       toObservable(request).pipe(
         distinctUntilChanged((a, b) => a.orgUid === b.orgUid && a.rollUp === b.rollUp && a.company === b.company),
@@ -613,11 +627,12 @@ export class OrgContributionsComponent {
     // The org and the query are read together, so an org change and the Employees it drops reach one request.
     // The request waits for the role-grants answer: until it lands the view mode is not known, and a `?view=commits` or
     // `?employees=` link would send what the server refuses an all employee view caller (403) before the page switches.
+    // A CDP company has no role grants: its person-level parts are off from the start.
     const request = computed(() => ({
-      orgUid: this.accountContext.selectedAccount().uid,
+      orgUid: this.companyKey(),
       query: this.query(),
       company: this.company() ?? '',
-      ready: this.orgRoleGrantsService.loaded(),
+      ready: this.isCdp() || this.orgRoleGrantsService.loaded(),
     }));
     return toSignal(
       combineLatest([

@@ -388,7 +388,7 @@
           -->
           <div role="status" aria-live="polite" class="sr-only" data-testid="planning-saved-brief-live">{{ savedBriefAnnouncement() }}</div>
 
-          @if (savedBrief(); as saved) {
+          @if (offeredBrief(); as saved) {
             <div class="flex items-start gap-3 rounded-md border border-blue-200 bg-blue-50 px-3 py-2" data-testid="planning-saved-brief">
               <i class="fa-light fa-rotate-left mt-0.5 text-blue-600" aria-hidden="true"></i>
               <div class="flex flex-col gap-2">
@@ -419,8 +419,9 @@
             </div>
           }
 
-          <!-- Amber, not blue: unlike the offer above, this one says generating will REPLACE something. -->
-          @if (savedBriefWarning(); as warning) {
+          <!-- Amber, not blue: unlike the offer above, this one says generating will REPLACE something.
+               Not for a brief found but not offered (#7313, rule 1): its warnings speak of restoring it. -->
+          @if ((savedBrief() === null || offeredBrief()) && savedBriefWarning(); as warning) {
             <p class="text-xs text-amber-700" data-testid="planning-saved-brief-warning">
               <i class="fa-light fa-triangle-exclamation mr-1" aria-hidden="true"></i>{{ warning }}
             </p>
@@ -967,7 +968,8 @@
       The saved-brief offer on the review step (#5492). Either the input step's offer, which survives
       generation, or a brief `lookUpGeneratedSlug` found under the generator's slug, which is the one the
       save is keyed on. The input step's banner is gone with that step, so its actions are offered here
-      too. Only when the offer is stored under the generated slug and is not this session's own
+      too, while the brief covers every ticked platform (`offeredBrief`, #7313 rule 1). A brief that lacks
+      one offers no actions: the banner only says Proceed adds this brief's platforms to it. Only when the offer is stored under the generated slug and is not this session's own
       (`savedBriefBlocksSave`) does it say the generated brief can't be saved over it; no other offer stops
       the save. Its live region sits above this step's @if: see there.
     -->
@@ -978,7 +980,13 @@
           <p class="text-xs text-blue-900">
             A brief was already saved for <span class="font-medium">{{ saved.eventDetails.name || saved.eventDetails.slug }}</span
             >.
-            @if (!savedBriefBlocksSave()) {
+            @if (!offeredBrief() && notOfferedSavedBriefMerges()) {
+              It lacks a platform ticked here, so if you proceed with this one, its platforms are added to the saved brief and its other platforms keep their
+              copy. Where it already has a ticked platform or Google campaign type, Implement asks before saving over it, unless you saved, restored or opened
+              that brief here.
+            } @else if (!offeredBrief()) {
+              It is saved under another event address and lacks a platform ticked here, so if you proceed with this one it is saved separately.
+            } @else if (!savedBriefBlocksSave()) {
               @if (isEmailLike()) {
                 Restore it if you want it instead of this one.
               } @else {
@@ -991,23 +999,30 @@
               already has is not saved over: open the saved brief to edit it instead.
             }
           </p>
-          @if (savedBriefWarning(); as warning) {
+          @if (offeredBrief() && savedBriefWarning(); as warning) {
             <p class="text-xs text-amber-700" data-testid="planning-review-saved-brief-warning">
               <i class="fa-light fa-triangle-exclamation mr-1" aria-hidden="true"></i>{{ warning }}
             </p>
           }
-          <div class="flex flex-wrap items-center gap-2">
-            @if (!isEmailLike()) {
+          @if (offeredBrief()) {
+            <div class="flex flex-wrap items-center gap-2">
+              @if (!isEmailLike()) {
+                <lfx-button
+                  label="Open to edit"
+                  size="small"
+                  icon="fa-light fa-pen-to-square"
+                  (click)="openSavedBriefToEdit()"
+                  ariaLabel="Open the saved brief to edit it"
+                  data-testid="planning-review-open-saved-brief" />
+              }
               <lfx-button
-                label="Open to edit"
+                label="Restore saved brief"
                 size="small"
-                icon="fa-light fa-pen-to-square"
-                (click)="openSavedBriefToEdit()"
-                ariaLabel="Open the saved brief to edit it"
-                data-testid="planning-review-open-saved-brief" />
-            }
-            <lfx-button label="Restore saved brief" size="small" [outlined]="true" (click)="restoreSavedBrief()" data-testid="planning-review-restore-brief" />
-          </div>
+                [outlined]="true"
+                (click)="restoreSavedBrief()"
+                data-testid="planning-review-restore-brief" />
+            </div>
+          }
         </div>
       </div>
     } @else if (!editingExistingBrief() && savedBriefWarningBlocksSave() && savedBriefWarning(); as warning) {
