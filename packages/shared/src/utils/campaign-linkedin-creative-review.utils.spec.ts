@@ -142,6 +142,11 @@ describe('linkedInCreativeReviewBadge', () => {
       { label: 'Ads rejected', tone: 'warning', detail: "1 ad rejected by LinkedIn's review: Landing page" },
     ],
     [
+      'a serving campaign with a rejected ad and a held one, naming only the rejection',
+      review({ serving: 1, rejected: 1, held: 1, rejectionReasons: ['SPAM'], holdReasons: ['form_hold'] }),
+      { label: 'Ads rejected', tone: 'warning', detail: "1 ad rejected by LinkedIn's review: Spam" },
+    ],
+    [
       'a campaign-level hold with rejected ads',
       review({ servingState: 'campaign_hold', campaignHold: 1, rejected: 2 }),
       { label: 'Ads rejected', tone: 'warning', detail: "2 ads rejected by LinkedIn's review" },

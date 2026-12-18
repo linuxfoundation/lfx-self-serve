@@ -64,7 +64,7 @@ In the LinkedIn campaign table on **Monitor**, a campaign whose ads LinkedIn is 
 - **Serving hold** (red): LinkedIn holds every ad, for a rejection or a hold of its own, such as **Lead form hold** or **Content quality hold**. The line says how many ads are rejected, held and in review.
 - **In review** (blue): every ad is still in LinkedIn's review, so nothing is serving yet.
 - **Ads paused** (grey): the campaign is active but none of its ads is: they are paused, drafts or archived. Any rejected, held or in-review ads are named too.
-- **Ads rejected** (amber): the campaign is serving, but some of its ads were rejected, with the reasons.
+- **Ads rejected** (amber): some of the campaign's ads were rejected, with the reasons, but its other ads are serving or held only by the campaign's own budget or dates.
 
 A campaign that is serving normally has no badge, and neither does one LinkedIn's ad review was not read for, such as a paused campaign or one with no ads. The same findings appear as action items on **Optimize**: fix or replace a rejected ad in LinkedIn Campaign Manager.
 

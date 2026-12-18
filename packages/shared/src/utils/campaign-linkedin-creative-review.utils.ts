@@ -68,11 +68,15 @@ function ads(n: number): string {
   return n === 1 ? '1 ad' : `${n} ads`;
 }
 
-/** ": reason, reason" for the review's rejection and LinkedIn-own hold reasons, at most a few, or "" when there are none. */
-function reasonsSuffix(review: LinkedInCreativeReview): string {
+/**
+ * ": reason, reason" for the review's rejection reasons and, with `holds`, its LinkedIn-own hold reasons, at most a few,
+ * or "" when there are none. A badge that says only "rejected" passes `holds: false`, so a hold is never read as a
+ * rejection.
+ */
+function reasonsSuffix(review: LinkedInCreativeReview, holds: boolean): string {
   const reasons = [
     ...review.rejectionReasons.map(linkedInReasonLabel),
-    ...review.holdReasons.map((reason) => LINKEDIN_CREATIVE_HOLD_REASON_LABELS[reason] ?? linkedInReasonLabel(reason)),
+    ...(holds ? review.holdReasons.map((reason) => LINKEDIN_CREATIVE_HOLD_REASON_LABELS[reason] ?? linkedInReasonLabel(reason)) : []),
   ];
   if (reasons.length === 0) {
     return '';
@@ -105,10 +109,11 @@ export function linkedInCreativeReviewBadge(review: LinkedInCreativeReview | und
   if (!review) {
     return null;
   }
-  const reasons = reasonsSuffix(review);
+  const rejections = reasonsSuffix(review, false);
+  const reasons = reasonsSuffix(review, true);
   switch (review.servingState) {
     case 'all_rejected':
-      return { label: 'Ads rejected', tone: 'danger', detail: `All ${ads(review.rejected)} rejected by LinkedIn's review${reasons}` };
+      return { label: 'Ads rejected', tone: 'danger', detail: `All ${ads(review.rejected)} rejected by LinkedIn's review${rejections}` };
     case 'ads_held':
       if (review.rejected === 0 && review.held === 0) {
         return { label: 'In review', tone: 'info', detail: `No ad is serving yet: ${ads(review.inReview)} in LinkedIn's review` };
@@ -132,6 +137,8 @@ export function linkedInCreativeReviewBadge(review: LinkedInCreativeReview | und
       return { label: 'Ads paused', tone: 'neutral', detail: `No ad is serving: ${others ? `${paused}, ${others}` : paused}${reasons}` };
     }
     default:
-      return review.rejected > 0 ? { label: 'Ads rejected', tone: 'warning', detail: `${ads(review.rejected)} rejected by LinkedIn's review${reasons}` } : null;
+      return review.rejected > 0
+        ? { label: 'Ads rejected', tone: 'warning', detail: `${ads(review.rejected)} rejected by LinkedIn's review${rejections}` }
+        : null;
   }
 }

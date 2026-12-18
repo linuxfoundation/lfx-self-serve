@@ -1194,26 +1194,6 @@ export class MonitoringTabComponent implements OnInit {
     });
   }
 
-  /** A LinkedIn row's ad review badge (#874), with its classes; null when the review is absent or flags nothing. */
-  private linkedInReviewBadge(camp: LinkedInCampaignMetrics): AccountMonitorCampaignRowView['reviewBadge'] {
-    const badge = linkedInCreativeReviewBadge(camp.creativeReview);
-    return badge ? { ...badge, className: this.linkedInReviewBadgeClass(badge.tone) } : null;
-  }
-
-  private linkedInReviewBadgeClass(tone: LinkedInCreativeReviewTone): string {
-    const base = 'inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium';
-    switch (tone) {
-      case 'danger':
-        return `${base} bg-red-50 text-red-700`;
-      case 'warning':
-        return `${base} bg-amber-50 text-amber-700`;
-      case 'info':
-        return `${base} bg-blue-50 text-blue-700`;
-      default:
-        return `${base} bg-gray-100 text-gray-600`;
-    }
-  }
-
   private initRedditView(): Signal<AccountMonitorPanelView | null> {
     return computed(() => {
       const data = this.redditData();
@@ -2335,6 +2315,26 @@ export class MonitoringTabComponent implements OnInit {
       return (n: number): string => formatter.format(n);
     } catch {
       return null;
+    }
+  }
+
+  /** A LinkedIn row's ad review badge (#874), with its classes; null when the review is absent or flags nothing. */
+  private linkedInReviewBadge(camp: LinkedInCampaignMetrics): AccountMonitorCampaignRowView['reviewBadge'] {
+    const badge = linkedInCreativeReviewBadge(camp.creativeReview);
+    return badge ? { ...badge, className: this.linkedInReviewBadgeClass(badge.tone) } : null;
+  }
+
+  private linkedInReviewBadgeClass(tone: LinkedInCreativeReviewTone): string {
+    const base = 'inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium';
+    switch (tone) {
+      case 'danger':
+        return `${base} bg-red-50 text-red-700`;
+      case 'warning':
+        return `${base} bg-amber-50 text-amber-700`;
+      case 'info':
+        return `${base} bg-blue-50 text-blue-700`;
+      default:
+        return `${base} bg-gray-100 text-gray-600`;
     }
   }
 
