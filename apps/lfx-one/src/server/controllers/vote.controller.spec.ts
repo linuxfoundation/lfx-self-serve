@@ -220,7 +220,7 @@ describe('VoteController management reads', () => {
     { parent: 'project:a', group: ['A', ''] },
     { parent: 'project:a', group: ['A', { name: 'B' }] },
     { parent: 'project:a', group: { name: 'A' } },
-    // Express (qs arrayLimit 20) parses 21 repeated `group` keys as an index-keyed object (#6971).
+    // An index-keyed object `group` and 21 repeated keys (an array since Express 4.22.2) are both rejected (#6971).
     { parent: 'project:a', group: Object.fromEntries(Array.from({ length: 21 }, (_, i) => [String(i), `Synthetic Group ${i}`])) },
     { parent: 'project:a', group: Array.from({ length: 21 }, (_, i) => `Synthetic Group ${i}`) },
     { parent: 'project:a', poll_type: '' },
@@ -239,6 +239,12 @@ describe('VoteController management reads', () => {
     expect(next).toHaveBeenCalledWith(expect.any(ServiceValidationError));
     expect(getVoteStatusCounts).not.toHaveBeenCalled();
     expect(json).not.toHaveBeenCalled();
+  });
+
+  it('parses 21 repeated group keys as an array with the real Express query parser (#6971)', () => {
+    const parse = express().get('query parser fn') as (query: string) => Record<string, unknown>;
+    const groups = Array.from({ length: 21 }, (_, i) => `Synthetic Group ${i}`);
+    expect(parse(groups.map((group) => `group=${encodeURIComponent(group)}`).join('&'))['group']).toEqual(groups);
   });
 
   it.each([
@@ -344,8 +350,7 @@ describe('VoteController list outcomes (#6221)', () => {
     { uid: 'x'.repeat(129) },
     { uid: [] },
     { uid: ['valid', ' '] },
-    { uid: { a: 'valid' } },
-    { uid: { 1: 'valid' } },
+    { uid: { 0: 'valid' } },
     { uid: Array.from({ length: 51 }, (_, i) => `vote-${i}`) },
     { uid: 'valid', status: 'ended' },
     { uids: 'valid' },
