@@ -12,6 +12,7 @@
     size="large"
     icon="fa-light fa-users"
     fullWidth
+    [disabled]="!context.canViewGuests()"
     (click)="context.tab.set('guests')"
     data-testid="meeting-details-guests-summary">
     @if (context.meeting().registrant_count !== undefined) {

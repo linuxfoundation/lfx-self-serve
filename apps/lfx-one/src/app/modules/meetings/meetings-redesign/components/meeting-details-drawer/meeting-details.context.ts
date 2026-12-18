@@ -40,6 +40,7 @@ import {
   merge,
   Observable,
   of,
+  scan,
   startWith,
   Subject,
   Subscription,
@@ -72,6 +73,8 @@ export class MeetingDetailsContext {
   private readonly registered = signal(false);
   /** Emits on `retryLoad` to fetch the meeting again. */
   private readonly reload$ = new Subject<void>();
+  /** Emits on `markRegistered` to read the invited total again, now and after 1s while the registration indexes (#7197). */
+  private readonly guestFactsRefresh$ = new Subject<void>();
   private readonly loadErrorState = signal(false);
   private readonly retryingState = signal(false);
 
@@ -168,10 +171,11 @@ export class MeetingDetailsContext {
     this.startClock();
   }
 
-  /** Records a registration made from the drawer and reloads the list behind it. */
+  /** Records a registration made from the drawer, reads the invited total again and reloads the list behind it. */
   public markRegistered(): void {
     this.meetingService.clearRemovedRegistration(this.row().meeting.id);
     this.registered.set(true);
+    this.guestFactsRefresh$.next();
     this.refreshList();
   }
 
@@ -278,7 +282,21 @@ export class MeetingDetailsContext {
         )
       )
     );
-    const fresh$ = combineLatest([detail$.pipe(startWith(row.meeting)), this.guestFacts(row.meeting).pipe(startWith({}))]).pipe(
+    // A registration made here changes the total, so it is read again now and after 1s, as `refreshParticipants` does (#7197).
+    const refreshedFacts$ = this.guestFactsRefresh$.pipe(
+      switchMap(() =>
+        timer(0, 1000).pipe(
+          take(2),
+          switchMap(() => this.readGuestFacts(row.meeting.id))
+        )
+      )
+    );
+    const facts$ = merge(this.guestFacts(row.meeting), refreshedFacts$).pipe(
+      // A later read that omits a fact keeps the earlier one.
+      scan((facts: Partial<Meeting>, next: Partial<Meeting>): Partial<Meeting> => ({ ...facts, ...next }), {}),
+      startWith({})
+    );
+    const fresh$ = combineLatest([detail$.pipe(startWith(row.meeting)), facts$]).pipe(
       // Keeps the same object when there is nothing to merge, so readers of the meeting do not re-run.
       map(([meeting, facts]): Meeting => (Object.keys(facts).length ? { ...meeting, ...facts } : meeting))
     );
@@ -292,8 +310,13 @@ export class MeetingDetailsContext {
    */
   private guestFacts(meeting: Meeting): Observable<Partial<Meeting>> {
     if (meeting.can_view_guests !== undefined || (!meeting.organizer && !meeting.invited)) return EMPTY;
+    return this.readGuestFacts(meeting.id);
+  }
+
+  /** Reads the count-only, host-only guest facts of a meeting; a failure emits nothing, so the facts already shown stay. */
+  private readGuestFacts(meetingId: string): Observable<Partial<Meeting>> {
     // The narrower opt-in skips the join page's own RSVPs and timeline, which the drawer reads elsewhere.
-    return this.meetingService.getPublicMeeting(meeting.id, null, PUBLIC_MEETING_INCLUDE_GUEST_FACTS).pipe(
+    return this.meetingService.getPublicMeeting(meetingId, null, PUBLIC_MEETING_INCLUDE_GUEST_FACTS).pipe(
       map((response): Partial<Meeting> => {
         const facts: Partial<Meeting> = {};
         // Only full-access tiers return the meeting itself rather than its anonymous copy.
@@ -305,7 +328,7 @@ export class MeetingDetailsContext {
         return facts;
       }),
       catchError((error: unknown) => {
-        console.error(`Failed to load the guest facts of meeting ${meeting.id} for its details drawer:`, error);
+        console.error(`Failed to load the guest facts of meeting ${meetingId} for its details drawer:`, error);
         return EMPTY;
       })
     );
