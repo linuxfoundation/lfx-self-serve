@@ -321,6 +321,8 @@ export interface GoogleCopyWarningInput {
    * for the headlines rather than beside them.
    */
   longHeadlines?: readonly unknown[];
+  /** Whether Google tries the headlines as alternatives for one slot (a responsive display ad, #7399) rather than showing several together. */
+  headlinesAlternate?: boolean;
   /** The Search ad's display paths, path 1 first; empty for other ads. Path 2 is judged only beside a path 1, as Google shows it. */
   paths?: readonly unknown[];
   /** How many sitelinks the Search campaign carries; left out for ads that take none, which are not judged on it (#7084). */
@@ -344,6 +346,8 @@ export interface GoogleDisplayCopyWarningInput {
   eventName: string;
   ads: readonly GoogleDisplayCopyWarningAd[];
   widths: { headline: number; longHeadline: number; description: number };
+  /** The most headlines and descriptions an ad takes; a list over its count is not judged, as Create refuses it anyway. */
+  maxCounts: { headline: number; description: number };
 }
 
 /**

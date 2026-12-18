@@ -139,7 +139,9 @@ export function googleCopyWarnings(input: GoogleCopyWarningInput): GoogleCopyWar
       if (nearDuplicate(headlines[i], headlines[j], eventWords)) {
         warnings.push({
           rule: 'near-duplicate',
-          message: `Headlines "${headlines[i]}" and "${headlines[j]}" say nearly the same thing. Google can show them side by side, so give one a different job.`,
+          message: input.headlinesAlternate
+            ? `Headlines "${headlines[i]}" and "${headlines[j]}" say nearly the same thing. Google tries them as alternatives, so make each a distinct option.`
+            : `Headlines "${headlines[i]}" and "${headlines[j]}" say nearly the same thing. Google can show them side by side, so give one a different job.`,
         });
       }
     }
@@ -155,11 +157,17 @@ export function googleCopyWarnings(input: GoogleCopyWarningInput): GoogleCopyWar
 
   for (const description of descriptions) {
     const ordinary = withoutAll(ordinaryWords(description), eventWords);
-    const restated = headlines.find((headline) => sharedCount(withoutAll(contentWords(headline), eventWords), ordinary) >= 2);
-    if (restated !== undefined) {
+    const repeats = (headline: string): boolean => sharedCount(withoutAll(contentWords(headline), eventWords), ordinary) >= 2;
+    const restated = headlines.find(repeats);
+    // A long headline can show beside the description too (#7399), so a description repeating it is the same redundancy.
+    const restatedLong = restated === undefined ? longHeadlines.find(repeats) : undefined;
+    if (restated !== undefined || restatedLong !== undefined) {
       warnings.push({
         rule: 'restates-headline',
-        message: `Description "${description}" repeats headline "${restated}". Give it a different reason to register.`,
+        message:
+          restated === undefined
+            ? `Description "${description}" repeats the long headline "${restatedLong}". Give it a different reason to register.`
+            : `Description "${description}" repeats headline "${restated}". Give it a different reason to register.`,
       });
     }
   }
@@ -223,13 +231,15 @@ export function googleDisplayCopyWarnings(input: GoogleDisplayCopyWarningInput):
   return input.ads.flatMap((ad, index) => {
     const creative: Record<string, unknown> =
       ad.creative !== null && typeof ad.creative === 'object' && !Array.isArray(ad.creative) ? (ad.creative as Record<string, unknown>) : {};
-    const list = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
+    // A list over its count is refused at Create already; judging it would only multiply pair warnings, so it is skipped.
+    const list = (value: unknown, max: number): readonly unknown[] => (Array.isArray(value) && value.length <= max ? value : []);
     const warnings = googleCopyWarnings({
       programType: input.programType,
       eventName: input.eventName,
-      headlines: list(creative['headlines']),
+      headlines: list(creative['headlines'], input.maxCounts.headline),
       longHeadlines: [creative['longHeadline']],
-      descriptions: list(creative['descriptions']),
+      descriptions: list(creative['descriptions'], input.maxCounts.description),
+      headlinesAlternate: true,
       widths: input.widths,
     });
     if (ad.groupName === undefined) return warnings;

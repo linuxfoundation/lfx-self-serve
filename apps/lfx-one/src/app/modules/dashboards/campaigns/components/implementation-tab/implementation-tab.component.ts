@@ -13803,8 +13803,9 @@ export class ImplementationTabComponent implements OnInit {
         if (section.channel === 'display') {
           const groups = this.googleDisplayAdGroupsPayload().displayAdGroups;
           const ads = groups?.map((group) => ({ groupName: group.name, creative: group.creative })) ?? (creative === undefined ? [] : [{ creative }]);
-          const displayWidth = (control: string, fallback: number): number =>
-            this.displayAdGroupFields.find((field) => field.control === control)?.width ?? fallback;
+          const displayField = (control: string): GoogleCreativeSectionField | undefined =>
+            this.displayAdGroupFields.find((field) => field.control === control);
+          const displayWidth = (control: string, fallback: number): number => displayField(control)?.width ?? fallback;
           const display = googleDisplayCopyWarnings({
             programType: this.briefData()?.programType,
             eventName,
@@ -13813,6 +13814,10 @@ export class ImplementationTabComponent implements OnInit {
               headline: displayWidth('headlines', CAMPAIGN_CHAR_LIMITS.searchHeadline),
               longHeadline: displayWidth('longHeadline', CAMPAIGN_CHAR_LIMITS.searchDescription),
               description: displayWidth('descriptions', CAMPAIGN_CHAR_LIMITS.searchDescription),
+            },
+            maxCounts: {
+              headline: displayField('headlines')?.max ?? Number.POSITIVE_INFINITY,
+              description: displayField('descriptions')?.max ?? Number.POSITIVE_INFINITY,
             },
           });
           if (display.length > 0) warningsByChannel.display = display;

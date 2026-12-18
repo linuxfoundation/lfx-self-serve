@@ -189,7 +189,9 @@ describe('googleDisplayCopyWarnings (#7399)', () => {
     longHeadline: FULL_LONG,
     descriptions: ['Learn to build, secure and scale AI agents in production from the teams who ship them.'],
   };
-  const judge = (ads: GoogleDisplayCopyWarningAd[]) => googleDisplayCopyWarnings({ eventName: 'AGNTCon + MCPCon North America 2027', ads, widths: WIDTHS });
+  const MAX_COUNTS = { headline: 5, description: 5 };
+  const judge = (ads: GoogleDisplayCopyWarningAd[]) =>
+    googleDisplayCopyWarnings({ eventName: 'AGNTCon + MCPCon North America 2027', ads, widths: WIDTHS, maxCounts: MAX_COUNTS });
 
   it('leaves a well-written ad alone', () => {
     expect(judge([{ creative: AD }])).toEqual([]);
@@ -227,6 +229,28 @@ describe('googleDisplayCopyWarnings (#7399)', () => {
     expect(message(undefined)).not.toContain('long headlines');
   });
 
+  it('asks for distinct alternatives, since a display ad tries its headlines in one slot', () => {
+    const message = judge([{ creative: { ...AD, headlines: ['Register for AGNTCon 2027', 'Register for MCPCon 2027'] } }]).find(
+      (warning) => warning.rule === 'near-duplicate'
+    )?.message;
+    expect(message).toContain('tries them as alternatives');
+    expect(message).not.toContain('side by side');
+  });
+
+  it('flags a description that repeats only the long headline', () => {
+    const description = 'Meet the engineers building agentic systems, then stay for the evening reception.';
+    expect(judge([{ creative: { ...AD, descriptions: [description] } }]).map((warning) => warning.message)).toContain(
+      `Description "${description}" repeats the long headline "${FULL_LONG}". Give it a different reason to register.`
+    );
+  });
+
+  it('skips a list over its count but still judges the rest of the ad', () => {
+    const headlines = Array.from({ length: 6 }, (_, i) => `Register for AGNTCon 2027 day ${i}`);
+    const rules = judge([{ creative: { ...AD, headlines, longHeadline: 'Get hired' } }]).map((warning) => warning.rule);
+    expect(rules).not.toContain('near-duplicate');
+    expect(rules).toContain('job-promise');
+  });
+
   it("judges each named ad group's ad, its warnings led by its position and name", () => {
     const warnings = judge([
       { groupName: 'Prospecting', creative: AD },
@@ -239,7 +263,13 @@ describe('googleDisplayCopyWarnings (#7399)', () => {
   it("reads an ad that is not an object as no copy, and leaves a course's ads alone", () => {
     expect(judge([{ creative: null }, { creative: ['x'] }, { groupName: 'A', creative: 'x' }])).toEqual([]);
     expect(
-      googleDisplayCopyWarnings({ programType: 'education', eventName: '', ads: [{ creative: { ...AD, longHeadline: 'Short' } }], widths: WIDTHS })
+      googleDisplayCopyWarnings({
+        programType: 'education',
+        eventName: '',
+        ads: [{ creative: { ...AD, longHeadline: 'Short' } }],
+        widths: WIDTHS,
+        maxCounts: MAX_COUNTS,
+      })
     ).toEqual([]);
   });
 });
