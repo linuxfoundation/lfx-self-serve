@@ -83,6 +83,7 @@ describe('MeetingDetailsToolsComponent', () => {
   let applySummaryChange: ReturnType<typeof vi.fn>;
   let modalOpen: ReturnType<typeof vi.fn>;
   let participantsVersion: WritableSignal<number>;
+  let changedIds: WritableSignal<ReadonlySet<string>>;
   let refreshParticipants: ReturnType<typeof vi.fn>;
   let refreshList: ReturnType<typeof vi.fn>;
   let startTime: WritableSignal<string>;
@@ -142,6 +143,7 @@ describe('MeetingDetailsToolsComponent', () => {
     applySummaryChange = vi.fn();
     modalOpen = vi.fn(() => ({ closed: new Subject<void>(), close: vi.fn() }));
     participantsVersion = signal(0);
+    changedIds = signal<ReadonlySet<string>>(new Set());
     refreshParticipants = vi.fn();
     refreshList = vi.fn();
     startTime = signal('2026-11-05T18:00:00Z');
@@ -183,7 +185,7 @@ describe('MeetingDetailsToolsComponent', () => {
       providers: [
         MeetingDetailsArtifactsService,
         { provide: MeetingDetailsContext, useValue: context },
-        { provide: MeetingService, useValue: { ...meetingService, removedRegistrationMeetingIds: removedIds } },
+        { provide: MeetingService, useValue: { ...meetingService, removedRegistrationMeetingIds: removedIds, changedPastMeetingIds: changedIds } },
         {
           provide: UserService,
           useValue: {
@@ -539,6 +541,19 @@ describe('MeetingDetailsToolsComponent', () => {
 
       expect(find('meeting-details-attendance')).toBeNull();
       expect(find('meeting-details-attendance-loading')).toBeNull();
+    });
+
+    // A reopened row may still carry the counts from before a reconcile, so a failed recount shows nothing rather than them (#6979).
+    it.each([
+      { changed: false, label: '2 of 8 attended · 25%' },
+      { changed: true, label: null },
+    ])('lets the row counts stand in for a failed read only while unchanged this session: %o', async ({ changed, label }) => {
+      pastGuestFacts.set(null);
+      if (changed) changedIds.set(new Set(['synthetic-meeting-1762362000000']));
+      await render({ participant_count: 8, attended_count: 2 }, 'ended');
+
+      if (label) expect(text('meetings-home-attendance-label')).toBe(label);
+      else expect(find('meeting-details-attendance')).toBeNull();
     });
 
     it('reloads the counts and avatars in place when the participants change', async () => {

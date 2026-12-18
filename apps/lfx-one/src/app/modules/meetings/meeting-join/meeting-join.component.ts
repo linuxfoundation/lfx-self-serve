@@ -548,6 +548,11 @@ export class MeetingJoinComponent implements OnInit {
   protected attendedCount = computed(() => this.meeting()?.attended_count ?? 0);
   protected absentCount = computed(() => this.participantCount() - this.attendedCount());
   protected invitedCount = computed(() => this.meeting()?.individual_registrants_count ?? 0);
+  // The Participants drawer header names the counts only when the server sent them, never a stand-in 0 (#6979).
+  protected pastHeaderCountsKnown = computed(() => {
+    const meeting = this.meeting();
+    return meeting?.attended_count !== undefined && meeting?.individual_registrants_count !== undefined;
+  });
   protected attendancePercentage = computed(() => {
     const total = this.participantCount();
     const attended = this.attendedCount();

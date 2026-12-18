@@ -1282,6 +1282,7 @@ describe('MeetingJoinComponent', () => {
       expect(summary?.textContent).toContain('6');
       expect(summary?.textContent).toContain('2');
       expect(summary?.textContent).toContain('75%');
+      expect((fixture.componentInstance as unknown as { pastHeaderCountsKnown: () => boolean }).pastHeaderCountsKnown()).toBe(true);
     });
 
     // The server leaves the counts out only when it could not count; the page shows no stats rather than load the list (#6979).
@@ -1296,6 +1297,8 @@ describe('MeetingJoinComponent', () => {
 
       expect(getPastMeetingParticipants).not.toHaveBeenCalled();
       expect((fixture.componentInstance as unknown as { hasAttendanceData: () => boolean }).hasAttendanceData()).toBe(false);
+      // The Participants drawer header shows no "0 attended / 0 invited" either.
+      expect((fixture.componentInstance as unknown as { pastHeaderCountsKnown: () => boolean }).pastHeaderCountsKnown()).toBe(false);
       expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="attendance-summary"]')).toBeNull();
     });
 

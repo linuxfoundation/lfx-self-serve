@@ -220,7 +220,7 @@ export class MeetingDetailsToolsComponent {
             map(([past, version]) => {
               if (past && hasPastMeetingCounts(past)) return { invited: past.participant_count, attended: past.attended_count };
               // The row's own counts stand in while that detail loads, or when it fails or omits them, until a change made here makes them stale.
-              const known = version === 0 && pastMeetingId === this.context.rowPastMeetingId ? this.knownAttendance() : undefined;
+              const known = this.rowCountsFresh(pastMeetingId, version) ? this.knownAttendance() : undefined;
               if (known) return known;
               return past === undefined ? undefined : null;
             })
@@ -230,7 +230,7 @@ export class MeetingDetailsToolsComponent {
         return version$.pipe(
           switchMap((version) => {
             // The feed's or the meeting's counts stand in for the row's own date until a change made here makes them stale.
-            const known = version === 0 && pastMeetingId === this.context.rowPastMeetingId ? this.knownAttendance() : undefined;
+            const known = this.rowCountsFresh(pastMeetingId, version) ? this.knownAttendance() : undefined;
             if (known) return of(known);
             // The server counts the participants, so the browser never loads the list for them (#6978).
             return this.meetingService.getPastMeetingById(pastMeetingId).pipe(
@@ -272,6 +272,14 @@ export class MeetingDetailsToolsComponent {
       })
     );
     return toSignal(participants$, { initialValue: undefined });
+  }
+
+  /**
+   * Whether the row's cached counts may stand in for this date: only the row's own date, before any change made in this drawer
+   * or earlier in this session, since a reopened row may still hold the counts from before a reconcile (#6979).
+   */
+  private rowCountsFresh(pastMeetingId: string, version: number): boolean {
+    return version === 0 && pastMeetingId === this.context.rowPastMeetingId && !this.meetingService.changedPastMeetingIds().has(pastMeetingId);
   }
 
   /** Counts the row already carries: the past feed's summary, or the ended meeting's own counts. */
