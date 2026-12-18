@@ -3976,19 +3976,16 @@ export class ImplementationTabComponent implements OnInit {
    */
   protected readonly linkedInTargetingEmptyWarning: Signal<boolean> = this.initLinkedInTargetingEmptyWarning();
 
-  /**
-   * The geo targets a Reddit dispatch will actually carry.
-   *
-   * Mirrors `submit()`'s fallback to the form's country code, so the preview shows the value that
-   * ships rather than an empty list for a request that targets somewhere specific.
-   */
   /** The target countries as the operator edited them on this brief (#7423), else `null`. Kept apart from the seed, and in the draft only once edited. */
   protected readonly redditEditedGeoTargets = signal<string[] | null>(null);
   /** Whether regions, cities or DMAs are sent beside the countries, so an empty country list does not mean the US default. */
   protected readonly redditLocationsSent = computed<boolean>(() => this.redditSubCountryGeoAvailable() && this.redditSubCountryGeoTargets().length > 0);
+  /**
+   * The target countries before the sub-country rule: the operator's edits once made (#7423), else
+   * the brief's usable recommendation, else the form's country code (mirroring `submit()`'s fallback).
+   * `redditSentGeoTargets` is what dispatches: it drops a country a region, city or DMA replaces.
+   */
   protected readonly redditEffectiveGeoTargets: Signal<string[]> = computed(() =>
-    // The operator's edits once made (#7423), else the brief's usable recommendation, else the form's country code
-    // (`redditEffectiveGeoTargets`, #5980). Before the sub-country rule: `redditSentGeoTargets` drops replaced countries.
     redditGeoTargetsInEffect(redditEffectiveGeoTargets(this.redditGeoTargets(), this.countryCodeValue()), this.redditEditedGeoTargets())
   );
   /**

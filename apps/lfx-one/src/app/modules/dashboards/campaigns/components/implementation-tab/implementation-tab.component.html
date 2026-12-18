@@ -6709,7 +6709,7 @@
               (geoTargetsChange)="onRedditGeoTargetsChange($event)"
               [sent]="redditSentGeoTargets()"
               [locationsSent]="redditLocationsSent()"
-              [excluded]="redditTargetingExclusions().excludedGeoTargets" />
+              [excluded]="redditSentExcludedGeoTargets()" />
           </div>
 
           <!-- Regions, cities and DMAs (#6108 row 7): only while this deployment sends them
