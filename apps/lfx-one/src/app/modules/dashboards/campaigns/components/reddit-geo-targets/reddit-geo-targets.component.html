@@ -1,7 +1,7 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<div class="flex flex-col gap-2" data-testid="reddit-geo-targets">
+<div class="flex flex-col gap-2" data-testid="reddit-geo-targets" (focusin)="listLoaded.set(true)">
   <lfx-ui-combobox
     #box
     freeText
@@ -10,10 +10,11 @@
     placeholder="Search countries or enter a country code"
     emptyText="No country matches"
     (valueChange)="onAdd($event, box)"
-    (openChange)="listOpen.set($event)"
     data-testid="reddit-geo-targets-add">
-    <!-- The ~250 countries render only while the list is open, so every Reddit mount of the Implement tab does not pay for them (#5980). -->
-    @if (listOpen()) {
+    <!-- The ~250 countries render once the editor first takes focus, before the list can open (it opens on a click or a key,
+         never on focus), so the combobox highlights a row and maps a typed label as usual, and every Reddit mount of the
+         Implement tab does not pay for them (#5980). Kept once loaded. -->
+    @if (listLoaded()) {
       @for (country of countryOptions(); track country.id) {
         <lfx-ui-option [value]="country.id" [label]="country.label" />
       }

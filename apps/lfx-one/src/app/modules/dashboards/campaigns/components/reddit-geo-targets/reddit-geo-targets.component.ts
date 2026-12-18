@@ -31,8 +31,8 @@ export class RedditGeoTargetsComponent {
 
   public readonly geoTargets = model.required<string[]>();
 
-  /** Whether the country list is open; its options render only then. */
-  protected readonly listOpen = signal(false);
+  /** Whether the editor has taken focus; the country options render from then on, before the list can first open. */
+  protected readonly listLoaded = signal(false);
   /** Why the last typed or picked country was not added, or `null`. */
   protected readonly addError = signal<string | null>(null);
 
