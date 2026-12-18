@@ -80,6 +80,38 @@ describe('GroupDetailInfoComponent', () => {
     expect(page.truncated()).toEqual(new Set(['list-pub-title']));
   });
 
+  it('fills the Discord tile with its brand colour and leaves Slack white', () => {
+    render();
+    expect(el().querySelector('[data-testid="group-detail-info-channel-chat"] .gd-ch-discord')).toBeNull();
+
+    fixture.componentRef.setInput('group', { ...group, chat_channel: 'https://discord.gg/acme' });
+    fixture.detectChanges();
+    expect(el().querySelector('[data-testid="group-detail-info-channel-chat"] .gd-ch-discord')).not.toBeNull();
+  });
+
+  it('opens the charter with its last edit as a tooltip and lets managers edit it or subscribe', () => {
+    const charter = { url: 'https://acme.example/charter.pdf', updated_at: '2026-05-02T00:00:00Z', updated_by: { name: 'Pat Lee' } };
+    render({ group: { ...group, charter } });
+    const info = fixture.componentInstance as unknown as { charterUpdated: () => string };
+    expect(testIds('group-detail-info-charter')[0].querySelector('a')?.getAttribute('href')).toBe(charter.url);
+    expect(info.charterUpdated()).toBe('Last updated by Pat Lee on May 2, 2026');
+    expect(testIds('group-detail-info-edit-charter')).toHaveLength(0);
+
+    let edits = 0;
+    let subscribes = 0;
+    fixture.componentInstance.editCharterRequested.subscribe(() => edits++);
+    fixture.componentInstance.subscribeRequested.subscribe(() => subscribes++);
+    fixture.componentRef.setInput('canEdit', true);
+    fixture.componentRef.setInput('group', { ...group, charter: { ...charter, url: '' } });
+    fixture.detectChanges();
+    expect(testIds('group-detail-info-charter')).toHaveLength(0);
+    const add = testIds('group-detail-info-edit-charter')[0];
+    expect(add.textContent).toContain('Add charter');
+    add.querySelector('button')?.click();
+    testIds('group-detail-info-subscribe')[0].querySelector('button')?.click();
+    expect([edits, subscribes]).toEqual([1, 1]);
+  });
+
   it('offers managers a way to add the first channel', () => {
     render({ canEdit: true, group: { ...group, chat_channel: null } });
     expect(testIds('group-detail-info-add-channel')).toHaveLength(1);

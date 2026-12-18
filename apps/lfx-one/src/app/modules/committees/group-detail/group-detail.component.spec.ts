@@ -180,10 +180,10 @@ describe('GroupDetailComponent', () => {
     });
   });
 
-  it('renames Overview to Activity and orders the tabs like the design, with counts only when above zero', () => {
+  it('renames Overview to Activity, drops About and orders the tabs like the design, with counts only when above zero', () => {
     const tabs = state(create()).tabItems();
 
-    expect(tabs.map((t) => t.label)).toEqual(['Activity', 'Members', 'Meetings', 'Surveys', 'Documents', 'About']);
+    expect(tabs.map((t) => t.label)).toEqual(['Activity', 'Members', 'Meetings', 'Surveys', 'Documents']);
     expect(tabs.find((t) => t.value === 'documents')?.count).toBe(3);
     expect(tabs.find((t) => t.value === 'meetings')?.count).toBeUndefined();
   });

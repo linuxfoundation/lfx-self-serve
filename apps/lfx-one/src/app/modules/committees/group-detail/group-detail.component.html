@@ -73,29 +73,6 @@
             </div>
           </div>
         }
-        <!-- Arrived from a Me lens list: explains the switch to the group's own context. -->
-        @if (fromMeLens && group.project_name) {
-          <div
-            class="flex items-center gap-[8px] rounded-ui-sm bg-gray-50 px-[16px] py-[10px] text-[14px] text-gray-600 shadow-[inset_0_0_0_1px_var(--ui-neutral-alpha-200)]"
-            role="note"
-            data-testid="group-detail-context-notice">
-            <i class="fa-light fa-circle-info text-gray-400" aria-hidden="true"></i>
-            <span class="min-w-0 flex-1">
-              You're viewing this group in its {{ group.is_foundation ? 'foundation' : 'project' }} context:
-              <span class="font-medium text-gray-800">{{ group.project_name }}</span
-              >. Some options may differ from your personal view.
-            </span>
-            <lfx-ui-button
-              size="small"
-              variant="tertiary-accent"
-              icon="fa-light fa-angle-left"
-              (click)="goBack()"
-              data-testid="group-detail-context-notice-back"
-              >Back to {{ backLabel() }}</lfx-ui-button
-            >
-          </div>
-        }
-
         <!-- Sticky header; its negative margins cancel the padding above so it spans the column. -->
         <div
           #header
@@ -160,19 +137,17 @@
                   [loading]="preparingAdd()"
                   data-testid="group-detail-add-icon" />
               }
-              @if (activeTab() !== 'about') {
-                <lfx-ui-button
-                  #infoButton
-                  class="gd-info-btn"
-                  variant="secondary"
-                  icon="fa-light fa-info"
-                  iconOnly
-                  ariaLabel="Group info"
-                  ariaHaspopup="dialog"
-                  [ariaExpanded]="infoOpen()"
-                  (click)="openInfo()"
-                  data-testid="group-detail-info-button" />
-              }
+              <lfx-ui-button
+                #infoButton
+                class="gd-info-btn"
+                variant="secondary"
+                icon="fa-light fa-info"
+                iconOnly
+                ariaLabel="Group info"
+                ariaHaspopup="dialog"
+                [ariaExpanded]="infoOpen()"
+                (click)="openInfo()"
+                data-testid="group-detail-info-button" />
               @if (hasMenu()) {
                 <lfx-ui-button
                   variant="secondary"
@@ -192,8 +167,15 @@
               <h1 class="font-display text-[24px] font-light leading-[1.2] text-gray-900" data-testid="group-detail-name">{{ group.name }}</h1>
               @if (group.description) {
                 <p class="flex items-center gap-[4px] text-[12px] leading-[1.55] text-gray-500" data-testid="group-detail-description">
-                  <!-- Two lines keep the sticky header short; About shows the full text. -->
-                  <span class="line-clamp-2">{{ group.description }}</span>
+                  <!-- Two lines keep the sticky header short; the tooltip carries the rest. -->
+                  <span
+                    #description
+                    class="line-clamp-2"
+                    [attr.tabindex]="descriptionClamped() ? 0 : null"
+                    [lfxUiTooltip]="group.description"
+                    [lfxUiTooltipDisabled]="!descriptionClamped()"
+                    >{{ group.description }}</span
+                  >
                   @if (canEdit()) {
                     <lfx-ui-button
                       size="tiny"
@@ -309,27 +291,6 @@
                 [canEdit]="canEdit()"
                 (tabNavigated)="handleTabNavigation($event)" />
             }
-            @case ('about') {
-              <lfx-committee-about
-                [committee]="group"
-                [canEdit]="canEdit()"
-                [isVisitor]="isVisitorForPrivacy()"
-                [hasPendingInvite]="!!pendingInvitation()"
-                [hasPendingApplication]="hasPendingApplication()"
-                [associatedMailingLists]="associatedMailingLists()"
-                [subGroups]="subGroups()"
-                [subGroupsLoading]="subGroupsLoading()"
-                [parentGroup]="parentGroup()"
-                [hasChannels]="hasChannels()"
-                [upcomingMeetings]="upcomingMeetings()"
-                [meetingsLoading]="meetingsLoading()"
-                (joinRequested)="handleJoinRequest()"
-                (editDescriptionRequested)="openEditDescription()"
-                (editCharterRequested)="openEditCharter()"
-                (parentProjectNavigationRequested)="navigateToParentProject()"
-                (parentGroupNavigationRequested)="navigateToParentGroup()"
-                (subGroupNavigationRequested)="navigateToSubGroup($event)" />
-            }
             @case ('members') {
               @if (isMembersTabVisible()) {
                 <lfx-group-members
@@ -400,8 +361,8 @@
     </div>
   </div>
 
-  <!-- Right column; at 1080px and below it moves into the info drawer. About shows the same channels and details itself. -->
-  @if (!accessFinalizing() && !error() && !loading() && activeTab() !== 'about') {
+  <!-- Right column; at 1080px and below it moves into the info drawer. -->
+  @if (!accessFinalizing() && !error() && !loading()) {
     @if (committee(); as group) {
       <aside
         class="gd-aside w-[360px] flex-[0_0_360px] p-[24px] shadow-[inset_1px_0_0_var(--ui-neutral-alpha-200)]"
@@ -504,6 +465,8 @@
     [engagementWindow]="engagementWindow()"
     (engagementWindowChange)="onEngagementWindowChange($event)"
     (editChairsRequested)="editChairs()"
+    (editCharterRequested)="editCharter()"
+    (subscribeRequested)="subscribeToCalendar()"
     (addChannelRequested)="addChannel()"
     (projectNavigationRequested)="navigateToParentProject()"
     (parentGroupNavigationRequested)="navigateToParentGroup()"

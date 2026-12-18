@@ -35,6 +35,12 @@
   @apply cursor-help text-[12px] font-medium text-gray-600 underline decoration-gray-300 decoration-dashed underline-offset-[3px];
 }
 
+// Discord's brand colour; it has no token in the palette.
+.gd-ch-discord {
+  @apply text-white;
+  background-color: #5865f2;
+}
+
 .gd-ch + .gd-ch {
   @apply border-t border-gray-200;
 }

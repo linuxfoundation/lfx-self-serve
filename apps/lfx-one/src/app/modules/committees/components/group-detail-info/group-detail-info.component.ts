@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { _IdGenerator } from '@angular/cdk/a11y';
-import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { DatePipe, formatDate, NgTemplateOutlet } from '@angular/common';
 import { afterNextRender, afterRenderEffect, Component, computed, DestroyRef, ElementRef, inject, input, output, signal, Signal } from '@angular/core';
 import {
   BEHAVIORAL_CLASS_CONFIG,
@@ -92,6 +92,8 @@ export class GroupDetailInfoComponent {
 
   /** The page runs Edit Chairs, so a save outlives this column or drawer. */
   public readonly editChairsRequested = output<void>();
+  public readonly editCharterRequested = output<void>();
+  public readonly subscribeRequested = output<void>();
   public readonly addChannelRequested = output<void>();
   public readonly projectNavigationRequested = output<void>();
   public readonly parentGroupNavigationRequested = output<void>();
@@ -112,6 +114,9 @@ export class GroupDetailInfoComponent {
   protected readonly cadence: Signal<string> = computed(() => buildCommitteeCadenceSummary(this.meetings()));
   protected readonly engagementAvailable: Signal<boolean> = computed(() => this.engagement()?.data_available === true);
   protected readonly engagementRows: Signal<GroupDetailEngagementRow[]> = this.initEngagementRows();
+  /** A removed charter keeps its record with an empty url. */
+  protected readonly charterUrl: Signal<string> = computed(() => this.group().charter?.url ?? '');
+  protected readonly charterUpdated: Signal<string> = this.initCharterUpdated();
   protected readonly parentProjectName: Signal<string> = computed(() => this.group().project_name || this.group().foundation_name || '');
 
   public constructor() {
@@ -150,6 +155,15 @@ export class GroupDetailInfoComponent {
     });
   }
 
+  private initCharterUpdated(): Signal<string> {
+    return computed(() => {
+      const charter = this.group().charter;
+      if (!charter?.url || !charter.updated_at) return '';
+      const who = charter.updated_by?.name || charter.updated_by?.username || 'someone';
+      return `Last updated by ${who} on ${formatDate(charter.updated_at, 'MMM d, y', 'en-US', 'UTC')}`;
+    });
+  }
+
   private initChannels(): Signal<GroupDetailChannel[]> {
     return computed(() => {
       const group = this.group();
@@ -176,6 +190,7 @@ export class GroupDetailInfoComponent {
           handle: group.chat_channel,
           href,
           icon: getChatPlatformIcon(group.chat_channel),
+          tileClass: getChatPlatformLabel(group.chat_channel) === 'Discord' ? 'gd-ch-discord' : undefined,
         });
       }
       if (group.website) {

@@ -73,7 +73,6 @@ import { distinctUntilChanged, EMPTY, filter, finalize, map, Observable, skip, S
 
 import { CommitteeViewComponent } from '../committee-view/committee-view.component';
 import { AddMemberDialogComponent } from '../components/add-member-dialog/add-member-dialog.component';
-import { CommitteeAboutComponent } from '../components/committee-about/committee-about.component';
 import { CommitteeOverviewComponent } from '../components/committee-overview/committee-overview.component';
 import { CommitteeSettingsTabComponent } from '../components/committee-settings-tab/committee-settings-tab.component';
 import { GroupSettingsDrawerComponent } from '../groups-redesign/components/group-settings-drawer/group-settings-drawer.component';
@@ -86,6 +85,7 @@ import { GroupVotesComponent } from './group-votes/group-votes.component';
 import { GroupRecentActivityComponent } from './group-recent-activity/group-recent-activity.component';
 import { GroupDetailInfoComponent } from '../components/group-detail-info/group-detail-info.component';
 import { openEditChairsDialog, saveCommitteeChairs } from '../utils/committee-chairs.util';
+import { openIcalSubscribeDialog } from '../utils/ical-subscribe.util';
 import { waitForMemberCount } from '../utils/committee-member-poll.util';
 
 /**
@@ -115,7 +115,6 @@ import { waitForMemberCount } from '../utils/committee-member-poll.util';
     UiSpinnerComponent,
     UiTabsComponent,
     UiTooltipDirective,
-    CommitteeAboutComponent,
     GroupDocumentsComponent,
     GroupMeetingsComponent,
     GroupMembersComponent,
@@ -159,13 +158,14 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   private readonly deleteDialog = viewChild.required<TemplateRef<unknown>>('deleteDialog');
   private readonly infoDrawer = viewChild.required<TemplateRef<unknown>>('infoDrawer');
   private readonly infoButton = viewChild<string, ElementRef<HTMLElement>>('infoButton', { read: ElementRef });
+  private readonly description = viewChild<ElementRef<HTMLElement>>('description');
   private readonly settingsDrawer = viewChild(GroupSettingsDrawerComponent);
   private dialogRef: DialogRef | null = null;
   /** The Add/Create dialog, closed with the page or on a group switch. */
   private addDialogRef: DynamicDialogRef | null = null;
   private infoRef: DialogRef | null = null;
-  /** Edit Chairs waiting for the drawer to close; dropped if the page or group goes away first. */
-  private pendingChairs: Subscription | null = null;
+  /** A dialog waiting for the info drawer to close; dropped if the page or group goes away first. */
+  private pendingDialog: Subscription | null = null;
   /** Add channel waiting for the info drawer to close; dropped on a group switch. */
   private pendingChannels: Subscription | null = null;
   /** Bumped whenever the dialog goes away, so a delete still in flight from before stops touching the page. */
@@ -182,9 +182,11 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   /** True while a Meetings tab day heading is stuck under the header; the fade then sits under the heading. */
   protected readonly dayHeadingStuck = signal(false);
   /** The sticky header cancels the column's top padding only when no banner or notice sits above it. */
-  protected readonly headerFirst: Signal<boolean> = computed(() => !this.pendingInvitation() && !(this.fromMeLens && this.committee()?.project_name));
+  protected readonly headerFirst: Signal<boolean> = computed(() => !this.pendingInvitation());
   protected readonly deleting = signal(false);
   protected readonly infoOpen = signal(false);
+  /** The header shows two lines of the description; past that, the full text is a tooltip. */
+  protected readonly descriptionClamped = signal(false);
   /** The name typed in the delete confirmation. */
   protected readonly deleteName = signal('');
   protected readonly deleteMatches: Signal<boolean> = computed(() => this.deleteName().trim() === this.committee()?.name);
@@ -216,6 +218,12 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     const group = this.committee();
     return group ? [group] : [];
   });
+  /** About has no tab here: its charter and calendar buttons sit atop the right column. */
+  public override visibleTabs = computed(() =>
+    this.tabConfig
+      .filter((tab) => tab.key in GROUP_DETAIL_TABS && tab.visible())
+      .map((tab) => ({ ...tab, label: typeof tab.label === 'function' ? tab.label() : tab.label }))
+  );
   protected readonly tabItems: Signal<UiTabItem[]> = this.initTabItems();
   /** Visitors see meetings only on a public calendar, as on the Meetings tab; a silent refresh keeps the cards. */
   protected readonly showMeetingSpotlight: Signal<boolean> = computed(
@@ -245,6 +253,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
       this.meetingsTab()?.list();
       untracked(() => this.updateScroll());
     });
+    afterRenderEffect(() => this.measureDescription());
     // The page is reused across groups, so a dialog opened for one group closes when another loads.
     toObservable(computed(() => this.committee()?.uid))
       .pipe(distinctUntilChanged(), skip(1), takeUntilDestroyed(this.pageDestroyRef))
@@ -263,8 +272,8 @@ export class GroupDetailComponent extends CommitteeViewComponent {
         if (committeeRouteIdMatches(id, this.committee())) return;
         this.addDialogRef?.close();
         this.addDialogRef = null;
-        this.pendingChairs?.unsubscribe();
-        this.pendingChairs = null;
+        this.pendingDialog?.unsubscribe();
+        this.pendingDialog = null;
         this.pendingChannels?.unsubscribe();
         this.pendingChannels = null;
         this.closeInfo();
@@ -326,26 +335,27 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     this.closeInfo();
   }
 
-  /** The drawer closes first, since the PrimeNG editor would open beneath its overlay. */
   protected editChairs(): void {
     const groupId = this.committee()?.uid;
     if (!groupId) return;
     const members = this.members();
-    const open = (): void => {
-      this.pendingChairs = null;
+    this.afterInfoClosed(() => {
       const ref = openEditChairsDialog(this.addDialogs, members);
       this.addDialogRef = ref;
       ref?.onClose.pipe(take(1)).subscribe((result: EditChairsDialogResult | undefined) => {
         if (this.addDialogRef === ref) this.addDialogRef = null;
         if (result) this.saveChairs(groupId, members, result);
       });
-    };
-    if (!this.infoRef) {
-      open();
-      return;
-    }
-    this.pendingChairs = this.infoRef.closed.pipe(take(1)).subscribe(open);
-    this.closeInfo();
+    });
+  }
+
+  protected editCharter(): void {
+    this.afterInfoClosed(() => this.openEditCharter());
+  }
+
+  protected subscribeToCalendar(): void {
+    const group = this.committee();
+    if (group?.uid) this.afterInfoClosed(() => openIcalSubscribeDialog(this.addDialogs, group));
   }
 
   /** Width changes don't reach the drawer, so it closes once the column shows again. */
@@ -507,12 +517,32 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     this.stickyTop.set((this.viewer.impersonating() ? IMPERSONATION_BANNER_HEIGHT_PX : 0) + (menuBar?.offsetHeight ?? 0));
     this.headerHeight.set(this.header()?.nativeElement.offsetHeight ?? 0);
     this.updateScroll();
+    this.measureDescription();
   }
 
   protected updateScroll(): void {
     this.scrolled.set(window.scrollY > 2);
     const list = this.meetingsTab()?.list()?.nativeElement.getBoundingClientRect();
     this.dayHeadingStuck.set(!!list && isDayHeadingStuck(list.top, list.bottom, this.dayHeadingTop()));
+  }
+
+  /** The drawer closes first, since a PrimeNG dialog would open beneath its overlay. */
+  private afterInfoClosed(open: () => void): void {
+    if (!this.infoRef) {
+      open();
+      return;
+    }
+    this.pendingDialog = this.infoRef.closed.pipe(take(1)).subscribe(() => {
+      this.pendingDialog = null;
+      open();
+    });
+    this.closeInfo();
+  }
+
+  /** Reads the description so the render effect re-measures when it changes. */
+  private measureDescription(): void {
+    const el = this.description()?.nativeElement;
+    this.descriptionClamped.set(!!this.committee()?.description && !!el && el.scrollHeight > el.clientHeight);
   }
 
   private initTypeBadge(): Signal<GroupDetailTypeBadge | null> {
@@ -532,7 +562,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
           let count = tab.key === 'surveys' && !this.surveysLoading() ? this.shownSurveys().length : (tab.badge?.() ?? null);
           // The Meetings list shows dated rows from another feed, so v1's series count would not match it.
           if (tab.key === 'meetings') count = null;
-          return { value: tab.key, ...GROUP_DETAIL_TABS[tab.key], ...(count ? { count } : {}) };
+          return { value: tab.key, label: tab.label, icon: tab.icon, ...GROUP_DETAIL_TABS[tab.key], ...(count ? { count } : {}) };
         })
         .sort((a, b) => order.indexOf(a.value) - order.indexOf(b.value))
     );
@@ -587,8 +617,8 @@ export class GroupDetailComponent extends CommitteeViewComponent {
 
   /** Clears the busy state first, since a running delete otherwise vetoes the close. */
   private closeDialog(): void {
-    this.pendingChairs?.unsubscribe();
-    this.pendingChairs = null;
+    this.pendingDialog?.unsubscribe();
+    this.pendingDialog = null;
     this.deleteRun++;
     this.deleting.set(false);
     this.dialogRef?.close();
