@@ -196,6 +196,125 @@ describe('ImplementationTabComponent google creative minimums', () => {
       display['campaignForm'].controls.displayCreative.patchValue({ ...DISPLAY_COMPLETE, descriptions: wide(90) });
       expect(display['googleCreativeError']()).toBeNull();
     });
+
+    /** #7376, #7377: a case-insensitive repeat and a non-https pasted image URL flag their fields and hold Create, untouched. */
+    it('flags a repeated headline and a non-https image URL under their fields', STATE_ONLY, () => {
+      const c = seedChannel(fixture, { includePerformanceMax: true });
+      const group = c['campaignForm'].controls.performanceMaxCreative;
+      group.patchValue({
+        ...PMAX_COMPLETE,
+        descriptions: 'Short one\nShort two',
+        headlines: 'Join us\nRegister\nJOIN US',
+        marketingImages: 'http://example.com/a.png',
+      });
+
+      expect(c['creativeFieldErrors']()['performanceMaxCreative.headlines']).toContain('Headline 3 repeats an earlier one');
+      expect(c['creativeFieldErrors']()['performanceMaxCreative.marketingImages']).toContain('is not a well-formed https URL');
+      expect(c['canSubmit']()).toBe(false);
+
+      // A list that also has a line over the width still says the repeat Create names, untouched.
+      group.patchValue({ headlines: `Join us\nJOIN US\n${'x'.repeat(40)}`, marketingImages: PMAX_COMPLETE.marketingImages });
+      expect(c['creativeFieldErrors']()['performanceMaxCreative.headlines']).toContain('Headline 2 repeats an earlier one');
+      expect(c['createBlockedReason']()).toContain('Headline 2 repeats an earlier one');
+
+      group.patchValue({ headlines: PMAX_COMPLETE.headlines, marketingImages: PMAX_COMPLETE.marketingImages });
+      expect(c['creativeFieldErrors']()['performanceMaxCreative.headlines']).toBeUndefined();
+      expect(c['canSubmit']()).toBe(true);
+    });
+  });
+
+  /**
+   * #7376, #7377 (review on #7387): every way the shared entries check holds Create is named beside Create
+   * by the BFF's own sentence, not as a missing field or a creative below Google's minimums.
+   */
+  describe('names the cause beside Create', () => {
+    const repeated = 'Join us\nJOIN US';
+    const image = { headlines: 'One headline', descriptions: 'A description', businessName: 'Acme', logoImages: 'https://example.com/logo.png' };
+    type Setup = (c: Record<string, any>) => void;
+    it.each<[string, Record<string, unknown>, Setup, string]>([
+      [
+        'Display: repeated copy',
+        { includeDisplay: true },
+        (c) => c['campaignForm'].controls.displayCreative.patchValue({ ...DISPLAY_COMPLETE, headlines: repeated }),
+        'Display ad: Headline 2 repeats an earlier one',
+      ],
+      [
+        'Display: a pasted URL that is not https',
+        { includeDisplay: true },
+        (c) => c['campaignForm'].controls.displayCreative.patchValue({ ...DISPLAY_COMPLETE, marketingImages: 'http://example.com/a.png' }),
+        'is not a well-formed https URL',
+      ],
+      [
+        'Display: a pasted URL listed twice',
+        { includeDisplay: true },
+        (c) =>
+          c['campaignForm'].controls.displayCreative.patchValue({
+            ...DISPLAY_COMPLETE,
+            marketingImages: 'https://example.com/a.png\nhttps://example.com/a.png',
+          }),
+        'Display ad: Entry 2 in',
+      ],
+      [
+        'Display: an ad group',
+        { includeDisplay: true },
+        (c) => {
+          c['campaignForm'].controls.displayAdGroupsSplit.setValue(true);
+          c['onDisplayAdGroupsSplitChange']();
+          c['campaignForm'].controls.displayAdGroups.at(0).controls.name.setValue('Retargeting');
+          c['campaignForm'].controls.displayAdGroups.at(0).controls.creative.patchValue({ ...DISPLAY_COMPLETE, descriptions: 'Come\ncome' });
+        },
+        'Display ad in ad group 1: Description 2 repeats',
+      ],
+      [
+        'Demand Gen image ad',
+        { includeDemandGen: true },
+        (c) => c['campaignForm'].controls.demandGenCreative.patchValue({ ...image, headlines: repeated }),
+        'Demand Gen image ad: Headline 2 repeats',
+      ],
+      [
+        'Demand Gen: a second ad',
+        { includeDemandGen: true },
+        (c) => {
+          c['campaignForm'].controls.demandGenCreative.patchValue(image);
+          c['addDemandGenAd'](null);
+          c['campaignForm'].controls.demandGenAds
+            .at(0)
+            .controls.creative.patchValue({ ...image, logoImages: 'https://example.com/l.png\nhttps://example.com/l.png' });
+        },
+        'Demand Gen image ad 2: Entry 2 in',
+      ],
+      [
+        'Demand Gen: an ad group',
+        { includeDemandGen: true },
+        (c) => {
+          c['campaignForm'].controls.demandGenAdGroupsSplit.setValue(true);
+          c['onDemandGenAdGroupsSplitChange']();
+          c['campaignForm'].controls.demandGenAdGroups.at(0).controls.name.setValue('Prospecting');
+          c['campaignForm'].controls.demandGenAdGroups.at(0).controls.creative.patchValue({ ...image, headlines: repeated });
+        },
+        'Demand Gen image ad in ad group 1: Headline 2 repeats',
+      ],
+      [
+        'Performance Max',
+        { includePerformanceMax: true },
+        (c) => c['campaignForm'].controls.performanceMaxCreative.patchValue({ longHeadlines: 'Long one\nlong ONE' }),
+        'Performance Max asset group: Long headline 2 repeats',
+      ],
+      [
+        'Search assets',
+        { includeSearch: true },
+        (c) => c['campaignForm'].controls.searchAssets.patchValue({ adImages: 'https://user@/a.png' }),
+        'Search campaign assets: Entry 1 in',
+      ],
+    ])('%s', STATE_ONLY, (_label, channel, setup, cause) => {
+      const c = seedChannel(fixture, channel);
+      giveDemandGenAudience(c);
+      setup(c);
+
+      expect(c['createBlockedReason']()).toContain(cause);
+      expect(c['createBlockedReason']()).not.toContain('minimums');
+      expect(c['canSubmit']()).toBe(false);
+    });
   });
 
   /** Demand Gen's pair stays reciprocal: either shape alone satisfies it. */

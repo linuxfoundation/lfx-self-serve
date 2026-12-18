@@ -8225,6 +8225,28 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(refusalFrom()).toMatchObject({ statusCode: 400, field: 'callToActionText', message: expect.stringContaining('does not accept') });
     });
 
+    // #7376, #7377: campaign-service refuses a repeated headline or a malformed or repeated pasted image URL only after
+    // Create; the BFF names it first through the shared judge the Implement tab holds Create on.
+    it.each([
+      [
+        'a Display headline repeated in another case',
+        { campaignTypes: ['display'], displayCreative: { headlines: ['Join us', 'JOIN US'] } },
+        'displayCreative.headlines',
+        'Display ad: Headline 2 repeats an earlier one',
+      ],
+      [
+        'a Performance Max image URL that is not https',
+        { campaignTypes: ['performance-max'], performanceMaxCreative: { marketingImages: ['http://cdn.example.org/a.png'] } },
+        'performanceMaxCreative.marketingImages',
+        'Performance Max asset group: Entry 1 in',
+      ],
+    ])('refuses %s by name, creating nothing', async (_label, overrides, field, cause) => {
+      await controller.createCampaign(buildReq(googleBody(overrides), { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({ statusCode: 400, field, message: expect.stringContaining(cause) });
+    });
+
     it('sends a listed Demand Gen image call to action unchanged', async () => {
       createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000005229', error: null });
 
