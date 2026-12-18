@@ -45,7 +45,7 @@ import type { Request } from 'express';
 
 import { ServiceValidationError } from '../errors';
 import { toIsoTimestamp } from '../helpers/date-format.helper';
-import { orgPeopleQueryOptions, orgPeopleTable } from '../helpers/org-people-source.helper';
+import { orgPeopleKeyColumn, orgPeopleQueryOptions, orgPeopleTable } from '../helpers/org-people-source.helper';
 import {
   buildOrgTrainingPairsCte,
   ORG_TRAINING_GROUP_SQL,
@@ -318,6 +318,41 @@ export class OrgLensTrainingService {
     params: OrgTrainingGroupsParams,
     qualification: OrgLensReadQualification
   ): Promise<OrgTrainingGroupsResponse> {
+    return this.readGroups(req, this.orgSource(accountId, qualification), query, params);
+  }
+
+  /** The Training & Certification page's group table of a CDP company (lfx-self-serve#6614), over its own training pairs. */
+  public async getCdpGroups(req: Request, cdpId: string, query: OrgTrainingStatsQuery, params: OrgTrainingGroupsParams): Promise<OrgTrainingGroupsResponse> {
+    return this.readGroups(req, this.cdpSource(cdpId), query, params);
+  }
+
+  /** Drill-down of one group cell: `total` is the pair count; `data` lists current employees only. */
+  public async getGroupEmployees(
+    req: Request,
+    accountId: string,
+    query: OrgTrainingStatsQuery,
+    params: OrgTrainingGroupEmployeesParams,
+    qualification: OrgLensReadQualification
+  ): Promise<OrgTrainingGroupEmployeesResponse> {
+    return this.readGroupEmployees(req, this.orgSource(accountId, qualification), query, params);
+  }
+
+  /** A CDP company's group cell drill-down: its current people, by name, from its CDP People roster. */
+  public async getCdpGroupEmployees(
+    req: Request,
+    cdpId: string,
+    query: OrgTrainingStatsQuery,
+    params: OrgTrainingGroupEmployeesParams
+  ): Promise<OrgTrainingGroupEmployeesResponse> {
+    return this.readGroupEmployees(req, this.cdpSource(cdpId), query, params);
+  }
+
+  private async readGroups(
+    req: Request,
+    source: OrgTrainingSource,
+    query: OrgTrainingStatsQuery,
+    params: OrgTrainingGroupsParams
+  ): Promise<OrgTrainingGroupsResponse> {
     const { groupBy, tab, searchQuery } = params;
     const sortField = params.sortField ?? DEFAULT_ORG_TRAINING_GROUPS_SORT_FIELD;
     const sortOrder = params.sortOrder ?? DEFAULT_ORG_TRAINING_GROUPS_SORT_ORDER;
@@ -325,7 +360,7 @@ export class OrgLensTrainingService {
     const offset = params.offset ?? 0;
 
     logger.debug(req, 'get_org_training_groups', 'Reading org training groups', {
-      account_id: accountId,
+      account_id: source.accounts[0],
       group_by: groupBy,
       tab,
       has_search: !!searchQuery,
@@ -335,10 +370,10 @@ export class OrgLensTrainingService {
       offset,
     });
 
-    if (!(await this.carriesOnlyKnownFilters(this.orgSource(accountId, qualification), query))) {
+    if (!(await this.carriesOnlyKnownFilters(source, query))) {
       return { data: [...EMPTY_ORG_TRAINING_GROUPS_RESPONSE.data], total: 0, totals: { ...EMPTY_ORG_TRAINING_GROUPS_RESPONSE.totals } };
     }
-    const raw = await this.getGroupsRaw(accountId, query, groupBy, tab, qualification);
+    const raw = await this.getGroupsRaw(source, query, groupBy, tab);
 
     const needle = searchQuery?.trim().toLowerCase();
     const matching = needle ? raw.rows.filter((row) => row.label.toLowerCase().includes(needle)) : [...raw.rows];
@@ -351,38 +386,34 @@ export class OrgLensTrainingService {
     return { data: matching.slice(offset, offset + pageSize), total: matching.length, totals: raw.totals };
   }
 
-  /** Drill-down of one group cell: `total` is the pair count; `data` lists current employees only. */
-  public async getGroupEmployees(
+  private async readGroupEmployees(
     req: Request,
-    accountId: string,
+    source: OrgTrainingSource,
     query: OrgTrainingStatsQuery,
-    params: OrgTrainingGroupEmployeesParams,
-    qualification: OrgLensReadQualification
+    params: OrgTrainingGroupEmployeesParams
   ): Promise<OrgTrainingGroupEmployeesResponse> {
     const { groupBy, groupValue, tab, status } = params;
 
     logger.debug(req, 'get_org_training_group_employees', 'Reading org training group employees', {
-      account_id: accountId,
+      account_id: source.accounts[0],
       group_by: groupBy,
       tab,
       status,
     });
 
     // A filter value the org never carries answers an empty drawer, before any cache key or statement.
-    if (!(await this.carriesOnlyKnownFilters(this.orgSource(accountId, qualification), query))) {
+    if (!(await this.carriesOnlyKnownFilters(source, query))) {
       return { groupBy, groupValue, label: ORG_TRAINING_GROUP_NONE_LABELS[groupBy], tab, status, total: 0, data: [] };
     }
     // The cell must be a group of this table: an unknown value never reaches a cache key or SQL.
-    const groups = await this.getGroupsRaw(accountId, query, groupBy, tab, qualification);
+    const groups = await this.getGroupsRaw(source, query, groupBy, tab);
     if (!groups.rows.some((row) => row.key === groupValue)) {
       throw ServiceValidationError.forField('groupValue', 'groupValue is not a group of this table', { operation: 'get_org_training_group_employees' });
     }
 
-    const raw = await this.cached(
-      qualification,
-      accountId,
+    const raw = await source.cache(
       `training-group-employees:v2:${orgTrainingFiltersSignature(query)}:${groupBy}:${orgTrainingParamSignature([groupValue])}:${tab}:${status}`,
-      () => this.fetchGroupEmployees(accountId, query, params),
+      () => this.fetchGroupEmployees(source.accounts[0], query, params, source.people),
       isGroupEmployeesRaw
     );
 
@@ -502,17 +533,14 @@ export class OrgLensTrainingService {
   }
 
   private getGroupsRaw(
-    accountId: string,
+    source: OrgTrainingSource,
     query: OrgTrainingStatsQuery,
     groupBy: OrgTrainingGroupsParams['groupBy'],
-    tab: OrgTrainingGroupsParams['tab'],
-    qualification: OrgLensReadQualification
+    tab: OrgTrainingGroupsParams['tab']
   ): Promise<OrgTrainingGroupsRaw> {
-    return this.cached(
-      qualification,
-      accountId,
+    return source.cache(
       `training-groups:v2:${orgTrainingFiltersSignature(query)}:${groupBy}:${tab}`,
-      () => this.fetchGroups([accountId], query, groupBy, tab),
+      () => this.fetchGroups(source.accounts, query, groupBy, tab, false, source.people),
       isGroupsRaw
     );
   }
@@ -679,9 +707,11 @@ export class OrgLensTrainingService {
     query: OrgTrainingStatsQuery,
     groupBy: OrgTrainingGroupsParams['groupBy'],
     tab: OrgTrainingGroupsParams['tab'],
-    perAccount = false
+    perAccount = false,
+    people: OrgPeopleSource = 'account'
   ): Promise<{ rows: (OrgTrainingGroupRow & { accountId?: string })[]; totals: OrgTrainingGroupsResponse['totals'] }> {
-    const { cte, binds } = buildOrgTrainingPairsCte(accounts, query);
+    const { cte, binds } = buildOrgTrainingPairsCte(accounts, query, people);
+    const options = orgPeopleQueryOptions(people, ['ORG_PEOPLE_TRAINING_PAIRS']);
     const group = ORG_TRAINING_GROUP_SQL[groupBy];
     const tabPredicate = orgTrainingTabPredicate(tab);
 
@@ -711,8 +741,8 @@ export class OrgLensTrainingService {
     `;
 
     const [rowsResult, totalsResult] = await Promise.all([
-      this.snowflakeService.execute<OrgTrainingGroupSqlRow>(rowsSql, binds),
-      this.snowflakeService.execute<{ PEOPLE: number; COURSES_TAKEN: number; COMPLETED: number }>(totalsSql, binds),
+      this.snowflakeService.execute<OrgTrainingGroupSqlRow>(rowsSql, binds, options),
+      this.snowflakeService.execute<{ PEOPLE: number; COURSES_TAKEN: number; COMPLETED: number }>(totalsSql, binds, options),
     ]);
 
     const rows = rowsResult.rows.map((row) => {
@@ -746,10 +776,11 @@ export class OrgLensTrainingService {
   private async fetchGroupEmployees(
     accountId: string,
     query: OrgTrainingStatsQuery,
-    params: OrgTrainingGroupEmployeesParams
+    params: OrgTrainingGroupEmployeesParams,
+    people: OrgPeopleSource = 'account'
   ): Promise<OrgTrainingGroupEmployeesRaw> {
     const { groupBy, groupValue, tab, status } = params;
-    const { cte, binds } = buildOrgTrainingPairsCte(accountId, query);
+    const { cte, binds } = buildOrgTrainingPairsCte(accountId, query, people);
     const group = ORG_TRAINING_GROUP_SQL[groupBy];
     const where = `${group.key} = ? AND ${orgTrainingTabPredicate(tab)} AND ${orgTrainingStatusPredicate(status)}`;
     const cellBinds = [...binds, groupValue];
@@ -769,23 +800,24 @@ export class OrgLensTrainingService {
       SELECT
         p.PERSON_KEY AS CONTACT_ID,
         p.NAME       AS NAME,
-        p.TITLE      AS JOB_TITLE
+        ${people === 'account' ? 'p.TITLE AS JOB_TITLE' : 'NULL AS JOB_TITLE /* a CDP company is served without contact data */'}
       FROM f
-      INNER JOIN ANALYTICS.PLATINUM_LFX_ONE.ORG_PEOPLE_ALL_RANGES p
-        ON p.ACCOUNT_ID = ?
+      INNER JOIN ${orgPeopleTable(people, 'ORG_PEOPLE_ALL_RANGES')} p
+        ON p.${orgPeopleKeyColumn(people)} = ?
         AND p.TIME_RANGE = 'all'
         AND p.PROJECT_SCOPE = 'all'
         AND p.IS_FORMER = FALSE
         AND p.PERSON_KEY = f.PERSON_KEY
       WHERE ${where}
-      GROUP BY p.PERSON_KEY, p.NAME, p.TITLE
+      GROUP BY p.PERSON_KEY, p.NAME${people === 'account' ? ', p.TITLE' : ''}
       ORDER BY p.NAME ASC NULLS LAST
       LIMIT ${MAX_ORG_TRAINING_GROUP_EMPLOYEES}
     `;
 
+    const options = orgPeopleQueryOptions(people, ['ORG_PEOPLE_TRAINING_PAIRS', 'ORG_PEOPLE_ALL_RANGES']);
     const [countResult, namesResult] = await Promise.all([
-      this.snowflakeService.execute<OrgTrainingGroupCountRow>(countSql, cellBinds),
-      this.snowflakeService.execute<OrgRosterEmployeeRow>(namesSql, [...binds, accountId, groupValue]),
+      this.snowflakeService.execute<OrgTrainingGroupCountRow>(countSql, cellBinds, options),
+      this.snowflakeService.execute<OrgRosterEmployeeRow>(namesSql, [...binds, accountId, groupValue], options),
     ]);
 
     return {

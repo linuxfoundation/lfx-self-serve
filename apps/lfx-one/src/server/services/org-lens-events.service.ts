@@ -24,7 +24,10 @@ import type {
   OrgFamilyEventRow,
   OrgLensRollUpScope,
   OrgLensRowOrganization,
+  OrgPeopleRelation,
+  OrgPeopleSource,
   OrgRollUpSetOrg,
+  SnowflakeQueryOptions,
 } from '@lfx-one/shared/interfaces';
 import {
   effectiveOrgEventsParticipation,
@@ -42,7 +45,9 @@ import {
   orgEventsCountColumn,
   orgEventsFootprintColumn,
   orgEventsRangeWindow,
+  orgEventsSpeakerPredicate,
 } from '../helpers/org-events-filters.helper';
+import { orgPeopleKeyColumn, orgPeopleQueryOptions, orgPeopleTable } from '../helpers/org-people-source.helper';
 import { isImpersonating } from '../utils/auth-helper';
 
 import { logger } from './logger.service';
@@ -58,12 +63,17 @@ const VALID_SORT_COLUMNS: ReadonlySet<string> = new Set(['EVENT_NAME', 'EVENT_ST
  * Service for the Org Lens Events page. dbt computes every count (per-event distinct people in ORG_EVENTS, person × event
  * participation in ORG_EVENT_PARTICIPATION); this service selects the Employee match (`_VERIFIED`) columns of the picked participation and applies
  * parameterized WHERE / ORDER BY / LIMIT.
+ *
+ * With the `cdp` source the single-company reads serve a CDP company (lfx-self-serve#6613) from the twin tables
+ * CDP_EVENTS and CDP_EVENT_PARTICIPATION, keyed by `CDP_ID`. Its speakers are the accepted speakers credited to it; its
+ * submitted talks and sponsorships are not measured, so they are `null`, never 0 or "No". The roll-up reads stay
+ * account-only.
  */
 export class OrgLensEventsService {
   private readonly snowflakeService: SnowflakeService;
   private readonly personaDetection: PersonaDetectionService;
 
-  public constructor() {
+  public constructor(private readonly source: OrgPeopleSource = 'account') {
     this.snowflakeService = SnowflakeService.getInstance();
     this.personaDetection = new PersonaDetectionService();
   }
@@ -117,9 +127,11 @@ export class OrgLensEventsService {
 
       rows = await withOrgCache(
         accountId,
-        `events:v6:${paramSignature([isPast, status ?? null, searchQuery ?? null, pageSize, offset, sortColumn, sortOrder, servedParticipation, eventScope, foundation, isPast ? range : null])}`,
+        this.cacheKey(
+          `events:v6:${paramSignature([isPast, status ?? null, searchQuery ?? null, pageSize, offset, sortColumn, sortOrder, servedParticipation, eventScope, foundation, isPast ? range : null])}`
+        ),
         VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
-        async () => (await this.snowflakeService.execute<OrgEventRow>(sql, binds)).rows,
+        async () => (await this.snowflakeService.execute<OrgEventRow>(sql, binds, this.queryOptions(['ORG_EVENTS']))).rows,
         isEventRowArray
       );
     } catch (error) {
@@ -153,8 +165,8 @@ export class OrgLensEventsService {
         SELECT
           COUNT(CASE WHEN oe.IS_PAST_EVENT = TRUE ${orgEventsRangeWindow('oe.EVENT_DATE', filters.range)} THEN 1 END) AS PAST_EVENTS,
           COUNT(CASE WHEN oe.IS_PAST_EVENT = FALSE THEN 1 END) AS UPCOMING_EVENTS
-        FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_EVENTS oe
-        WHERE oe.ACCOUNT_ID = ?
+        FROM ${this.table('ORG_EVENTS')} oe
+        WHERE oe.${this.keyColumn()} = ?
           ${footprintFilter}
           ${foundationFilter}
       `;
@@ -162,9 +174,9 @@ export class OrgLensEventsService {
 
       const rows = await withOrgCache(
         accountId,
-        `events-summary:v3:${paramSignature([filters.scope, filters.foundation, filters.range])}`,
+        this.cacheKey(`events-summary:v3:${paramSignature([filters.scope, filters.foundation, filters.range])}`),
         VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
-        async () => (await this.snowflakeService.execute<OrgEventsSummaryRow>(sql, binds)).rows,
+        async () => (await this.snowflakeService.execute<OrgEventsSummaryRow>(sql, binds, this.queryOptions(['ORG_EVENTS']))).rows,
         isObjectRowArray
       );
       row = rows[0];
@@ -191,8 +203,8 @@ export class OrgLensEventsService {
       const footprintFilter = filters.scope === 'activity' ? `AND oe.${orgEventsFootprintColumn()} = TRUE` : '';
       const sql = `
         SELECT DISTINCT oe.FOUNDATION_ID, oe.FOUNDATION_NAME
-        FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_EVENTS oe
-        WHERE oe.ACCOUNT_ID = ?
+        FROM ${this.table('ORG_EVENTS')} oe
+        WHERE oe.${this.keyColumn()} = ?
           AND oe.FOUNDATION_ID IS NOT NULL
           AND oe.FOUNDATION_NAME IS NOT NULL
           ${footprintFilter}
@@ -200,9 +212,9 @@ export class OrgLensEventsService {
       `;
       const rows = await withOrgCache(
         accountId,
-        `events-foundations:v3:${paramSignature([filters.scope])}`,
+        this.cacheKey(`events-foundations:v3:${paramSignature([filters.scope])}`),
         VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
-        async () => (await this.snowflakeService.execute<EventAttendeeFoundationOptionRow>(sql, [accountId])).rows,
+        async () => (await this.snowflakeService.execute<EventAttendeeFoundationOptionRow>(sql, [accountId], this.queryOptions(['ORG_EVENTS']))).rows,
         isObjectRowArray
       );
       return { data: distinctFoundationOptions(rows).map((row) => ({ id: row.FOUNDATION_ID, name: row.FOUNDATION_NAME })) };
@@ -232,8 +244,8 @@ export class OrgLensEventsService {
       // Everyone the option counts, searched or not: one cache entry per event and option, and the search below narrows only what is shown.
       const sql = `
         SELECT PARTICIPANT_REF, DISPLAY_NAME, JOB_TITLE
-        FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_EVENT_PARTICIPATION
-        WHERE ACCOUNT_ID = ?
+        FROM ${this.table('ORG_EVENT_PARTICIPATION')}
+        WHERE ${this.keyColumn()} = ?
           AND EVENT_ID = ?
           AND ${orgEventsAttendeePredicate(servedParticipation)}
         ORDER BY DISPLAY_NAME ASC NULLS LAST, PARTICIPANT_REF ASC
@@ -242,9 +254,10 @@ export class OrgLensEventsService {
       // `v7`: Employee match only; a `v6` entry may hold the retired Self-reported only or All rows.
       const attendeeRows = await withOrgCache(
         accountId,
-        `event-attendees:v7:${paramSignature([eventId, servedParticipation])}`,
+        this.cacheKey(`event-attendees:v7:${paramSignature([eventId, servedParticipation])}`),
         VALKEY_CACHE.ORG_LENS_NAMED_TTL_SECONDS,
-        async () => (await this.snowflakeService.execute<OrgEventAttendeesDrawerRow>(sql, [accountId, eventId])).rows,
+        async () =>
+          (await this.snowflakeService.execute<OrgEventAttendeesDrawerRow>(sql, [accountId, eventId], this.queryOptions(['ORG_EVENT_PARTICIPATION']))).rows,
         isObjectRowArray
       );
 
@@ -281,6 +294,10 @@ export class OrgLensEventsService {
   /** GET /api/orgs/:accountId/lens/events/:eventId/speakers — org speakers (accepted + submitted) for a specific event. */
   public async getEventSpeakers(req: Request, accountId: string, eventId: string, searchQuery?: string): Promise<OrgEventSpeakersResponse> {
     logger.debug(req, 'get_event_speakers', 'Fetching event speakers', { account_id: accountId, event_id: eventId });
+
+    if (this.source === 'cdp') {
+      return this.getCdpEventSpeakers(req, accountId, eventId, searchQuery);
+    }
 
     // A name field holding an address is not a name; the search matches names only, as the attendees drawer does.
     const speakerName = `CASE WHEN TRIM(es.SPEAKER_FIRST_NAME || ' ' || es.SPEAKER_LAST_NAME) LIKE '%@%' THEN NULL ELSE NULLIF(TRIM(es.SPEAKER_FIRST_NAME || ' ' || es.SPEAKER_LAST_NAME), '') END`;
@@ -488,6 +505,70 @@ export class OrgLensEventsService {
     return { data, total, pageSize, offset };
   }
 
+  /** A CDP company's accepted speakers on one event, by name; its submitted talks are not measured (`submittedCount: null`). */
+  private async getCdpEventSpeakers(req: Request, cdpId: string, eventId: string, searchQuery?: string): Promise<OrgEventSpeakersResponse> {
+    const sql = `
+      SELECT
+        TO_VARCHAR(PARTICIPANT_REF) AS SPEAKER_ID,
+        DISPLAY_NAME                AS NAME,
+        NULL                        AS JOB_TITLE,
+        1                           AS IS_ACCEPTED,
+        EVENT_NAME                  AS EVENT_NAME
+      FROM ${this.table('ORG_EVENT_PARTICIPATION')}
+      WHERE CDP_ID = ?
+        AND EVENT_ID = ?
+        AND ${orgEventsSpeakerPredicate()}
+      ORDER BY NAME ASC NULLS LAST, PARTICIPANT_REF ASC
+    `;
+
+    let rows: OrgEventSpeakersDrawerRow[];
+    try {
+      rows = await withOrgCache(
+        cdpId,
+        this.cacheKey(`event-speakers:v3:${paramSignature([eventId])}`),
+        VALKEY_CACHE.ORG_LENS_NAMED_TTL_SECONDS,
+        async () =>
+          (await this.snowflakeService.execute<OrgEventSpeakersDrawerRow>(sql, [cdpId, eventId], this.queryOptions(['ORG_EVENT_PARTICIPATION']))).rows,
+        isSpeakerRowArray
+      );
+    } catch (error) {
+      logger.warning(req, 'get_event_speakers', 'Snowflake query failed', { err: error, event_id: eventId });
+      throw error;
+    }
+
+    // Names only, as the attendees drawer searches; every speaker counts, searched or not.
+    const needle = searchQuery?.toUpperCase();
+    const shown = needle ? rows.filter((row) => displayText(row.NAME)?.toUpperCase().includes(needle)) : rows;
+    const data: OrgEventSpeaker[] = shown.map((row, index) => ({
+      contactId: String(index),
+      name: displayText(row.NAME) ?? ORG_EVENTS_NEUTRAL_SPEAKER_LABEL,
+      jobTitle: null,
+      status: 'ACCEPTED',
+    }));
+
+    logger.debug(req, 'get_event_speakers', 'Fetched CDP event speakers', { accepted: rows.length, event_id: eventId });
+
+    return { eventId, eventName: rows[0]?.EVENT_NAME ?? '', acceptedCount: rows.length, submittedCount: null, data };
+  }
+
+  /** The source's twin of an account table: the account relation itself, or its CDP table. */
+  private table(relation: Extract<OrgPeopleRelation, 'ORG_EVENTS' | 'ORG_EVENT_PARTICIPATION'>): string {
+    return orgPeopleTable(this.source, relation);
+  }
+
+  private keyColumn(): 'ACCOUNT_ID' | 'CDP_ID' {
+    return orgPeopleKeyColumn(this.source);
+  }
+
+  private queryOptions(relations: readonly OrgPeopleRelation[]): SnowflakeQueryOptions | undefined {
+    return orgPeopleQueryOptions(this.source, relations);
+  }
+
+  /** A CDP company's entries are kept apart from an account's, as the other CDP reads keep theirs. */
+  private cacheKey(subResource: string): string {
+    return this.source === 'cdp' ? `cdp-${subResource}` : subResource;
+  }
+
   /**
    * Is the caller LF staff? #4432 removes the event-wide registration goal from EXTERNAL admins'
    * view and payload; LF staff keep it, except while impersonating (see below).
@@ -586,8 +667,8 @@ export class OrgLensEventsService {
         oe.ORG_SPEAKER_SUBMITTED_COUNT,
         oe.IS_ORG_SPONSOR,
         COUNT(*) OVER() AS TOTAL_RECORDS
-      FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_EVENTS oe
-      WHERE oe.ACCOUNT_ID = ?
+      FROM ${this.table('ORG_EVENTS')} oe
+      WHERE oe.${this.keyColumn()} = ?
         ${tenseFilter}
         ${scopeFilter}
         ${foundationFilter}
@@ -678,17 +759,17 @@ export class OrgLensEventsService {
   private async readDrawerHeader(accountId: string, eventId: string): Promise<OrgEventDrawerHeaderRow | undefined> {
     const sql = `
       SELECT oe.EVENT_NAME, oe.IS_PAST_EVENT
-      FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_EVENTS oe
-      WHERE oe.ACCOUNT_ID = ?
+      FROM ${this.table('ORG_EVENTS')} oe
+      WHERE oe.${this.keyColumn()} = ?
         AND oe.EVENT_ID = ?
       LIMIT 1
     `;
     // `v3` (lfx-self-serve#5158): name and ended flag only, so one entry per event whatever the attribution; `v2` also held counts.
     const rows = await withOrgCache(
       accountId,
-      `event-header:v3:${paramSignature([eventId])}`,
+      this.cacheKey(`event-header:v3:${paramSignature([eventId])}`),
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
-      async () => (await this.snowflakeService.execute<OrgEventDrawerHeaderRow>(sql, [accountId, eventId])).rows,
+      async () => (await this.snowflakeService.execute<OrgEventDrawerHeaderRow>(sql, [accountId, eventId], this.queryOptions(['ORG_EVENTS']))).rows,
       isObjectRowArray
     );
     return rows[0];
@@ -727,8 +808,9 @@ export class OrgLensEventsService {
       // Spread, not a null: the key must be ABSENT for an external admin, not present-and-empty.
       ...(includeGoal ? { eventRegistrationsGoal: row.EVENT_REGISTRATIONS_GOAL ?? null } : {}),
       orgSpeakerAcceptedCount: row.ORG_SPEAKER_ACCEPTED_COUNT || 0,
-      orgSpeakerSubmittedCount: row.ORG_SPEAKER_SUBMITTED_COUNT || 0,
-      isOrgSponsor: !!row.IS_ORG_SPONSOR,
+      // Not measured for a CDP company: null, never a 0 or a "No" it did not earn.
+      orgSpeakerSubmittedCount: this.source === 'cdp' ? null : row.ORG_SPEAKER_SUBMITTED_COUNT || 0,
+      isOrgSponsor: this.source === 'cdp' ? null : !!row.IS_ORG_SPONSOR,
     };
   }
 }

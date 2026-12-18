@@ -28,6 +28,9 @@ vi.mock('@lfx-one/shared/constants', async () => ({
   ...(await import('../../../../../packages/shared/src/constants/valkey-cache.constants')),
   ...(await import('../../../../../packages/shared/src/constants/org-events-filters.constants')),
   ...(await import('../../../../../packages/shared/src/constants/org-lens-time-range.constants')),
+  // The CDP twin table names the `cdp` source reads, and the schema they are read from.
+  ...(await import('../../../../../packages/shared/src/constants/org-people.constants')),
+  ...(await import('../../../../../packages/shared/src/constants/org-lens-projects.constants')),
 }));
 // Only the query-string reader of the real helper is needed; the rest pulls barrels this environment cannot load.
 vi.mock('../helpers/validation.helper', () => ({
@@ -271,6 +274,23 @@ beforeEach(() => {
       IS_LISTABLE INTEGER
     )`
   );
+  // A CDP company's twins (lfx-self-serve#6613): keyed by CDP_ID; submitted talks and sponsorship are NULL, never 0.
+  database.exec(
+    `CREATE TABLE CDP_EVENTS (
+      CDP_ID TEXT, EVENT_ID TEXT, EVENT_NAME TEXT, FOUNDATION_ID TEXT, FOUNDATION_NAME TEXT,
+      EVENT_START_DATE TEXT, EVENT_END_DATE TEXT, EVENT_DATE TEXT, IS_PAST_EVENT INTEGER,
+      EVENT_LOCATION TEXT, EVENT_CITY TEXT, EVENT_COUNTRY TEXT, EVENT_URL TEXT, EVENT_REGISTRATION_URL TEXT,
+      EVENT_REGISTRATIONS_GOAL INTEGER, ORG_SPEAKER_ACCEPTED_COUNT INTEGER, ORG_SPEAKER_SUBMITTED_COUNT INTEGER, IS_ORG_SPONSOR INTEGER,
+      REGISTERED_COUNT_VERIFIED INTEGER, ATTENDED_COUNT_VERIFIED INTEGER, ALL_COUNT_VERIFIED INTEGER, HAS_FOOTPRINT_VERIFIED INTEGER
+    )`
+  );
+  database.exec(
+    `CREATE TABLE CDP_EVENT_PARTICIPATION (
+      CDP_ID TEXT, EVENT_ID TEXT, EVENT_NAME TEXT, PARTICIPANT_REF INTEGER, DISPLAY_NAME TEXT, JOB_TITLE TEXT,
+      IS_COUNTED_REGISTERED_VERIFIED INTEGER, IS_COUNTED_ATTENDED_VERIFIED INTEGER, IS_COUNTED_ALL_VERIFIED INTEGER,
+      IS_COUNTED_SPEAKER_VERIFIED INTEGER
+    )`
+  );
   database.exec(
     `CREATE TABLE EVENT_SPEAKERS (
       ACCOUNT_ID TEXT, EVENT_ID TEXT, SPEAKER_ID TEXT, SPEAKER_FIRST_NAME TEXT, SPEAKER_LAST_NAME TEXT,
@@ -285,6 +305,7 @@ beforeEach(() => {
       .replaceAll('ANALYTICS.SILVER_FACT.', '')
       .replaceAll(/DATEADD\(day, -(\d+), CURRENT_DATE\(\)\)/g, "date('now', '-$1 day')")
       .replaceAll('CURRENT_DATE()', "date('now')")
+      .replaceAll(/TO_VARCHAR\(([A-Z_]+)\)/g, 'CAST($1 AS TEXT)')
       .replaceAll('ILIKE', 'LIKE');
     // SQLite has no BOOLEAN: hand the service true/false for the flag columns, as Snowflake does.
     const rows = database
@@ -985,5 +1006,110 @@ describe('OrgLensEventsService family roll-up', () => {
     expect(summary.pastEvents).toBe(2);
     expect(list.total).toBe(2);
     expect(foundations.data.map((foundation) => foundation.id)).toEqual(['foundation-one']);
+  });
+});
+
+describe('OrgLensEventsService for a CDP company (lfx-self-serve#6613)', () => {
+  const CDP = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+  const OTHER_CDP = '3f2504e0-4f89-41d3-9a0c-0305e82c3302';
+  let cdpService: OrgLensEventsService;
+
+  function addCdpEvent(cdpId: string, eventId: string, accepted: number): void {
+    const date = dayOffset(-10);
+    insert('CDP_EVENTS', {
+      CDP_ID: cdpId,
+      EVENT_ID: eventId,
+      EVENT_NAME: 'Community Summit',
+      FOUNDATION_ID: 'foundation-one',
+      FOUNDATION_NAME: 'Foundation One',
+      EVENT_START_DATE: date,
+      EVENT_END_DATE: date,
+      EVENT_DATE: date,
+      IS_PAST_EVENT: 1,
+      EVENT_LOCATION: null,
+      EVENT_CITY: 'Austin',
+      EVENT_COUNTRY: 'USA',
+      EVENT_URL: null,
+      EVENT_REGISTRATION_URL: null,
+      EVENT_REGISTRATIONS_GOAL: 0,
+      ORG_SPEAKER_ACCEPTED_COUNT: accepted,
+      ORG_SPEAKER_SUBMITTED_COUNT: null,
+      IS_ORG_SPONSOR: null,
+      REGISTERED_COUNT_VERIFIED: 2,
+      ATTENDED_COUNT_VERIFIED: 1,
+      ALL_COUNT_VERIFIED: 2,
+      HAS_FOOTPRINT_VERIFIED: 1,
+    });
+  }
+
+  function addCdpParticipant(cdpId: string, ref: number, name: string, flags: { attended?: boolean; speaker?: boolean }): void {
+    insert('CDP_EVENT_PARTICIPATION', {
+      CDP_ID: cdpId,
+      EVENT_ID: 'event-one',
+      EVENT_NAME: 'Community Summit',
+      PARTICIPANT_REF: ref,
+      DISPLAY_NAME: name,
+      JOB_TITLE: null,
+      IS_COUNTED_REGISTERED_VERIFIED: flags.speaker ? 0 : 1,
+      IS_COUNTED_ATTENDED_VERIFIED: flags.attended ? 1 : 0,
+      IS_COUNTED_ALL_VERIFIED: flags.speaker ? 0 : 1,
+      IS_COUNTED_SPEAKER_VERIFIED: flags.speaker ? 1 : 0,
+    });
+  }
+
+  beforeEach(() => {
+    cdpService = new OrgLensEventsService('cdp');
+    addCdpEvent(CDP, 'event-one', 1);
+    addCdpEvent(OTHER_CDP, 'event-other', 3);
+    addCdpParticipant(CDP, 1, 'Ada Lovelace', { attended: true });
+    addCdpParticipant(CDP, 2, 'Grace Hopper', {});
+    addCdpParticipant(CDP, 3, 'Joan Clarke', { speaker: true });
+    addCdpParticipant(OTHER_CDP, 4, 'Someone Else', { speaker: true });
+  });
+
+  it('lists its own events, with submitted talks and sponsorship not measured (null), never 0 or "No"', async () => {
+    const list = await cdpService.getOrgEvents(REQ, CDP, listOptions({ isPast: true, participation: 'attended' }));
+
+    expect(list.data.map((event) => [event.eventId, event.orgAttendeeCount, event.orgSpeakerAcceptedCount])).toEqual([['event-one', 1, 1]]);
+    expect(list.data[0].orgSpeakerSubmittedCount).toBeNull();
+    expect(list.data[0].isOrgSponsor).toBeNull();
+  });
+
+  it('counts its own tiles and foundations only', async () => {
+    const summary = await cdpService.getOrgEventsSummary(REQ, CDP, { participation: 'registered', scope: 'activity', foundation: '', range: '730d' });
+    const foundations = await cdpService.getOrgEventFoundations(REQ, CDP, { scope: 'activity' });
+
+    expect(summary).toEqual({ totalEvents: 1, pastEvents: 1, upcomingEvents: 0 });
+    expect(foundations.data).toEqual([{ id: 'foundation-one', name: 'Foundation One' }]);
+  });
+
+  it('names its attendees from its participation rows, without a title', async () => {
+    const drawer = await cdpService.getEventAttendees(REQ, CDP, 'event-one', { participation: 'registered' });
+
+    expect(drawer.data.map((person) => [person.name, person.jobTitle])).toEqual([
+      ['Ada Lovelace', null],
+      ['Grace Hopper', null],
+    ]);
+  });
+
+  it('names its accepted speakers only, with no submitted count, and searches names', async () => {
+    const speakers = await cdpService.getEventSpeakers(REQ, CDP, 'event-one');
+    const searched = await cdpService.getEventSpeakers(REQ, CDP, 'event-one', 'nobody');
+
+    expect(speakers).toMatchObject({ eventName: 'Community Summit', acceptedCount: 1, submittedCount: null });
+    expect(speakers.data).toEqual([{ contactId: '0', name: 'Joan Clarke', jobTitle: null, status: 'ACCEPTED' }]);
+    expect(searched.data).toEqual([]);
+    expect(searched.acceptedCount).toBe(1);
+  });
+
+  it('never reads an account table, and binds one value per placeholder', async () => {
+    await cdpService.getOrgEvents(REQ, CDP, listOptions({ isPast: true, foundation: 'foundation-one', searchQuery: 'summit' }));
+    await cdpService.getEventAttendees(REQ, CDP, 'event-one', { participation: 'all', searchQuery: 'ada' });
+    await cdpService.getEventSpeakers(REQ, CDP, 'event-one', 'joan');
+
+    for (const [sql, binds] of execute.mock.calls as [string, string[]][]) {
+      expect(sql).not.toMatch(/\bORG_EVENTS\b|\bORG_EVENT_PARTICIPATION\b|EVENT_SPEAKERS/);
+      expect(sql.match(/\?/g)?.length ?? 0).toBe(binds.length);
+    }
   });
 });

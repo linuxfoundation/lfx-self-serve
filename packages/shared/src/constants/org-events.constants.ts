@@ -37,6 +37,16 @@ export const ORG_EVENTS_STATUS_OPTIONS: FilterOption[] = [
 /** Valid org event status values for server-side validation. */
 export const VALID_ORG_EVENT_STATUS_VALUES: ReadonlySet<string> = new Set(['registered', 'speaker-submitted', 'speaker-accepted', 'event-sponsor']);
 
+/**
+ * Statuses a CDP company is not measured on (lfx-self-serve#6613): its submitted talks are not credited to it and no
+ * account records its sponsorships. Its Events page does not offer them, and the server refuses them.
+ */
+export const ORG_EVENTS_CDP_UNMEASURED_STATUS_VALUES: ReadonlySet<string> = new Set(['speaker-submitted', 'event-sponsor']);
+
+/** Shown for an Events figure a CDP company is not measured on (submitted talks, sponsorship), never a 0 or a "No". */
+export const ORG_EVENTS_NOT_MEASURED_LABEL = 'Not available';
+export const ORG_EVENTS_NOT_MEASURED_TOOLTIP = 'Not available for CDP companies: no company account records this.';
+
 export const ORG_EVENTS_PAGE_COPY: OrgEventsPageCopy = {
   description: "Your company's event footprint across LF events.",
   upcomingEmpty: 'No upcoming events were found for your company.',

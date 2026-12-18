@@ -8,7 +8,7 @@ import { Component, computed, inject, input, output } from '@angular/core';
 import { TableComponent } from '@components/table/table.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
-import { ORG_EVENTS_PAGE_COPY, ORG_EVENTS_ROLL_UP_PAGE_COPY } from '@lfx-one/shared/constants';
+import { ORG_EVENTS_NOT_MEASURED_LABEL, ORG_EVENTS_NOT_MEASURED_TOOLTIP, ORG_EVENTS_PAGE_COPY, ORG_EVENTS_ROLL_UP_PAGE_COPY } from '@lfx-one/shared/constants';
 import { resolveRegisterTarget } from '@lfx-one/shared/utils';
 import type { OrgEvent, OrgEventRowVm, OrgEventsResponse, PageChangeEvent, SortChangeEvent } from '@lfx-one/shared/interfaces';
 
@@ -20,6 +20,10 @@ import type { OrgEvent, OrgEventRowVm, OrgEventsResponse, PageChangeEvent, SortC
 export class OrgEventsTableComponent {
   // All employee view: the registered/attended and speaker numbers are plain text; no attendee or speaker panel opens.
   protected readonly employeeView = inject(OrgLensViewModeService).isEmployeeView;
+  // A figure the company is not measured on (a CDP company's submitted talks and sponsorship): stated, never a 0 or a "No".
+  protected readonly notMeasuredLabel = ORG_EVENTS_NOT_MEASURED_LABEL;
+  protected readonly notMeasuredTooltip = ORG_EVENTS_NOT_MEASURED_TOOLTIP;
+  protected readonly notMeasuredDash = '—';
 
   public readonly eventsResponse = input.required<OrgEventsResponse>();
   public readonly loading = input<boolean>(false);
