@@ -78,7 +78,7 @@ In the LinkedIn campaign table on **Monitor**, a campaign whose ads LinkedIn is 
 - **Ads paused** (grey): the campaign is active but none of its ads is: they are paused, drafts or archived. Any rejected, held or in-review ads are named too.
 - **Ads rejected** (amber): some of the campaign's ads were rejected, with the reasons, but its other ads are serving or held only by the campaign's own budget or dates.
 
-A campaign that is serving normally has no badge, and neither does one LinkedIn's ad review was not read for, such as a paused campaign or one with no ads. The same findings appear as action items on **Optimize**: fix or replace a rejected ad in LinkedIn Campaign Manager.
+For a campaign with more than 20 ads that are not serving, LFX reads the reasons of 20 of them, so the line ends with **and more**. A campaign that is serving normally has no badge, and neither does one LinkedIn's ad review was not read for, such as a paused campaign or one with no ads. The same findings appear as action items on **Optimize**: fix or replace a rejected ad in LinkedIn Campaign Manager.
 
 If the page shows **You don't have access to campaigns for this foundation.**, your access to campaigns does not cover the foundation selected in the context picker.
 

@@ -55,6 +55,7 @@ export function linkedInCreativeReviewFromWire(raw: unknown): LinkedInCreativeRe
         .flatMap((c) => strings(c['serving_hold_reasons']))
         .filter((reason) => Object.hasOwn(LINKEDIN_CREATIVE_HOLD_REASON_LABELS, reason))
     ),
+    reasonsPartial: review['creatives_truncated'] === true,
   };
 }
 
@@ -83,6 +84,10 @@ function reasonsSuffix(review: LinkedInCreativeReview, holds: boolean): string {
   }
   const shown = reasons.slice(0, LINKEDIN_CREATIVE_REVIEW_MAX_REASONS);
   const more = reasons.length - shown.length;
+  // A truncated creative list (`reasonsPartial`) can hide reasons, so the count of the rest is unknown: "and more".
+  if (review.reasonsPartial) {
+    return `: ${shown.join(', ')} and more`;
+  }
   return `: ${shown.join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
 }
 

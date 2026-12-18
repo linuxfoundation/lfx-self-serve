@@ -30,6 +30,7 @@ const review = (over: Partial<LinkedInCreativeReview> = {}): LinkedInCreativeRev
   campaignHold: 0,
   rejectionReasons: [],
   holdReasons: [],
+  reasonsPartial: false,
   ...over,
 });
 
@@ -56,7 +57,17 @@ describe('linkedInCreativeReviewFromWire', () => {
       campaignHold: 3,
       rejectionReasons: [],
       holdReasons: [],
+      reasonsPartial: false,
     });
+  });
+
+  it.each([
+    ['true', true, true],
+    ['false', false, false],
+    ['absent', undefined, false],
+    ['not a boolean', 'yes', false],
+  ])('reads creatives_truncated %s as reasonsPartial %s', (_name, truncated, partial) => {
+    expect(linkedInCreativeReviewFromWire(wire({ creatives_truncated: truncated }))?.reasonsPartial).toBe(partial);
   });
 
   it('collects the distinct rejection reasons, and only the LinkedIn-own hold reasons of held creatives', () => {
@@ -153,6 +164,13 @@ describe('linkedInCreativeReviewBadge', () => {
     ],
   ])('flags %s', (_name, input, badge) => {
     expect(linkedInCreativeReviewBadge(input)).toEqual(badge);
+  });
+
+  it.each([
+    ['a few reasons', ['SPAM'], "All 30 ads rejected by LinkedIn's review: Spam and more"],
+    ['more than five', ['A_1', 'B_2', 'C_3', 'D_4', 'E_5', 'F_6'], "All 30 ads rejected by LinkedIn's review: A 1, B 2, C 3, D 4, E 5 and more"],
+  ])('says the reasons are partial when campaign-service truncated its creative list (%s)', (_name, rejectionReasons, detail) => {
+    expect(linkedInCreativeReviewBadge(review({ servingState: 'all_rejected', rejected: 30, rejectionReasons, reasonsPartial: true }))?.detail).toBe(detail);
   });
 
   it('names five reasons, then how many more', () => {
