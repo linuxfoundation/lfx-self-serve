@@ -50,12 +50,12 @@ import { distinctUntilChanged, filter, finalize, map, skip, Subscription, take }
 import { CommitteeViewComponent } from '../committee-view/committee-view.component';
 import { AddMemberDialogComponent } from '../components/add-member-dialog/add-member-dialog.component';
 import { CommitteeAboutComponent } from '../components/committee-about/committee-about.component';
-import { CommitteeMeetingsComponent } from '../components/committee-meetings/committee-meetings.component';
 import { CommitteeOverviewComponent } from '../components/committee-overview/committee-overview.component';
 import { CommitteeSettingsTabComponent } from '../components/committee-settings-tab/committee-settings-tab.component';
 import { GroupSettingsDrawerComponent } from '../groups-redesign/components/group-settings-drawer/group-settings-drawer.component';
 import { GroupMeetingSpotlightComponent } from './group-meeting-spotlight/group-meeting-spotlight.component';
 import { GroupDocumentsComponent } from './group-documents/group-documents.component';
+import { GroupMeetingsComponent } from './group-meetings/group-meetings.component';
 import { GroupMembersComponent } from './group-members/group-members.component';
 import { GroupSurveysComponent } from './group-surveys/group-surveys.component';
 import { GroupVotesComponent } from './group-votes/group-votes.component';
@@ -92,7 +92,7 @@ import { waitForMemberCount } from '../utils/committee-member-poll.util';
     UiTooltipDirective,
     CommitteeAboutComponent,
     GroupDocumentsComponent,
-    CommitteeMeetingsComponent,
+    GroupMeetingsComponent,
     GroupMembersComponent,
     GroupVotesComponent,
     CommitteeOverviewComponent,
