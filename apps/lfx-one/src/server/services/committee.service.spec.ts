@@ -2816,6 +2816,24 @@ describe('CommitteeService.reconcileAccountInvites (#7277)', () => {
       expect(revokedPaths()).toEqual([]);
     });
 
+    it('bounds each revoke DELETE by the server budget deadline', async () => {
+      mockUpstream([invite('invite-alt', ALT_EMAIL)]);
+
+      const result = await new CommitteeService().reconcileAccountInvites(req, COMMITTEE_UID, [MEMBER_EMAIL], ['invite-alt']);
+
+      expect(result).toEqual({ revoked: 1, unresolved: 0, failed: 0 });
+      const deleteCall = proxyRequest.mock.calls.find((call) => call[3] === 'DELETE');
+      expect(deleteCall?.[7]).toEqual({ deadlineAt: 1_000_000 + BUDGET_MS });
+    });
+
+    it('counts a revoke that times out at the deadline as failed', async () => {
+      mockUpstream([invite('invite-alt', ALT_EMAIL)], () => Promise.reject(new MicroserviceError('Request timeout after 1ms', 408, 'TIMEOUT')));
+
+      const result = await new CommitteeService().reconcileAccountInvites(req, COMMITTEE_UID, [MEMBER_EMAIL], ['invite-alt']);
+
+      expect(result).toEqual({ revoked: 0, unresolved: 0, failed: 1 });
+    });
+
     it('starts no revoke batch after the budget and counts the skipped revokes as unresolved', async () => {
       const alts = Array.from({ length: 6 }, (_, i) => invite(`invite-alt-${i}`, ALT_EMAIL));
       mockUpstream(alts, () => {

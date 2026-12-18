@@ -1235,6 +1235,16 @@ describe('toGroupRosterRow', () => {
       engagementContext: 'Chair — attended 1 of 4 invited meetings',
       permission: 'Manager',
       permissionTone: 'success',
+      permissionTooltip: '',
+    });
+  });
+
+  it('explains an inherited manager grant in the permission tooltip (#7277)', () => {
+    const row = toGroupRosterRow(committee({ inherited_writers: [grantee] }), member(), engagement, true);
+    expect(row).toMatchObject({
+      permission: 'Manager (inherited)',
+      permissionTone: 'success',
+      permissionTooltip: COMMITTEE_INHERITED_PERMISSION_TOOLTIP,
     });
   });
 

@@ -1258,8 +1258,17 @@ export class CommitteeService {
    * Revokes a pending committee invite. The upstream revoke-invite endpoint is a
    * plain DELETE (no ETag concurrency control).
    */
-  public async revokeCommitteeInvite(req: Request, committeeId: string, inviteId: string): Promise<void> {
-    await this.microserviceProxy.proxyRequest<void>(req, 'LFX_V2_SERVICE', `/committees/${committeeId}/invites/${inviteId}`, 'DELETE');
+  public async revokeCommitteeInvite(req: Request, committeeId: string, inviteId: string, options?: ApiRequestOptions): Promise<void> {
+    await this.microserviceProxy.proxyRequest<void>(
+      req,
+      'LFX_V2_SERVICE',
+      `/committees/${committeeId}/invites/${inviteId}`,
+      'DELETE',
+      undefined,
+      undefined,
+      undefined,
+      options
+    );
 
     logger.debug(req, 'revoke_committee_invite', 'Committee invite revoked successfully', {
       committee_uid: committeeId,
@@ -1372,9 +1381,13 @@ export class CommitteeService {
       return skipAfterDeadline(toRevoke.length, 'revokes');
     }
 
-    const revokes = await settleInBatches(toRevoke, COMMITTEE_INVITE_CONCURRENCY, (invite) => this.revokeCommitteeInvite(req, committeeId, invite.uid), {
-      deadlineAt,
-    });
+    // Each DELETE gets only what is left of the budget, so no revoke outlives the server budget (#7277).
+    const revokes = await settleInBatches(
+      toRevoke,
+      COMMITTEE_INVITE_CONCURRENCY,
+      (invite) => this.revokeCommitteeInvite(req, committeeId, invite.uid, { deadlineAt }),
+      { deadlineAt }
+    );
     revokes.forEach((revoke, index) => {
       if (revoke.status === 'fulfilled') {
         result.revoked += 1;

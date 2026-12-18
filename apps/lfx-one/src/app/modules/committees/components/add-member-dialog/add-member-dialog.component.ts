@@ -523,7 +523,7 @@ export class AddMemberDialogComponent {
           );
         }, COMMITTEE_INVITE_CONCURRENCY),
         toArray(),
-        switchMap((results) => this.reconcileAccountInvites(committeeId, members, results).pipe(map((reconcile) => ({ results, reconcile })))),
+        switchMap((results) => this.reconcileAccountInvites(committeeId, results).pipe(map((reconcile) => ({ results, reconcile })))),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe(({ results, reconcile }) => {
@@ -598,18 +598,15 @@ export class AddMemberDialogComponent {
   /**
    * After a direct add, revokes pending invites sent to another verified email of an added member's LF
    * account (#7277). Sends only the emails that were added and the pending invites whose email matched none
-   * of the submitted members (same-email invites are already handled above). Emits `undefined` when there
+   * of them (same-email invites of added members are already handled above). An invite to an email whose add
+   * failed is still sent, so it is revoked when another email in the batch added the same LF account. Emits `undefined` when there
    * is nothing to check (no call is made), `null` when the check could not run or finish (over the per-list
    * cap, an error or the time budget), and otherwise the server's counts.
    */
-  private reconcileAccountInvites(
-    committeeId: string,
-    members: CreateCommitteeMemberRequest[],
-    results: DirectAddResult[]
-  ): Observable<CommitteeInviteAccountReconcileResponse | null | undefined> {
-    const submitted = new Set(members.map((member) => member.email.trim().toLowerCase()));
+  private reconcileAccountInvites(committeeId: string, results: DirectAddResult[]): Observable<CommitteeInviteAccountReconcileResponse | null | undefined> {
     const memberEmails = results.filter((result) => result.success).map((result) => result.email);
-    const inviteUids = [...this.pendingInviteUidByEmail].filter(([email]) => !submitted.has(email)).map(([, uid]) => uid);
+    const added = new Set(memberEmails.map((email) => email.trim().toLowerCase()));
+    const inviteUids = [...this.pendingInviteUidByEmail].filter(([email]) => !added.has(email)).map(([, uid]) => uid);
 
     if (memberEmails.length === 0 || inviteUids.length === 0) {
       return of(undefined);

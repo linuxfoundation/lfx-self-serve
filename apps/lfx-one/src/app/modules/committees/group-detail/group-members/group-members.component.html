@@ -306,7 +306,13 @@
         </ng-template>
         <ng-template lfxUiTableCell="permission" let-row>
           @let item = row | groupRosterRow;
-          <lfx-ui-badge [tone]="item.permissionTone" data-testid="group-members-permission">{{ item.permission }}</lfx-ui-badge>
+          <lfx-ui-badge
+            [tone]="item.permissionTone"
+            [lfxUiTooltip]="item.permissionTooltip"
+            [attr.tabindex]="item.permissionTooltip ? 0 : null"
+            data-testid="group-members-permission"
+            >{{ item.permission }}</lfx-ui-badge
+          >
         </ng-template>
         <ng-template lfxUiTableCell="actions" let-row>
           @let item = row | groupRosterRow;

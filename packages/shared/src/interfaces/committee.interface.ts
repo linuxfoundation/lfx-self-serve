@@ -1720,6 +1720,8 @@ export interface GroupRosterRow extends Record<string, unknown> {
   engagementContext: string;
   permission: string;
   permissionTone: UiTone;
+  /** Tooltip of the permission tag: the inherited-permission explanation, or empty for a direct role or a plain member (#7277). */
+  permissionTooltip: string;
 }
 
 /** Row of the redesigned group Members tab's Pending invitations table, precomputed for the template. */

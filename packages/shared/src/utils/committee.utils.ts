@@ -1005,5 +1005,6 @@ export function toGroupRosterRow(
     engagementContext: engagement?.context ?? '',
     permission: getCommitteeMemberPermissionLabel(permission.level, permission.inherited),
     permissionTone: GROUP_PERMISSION_TONE[permission.level],
+    permissionTooltip: getCommitteeMemberPermissionTooltip(permission),
   };
 }

@@ -630,6 +630,21 @@ describe('AddMemberDialogComponent account invite reconcile (#7277)', () => {
     expect(close).toHaveBeenCalledWith(1);
   });
 
+  it('still sends the pending invite of an email whose add failed (mixed results)', async () => {
+    const failedEmailInvite = { ...ALT_EMAIL_INVITE, uid: 'invite-failed', invitee_email: 'fails@example.com' };
+    const { committeeService, close, submit } = await setup([failedEmailInvite]);
+
+    submit(['first.last@example.com', 'fails@example.com']);
+
+    // The failed add never ran its same-email cleanup, so only the account check can revoke this invite.
+    expect(committeeService.revokeCommitteeInvite).not.toHaveBeenCalled();
+    expect(committeeService.reconcileAccountInvites).toHaveBeenCalledExactlyOnceWith('committee-1', {
+      member_emails: ['first.last@example.com'],
+      invite_uids: ['invite-failed'],
+    });
+    expect(close).toHaveBeenCalledWith(1);
+  });
+
   it('makes no call when every add failed', async () => {
     const { committeeService, close, submit } = await setup([ALT_EMAIL_INVITE]);
 
