@@ -1641,7 +1641,7 @@ export class CampaignService {
     return this.http.get<CampaignServiceMetaAdSets>(`/api/campaigns/${encodeURIComponent(campaignId)}/meta-ad-sets`, { params });
   }
 
-  /** The ads under one Meta ad set and their delivery over `window`. Read-only: there is no per-ad lever. */
+  /** The ads under one Meta ad set and their delivery over `window`. A read; one ad is paused or resumed by `updateMetaAdStatus`. */
   public listMetaAds(
     projectSlug: string,
     briefId: string,

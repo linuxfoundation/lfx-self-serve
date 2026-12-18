@@ -246,7 +246,7 @@ export interface CampaignServiceMetaAd {
   deliberately_paused?: boolean;
 }
 
-/** `meta-ads`: the ads under ONE ad set of a Meta campaign, read live. Strictly read-only upstream. */
+/** `meta-ads`: the ads under ONE ad set of a Meta campaign, read live. The read changes nothing; `toggle-meta-ad-status` pauses or resumes one ad. */
 export interface CampaignServiceMetaAds {
   campaign_id: string;
   platform_campaign_id: string;
@@ -819,7 +819,7 @@ export interface MetaAdSetDisplayRow {
   budgetNote: string;
 }
 
-/** One ad as the ad-set panel's Ads section renders it (`toMetaAdDisplayRow`). Read-only: no action. */
+/** One ad as the ad-set panel's Ads section renders it (`toMetaAdDisplayRow`), with the Pause/Resume and record actions it offers. */
 export interface MetaAdDisplayRow {
   id: string;
   /** The ad's name, or its id when Meta reported none. */
@@ -858,7 +858,7 @@ export interface MetaAdDisplayRow {
 
 /**
  * A display row as the ad-set panel binds it: the ids each action's `aria-describedby` points at,
- * or `null`, and whether the row's read-only Ads section is expanded.
+ * or `null`, and whether the row's Ads section is expanded.
  */
 export interface MetaAdSetPanelRow extends MetaAdSetDisplayRow {
   actionDescribedBy: string | null;

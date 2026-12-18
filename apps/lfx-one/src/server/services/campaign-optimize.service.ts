@@ -82,45 +82,6 @@ import { MicroserviceProxyService } from './microservice-proxy.service';
  * explicit `undefined` query, because a body passed one position early is sent as a query string.
  */
 export class CampaignOptimizeService {
-  /**
-   * Sends one ad-set or ad status change with the row's ETag as `If-Match`, and classifies its
-   * failure: `asLeverFailure` first, then an answered 503 that says only the deliberate-pause record
-   * "could not be confirmed" becomes `kind.recordCode`, so the UI asks for it to be re-read.
-   */
-  private async sendMetaStatusChange<T extends CampaignServiceMetaAdSetStatusChange>(
-    req: Request,
-    path: string,
-    params: { campaignId: string; adSetId: string; adId?: string; status: MetaAdSetStatus; etag: string },
-    kind: { operation: string; unconfirmed: CampaignLeverUnconfirmedOutcome; recordCode: string; recordMessage: string }
-  ): Promise<T> {
-    logger.debug(req, kind.operation, 'Sending a Meta status change to campaign-service', {
-      campaign_id: params.campaignId,
-      ad_set_id: params.adSetId,
-      ad_id: params.adId,
-      status: params.status,
-    });
-    try {
-      const response = await this.microserviceProxy.proxyRequestWithResponse<T>(
-        req,
-        'LFX_V2_CAMPAIGN_SERVICE',
-        path,
-        'POST',
-        undefined,
-        { status: params.status },
-        { 'If-Match': params.etag }
-      );
-      return { ...response.data, etag: readEtag(response) ?? response.data.etag };
-    } catch (error) {
-      const failure = asLeverFailure(error, kind.operation, kind.unconfirmed);
-      if (failure === error && error instanceof MicroserviceError && error.statusCode === 503 && upstreamAnswered(error)) {
-        const upstreamMessage = (error.errorBody as { message?: unknown } | undefined)?.message;
-        if (typeof upstreamMessage === 'string' && META_AD_SET_PAUSE_RECORD_UNCONFIRMED_MARKER.test(upstreamMessage)) {
-          throw rewrap(error, kind.operation, kind.recordCode, kind.recordMessage);
-        }
-      }
-      throw failure;
-    }
-  }
   private readonly microserviceProxy = new MicroserviceProxyService();
 
   /**
@@ -267,7 +228,7 @@ export class CampaignOptimizeService {
 
   /**
    * The ads under ONE ad set of a Meta campaign with their delivery over `window`, read live.
-   * Strictly read-only upstream: there is no per-ad pause or edit. `truncated` says the listing
+   * A read: nothing is changed upstream (one ad is paused or resumed by `updateMetaAdStatus`). `truncated` says the listing
    * passed its page cap; delivery is never truncated.
    */
   public async listMetaAds(
@@ -334,6 +295,46 @@ export class CampaignOptimizeService {
       recordCode: META_AD_PAUSE_RECORD_UNCONFIRMED_CODE,
       recordMessage: META_AD_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
     });
+  }
+
+  /**
+   * Sends one ad-set or ad status change with the row's ETag as `If-Match`, and classifies its
+   * failure: `asLeverFailure` first, then an answered 503 that says only the deliberate-pause record
+   * "could not be confirmed" becomes `kind.recordCode`, so the UI asks for it to be re-read.
+   */
+  private async sendMetaStatusChange<T extends CampaignServiceMetaAdSetStatusChange>(
+    req: Request,
+    path: string,
+    params: { campaignId: string; adSetId: string; adId?: string; status: MetaAdSetStatus; etag: string },
+    kind: { operation: string; unconfirmed: CampaignLeverUnconfirmedOutcome; recordCode: string; recordMessage: string }
+  ): Promise<T> {
+    logger.debug(req, kind.operation, 'Sending a Meta status change to campaign-service', {
+      campaign_id: params.campaignId,
+      ad_set_id: params.adSetId,
+      ad_id: params.adId,
+      status: params.status,
+    });
+    try {
+      const response = await this.microserviceProxy.proxyRequestWithResponse<T>(
+        req,
+        'LFX_V2_CAMPAIGN_SERVICE',
+        path,
+        'POST',
+        undefined,
+        { status: params.status },
+        { 'If-Match': params.etag }
+      );
+      return { ...response.data, etag: readEtag(response) ?? response.data.etag };
+    } catch (error) {
+      const failure = asLeverFailure(error, kind.operation, kind.unconfirmed);
+      if (failure === error && error instanceof MicroserviceError && error.statusCode === 503 && upstreamAnswered(error)) {
+        const upstreamMessage = (error.errorBody as { message?: unknown } | undefined)?.message;
+        if (typeof upstreamMessage === 'string' && META_AD_SET_PAUSE_RECORD_UNCONFIRMED_MARKER.test(upstreamMessage)) {
+          throw rewrap(error, kind.operation, kind.recordCode, kind.recordMessage);
+        }
+      }
+      throw failure;
+    }
   }
 
   /**

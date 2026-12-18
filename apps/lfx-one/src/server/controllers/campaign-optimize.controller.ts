@@ -260,7 +260,7 @@ export class CampaignOptimizeController {
 
   /**
    * `GET /api/campaigns/:campaignId/meta-ad-sets/:adSetId/ads?project=&briefId=&window=`: the ads
-   * under one ad set. Read-only; there is no per-ad lever.
+   * under one ad set. A read: one ad is paused or resumed through `updateMetaAdStatus`.
    */
   public async listMetaAds(req: Request, res: Response, next: NextFunction): Promise<void> {
     const operation = 'campaign_meta_ads_list';
@@ -489,7 +489,6 @@ function readCampaignId(req: Request, operation: string, next: NextFunction): st
   return campaignId;
 }
 
-/** The `:adSetId` route parameter when it is a Meta ad set id (upstream's pattern); otherwise reports a 400 and returns null. */
 /**
  * The common input of the ad-set and ad status levers: the campaign and ad set from the path, the
  * project, and `{ briefId, status, etag }` from the body. Answers the first problem as a 400 and
@@ -539,6 +538,7 @@ function readMetaStatusChange(
   return { projectSlug, briefId, campaignId, adSetId, status: body.status as MetaAdSetStatus, etag };
 }
 
+/** The `:adSetId` route parameter when it is a Meta ad set id (upstream's pattern); otherwise reports a 400 and returns null. */
 function readAdSetId(req: Request, operation: string, next: NextFunction): string | null {
   const adSetId = req.params['adSetId'];
   if (typeof adSetId !== 'string' || !META_AD_SET_ID_PATTERN.test(adSetId)) {
