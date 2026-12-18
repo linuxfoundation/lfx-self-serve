@@ -9,7 +9,7 @@ import { CREATIVE_ASSET_WRONG_TYPE_MESSAGE, GOOGLE_ASSET_PLAN_SLOT_CONTROLS, GOO
 import type { CampaignBriefOutput, CampaignImplementationDraft } from '@lfx-one/shared/interfaces';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
-import { MessageService } from 'primeng/api';
+import { Confirmation, ConfirmationService, MessageService } from 'primeng/api';
 import { of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImplementationTabComponent } from './implementation-tab.component';
@@ -695,6 +695,25 @@ describe('ImplementationTabComponent google stored images', () => {
       const group = c['googleDisplayAdGroupsPayload']().displayAdGroups[0].creative;
       expect(group.headlines).toEqual(['Join us']);
       expect(group.squareLogoImages).toEqual([{ imageAssetId: SQUARE_LOGO }]);
+    });
+
+    it('asks before copying over a group that holds text, and copies only once accepted', STATE_ONLY, async () => {
+      const { f, c } = await mount(true);
+      splitInto(c, 1);
+      const confirmations: Confirmation[] = [];
+      f.debugElement.injector.get(ConfirmationService).requireConfirmation$.subscribe((confirmation) => {
+        if (confirmation) confirmations.push(confirmation);
+      });
+      const groupHeadlines = c['campaignForm'].controls.displayAdGroups.at(0).controls.creative.controls.headlines;
+      c['campaignForm'].controls.displayCreative.controls.headlines.setValue('Single');
+      groupHeadlines.setValue('Mine');
+
+      c['copyDisplaySingleAdIntoGroup'](0);
+      expect(confirmations.map((confirmation) => confirmation.key)).toEqual(['display-ad-group-copy']);
+      expect(groupHeadlines.value).toBe('Mine');
+
+      confirmations[0].accept?.();
+      expect(groupHeadlines.value).toBe('Single');
     });
 
     it("moves a later group's images down when an earlier group is removed", STATE_ONLY, async () => {

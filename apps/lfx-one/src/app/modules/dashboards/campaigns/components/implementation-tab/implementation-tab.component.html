@@ -3565,6 +3565,8 @@
               @if (displayAdGroupsError(); as error) {
                 <p class="text-xs text-red-600" data-testid="implementation-display-ad-groups-error">{{ error }}</p>
               }
+              <!-- Asks before "Copy the single ad into this group" replaces a group's ad that holds text or images (#7402). -->
+              <p-confirmDialog key="display-ad-group-copy" />
             </div>
           }
           <!--

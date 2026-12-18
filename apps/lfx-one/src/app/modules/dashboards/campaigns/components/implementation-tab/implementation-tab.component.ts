@@ -257,6 +257,8 @@ import { UiOptionComponent } from '@shared/uikit/select/option.component';
 import { UiNoteComponent } from '@shared/uikit/note/note.component';
 import { UiSelectComponent } from '@shared/uikit/select/select.component';
 import { UiTextareaComponent } from '@shared/uikit/textarea/textarea.component';
+import { ConfirmationService } from 'primeng/api';
+import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogService } from 'primeng/dynamicdialog';
 import { FileSelectEvent } from 'primeng/fileupload';
 import { AutoCompleteCompleteEvent, AutoCompleteSelectEvent } from 'primeng/autocomplete';
@@ -544,6 +546,7 @@ import {
   googleDemographicValuesAsOffered,
   googleDeviceAdjustmentNotSentSentence,
   googleDeviceBidModifierRefusal,
+  googleDisplayAdGroupHasContent,
   googleDisplayAdGroupSlotAfterRemoved,
   googleDisplayAdGroupSlotHead,
   googleDisplayAdGroupSlotIndex,
@@ -998,6 +1001,7 @@ let linkedInVariantKeySequence = 0;
   selector: 'lfx-implementation-tab',
   imports: [
     ReactiveFormsModule,
+    ConfirmDialogModule,
     CampaignAbandonControlComponent,
     CampaignAdStrengthPanelComponent,
     ButtonComponent,
@@ -1061,7 +1065,8 @@ let linkedInVariantKeySequence = 0;
   ],
   // Component-scoped so the "create another" confirmation (#4983) needs nothing from the host; the app
   // also provides one at root, and this instance behaves the same.
-  providers: [DialogService],
+  // ConfirmationService too, for the Display ad group copy's confirmation (#7402), so its dialog answers only this tab.
+  providers: [DialogService, ConfirmationService],
   templateUrl: './implementation-tab.component.html',
   styleUrl: './implementation-tab.component.scss',
 })
@@ -1074,6 +1079,7 @@ export class ImplementationTabComponent implements OnInit {
   private readonly injector = inject(Injector);
   private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
   private readonly dialogService = inject(DialogService);
+  private readonly confirmationService = inject(ConfirmationService);
   private readonly platformId = inject(PLATFORM_ID);
   /**
    * The zone a campaign's Created date is dated in: the viewer's own in the browser (`undefined`), and none
@@ -9521,11 +9527,33 @@ export class ImplementationTabComponent implements OnInit {
   /**
    * "Copy the single ad into this group" (#7402): named group `index`'s ad becomes a copy of the single
    * Display ad, its text and its stored images, replacing what the group's ad held, and an upload still
-   * running into the group is cancelled. The group's name and audiences are its own and stay.
+   * running into the group is cancelled. The group's name and audiences are its own and stay. A group whose ad
+   * already holds text or images asks for confirmation first.
    */
   protected copyDisplaySingleAdIntoGroup(index: number): void {
     const group = this.campaignForm.controls.displayAdGroups.at(index);
     if (!group) return;
+    // An empty group is copied into straight away; one holding text or images asks first, as the copy replaces them.
+    if (!googleDisplayAdGroupHasContent(group.controls.creative.getRawValue(), this.googleHeldImages(), index)) {
+      this.applyDisplaySingleAdCopy(group);
+      return;
+    }
+    this.confirmationService.confirm({
+      key: 'display-ad-group-copy',
+      header: `Replace ad group ${index + 1}'s ad?`,
+      message: `Copying the single ad replaces the text and images in ad group ${index + 1}'s ad. Its name and audiences stay.`,
+      acceptLabel: 'Replace',
+      rejectLabel: 'Cancel',
+      acceptButtonStyleClass: 'p-button-sm',
+      rejectButtonStyleClass: 'p-button-outlined p-button-sm',
+      accept: () => this.applyDisplaySingleAdCopy(group),
+    });
+  }
+
+  /** The copy itself, into `group` wherever it now sits; a group removed meanwhile is left alone. */
+  private applyDisplaySingleAdCopy(group: FormGroup<GoogleDisplayAdGroupControls>): void {
+    const index = this.campaignForm.controls.displayAdGroups.controls.indexOf(group);
+    if (index < 0) return;
     const single = this.creativeGroup('displayCreative').getRawValue();
     for (const [control, field] of Object.entries(group.controls.creative.controls)) {
       const value = single[control];

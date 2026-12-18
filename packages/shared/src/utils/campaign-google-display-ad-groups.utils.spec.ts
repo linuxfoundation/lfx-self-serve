@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  googleDisplayAdGroupHasContent,
   googleDisplayAdGroupName,
   googleDisplayAdGroupSlotAfterRemoved,
   googleDisplayAdGroupSlotHead,
@@ -169,5 +170,20 @@ describe('Display ad group image slots (#7402)', () => {
       'performanceMaxCreative.logoImages': [IMG('p')],
       'displayAdGroups[0].logoImages': [IMG('a')],
     });
+  });
+});
+
+describe('googleDisplayAdGroupHasContent (#7402)', () => {
+  const IMG = { id: 'a', name: '', briefId: 'b' };
+  it.each([
+    ['an empty ad and no images', {}, {}, false],
+    ['blank and whitespace-only text', { headlines: '', businessName: '   ' }, {}, false],
+    ['typed text in any field', { headlines: '', businessName: 'LF' }, {}, true],
+    ['an image held in one of its slots', {}, { 'displayAdGroups[1].logoImages': [IMG] }, true],
+    ['an empty slot of its own', {}, { 'displayAdGroups[1].logoImages': [] }, false],
+    ["another group's or the single ad's images only", {}, { 'displayAdGroups[0].logoImages': [IMG], 'displayCreative.logoImages': [IMG] }, false],
+    ['a group 10 slot, which does not share the group 1 prefix', {}, { 'displayAdGroups[10].logoImages': [IMG] }, false],
+  ])('group 1 with %s holds content: %s', (_label, creative, held, expected) => {
+    expect(googleDisplayAdGroupHasContent(creative, held, 1)).toBe(expected);
   });
 });

@@ -159,3 +159,14 @@ export function googleHeldImagesWithinDisplayAdGroups<T>(held: Record<string, T[
     })
   );
 }
+
+/**
+ * Whether named Display ad group `index`'s ad holds anything "Copy the single ad into this group" would
+ * replace: typed text in any field (`creative`, its raw values) or a held image in any of its slots. An
+ * empty group is copied into straight away; one holding something asks first.
+ */
+export function googleDisplayAdGroupHasContent(creative: Record<string, unknown>, held: Record<string, readonly unknown[]>, index: number): boolean {
+  if (Object.values(creative).some((value) => typeof value === 'string' && value.trim() !== '')) return true;
+  const prefix = `${googleDisplayAdGroupSlotHead(index)}.`;
+  return Object.entries(held).some(([slotKey, images]) => slotKey.startsWith(prefix) && images.length > 0);
+}
