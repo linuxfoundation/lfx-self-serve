@@ -51,7 +51,9 @@ import {
   buildDisplayName,
   buildMeetingSelfGuest,
   currentEmployerFromWorkExperiences,
+  filterStaleRsvps,
   isRsvpSupersededBy,
+  resolveRsvpFreshnessOccurrenceId,
   resolveRsvpOccurrenceId,
   retainConfirmedRsvp,
   selectApplicableRsvp,
@@ -906,8 +908,9 @@ export class UserService {
       const candidates = (meeting.my_rsvp ? [...confirmed, meeting.my_rsvp] : confirmed).filter((rsvp) => this.isMeetingRsvpCurrent(rsvp, meeting, subject));
       const occurrenceId = resolveRsvpOccurrenceId(meeting);
       const applicable = meeting.recurrence && !occurrenceId ? candidates.filter((rsvp) => rsvp.scope === 'all') : candidates;
-      const myRsvp =
-        selectApplicableRsvp(occurrenceId, applicable) ?? selectApplicableRsvp(undefined, applicable) ?? (meeting.my_rsvp === undefined ? undefined : null);
+      // Retained answers are judged against the meeting's resets too, so one made before a schedule change cannot be restored over it.
+      const fresh = filterStaleRsvps(applicable, occurrenceId || resolveRsvpFreshnessOccurrenceId(meeting), meeting.response_resets);
+      const myRsvp = selectApplicableRsvp(occurrenceId, fresh) ?? selectApplicableRsvp(undefined, fresh) ?? (meeting.my_rsvp === undefined ? undefined : null);
       return myRsvp === meeting.my_rsvp ? meeting : { ...meeting, my_rsvp: myRsvp };
     });
   }

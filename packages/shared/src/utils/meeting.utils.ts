@@ -1277,6 +1277,18 @@ export function getApplicableMeetingRsvp(meeting: Meeting | null | undefined): M
 }
 
 /**
+ * The SEQUENCE of the newest invite that asked guests to answer again, if any reset recorded one.
+ * @description An answer the viewer has just saved answers the latest invite, so a save that came back
+ * without its own SEQUENCE can be treated as made at this one instead of being judged against the reset.
+ */
+export function getLatestResetSequence(meeting: Pick<Meeting, 'response_resets'>): number | undefined {
+  const sequences = (meeting.response_resets ?? [])
+    .map((reset) => reset.ics_sequence)
+    .filter((sequence): sequence is number => typeof sequence === 'number' && sequence > 0);
+  return sequences.length > 0 ? Math.max(...sequences) : undefined;
+}
+
+/**
  * The occurrence an answer is checked against for staleness after a schedule change. A recurring meeting uses the
  * occurrence {@link resolveRsvpOccurrenceId} resolves (none for a series view, which is never judged stale). A
  * non-recurring meeting has exactly one occurrence, which starts at the meeting start, so answers to it are checked

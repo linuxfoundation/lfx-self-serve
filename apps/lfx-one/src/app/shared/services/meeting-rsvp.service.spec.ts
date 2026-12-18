@@ -105,6 +105,23 @@ describe('MeetingRsvpService', () => {
     );
   });
 
+  it('stamps a saved answer that came back without a sequence with the newest reset sequence', async () => {
+    const reset = (sequence: number) => ({ from_occurrence_id: OCCURRENCE_SECONDS, reset_at: '2026-10-09T00:00:00Z', ics_sequence: sequence });
+    const meeting = { ...MEETING, response_resets: [reset(3), reset(5)] } as Meeting;
+    recordConfirmedMeetingRsvp.mockImplementation((rsvp: MeetingRsvp) => rsvp);
+
+    const stamped = await firstValueFrom(service.submit$(meeting, OCCURRENCE_SECONDS, 'accepted', 'all'));
+    expect(stamped.ics_sequence).toBe(5);
+
+    createMeetingRsvp.mockReturnValue(of({ ...ACK, ics_sequence: 7 }));
+    const kept = await firstValueFrom(service.submit$(meeting, OCCURRENCE_SECONDS, 'accepted', 'all'));
+    expect(kept.ics_sequence).toBe(7);
+
+    createMeetingRsvp.mockReturnValue(of(ACK));
+    const unstamped = await firstValueFrom(service.submit$(MEETING, OCCURRENCE_SECONDS, 'accepted', 'all'));
+    expect(unstamped.ics_sequence).toBeUndefined();
+  });
+
   it('keeps the modification time the acknowledgement carries', async () => {
     createMeetingRsvp.mockReturnValue(of({ ...ACK, modified_at: '2026-10-10T09:30:00Z' }));
 

@@ -2139,15 +2139,6 @@ export interface RsvpCounts {
   total: number;
 }
 
-/**
- * Meeting RSVP information
- * @description User's RSVP response for a meeting
- */
-/**
- * A schedule change after which RSVPs recorded before `reset_at` no longer apply to the dates it covers.
- * Calendar apps ask guests to answer again after such a change without telling LFX, so the stored answers are
- * kept but ignored once a reset covers their date.
- */
 /** A meeting's `response_resets` with the date a one-off meeting's answers are judged against (its own start). */
 export interface MeetingResponseResets {
   resets: MeetingResponseReset[];
@@ -2155,6 +2146,11 @@ export interface MeetingResponseResets {
   oneOffOccurrenceId?: string;
 }
 
+/**
+ * A schedule change after which RSVPs recorded before `reset_at` no longer apply to the dates it covers.
+ * Calendar apps ask guests to answer again after such a change without telling LFX, so the stored answers are
+ * kept but ignored once a reset covers their date.
+ */
 export interface MeetingResponseReset {
   /** First date covered, as an occurrence id (Unix seconds; milliseconds are accepted) */
   from_occurrence_id: string;
@@ -2167,6 +2163,10 @@ export interface MeetingResponseReset {
   reset_at: string;
 }
 
+/**
+ * Meeting RSVP information
+ * @description User's RSVP response for a meeting
+ */
 export interface MeetingRsvp {
   /** Unique identifier for the RSVP */
   id: string;

@@ -581,6 +581,7 @@ export class MeetingJoinComponent implements OnInit {
   public currentUserRsvp: Signal<MeetingRsvp | null>;
   // The viewer's own RSVPs from the meeting response (#6978), or null when absent or loaded for another subject.
   protected knownViewerRsvps: Signal<MeetingRsvp[] | null>;
+  protected viewerRsvpsBound: Signal<boolean>;
   public overviewConfirmedRsvps: Signal<MeetingRsvp[]>;
   // Emits the freshly-submitted RSVP from the button-group so the chip updates immediately,
   // bypassing any query-service indexing lag that would otherwise return stale data on refetch.
@@ -613,6 +614,7 @@ export class MeetingJoinComponent implements OnInit {
       this.messageDrawerVisible.set(false);
       this.resendDialogVisible.set(false);
     });
+    this.viewerRsvpsBound = this.initializeViewerRsvpsBound();
     this.knownViewerRsvps = this.initializeKnownViewerRsvps();
     this.currentOccurrence = this.initializeCurrentOccurrence();
     this.displayRecurrence = computed(() => resolveOccurrenceRecurrence(this.meeting(), this.currentOccurrence()));
@@ -1783,11 +1785,17 @@ export class MeetingJoinComponent implements OnInit {
   // The response's RSVPs belong to the subject that loaded the meeting; after an in-place subject swap
   // (impersonation) they are dropped so the page fetches the new viewer's answer instead.
   private initializeKnownViewerRsvps(): Signal<MeetingRsvp[] | null> {
-    const loadedFor = linkedSignal({ source: this.meeting, computation: () => untracked(() => this.userService.user()?.sub ?? null) });
+    const bound = this.viewerRsvpsBound;
     return computed(() => {
       const rsvps = this.meeting()?.my_rsvps;
-      return rsvps && loadedFor() === (this.userService.user()?.sub ?? null) ? rsvps : null;
+      return rsvps && bound() ? rsvps : null;
     });
+  }
+
+  // True while the viewer's answers on the loaded meeting still belong to the current subject.
+  private initializeViewerRsvpsBound(): Signal<boolean> {
+    const loadedFor = linkedSignal({ source: this.meeting, computation: () => untracked(() => this.userService.user()?.sub ?? null) });
+    return computed(() => loadedFor() === (this.userService.user()?.sub ?? null));
   }
 
   private initializeCurrentUserRsvp(): Signal<MeetingRsvp | null> {

@@ -589,6 +589,24 @@ describe('UserService', () => {
       returning.unsubscribe();
     });
 
+    describe('after a schedule change asked guests to answer again', () => {
+      const start = '2099-01-01T10:00:00Z';
+      const reset = { from_occurrence_id: String(Date.parse(start)), reset_at: '2026-10-13T00:00:00Z', ics_sequence: 5 };
+
+      it.each([
+        ['made before the change', 4, null],
+        ['made after the change', 5, 'accepted'],
+      ])('restores a retained answer %s only when it still applies', (_name, sequence, expected) => {
+        indexed = { ...indexed, start_time: start, response_resets: [reset] };
+        service.recordConfirmedMeetingRsvp(response({ ics_sequence: sequence }));
+        let rows: Meeting[] = [];
+        const subscription = service.getUserMeetings().subscribe((meetings) => (rows = meetings));
+
+        expect(rows[0].my_rsvp?.response_type ?? null).toBe(expected);
+        subscription.unsubscribe();
+      });
+    });
+
     it.each([{ registrantIds: [] }, { registrantIds: ['synthetic-new-registration'] }])(
       'invalidates old retained and indexed answers on authoritative registrations $registrantIds',
       ({ registrantIds }) => {

@@ -73,6 +73,11 @@ export class RsvpButtonGroupComponent {
    * Non-null resolves the answer locally with no request; null (default) fetches it.
    */
   public knownRsvps: InputSignal<MeetingRsvp[] | null> = input<MeetingRsvp[] | null>(null);
+  /**
+   * False while the answers carried on `meeting` belong to a previous viewer (an in-place subject swap), so the
+   * previous-answer hint is not taken from them. Defaults to true: a feed reloads its meetings when the viewer changes.
+   */
+  public viewerBound: InputSignal<boolean> = input<boolean>(true);
 
   // Outputs
   public readonly rsvpChanged: OutputEmitterRef<MeetingRsvp> = output<MeetingRsvp>();
@@ -102,7 +107,7 @@ export class RsvpButtonGroupComponent {
   });
   /** "previously X" for the date shown, from the answers the page already holds; the feed's own value when it holds none. */
   public readonly previousHint: Signal<string> = computed(() => {
-    if (this.selectedResponse()) return '';
+    if (this.selectedResponse() || !this.viewerBound()) return '';
     const meeting = this.meeting();
     if (!meeting.my_rsvps) return getPreviousRsvpHint(meeting.my_previous_rsvp);
     return getPreviousRsvpHint(selectMeetingPreviousRsvp(meeting, this.resolvedOccurrenceId(), meeting.my_rsvps));

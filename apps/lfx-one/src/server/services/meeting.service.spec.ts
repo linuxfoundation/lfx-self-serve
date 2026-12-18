@@ -1749,6 +1749,18 @@ describe('MeetingService narrow join-page queries (#6978)', () => {
     expect(proxyRequest).toHaveBeenCalledTimes(2);
     expect(proxyRequest.mock.calls[0][4]).toEqual({ type: 'v1_meeting_rsvp', tags: 'meeting_id:meeting-1', filters_or: ['registrant_id:reg-1'] });
   });
+
+  it('keeps the answer visible when the meeting read that supplies response resets fails', async () => {
+    vi.mocked(getEffectiveEmail).mockReturnValue('synthetic@example.com');
+    const service = new MeetingService();
+    vi.spyOn(service, 'getMeetingRegistrantsForUser').mockResolvedValue([{ uid: 'reg-1' } as MeetingRegistrant]);
+    const rsvp = { id: 'rsvp-1', registrant_id: 'reg-1', response_type: 'accepted', scope: 'all', created_at: '2026-01-01T00:00:00Z' } as MeetingRsvp;
+    proxyRequest.mockImplementation((_req: unknown, _svc: string, _path: string, _method: string, params?: { type?: string }) =>
+      params?.type === 'v1_meeting_rsvp' ? Promise.resolve({ resources: [{ data: rsvp }] }) : Promise.reject(new Error('meeting read unavailable'))
+    );
+
+    expect((await service.getMeetingRsvpForCurrentUser(req, 'meeting-1'))?.id).toBe('rsvp-1');
+  });
 });
 
 // The roster and the group attribution are two different reads. The tolerant listing hands the

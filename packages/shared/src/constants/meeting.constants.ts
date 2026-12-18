@@ -16,10 +16,10 @@ import type {
 } from '../interfaces';
 import { lfxColors } from './colors.constants';
 
-/** Every valid RSVP answer; used to reject an acknowledgement whose answer is missing or unrecognised. */
 /** A meeting with no schedule changes on record: no answer is judged stale. */
 export const NO_RESPONSE_RESETS: MeetingResponseResets = { resets: [] };
 
+/** Every valid RSVP answer; used to reject an acknowledgement whose answer is missing or unrecognised. */
 export const RSVP_RESPONSES: readonly RsvpResponse[] = ['accepted', 'maybe', 'declined'];
 
 /** Gaps between bounded post-invite feed refreshes: 1s, 5s and 15s after a successful add or explicit retry. */
