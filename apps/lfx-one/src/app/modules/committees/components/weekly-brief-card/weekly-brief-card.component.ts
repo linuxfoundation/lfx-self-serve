@@ -743,12 +743,12 @@ export class WeeklyBriefCardComponent {
     });
   }
 
-  // Lets the redesigned group brief send after its own confirm modal instead of the PrimeNG one.
   /** Shows a toast; the redesign overrides it with the uikit toast. */
   protected notify(message: ToastMessageOptions): void {
     this.messageService.add(message);
   }
 
+  // Lets the redesigned group brief send after its own confirm modal instead of the PrimeNG one.
   protected sendConfirmedShare(channel: GroupWeeklyBriefShareRequest['channel'], committeeUid: string, revision: number): void {
     if (channel === 'email') {
       this.performShare(committeeUid, revision);
