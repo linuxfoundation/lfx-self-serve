@@ -42,7 +42,7 @@ tags:
     utm,
     targeting,
   ]
-last_updated: 2026-12-17
+last_updated: 2026-12-18
 intercom_collection: Dashboards
 ---
 
@@ -324,7 +324,7 @@ Some lines are worth a second look without being wrong, so the tab lists them in
 
 - two headlines that say nearly the same thing: they share two or more words besides the event name, or one headline is another with one word swapped, such as "Register for AGNTCon 2027" and "Register for MCPCon 2027";
 - the event name in more than one headline, besides the register headline;
-- a description that repeats a headline in ordinary words; giving the venue or the date beside the headline that names them is fine;
+- a description that repeats a headline, or a Display ad's long headline, in ordinary words; giving the venue or the date beside the headline that names them is fine;
 - short forms to spell out, such as "NA", "Oct 22", "cert" or "2 Days" (AI, MCP and API are fine);
 - job, salary or hiring promises, such as "get hired" or "employers";
 - how many lines are well under their limit: a headline under 24 of 30 characters, a description or a Display long headline under 80 of 90, or a display path under 12 of 15. A date headline can stay short;
