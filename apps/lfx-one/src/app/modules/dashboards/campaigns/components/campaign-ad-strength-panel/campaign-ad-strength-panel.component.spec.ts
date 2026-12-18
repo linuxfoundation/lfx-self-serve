@@ -72,6 +72,7 @@ describe('CampaignAdStrengthPanelComponent (#7137)', () => {
     getCampaignAdStrength.mockReturnValue(of({ ...READ, ads: [{ ...READ.ads[0], approval_status: 'DISAPPROVED', review_status: 'REVIEWED' }] }));
     click();
     expect(text('implementation-ad-approval-ad-11-101')).toBe('Disapproved');
+    expect(text('implementation-ad-approval-overall-c-1')).toBe('Google approval: Disapproved');
     expect(text('implementation-ad-disapproved-c-1')).toContain('Google disapproved 1 ad');
   });
 

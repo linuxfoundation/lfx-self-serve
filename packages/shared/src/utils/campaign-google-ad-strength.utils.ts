@@ -63,6 +63,16 @@ export function googleAdApprovalVerdict(
   return null;
 }
 
+/** Worst first: a disapproval outweighs a limited approval, which outweighs a pending review, then an approval. */
+const APPROVAL_TONE_RANK: Record<GoogleAdApprovalVerdict['tone'], number> = { bad: 0, warn: 1, neutral: 2, good: 3 };
+
+function worstApproval(approvals: readonly (GoogleAdApprovalVerdict | null)[]): GoogleAdApprovalVerdict | null {
+  return approvals.reduce<GoogleAdApprovalVerdict | null>(
+    (worst, a) => (a !== null && (worst === null || APPROVAL_TONE_RANK[a.tone] < APPROVAL_TONE_RANK[worst.tone]) ? a : worst),
+    null
+  );
+}
+
 /**
  * The campaign-level view of a read. `overall` is the weakest item (lowest rank), so one Poor ad
  * makes the campaign Poor however many Excellent ones sit beside it; with no items it is "Not
@@ -127,6 +137,7 @@ export function summariseAdStrength(read: CampaignServiceAdStrength): AdStrength
     items: ranked.map((r) => r.item),
     needsWorkCount: ranked.filter((r) => r.item.verdict.needsWork).length,
     disapprovedCount: ranked.filter((r) => r.item.approval?.disapproved === true).length,
+    approval: worstApproval(ranked.map((r) => r.item.approval)),
     actionItems,
     truncated: read.truncated,
   };

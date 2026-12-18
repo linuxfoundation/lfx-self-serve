@@ -11961,6 +11961,11 @@ export interface AdStrengthSummary {
   needsWorkCount: number;
   /** How many listed ads Google disapproved (#7398): they do not serve. */
   disapprovedCount: number;
+  /**
+   * The campaign's approval badge (#7398): the worst approval among its ads (Disapproved, then a limited approval,
+   * then Under review, then Approved), or `null` when no ad carried one.
+   */
+  approval: GoogleAdApprovalVerdict | null;
   /** Every suggestion once, in first-seen order (compared trimmed and case-insensitively). */
   actionItems: string[];
   truncated: boolean;

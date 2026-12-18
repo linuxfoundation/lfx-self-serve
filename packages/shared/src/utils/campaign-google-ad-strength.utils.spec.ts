@@ -118,6 +118,18 @@ describe('googleAdApprovalVerdict (#7398)', () => {
       })
     );
     expect(s.disapprovedCount).toBe(2);
+    expect(s.approval?.label).toBe('Disapproved');
+    expect(
+      summariseAdStrength(
+        read({
+          ads: [
+            { ...ad('1', 'GOOD'), approval_status: 'APPROVED' },
+            { ...ad('2', 'GOOD'), approval_status: 'APPROVED_LIMITED' },
+          ],
+        })
+      ).approval?.label
+    ).toBe('Approved (limited)');
+    expect(summariseAdStrength(read({ ads: [ad('1', 'GOOD')] })).approval).toBeNull();
     expect(s.items.map((i) => i.approval?.label)).toEqual(['Disapproved', 'Approved', 'Disapproved (under appeal)']);
   });
 });

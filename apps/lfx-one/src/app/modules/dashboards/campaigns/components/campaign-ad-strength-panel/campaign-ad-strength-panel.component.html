@@ -38,6 +38,15 @@
               [attr.data-testid]="'implementation-ad-strength-overall-' + campaignId()"
               >Ad Strength: {{ summary.overall.label }}</span
             >
+            @if (summary.approval; as approval) {
+              <!-- #7398: the campaign's worst ad approval, as a badge on the created-campaign row. -->
+              <span
+                class="ml-1 inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
+                [class]="approvalClasses[approval.tone]"
+                [attr.data-testid]="'implementation-ad-approval-overall-' + campaignId()"
+                ><span class="sr-only">Google approval: </span>{{ approval.label }}</span
+              >
+            }
           }
         }
       }
