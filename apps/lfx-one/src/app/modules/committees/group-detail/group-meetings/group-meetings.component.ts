@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 import { isPlatformBrowser } from '@angular/common';
-import { Component, computed, ElementRef, inject, Injector, PLATFORM_ID, Signal, viewChild } from '@angular/core';
+import { Component, computed, ElementRef, inject, Injector, PLATFORM_ID, Signal, signal, viewChild, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { GROUP_MEETING_TIME_OPTIONS, GROUP_MEETING_VIEWS, MEETING_TYPE_CONFIGS } from '@lfx-one/shared/constants';
-import { Committee, GroupListFilterChip } from '@lfx-one/shared/interfaces';
+import { Committee, GroupListFilterChip, TimeFilter } from '@lfx-one/shared/interfaces';
 import { FullCalendarComponent } from '@app/shared/components/fullcalendar/fullcalendar.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.component';
@@ -68,6 +68,8 @@ export class GroupMeetingsComponent extends CommitteeMeetingsComponent {
   private readonly platformId = inject(PLATFORM_ID);
   private readonly loadMoreTrigger = viewChild<ElementRef<HTMLElement>>('loadMoreTrigger');
   protected readonly store = inject(MeetingsHomeStore);
+  // The list reads the store, so v1's own past list never loads.
+  public override readonly timeFilter: WritableSignal<TimeFilter> = signal<TimeFilter>('upcoming');
 
   protected readonly views = GROUP_MEETING_VIEWS;
   protected readonly timeOptions = GROUP_MEETING_TIME_OPTIONS;
@@ -106,7 +108,7 @@ export class GroupMeetingsComponent extends CommitteeMeetingsComponent {
   }
 
   protected onTime(time: string | null): void {
-    this.store.setTab(time === 'past' ? 'past' : 'upcoming');
+    this.setTime(time === 'past' ? 'past' : 'upcoming');
   }
 
   protected onType(type: string | null): void {
@@ -114,7 +116,7 @@ export class GroupMeetingsComponent extends CommitteeMeetingsComponent {
   }
 
   protected removeChip(key: string): void {
-    if (key === 'time') this.store.setTab('upcoming');
+    if (key === 'time') this.setTime('upcoming');
     else if (key === 'meetingType') this.store.clearFilter('meetingType');
   }
 
@@ -122,6 +124,19 @@ export class GroupMeetingsComponent extends CommitteeMeetingsComponent {
   protected resetFilters(): void {
     this.store.setTab('upcoming');
     this.store.clearFilter('meetingType');
+  }
+
+  /** The no-results Reset: filters and search, so every meeting shows. */
+  protected clearAll(): void {
+    this.resetFilters();
+    this.store.setSearch('');
+  }
+
+  /** Switches between Upcoming and Past, keeping the type filter the store's tab switch clears. */
+  private setTime(time: TimeFilter): void {
+    const { meetingType } = this.store.filters();
+    this.store.setTab(time);
+    if (meetingType) this.store.setFilters({ ...this.store.filters(), meetingType });
   }
 
   private initChips(): Signal<GroupListFilterChip[]> {

@@ -28,14 +28,20 @@ const COMMITTEE = { uid: 'c-1', project_uid: 'p-1', name: 'Steering' } as Commit
 
 describe('GroupMeetingsComponent', () => {
   let store: Record<string, WritableSignal<unknown> | ReturnType<typeof vi.fn>>;
+  let getPastMeetingsByCommittee: ReturnType<typeof vi.fn>;
 
-  const render = async (state: Record<string, unknown> = {}, canEdit = false): Promise<ComponentFixture<GroupMeetingsComponent>> => {
+  const render = async (
+    state: Record<string, unknown> = {},
+    canEdit = false,
+    initialTimeFilter: 'upcoming' | 'past' = 'upcoming'
+  ): Promise<ComponentFixture<GroupMeetingsComponent>> => {
     for (const [name, value] of Object.entries(state)) (store[name] as WritableSignal<unknown>).set(value);
     // FullCalendar's styles resolve at compile time.
     await TestBed.compileComponents();
     const fixture = TestBed.createComponent(GroupMeetingsComponent);
     fixture.componentRef.setInput('committee', COMMITTEE);
     fixture.componentRef.setInput('canEdit', canEdit);
+    fixture.componentRef.setInput('initialTimeFilter', initialTimeFilter);
     await fixture.whenStable();
     return fixture;
   };
@@ -43,6 +49,7 @@ describe('GroupMeetingsComponent', () => {
     fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
 
   beforeEach(() => {
+    getPastMeetingsByCommittee = vi.fn(() => NEVER);
     store = {
       loading: signal(false),
       failed: signal(false),
@@ -72,7 +79,7 @@ describe('GroupMeetingsComponent', () => {
         { provide: Router, useValue: { navigate: vi.fn(), navigateByUrl: vi.fn() } },
         { provide: UserService, useValue: { refreshUserMeetings: vi.fn(), refreshUserPastMeetings: vi.fn() } },
         { provide: MeetingComposerService, useValue: { saveCount: signal(0), open: vi.fn() } },
-        { provide: MeetingService, useValue: { getPastMeetingsByCommittee: vi.fn(() => NEVER) } },
+        { provide: MeetingService, useValue: { getPastMeetingsByCommittee } },
         // Never answers, so the calendar stays on its skeleton and FullCalendar isn't rendered.
         { provide: VoteService, useValue: { getVotesByCommittee: vi.fn(() => NEVER) } },
         { provide: SurveyService, useValue: { getSurveysByCommittee: vi.fn(() => NEVER) } },
@@ -114,7 +121,9 @@ describe('GroupMeetingsComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('Past');
 
     query(fixture, 'group-meetings-no-results-reset')?.querySelector('button')?.click();
-    expect(store['resetFilters']).toHaveBeenCalled();
+    expect(store['setTab']).toHaveBeenLastCalledWith('upcoming');
+    expect(store['clearFilter']).toHaveBeenCalledWith('meetingType');
+    expect(store['setSearch']).toHaveBeenCalledWith('');
   });
 
   it('retries a failed list', async () => {
@@ -133,5 +142,22 @@ describe('GroupMeetingsComponent', () => {
     expect(query(fixture, 'group-meetings-calendar-loading')).toBeTruthy();
     expect(query(fixture, 'group-meetings-empty-upcoming')).toBeNull();
     expect(fixture.nativeElement.querySelector('input[type="search"]')).toBeNull();
+  });
+
+  it('opens a past link on the store Past list without loading the v1 past list', async () => {
+    await render({}, false, 'past');
+
+    expect(store['setTab']).toHaveBeenCalledWith('past');
+    expect(getPastMeetingsByCommittee).not.toHaveBeenCalled();
+  });
+
+  it('keeps the type filter when the time filter changes', async () => {
+    const fixture = await render({ filters: { ...MEETINGS_HOME_DEFAULT_FILTERS, meetingType: 'Board' } });
+    const component = fixture.componentInstance as unknown as { onTime(time: string): void };
+
+    component.onTime('past');
+
+    expect(store['setTab']).toHaveBeenCalledWith('past');
+    expect(store['setFilters']).toHaveBeenCalledWith({ ...MEETINGS_HOME_DEFAULT_FILTERS, meetingType: 'Board' });
   });
 });
