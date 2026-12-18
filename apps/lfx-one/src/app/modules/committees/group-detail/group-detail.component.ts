@@ -70,7 +70,7 @@ import { RouteLoadingComponent } from '@components/loading/route-loading.compone
 import { UserService } from '@services/user.service';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { ToastModule } from 'primeng/toast';
-import { distinctUntilChanged, EMPTY, filter, finalize, map, Observable, skip, Subscription, switchMap, take } from 'rxjs';
+import { distinctUntilChanged, EMPTY, filter, finalize, map, merge, Observable, skip, Subscription, switchMap, take } from 'rxjs';
 
 import { CommitteeViewComponent } from '../committee-view/committee-view.component';
 import { AddMemberDialogComponent } from '../components/add-member-dialog/add-member-dialog.component';
@@ -188,7 +188,11 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   protected readonly infoOpen = signal(false);
   /** The header shows two lines of the description; past that, a toggle reveals the rest. */
   protected readonly descriptionClamped = signal(false);
-  protected readonly descriptionExpanded = linkedSignal({ source: () => this.committee()?.uid, computation: () => false });
+  /** Collapses again when the group or its description changes. */
+  protected readonly descriptionExpanded = linkedSignal({
+    source: () => `${this.committee()?.uid}|${this.committee()?.description}`,
+    computation: () => false,
+  });
   /** The name typed in the delete confirmation. */
   protected readonly deleteName = signal('');
   protected readonly deleteMatches: Signal<boolean> = computed(() => this.deleteName().trim() === this.committee()?.name);
@@ -542,12 +546,15 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   }
 
   /** Reads the description so the render effect re-measures when it changes; an expanded one keeps its toggle. */
-  /** Keeps the ref so a group switch or leaving the page closes the dialog. */
+  /** Keeps the ref so a group switch or leaving the page closes the dialog; X and Escape only destroy it. */
   private trackDialog(ref: DynamicDialogRef | null): void {
     this.addDialogRef = ref;
-    ref?.onClose.pipe(take(1)).subscribe(() => {
-      if (this.addDialogRef === ref) this.addDialogRef = null;
-    });
+    if (!ref) return;
+    merge(ref.onClose, ref.onDestroy)
+      .pipe(take(1), takeUntilDestroyed(this.pageDestroyRef))
+      .subscribe(() => {
+        if (this.addDialogRef === ref) this.addDialogRef = null;
+      });
   }
 
   private measureDescription(): void {

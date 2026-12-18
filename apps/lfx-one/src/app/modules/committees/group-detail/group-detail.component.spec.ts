@@ -243,11 +243,21 @@ describe('GroupDetailComponent', () => {
 
   it('closes the subscribe dialog when the route moves to another group', () => {
     const page = state(create());
-    const ref = { onClose: new Subject<void>(), close: vi.fn() };
+    const ref = { onClose: new Subject<void>(), onDestroy: new Subject<void>(), close: vi.fn() };
     openDialog.mockReturnValueOnce(ref);
     page.subscribeToCalendar();
     paramMap.next(convertToParamMap({ id: 'group-2' }));
     expect(ref.close).toHaveBeenCalled();
+  });
+
+  it('forgets a subscribe dialog dismissed with X or Escape, which only destroys it', () => {
+    const page = state(create());
+    const ref = { onClose: new Subject<void>(), onDestroy: new Subject<void>(), close: vi.fn() };
+    openDialog.mockReturnValueOnce(ref);
+    page.subscribeToCalendar();
+    ref.onDestroy.next();
+    paramMap.next(convertToParamMap({ id: 'group-2' }));
+    expect(ref.close).not.toHaveBeenCalled();
   });
 
   it("shows the group's own type in its class colour", () => {

@@ -168,7 +168,14 @@
               @if (group.description) {
                 <p class="flex items-center gap-[4px] text-[12px] leading-[1.55] text-gray-500" data-testid="group-detail-description">
                   <!-- Two lines keep the sticky header short; the toggle shows the rest. -->
-                  <span [id]="idPrefix + '-description'" #description [class.line-clamp-2]="!descriptionExpanded()">{{ group.description }}</span>
+                  <!-- Expanded text scrolls inside a viewport-bound box so the sticky header never outgrows the screen. -->
+                  <span
+                    [id]="idPrefix + '-description'"
+                    #description
+                    [class]="descriptionExpanded() ? 'block max-h-[30vh] overflow-y-auto' : 'line-clamp-2'"
+                    [attr.tabindex]="descriptionExpanded() ? 0 : null"
+                    >{{ group.description }}</span
+                  >
                   @if (descriptionClamped()) {
                     <lfx-ui-button
                       class="flex-none"
