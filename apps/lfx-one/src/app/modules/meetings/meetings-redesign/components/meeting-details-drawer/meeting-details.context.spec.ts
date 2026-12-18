@@ -191,7 +191,10 @@ describe('MeetingDetailsContext', () => {
       expect(context.meeting().registrant_count).toBe(7);
       vi.advanceTimersByTime(5000);
       expect(publicMeeting).toHaveBeenCalledTimes(2);
-      expect(registrants).not.toHaveBeenCalled();
+      // The guest list loads only once Guests is opened; registering leaves the tab where it was.
+      expect(context.canViewGuests()).toBe(true);
+      expect(context.tab()).toBe('agenda');
+      expect(context.guestsRequested()).toBe(false);
     });
 
     it('reads the total of an invited row again after a registration', () => {
@@ -222,6 +225,27 @@ describe('MeetingDetailsContext', () => {
       expect(context.meeting().can_view_guests).toBe(true);
     });
 
+    it('keeps the earlier facts when a refreshed read returns fewer of them', () => {
+      vi.useFakeTimers();
+      publicMeeting$ = respondWith({ ...SHARED, registrant_count: 4, roster_hosts: [HOST], can_view_guests: true });
+      const context = create(buildRow(SHARED));
+      expect(context.meeting().registrant_count).toBe(4);
+      // The anonymous copy carries no facts; the next read has the flag but not the total yet.
+      publicMeeting.mockReturnValueOnce(respondWith({ title: 'Synthetic sync', registrant_count: 9 } as Partial<Meeting>, false));
+      publicMeeting.mockReturnValueOnce(respondWith({ ...SHARED, can_view_guests: true }));
+
+      context.markRegistered();
+      vi.advanceTimersByTime(0);
+      expect(context.meeting().registrant_count).toBe(4);
+      expect(context.meeting().roster_hosts).toEqual([HOST]);
+
+      vi.advanceTimersByTime(1000);
+      expect(publicMeeting).toHaveBeenCalledTimes(3);
+      expect(context.meeting().registrant_count).toBe(4);
+      expect(context.meeting().roster_hosts).toEqual([HOST]);
+      expect(context.meeting().can_view_guests).toBe(true);
+    });
+
     it('keeps the total through an RSVP, with no new read', () => {
       publicMeeting$ = respondWith({ ...SHARED, registrant_count: 4, can_view_guests: true });
       const context = create(buildRow(SHARED));
@@ -232,7 +256,8 @@ describe('MeetingDetailsContext', () => {
       expect(context.savedRsvps()).toHaveLength(1);
       expect(context.meeting().registrant_count).toBe(4);
       expect(publicMeeting).toHaveBeenCalledTimes(1);
-      expect(registrants).not.toHaveBeenCalled();
+      expect(context.tab()).toBe('agenda');
+      expect(context.guestsRequested()).toBe(false);
     });
   });
 
