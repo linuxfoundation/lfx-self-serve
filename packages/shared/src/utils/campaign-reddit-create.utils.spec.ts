@@ -17,6 +17,7 @@ const OFF: RedditCreateConfigCapabilities = {
   demographics: false,
   budgetType: false,
   video: false,
+  carousel: false,
   imageAsset: false,
   adPerVariant: false,
   conversionPixel: false,
@@ -32,6 +33,7 @@ const ON: RedditCreateConfigCapabilities = {
   demographics: true,
   budgetType: true,
   video: true,
+  carousel: true,
   imageAsset: true,
   adPerVariant: true,
   conversionPixel: true,
@@ -51,6 +53,7 @@ const HELD: [string, Record<string, unknown>, string][] = [
   ['a gender (row 9)', { gender: 'FEMALE' }, 'redditConfig.gender'],
   ['a budget type (row 5)', { budgetType: 'daily' }, 'redditConfig.budgetType'],
   ['a stored video (row 8)', { videoAssetId: ASSET, thumbnailAssetId: ASSET }, 'redditConfig.videoAssetId'],
+  ['a carousel (#7481)', { carouselCards: [] }, 'redditConfig.carouselCards'],
   ['an uploaded image', { imageAssetId: ASSET }, 'redditConfig.imageAssetId'],
   ['a per-campaign pixel', { conversionPixelId: 't2_pixel1' }, 'redditConfig.conversionPixelId'],
 ];

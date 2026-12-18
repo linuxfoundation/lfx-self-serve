@@ -949,6 +949,60 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     expect(submitReddit(off)).not.toHaveProperty('videoAssetId');
   });
 
+  // A Reddit carousel (#7481): the rules are in `campaign-reddit-carousel.utils.spec.ts`; this tests the wiring, driven
+  // through the editor's binding so a handler that never emits fails here.
+  it('carries a carousel through a tab round-trip into the request, and sends none once the capability is off', async () => {
+    const IMG1 = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
+    const IMG2 = '6ba7b810-9dad-11d1-80b4-00c04fd430c8';
+    const listCreativeAssets = () =>
+      of({
+        assets: [IMG1, IMG2].map((id) => ({ id, mimeType: 'image/png', byteSize: 2048, checksum: 'cd'.repeat(32) })),
+        videos: [],
+        documents: [],
+      });
+    Object.assign(TestBed.inject(CampaignService), { creativeVideoDeleting: () => null, listCreativeAssets });
+    const mountWithCarousel = async (draft: CampaignImplementationDraft | null, enabled: boolean) => {
+      const mounted = await mount(draft);
+      mounted.fixture.componentRef.setInput('briefPersistence', { status: 'saved', briefId: 'b-1', message: null, approved: true });
+      mounted.fixture.componentRef.setInput('redditCreativeEnabled', true);
+      mounted.fixture.componentRef.setInput('redditCarouselEnabled', enabled);
+      at(mounted.fixture).selectedPlatforms.set(['reddit-ads']);
+      mounted.fixture.detectChanges();
+      await mounted.fixture.whenStable();
+      return mounted;
+    };
+    const card = (key: string, imageAssetId: string) => ({
+      key,
+      imageAssetId,
+      imageAssetBriefId: 'b-1',
+      headline: 'Join us',
+      destinationUrl: 'https://example.com/a',
+    });
+    const cards = [card('card-1', IMG1), card('card-2', IMG2)];
+
+    const first = await mountWithCarousel(null, true);
+    expect(first.latest()).not.toHaveProperty('redditCarouselCards');
+    first.fixture.debugElement.query(By.css('lfx-reddit-carousel-editor')).triggerEventHandler('cardsChange', cards);
+    const draft = first.latest();
+    expect(draft).toMatchObject({ redditCarouselCards: cards });
+    first.fixture.destroy();
+
+    const second = await mountWithCarousel(draft, true);
+    expect(submitReddit(second.fixture, false)).toMatchObject({
+      carouselCards: [
+        { imageAssetId: IMG1, headline: 'Join us', destinationUrl: 'https://example.com/a' },
+        { imageAssetId: IMG2, headline: 'Join us', destinationUrl: 'https://example.com/a' },
+      ],
+      variants: [{ headline: 'Brief reddit headline' }],
+    });
+    second.fixture.destroy();
+    createCampaign.mockClear();
+
+    const off = (await mountWithCarousel(draft, false)).fixture;
+    expect(off.nativeElement.querySelector('lfx-reddit-carousel-editor')).toBeNull();
+    expect(submitReddit(off)).not.toHaveProperty('carouselCards');
+  });
+
   // === The other platforms on the same live brief switch (#4624) ===
 
   /** The next brief: another event, same platforms. `strip` removes copy blocks the conditional resets key on. */

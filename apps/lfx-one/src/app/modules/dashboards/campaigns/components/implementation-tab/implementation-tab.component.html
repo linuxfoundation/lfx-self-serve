@@ -6885,6 +6885,21 @@
                 (upload)="onRedditVideoUpload($event)"
                 data-testid="implementation-reddit-video-post" />
             }
+
+            <!-- A carousel post from stored images (#7481): only while this deployment sends one
+                 (LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CAROUSEL); its cards replace the post, image and video above. -->
+            @if (redditCarouselAvailable()) {
+              <lfx-reddit-carousel-editor
+                class="mt-3 block"
+                [cards]="redditCarouselCards()"
+                (cardsChange)="onRedditCarouselCardsChange($event)"
+                [library]="googleCreativeLibrary()"
+                [briefId]="briefPersistence().briefId ?? ''"
+                [destinationUrl]="campaignForm.controls.registrationUrl.value"
+                (start)="onRedditCarouselStart()"
+                (upload)="onRedditCarouselUpload($event)"
+                data-testid="implementation-reddit-carousel" />
+            }
           </div>
 
           <!-- Target countries (#7423): editable, seeded from the brief's recommended countries, else the form's country.

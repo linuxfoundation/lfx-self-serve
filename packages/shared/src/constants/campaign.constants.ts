@@ -5842,6 +5842,14 @@ export const REDDIT_PLACEMENT_KEYS = ['placements', 'platforms', 'expandTargetin
 export const MAX_REDDIT_AD_VARIANTS = 5;
 
 /**
+ * A Reddit carousel's limits (#7481), as campaign-service checks them (`internal/platform/reddit/carousel.go`, #661):
+ * 2 to 6 cards, each headline at most 180 characters (counted as Go counts runes).
+ */
+export const REDDIT_CAROUSEL_MIN_CARDS = 2;
+export const REDDIT_CAROUSEL_MAX_CARDS = 6;
+export const REDDIT_CAROUSEL_HEADLINE_MAX = 180;
+
+/**
  * The `redditConfig.gender` values campaign-service accepts (#6108 row 9), its `genderValues`
  * (`internal/platform/reddit/demographic_targeting.go`, #549). Read trimmed and upper-cased; omitted is every gender.
  */

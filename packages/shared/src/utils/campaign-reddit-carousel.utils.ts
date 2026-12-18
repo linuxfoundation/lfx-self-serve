@@ -1,0 +1,270 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { REDDIT_CAROUSEL_HEADLINE_MAX, REDDIT_CAROUSEL_MAX_CARDS, REDDIT_CAROUSEL_MIN_CARDS } from '../constants/campaign.constants';
+import type {
+  CreativeAssetLibraryState,
+  RedditCampaignCreateRequest,
+  RedditCarouselCardDraft,
+  RedditCarouselCardView,
+  RedditConfigRefusal,
+  RedditVideoPostOption,
+} from '../interfaces/campaign.interface';
+import { storedCreativeAssetLabel } from './campaign-google-creative.utils';
+import { foldKey } from './campaign-linkedin-config.utils';
+import { goTrimSpace } from './campaign-linkedin.utils';
+import { goParseUuid } from './go-uuid.utils';
+
+/**
+ * A Reddit carousel post from stored images (#7481): `redditConfig.carouselCards`, held to campaign-service's
+ * `checkRedditCarouselShape`, `checkRedditCarouselChoice` and `reddit.ValidateCarouselCardText`
+ * (`internal/dispatch/reddit_carousel.go`, `internal/platform/reddit/carousel.go`, #661) in their order, so a create
+ * campaign-service would refuse is refused here first. Messages name a card by its position and never echo a headline
+ * or a URL (a URL may carry a secret in its query).
+ */
+
+const FIELD = 'redditConfig.carouselCards';
+const CARD_KEYS = ['imageAssetId', 'headline', 'destinationUrl'] as const;
+/** The creatives a carousel replaces: one creative per ad, as for a video post. */
+const OTHER_CREATIVE_KEYS = ['postUrl', 'imageUrl', 'imageAssetId', 'videoAssetId', 'thumbnailAssetId'] as const;
+
+function plainRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
+/** Whether `key` is set to a non-blank string, as campaign-service's best-effort decode reads it (anything else is blank). */
+function setText(record: Record<string, unknown>, key: string): boolean {
+  const value = record[key];
+  return typeof value === 'string' && goTrimSpace(value) !== '';
+}
+
+/**
+ * Whether a query string parses as Go's `url.ParseQuery` reads it: no `;` separator, and every `%` a valid escape.
+ * campaign-service refuses the card otherwise, since it would silently drop a malformed pair when adding UTMs.
+ */
+function goQueryParses(query: string): boolean {
+  if (query.includes(';')) return false;
+  return query.split('&').every((pair) => {
+    try {
+      decodeURIComponent(pair.replace(/\+/g, ' '));
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** Why a card's destination URL cannot be sent, or `null`: an absolute http or https URL with a host, no credentials, a query that parses. */
+function destinationProblem(text: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return 'must be an absolute http or https URL';
+  }
+  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.hostname === '') return 'must be an absolute http or https URL';
+  if (url.username !== '' || url.password !== '') return 'must not contain a user name or password';
+  const query = text.includes('?') ? text.slice(text.indexOf('?') + 1).split('#')[0] : '';
+  return goQueryParses(query) ? null : 'has a malformed query string';
+}
+
+/**
+ * Why `raw`'s carousel cannot be sent, or `null` (#7481). Typed runtime checks, since the create route forwards
+ * `redditConfig` as it comes. `enabled` is `canSetRedditCarousel` (URL signing configured and campaign-service's
+ * `REDDIT_CAROUSEL_ENABLED` on); `adPerVariantEnabled` is `canSetRedditAdPerVariant`. Refused, in campaign-service's
+ * order:
+ *
+ * - a different spelling of `carouselCards`, or of a card's keys, whatever the flag: it would reach campaign-service past
+ *   the checks here;
+ * - a value that is not a list of objects with text fields (`null`, or no key at all, is no carousel);
+ * - any carousel while this deployment cannot send one, even an empty list, which campaign-service reads as supplied;
+ * - a carousel beside a post URL, an image or a video;
+ * - a carousel with 2 or more variants while one ad per variant is on: a carousel is one post and one ad;
+ * - fewer than 2 or more than 6 cards;
+ * - then per card, in order: the image (required, an asset id), the headline (required, at most 180 characters) and the
+ *   destination URL (required, an absolute http or https URL with no credentials and a query that parses).
+ *
+ * Left to campaign-service: whether each image exists for this brief and is a PNG or JPEG.
+ */
+export function redditCarouselRefusal(raw: unknown, enabled: boolean, adPerVariantEnabled: boolean): RedditConfigRefusal | null {
+  const config = plainRecord(raw);
+  if (!config) return null;
+  if (Object.keys(config).some((key) => key !== 'carouselCards' && foldKey(key) === foldKey('carouselCards'))) {
+    return { field: FIELD, message: 'Send it as "carouselCards", spelled exactly.' };
+  }
+  const value = config['carouselCards'];
+  if (value === undefined || value === null) return null;
+  const cards = Array.isArray(value) ? value.map(plainRecord) : null;
+  if (cards === null || cards.some((card) => card === null)) {
+    return { field: FIELD, message: 'Send the carousel as a list of cards, each with an imageAssetId, a headline and a destinationUrl.' };
+  }
+  for (const card of cards as Record<string, unknown>[]) {
+    for (const key of Object.keys(card)) {
+      const known = CARD_KEYS.find((k) => foldKey(k) === foldKey(key));
+      if (known !== undefined && known !== key) return { field: FIELD, message: `Send each card's "${known}" spelled exactly.` };
+      if (known !== undefined && card[key] !== null && typeof card[key] !== 'string') {
+        return { field: FIELD, message: "Send each card's image id, headline and destination URL as text." };
+      }
+    }
+  }
+  if (!enabled) {
+    return { field: FIELD, message: 'Reddit carousel posts are not enabled on this deployment. Remove the carousel and create again.' };
+  }
+  if (OTHER_CREATIVE_KEYS.some((key) => setText(config, key))) {
+    return { field: FIELD, message: 'A carousel cannot also promote an existing post or carry an image or a video. Keep only the carousel.' };
+  }
+  const variants = config['variants'];
+  if (adPerVariantEnabled && Array.isArray(variants) && variants.length >= 2) {
+    return { field: 'redditConfig.variants', message: 'A carousel makes one Reddit ad, so send one variant with it.' };
+  }
+  if (cards.length < REDDIT_CAROUSEL_MIN_CARDS || cards.length > REDDIT_CAROUSEL_MAX_CARDS) {
+    return { field: FIELD, message: `A carousel takes ${REDDIT_CAROUSEL_MIN_CARDS} to ${REDDIT_CAROUSEL_MAX_CARDS} cards.` };
+  }
+  for (const [index, entry] of (cards as Record<string, unknown>[]).entries()) {
+    const card = `${FIELD}[${index}]`;
+    const text = (key: (typeof CARD_KEYS)[number]): string => (typeof entry[key] === 'string' ? goTrimSpace(entry[key] as string) : '');
+    const imageAssetId = text('imageAssetId');
+    if (imageAssetId === '') return { field: `${card}.imageAssetId`, message: `Card ${index + 1} needs an image.` };
+    if (goParseUuid(imageAssetId) === null) {
+      return { field: `${card}.imageAssetId`, message: `Card ${index + 1}'s image is not a valid asset id. Choose it again.` };
+    }
+    const headline = text('headline');
+    if (headline === '') return { field: `${card}.headline`, message: `Card ${index + 1} needs a headline.` };
+    if ([...headline].length > REDDIT_CAROUSEL_HEADLINE_MAX) {
+      return { field: `${card}.headline`, message: `Keep card ${index + 1}'s headline to ${REDDIT_CAROUSEL_HEADLINE_MAX} characters.` };
+    }
+    const destinationUrl = text('destinationUrl');
+    if (destinationUrl === '') return { field: `${card}.destinationUrl`, message: `Card ${index + 1} needs a destination URL.` };
+    const problem = destinationProblem(destinationUrl);
+    if (problem !== null) return { field: `${card}.destinationUrl`, message: `Card ${index + 1}'s destination URL ${problem}.` };
+  }
+  return null;
+}
+
+// === The Implement tab's carousel editor (#7481) ===
+
+/** Whether the carousel is offered: only an explicit yes from `CampaignListResult.redditCarouselEnabled`. */
+export function redditCarouselCapability(enabled: boolean | null): boolean {
+  return enabled === true;
+}
+
+/**
+ * Whether a create is a carousel: offered on an explicit yes, and started (it has cards). Then the post is authored from
+ * the cards, variant 1 alone heads it, and Create waits until every card is complete. Cards restored after the capability
+ * went off are kept, but send nothing: the create is exactly as before.
+ */
+export function redditCarouselChosen(cards: readonly RedditCarouselCardDraft[], enabled: boolean | null): boolean {
+  return redditCarouselCapability(enabled) && cards.length > 0;
+}
+
+/** A new empty card linking to `destinationUrl`, keyed after the highest `card-<n>` already in `cards`. */
+export function newRedditCarouselCardDraft(cards: readonly RedditCarouselCardDraft[], destinationUrl: string): RedditCarouselCardDraft {
+  const next = cards.reduce((max, card) => Math.max(max, Number(/^card-(\d+)$/.exec(card.key)?.[1] ?? 0)), 0) + 1;
+  return { key: `card-${next}`, imageAssetId: '', imageAssetBriefId: '', headline: '', destinationUrl };
+}
+
+/**
+ * The cards a carousel starts from: one per variant headline (at most 6, each cut to the headline limit), padded with
+ * empty cards to 2, every card linking to `destinationUrl` (the registration page).
+ */
+export function redditCarouselStart(headlines: readonly string[], destinationUrl: string): RedditCarouselCardDraft[] {
+  const cards: RedditCarouselCardDraft[] = [];
+  for (const headline of headlines.slice(0, REDDIT_CAROUSEL_MAX_CARDS)) {
+    cards.push({ ...newRedditCarouselCardDraft(cards, destinationUrl), headline: [...headline.trim()].slice(0, REDDIT_CAROUSEL_HEADLINE_MAX).join('') });
+  }
+  while (cards.length < REDDIT_CAROUSEL_MIN_CARDS) cards.push(newRedditCarouselCardDraft(cards, destinationUrl));
+  return cards;
+}
+
+/** Why a card's picked image cannot be sent, or `''`: stored for another brief, or no longer in a library that was read. */
+function imageProblem(card: RedditCarouselCardDraft, library: CreativeAssetLibraryState, briefId: string): string {
+  if (card.imageAssetId === '' || briefId === '') return '';
+  if (card.imageAssetBriefId !== briefId) return "Stored for a different brief. Choose an image from this brief's library.";
+  if (library.status === 'ready' && !library.assets.some((asset) => asset.id === card.imageAssetId))
+    return "No longer in the brief's library. Choose another image.";
+  return '';
+}
+
+/** The stored images a card's picker offers, a held image the library does not list kept by id, and a first "No image" option while one is held. */
+function imageOptions(library: CreativeAssetLibraryState, held: string): RedditVideoPostOption[] {
+  const options = library.assets.map((asset) => ({ value: asset.id, label: storedCreativeAssetLabel(asset) }));
+  if (held !== '' && !library.assets.some((asset) => asset.id === held)) options.unshift({ value: held, label: `Stored image ${held.slice(0, 8)}` });
+  if (held !== '') options.unshift({ value: '', label: 'No image (choose again)' });
+  return options;
+}
+
+/** Each card as the editor shows it. */
+export function redditCarouselCardViews(
+  cards: readonly RedditCarouselCardDraft[],
+  library: CreativeAssetLibraryState,
+  briefId: string
+): RedditCarouselCardView[] {
+  return cards.map((card, index) => ({
+    ...card,
+    position: index + 1,
+    imageOptions: imageOptions(library, card.imageAssetId),
+    imageProblem: imageProblem(card, library, briefId),
+  }));
+}
+
+/**
+ * The request's carousel: nothing unless a carousel is chosen; otherwise every card in order, trimmed, with its image
+ * only when it was picked for the brief now open. A pick for another brief is sent as no image, which holds Create
+ * (`redditCarouselCreateRefusal`) rather than naming another brief's asset.
+ */
+export function redditCarouselField(
+  cards: readonly RedditCarouselCardDraft[],
+  briefId: string,
+  enabled: boolean | null
+): Pick<RedditCampaignCreateRequest, 'carouselCards'> {
+  if (!redditCarouselChosen(cards, enabled)) return {};
+  return {
+    carouselCards: cards.map((card) => ({
+      imageAssetId: card.imageAssetId !== '' && card.imageAssetBriefId === briefId ? card.imageAssetId : '',
+      headline: card.headline.trim(),
+      destinationUrl: card.destinationUrl.trim(),
+    })),
+  };
+}
+
+/**
+ * Why a carousel create waits, or `null`; nothing unless a carousel is chosen. In order: no brief id (the images are the
+ * saved brief's); a picked image the editor marks; then the request the tab would send (`config`: its post, image,
+ * video, variants and cards), checked by `redditCarouselRefusal` as the create route will.
+ */
+export function redditCarouselCreateRefusal(
+  cards: readonly RedditCarouselCardDraft[],
+  enabled: boolean | null,
+  library: CreativeAssetLibraryState,
+  briefId: string,
+  config: Record<string, unknown>,
+  adPerVariantEnabled: boolean
+): string | null {
+  if (!redditCarouselChosen(cards, enabled)) return null;
+  if (briefId === '') return 'Save the brief to send its carousel.';
+  const misfit = redditCarouselCardViews(cards, library, briefId).find((view) => view.imageProblem !== '');
+  if (misfit) return `Card ${misfit.position}: ${misfit.imageProblem}`;
+  return redditCarouselRefusal(config, true, adPerVariantEnabled)?.message ?? null;
+}
+
+/** A stored draft's cards, each with a key not seen before and every field as text: a draft is replayed from unvalidated JSON. */
+export function redditCarouselCardsFromDraft(stored: unknown): RedditCarouselCardDraft[] | undefined {
+  if (!Array.isArray(stored)) return undefined;
+  const seen = new Set<string>();
+  const cards: RedditCarouselCardDraft[] = [];
+  for (const entry of stored) {
+    const card = plainRecord(entry);
+    const key = card?.['key'];
+    if (card === null || typeof key !== 'string' || seen.has(key)) continue;
+    seen.add(key);
+    const text = (field: string): string => (typeof card[field] === 'string' ? (card[field] as string) : '');
+    cards.push({
+      key,
+      imageAssetId: text('imageAssetId'),
+      imageAssetBriefId: text('imageAssetBriefId'),
+      headline: text('headline'),
+      destinationUrl: text('destinationUrl'),
+    });
+  }
+  return cards;
+}

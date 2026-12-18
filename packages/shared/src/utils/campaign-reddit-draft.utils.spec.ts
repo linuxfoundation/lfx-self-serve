@@ -329,6 +329,7 @@ describe('redditBriefReset', () => {
       objective: DEFAULT_REDDIT_OBJECTIVE,
       videoGoal: '',
       videoPost: { videoAssetId: '', videoBriefId: '', thumbnailAssetId: '', thumbnailBriefId: '' },
+      carouselCards: [],
       conversionEvent: 'PURCHASE',
       customAudiences: { customAudienceIds: [], excludedCustomAudienceIds: [] },
       targetingExclusions: { excludedSubreddits: [], excludedGeoTargets: [] },

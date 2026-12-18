@@ -887,6 +887,15 @@ export function canSetRedditVideo(): boolean {
 }
 
 /**
+ * Whether a Reddit create may carry `carouselCards` (#7481, campaign-service #661). Needs the Reddit creative asset path
+ * (`canUseRedditCreativeAssets`), since Reddit fetches each card's image from a signed URL, AND
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CAROUSEL`, which follows campaign-service's own `REDDIT_CAROUSEL_ENABLED`.
+ */
+export function canSetRedditCarousel(): boolean {
+  return canUseRedditCreativeAssets() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditCarousel);
+}
+
+/**
  * Whether the Reddit pixel picker's read is served (#6108 row 5, campaign-service #549). Needs the campaign-service create
  * path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_PIXEL_LIST`, which follows campaign-service's own
  * `REDDIT_PIXEL_LIST_ENABLED`: campaign-service refuses the read while that is off. The caller also needs
@@ -1614,6 +1623,7 @@ export class CampaignServiceClient {
         redditAdPerVariantEnabled: canSetRedditAdPerVariant(),
         redditDemographicsEnabled: canSetRedditDemographics(),
         redditVideoEnabled: canSetRedditVideo(),
+        redditCarouselEnabled: canSetRedditCarousel(),
         redditPixelListEnabled: canListRedditPixels(),
         googleAssetUploadEnabled: canUseGoogleCreativeAssets(),
         metaCreativeEnabled: cutoverOwnsCreate(),
@@ -1732,6 +1742,7 @@ export class CampaignServiceClient {
       redditAdPerVariantEnabled: canSetRedditAdPerVariant(),
       redditDemographicsEnabled: canSetRedditDemographics(),
       redditVideoEnabled: canSetRedditVideo(),
+      redditCarouselEnabled: canSetRedditCarousel(),
       redditPixelListEnabled: canListRedditPixels(),
       googleAssetUploadEnabled: canUseGoogleCreativeAssets(),
       metaCreativeEnabled: cutoverOwnsCreate(),
