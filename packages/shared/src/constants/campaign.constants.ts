@@ -112,6 +112,7 @@ import type {
   RedditObjectiveParams,
   RedditVideoGoal,
   SelectableMetaObjective,
+  GoogleBusinessNameEventFoundation,
   GoogleHeadlineJob,
   GoogleCampaignChannel,
   GoogleLegacyAdvice,
@@ -119,6 +120,7 @@ import type {
 } from '../interfaces/campaign.interface';
 import { lfxColors } from './colors.constants';
 import { COUNTRIES } from './countries.constants';
+import { LF_FOUNDATION_ROOT_SLUG } from './persona.constants';
 
 /** Tab definitions for the Campaigns page tab navigation. */
 export const CAMPAIGN_TABS: readonly CampaignTabOption[] = [
@@ -8546,6 +8548,31 @@ export const GOOGLE_COPY_PROJECT_EVENT_NAMES: readonly string[] = [
  * project's event ({@link GOOGLE_COPY_PROJECT_EVENT_NAMES}).
  */
 export const GOOGLE_COPY_LINUX_FOUNDATION_EVENT_NAMES: readonly string[] = ['Open Source Summit', 'LF Member Summit', 'Open Nexus'];
+
+/**
+ * The name a Google ad's business name falls back to when the brief's is too wide or missing, by the foundation's slug
+ * (#7401): the foundation's full name where it fits Google's 25 characters, otherwise its short name. A foundation
+ * missing here has no fallback, and a name too wide for the field is then left empty for the operator to fill in.
+ */
+export const GOOGLE_BUSINESS_NAME_BY_FOUNDATION: Readonly<Record<string, string>> = {
+  aaif: 'Agentic AI Foundation',
+  cncf: 'CNCF',
+  openssf: 'OpenSSF',
+  pytorch: 'PyTorch Foundation',
+  [LF_FOUNDATION_ROOT_SLUG]: 'Linux Foundation',
+};
+
+/**
+ * Words in an event's name that say which foundation presents it, by that foundation's slug in
+ * {@link GOOGLE_BUSINESS_NAME_BY_FOUNDATION} (#7401), whatever foundation the brief was planned under: a KubeCon
+ * planned under the Linux Foundation is still CNCF's.
+ */
+export const GOOGLE_BUSINESS_NAME_EVENT_FOUNDATIONS: readonly GoogleBusinessNameEventFoundation[] = [
+  { pattern: /\b(?:kubecon|cloudnativecon|cncf)\b/i, slug: 'cncf' },
+  { pattern: /\bpytorch\b/i, slug: 'pytorch' },
+  { pattern: /\bopenssf\b/i, slug: 'openssf' },
+  { pattern: /\b(?:agntcon|mcpcon|mcp dev summit)\b/i, slug: 'aaif' },
+];
 
 /**
  * The comparison shapes that mark a generated EVENT keyword as competitor intent (#5383): "KubeCon

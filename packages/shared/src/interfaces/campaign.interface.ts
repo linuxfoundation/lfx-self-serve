@@ -276,6 +276,12 @@ export interface GoogleBriefEventFacts {
   countryCode: string;
 }
 
+/** A word in an event's name that says which foundation presents it, and that foundation's slug (#7401). */
+export interface GoogleBusinessNameEventFoundation {
+  pattern: RegExp;
+  slug: string;
+}
+
 /**
  * The brief's lines a Demand Gen video ad is filled from (#7092), each list in the order the Implement tab tries them.
  * Width, repeats and the count are left to the caller, which fits and caps each list to its field.
@@ -284,7 +290,8 @@ export interface GoogleDemandGenVideoSeedSource {
   headlines: unknown[];
   longHeadlines: unknown[];
   descriptions: unknown[];
-  businessName: unknown;
+  /** The business names to try, in order (#7401): the caller takes the first that fits its field. */
+  businessNames: unknown[];
   /** One of `GOOGLE_DEMAND_GEN_VIDEO_CALLS_TO_ACTION`'s values, or '' when the brief's is not on that list. */
   callToAction: string;
 }

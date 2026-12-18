@@ -888,6 +888,7 @@ import {
 // Deep-imported and kept out of the `utils` barrel on purpose, as #7033 and #7089: two PRs adding to `utils/index.ts`
 // knock each other out of the merge queue.
 import { googleDemandGenVideoSeedSource } from '@lfx-one/shared/utils/campaign-google-demand-gen-video-seed.utils';
+import { googleBriefBusinessNames } from '@lfx-one/shared/utils/campaign-google-business-name.utils';
 import { campaignAbandonEtag } from '@lfx-one/shared/utils/campaign-abandon.utils';
 import { isAdStrengthReadable } from '@lfx-one/shared/utils/campaign-google-ad-strength.utils';
 import {
@@ -12122,7 +12123,7 @@ export class ImplementationTabComponent implements OnInit {
    * brief already holds copy of the right shape: Search headlines fit its headlines (both 30 wide),
    * the brief's long headlines, then its Demand Gen headlines, fit its long headlines (90,
    * `googlePerformanceMaxLongHeadlineSource`, #7086), Search and Demand Gen descriptions fit its
-   * descriptions (90), and Demand Gen's business name is the business name. Images are never
+   * descriptions (90), and the business name is Demand Gen's, or the Search block's when that one does not fit or is missing (#7401). Images are never
    * generated, so they stay the operator's.
    *
    * Every value is held to its field's own catalogue bounds by {@link fittingCreativeCopy} and
@@ -12160,7 +12161,7 @@ export class ImplementationTabComponent implements OnInit {
     if (short !== undefined && !descriptions.some(isShort)) {
       descriptions[descriptions.length - 1] = short;
     }
-    const businessName = this.fittingCreativeCopy(channel, 'businessName', [demandGen?.['business_name']])[0] ?? '';
+    const businessName = this.fittingCreativeCopy(channel, 'businessName', googleBriefBusinessNames(demandGen, search))[0] ?? '';
 
     this.seedGoogleCreative(channel, {
       headlines: headlines.join('\n'),
@@ -12223,7 +12224,7 @@ export class ImplementationTabComponent implements OnInit {
       headlines: headlines.join('\n'),
       longHeadlines: longHeadlines.join('\n'),
       descriptions: list('descriptions', source.descriptions).join('\n'),
-      businessName: this.fittingCreativeLines(specs, 'businessName', [source.businessName])[0] ?? '',
+      businessName: this.fittingCreativeLines(specs, 'businessName', source.businessNames)[0] ?? '',
       callToAction: source.callToAction,
     };
     this.demandGenVideoSeed.set(Object.values(seed).some((value) => value !== '') ? seed : {});
@@ -12261,7 +12262,7 @@ export class ImplementationTabComponent implements OnInit {
 
   /**
    * Prefill the Search campaign's business name from the brief (#6483), as Demand Gen's is filled: the
-   * Demand Gen copy's name, fitted to the field's 25 units or left empty. Only the name: the images
+   * Demand Gen copy's name, or on a Search-only plan the Search copy's (#7401), fitted to the field's 25 units or left empty. Only the name: the images
    * (#5262) are linked before the ad groups and a refused one leaves the campaign without its ads, so
    * they are sent only when the operator adds them. campaign-service accepts the name on its own and
    * checks its width before any request, so the fitted seed cannot be refused for its width. Google
@@ -12271,7 +12272,12 @@ export class ImplementationTabComponent implements OnInit {
   private seedSearchCreative(brief: CampaignBriefOutput): void {
     const channel = 'search';
     this.seedGoogleCreative(channel, {
-      businessName: this.fittingCreativeCopy(channel, 'businessName', [this.generatedDemandGenCopy(brief)?.['business_name']])[0] ?? '',
+      businessName:
+        this.fittingCreativeCopy(
+          channel,
+          'businessName',
+          googleBriefBusinessNames(this.generatedDemandGenCopy(brief), this.generatedCopy(brief, ['google_search']))
+        )[0] ?? '',
     });
   }
 
@@ -12339,7 +12345,7 @@ export class ImplementationTabComponent implements OnInit {
         googleImageAdHeadlineSource(this.asArray(demandGen?.['headlines']), this.asArray(search?.['headlines']), googleBriefEventFacts(brief.eventDetails))
       ),
       descriptions: list('descriptions', [...this.asArray(demandGen?.['descriptions']), ...this.asArray(search?.['descriptions'])]),
-      businessName: this.fittingCreativeCopy(channel, 'businessName', [demandGen?.['business_name']])[0] ?? '',
+      businessName: this.fittingCreativeCopy(channel, 'businessName', googleBriefBusinessNames(demandGen, search))[0] ?? '',
       callToActionText: this.listedCallToAction(channel, demandGen?.['call_to_action']),
     };
   }
