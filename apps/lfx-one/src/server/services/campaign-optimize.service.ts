@@ -298,46 +298,6 @@ export class CampaignOptimizeService {
   }
 
   /**
-   * Sends one ad-set or ad status change with the row's ETag as `If-Match`, and classifies its
-   * failure: `asLeverFailure` first, then an answered 503 that says only the deliberate-pause record
-   * "could not be confirmed" becomes `kind.recordCode`, so the UI asks for it to be re-read.
-   */
-  private async sendMetaStatusChange<T extends CampaignServiceMetaAdSetStatusChange>(
-    req: Request,
-    path: string,
-    params: { campaignId: string; adSetId: string; adId?: string; status: MetaAdSetStatus; etag: string },
-    kind: { operation: string; unconfirmed: CampaignLeverUnconfirmedOutcome; recordCode: string; recordMessage: string }
-  ): Promise<T> {
-    logger.debug(req, kind.operation, 'Sending a Meta status change to campaign-service', {
-      campaign_id: params.campaignId,
-      ad_set_id: params.adSetId,
-      ad_id: params.adId,
-      status: params.status,
-    });
-    try {
-      const response = await this.microserviceProxy.proxyRequestWithResponse<T>(
-        req,
-        'LFX_V2_CAMPAIGN_SERVICE',
-        path,
-        'POST',
-        undefined,
-        { status: params.status },
-        { 'If-Match': params.etag }
-      );
-      return { ...response.data, etag: readEtag(response) ?? response.data.etag };
-    } catch (error) {
-      const failure = asLeverFailure(error, kind.operation, kind.unconfirmed);
-      if (failure === error && error instanceof MicroserviceError && error.statusCode === 503 && upstreamAnswered(error)) {
-        const upstreamMessage = (error.errorBody as { message?: unknown } | undefined)?.message;
-        if (typeof upstreamMessage === 'string' && META_AD_SET_PAUSE_RECORD_UNCONFIRMED_MARKER.test(upstreamMessage)) {
-          throw rewrap(error, kind.operation, kind.recordCode, kind.recordMessage);
-        }
-      }
-      throw failure;
-    }
-  }
-
-  /**
    * Bind a campaign that already exists on its ad platform to a brief. Nothing is created on the
    * platform; upstream reads the campaign under the project's own connection and writes the row.
    * Answers 201 with the new row and its ETag (header).
@@ -485,6 +445,46 @@ export class CampaignOptimizeService {
       });
     }
     return response;
+  }
+
+  /**
+   * Sends one ad-set or ad status change with the row's ETag as `If-Match`, and classifies its
+   * failure: `asLeverFailure` first, then an answered 503 that says only the deliberate-pause record
+   * "could not be confirmed" becomes `kind.recordCode`, so the UI asks for it to be re-read.
+   */
+  private async sendMetaStatusChange<T extends CampaignServiceMetaAdSetStatusChange>(
+    req: Request,
+    path: string,
+    params: { campaignId: string; adSetId: string; adId?: string; status: MetaAdSetStatus; etag: string },
+    kind: { operation: string; unconfirmed: CampaignLeverUnconfirmedOutcome; recordCode: string; recordMessage: string }
+  ): Promise<T> {
+    logger.debug(req, kind.operation, 'Sending a Meta status change to campaign-service', {
+      campaign_id: params.campaignId,
+      ad_set_id: params.adSetId,
+      ad_id: params.adId,
+      status: params.status,
+    });
+    try {
+      const response = await this.microserviceProxy.proxyRequestWithResponse<T>(
+        req,
+        'LFX_V2_CAMPAIGN_SERVICE',
+        path,
+        'POST',
+        undefined,
+        { status: params.status },
+        { 'If-Match': params.etag }
+      );
+      return { ...response.data, etag: readEtag(response) ?? response.data.etag };
+    } catch (error) {
+      const failure = asLeverFailure(error, kind.operation, kind.unconfirmed);
+      if (failure === error && error instanceof MicroserviceError && error.statusCode === 503 && upstreamAnswered(error)) {
+        const upstreamMessage = (error.errorBody as { message?: unknown } | undefined)?.message;
+        if (typeof upstreamMessage === 'string' && META_AD_SET_PAUSE_RECORD_UNCONFIRMED_MARKER.test(upstreamMessage)) {
+          throw rewrap(error, kind.operation, kind.recordCode, kind.recordMessage);
+        }
+      }
+      throw failure;
+    }
   }
 }
 
