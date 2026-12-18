@@ -76,6 +76,7 @@ import {
   normalizeIndexedMeetingInviteResponses,
   selectApplicableRsvp,
   selectPrimaryPastMeetingSummary,
+  toPastMeetingHosts,
 } from '@lfx-one/shared/utils';
 import { Request } from 'express';
 
@@ -1644,9 +1645,10 @@ export class MeetingService {
 
   /**
    * The host participants of one past meeting, merged per person, without reading the rest of the list (#6979).
-   * @description Strict like the count walk, so a partial read throws rather than dropping hosts.
+   * @description Strict like the count walk, so a partial read throws rather than dropping hosts. Runs under the M2M token:
+   * callers must first apply the past participants gate (organizer, or on the participant rows).
    */
-  public async getPastMeetingHosts(req: Request, pastMeetingUid: string): Promise<MeetingHostCandidate[]> {
+  public async getPastMeetingHosts(req: Request, pastMeetingUid: string, m2mToken: string): Promise<MeetingHostCandidate[]> {
     logger.debug(req, 'get_past_meeting_hosts', 'Fetching past meeting host participants', {
       past_meeting_id: pastMeetingUid,
     });
@@ -1654,26 +1656,26 @@ export class MeetingService {
     const raw = await fetchAllQueryResources<PastMeetingParticipant>(
       req,
       (pageToken) =>
-        this.microserviceProxy.proxyRequest<QueryServiceResponse<PastMeetingParticipant>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
-          type: 'v1_past_meeting_participant',
-          tags: `meeting_and_occurrence_id:${pastMeetingUid}`,
-          filters: ['host:true'],
-          page_size: QUERY_SERVICE_MAX_PAGE_SIZE,
-          ...(pageToken && { page_token: pageToken }),
-        }),
+        this.microserviceProxy.proxyRequest<QueryServiceResponse<PastMeetingParticipant>>(
+          req,
+          'LFX_V2_SERVICE',
+          '/query/resources',
+          'GET',
+          {
+            type: 'v1_past_meeting_participant',
+            tags: `meeting_and_occurrence_id:${pastMeetingUid}`,
+            filters: ['host:true'],
+            page_size: QUERY_SERVICE_MAX_PAGE_SIZE,
+            ...(pageToken && { page_token: pageToken }),
+          },
+          undefined,
+          undefined,
+          { bearerToken: m2mToken }
+        ),
       { failOnPartial: true }
     );
 
-    return this.dedupePastMeetingParticipants(raw)
-      .filter((participant) => participant.host)
-      .map((participant) => ({
-        first_name: participant.first_name,
-        last_name: participant.last_name,
-        username: participant.username,
-        email: participant.email,
-        avatar_url: participant.avatar_url,
-        host: true,
-      }));
+    return toPastMeetingHosts(this.dedupePastMeetingParticipants(raw));
   }
 
   /** Merges one past meeting's participant records into one row per person (see {@link getPastMeetingParticipants}). */
@@ -1742,11 +1744,14 @@ export class MeetingService {
     return this.isPastMeetingParticipantViewer(req, participants);
   }
 
-  /** Whether the caller is on a past meeting's participant rows, by one email-or-username lookup rather than reading the list (#6978, #6979). */
-  public async isCallerPastMeetingParticipant(req: Request, pastMeetingUid: string): Promise<boolean> {
+  /**
+   * Whether the caller is on a past meeting's participant rows, by one email-or-username lookup rather than reading the list (#6978, #6979).
+   * @description Looks up with `m2mToken` when given, otherwise with the request's own token.
+   */
+  public async isCallerPastMeetingParticipant(req: Request, pastMeetingUid: string, m2mToken?: string): Promise<boolean> {
     const email = getEffectiveEmail(req);
     const username = (await getUsernameFromAuth(req)) ?? undefined;
-    return email || username ? this.isUserPastMeetingParticipant(req, pastMeetingUid, email ?? '', username) : false;
+    return email || username ? this.isUserPastMeetingParticipant(req, pastMeetingUid, email ?? '', username, m2mToken) : false;
   }
 
   /** Whether the caller is on these participant rows, by email or username: the non-organizer half of {@link canViewPastMeetingParticipants}. */
@@ -1769,7 +1774,7 @@ export class MeetingService {
    * match in a single query. `tags_all` can't be used here because `username` is not synthesized
    * into the participant record's indexed tags — username-only matches silently failed before.
    */
-  public async isUserPastMeetingParticipant(req: Request, pastMeetingUid: string, email: string, username?: string): Promise<boolean> {
+  public async isUserPastMeetingParticipant(req: Request, pastMeetingUid: string, email: string, username?: string, m2mToken?: string): Promise<boolean> {
     logger.debug(req, 'is_user_past_meeting_participant', 'Checking if user was a past meeting participant', {
       past_meeting_id: pastMeetingUid,
       email,
@@ -1793,7 +1798,10 @@ export class MeetingService {
         type: 'v1_past_meeting_participant',
         filters: [`meeting_and_occurrence_id:${pastMeetingUid}`],
         filters_or: filtersOr,
-      }
+      },
+      undefined,
+      undefined,
+      m2mToken ? { bearerToken: m2mToken } : undefined
     );
 
     const matched = resources.length > 0;

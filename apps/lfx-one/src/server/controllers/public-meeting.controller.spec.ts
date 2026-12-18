@@ -104,6 +104,8 @@ vi.mock('@lfx-one/shared/utils', async () => ({
   // the barrel needs the Angular JIT compiler (loaded at the top of this spec) in plain Node.
   isWithinHostKeyWindow: (await import('@lfx-one/shared/utils/meeting-privacy.utils')).isWithinHostKeyWindow,
   getPastMeetingResourceId: (await import('@lfx-one/shared/utils/past-meeting.utils')).getPastMeetingResourceId,
+  // Real too: the full read and include=hosts both build roster_hosts with it, which the host assertions check (#6979).
+  toPastMeetingHosts: (await import('@lfx-one/shared/utils/past-meeting.utils')).toPastMeetingHosts,
   // Real too: the can_join tiered-access tests (#3999) assert on the actual join-window math,
   // including the occurrence-aware and end-buffer cases a stub would make meaningless.
   canJoinMeeting: (await import('../../../../../packages/shared/src/utils/meeting.utils')).canJoinMeeting,
@@ -1596,7 +1598,7 @@ describe('PublicMeetingController.getPublicPastMeetingById include=hosts (#6979)
 
     const { req, meeting } = await requestHosts();
 
-    expect(meetingSvc.getPastMeetingHosts).toHaveBeenCalledWith(req, 'occ-key');
+    expect(meetingSvc.getPastMeetingHosts).toHaveBeenCalledWith(req, 'occ-key', 'm2m-token');
     expect(meetingSvc.isCallerPastMeetingParticipant).not.toHaveBeenCalled();
     expect(meetingSvc.getPastMeetingParticipants).not.toHaveBeenCalled();
     expect(meeting.roster_hosts).toEqual([host]);
@@ -1610,7 +1612,9 @@ describe('PublicMeetingController.getPublicPastMeetingById include=hosts (#6979)
 
     const { req, meeting } = await requestHosts();
 
-    expect(meetingSvc.isCallerPastMeetingParticipant).toHaveBeenCalledWith(req, 'occ-key');
+    // Both reads carry the M2M token themselves rather than relying on req.bearerToken.
+    expect(meetingSvc.isCallerPastMeetingParticipant).toHaveBeenCalledWith(req, 'occ-key', 'm2m-token');
+    expect(meetingSvc.getPastMeetingHosts).toHaveBeenCalledWith(req, 'occ-key', 'm2m-token');
     expect(meetingSvc.getPastMeetingParticipants).not.toHaveBeenCalled();
     expect(meeting.roster_hosts).toEqual([host]);
     expect(meeting).not.toHaveProperty('participant_count');

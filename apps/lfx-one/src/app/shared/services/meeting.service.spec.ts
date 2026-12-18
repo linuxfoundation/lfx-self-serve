@@ -429,6 +429,20 @@ describe('MeetingService removed-registration state', () => {
     service.clearRemovalIfReinvited('mtg-1', ['reg-new']);
     expect(service.removedRegistrationMeetingIds().has('mtg-1')).toBe(true);
   });
+
+  // A drawer reopened on a reconciled date must not trust its list row's cached counts (#6979).
+  it('records past meetings whose participants changed, for the rest of the session', () => {
+    const before = service.changedPastMeetingIds();
+    service.markPastMeetingParticipantsChanged('mtg-1-1700000000000');
+    const after = service.changedPastMeetingIds();
+    service.markPastMeetingParticipantsChanged('mtg-1-1700000000000');
+
+    expect(before.size).toBe(0);
+    expect(after.has('mtg-1-1700000000000')).toBe(true);
+    expect(after.has('mtg-2-1700000000000')).toBe(false);
+    // Marking again keeps the same set, so readers do not re-run.
+    expect(service.changedPastMeetingIds()).toBe(after);
+  });
 });
 
 describe('MeetingService attachment scope overrides', () => {

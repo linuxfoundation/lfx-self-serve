@@ -157,6 +157,8 @@ describe('MeetingDetailsDrawerComponent', () => {
             getMeetingDetail,
             clearRemovedRegistration,
             removedRegistrationMeetingIds: signal(new Set<string>()),
+            changedPastMeetingIds: signal(new Set<string>()),
+            markPastMeetingParticipantsChanged: vi.fn(),
             getMeetingRegistrants: () => of([]),
             getPublicMeeting: () => of({ meeting: {} }),
             getPublicPastMeeting: () => of({ meeting: {}, full_access: false }),

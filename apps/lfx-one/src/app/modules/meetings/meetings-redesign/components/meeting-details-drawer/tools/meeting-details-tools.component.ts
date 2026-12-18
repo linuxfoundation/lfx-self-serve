@@ -174,6 +174,8 @@ export class MeetingDetailsToolsComponent {
     let drawerGone = false;
     const refresh = (): void => (drawerGone || this.destroyRef.destroyed ? this.context.refreshList() : this.context.refreshParticipants());
     const onChange = (): void => {
+      // Recorded at once, so a drawer reopened on this date counts again even if this one is gone before it refreshes.
+      this.meetingService.markPastMeetingParticipantsChanged(pastMeetingId);
       if (open) changed = true;
       else refresh();
     };

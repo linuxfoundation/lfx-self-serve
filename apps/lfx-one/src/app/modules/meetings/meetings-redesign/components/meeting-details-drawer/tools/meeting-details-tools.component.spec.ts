@@ -128,6 +128,7 @@ describe('MeetingDetailsToolsComponent', () => {
       getPastMeetingRecording: vi.fn().mockReturnValue(of({ sessions: [{ total_size: 1, share_url: 'https://zoom.example/rec' }] })),
       getPastMeetingTranscript: vi.fn().mockReturnValue(of({ recording_files: [{ file_type: 'TRANSCRIPT', download_url: 'https://zoom.example/vtt' }] })),
       getPastMeetingSummary: vi.fn().mockReturnValue(of(SUMMARY)),
+      markPastMeetingParticipantsChanged: vi.fn(),
     };
     toastShow = vi.fn();
     copy = vi.fn().mockReturnValue(true);
@@ -468,7 +469,12 @@ describe('MeetingDetailsToolsComponent', () => {
       TestBed.overrideProvider(MeetingDetailsContext, { useFactory: () => new MeetingDetailsContext() });
       TestBed.overrideProvider(MeetingDetailsSource, { useValue: { row, tab: 'agenda', now: signal(new Date('2026-12-01T00:00:00Z')), hostRef: null } });
       TestBed.overrideProvider(MeetingService, {
-        useValue: { ...meetingService, getPublicPastMeeting: publicDetail, removedRegistrationMeetingIds: removedIds },
+        useValue: {
+          ...meetingService,
+          getPublicPastMeeting: publicDetail,
+          removedRegistrationMeetingIds: removedIds,
+          changedPastMeetingIds: signal(new Set<string>()),
+        },
       });
       fixture = TestBed.createComponent(MeetingDetailsToolsComponent);
       await settle();
@@ -583,6 +589,8 @@ describe('MeetingDetailsToolsComponent', () => {
         onChange();
         onChange();
         expect(refreshParticipants).not.toHaveBeenCalled();
+        // Recorded at once, so a drawer reopened on this date counts again rather than trusting its row (#6979).
+        expect(meetingService['markPastMeetingParticipantsChanged']).toHaveBeenCalledWith('synthetic-meeting-1762362000000');
 
         dialogClosed.next();
         expect(refreshParticipants).toHaveBeenCalledTimes(1);
@@ -610,8 +618,11 @@ describe('MeetingDetailsToolsComponent', () => {
 
         expect(refreshParticipants).not.toHaveBeenCalled();
         expect(refreshList).toHaveBeenCalledTimes(1);
+        meetingService['markPastMeetingParticipantsChanged'].mockClear();
         onChange();
         expect(refreshList).toHaveBeenCalledTimes(2);
+        // A late change after the drawer is gone is still recorded for the next open.
+        expect(meetingService['markPastMeetingParticipantsChanged']).toHaveBeenCalledWith('synthetic-meeting-1762362000000');
       });
     });
 

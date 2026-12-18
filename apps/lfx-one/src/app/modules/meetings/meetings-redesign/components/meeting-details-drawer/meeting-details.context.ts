@@ -177,6 +177,8 @@ export class MeetingDetailsContext {
 
   /** Reloads the participants now and again after 1s, as the meeting page does while the change indexes, and the list behind the drawer. */
   public refreshParticipants(): void {
+    const pastMeetingId = this.pastMeetingId();
+    if (pastMeetingId) this.meetingService.markPastMeetingParticipantsChanged(pastMeetingId);
     this.participantsVersion.update((version) => version + 1);
     timer(1000)
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -370,8 +372,9 @@ export class MeetingDetailsContext {
         // A participant change, such as a reconcile, reloads them; the shown ones stay until the new ones arrive.
         return version$.pipe(
           switchMap((version) => {
-            // The row's own date may already carry them, as on the past meeting page, until a change made here makes them stale.
-            const ownDate = version === 0 && pastMeetingId === this.rowPastMeetingId;
+            // The row's own date may already carry them, as on the past meeting page, until a change made here, or earlier in
+            // this session (the reopened row may still hold the cached counts from before it), makes them stale (#6979).
+            const ownDate = version === 0 && pastMeetingId === this.rowPastMeetingId && !this.meetingService.changedPastMeetingIds().has(pastMeetingId);
             const supplied = ownDate ? this.suppliedPastGuestFacts() : undefined;
             if (supplied) return of(supplied);
             // A list row carries the counts but never the hosts, so it reads the hosts alone rather than the whole list (#6979).
