@@ -46,6 +46,7 @@ describe('MeetingDetailsContext', () => {
   const authenticated = signal(true);
   let sourceExtras: Partial<MeetingDetailsSource> = {};
   const now = signal(new Date('2049-12-31T09:00:00.000Z'));
+  const changedPastMeetingIds = signal<ReadonlySet<string>>(new Set());
 
   const create = (row: MeetingHomeRow, detail$: Observable<Meeting> = of(row.meeting), hosted = true): MeetingDetailsContext => {
     detail = vi.fn().mockReturnValue(detail$);
@@ -69,6 +70,8 @@ describe('MeetingDetailsContext', () => {
             getPublicPastMeeting: publicPastMeeting,
             clearRemovedRegistration: vi.fn(),
             removedRegistrationMeetingIds: signal(new Set<string>()),
+            changedPastMeetingIds,
+            markPastMeetingParticipantsChanged: vi.fn((id: string) => changedPastMeetingIds.update((ids) => new Set(ids).add(id))),
           },
         },
         { provide: UserService, useValue: { authenticated, refreshUserMeetings, refreshUserPastMeetings: vi.fn(), confirmedMeetingRsvps: () => [] } },
@@ -83,6 +86,7 @@ describe('MeetingDetailsContext', () => {
     now.set(new Date('2049-12-31T09:00:00.000Z'));
     upcomingRows.set([]);
     authenticated.set(true);
+    changedPastMeetingIds.set(new Set());
     sourceExtras = {};
     publicMeeting$ = EMPTY;
     publicPastMeeting$ = EMPTY;
@@ -336,6 +340,89 @@ describe('MeetingDetailsContext', () => {
       context.occurrence.set(NEXT);
       TestBed.tick();
       expect(publicPastMeeting).toHaveBeenCalledWith(`mtg-1-${Date.parse(NEXT.start_time)}`);
+    });
+
+    // On the meeting page the row is this very detail, so a viewer it withholds the hosts from gets no second read (#6979).
+    it('takes a page-supplied detail with counts and no hosts as its own read', () => {
+      sourceExtras = { pastDetailSupplied: true };
+      const context = create(buildRow({ ...SHARED_PAST, participant_count: 6, attended_count: 3 } as Meeting));
+      TestBed.tick();
+
+      expect(publicPastMeeting).not.toHaveBeenCalled();
+      expect(context.pastGuestFacts()).toEqual({ roster_hosts: undefined, participant_count: 6, attended_count: 3 });
+    });
+
+    it('reads a page-supplied detail again when it has no counts, since the server could not count', () => {
+      sourceExtras = { pastDetailSupplied: true };
+      publicPastMeeting$ = respondWith({ participant_count: 4, attended_count: 2 });
+      const context = create(buildRow(SHARED_PAST));
+      TestBed.tick();
+
+      expect(publicPastMeeting).toHaveBeenCalledWith('past-1');
+      expect(context.pastGuestFacts()).toEqual({ roster_hosts: undefined, participant_count: 4, attended_count: 2 });
+    });
+
+    // A past feed row carries counts but never hosts; reading the hosts alone spares the server the full participant walk (#6979).
+    it.each([
+      { name: 'its own counts', row: { participant_count: 6, attended_count: 3 } },
+      { name: 'the past feed attendance summary', row: { attendance_summary: { invited: 6, attended: 3 } } },
+    ])('reads only the hosts for a list row with $name, keeping its counts', ({ row }) => {
+      publicPastMeeting$ = respondWith({ roster_hosts: [HOST] });
+      const context = create(buildRow({ ...SHARED_PAST, ...row } as Meeting));
+      TestBed.tick();
+
+      expect(publicPastMeeting).toHaveBeenCalledTimes(1);
+      expect(publicPastMeeting).toHaveBeenCalledWith('past-1', 'hosts');
+      expect(context.pastGuestFacts()).toEqual({ roster_hosts: [HOST], participant_count: 6, attended_count: 3 });
+    });
+
+    it('reads the full detail for a list row after a change, on another date, or without counts', () => {
+      vi.useFakeTimers();
+      publicPastMeeting$ = respondWith({ roster_hosts: [HOST] });
+      const context = create(buildRow({ ...SHARED_PAST, participant_count: 6, attended_count: 3 } as Meeting));
+      TestBed.tick();
+      expect(publicPastMeeting).toHaveBeenLastCalledWith('past-1', 'hosts');
+
+      // After a change the row's counts are stale, so the server counts again.
+      publicPastMeeting.mockReturnValue(respondWith({ roster_hosts: [HOST], participant_count: 7, attended_count: 4 }));
+      context.refreshParticipants();
+      TestBed.tick();
+      expect(publicPastMeeting).toHaveBeenLastCalledWith('past-1');
+      expect(context.pastGuestFacts()).toEqual({ roster_hosts: [HOST], participant_count: 7, attended_count: 4 });
+
+      // Another date's counts are not the row's.
+      now.set(new Date('2050-02-01T09:00:00.000Z'));
+      context.occurrence.set(NEXT);
+      TestBed.tick();
+      expect(publicPastMeeting).toHaveBeenLastCalledWith(`mtg-1-${Date.parse(NEXT.start_time)}`);
+
+      TestBed.resetTestingModule();
+      create(buildRow(SHARED_PAST));
+      TestBed.tick();
+      expect(publicPastMeeting).toHaveBeenCalledWith('past-1');
+    });
+
+    // The list behind the drawer reloads after a reconcile, but its attendance summary is cached for a minute, so a reopened
+    // row can still hold the counts from before the change (#6979).
+    it('reads the full detail when a list row reopens on a date whose participants changed this session', () => {
+      vi.useFakeTimers();
+      const row = buildRow({ ...SHARED_PAST, attendance_summary: { invited: 6, attended: 3 } } as Meeting);
+      publicPastMeeting$ = respondWith({ roster_hosts: [HOST] });
+      const first = create(row);
+      TestBed.tick();
+      expect(publicPastMeeting).toHaveBeenCalledWith('past-1', 'hosts');
+
+      first.refreshParticipants();
+      expect(changedPastMeetingIds().has('past-1')).toBe(true);
+
+      TestBed.resetTestingModule();
+      publicPastMeeting$ = respondWith({ roster_hosts: [HOST], participant_count: 7, attended_count: 4 });
+      const reopened = create(row);
+      TestBed.tick();
+
+      expect(publicPastMeeting).toHaveBeenCalledTimes(1);
+      expect(publicPastMeeting).toHaveBeenCalledWith('past-1');
+      expect(reopened.pastGuestFacts()).toEqual({ roster_hosts: [HOST], participant_count: 7, attended_count: 4 });
     });
 
     it('reads them again when the participants change, keeping the shown ones until then', () => {
