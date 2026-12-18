@@ -38,6 +38,7 @@ import {
   ORG_TRAINEES_OUTSIDE_LEARNERS_HEADING,
   ORG_TRAINEES_OUTSIDE_LEARNERS_REVIEW_NOTE,
   ORG_TRAINEES_PAGE_SIZE_OPTIONS,
+  ORG_TRAINING_PEOPLE_VIEW,
   TRAINING_PRODUCT_TYPE,
 } from '@lfx-one/shared/constants';
 import type {
@@ -499,7 +500,7 @@ export class TraineesComponent {
         switchMap(([orgUid, query]) => {
           this.statsErrorState.set(false);
           if (!orgUid) return of(null);
-          return this.trainingService.getTrainingStats(orgUid, query, '', this.lensCompany.isCdp()).pipe(
+          return this.trainingService.getTrainingStats(orgUid, query, '', this.lensCompany.isCdp() ? ORG_TRAINING_PEOPLE_VIEW : undefined).pipe(
             catchError((error: unknown) => {
               console.error('Failed to load training stats', error);
               this.statsErrorState.set(true);

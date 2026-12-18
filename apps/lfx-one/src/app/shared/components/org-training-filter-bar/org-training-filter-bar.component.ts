@@ -18,7 +18,14 @@ import {
   ORG_TRAINING_GROUP_BY_OPTIONS,
   ORG_TRAINING_VIEW_QUERY_PARAMS,
 } from '@lfx-one/shared/constants';
-import type { OrgDropdownOption, OrgLensTimeRange, OrgTrainingFilterOptions, OrgTrainingFilters, OrgTrainingViewState } from '@lfx-one/shared/interfaces';
+import type {
+  OrgDropdownOption,
+  OrgLensTimeRange,
+  OrgTrainingCdpView,
+  OrgTrainingFilterOptions,
+  OrgTrainingFilters,
+  OrgTrainingViewState,
+} from '@lfx-one/shared/interfaces';
 import { hasOrgTrainingFilter, parseOrgTrainingViewState, serializeOrgTrainingViewState } from '@lfx-one/shared/utils';
 import { OrgOverviewCompanyService } from '@shared/services/org-overview-company.service';
 import { OrgLensTrainingService } from '@shared/services/org-lens-training.service';
@@ -61,6 +68,8 @@ export class OrgTrainingFilterBarComponent {
   public readonly showGroupBy = input<boolean>(false);
   /** URL params of filters the host page projects into the row (e.g. a Company pick): one that is set enables Clear all, which removes it. */
   public readonly projectedFilterParams = input<readonly string[]>([]);
+  /** The page the bar sits on, named on a CDP company's options read (People → Trainees, or Training & Certification). */
+  public readonly cdpView = input<OrgTrainingCdpView>('people');
 
   protected readonly moreFiltersExpanded = signal(false);
 
@@ -182,7 +191,10 @@ export class OrgTrainingFilterBarComponent {
           return combineLatest([range$, this.optionsRetry$]).pipe(
             // Every request (a new org, a new range or a Retry) first drops the previous options, so a pending read is never shown as this range's options.
             switchMap(([range]) =>
-              this.trainingService.getFilterOptions(orgUid, range).pipe(
+              (this.lensCompany.isCdp()
+                ? this.trainingService.getFilterOptions(orgUid, range, this.cdpView())
+                : this.trainingService.getFilterOptions(orgUid, range)
+              ).pipe(
                 map((options): OrgTrainingFilterOptionsLoad => ({ options, failed: false })),
                 catchError((error: unknown) => {
                   console.error('Failed to load training filter options', error);

@@ -2632,6 +2632,11 @@ export interface CampaignImplementationDraft {
   googlePromotions?: CampaignPromotion[];
   googlePrices?: CampaignPriceExtension[];
   /**
+   * The Google Search lead form (#7420) as the operator left it in the editor, raw. Held and restored
+   * on {@link googlePrices}' rule; absent and `null` both mean "no lead form".
+   */
+  googleLeadForm?: CampaignGoogleLeadForm | null;
+  /**
    * The Google bidding section, as RAW form text — the same choice `googleCreatives` and
    * {@link microsoftCpcBid} make, and for the same reason: a draft hands the operator back the
    * form they left, and an empty string is "they have not filled this in", which is a different
@@ -7113,6 +7118,36 @@ export interface CampaignPriceExtension {
 }
 
 /**
+ * A Google Search lead form asset, mirroring campaign-service's `googleAdsLeadFormConfig` (#7420).
+ *
+ * The one extension that changes WHERE THE LEAD GOES: the person's details are collected inside
+ * Google rather than on the registration page. `privacyPolicyUrl` is required by Google and is not
+ * UTM-tagged. `fields` are Google's `LeadFormFieldUserInputType` names, in the order shown. The
+ * thank-you screen's headline and description are both-or-neither. At most one per campaign, Search
+ * only. The optional background image is a known campaign-service gap and is not carried.
+ */
+export interface CampaignGoogleLeadForm {
+  businessName: string;
+  headline: string;
+  description: string;
+  callToActionType: string;
+  callToActionDescription: string;
+  privacyPolicyUrl: string;
+  fields: string[];
+  postSubmitHeadline?: string;
+  postSubmitDescription?: string;
+  postSubmitCallToActionType?: string;
+  desiredIntent?: string;
+  customDisclosure?: string;
+}
+
+/** A lead form refusal with the field it is about, so the editor can mark that box invalid (#7420). */
+export interface CampaignGoogleLeadFormIssue {
+  field: keyof CampaignGoogleLeadForm;
+  message: string;
+}
+
+/**
  * The call-extension sub-form as the operator is filling it in — the two boxes' raw text, before
  * trimming, so a refused entry stays on screen exactly as typed.
  */
@@ -7997,6 +8032,14 @@ export interface CampaignCreateRequest {
    * (`GOOGLE_CHANNELS_WITH_AD_EXTENSIONS`): upstream refuses it on Performance Max too.
    */
   prices?: CampaignPriceExtension[];
+  /**
+   * The Google campaign's lead form asset (#7420) — a form shown with the text ad that collects the
+   * lead inside Google.
+   *
+   * Omitted when empty, SEARCH ONLY (`GOOGLE_CHANNELS_WITH_AD_EXTENSIONS`), at most
+   * `GOOGLE_ADS_MAX_LEAD_FORMS` (one). The key is campaign-service's own (`googleAdsConfig.leadForms`).
+   */
+  leadForms?: CampaignGoogleLeadForm[];
   /**
    * How the Google campaign bids, and the numbers that go with the strategy it names.
    *
@@ -9245,6 +9288,12 @@ export interface MonitorCellView {
   className: string;
 }
 
+/** The CPC and CPM cells of one row on the shared ad-platform Monitor panel (LinkedIn, Reddit, Meta, Microsoft Ads, X). */
+export interface CampaignMonitorCostRateCells {
+  cpc: MonitorCellView;
+  cpm: MonitorCellView;
+}
+
 /** An ad-platform panel's KPI tiles (LinkedIn, Reddit, Meta, Microsoft Ads, X). */
 export interface AccountMonitorKpisView {
   impressions: string;
@@ -9293,6 +9342,9 @@ export interface AccountMonitorCampaignRowView {
   impressions: MonitorCellView;
   clicks: MonitorCellView;
   ctr: MonitorCellView;
+  /** Cost per click and per thousand impressions (`campaignMonitorCostRates`); a dash when not computable. */
+  cpc: CampaignMonitorCostRateCells['cpc'];
+  cpm: CampaignMonitorCostRateCells['cpm'];
   conversions: MonitorCellView;
   /** LinkedIn only: the creative count, or "Not read". Null on every other platform. */
   creatives: MonitorCellView | null;

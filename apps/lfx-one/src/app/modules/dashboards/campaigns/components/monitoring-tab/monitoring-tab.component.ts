@@ -30,6 +30,7 @@ import {
   campaignMonitorGoogleAccountNote,
   campaignMonitorManagedElsewhere,
   campaignMonitorProvenance,
+  campaignMonitorCostRates,
   buildGoogleKeywordCsvRows,
   buildGoogleMonitorCampaignCsvRows,
   campaignMonitorSystemAccountNote,
@@ -184,6 +185,11 @@ export class MonitoringTabComponent implements OnInit {
   protected readonly redditData = signal<RedditMonitorResponse | null>(null);
   protected readonly redditError = signal<string | null>(null);
   protected readonly redditCampaigns = computed(() => this.redditData()?.campaigns ?? []);
+  /**
+   * Whether the Reddit figures on screen came from the project's own connection, whose amounts are in its
+   * billing currency. Not for a read through the LF system account, whose spend the panel shows in `$`.
+   */
+  private readonly redditAmountsInAccountCurrency = signal(false);
   protected readonly redditTotalsNote = computed(() => this.totalsCoverageNote(this.redditCampaigns()));
   protected readonly redditEmptyMessage = computed(
     () => this.redditData()?.systemAccountRead?.emptyMessage ?? 'No active Reddit campaigns found for this account.'
@@ -529,6 +535,14 @@ export class MonitoringTabComponent implements OnInit {
   protected setDateRange(days: MonitorDateRangeOption): void {
     this.selectedDays.set(days);
     this.clearWindowedPanels();
+    // The LinkedIn, Reddit and Meta figures belong to the old window too (#7412): drop them, so the
+    // selected panel shows its loading state instead of the old figures under the new button.
+    this.linkedInSub?.unsubscribe();
+    this.redditSub?.unsubscribe();
+    this.metaSub?.unsubscribe();
+    this.linkedInData.set(null);
+    this.redditData.set(null);
+    this.metaData.set(null);
     this.fetchData();
     if (this.selectedPlatform() === 'linkedin') {
       this.fetchLinkedInData();
@@ -540,10 +554,6 @@ export class MonitoringTabComponent implements OnInit {
       this.fetchReportBackedData();
     } else if (this.selectedPlatform() === 'hubspot') {
       this.fetchHubSpotData();
-    } else {
-      this.linkedInData.set(null);
-      this.redditData.set(null);
-      this.metaData.set(null);
     }
   }
 
@@ -943,12 +953,14 @@ export class MonitoringTabComponent implements OnInit {
     this.setMetricsDisabled('reddit', false);
     this.setRestricted('reddit', false);
     this.togglePlatform(this.systemAccountRefusedPlatforms, 'reddit', false);
+    const accountSource = this.monitorAccountSource();
     this.redditSub = this.campaignService
-      .getRedditMonitorData(this.activeFoundationSlug(), accountKey || null, this.selectedDays(), this.monitorAccountSource(), true)
+      .getRedditMonitorData(this.activeFoundationSlug(), accountKey || null, this.selectedDays(), accountSource, true)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (data) => {
           this.setMetricsDisabled('reddit', false);
+          this.redditAmountsInAccountCurrency.set(accountSource === 'connection' && !viaSystemAccount);
           this.redditData.set(data);
           this.redditLoading.set(false);
         },
@@ -1153,6 +1165,7 @@ export class MonitoringTabComponent implements OnInit {
             currency: this.namedCurrencyFormat(data.currency) ?? ((n) => this.formatAccountAmount(n)),
             pct: (n) => this.formatPct(n),
             statusBadges: false,
+            rate: this.namedCurrencyFormat(data.currency),
           })
         : null;
     });
@@ -1178,6 +1191,8 @@ export class MonitoringTabComponent implements OnInit {
           currency: this.linkedInNamedCurrencyFormat() ?? unnamed,
           pct: (n) => this.formatLinkedInPct(n),
           statusBadges: true,
+          // CPC/CPM keep their cents; a connection's unnamed currency is unknown, so its rates are dashes.
+          rate: this.linkedInAmountsInAccountCurrency() ? this.namedCurrencyFormat(data.currency) : this.standardFormats.currency,
         },
         (camp: LinkedInCampaignMetrics) => ({
           title: camp.eventName,
@@ -1198,7 +1213,9 @@ export class MonitoringTabComponent implements OnInit {
       // In the account's currency when campaign-service names it (only its path can); otherwise the
       // `$` the panel has always shown.
       const currency = this.namedCurrencyFormat(data.currency) ?? this.standardFormats.currency;
-      return this.buildAccountPanelView(data.campaigns, data.accountTotals, { ...this.standardFormats, currency, statusBadges: true });
+      // A connection's amounts are in its billing currency: with none named, its CPC/CPM are dashes.
+      const rate = this.redditAmountsInAccountCurrency() ? this.namedCurrencyFormat(data.currency) : currency;
+      return this.buildAccountPanelView(data.campaigns, data.accountTotals, { ...this.standardFormats, currency, statusBadges: true, rate });
     });
   }
 
@@ -1212,7 +1229,9 @@ export class MonitoringTabComponent implements OnInit {
       // currency-neutral, as Microsoft/X are, with the panel stating the unit once.
       const unnamed = this.metaAmountsInAccountCurrency() ? (n: number): string => this.formatAccountAmount(n) : this.standardFormats.currency;
       const currency = this.metaNamedCurrencyFormat() ?? unnamed;
-      return this.buildAccountPanelView(data.campaigns, data.accountTotals, { ...this.standardFormats, currency, statusBadges: true });
+      // A connection's unnamed currency is unknown, so its CPC/CPM are dashes.
+      const rate = this.metaAmountsInAccountCurrency() ? this.metaNamedCurrencyFormat() : this.standardFormats.currency;
+      return this.buildAccountPanelView(data.campaigns, data.accountTotals, { ...this.standardFormats, currency, statusBadges: true, rate });
     });
   }
 
@@ -1347,12 +1366,13 @@ export class MonitoringTabComponent implements OnInit {
    * render the same conventions — "Couldn't read" rows dashed, "Unknown" pacing, "Not measured"
    * conversions. `formats` carries what differs per panel: the currency formatter (the account's
    * named currency when campaign-service names one, else the panel's unnamed format — LinkedIn's
-   * in whole units) and LinkedIn's own percentage formatter.
+   * in whole units) and LinkedIn's own percentage formatter. `rate` prints CPC and CPM: null when the
+   * amounts' currency is unknown, so both read as a dash.
    */
   private buildAccountPanelView<T extends RedditCampaignMetrics | LinkedInCampaignMetrics | MetaCampaignMetrics>(
     campaigns: readonly T[] | null | undefined,
     totals: RedditAccountTotals | null | undefined,
-    formats: { currency: (n: number) => string; pct: (n: number) => string; statusBadges: boolean },
+    formats: { currency: (n: number) => string; pct: (n: number) => string; statusBadges: boolean; rate: ((n: number) => string) | null },
     extendRow?: (camp: T) => Partial<AccountMonitorCampaignRowView>
   ): AccountMonitorPanelView {
     const kpis: AccountMonitorKpisView | null = totals
@@ -1393,7 +1413,18 @@ export class MonitoringTabComponent implements OnInit {
       // Metrics that could not be read are not zeros: every metric cell is a dash.
       const extension = extendRow?.(camp) ?? {};
       if (camp.fetchFailed) {
-        return { ...base, spend: unread, pacing: unread, impressions: unread, clicks: unread, ctr: unread, conversions: unread, ...extension };
+        return {
+          ...base,
+          spend: unread,
+          pacing: unread,
+          impressions: unread,
+          clicks: unread,
+          ctr: unread,
+          cpc: unread,
+          cpm: unread,
+          conversions: unread,
+          ...extension,
+        };
       }
       const pacing: MonitorCellView =
         camp.pacingUnknown || !camp.pacingLabel
@@ -1406,6 +1437,7 @@ export class MonitoringTabComponent implements OnInit {
         impressions: measured(this.formatNumber(camp.impressions)),
         clicks: measured(this.formatNumber(camp.clicks)),
         ctr: measured(formats.pct(camp.ctr)),
+        ...campaignMonitorCostRates(camp.spend, camp.clicks, camp.impressions, formats.rate),
         conversions: camp.conversionsMeasured === false ? { text: 'Not measured', className: 'text-gray-500' } : measured(String(camp.conversions)),
         ...extension,
       };

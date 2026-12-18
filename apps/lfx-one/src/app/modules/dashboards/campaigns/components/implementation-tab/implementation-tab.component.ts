@@ -346,6 +346,7 @@ import type {
   RedditImageField,
   CampaignCallExtension,
   CampaignCallExtensionDraft,
+  CampaignGoogleLeadForm,
   CampaignPriceExtension,
   CampaignPriceExtensionDraft,
   CampaignPriceOfferingDraft,
@@ -572,6 +573,8 @@ import {
   googlePerformanceMaxSearchThemesRefusal,
   googlePerformanceMaxShortDescriptionMissing,
   googlePickedConversionActionIds,
+  googleLeadFormRefusal,
+  normalizeGoogleLeadForm,
   googlePriceExtensionRefusal,
   googlePromotionRefusal,
   googleRarelyUsedExtensionsOpen,
@@ -940,6 +943,7 @@ import { MetaCarouselEditorComponent } from '../meta-carousel-editor/meta-carous
 import { CampaignGoogleDemographicsPanelComponent } from '../campaign-google-demographics-panel/campaign-google-demographics-panel.component';
 import { CampaignGoogleExclusionsPanelComponent } from '../campaign-google-exclusions-panel/campaign-google-exclusions-panel.component';
 import { CampaignGoogleGeoTargetTypeComponent } from '../campaign-google-geo-target-type/campaign-google-geo-target-type.component';
+import { CampaignGoogleLeadFormEditorComponent } from '../campaign-google-lead-form-editor/campaign-google-lead-form-editor.component';
 import { CampaignGoogleSearchAdsPanelComponent } from '../campaign-google-search-ads-panel/campaign-google-search-ads-panel.component';
 import { CampaignGoogleTargetingPanelComponent } from '../campaign-google-targeting-panel/campaign-google-targeting-panel.component';
 import { CreativeLibraryUploadComponent } from '../creative-library-upload/creative-library-upload.component';
@@ -1057,6 +1061,7 @@ let linkedInVariantKeySequence = 0;
     CampaignGoogleDemographicsPanelComponent,
     CampaignGoogleExclusionsPanelComponent,
     CampaignGoogleGeoTargetTypeComponent,
+    CampaignGoogleLeadFormEditorComponent,
     CampaignGoogleSearchAdsPanelComponent,
     CampaignGoogleTargetingPanelComponent,
     CreativeLibraryUploadComponent,
@@ -3700,6 +3705,23 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleMinPriceRows = GOOGLE_ADS_MIN_PRICE_OFFERINGS;
   protected readonly googleMaxPriceRows = GOOGLE_ADS_MAX_PRICE_OFFERINGS;
   /**
+   * The Search lead form (#7420), as the editor holds it, raw; `null` for none. At most one per campaign,
+   * as campaign-service links one, so it is one value rather than a list. Judged by the shared
+   * `googleLeadFormRefusal`, the one the BFF refuses by; {@link googleLeadFormError} holds Create.
+   */
+  protected readonly googleLeadForm = signal<CampaignGoogleLeadForm | null>(null);
+  /** The lead form as the list the request and the withheld notices count. */
+  private readonly googleLeadForms = computed(() => {
+    const form = this.googleLeadForm();
+    return form ? [form] : [];
+  });
+  /** Why the BFF would refuse the lead form on screen, or `null`; only on Search, where it is sent. */
+  protected readonly googleLeadFormError = computed(() => {
+    const form = this.googleLeadForm();
+    if (!form || !this.googleAssetExtensionsAvailable()) return null;
+    return googleLeadFormRefusal(normalizeGoogleLeadForm(form));
+  });
+  /**
    * The price selects' options. Google's own enum names, offered as a closed list for the reason the
    * language select is one — the operator picks rather than spells — while the BFF checks only their
    * shape, so a value Google adds later is not refused there.
@@ -5619,6 +5641,8 @@ export class ImplementationTabComponent implements OnInit {
     if (googleSelected && this.displayAdGroupsError() !== null) return 'Google Ads: fix the Display ad groups.';
     // Performance Max search themes the BFF would refuse (#5262); the message is under the box.
     if (googleSelected && this.googleSearchThemesError() !== null) return 'Google Ads: fix the Performance Max search themes.';
+    // A Search lead form campaign-service would refuse (#7420); the message is in the lead form section.
+    if (googleSelected && this.googleLeadFormError() !== null) return 'Google Ads: fix the Search lead form.';
     // A Performance Max audience signal campaign-service would refuse (#5262); the message is under the picker.
     if (googleSelected && this.performanceMaxAudienceSignalError() !== null) return 'Google Ads: fix the Performance Max audience signal.';
     // A retained audience signal the request cannot carry (#5262), on the Demand Gen audience's terms: held,
@@ -6016,7 +6040,7 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleBiddingChannel: Signal<GoogleCampaignChannel | null> = this.initGoogleBiddingChannel();
   protected readonly googleCalloutsAvailable: Signal<boolean> = this.initGoogleCalloutsAvailable();
   /**
-   * Whether the campaign this form will dispatch takes call extensions, promotions and prices: Search
+   * Whether the campaign this form will dispatch takes call extensions, promotions, prices and the lead form: Search
    * alone (`GOOGLE_CHANNELS_WITH_AD_EXTENSIONS`). Narrower than {@link googleCalloutsAvailable}, because
    * upstream's `validateAssetPlan` refuses these three on Performance Max, where it takes callouts and
    * snippets. Their sections render on it and {@link googleAssetExtensionsPayload} sends on it.
@@ -6093,6 +6117,7 @@ export class ImplementationTabComponent implements OnInit {
   );
   protected readonly googlePromotionsWithheldWarning: Signal<string | null> = this.initGoogleAssetWithheldWarning(this.googlePromotions, 'promotions');
   protected readonly googlePricesWithheldWarning: Signal<string | null> = this.initGoogleAssetWithheldWarning(this.googlePrices, 'price extensions');
+  protected readonly googleLeadFormWithheldWarning: Signal<string | null> = this.initGoogleAssetWithheldWarning(this.googleLeadForms, 'lead forms');
   /**
    * Why generated callouts and sitelinks are being withheld because the CAPABILITY is not an
    * explicit yes, or `null`. The warnings above cover the other reason — the channel takes no
@@ -7540,6 +7565,12 @@ export class ImplementationTabComponent implements OnInit {
   /** The custom targeting editor's draft as edited (#5764 rows 8–11). */
   protected onLinkedInTargetingDraftChange(draft: LinkedInTargetingDraft): void {
     this.linkedInTargetingDraft.set(draft);
+    this.emitDraft();
+  }
+
+  /** An edit in the Search lead form editor (#7420), kept in the draft. */
+  protected onGoogleLeadFormChange(form: CampaignGoogleLeadForm | null): void {
+    this.googleLeadForm.set(form);
     this.emitDraft();
   }
 
@@ -11998,6 +12029,9 @@ export class ImplementationTabComponent implements OnInit {
     if (draft.googlePrices !== undefined) {
       this.googlePrices.set(this.copyGooglePrices(draft.googlePrices));
     }
+    if (draft.googleLeadForm !== undefined) {
+      this.googleLeadForm.set(this.copyGoogleLeadForm(draft.googleLeadForm));
+    }
     // The bidding controls, each on the same present-only rule. One `if` per field rather than a
     // single patch, because a draft saved before this section shipped carries some of these and
     // not others only as the section grows — and a blanket patch of `undefined` would clear a
@@ -12692,6 +12726,7 @@ export class ImplementationTabComponent implements OnInit {
       googleCallExtensions: this.googleCallExtensions().map((c) => ({ ...c })),
       googlePromotions: this.googlePromotions().map((p) => ({ ...p })),
       googlePrices: this.copyGooglePrices(this.googlePrices()),
+      googleLeadForm: this.copyGoogleLeadForm(this.googleLeadForm()),
       // The bidding plan as TYPED, not as resolved: the raw strategy the operator picked, not the
       // channel default standing in for it, and the raw text of each number. A draft gives back
       // the form that was left, and resolving here would make a reopened draft claim a choice
@@ -13382,6 +13417,7 @@ export class ImplementationTabComponent implements OnInit {
     this.googleCallExtensions.set([]);
     this.googlePromotions.set([]);
     this.googlePrices.set([]);
+    this.googleLeadForm.set(null);
   }
 
   /** X: the budget, tweet text and locations. */
@@ -15105,7 +15141,7 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * Why the ad extensions (callouts, sitelinks, structured snippets, calls, promotions and prices) and
+   * Why the ad extensions (callouts, sitelinks, structured snippets, calls, promotions, prices and the lead form) and
    * the Performance Max search themes on this brief are being withheld for want of a capability answer.
    * Search themes ride the same gate ({@link googleSearchThemesAvailable} reads `googleBiddingChannel`),
    * so a restored list is counted here like the extensions, never dropped unannounced.
@@ -15159,6 +15195,7 @@ export class ImplementationTabComponent implements OnInit {
         [this.googleCallExtensions().length, 'call extension', takesExtensions],
         [this.googlePromotions().length, 'promotion', takesExtensions],
         [this.googlePrices().length, 'price extension', takesExtensions],
+        [this.googleLeadForms().length, 'lead form', takesExtensions],
         [this.googleSearchThemes().length, 'search theme', takesSearchThemes],
       ];
       const held = counted.filter(([count, , taken]) => taken && count > 0);
@@ -16170,8 +16207,8 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * The call, promotion and price extensions as the request carries them, each key omitted when its
-   * list is empty.
+   * The call, promotion and price extensions and the lead form (#7420) as the request carries them, each
+   * key omitted when its list is empty.
    *
    * Withholding and omit-when-empty are {@link googleCalloutsPayload}'s; the gate is
    * {@link googleAssetExtensionsAvailable}, Search alone. Every entry is COPIED, and a price table's rows with it — the rows are an array inside the entry, as a
@@ -16182,10 +16219,13 @@ export class ImplementationTabComponent implements OnInit {
     const calls = this.googleCallExtensions();
     const promotions = this.googlePromotions();
     const prices = this.googlePrices();
+    const leadForm = this.googleLeadForm();
     return {
       ...(calls.length > 0 ? { callExtensions: calls.map((c) => ({ ...c })) } : {}),
       ...(promotions.length > 0 ? { promotions: promotions.map((p) => ({ ...p })) } : {}),
       ...(prices.length > 0 ? { prices: this.copyGooglePrices(prices) } : {}),
+      // Normalised as upstream judges it: trimmed, blank optional fields omitted (#7420).
+      ...(leadForm ? { leadForms: [normalizeGoogleLeadForm(leadForm)] } : {}),
     };
   }
 
@@ -16305,6 +16345,11 @@ export class ImplementationTabComponent implements OnInit {
     if (promotion.ordersOverAmount !== undefined) parts.push(`orders over ${promotion.ordersOverAmount} ${promotion.currencyCode ?? ''}`.trim());
     if (promotion.occasion) parts.push(promotion.occasion);
     return parts.join(' · ');
+  }
+
+  /** The lead form copied with its question list, so the draft never shares an array with the tab. */
+  private copyGoogleLeadForm(form: CampaignGoogleLeadForm | null): CampaignGoogleLeadForm | null {
+    return form ? { ...form, fields: [...form.fields] } : null;
   }
 
   /** Price tables copied with their rows, so no list shares a row array with another. */
