@@ -78,7 +78,7 @@
         [label]="'Retry ' + retryDate"
         size="small"
         severity="secondary"
-        [ariaLabel]="'Retry the unconfirmed end date ' + retryDate + ' for ' + campaignName()"
+        [ariaLabel]="'Retry ' + retryDate + ', the unconfirmed end date for ' + campaignName()"
         [ariaDescribedBy]="retryDescribedBy()"
         [disabled]="pending() || blockedReason() !== ''"
         (onClick)="retry()"

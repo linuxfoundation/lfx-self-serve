@@ -8,6 +8,7 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { By } from '@angular/platform-browser';
 import {
   CAMPAIGN_BUDGET_BLOCKED_AD_SET_REASON,
+  CAMPAIGN_BUDGET_BLOCKED_OTHER_CHANGE_REASON,
   LINKEDIN_SCHEDULE_UPDATE_ADOPTED_REASON,
   LINKEDIN_SCHEDULE_UPDATE_CS_DISABLED_MESSAGE,
   CAMPAIGN_BID_CONFLICT_MESSAGE,
@@ -4123,6 +4124,23 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
 
     changeBid(2);
     expect(updateCampaignBid).toHaveBeenLastCalledWith(expect.objectContaining({ etag: '"4"' }));
+  });
+
+  it('names an end-date change in flight as another change, not an ad set change, on the budget editor', () => {
+    updateCampaignSchedule.mockReturnValue(new Subject<never>().asObservable());
+    fixture.componentRef.setInput('linkedInScheduleUpdateEnabled', true);
+    render([doc({ platform: 'linkedin-ads' })]);
+    (q('optimization-campaign-li-end-date-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    (fixture.debugElement.query(By.directive(LinkedInEndDateFormComponent)).componentInstance as LinkedInEndDateFormComponent).submitEndDate.emit({
+      endDate: '2099-03-31',
+    });
+    fixture.detectChanges();
+
+    (q('optimization-campaign-budget-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain(CAMPAIGN_BUDGET_BLOCKED_OTHER_CHANGE_REASON);
+    expect(fixture.nativeElement.textContent).not.toContain(CAMPAIGN_BUDGET_BLOCKED_AD_SET_REASON);
   });
 
   it("blocks an open end-date panel with the row's reason once a refresh finds the row adopted", () => {

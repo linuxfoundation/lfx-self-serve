@@ -83,6 +83,7 @@ import {
   CAMPAIGN_BID_UNAVAILABLE_PLATFORM_REASON,
   CAMPAIGN_BID_UNAVAILABLE_UNPROVISIONED_REASON,
   CAMPAIGN_BUDGET_BLOCKED_AD_SET_REASON,
+  CAMPAIGN_BUDGET_BLOCKED_OTHER_CHANGE_REASON,
   CAMPAIGN_BUDGET_BLOCKED_BID_REASON,
   CAMPAIGN_BUDGET_BLOCKED_PACING_CHECK_REASON,
   CAMPAIGN_BUDGET_BLOCKED_STALE_REASON,
@@ -926,7 +927,8 @@ export class OptimizationTabComponent implements OnInit {
           conflicted,
           pendingDirection !== undefined,
           !!bidPending[campaign.id],
-          adSetBusy || linkedInTargetingBusy,
+          adSetBusy,
+          linkedInTargetingBusy,
           budgetPacing[campaign.id] === 'pending'
         ),
         budgetDailyOnly: isDailyOnlyBudgetPlatform(campaign.platform),
@@ -3554,7 +3556,14 @@ export class OptimizationTabComponent implements OnInit {
   }
 
   /** Why an available budget editor cannot submit right now, or `''`. Stale validator first. */
-  private budgetBlockedReasonFor(conflicted: boolean, togglePending: boolean, bidPending: boolean, adSetPending: boolean, pacingPending: boolean): string {
+  private budgetBlockedReasonFor(
+    conflicted: boolean,
+    togglePending: boolean,
+    bidPending: boolean,
+    adSetPending: boolean,
+    otherChangePending: boolean,
+    pacingPending: boolean
+  ): string {
     if (conflicted) {
       return CAMPAIGN_BUDGET_BLOCKED_STALE_REASON;
     }
@@ -3566,6 +3575,9 @@ export class OptimizationTabComponent implements OnInit {
     }
     if (adSetPending) {
       return CAMPAIGN_BUDGET_BLOCKED_AD_SET_REASON;
+    }
+    if (otherChangePending) {
+      return CAMPAIGN_BUDGET_BLOCKED_OTHER_CHANGE_REASON;
     }
     if (pacingPending) {
       return CAMPAIGN_BUDGET_BLOCKED_PACING_CHECK_REASON;
