@@ -1619,7 +1619,6 @@ describe('VoteService', () => {
             'sooner-risk',
             'viewer-risk',
             'no-quorum',
-            'far',
             'plurality',
           ]);
           expect((addAccessToResources.mock.calls[0] as unknown[])[2]).toBe('vote');

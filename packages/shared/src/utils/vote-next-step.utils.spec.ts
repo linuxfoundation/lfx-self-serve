@@ -54,8 +54,8 @@ function summary(overrides: Partial<VoteSummary> = {}): VoteSummary {
 describe('collectVoteSummaryAttention (#6223)', () => {
   it.each([
     ['just after now', { end_time: at(1) }, true],
-    ['exactly at the 3-day window', { end_time: at(3 * DAY) }, true],
-    ['just past the 3-day window', { end_time: at(3 * DAY + 1) }, false],
+    ['just inside the 3-day window', { end_time: at(3 * DAY - 1) }, true],
+    ['exactly at the 3-day window', { end_time: at(3 * DAY) }, false],
     ['a deadline already passed', { end_time: at(-HOUR) }, false],
     ['a deadline exactly now', { end_time: at(0) }, false],
     ['an unparseable deadline', { end_time: 'not-a-date' }, false],
@@ -145,7 +145,7 @@ describe('buildVoteManagerNextStep (#6223)', () => {
 
   it.each([
     ['a deadline that has passed since the summary', at(-1)],
-    ['a deadline past the window', at(3 * DAY + 1)],
+    ['a deadline at the end of the window', at(3 * DAY)],
   ])('drops %s', (_case, endTime) => {
     const step = buildVoteManagerNextStep({
       summary: summary({ closing_soon_awaiting_votes: [entry({ end_time: endTime })] }),

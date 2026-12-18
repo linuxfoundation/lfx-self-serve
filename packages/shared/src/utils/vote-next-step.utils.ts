@@ -22,8 +22,8 @@ import { getVoteQuorumProgress } from './vote-quorum.utils';
 
 /**
  * Collects the next-step banner's facts from a drained, group-scoped vote set (#6223)
- * @description Only open votes count. A closing-soon candidate has a parseable deadline after `nowMs` and no more than
- * `VOTE_DEADLINE_SOON_DAYS` after it (reminders are rejected once the deadline passes), known counts against a positive electorate
+ * @description Only open votes count. A closing-soon candidate has a parseable deadline after `nowMs` and less than
+ * `VOTE_DEADLINE_SOON_DAYS` after it, the rows' amber rule (reminders are rejected once the deadline passes), known counts against a positive electorate
  * (`computeVoteRowParticipation` PROGRESS, so a missing count is never read as 0) and fewer responses than invited voters. Every voting
  * type qualifies. Turnout sums the same known counts over every open vote; the next close time is the earliest future deadline.
  * @param votes - Index rows of the summary's scope
@@ -49,7 +49,7 @@ export function collectVoteSummaryAttention<T extends Vote>(votes: readonly T[],
     if (state !== VoteRowParticipationState.PROGRESS || responses === null || invited === null) continue;
     openTurnout.responses += responses;
     openTurnout.invited += invited;
-    if (upcoming && endMs <= windowEndMs && responses < invited) closingSoonCandidates.push(vote);
+    if (upcoming && endMs < windowEndMs && responses < invited) closingSoonCandidates.push(vote);
   }
 
   closingSoonCandidates.sort(compareByDeadline);
@@ -90,7 +90,7 @@ export function buildVoteManagerNextStep({ summary, nowMs, extendedEndTimes }: V
     })
     .filter((entry) => {
       const endMs = Date.parse(entry.end_time);
-      return Number.isFinite(endMs) && endMs > nowMs && endMs <= windowEndMs;
+      return Number.isFinite(endMs) && endMs > nowMs && endMs < windowEndMs;
     })
     .sort(compareByDeadline);
 

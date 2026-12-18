@@ -587,6 +587,18 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       expect(read<VoteNextStep | null>('nextStep')).toEqual({ kind: VOTE_NEXT_STEP_KIND.ME_CAUGHT_UP, openCount: 1 });
     });
 
+    it('claims no caught-up state while filters hide a vote that still needs the ballot', async () => {
+      await setup({ stateOnly: STATE_ONLY });
+      expect(tabCounts()['needs-vote']).toBeGreaterThan(0);
+
+      call('onRedesignFiltersChange', { search: 'no such vote' });
+      expect(read<string | null>('redesignEmptyState')).toBe('no-matches');
+      expect(read<VoteNextStep | null>('nextStep')).toBeNull();
+
+      call('clearRedesignFilters');
+      expect(read<VoteNextStep | null>('nextStep')?.kind).toBe(VOTE_NEXT_STEP_KIND.ME_PENDING);
+    });
+
     it('shows no banner with an unknown open response', async () => {
       myFeed = [vote('unknown', 2, { response_status: undefined })];
       await setup({ stateOnly: STATE_ONLY });

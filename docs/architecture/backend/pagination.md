@@ -132,8 +132,8 @@ rows can lack the field before voting-service v0.4.0 or until they are reindexed
 The redesigned list's next-step banner (#6223) reads three more fields, collected by the Node-safe
 `collectVoteSummaryAttention` from the same scan:
 
-- `closing_soon_awaiting_votes` lists open votes of **every** voting type whose `end_time` is after `as_of` and no
-  more than `VOTE_DEADLINE_SOON_DAYS` after it (a passed deadline is excluded, because reminders are rejected then),
+- `closing_soon_awaiting_votes` lists open votes of **every** voting type whose `end_time` is after `as_of` and less
+  than `VOTE_DEADLINE_SOON_DAYS` after it (a passed deadline is excluded, because reminders are rejected then),
   with known counts against a positive electorate and fewer responses than invited voters. Each entry is
   `{ uid, name, end_time, end_time_timezone?, responses, invited, not_responded, votes_needed_for_quorum }`, closing
   soonest first; `votes_needed_for_quorum` is non-null only for a Majority vote with a quorum it has not reached.

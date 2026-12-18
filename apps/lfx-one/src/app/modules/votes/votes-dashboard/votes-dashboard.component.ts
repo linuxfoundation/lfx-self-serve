@@ -1327,7 +1327,7 @@ export class VotesDashboardComponent {
   /**
    * Next-step banner state (#6223), redesigned shell only.
    * @description Me lens: hidden until the tab counts are known, then N and M are the Needs your vote and Open counts, from the same
-   * rows. Project and Foundation lenses: vote managers in scope only; hidden while the summary loads, a retry when it failed, otherwise
+   * rows; never caught up while filters hide every open vote. Project and Foundation lenses: vote managers in scope only; hidden while the summary loads, a retry when it failed, otherwise
    * the most urgent manager state, with extended deadlines applied and evaluated on the list's minute clock.
    */
   private initNextStep(): Signal<VoteNextStep | null> {
@@ -1338,11 +1338,11 @@ export class VotesDashboardComponent {
         if (!counts) return null;
         const scope = this.myVotesCountScope();
         const nowMs = this.myVotesNowMs();
-        return buildVoteMeNextStep({
-          needsVote: this.filterMyVotesForTab(scope, 'needs-vote', nowMs),
-          openVotes: this.filterMyVotesForTab(scope, PollStatus.ACTIVE, nowMs),
-          openCount: counts.active,
-        });
+        const needsVote = this.filterMyVotesForTab(scope, 'needs-vote', nowMs);
+        const openVotes = this.filterMyVotesForTab(scope, PollStatus.ACTIVE, nowMs);
+        // As in the caught-up empty state: filters that hide every open vote cannot confirm the viewer is caught up.
+        if (needsVote.length === 0 && openVotes.length === 0 && this.redesignFiltersActive()) return null;
+        return buildVoteMeNextStep({ needsVote, openVotes, openCount: counts.active });
       }
       if (!this.isManagementVotesLens() || !this.managesVotesInScope() || this.managementSummaryLoading()) return null;
       if (this.managementSummaryError()) return { kind: VOTE_NEXT_STEP_KIND.SUMMARY_ERROR };
