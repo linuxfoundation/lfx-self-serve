@@ -1,0 +1,57 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { LINKEDIN_SCHEDULE_UPDATE_PAST_MESSAGE } from '@lfx-one/shared/constants';
+import { LinkedInScheduleUpdateChange } from '@lfx-one/shared/interfaces';
+import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
+
+import { LinkedInEndDateFormComponent } from './linkedin-end-date-form.component';
+
+// Wiring only: the date rules are table rows in `campaign-linkedin-schedule-update.utils.spec.ts`.
+describe('LinkedInEndDateFormComponent', () => {
+  let fixture: ComponentFixture<LinkedInEndDateFormComponent>;
+  let submitted: Mock;
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({ imports: [LinkedInEndDateFormComponent], providers: [provideNoopAnimations()] }).compileComponents();
+    fixture = TestBed.createComponent(LinkedInEndDateFormComponent);
+    fixture.componentRef.setInput('campaignId', 'c-1');
+    fixture.componentRef.setInput('campaignName', 'KubeCon EU');
+    submitted = vi.fn();
+    fixture.componentInstance.submitEndDate.subscribe((change: LinkedInScheduleUpdateChange) => submitted(change));
+    fixture.detectChanges();
+  });
+
+  const q = (testId: string): HTMLElement | null => (fixture.nativeElement as HTMLElement).querySelector(`[data-testid="${testId}"]`);
+
+  function enterAndSubmit(value: string): void {
+    const input = q('optimization-campaign-li-end-date-input-c-1') as HTMLInputElement;
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+    q('optimization-campaign-li-end-date-form-c-1')!.dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+  }
+
+  it('emits a valid end date, and refuses a past one with its reason', () => {
+    enterAndSubmit('2099-03-31');
+    expect(submitted).toHaveBeenCalledWith({ endDate: '2099-03-31' });
+
+    submitted.mockClear();
+    enterAndSubmit('2020-01-01');
+    expect(submitted).not.toHaveBeenCalled();
+    expect(q('optimization-campaign-li-end-date-error-c-1')!.textContent).toContain(LINKEDIN_SCHEDULE_UPDATE_PAST_MESSAGE);
+  });
+
+  it("shows the parent's failed outcome and blocks a save while blocked", () => {
+    fixture.componentRef.setInput('outcome', { state: 'failed', message: 'The campaign is ARCHIVED on LinkedIn.' });
+    fixture.componentRef.setInput('blockedReason', 'busy');
+    fixture.detectChanges();
+
+    enterAndSubmit('2099-03-31');
+
+    expect(submitted).not.toHaveBeenCalled();
+    expect(q('optimization-campaign-li-end-date-outcome-c-1')!.textContent).toContain('ARCHIVED');
+  });
+});

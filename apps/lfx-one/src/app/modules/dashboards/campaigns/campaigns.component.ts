@@ -1253,6 +1253,8 @@ export class CampaignsComponent {
   protected readonly briefCampaignsLinkedInVideoAdsEnabled = signal<boolean | null>(null);
   /** Whether the LinkedIn section offers custom targeting (`CampaignListResult.linkedInTargetingEnabled`, #5764 rows 8–11). */
   protected readonly briefCampaignsLinkedInTargetingEnabled = signal<boolean | null>(null);
+  /** Whether LinkedIn rows on Optimize offer **Change end date** (`CampaignListResult.linkedInScheduleUpdateEnabled`, #7462). */
+  protected readonly briefCampaignsLinkedInScheduleUpdateEnabled = signal<boolean | null>(null);
   /** Whether the LinkedIn section offers an objective and conversion tracking (`CampaignListResult.linkedInConversionsEnabled`, #5764 rows 2 and 4). */
   protected readonly briefCampaignsLinkedInConversionsEnabled = signal<boolean | null>(null);
   /** Whether the LinkedIn section offers lead generation (`CampaignListResult.linkedInLeadGenEnabled`, campaign-service#664). */
@@ -3991,6 +3993,7 @@ export class CampaignsComponent {
         this.briefCampaignsLinkedInTextAdsEnabled.set(null);
         this.briefCampaignsLinkedInVideoAdsEnabled.set(null);
         this.briefCampaignsLinkedInTargetingEnabled.set(null);
+        this.briefCampaignsLinkedInScheduleUpdateEnabled.set(null);
         this.briefCampaignsLinkedInConversionsEnabled.set(null);
         this.briefCampaignsLinkedInLeadGenEnabled.set(null);
         this.briefCampaignsLinkedInCarouselEnabled.set(null);
@@ -7358,6 +7361,7 @@ export class CampaignsComponent {
           this.briefCampaignsLinkedInTextAdsEnabled.set(result.linkedInTextAdsEnabled);
           this.briefCampaignsLinkedInVideoAdsEnabled.set(result.linkedInVideoAdsEnabled);
           this.briefCampaignsLinkedInTargetingEnabled.set(result.linkedInTargetingEnabled);
+          this.briefCampaignsLinkedInScheduleUpdateEnabled.set(result.linkedInScheduleUpdateEnabled ?? null);
           this.briefCampaignsLinkedInConversionsEnabled.set(result.linkedInConversionsEnabled);
           this.briefCampaignsLinkedInLeadGenEnabled.set(result.linkedInLeadGenEnabled);
           this.briefCampaignsLinkedInCarouselEnabled.set(result.linkedInCarouselEnabled);
@@ -7441,6 +7445,7 @@ export class CampaignsComponent {
           this.briefCampaignsLinkedInTextAdsEnabled.set(null);
           this.briefCampaignsLinkedInVideoAdsEnabled.set(null);
           this.briefCampaignsLinkedInTargetingEnabled.set(null);
+          this.briefCampaignsLinkedInScheduleUpdateEnabled.set(null);
           this.briefCampaignsLinkedInConversionsEnabled.set(null);
           this.briefCampaignsLinkedInLeadGenEnabled.set(null);
           this.briefCampaignsLinkedInCarouselEnabled.set(null);
@@ -7569,6 +7574,7 @@ export class CampaignsComponent {
       this.briefCampaignsLinkedInTextAdsEnabled.set(null);
       this.briefCampaignsLinkedInVideoAdsEnabled.set(null);
       this.briefCampaignsLinkedInTargetingEnabled.set(null);
+      this.briefCampaignsLinkedInScheduleUpdateEnabled.set(null);
       this.briefCampaignsLinkedInConversionsEnabled.set(null);
       this.briefCampaignsLinkedInLeadGenEnabled.set(null);
       this.briefCampaignsLinkedInCarouselEnabled.set(null);
@@ -7667,6 +7673,7 @@ export class CampaignsComponent {
             this.briefCampaignsLinkedInTextAdsEnabled.set(result.linkedInTextAdsEnabled);
             this.briefCampaignsLinkedInVideoAdsEnabled.set(result.linkedInVideoAdsEnabled);
             this.briefCampaignsLinkedInTargetingEnabled.set(result.linkedInTargetingEnabled);
+            this.briefCampaignsLinkedInScheduleUpdateEnabled.set(result.linkedInScheduleUpdateEnabled ?? null);
             this.briefCampaignsLinkedInConversionsEnabled.set(result.linkedInConversionsEnabled);
             this.briefCampaignsLinkedInLeadGenEnabled.set(result.linkedInLeadGenEnabled);
             this.briefCampaignsLinkedInCarouselEnabled.set(result.linkedInCarouselEnabled);
@@ -7748,6 +7755,7 @@ export class CampaignsComponent {
             this.briefCampaignsLinkedInTextAdsEnabled.set(null);
             this.briefCampaignsLinkedInVideoAdsEnabled.set(null);
             this.briefCampaignsLinkedInTargetingEnabled.set(null);
+            this.briefCampaignsLinkedInScheduleUpdateEnabled.set(null);
             this.briefCampaignsLinkedInConversionsEnabled.set(null);
             this.briefCampaignsLinkedInLeadGenEnabled.set(null);
             this.briefCampaignsLinkedInCarouselEnabled.set(null);

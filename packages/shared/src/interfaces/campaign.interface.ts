@@ -10229,6 +10229,12 @@ export interface CampaignRow {
   bidUnavailableReason: string;
   /** Why an available bid editor cannot submit RIGHT NOW (stale validator, another write in flight), or `''`. */
   bidBlockedReason: string;
+  /** Whether the row shows **Change end date** at all (#7462): LinkedIn campaigns, while the deployment turns it on. */
+  linkedInScheduleOffered: boolean;
+  /** Why that control is disabled (`linkedInScheduleUpdateUnavailableReason`) when offered but not available, else `''`. */
+  linkedInScheduleUnavailableReason: string;
+  /** Why an open end-date panel cannot submit RIGHT NOW (stale validator, another write in flight), or `''`. */
+  linkedInScheduleBlockedReason: string;
   /** Whether the row shows the negative-keyword control at all: Google Ads, Microsoft Advertising, Reddit and X campaigns (`NEGATIVE_KEYWORD_CAMPAIGN_PLATFORMS`). */
   negativeKeywordsOffered: boolean;
   /** Whether that control can be used (the campaign exists on the platform and is not deleted). */
@@ -10822,6 +10828,12 @@ export interface CampaignListResult {
    * `LINKEDIN_ADS_TRAFFIC_MANUAL_BID_ENABLED`.
    */
   linkedInTrafficManualBidEnabled: boolean;
+  /**
+   * Whether LinkedIn rows on the Optimize tab offer **Change end date** (LinkedIn brief row L20, #7462):
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE`, which follows campaign-service's own
+   * `LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED`. Optional, so a BFF that predates it reads as off.
+   */
+  linkedInScheduleUpdateEnabled?: boolean;
   /**
    * Whether the Microsoft section may offer an image UPLOAD, sent as
    * `MicrosoftCampaignCreateRequest.imageAssetId` and attached as an image ad extension.

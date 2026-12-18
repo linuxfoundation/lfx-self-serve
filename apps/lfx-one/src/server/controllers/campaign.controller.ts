@@ -45,6 +45,7 @@ import {
 } from '@lfx-one/shared/utils/campaign-linkedin-targeting-lookup.utils';
 import { linkedInConfigNamesLeadGenForm, linkedInLeadForms, linkedInLeadGenRefusal } from '@lfx-one/shared/utils/campaign-linkedin-lead-gen.utils';
 import { linkedInConfigNamesConversions, linkedInConversionRules, linkedInObjectiveRefusal } from '@lfx-one/shared/utils/campaign-linkedin-objective.utils';
+import { linkedInScheduleEndDateRefusal, linkedInScheduleUpdateTodayUtc } from '@lfx-one/shared/utils/campaign-linkedin-schedule-update.utils';
 import { linkedInTargetingNamesSegments, linkedInTargetingRefusal } from '@lfx-one/shared/utils/campaign-linkedin-targeting.utils';
 import { linkedInTargetingUpdateGeoUrns, linkedInTargetingUpdateRefusal } from '@lfx-one/shared/utils/campaign-linkedin-targeting-update.utils';
 import { redditCreateConfigRefusal } from '@lfx-one/shared/utils/campaign-reddit-create.utils';
@@ -259,6 +260,8 @@ import type {
   MetaCreateControls,
   MetaPixelsResult,
   MetaPublisherBlockListsResult,
+  LinkedInScheduleUpdateRequest,
+  LinkedInScheduleUpdateResult,
 } from '@lfx-one/shared/interfaces';
 import {
   EMAIL_SECONDARY_LINK_LIMIT,
@@ -554,6 +557,7 @@ import {
   canSetLinkedInVariantCopy,
   canSetLinkedInVideoAds,
   canSetLinkedInTargetCost,
+  canUpdateLinkedInSchedule,
   canSearchGoogleGeoTargets,
   canSetGoogleGeoTargetType,
   canSetMetaAudienceTargeting,
@@ -6927,6 +6931,78 @@ export class CampaignController {
       // A resume campaign-service refused (409) gets a message naming where an adopted campaign is
       // resumed, instead of a bare "try again". See `asResumeRefusal`.
       next(viaCampaignService && body.status === 'ACTIVE' ? asResumeRefusal(error, body.platform, 'campaign_status_update') : error);
+    }
+  }
+
+  /**
+   * Change a live LinkedIn campaign's end date through campaign-service's `update-campaign-schedule`
+   * (linuxfoundation/lfx-v2-campaign-service#877, LinkedIn brief row L20, #7462), for the Optimize tab.
+   *
+   * Behind `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE` (404 while off), validated like the bid change. The
+   * end date is refused here only for what is wrong on its face, the rules campaign-service checks before reading the
+   * campaign (`linkedInScheduleEndDateRefusal`: a `YYYY-MM-DD` calendar date, not before today in UTC). Everything that
+   * depends on the campaign (LinkedIn only, its start, the lifetime floor, an ended or adopted campaign, its own gate)
+   * is decided upstream, and its status and message reach the caller unchanged through `apiErrorHandler`.
+   */
+  public async updateCampaignSchedule(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_schedule_update';
+    if (!canUpdateLinkedInSchedule()) {
+      next(this.monitorDisabledError(operation));
+      return;
+    }
+    const campaignId = req.params['campaignId'];
+    const context = { operation, service: 'campaign_controller' };
+
+    if (!campaignId || !isCampaignServiceJobId(campaignId)) {
+      next(ServiceValidationError.forField('campaignId', 'campaignId must be a campaign UUID', { ...context, path: req.path }));
+      return;
+    }
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      next(ServiceValidationError.forField('body', 'request body must be a JSON object', context));
+      return;
+    }
+
+    const body = req.body as Partial<LinkedInScheduleUpdateRequest>;
+    const endDateRefusal = linkedInScheduleEndDateRefusal(body.endDate, linkedInScheduleUpdateTodayUtc(new Date()));
+    if (endDateRefusal !== null) {
+      next(ServiceValidationError.forField('endDate', endDateRefusal, context));
+      return;
+    }
+    const endDate = (body.endDate as string).trim();
+
+    // Refused rather than defaulted, as for the bid: a guessed brief addresses a route that 404s, and a missing
+    // If-Match is a 428 upstream.
+    const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
+    const briefId = typeof body.briefId === 'string' ? body.briefId.trim() : '';
+    const etag = typeof body.etag === 'string' ? body.etag.trim() : '';
+    if (!projectSlug) {
+      next(ServiceValidationError.forField('project', 'project is required', context));
+      return;
+    }
+    if (!briefId) {
+      next(ServiceValidationError.forField('briefId', 'briefId is required to change a campaign end date', context));
+      return;
+    }
+    if (!etag) {
+      next(ServiceValidationError.forField('etag', 'etag is required so a concurrent edit cannot be overwritten', context));
+      return;
+    }
+    // Same reason as the bid change: an etag fetch cannot send as a header would surface as an UNCONFIRMED write
+    // although nothing left the BFF.
+    if (!CAMPAIGN_ETAG_HEADER_PATTERN.test(etag)) {
+      next(ServiceValidationError.forField('etag', 'etag must be a valid HTTP header value', context));
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, endDate });
+    try {
+      const campaign = await this.campaignServiceClient.updateCampaignSchedule(req, { projectSlug, briefId, campaignId, endDate, etag });
+      // `etag` and `serviceStatus` come from the ROW; `endDate` echoes the request, which LinkedIn confirmed.
+      const result: LinkedInScheduleUpdateResult = { campaignId, endDate, etag: campaign.etag, serviceStatus: campaign.status };
+      logger.success(req, operation, startTime, { campaignId, endDate });
+      res.json(result);
+    } catch (error) {
+      next(error);
     }
   }
 

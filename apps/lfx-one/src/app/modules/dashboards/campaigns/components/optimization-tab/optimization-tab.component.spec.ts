@@ -8,6 +8,7 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { By } from '@angular/platform-browser';
 import {
   CAMPAIGN_BUDGET_BLOCKED_AD_SET_REASON,
+  LINKEDIN_SCHEDULE_UPDATE_CS_DISABLED_MESSAGE,
   CAMPAIGN_BID_CONFLICT_MESSAGE,
   CAMPAIGN_BID_OUTCOME_UNCONFIRMED,
   CAMPAIGN_BID_UNAVAILABLE_PLATFORM_REASON,
@@ -62,6 +63,7 @@ import { NEVER, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CampaignBidFormComponent } from '../campaign-bid-form/campaign-bid-form.component';
+import { LinkedInEndDateFormComponent } from '../linkedin-end-date-form/linkedin-end-date-form.component';
 import { LinkedInTargetingUpdateFormComponent } from '../linkedin-targeting-update-form/linkedin-targeting-update-form.component';
 import { CampaignSettingsDrawerComponent } from '../campaign-settings-drawer/campaign-settings-drawer.component';
 import { CampaignBudgetFormComponent } from '../campaign-budget-form/campaign-budget-form.component';
@@ -3696,6 +3698,7 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
   let updateCampaignBid: ReturnType<typeof vi.fn>;
   let updateCampaignBudget: ReturnType<typeof vi.fn>;
   let updateCampaignTargeting: ReturnType<typeof vi.fn>;
+  let updateCampaignSchedule: ReturnType<typeof vi.fn>;
   let executeKeywordActions: ReturnType<typeof vi.fn>;
   let messageAdd: ReturnType<typeof vi.fn>;
 
@@ -3730,6 +3733,7 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
       .mockReturnValue(of({ platform: 'microsoft-ads', campaignId: 'c-1', budget: 10, budgetType: 'daily', etag: '"5"', serviceStatus: 'created' }));
     executeKeywordActions = vi.fn().mockReturnValue(of({ success: true, total: 1, succeeded: 1, failed: 0, results: [] }));
     updateCampaignTargeting = vi.fn().mockReturnValue(of({ campaignId: 'c-1', etag: '"4"', serviceStatus: 'created' }));
+    updateCampaignSchedule = vi.fn().mockReturnValue(of({ campaignId: 'c-1', endDate: '2099-03-31', etag: '"4"', serviceStatus: 'created' }));
     messageAdd = vi.fn();
 
     await TestBed.configureTestingModule({
@@ -3745,6 +3749,7 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
             updateCampaignBid,
             updateCampaignBudget,
             updateCampaignTargeting,
+            updateCampaignSchedule,
             getLinkedInAudiences: vi.fn().mockReturnValue(of({ accountId: '1', audiences: [] })),
             searchLinkedInGeoTargets: vi.fn(),
             updateCampaignStatus: vi.fn().mockReturnValue(of(null)),
@@ -4050,6 +4055,42 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
     render([doc({ platform: 'linkedin-ads', version: 5, etag: '"5"' })]);
     expect(fixture.debugElement.query(By.directive(LinkedInTargetingUpdateFormComponent)).componentInstance.initial()).toBeNull();
     expect(blocked()).toBeNull();
+  });
+
+  /** #7462: LinkedIn rows change their end date; the date rules are table-tested in campaign-linkedin-schedule-update.utils.spec.ts. */
+  it('offers Change end date on LinkedIn rows only while the deployment turns it on, and sends it with the row etag', () => {
+    render([doc({ platform: 'linkedin-ads' }), doc({ id: 'c-2', platform: 'reddit-ads' })]);
+    expect(q('optimization-campaign-li-end-date-edit-c-1')).toBeNull();
+
+    fixture.componentRef.setInput('linkedInScheduleUpdateEnabled', true);
+    fixture.detectChanges();
+    expect(q('optimization-campaign-li-end-date-edit-c-2')).toBeNull();
+    (q('optimization-campaign-li-end-date-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const form = fixture.debugElement.query(By.directive(LinkedInEndDateFormComponent)).componentInstance as LinkedInEndDateFormComponent;
+    form.submitEndDate.emit({ endDate: '2099-03-31' });
+    fixture.detectChanges();
+
+    expect(updateCampaignSchedule).toHaveBeenCalledWith({ projectSlug: 'tlf', briefId: 'b-1', campaignId: 'c-1', endDate: '2099-03-31', etag: '"3"' });
+    expect(q('optimization-campaign-li-end-date-form-c-1')).toBeNull();
+    changeBid(2);
+    expect(updateCampaignBid).toHaveBeenLastCalledWith(expect.objectContaining({ etag: '"4"' }));
+  });
+
+  it("shows campaign-service's end-date refusal readably in the panel", () => {
+    const gateOff =
+      'the requested end date is not accepted: LinkedIn end-date updates are disabled on this deployment (LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED is not "true")';
+    updateCampaignSchedule.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 400, error: { error: gateOff, code: 'BAD_REQUEST' } })));
+    fixture.componentRef.setInput('linkedInScheduleUpdateEnabled', true);
+    render([doc({ platform: 'linkedin-ads' })]);
+    (q('optimization-campaign-li-end-date-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    (fixture.debugElement.query(By.directive(LinkedInEndDateFormComponent)).componentInstance as LinkedInEndDateFormComponent).submitEndDate.emit({
+      endDate: '2099-03-31',
+    });
+    fixture.detectChanges();
+
+    expect(q('optimization-campaign-li-end-date-outcome-c-1')!.textContent!.trim()).toBe(LINKEDIN_SCHEDULE_UPDATE_CS_DISABLED_MESSAGE);
   });
 
   it('drops a targeting 412 message once a refresh shows the row moved on', () => {
