@@ -1446,6 +1446,8 @@ describe('CampaignController.createCampaign cutover', () => {
         // three silently unscheduled.
         startDate: '2026-04-01',
         endDate: '2026-04-30',
+        // Display's single ad group is named by the Targeting choice, Prospecting by default (#7400).
+        ...(channel === 'display' ? { displayAdGroupName: 'Prospecting' } : {}),
       });
     }
   );
@@ -7383,6 +7385,26 @@ describe('CampaignController.createCampaign cutover', () => {
       await create({ googleTargeting: 'retargeting', demandGenAdGroups: [{ name: 'EU', creative: IMAGE }] });
       expect(next).not.toHaveBeenCalled();
       expect(config()).not.toHaveProperty('demandGenAdGroupName');
+    });
+  });
+
+  describe('Display ad group named by Targeting (#7400)', () => {
+    const AD = { headlines: ['Join us'] };
+    const create = async (fields: Record<string, unknown>): Promise<void> => {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000007400', error: null });
+      await controller.createCampaign(buildReq(googleBody({ campaignTypes: ['display'], ...fields } as never), { project: 'tlf', brief_id: 'b-1' }), res, next);
+    };
+    const config = (): Record<string, unknown> => envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>;
+
+    it("sends the Targeting label as the single ad group's name, and none beside named ad groups", async () => {
+      await create({ displayCreative: AD, googleTargeting: 'retargeting' });
+      expect(next).not.toHaveBeenCalled();
+      expect(config()['displayAdGroupName']).toBe('Retargeting');
+      createCampaigns.mockClear();
+
+      await create({ googleTargeting: 'retargeting', displayAdGroups: [{ name: 'EU', creative: AD }] });
+      expect(next).not.toHaveBeenCalled();
+      expect(config()).not.toHaveProperty('displayAdGroupName');
     });
   });
 

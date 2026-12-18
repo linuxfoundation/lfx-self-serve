@@ -608,6 +608,21 @@ describe('ImplementationTabComponent google creative minimums', () => {
       expect(demandGen['googleCreativeCopyWarnings']()['demand-gen'].map((warning: GoogleCopyWarning) => warning.rule)).toContain('near-duplicate');
     });
 
+    it('judges the display ad, then each named ad group in its place (#7399)', STATE_ONLY, () => {
+      const c = seedChannel(fixture, { includeDemandGen: false, includeDisplay: true });
+      const display = (): GoogleCopyWarning[] => c['googleCreativeCopyWarnings']()['display'] ?? [];
+      c['campaignForm'].controls.displayCreative.patchValue({ headlines: swapped.join('\n'), longHeadline: 'Get hired', descriptions: 'A description' });
+      expect(display().map((warning) => warning.rule)).toEqual(expect.arrayContaining(['near-duplicate', 'job-promise']));
+
+      c['campaignForm'].controls.displayAdGroupsSplit.setValue(true);
+      c['onDisplayAdGroupsSplitChange']();
+      const group = c['campaignForm'].controls.displayAdGroups.at(0).controls;
+      group.name.setValue('EU');
+      group.creative.patchValue({ headlines: swapped.join('\n') });
+      expect(display().length).toBeGreaterThan(0);
+      expect(display().every((warning) => warning.message.startsWith('Ad group 1 (EU): '))).toBe(true);
+    });
+
     it("passes the search campaign's sitelink count (#7084)", STATE_ONLY, () => {
       const c = seedChannel(fixture, { includeSearch: true });
       const rules = (): string[] => c['googleSearchCopyWarnings']().map((warning: GoogleCopyWarning) => warning.rule);

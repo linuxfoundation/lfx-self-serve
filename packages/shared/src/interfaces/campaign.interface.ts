@@ -322,11 +322,39 @@ export interface GoogleCopyWarningInput {
   eventName: string;
   headlines: readonly unknown[];
   descriptions: readonly unknown[];
+  /**
+   * The ad's long headlines: the responsive display ad's one (#7399); left out for ads that take none. Judged for clipped
+   * forms and job promises, as a line a description must not repeat, and for length when `widths.longHeadline` is given;
+   * never paired with the headlines, which it stands in for.
+   */
+  longHeadlines?: readonly unknown[];
+  /** Whether Google tries the headlines as alternatives for one slot (a responsive display ad, #7399) rather than showing several together. */
+  headlinesAlternate?: boolean;
   /** The Search ad's display paths, path 1 first; empty for other ads. Path 2 is judged only beside a path 1, as Google shows it. */
   paths?: readonly unknown[];
   /** How many sitelinks the Search campaign carries; left out for ads that take none, which are not judged on it (#7084). */
   sitelinkCount?: number;
-  widths: { headline: number; description: number; path?: number };
+  widths: { headline: number; description: number; path?: number; longHeadline?: number };
+}
+
+/** One responsive display ad for `googleDisplayCopyWarnings` (#7399): the single ad, or a named ad group's with its name. */
+export interface GoogleDisplayCopyWarningAd {
+  /** The named ad group's name as the create sends it; left out for the single Display ad. */
+  groupName?: string;
+  /** The ad as the create sends it (`displayCreative` or a group's `creative`); anything else reads as no copy. */
+  creative: unknown;
+}
+
+/** A Display campaign's ads as Create would send them, and the widths their lines are held to (#7399). */
+export interface GoogleDisplayCopyWarningInput {
+  /** As {@link GoogleCopyWarningInput.programType}. */
+  programType?: CampaignProgramType;
+  /** As {@link GoogleCopyWarningInput.eventName}. */
+  eventName: string;
+  ads: readonly GoogleDisplayCopyWarningAd[];
+  widths: { headline: number; longHeadline: number; description: number };
+  /** The most headlines and descriptions an ad takes; a list over its count is not judged, as Create refuses it anyway. */
+  maxCounts: { headline: number; description: number };
 }
 
 /**
