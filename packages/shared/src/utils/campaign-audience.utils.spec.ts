@@ -106,10 +106,11 @@ describe('toPlatformAudienceView', () => {
     expect(view.currency).toBeNull();
   });
 
-  it('orders LinkedIn pivots by the contract, prices them in USD and flags them approximate', () => {
+  it("orders LinkedIn pivots by the contract, prices them in the account's named currency and flags them approximate", () => {
     const view = toPlatformAudienceView('linkedin-ads', {
       window: 'last_30_days',
       bucket_count: 2,
+      account_currency: 'EUR',
       approximate: true,
       buckets: [
         { dimension: 'country', value: 'urn:li:geo:103644278', impressions: 10, clicks: 1, cost_micros: 1, ctr: 0.1 },
@@ -120,8 +121,10 @@ describe('toPlatformAudienceView', () => {
     expect(view.sections.map((s) => s.title)).toEqual(['Job function', 'Country']);
     expect(view.sections[0].rows[0].label).toBe('Engineering');
     expect(view.sections[1].rows[0].label).toBe('United States');
-    expect(view.currency).toBe('USD');
+    expect(view.currency).toBe('EUR');
     expect(view.approximate).toBe(true);
+    // No account_currency: unknown, not USD (#7397).
+    expect(toPlatformAudienceView('linkedin-ads', { window: 'last_30_days', bucket_count: 0, approximate: true, buckets: [] }).currency).toBeNull();
   });
 });
 

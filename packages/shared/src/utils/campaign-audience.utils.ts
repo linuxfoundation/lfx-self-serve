@@ -79,8 +79,8 @@ export function toPlatformAudienceView<P extends PlatformAudiencePanelPlatform>(
     }
     case 'linkedin-ads': {
       const linkedIn = data as CampaignServiceLinkedInAdsAudience;
-      // LinkedIn reports cost as costInUsd, and every counter as an estimate.
-      view.currency = 'USD';
+      // LinkedIn reports cost in the ad account's own currency, named by account_currency (#825), and every counter as an estimate.
+      view.currency = readCurrency(linkedIn.account_currency);
       view.approximate = linkedIn.approximate !== false;
       // Values arrive as LinkedIn URNs or size tokens (#7383); each is shown by its LinkedIn name where one is known.
       pending = bucketsOf(linkedIn).map((bucket) => {
