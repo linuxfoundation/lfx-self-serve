@@ -86,12 +86,12 @@ export class LinkedInEndDateFormComponent {
     this.minDate.set(linkedInScheduleUpdateTodayUtc(new Date()));
   }
 
-  /** Re-send the row's unconfirmed date as is, past or not: campaign-service then records the end LinkedIn holds. */
   /** A refusal describes the value it refused: once the date changes, it no longer applies. */
   protected clearFieldError(): void {
     this.fieldError.set('');
   }
 
+  /** Re-send the row's unconfirmed date as is, past or not: campaign-service then records the end LinkedIn holds. */
   protected retry(): void {
     const retryDate = this.retryEndDate();
     if (retryDate === null || this.pending() || this.blockedReason() !== '') {
