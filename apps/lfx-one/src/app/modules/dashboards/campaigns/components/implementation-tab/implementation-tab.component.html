@@ -3558,15 +3558,19 @@
                         }
                         <!-- The group's stored images (#7402), the single ad's picker on the group's own slot. -->
                         @if (googleImageSlots()[displayAdGroupSlotHeads()[i] + '.' + field.control]; as slot) {
-                          <lfx-google-creative-image-library
-                            [slot]="slot"
-                            [accept]="creativeAssetAccept"
-                            (pick)="onGoogleImagePick(slot.key, $event)"
-                            (remove)="onGoogleImageRemove(slot.key, $event)"
-                            (upload)="onGoogleImageUpload(slot.key, $event)"
-                            (cropUpload)="onGoogleImageUpload($event.slotKey, $event.file)"
-                            (cropPending)="onGoogleImageCropPending(slot.key, $event)"
-                            (cancelUpload)="onGoogleImageUploadCancel()" />
+                          <!-- Remounted on each displayAdGroupCropEpoch: a crop holds its positional target key, so removing or copying
+                               into a group closes every open group crop rather than let one land in a shifted or replaced group. -->
+                          @for (epoch of [displayAdGroupCropEpoch()]; track epoch) {
+                            <lfx-google-creative-image-library
+                              [slot]="slot"
+                              [accept]="creativeAssetAccept"
+                              (pick)="onGoogleImagePick(slot.key, $event)"
+                              (remove)="onGoogleImageRemove(slot.key, $event)"
+                              (upload)="onGoogleImageUpload(slot.key, $event)"
+                              (cropUpload)="onGoogleImageUpload($event.slotKey, $event.file)"
+                              (cropPending)="onGoogleImageCropPending(slot.key, $event)"
+                              (cancelUpload)="onGoogleImageUploadCancel()" />
+                          }
                         }
                       </div>
                     }

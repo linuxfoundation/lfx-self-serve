@@ -828,6 +828,36 @@ describe('ImplementationTabComponent google stored images', () => {
       expect(c['googleHeldImages']()[GROUP_SLOT]).toEqual([{ id: UPLOADED, name: 'cropped.png', briefId: BRIEF_ID }]);
     });
 
+    it('closes open group crops when a group is removed or copied over, so none lands in a shifted group', async () => {
+      const { f, c } = await mount(true);
+      splitInto(c, 2);
+      c['onGoogleImagePick'](SLOT, WIDE_LOGO);
+      f.detectChanges();
+      const pickerFor = (key: string): GoogleCreativeImageLibraryComponent | undefined =>
+        f.debugElement
+          .queryAll(By.directive(GoogleCreativeImageLibraryComponent))
+          .map((node) => node.componentInstance as GoogleCreativeImageLibraryComponent)
+          .find((library) => library.slot().key === key);
+      const secondGroup = 'displayAdGroups[1].logoImages';
+
+      // A crop open in the second group, then the first group removed: the second's picker is remounted (its crop
+      // closed) and the mark under its old positional key is gone.
+      const before = pickerFor(secondGroup);
+      before!.cropPending.emit(true);
+      c['removeDisplayAdGroup'](0);
+      f.detectChanges();
+      expect(c['googleImageCropPending']().size).toBe(0);
+      expect(pickerFor(GROUP_SLOT)).not.toBe(before);
+
+      // A crop open in a group, then the single ad copied into it: closed the same way.
+      const open = pickerFor(GROUP_SLOT);
+      open!.cropPending.emit(true);
+      c['applyDisplaySingleAdCopy'](c['campaignForm'].controls.displayAdGroups.at(0));
+      f.detectChanges();
+      expect(c['googleImageCropPending']().size).toBe(0);
+      expect(pickerFor(GROUP_SLOT)).not.toBe(open);
+    });
+
     it('sends a group pick as { imageAssetId } in that group, and copies the single ad in', STATE_ONLY, async () => {
       const { c, latest } = await mount(true);
       splitInto(c, 2);

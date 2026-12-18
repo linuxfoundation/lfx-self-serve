@@ -3149,6 +3149,8 @@ export class ImplementationTabComponent implements OnInit {
    * (#7459), by slot key. Create waits on one in a section still on screen, as it waits on an upload.
    */
   private readonly googleImageCropPending = signal<ReadonlySet<string>>(new Set());
+  /** Bumped to remount the named Display ad group pickers, closing their open crops (#7402); see `closeDisplayAdGroupCrops`. */
+  protected readonly displayAdGroupCropEpoch = signal(0);
   /**
    * The LinkedIn image upload, for the variant `linkedInImageUploadVariantKey` names. Each variant
    * holds its own finished upload (`LinkedInVariantDraft.imageAssetId`), which is what is sent (see
@@ -9718,6 +9720,7 @@ export class ImplementationTabComponent implements OnInit {
 
   /** {@link removeDemandGenAdGroup} for Display (#475): focus to the group now in its place, the last, or Add. */
   protected removeDisplayAdGroup(index: number): void {
+    this.closeDisplayAdGroupCrops();
     const groups = this.campaignForm.controls.displayAdGroups;
     groups.removeAt(index);
     // Type filters are keyed by group position (#6591): move each later group's choice down with it.
@@ -9786,10 +9789,25 @@ export class ImplementationTabComponent implements OnInit {
     return options;
   }
 
+  /**
+   * Closes every open crop in the named Display ad groups (#7402) and drops their marks. A crop holds the positional
+   * slot key it opened on, so after a group is removed (later groups shift down) or copied over, confirming it would
+   * land in the wrong group, and its mark, under the old key, would keep Create waiting. The remounted pickers start
+   * with no crop open; a picker being destroyed emits nothing, so the marks are dropped here.
+   */
+  private closeDisplayAdGroupCrops(): void {
+    this.displayAdGroupCropEpoch.update((epoch) => epoch + 1);
+    this.googleImageCropPending.update((keys) => {
+      const kept = [...keys].filter((key) => googleDisplayAdGroupSlotIndex(key.split('.')[0]) === null);
+      return kept.length === keys.size ? keys : new Set(kept);
+    });
+  }
+
   /** The copy itself, into `group` wherever it now sits; a group removed meanwhile is left alone. */
   private applyDisplaySingleAdCopy(group: FormGroup<GoogleDisplayAdGroupControls>): void {
     const index = this.campaignForm.controls.displayAdGroups.controls.indexOf(group);
     if (index < 0) return;
+    this.closeDisplayAdGroupCrops();
     const single = this.creativeGroup('displayCreative').getRawValue();
     for (const [control, field] of Object.entries(group.controls.creative.controls)) {
       const value = single[control];
