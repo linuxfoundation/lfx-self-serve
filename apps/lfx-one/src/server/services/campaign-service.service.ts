@@ -3,6 +3,7 @@
 
 import {
   CAMPAIGN_BID_OUTCOME_UNCONFIRMED,
+  LINKEDIN_TARGETING_UPDATE_OUTCOME_UNCONFIRMED,
   CAMPAIGN_TWITTER_WEB_EVENT_TAG_ENV,
   CAMPAIGN_BUDGET_OUTCOME_UNCONFIRMED,
   CAMPAIGN_CREATE_STALE_BRIEF_MESSAGE,
@@ -87,6 +88,7 @@ import type {
   CampaignBriefMergeRequest,
   CampaignBriefOutput,
   CampaignBidUpdateParams,
+  LinkedInTargetingUpdateParams,
   CampaignBriefPersistResult,
   CampaignBudgetUpdateParams,
   CampaignDeliveryType,
@@ -127,6 +129,8 @@ import type {
   CampaignServiceLinkedInLeadForms,
   LinkedInTargetingSearchFacet,
   CampaignServiceMetaLeadForms,
+  CampaignServiceMetaPixels,
+  CampaignServiceMetaPublisherBlockLists,
   CampaignServiceLinkedInAdsCreateAccount,
   CampaignServiceConnection,
   CampaignServiceCreateResult,
@@ -1024,6 +1028,25 @@ export function canSetMetaLeadForm(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaLeadForms);
 }
 
+/** Whether `GET /api/campaigns/meta/pixels` answers and the Implement tab offers the Meta pixel picker (#7418). */
+export function canListMetaPixels(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaPixelList);
+}
+
+/**
+ * Whether a Meta create may carry `metaConfig.spendCap`, `brandSafety` and `advantageCreative` (#7418), one flag each,
+ * each also needing the campaign-service create path. The brand-safety flag also answers the block list read.
+ */
+export function canSetMetaSpendCap(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaSpendCap);
+}
+export function canSetMetaBrandSafety(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaBrandSafety);
+}
+export function canSetMetaAdvantageCreative(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaAdvantageCreative);
+}
+
 /**
  * Whether a Meta create may carry `metaConfig.targeting.interests`, `behaviors` with `workPositions`, and
  * `locales` (#5904 row 4), one flag each, each also needing the campaign-service create path.
@@ -1632,6 +1655,10 @@ export class CampaignServiceClient {
         metaAdScheduleEnabled: canSetMetaAdSchedule(),
         metaFrequencyCapEnabled: canSetMetaFrequencyCap(),
         metaCarouselEnabled: canSetMetaCarousel(),
+        metaPixelListEnabled: canListMetaPixels(),
+        metaSpendCapEnabled: canSetMetaSpendCap(),
+        metaBrandSafetyEnabled: canSetMetaBrandSafety(),
+        metaAdvantageCreativeEnabled: canSetMetaAdvantageCreative(),
         metaVideoEnabled: canSetMetaVideo(),
         // Per caller, so never granted here: `CampaignController.listBriefCampaigns` sets it.
         googleAudienceSegmentsEnabled: false,
@@ -1746,6 +1773,10 @@ export class CampaignServiceClient {
       metaAdScheduleEnabled: canSetMetaAdSchedule(),
       metaFrequencyCapEnabled: canSetMetaFrequencyCap(),
       metaCarouselEnabled: canSetMetaCarousel(),
+      metaPixelListEnabled: canListMetaPixels(),
+      metaSpendCapEnabled: canSetMetaSpendCap(),
+      metaBrandSafetyEnabled: canSetMetaBrandSafety(),
+      metaAdvantageCreativeEnabled: canSetMetaAdvantageCreative(),
       metaVideoEnabled: canSetMetaVideo(),
       // Per caller, so never granted here: `CampaignController.listBriefCampaigns` sets it.
       googleAudienceSegmentsEnabled: false,
@@ -3091,6 +3122,46 @@ export class CampaignServiceClient {
       return { ...response.data, etag: readEtag(response) ?? response.data.etag };
     } catch (error) {
       throw asUnconfirmedWriteFailure(error, 'update_campaign_bid', CAMPAIGN_BID_OUTCOME_UNCONFIRMED);
+    }
+  }
+
+  /**
+   * Replace a LinkedIn campaign's whole audience targeting and locations (`update-campaign-targeting`, cs#666, #7404).
+   *
+   * The bid change's sibling, with the same wire facts: campaign-service writes LinkedIn first and records the change
+   * only once LinkedIn confirms, `If-Match` is required (428 missing, 412 stale) and the fresh ETag comes off the
+   * response header. The project goes upstream as its slug, which campaign-service's segment-role check is keyed by.
+   * Upstream owns every refusal (another platform, its own flag off, an adopted or unprovisioned campaign, LinkedIn's
+   * refusal of the targeting, 403 for segments without `global_marketing_ops`) and its message passes through
+   * untouched. A failure nobody answered is rewritten as `LINKEDIN_TARGETING_UPDATE_OUTCOME_UNCONFIRMED`.
+   */
+  public async updateCampaignTargeting(req: Request, params: LinkedInTargetingUpdateParams): Promise<CampaignServiceCampaign> {
+    const path =
+      `/projects/${encodePathSegment(params.projectSlug)}` +
+      `/briefs/${encodePathSegment(params.briefId)}` +
+      `/campaigns/${encodePathSegment(params.campaignId)}/targeting`;
+
+    logger.debug(req, 'update_campaign_targeting', 'Sending targeting change to campaign-service', {
+      campaign_id: params.campaignId,
+      brief_id: params.briefId,
+      clause_count: params.targeting.include.length,
+      geo_target_count: params.geoTargets.length,
+    });
+
+    try {
+      const response = await this.microserviceProxy.proxyRequestWithResponse<CampaignServiceCampaign>(
+        req,
+        'LFX_V2_CAMPAIGN_SERVICE',
+        path,
+        'PATCH',
+        // `query` is the FIFTH argument and `data` the SIXTH, as for the budget change.
+        undefined,
+        { targeting: params.targeting, geo_targets: params.geoTargets },
+        { 'If-Match': params.etag }
+      );
+      return { ...response.data, etag: readEtag(response) ?? response.data.etag };
+    } catch (error) {
+      throw asUnconfirmedWriteFailure(error, 'update_campaign_targeting', LINKEDIN_TARGETING_UPDATE_OUTCOME_UNCONFIRMED);
     }
   }
 
@@ -4601,6 +4672,46 @@ export class CampaignServiceClient {
       req,
       'LFX_V2_CAMPAIGN_SERVICE',
       `/projects/${encodePathSegment(projectSlug)}/meta-ads/lead-forms`,
+      'GET'
+    );
+  }
+
+  /**
+   * The pixels of the Meta ad account a create for this project uses (`list-meta-pixels`, lfx-v2-campaign-service#846), for
+   * the Implement tab's pixel picker (#7418). Upstream answers it on `global_marketing_ops` of the path project, the
+   * relation the BFF checks first. Failures are left to the caller.
+   */
+  public async listMetaPixels(req: Request, projectSlug: string): Promise<CampaignServiceMetaPixels> {
+    if (projectSlug === '') {
+      throw ServiceValidationError.forField('project', 'A pixel read requires the project it belongs to.', {
+        operation: 'list_meta_pixels',
+        service: 'campaign_service_client',
+      });
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceMetaPixels>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/meta-ads/pixels`,
+      'GET'
+    );
+  }
+
+  /**
+   * The Publisher Block Lists of the Meta ad account a create for this project uses (`list-meta-publisher-block-lists`,
+   * lfx-v2-campaign-service#848), for the brand-safety picker (#7418). Upstream answers it on `global_marketing_ops` of
+   * the path project, and with a 400 while `META_BRAND_SAFETY_ENABLED` is off. Failures are left to the caller.
+   */
+  public async listMetaPublisherBlockLists(req: Request, projectSlug: string): Promise<CampaignServiceMetaPublisherBlockLists> {
+    if (projectSlug === '') {
+      throw ServiceValidationError.forField('project', 'A block list read requires the project it belongs to.', {
+        operation: 'list_meta_publisher_block_lists',
+        service: 'campaign_service_client',
+      });
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceMetaPublisherBlockLists>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/meta-ads/publisher-block-lists`,
       'GET'
     );
   }

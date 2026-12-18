@@ -40,6 +40,9 @@ import {
   VOTE_CLOSE_CONFIRMATION,
   VOTE_DELETE_ENDED,
   VOTE_DELETE_ENDED_MESSAGE,
+  VOTE_LIST_OUTCOME_STATE,
+  VOTE_LIST_OUTCOMES_BATCH_CONCURRENCY,
+  VOTE_LIST_OUTCOMES_MAX,
   VOTE_LIST_ROW_ACTION,
   VOTE_POLL_TYPE_FILTER_OPTIONS,
   VOTE_SORT_DEFAULT_BY_TAB,
@@ -54,6 +57,8 @@ import {
   Vote,
   VoteFilterState,
   VoteListFooter,
+  VoteListOutcomeEntry,
+  VoteListOutcomesResponse,
   VoteListRowView,
   VoteListSection,
   VoteMailingListReminderDialogData,
@@ -79,6 +84,7 @@ import {
   getVoteListDeadlineMs,
   getVoteListRowAction,
   getVoteListRowMiddle,
+  getVoteListRowOutcome,
   getVoteListRowRemindCount,
   groupVotesForList,
   isMailtoSafeEmail,
@@ -113,7 +119,7 @@ import { ConfirmationService, MenuItem, MessageService, type ToastMessageOptions
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogService } from 'primeng/dynamicdialog';
 import { TooltipModule } from 'primeng/tooltip';
-import { combineLatest, debounceTime, distinctUntilChanged, finalize, map, startWith, take } from 'rxjs';
+import { catchError, combineLatest, debounceTime, distinctUntilChanged, EMPTY, finalize, map, merge, Observable, startWith, switchMap, take } from 'rxjs';
 
 import { VoteListRowComponent } from '../vote-list-row/vote-list-row.component';
 import { VoteMailingListReminderDialogComponent } from '../vote-mailing-list-reminder-dialog/vote-mailing-list-reminder-dialog.component';
@@ -307,6 +313,11 @@ export class VotesTableComponent {
    * Self-healing: an effect below evicts an entry once the incoming `votes()` row shows the same value.
    */
   private readonly extendedDeadlines = signal<Map<string, Pick<Vote, 'end_time' | 'end_time_timezone'>>>(new Map());
+  /**
+   * `rows` chrome (#6221): closed votes' list outcomes by uid, loaded in the browser for the rendered ended rows. `final` entries are kept for
+   * the table's lifetime; `held` and `unavailable` ones are asked for again whenever the rendered set of ended rows changes.
+   */
+  private readonly outcomesByUid = signal<ReadonlyMap<string, VoteListOutcomeEntry>>(new Map());
 
   // === Computed Signals ===
   protected readonly rowsChrome: Signal<boolean> = computed(() => this.chrome() === 'rows');
@@ -422,6 +433,7 @@ export class VotesTableComponent {
           this.searchForm.controls.group.setValue(null);
         }
       });
+    this.initListOutcomes();
   }
 
   // === Protected Methods ===
@@ -947,6 +959,7 @@ export class VotesTableComponent {
       if (!this.rowsChrome()) return [];
       const nowMs = this.listNowMs() ?? Date.now();
       const meLens = this.isMeLens();
+      const outcomes = this.outcomesByUid();
       const manager = this.hasPMOAccess();
       // Admin Mode impersonation reads the viewer's ballot without being able to change it.
       const ballotReadOnly = meLens && this.userService.impersonating();
@@ -969,6 +982,8 @@ export class VotesTableComponent {
           action: getVoteListRowAction(row, { manager, meLens, ballotReadOnly }),
           remindCount: getVoteListRowRemindCount(row, row.participation, manager, nowMs),
           needsBallot: meLens && isVoteAwaitingMyBallot(row),
+          // A closed vote's outcome replaces the middle column once loaded (#6221); until then, or without access, the middle stays.
+          outcome: getVoteListRowOutcome(row, row.participation, meLens, outcomes.get(row.uid)),
         };
       };
       const rows = this.displayedVotes();
@@ -983,6 +998,52 @@ export class VotesTableComponent {
       if (!groups) return rows.length ? [{ key: null, label: null, urgent: false, rows: rows.map(toView) }] : [];
       return groups.map((group) => ({ key: group.key, label: group.label, urgent: group.urgent, rows: group.votes.map(toView) }));
     });
+  }
+
+  /**
+   * `rows` chrome (#6221): asks `GET /api/votes/outcomes` for the rendered ended rows without a `final` entry, in the browser only, so SSR
+   * and the first paint keep the turnout line. Rows render every displayed vote (a lazy list is one server page), so a long Me-lens list
+   * is split into `VOTE_LIST_OUTCOMES_MAX` batches, at most `VOTE_LIST_OUTCOMES_BATCH_CONCURRENCY` in flight at once. A failed request
+   * adds nothing: those rows keep their turnout line, with no toast.
+   */
+  private initListOutcomes(): void {
+    if (!isPlatformBrowser(this.platformId)) return;
+    // Keyed on the source votes of the rendered ended rows, in uid order, never on the outcomes, so a held or unavailable answer can't
+    // trigger its own re-request. A list reload hands in new vote objects, so it re-asks non-final entries even when the uids are unchanged;
+    // a clock tick or a local filter keeps the same objects and asks nothing.
+    const endedVotes = computed((): Vote[] => {
+      if (!this.rowsChrome()) return [];
+      const uids = [
+        ...new Set(
+          this.displayedVotes()
+            .filter((row) => normalizePollStatus(row.status) === PollStatus.ENDED)
+            .map((row) => row.uid)
+        ),
+      ].sort();
+      const sources = new Map(this.votes().map((vote) => [vote.uid, vote]));
+      return uids.flatMap((uid) => sources.get(uid) ?? []);
+    });
+    toObservable(endedVotes)
+      .pipe(
+        distinctUntilChanged((a, b) => a.length === b.length && a.every((vote, index) => vote === b[index])),
+        switchMap((votes) => {
+          const cached = this.outcomesByUid();
+          const missing = votes.map((vote) => vote.uid).filter((uid) => cached.get(uid)?.state !== VOTE_LIST_OUTCOME_STATE.FINAL);
+          const requests: Observable<VoteListOutcomesResponse>[] = [];
+          for (let start = 0; start < missing.length; start += VOTE_LIST_OUTCOMES_MAX) {
+            requests.push(this.voteService.getVoteOutcomes(missing.slice(start, start + VOTE_LIST_OUTCOMES_MAX)).pipe(catchError(() => EMPTY)));
+          }
+          return requests.length ? merge(...requests, VOTE_LIST_OUTCOMES_BATCH_CONCURRENCY) : EMPTY;
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(({ outcomes }) =>
+        this.outcomesByUid.update((previous) => {
+          const next = new Map(previous);
+          for (const entry of outcomes) next.set(entry.uid, entry);
+          return next;
+        })
+      );
   }
 
   /**
@@ -1187,7 +1248,8 @@ export class VotesTableComponent {
     return {
       ...vote,
       endedEarlyTooltip,
-      groupName: vote.committee_name?.trim() || null,
+      // The rows' meta line drops the group it is listed under; the v1 Group column keeps it.
+      groupName: this.rowsChrome() && !!groupUid && groupUid === viewedCommitteeUid ? null : vote.committee_name?.trim() || null,
       groupCommands: showGroupLink ? (getEntityCommands('groups', groupUid, vote.is_foundation) ?? ['/groups', groupUid]) : null,
       groupQueryParams: vote.project_slug ? { project: vote.project_slug } : null,
       participation: computeVoteRowParticipation(vote, this.voteService.isAwaitingInvitationCount(vote.uid)),

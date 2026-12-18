@@ -401,6 +401,15 @@
                       >{{ row.negativeKeywordsUnavailableReason }}</span
                     >
                   }
+                  <!-- Why a LinkedIn row's targeting cannot be changed (not on LinkedIn yet, adopted, or removed). -->
+                  @if (row.linkedInTargetingOffered && row.linkedInTargetingUnavailableReason) {
+                    <span
+                      class="text-xs text-gray-500"
+                      [id]="'campaign-li-targeting-unavailable-' + row.campaign.id"
+                      [attr.data-testid]="'optimization-campaign-li-targeting-unavailable-' + row.campaign.id"
+                      >{{ row.linkedInTargetingUnavailableReason }}</span
+                    >
+                  }
                   <!-- Why a Meta row's ad-set panel cannot be opened (never created on Meta, or removed). -->
                   @if (row.adSetsOffered && !row.adSetsAvailable) {
                     <span
@@ -461,6 +470,22 @@
                     [attr.data-testid]="'optimization-campaign-bid-edit-' + row.campaign.id">
                     Change bid
                   </button>
+                  <!-- LinkedIn rows only (#7404): replace the campaign's whole targeting and locations. -->
+                  @if (row.linkedInTargetingOffered) {
+                    <button
+                      type="button"
+                      (click)="toggleLinkedInTargetingEditor(row)"
+                      [id]="'campaign-li-targeting-edit-' + row.campaign.id"
+                      [disabled]="row.linkedInTargetingUnavailableReason !== '' || linkedInTargetingPending()[row.campaign.id]"
+                      [attr.aria-expanded]="row.linkedInTargetingUnavailableReason === '' ? !!linkedInTargetingEditorOpen()[row.campaign.id] : null"
+                      [attr.aria-controls]="linkedInTargetingEditorOpen()[row.campaign.id] ? 'campaign-li-targeting-panel-' + row.campaign.id : null"
+                      [attr.aria-describedby]="row.linkedInTargetingUnavailableReason === '' ? null : 'campaign-li-targeting-unavailable-' + row.campaign.id"
+                      [attr.aria-label]="'Change targeting for ' + row.campaign.campaign_name"
+                      class="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                      [attr.data-testid]="'optimization-campaign-li-targeting-edit-' + row.campaign.id">
+                      Change targeting
+                    </button>
+                  }
                   <!-- Reddit and X rows only: the keyword targeting, which can be read and removed from (not paused). -->
                   @if (row.keywordTargetingOffered) {
                     <button
@@ -529,6 +554,7 @@
                       budgetPending()[row.campaign.id] ||
                       bidPending()[row.campaign.id] ||
                       !!adSetPending()[row.campaign.id] ||
+                      !!linkedInTargetingPending()[row.campaign.id] ||
                       row.action === 'unavailable' ||
                       row.conflicted
                     "
@@ -590,6 +616,19 @@
                   [outcome]="bidOutcome()[row.campaign.id] ?? null"
                   (submitBid)="changeCampaignBid(row, $event)"
                   (cancelEdit)="cancelBidEditor(row.campaign.id)" />
+              }
+              @if (linkedInTargetingEditorOpen()[row.campaign.id]) {
+                <lfx-linkedin-targeting-update-form
+                  [id]="'campaign-li-targeting-panel-' + row.campaign.id"
+                  [projectSlug]="projectSlug()"
+                  [campaignId]="row.campaign.id"
+                  [campaignName]="row.campaign.campaign_name"
+                  [initial]="linkedInTargetingPrefill()[row.campaign.id] ?? null"
+                  [pending]="!!linkedInTargetingPending()[row.campaign.id]"
+                  [blockedReason]="row.linkedInTargetingBlockedReason"
+                  [outcome]="linkedInTargetingOutcome()[row.campaign.id] ?? null"
+                  (submitTargeting)="changeLinkedInTargeting(row, $event)"
+                  (cancelEdit)="cancelLinkedInTargetingEditor(row.campaign.id)" />
               }
               @if (negativesEditorOpen()[row.campaign.id] && row.negativeKeywordsPlatform; as negativesPlatform) {
                 <lfx-campaign-negative-keywords-form

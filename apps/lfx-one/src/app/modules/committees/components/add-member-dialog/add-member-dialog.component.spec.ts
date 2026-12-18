@@ -11,6 +11,7 @@ import {
   AddMemberDialogMode,
   Committee,
   CommitteeInvite,
+  CommitteeInviteAccountReconcileResponse,
   CommitteeMember,
   DecoratedCommitteeSearchResult,
   MeetingRegistrant,
@@ -21,7 +22,7 @@ import { MeetingService } from '@services/meeting.service';
 import { SearchService } from '@services/search.service';
 import { MessageService } from 'primeng/api';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { of, throwError } from 'rxjs';
+import { Observable, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AddMemberDialogComponent } from './add-member-dialog.component';
@@ -92,6 +93,7 @@ describe('AddMemberDialogComponent member names', () => {
       createCommitteeMember: vi.fn(() => of({} as CommitteeMember)),
       createCommitteeInvite: vi.fn(() => of({} as CommitteeInvite)),
       revokeCommitteeInvite: vi.fn(() => of(undefined)),
+      reconcileAccountInvites: vi.fn(() => of({ revoked: 0, unresolved: 0, failed: 0 })),
     };
     const meetingService = { getMeetingRegistrants: vi.fn(() => of([] as MeetingRegistrant[])) };
     const close = vi.fn();
@@ -157,6 +159,8 @@ describe('AddMemberDialogComponent member names', () => {
       ['committee-1', { email: 'second.member@example.com', first_name: 'Second', last_name: 'Member' }, { skipNotification: true }],
     ]);
     expect(committeeService.revokeCommitteeInvite).toHaveBeenCalledWith('committee-1', 'invite-1');
+    // The only pending invite matched a submitted member, so there is no other invite to check (#7277).
+    expect(committeeService.reconcileAccountInvites).not.toHaveBeenCalled();
     expect(close).toHaveBeenCalledWith(2);
   });
 
@@ -536,5 +540,142 @@ describe('AddMemberDialogComponent search and LF account lookup (#7229)', () => 
     expect(fixture.nativeElement.querySelector('[data-testid="add-member-search-empty"]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
       'No one in groups you can see matches "Nobody Here". That doesn\'t mean they have no LF account. You can still add them by typing their email below.'
     );
+  });
+});
+
+describe('AddMemberDialogComponent account invite reconcile (#7277)', () => {
+  const SAME_EMAIL_INVITE = {
+    uid: 'invite-1',
+    invitee_email: 'first.last@example.com',
+    status: 'pending',
+    expires_at: '2999-01-01T00:00:00Z',
+  } as CommitteeInvite;
+  const ALT_EMAIL_INVITE = {
+    uid: 'invite-alt',
+    invitee_email: 'first.alt@example.com',
+    status: 'pending',
+    expires_at: '2999-01-01T00:00:00Z',
+  } as CommitteeInvite;
+  const ACCEPTED_INVITE = { uid: 'invite-accepted', invitee_email: 'accepted@example.com', status: 'accepted' } as CommitteeInvite;
+
+  afterEach(() => TestBed.resetTestingModule());
+
+  async function setup(
+    existingInvites: CommitteeInvite[],
+    reconcile: Observable<CommitteeInviteAccountReconcileResponse | null> = of({ revoked: 1, unresolved: 0, failed: 0 })
+  ) {
+    const committeeService = {
+      createCommitteeMember: vi.fn((_uid: string, member: { email: string }) =>
+        member.email === 'fails@example.com' ? throwError(() => new HttpErrorResponse({ status: 500 })) : of({} as CommitteeMember)
+      ),
+      revokeCommitteeInvite: vi.fn(() => of(undefined)),
+      reconcileAccountInvites: vi.fn(() => reconcile),
+    };
+    const close = vi.fn();
+    const message = vi.fn();
+    await TestBed.configureTestingModule({
+      imports: [AddMemberDialogComponent],
+      providers: [
+        provideNoopAnimations(),
+        { provide: MessageService, useValue: { add: message } },
+        { provide: CommitteeService, useValue: committeeService },
+        { provide: MeetingService, useValue: { getMeetingRegistrants: vi.fn(() => of([])) } },
+        { provide: SearchService, useValue: { searchUsers: vi.fn(() => of([])) } },
+        { provide: DynamicDialogRef, useValue: { close } },
+        {
+          provide: DynamicDialogConfig,
+          useValue: { data: { mode: 'direct-add', committee: { uid: 'committee-1', name: 'Example Group' }, existingMembers: [], existingInvites } },
+        },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AddMemberDialogComponent);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+
+    function submit(emails: string[]): void {
+      component.form.controls.emails.setValue(emails.join('\n'));
+      emails.forEach((_, index) => component.memberNamesForm.at(index).patchValue({ first_name: 'Synthetic', last_name: `Person ${index}` }));
+      component.onSubmit();
+    }
+
+    const warnings = (): { summary?: string; detail?: string }[] =>
+      message.mock.calls.map(([toast]) => toast).filter((toast) => toast.summary === 'Invitation Check Incomplete');
+
+    return { committeeService, close, message, submit, warnings };
+  }
+
+  it('sends the other pending invite with only the added emails, then closes with the success count', async () => {
+    const { committeeService, close, submit, warnings } = await setup([SAME_EMAIL_INVITE, ALT_EMAIL_INVITE, ACCEPTED_INVITE]);
+
+    submit(['first.last@example.com', 'second.member@example.com']);
+
+    expect(committeeService.revokeCommitteeInvite).toHaveBeenCalledWith('committee-1', 'invite-1');
+    expect(committeeService.reconcileAccountInvites).toHaveBeenCalledExactlyOnceWith('committee-1', {
+      member_emails: ['first.last@example.com', 'second.member@example.com'],
+      invite_uids: ['invite-alt'],
+    });
+    expect(warnings()).toEqual([]);
+    expect(close).toHaveBeenCalledWith(2);
+  });
+
+  it('never sends a failed add', async () => {
+    const { committeeService, close, submit } = await setup([ALT_EMAIL_INVITE]);
+
+    submit(['first.last@example.com', 'fails@example.com']);
+
+    expect(committeeService.reconcileAccountInvites).toHaveBeenCalledExactlyOnceWith('committee-1', {
+      member_emails: ['first.last@example.com'],
+      invite_uids: ['invite-alt'],
+    });
+    expect(close).toHaveBeenCalledWith(1);
+  });
+
+  it('still sends the pending invite of an email whose add failed (mixed results)', async () => {
+    const failedEmailInvite = { ...ALT_EMAIL_INVITE, uid: 'invite-failed', invitee_email: 'fails@example.com' };
+    const { committeeService, close, submit } = await setup([failedEmailInvite]);
+
+    submit(['first.last@example.com', 'fails@example.com']);
+
+    // The failed add never ran its same-email cleanup, so only the account check can revoke this invite.
+    expect(committeeService.revokeCommitteeInvite).not.toHaveBeenCalled();
+    expect(committeeService.reconcileAccountInvites).toHaveBeenCalledExactlyOnceWith('committee-1', {
+      member_emails: ['first.last@example.com'],
+      invite_uids: ['invite-failed'],
+    });
+    expect(close).toHaveBeenCalledWith(1);
+  });
+
+  it('makes no call when every add failed', async () => {
+    const { committeeService, close, submit } = await setup([ALT_EMAIL_INVITE]);
+
+    submit(['fails@example.com']);
+
+    expect(committeeService.reconcileAccountInvites).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it('makes no call when no other pending invite exists', async () => {
+    const { committeeService, close, submit, warnings } = await setup([SAME_EMAIL_INVITE, ACCEPTED_INVITE]);
+
+    submit(['first.last@example.com']);
+
+    expect(committeeService.revokeCommitteeInvite).toHaveBeenCalledWith('committee-1', 'invite-1');
+    expect(committeeService.reconcileAccountInvites).not.toHaveBeenCalled();
+    expect(warnings()).toEqual([]);
+    expect(close).toHaveBeenCalledWith(1);
+  });
+
+  it.each([
+    ['a failed or timed-out check', null],
+    ['an unresolved lookup', { revoked: 0, unresolved: 1, failed: 0 }],
+    ['a failed revoke', { revoked: 0, unresolved: 0, failed: 1 }],
+  ])('warns without naming any address after %s and still closes', async (_label, response) => {
+    const { close, submit, warnings } = await setup([ALT_EMAIL_INVITE], of(response));
+
+    submit(['first.last@example.com']);
+
+    expect(warnings()).toHaveLength(1);
+    expect(warnings()[0].detail).not.toContain('@');
+    expect(close).toHaveBeenCalledWith(1);
   });
 });

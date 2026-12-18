@@ -21,6 +21,9 @@ import {
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import type {
   BriefMetrics,
+  LinkedInTargetingUpdateChange,
+  LinkedInTargetingUpdateConfirmed,
+  LinkedInTargetingUpdateOutcome,
   BriefMetricsRow,
   CampaignBidChange,
   CampaignBidOutcome,
@@ -36,6 +39,7 @@ import type {
   CampaignOptimizeLever,
   CampaignPlatform,
   CampaignRow,
+  CampaignServiceMetaAdStatusChange,
   CampaignToggleAction,
   CampaignToggleStatus,
   CampaignValidatorHold,
@@ -106,6 +110,7 @@ import {
   META_AD_SET_BLOCKED_BUSY_REASON,
   META_AD_SET_BLOCKED_STALE_REASON,
   META_AD_SET_UNCONFIRMED_MESSAGE,
+  META_AD_UNCONFIRMED_MESSAGE,
   META_AD_SETS_CAMPAIGN_PLATFORM,
   META_AD_SETS_UNAVAILABLE_UNPROVISIONED_REASON,
   MONITOR_CUTOVER_MISMATCH_CODE,
@@ -117,6 +122,9 @@ import {
   TOGGLEABLE_CAMPAIGN_PLATFORMS,
   campaignResumeAdoptedReason,
   campaignToggleAction,
+  LINKEDIN_TARGETING_UPDATE_CONFLICT_MESSAGE,
+  LINKEDIN_TARGETING_UPDATE_FAILURE_FALLBACK,
+  LINKEDIN_TARGETING_UPDATE_PLATFORM,
   normalizeCampaignStatus,
 } from '@lfx-one/shared/constants';
 import {
@@ -131,14 +139,19 @@ import {
   isGoogleDisplayTableCampaign,
   keywordActionKey,
   keywordIdentityKey,
+  linkedInTargetingUpdateBlockedReason,
+  linkedInTargetingUpdatePayload,
+  linkedInTargetingUpdatePrefill,
+  linkedInTargetingUpdateUnavailableReason,
   metaAdSetCampaignEligibility,
   metaAdSetDirectionAllowed,
   monitorAccountPickerOptions,
   monitorAccountPickerSelection,
 } from '@lfx-one/shared/utils';
 import { AdsCurrencyPipe, AdsPctPipe, EventLabelPipe, PacingClassPipe, PriorityClassPipe, QualityScoreClassPipe } from '@pipes/campaign-optimization.pipe';
-import { metaAdSetFailureOutcome, metaAdSetWriteLeftValidatorKnown } from '@shared/utils/campaign-ad-set-error.utils';
+import { metaAdFailureOutcome, metaAdSetFailureOutcome, metaAdSetWriteLeftValidatorKnown } from '@shared/utils/campaign-ad-set-error.utils';
 import { campaignBidFailureOutcome } from '@shared/utils/campaign-bid-error.utils';
+import { linkedInTargetingUpdateFailureOutcome } from '@shared/utils/campaign-linkedin-targeting-update-error.utils';
 import { campaignBudgetFailureOutcome } from '@shared/utils/campaign-budget-error.utils';
 import { isDailyOnlyBudgetPlatform, readCampaignBudgetPacing } from '@shared/utils/campaign-budget-pacing.utils';
 import { classifyCampaignWriteFailure, isCampaignResumeRefusal } from '@shared/utils/campaign-write-error.utils';
@@ -150,7 +163,7 @@ import { CampaignRemovedKeywordsService } from '@services/campaign-removed-keywo
 import { campaignNegativeKeywordsKey } from '@shared/utils/campaign-negative-keywords.utils';
 import { CampaignService } from '@services/campaign.service';
 import { MessageService } from 'primeng/api';
-import { catchError, EMPTY, map, of, skip, switchMap, take, type Subscription } from 'rxjs';
+import { catchError, EMPTY, map, type Observable, of, skip, switchMap, take, type Subscription } from 'rxjs';
 
 import { CampaignBidFormComponent } from '../campaign-bid-form/campaign-bid-form.component';
 import { CampaignBudgetFormComponent } from '../campaign-budget-form/campaign-budget-form.component';
@@ -158,6 +171,7 @@ import { CampaignKeywordTargetingPanelComponent } from '../campaign-keyword-targ
 import { CampaignLiveMetricsComponent } from '../campaign-live-metrics/campaign-live-metrics.component';
 import { CampaignNegativeKeywordsFormComponent } from '../campaign-negative-keywords-form/campaign-negative-keywords-form.component';
 import { CampaignSettingsDrawerComponent } from '../campaign-settings-drawer/campaign-settings-drawer.component';
+import { LinkedInTargetingUpdateFormComponent } from '../linkedin-targeting-update-form/linkedin-targeting-update-form.component';
 import { MetaAdSetsPanelComponent } from '../meta-ad-sets-panel/meta-ad-sets-panel.component';
 import { MicrosoftKeywordsTableComponent } from '../microsoft-keywords-table/microsoft-keywords-table.component';
 import { RedditKeywordsTableComponent } from '../reddit-keywords-table/reddit-keywords-table.component';
@@ -175,6 +189,7 @@ import { RedditKeywordsTableComponent } from '../reddit-keywords-table/reddit-ke
     CampaignNegativeKeywordsFormComponent,
     CampaignSettingsDrawerComponent,
     EventLabelPipe,
+    LinkedInTargetingUpdateFormComponent,
     MetaAdSetsPanelComponent,
     MicrosoftKeywordsTableComponent,
     NgTemplateOutlet,
@@ -272,6 +287,12 @@ export class OptimizationTabComponent implements OnInit {
   public readonly briefId = input('');
 
   /**
+   * Whether this deployment sends custom LinkedIn targeting (`CampaignListResult.linkedInTargetingEnabled`), which the
+   * targeting change on LinkedIn rows needs (#7404): its editor searches the same facets, and the BFF answers 404 while off.
+   */
+  public readonly linkedInTargetingEnabled = input(false);
+
+  /**
    * Per-campaign toggle state, keyed by campaign id.
    *
    * Keyed rather than a single flag because each row toggles independently: a single in-flight
@@ -331,6 +352,28 @@ export class OptimizationTabComponent implements OnInit {
   protected readonly bidOutcome = signal<Partial<Record<string, CampaignBidOutcome>>>({});
   /** The bid this session CONFIRMED per row. The index carries no bid, so this is the only one the row can show. */
   protected readonly confirmedBid = signal<Partial<Record<string, CampaignConfirmedBid>>>({});
+
+  /**
+   * LinkedIn targeting-change state, per campaign id (#7404): the bid editor's sibling write on the same row, sharing
+   * its validator (`toggledEtag`), its 412 handling and its one-write-at-a-time rule.
+   */
+  protected readonly linkedInTargetingEditorOpen = signal<Record<string, boolean>>({});
+  protected readonly linkedInTargetingPending = signal<Record<string, boolean>>({});
+  /** The last non-success targeting outcome per row; cleared when a new change is dispatched. */
+  protected readonly linkedInTargetingOutcome = signal<Partial<Record<string, LinkedInTargetingUpdateOutcome>>>({});
+  /** The targeting this session CONFIRMED per row, with the version the write returned. The index carries no targeting. */
+  protected readonly confirmedLinkedInTargeting = signal<Partial<Record<string, LinkedInTargetingUpdateConfirmed>>>({});
+  /** What each row's panel starts from: the confirmed targeting, while no newer write on the row is known (`linkedInTargetingUpdatePrefill`). */
+  protected readonly linkedInTargetingPrefill = computed(() => {
+    const confirmed = this.confirmedLinkedInTargeting();
+    const etags = this.toggledEtag();
+    const prefill: Partial<Record<string, LinkedInTargetingUpdateChange>> = {};
+    for (const campaign of this.briefCampaigns() ?? []) {
+      const change = linkedInTargetingUpdatePrefill(confirmed[campaign.id], etags[campaign.id] ?? campaign.etag);
+      if (change !== null) prefill[campaign.id] = change;
+    }
+    return prefill;
+  });
 
   /** Which Google Ads, Microsoft Advertising, Reddit and X rows have their negative-keyword editor open. */
   protected readonly negativesEditorOpen = signal<Record<string, boolean>>({});
@@ -451,6 +494,7 @@ export class OptimizationTabComponent implements OnInit {
     const budgetPending = this.budgetPending();
     const bidPending = this.bidPending();
     const adSetPending = this.adSetPending();
+    const linkedInTargetingPending = this.linkedInTargetingPending();
     const rows = this.campaignRows();
     if (rows === null) {
       return '';
@@ -472,6 +516,9 @@ export class OptimizationTabComponent implements OnInit {
       }
       if (adSetPending[row.campaign.id]) {
         working.push(`Changing an ad set of ${row.campaign.campaign_name}`);
+      }
+      if (linkedInTargetingPending[row.campaign.id]) {
+        working.push(`Changing the targeting of ${row.campaign.campaign_name}`);
       }
     }
     return working.join(', ');
@@ -751,6 +798,8 @@ export class OptimizationTabComponent implements OnInit {
     const bidPending = this.bidPending();
     const confirmedBids = this.confirmedBid();
     const adSetPending = this.adSetPending();
+    const linkedInTargetingPending = this.linkedInTargetingPending();
+    const linkedInTargetingEnabled = this.linkedInTargetingEnabled();
     const deploymentDisabled = !this.statusToggleEnabled();
     return rows.map((campaign) => {
       // Normalized HERE, once, rather than inside each consumer. `status` feeds three of them —
@@ -804,6 +853,9 @@ export class OptimizationTabComponent implements OnInit {
       const adSetsOffered = campaign.platform === META_AD_SETS_CAMPAIGN_PLATFORM;
       const adSetsUnavailableReason = adSetsOffered ? this.adSetsUnavailableReasonFor(campaign, status) : '';
       const adSetBusy = adSetPending[campaign.id] !== undefined;
+      const linkedInTargetingBusy = !!linkedInTargetingPending[campaign.id];
+      const linkedInTargetingOffered = linkedInTargetingEnabled && campaign.platform === LINKEDIN_TARGETING_UPDATE_PLATFORM;
+      const linkedInTargetingUnavailableReason = linkedInTargetingOffered ? linkedInTargetingUpdateUnavailableReason(campaign, status) : '';
       const keywordTargetingOffered = typeof campaign.platform === 'string' && KEYWORD_TARGETING_CAMPAIGN_PLATFORMS.has(campaign.platform);
       const keywordTargetingUnavailableReason = keywordTargetingOffered ? this.keywordTargetingUnavailableReasonFor(campaign, status) : '';
       const confirmedBidAmount = this.currentConfirmedBid(campaign, confirmedBids[campaign.id]);
@@ -832,13 +884,16 @@ export class OptimizationTabComponent implements OnInit {
           conflicted,
           pendingDirection !== undefined,
           !!bidPending[campaign.id],
-          adSetBusy,
+          adSetBusy || linkedInTargetingBusy,
           budgetPacing[campaign.id] === 'pending'
         ),
         budgetDailyOnly: isDailyOnlyBudgetPlatform(campaign.platform),
         bidAvailable: bidUnavailableReason === '',
         bidUnavailableReason,
-        bidBlockedReason: this.bidBlockedReasonFor(conflicted, pendingDirection !== undefined || !!budgetPending[campaign.id] || adSetBusy),
+        bidBlockedReason: this.bidBlockedReasonFor(
+          conflicted,
+          pendingDirection !== undefined || !!budgetPending[campaign.id] || adSetBusy || linkedInTargetingBusy
+        ),
         negativeKeywordsOffered,
         negativeKeywordsAvailable: negativeKeywordsOffered && negativeKeywordsUnavailableReason === '',
         negativeKeywordsUnavailableReason,
@@ -850,13 +905,19 @@ export class OptimizationTabComponent implements OnInit {
         // Busy only while ANOTHER write is out: the panel itself shows its own pending ad set.
         adSetsBlockedReason: this.adSetsBlockedReasonFor(
           conflicted,
-          pendingDirection !== undefined || !!budgetPending[campaign.id] || !!bidPending[campaign.id]
+          pendingDirection !== undefined || !!budgetPending[campaign.id] || !!bidPending[campaign.id] || linkedInTargetingBusy
         ),
         negativeKeywordsPlatform: negativeKeywordsOffered ? (campaign.platform as NegativeKeywordCampaignPlatform) : null,
         keywordTargetingOffered,
         keywordTargetingAvailable: keywordTargetingOffered && keywordTargetingUnavailableReason === '',
         keywordTargetingUnavailableReason,
         keywordTargetingPlatform: keywordTargetingOffered ? (campaign.platform as KeywordTargetingPlatform) : null,
+        linkedInTargetingOffered,
+        linkedInTargetingUnavailableReason,
+        linkedInTargetingBlockedReason: linkedInTargetingUpdateBlockedReason(
+          conflicted,
+          pendingDirection !== undefined || !!budgetPending[campaign.id] || !!bidPending[campaign.id] || adSetBusy
+        ),
       };
     });
   });
@@ -1019,7 +1080,7 @@ export class OptimizationTabComponent implements OnInit {
     const campaign = row.campaign;
     // A budget change in flight on this row holds the same validator; a toggle sent alongside it
     // would race it to the same `If-Match` and one of the two would 412.
-    if (this.togglePending()[campaign.id] || this.budgetPending()[campaign.id] || this.bidPending()[campaign.id] || this.adSetPending()[campaign.id]) {
+    if (this.rowWriteInFlight(campaign.id)) {
       return;
     }
     // An adopted campaign's Resume is `aria-disabled`, not `disabled`, so it stays focusable and a
@@ -1293,7 +1354,7 @@ export class OptimizationTabComponent implements OnInit {
   protected changeCampaignBudget(row: CampaignRow, change: CampaignBudgetChange): void {
     const campaign = row.campaign;
     const id = campaign.id;
-    if (this.budgetPending()[id] || this.togglePending()[id] || this.bidPending()[id] || this.adSetPending()[id]) {
+    if (this.rowWriteInFlight(id)) {
       return;
     }
     // The template withholds the editor for these rows; reaching here means the DOM and the
@@ -1497,11 +1558,14 @@ export class OptimizationTabComponent implements OnInit {
    * not have been applied), and after a 409 that says the status WAS changed. After a PAUSE that
    * came back unconfirmed, the panel shows campaign-service's advice to re-read
    * `deliberately_paused`, and what the re-read shows.
+   *
+   * A request that carries an `ad` changes that ONE ad instead (`toggle-meta-ad-status`): the same
+   * row state, validator, lock and re-read, with the ad's own words and failure classifier.
    */
   protected changeMetaAdSetStatus(row: CampaignRow, request: MetaAdSetToggleRequest): void {
     const campaign = row.campaign;
     const id = campaign.id;
-    if (this.adSetPending()[id] || this.togglePending()[id] || this.budgetPending()[id] || this.bidPending()[id]) {
+    if (this.rowWriteInFlight(id)) {
       return;
     }
     const outcomeOf = (state: MetaAdSetToggleOutcome['state'], message: string): MetaAdSetToggleOutcome => ({
@@ -1510,6 +1574,7 @@ export class OptimizationTabComponent implements OnInit {
       adSetId: request.adSetId,
       adSetName: request.adSetName,
       requestedStatus: request.status,
+      ...(request.ad ? { adId: request.ad.id } : {}),
     });
     // The template disables the toggles for these rows; reaching here means the DOM and the
     // computed disagreed, so refuse rather than send a change upstream would refuse anyway.
@@ -1533,13 +1598,13 @@ export class OptimizationTabComponent implements OnInit {
       return;
     }
 
-    this.adSetPending.update((p) => ({ ...p, [id]: { adSetId: request.adSetId, kind: request.kind } }));
+    this.adSetPending.update((p) => ({ ...p, [id]: { adSetId: request.adSetId, kind: request.kind, ...(request.ad ? { adId: request.ad.id } : {}) } }));
     this.adSetOutcome.update((o) => this.omitKeys(o, [id]));
     const dispatchedIn = this.contextGeneration;
     const campaignName = campaign.campaign_name;
     const verb = request.status === 'PAUSED' ? 'Paused' : 'Resumed';
     const unconfirmed = (message: string): void => {
-      this.announceAdSetFailure(campaignName, request.adSetName, 'unconfirmed', message);
+      this.announceAdSetFailure(campaignName, request, 'unconfirmed', message);
       if (dispatchedIn !== this.contextGeneration) {
         return;
       }
@@ -1552,77 +1617,73 @@ export class OptimizationTabComponent implements OnInit {
     // `take(1)`, not `takeUntilDestroyed`, for the toggle's reason: a tab switch destroys this
     // component, and aborting a write on a live ad set would leave its outcome unknown with nothing
     // shown. The toast carries the outcome past the component.
-    this.campaignService
-      .updateMetaAdSetStatus({
-        projectSlug: this.projectSlug(),
-        briefId: this.briefId(),
-        campaignId: id,
-        adSetId: request.adSetId,
-        status: request.status,
-        etag,
-      })
-      .pipe(take(1))
-      .subscribe({
-        next: (result) => {
-          // A 2xx counts as applied only when it answers THIS request: the same ad set, the same
-          // status, and an outcome campaign-service defines. Anything else proves nothing about what
-          // Meta holds, so it takes the unconfirmed path: no success toast, and its etag is not
-          // adopted (it may not be this row's).
-          const answers =
-            !!result &&
-            result.ad_set_id === request.adSetId &&
-            result.requested_status === request.status &&
-            (result.outcome === 'APPLIED' || result.outcome === 'ALREADY_IN_STATE');
-          if (!answers) {
-            unconfirmed(META_AD_SET_UNCONFIRMED_MESSAGE);
-            return;
+    const params = { projectSlug: this.projectSlug(), briefId: this.briefId(), campaignId: id, adSetId: request.adSetId, status: request.status, etag };
+    const ad = request.ad;
+    const write$: Observable<CampaignServiceMetaAdStatusChange> = ad
+      ? this.campaignService.updateMetaAdStatus({ ...params, adId: ad.id })
+      : this.campaignService.updateMetaAdSetStatus(params);
+    write$.pipe(take(1)).subscribe({
+      next: (result) => {
+        // A 2xx counts as applied only when it answers THIS request: the same ad set, the same
+        // status, and an outcome campaign-service defines. Anything else proves nothing about what
+        // Meta holds, so it takes the unconfirmed path: no success toast, and its etag is not
+        // adopted (it may not be this row's).
+        const answers =
+          !!result &&
+          result.ad_set_id === request.adSetId &&
+          (ad === undefined || result.ad_id === ad.id) &&
+          result.requested_status === request.status &&
+          (result.outcome === 'APPLIED' || result.outcome === 'ALREADY_IN_STATE');
+        if (!answers) {
+          unconfirmed(ad ? META_AD_UNCONFIRMED_MESSAGE : META_AD_SET_UNCONFIRMED_MESSAGE);
+          return;
+        }
+        const already = result.outcome === 'ALREADY_IN_STATE';
+        const message = this.adSetSuccessMessage(request, already, verb);
+        this.messageService.add({ severity: 'success', summary: `${ad ? 'Ad' : 'Ad set'} changed in ${campaignName}`, detail: message, life: 5000 });
+        if (dispatchedIn !== this.contextGeneration) {
+          return;
+        }
+        this.adSetPending.update((p) => this.omitKeys(p, [id]));
+        this.adSetOutcome.update((o) => ({ ...o, [id]: outcomeOf(already ? 'already' : 'applied', message) }));
+        this.bumpAdSetsReload(id);
+        // A pause or resume of the recorded ad set bumped the row's version. Without the fresh
+        // etag the next write on this row would replay a dead validator and 412.
+        if (result.etag) {
+          this.toggledEtag.update((e) => ({ ...e, [id]: result.etag as string }));
+          if (this.listReadInFlight) {
+            this.etagsWrittenDuringRead.add(id);
           }
-          const already = result.outcome === 'ALREADY_IN_STATE';
-          const message = this.adSetSuccessMessage(request, already, verb);
-          this.messageService.add({ severity: 'success', summary: `Ad set changed in ${campaignName}`, detail: message, life: 5000 });
-          if (dispatchedIn !== this.contextGeneration) {
-            return;
-          }
-          this.adSetPending.update((p) => this.omitKeys(p, [id]));
-          this.adSetOutcome.update((o) => ({ ...o, [id]: outcomeOf(already ? 'already' : 'applied', message) }));
-          this.bumpAdSetsReload(id);
-          // A pause or resume of the recorded ad set bumped the row's version. Without the fresh
-          // etag the next write on this row would replay a dead validator and 412.
-          if (result.etag) {
-            this.toggledEtag.update((e) => ({ ...e, [id]: result.etag as string }));
-            if (this.listReadInFlight) {
-              this.etagsWrittenDuringRead.add(id);
-            }
-          }
-        },
-        error: (err: unknown) => {
-          const failure = metaAdSetFailureOutcome(err);
-          if (failure.state === 'unconfirmed') {
-            unconfirmed(failure.message);
-            return;
-          }
-          this.announceAdSetFailure(campaignName, request.adSetName, failure.state, failure.message);
-          if (dispatchedIn !== this.contextGeneration) {
-            return;
-          }
-          this.adSetPending.update((p) => this.omitKeys(p, [id]));
-          this.adSetOutcome.update((o) => ({ ...o, [id]: outcomeOf(failure.state, failure.message) }));
-          // Re-read, never retry: the operator decides from what Meta now holds.
-          this.bumpAdSetsReload(id);
-          // Same evidence as the toggle's 412: this view's validator is dead for every control on the row.
-          if (failure.state === 'conflict') {
-            this.conflictedCampaignIds.update((ids) => {
-              const next = new Set(ids);
-              next.add(id);
-              return next;
-            });
-          } else if (!metaAdSetWriteLeftValidatorKnown(err)) {
-            // A 409 that says the status WAS changed, a definite 503 that settled the record, any
-            // 5xx: each may have bumped the row's version, so its validator is unknown too.
-            this.holdUnknownValidator(id, etag);
-          }
-        },
-      });
+        }
+      },
+      error: (err: unknown) => {
+        const failure = ad ? metaAdFailureOutcome(err) : metaAdSetFailureOutcome(err);
+        if (failure.state === 'unconfirmed') {
+          unconfirmed(failure.message);
+          return;
+        }
+        this.announceAdSetFailure(campaignName, request, failure.state, failure.message);
+        if (dispatchedIn !== this.contextGeneration) {
+          return;
+        }
+        this.adSetPending.update((p) => this.omitKeys(p, [id]));
+        this.adSetOutcome.update((o) => ({ ...o, [id]: outcomeOf(failure.state, failure.message) }));
+        // Re-read, never retry: the operator decides from what Meta now holds.
+        this.bumpAdSetsReload(id);
+        // Same evidence as the toggle's 412: this view's validator is dead for every control on the row.
+        if (failure.state === 'conflict') {
+          this.conflictedCampaignIds.update((ids) => {
+            const next = new Set(ids);
+            next.add(id);
+            return next;
+          });
+        } else if (!metaAdSetWriteLeftValidatorKnown(err)) {
+          // A 409 that says the status WAS changed, a definite 503 that settled the record, any
+          // 5xx: each may have bumped the row's version, so its validator is unknown too.
+          this.holdUnknownValidator(id, etag);
+        }
+      },
+    });
   }
 
   /**
@@ -1641,7 +1702,7 @@ export class OptimizationTabComponent implements OnInit {
   protected changeCampaignBid(row: CampaignRow, change: CampaignBidChange): void {
     const campaign = row.campaign;
     const id = campaign.id;
-    if (this.bidPending()[id] || this.budgetPending()[id] || this.togglePending()[id] || this.adSetPending()[id]) {
+    if (this.rowWriteInFlight(id)) {
       return;
     }
     if (!row.bidAvailable) {
@@ -1702,6 +1763,118 @@ export class OptimizationTabComponent implements OnInit {
           }
           this.bidPending.update((p) => this.omitKeys(p, [id]));
           this.bidOutcome.update((o) => ({ ...o, [id]: outcome }));
+          if (outcome.state === 'conflict') {
+            this.conflictedCampaignIds.update((ids) => {
+              const next = new Set(ids);
+              next.add(id);
+              return next;
+            });
+          }
+        },
+      });
+  }
+
+  /** Opens or closes one LinkedIn row's targeting panel (#7404). A change in flight keeps it open. */
+  protected toggleLinkedInTargetingEditor(row: CampaignRow): void {
+    const id = row.campaign.id;
+    if (this.linkedInTargetingPending()[id]) {
+      return;
+    }
+    if (this.linkedInTargetingEditorOpen()[id]) {
+      this.linkedInTargetingEditorOpen.update((open) => this.omitKeys(open, [id]));
+      return;
+    }
+    if (!row.linkedInTargetingOffered || row.linkedInTargetingUnavailableReason !== '') {
+      return;
+    }
+    this.linkedInTargetingEditorOpen.update((open) => ({ ...open, [id]: true }));
+  }
+
+  /** The panel's Cancel: closes it and returns focus to the row's disclosure button. */
+  protected cancelLinkedInTargetingEditor(campaignId: string): void {
+    if (this.linkedInTargetingPending()[campaignId]) {
+      return;
+    }
+    this.returnFocusToDisclosure(`campaign-li-targeting-edit-${campaignId}`, `campaign-li-targeting-panel-${campaignId}`);
+    this.linkedInTargetingEditorOpen.update((open) => this.omitKeys(open, [campaignId]));
+  }
+
+  /**
+   * Replaces a LinkedIn campaign's whole targeting and locations (#7404), built like the bid change on the same row
+   * state: the row's freshest validator goes as If-Match, the fresh one comes back into `toggledEtag`, a 412 marks the
+   * row conflicted, and a response that outlives its (project, brief) writes nothing but the toast.
+   */
+  protected changeLinkedInTargeting(row: CampaignRow, change: LinkedInTargetingUpdateChange): void {
+    const campaign = row.campaign;
+    const id = campaign.id;
+    if (this.rowWriteInFlight(id)) {
+      return;
+    }
+    if (!row.linkedInTargetingOffered || row.linkedInTargetingUnavailableReason !== '') {
+      this.linkedInTargetingOutcome.update((o) => ({ ...o, [id]: { state: 'failed', message: row.linkedInTargetingUnavailableReason } }));
+      return;
+    }
+    if (row.conflicted) {
+      this.linkedInTargetingOutcome.update((o) => ({ ...o, [id]: { state: 'conflict', message: LINKEDIN_TARGETING_UPDATE_CONFLICT_MESSAGE } }));
+      return;
+    }
+    const payload = linkedInTargetingUpdatePayload(change);
+    if (payload === null) {
+      this.linkedInTargetingOutcome.update((o) => ({ ...o, [id]: { state: 'failed', message: LINKEDIN_TARGETING_UPDATE_FAILURE_FALLBACK } }));
+      return;
+    }
+    const etag = this.toggledEtag()[id] ?? campaign.etag ?? '';
+    if (etag === '') {
+      this.linkedInTargetingOutcome.update((o) => ({ ...o, [id]: { state: 'failed', message: 'This campaign cannot be changed until it is re-indexed.' } }));
+      return;
+    }
+
+    this.linkedInTargetingPending.update((p) => ({ ...p, [id]: true }));
+    this.linkedInTargetingOutcome.update((o) => this.omitKeys(o, [id]));
+    const dispatchedIn = this.contextGeneration;
+    const campaignName = campaign.campaign_name;
+
+    // `take(1)`, not `takeUntilDestroyed`, for the toggle's reason: a tab switch must not abort a write against live
+    // spend. The toast carries the outcome past the component.
+    this.campaignService
+      .updateCampaignTargeting({ projectSlug: this.projectSlug(), briefId: this.briefId(), campaignId: id, ...payload, etag })
+      .pipe(take(1))
+      .subscribe({
+        next: (result) => {
+          this.messageService.add({
+            severity: 'success',
+            summary: `Targeting changed for ${campaignName}`,
+            detail: 'LinkedIn now targets the audience and locations you saved.',
+            life: 5000,
+          });
+          if (dispatchedIn !== this.contextGeneration) {
+            return;
+          }
+          this.linkedInTargetingPending.update((p) => this.omitKeys(p, [id]));
+          this.confirmedLinkedInTargeting.update((c) => ({ ...c, [id]: { change, version: campaignEtagVersion(result.etag) } }));
+          this.returnFocusToDisclosure(`campaign-li-targeting-edit-${id}`, `campaign-li-targeting-panel-${id}`);
+          this.linkedInTargetingEditorOpen.update((open) => this.omitKeys(open, [id]));
+          // The change bumped the row's version upstream; the next write on the row needs this one.
+          if (result.etag) {
+            this.toggledEtag.update((e) => ({ ...e, [id]: result.etag as string }));
+            if (this.listReadInFlight) {
+              this.etagsWrittenDuringRead.add(id);
+            }
+          }
+        },
+        error: (err: unknown) => {
+          const outcome = linkedInTargetingUpdateFailureOutcome(err);
+          this.messageService.add({
+            severity: outcome.state === 'unconfirmed' ? 'warn' : 'error',
+            summary: outcome.state === 'unconfirmed' ? `Targeting change not confirmed for ${campaignName}` : `Targeting not changed for ${campaignName}`,
+            detail: outcome.message,
+            sticky: true,
+          });
+          if (dispatchedIn !== this.contextGeneration) {
+            return;
+          }
+          this.linkedInTargetingPending.update((p) => this.omitKeys(p, [id]));
+          this.linkedInTargetingOutcome.update((o) => ({ ...o, [id]: outcome }));
           if (outcome.state === 'conflict') {
             this.conflictedCampaignIds.update((ids) => {
               const next = new Set(ids);
@@ -2129,6 +2302,11 @@ export class OptimizationTabComponent implements OnInit {
    * Matched case-insensitively on the WORD, not a full sentence, so a wording tweak upstream
    * cannot silently re-collapse the states.
    */
+
+  /** Whether any write on the row is in flight: one write per row at a time, so each sends the freshest validator. */
+  private rowWriteInFlight(id: string): boolean {
+    return !!(this.togglePending()[id] || this.budgetPending()[id] || this.bidPending()[id] || this.adSetPending()[id] || this.linkedInTargetingPending()[id]);
+  }
 
   /**
    * Build the stored outcome, classifying it ONCE at the point of storage.
@@ -2733,6 +2911,10 @@ export class OptimizationTabComponent implements OnInit {
         this.bidPending.set({});
         this.bidOutcome.set({});
         this.confirmedBid.set({});
+        this.linkedInTargetingEditorOpen.set({});
+        this.linkedInTargetingPending.set({});
+        this.linkedInTargetingOutcome.set({});
+        this.confirmedLinkedInTargeting.set({});
         // Negative-keyword requests are keyed by (project, brief, campaign) in the root service, and
         // the campaigns page (which stays mounted across tabs) scopes them; see `setScope`.
         this.negativesEditorOpen.set({});
@@ -3019,6 +3201,8 @@ export class OptimizationTabComponent implements OnInit {
     this.bidOutcome.update((outcomes) => this.omitKeys(outcomes, bidConflictOutcomes));
     const adSetConflictOutcomes = clearable.filter((id) => this.adSetOutcome()[id]?.state === 'conflict');
     this.adSetOutcome.update((outcomes) => this.omitKeys(outcomes, adSetConflictOutcomes));
+    const targetingConflictOutcomes = clearable.filter((id) => this.linkedInTargetingOutcome()[id]?.state === 'conflict');
+    this.linkedInTargetingOutcome.update((outcomes) => this.omitKeys(outcomes, targetingConflictOutcomes));
   }
 
   /** Opens one row's budget editor for a finding (leaving it open if it already is) and focuses it. */
@@ -3404,29 +3588,32 @@ export class OptimizationTabComponent implements OnInit {
    *   status WAS changed on Meta while the campaign row moved, so "not changed" could be false. The
    *   detail (campaign-service's own sentence) says which.
    */
-  private announceAdSetFailure(campaignName: string, adSetName: string, state: MetaAdSetToggleOutcome['state'], message: string): void {
+  private announceAdSetFailure(campaignName: string, request: MetaAdSetToggleRequest, state: MetaAdSetToggleOutcome['state'], message: string): void {
+    const noun = request.ad ? 'Ad' : 'Ad set';
+    const name = request.ad?.name ?? request.adSetName;
     if (state === 'unconfirmed') {
-      this.messageService.add({ severity: 'warn', summary: `Ad set change not confirmed: ${adSetName} (${campaignName})`, detail: message, sticky: true });
+      this.messageService.add({ severity: 'warn', summary: `${noun} change not confirmed: ${name} (${campaignName})`, detail: message, sticky: true });
       return;
     }
     if (state === 'conflict') {
-      this.messageService.add({ severity: 'error', summary: `Ad set not changed: ${adSetName} (${campaignName})`, detail: message, sticky: true });
+      this.messageService.add({ severity: 'error', summary: `${noun} not changed: ${name} (${campaignName})`, detail: message, sticky: true });
       return;
     }
-    this.messageService.add({ severity: 'error', summary: `Ad set change needs attention: ${adSetName} (${campaignName})`, detail: message, sticky: true });
+    this.messageService.add({ severity: 'error', summary: `${noun} change needs attention: ${name} (${campaignName})`, detail: message, sticky: true });
   }
 
   /** What a confirmed ad-set change says. A record re-send changed nothing on Meta; say what it did instead. */
   private adSetSuccessMessage(request: MetaAdSetToggleRequest, already: boolean, verb: string): string {
+    const name = request.ad?.name ?? request.adSetName;
     if (request.kind === 'record' && already) {
       return request.status === 'PAUSED'
-        ? `Recorded ${request.adSetName}'s deliberate pause; nothing was sent to Meta.`
-        : `Cleared ${request.adSetName}'s deliberate-pause record; nothing was sent to Meta.`;
+        ? `Recorded ${name}'s deliberate pause; nothing was sent to Meta.`
+        : `Cleared ${name}'s deliberate-pause record; nothing was sent to Meta.`;
     }
     if (already) {
-      return `${request.adSetName} was already ${request.status === 'PAUSED' ? 'paused' : 'active'}; nothing was sent to Meta.`;
+      return `${name} was already ${request.status === 'PAUSED' ? 'paused' : 'active'}; nothing was sent to Meta.`;
     }
-    return `${verb} ${request.adSetName}.`;
+    return `${verb} ${name}.`;
   }
 
   /**

@@ -14,6 +14,7 @@ import {
   GITHUB_PRIMARY_SUB_PREFIX,
   MY_EVENT_STATUS,
   ORG_SEARCH_CREATE_ORG_DEFAULTS,
+  SALESFORCE_ID_NOT_FOUND_ERROR,
   TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH,
   TRAVEL_FUND_COMMUNITY_USER_SERVICE_EVENT_ID,
   TRAVEL_FUND_DIVERSITY_OTHER_DESCRIPTION_MAX_LENGTH,
@@ -1001,7 +1002,7 @@ export class EventsService {
     const serverUserId = profile.ID;
 
     if (!serverUserId) {
-      throw new MicroserviceError('Salesforce ID not found in API Gateway profile — cannot submit visa request', 422, 'SALESFORCE_ID_NOT_FOUND', {
+      throw new MicroserviceError('Salesforce ID not found in API Gateway profile — cannot submit visa request', 422, SALESFORCE_ID_NOT_FOUND_ERROR, {
         operation: 'submit_visa_request_application',
       });
     }
@@ -1150,9 +1151,14 @@ export class EventsService {
     const serverUserId = profile.ID;
 
     if (!serverUserId) {
-      throw new MicroserviceError('Salesforce ID not found in API Gateway profile — cannot submit travel fund application', 422, 'SALESFORCE_ID_NOT_FOUND', {
-        operation: 'submit_travel_fund_application',
-      });
+      throw new MicroserviceError(
+        'Salesforce ID not found in API Gateway profile — cannot submit travel fund application',
+        422,
+        SALESFORCE_ID_NOT_FOUND_ERROR,
+        {
+          operation: 'submit_travel_fund_application',
+        }
+      );
     }
 
     const targetUrl = `${apiGwAudience.replace(/\/+$/, '')}/user-service/v1/users/${serverUserId}/travelfundrequests`;

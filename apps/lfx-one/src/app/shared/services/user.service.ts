@@ -12,6 +12,7 @@ import {
   MEETING_SELF_GUEST_LOOKUP_TIMEOUT_MS,
   USER_MEETINGS_INCLUDE_ATTENDANCE,
   USER_PAST_MEETINGS_INCLUDE_ARTIFACTS,
+  USER_PROFILE_DATA_CACHE_TTL_MS,
 } from '@lfx-one/shared/constants';
 import {
   CdpProjectAffiliation,
@@ -39,7 +40,6 @@ import {
   ProfileUpdateRequest,
   ProfileVisibility,
   ProfileVisibilityUpdateRequest,
-  SalesforceIdResponse,
   SendEmailVerificationResponse,
   User,
   VerifyAndLinkEmailResponse,
@@ -134,8 +134,6 @@ export class UserService {
    * personal feed reconnect when it changes.
    */
   public readonly meetingFeedIdentity: Signal<string> = computed(() => `${this.user()?.sub ?? ''}\0${this.viewerUsername() ?? ''}`);
-  /** Cached Salesforce user ID from the API Gateway — null until first fetch */
-  public readonly apiGatewayUserId = signal<string | null>(null);
 
   private profileNameSaved = false;
   private readonly userMeetingsRefresh$ = new Subject<void>();
@@ -157,6 +155,10 @@ export class UserService {
   // One shared identities GET for every consumer on the page: the endpoint reconciles into CDP, so
   // each extra concurrent GET re-sends the same CDP identity writes (#4523).
   private userIdentities$: Observable<EnrichedIdentity[]> | null = null;
+  private userIdentitiesCachedAt = 0;
+  // The emails list, shared and reused like the identities above for USER_PROFILE_DATA_CACHE_TTL_MS (#6983).
+  private userEmails$: Observable<EmailManagementData> | null = null;
+  private userEmailsCachedAt = 0;
   // Per-chain destroy signals so that on user change we can tear down the old shareReplay
   // chain (which stays alive under refCount:false) instead of leaking abandoned subscriptions
   // to the refresh subjects. A fresh Subject is created for each new chain.
@@ -202,7 +204,7 @@ export class UserService {
         this.userPastMeetings$ = null;
         this.userPastMeetingsWithDetails$ = null;
         this.userLatestPastMeetings$ = null;
-        this.userIdentities$ = null;
+        this.clearProfileDataCaches();
       });
 
     // Client-only, one-time: user_metadata.picture isn't part of the OIDC claims transferred from
@@ -327,7 +329,26 @@ export class UserService {
    * Get current user's email management data from auth-service via NATS
    */
   public getUserEmails(): Observable<EmailManagementData> {
-    return this.http.get<EmailManagementData>('/api/profile/emails');
+    if (this.userEmails$ && Date.now() - this.userEmailsCachedAt < USER_PROFILE_DATA_CACHE_TTL_MS) {
+      return this.userEmails$;
+    }
+    const dropIfCurrent = (): void => {
+      // Guarded so a stale response can't drop a newer request.
+      if (this.userEmails$ === emails$) {
+        this.userEmails$ = null;
+      }
+    };
+    const emails$: Observable<EmailManagementData> = this.http.get<EmailManagementData>('/api/profile/emails').pipe(
+      // Never cache a failure — the next caller re-fetches.
+      catchError((error: unknown) => {
+        dropIfCurrent();
+        return throwError(() => error);
+      }),
+      shareReplay({ bufferSize: 1, refCount: false })
+    );
+    this.userEmails$ = emails$;
+    this.userEmailsCachedAt = Date.now();
+    return emails$;
   }
 
   /**
@@ -665,7 +686,7 @@ export class UserService {
    * tab in sync (LFXV2-2767).
    */
   public refreshUserIdentities(): void {
-    this.userIdentities$ = null;
+    this.clearProfileDataCaches();
     this.userIdentitiesRefresh$.next();
   }
 
@@ -776,10 +797,11 @@ export class UserService {
 
   /**
    * Get user's enriched identities (CDP cross-referenced with Auth0).
-   * Returns a shared, cached request that completes; refreshUserIdentities() invalidates it.
+   * Returns a shared, cached request that completes, reused for {@link USER_PROFILE_DATA_CACHE_TTL_MS};
+   * refreshUserIdentities() invalidates it.
    */
   public getIdentities(): Observable<EnrichedIdentity[]> {
-    if (!this.userIdentities$) {
+    if (!this.userIdentities$ || Date.now() - this.userIdentitiesCachedAt >= USER_PROFILE_DATA_CACHE_TTL_MS) {
       const dropIfCurrent = (): void => {
         // Guarded so a stale response can't drop a newer request.
         if (this.userIdentities$ === identities$) {
@@ -802,6 +824,7 @@ export class UserService {
         shareReplay({ bufferSize: 1, refCount: false })
       );
       this.userIdentities$ = identities$;
+      this.userIdentitiesCachedAt = Date.now();
     }
     return this.userIdentities$;
   }
@@ -828,7 +851,7 @@ export class UserService {
     // cached list may already be wrong either way.
     return this.http
       .patch<{ success: boolean }>(`/api/profile/identities/${encodeURIComponent(identityId)}`, body)
-      .pipe(tap({ next: () => (this.userIdentities$ = null), error: () => (this.userIdentities$ = null) }));
+      .pipe(tap({ next: () => this.clearProfileDataCaches(), error: () => this.clearProfileDataCaches() }));
   }
 
   /**
@@ -885,17 +908,16 @@ export class UserService {
   public verifyAndLinkEmail(email: string, otp: string): Observable<VerifyAndLinkEmailResponse> {
     return this.http.post<VerifyAndLinkEmailResponse>('/api/profile/identities/email/verify', { email, otp }).pipe(
       take(1),
-      // Callers outside the Identities tab (account settings) don't emit a refresh; drop the cache. On
+      // Callers outside the Identities tab (account settings) don't emit a refresh; drop the caches. On
       // failure too — the link may have landed before a later step failed.
-      tap({ next: () => (this.userIdentities$ = null), error: () => (this.userIdentities$ = null) })
+      tap({ next: () => this.clearProfileDataCaches(), error: () => this.clearProfileDataCaches() })
     );
   }
 
-  /**
-   * Fetches the current user's API Gateway profile (includes Salesforce ID).
-   */
-  public getSalesforceId(): Observable<SalesforceIdResponse> {
-    return this.http.get<SalesforceIdResponse>('/api/user/salesforce-id').pipe(take(1));
+  /** Drops the cached emails and identities together: an email or identity write can change either list (#6983). */
+  private clearProfileDataCaches(): void {
+    this.userIdentities$ = null;
+    this.userEmails$ = null;
   }
 
   private applyConfirmedMeetingRsvps(meetings: Meeting[], subject: string, saved: Map<string, MeetingRsvp[]>): Meeting[] {

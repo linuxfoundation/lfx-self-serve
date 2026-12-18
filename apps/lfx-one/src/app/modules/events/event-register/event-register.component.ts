@@ -19,6 +19,8 @@ import {
   EVENT_REGISTER_ATTRIBUTION_MAX_VALUE_LENGTH,
   EVENT_REGISTER_CANCEL_ERROR_MESSAGES,
   EVENT_REGISTER_CANCEL_REFUSAL_CODES,
+  EVENT_REGISTER_CONSENT_KEY,
+  EVENT_REGISTER_CONSENT_REQUIRED_MESSAGE,
   EVENT_REGISTER_CONTACT_FIELDS,
   EVENT_REGISTER_POLL_FAST_MS,
   EVENT_REGISTER_POLL_FAST_WINDOW_MS,
@@ -38,7 +40,7 @@ import {
   EventServiceRegistrationForm,
   EventServiceRegistrationStatus,
 } from '@lfx-one/shared/interfaces';
-import { mergeRegistrationTracking } from '@lfx-one/shared/utils';
+import { mergeRegistrationTracking, toSafeHttpsUrl } from '@lfx-one/shared/utils';
 import { distinctUntilChanged, firstValueFrom, map } from 'rxjs';
 
 /**
@@ -96,7 +98,14 @@ export class EventRegisterComponent {
     >
   );
   protected readonly answersGroup: FormGroup = new FormGroup({});
-  private readonly registration = new FormGroup({ ticketGroup: this.ticketGroup, contactGroup: this.contactGroup, answersGroup: this.answersGroup });
+  /** The one confirmation box that stands for every required consent on the form: ticking it agrees to each. */
+  protected readonly consentGroup = new FormGroup({ agree: new FormControl<boolean>(false, { nonNullable: true }) });
+  private readonly registration = new FormGroup({
+    ticketGroup: this.ticketGroup,
+    contactGroup: this.contactGroup,
+    answersGroup: this.answersGroup,
+    consentGroup: this.consentGroup,
+  });
 
   /** Ticket choices with their label computed once per form, not on every change-detection pass. */
   protected readonly ticketOptions = computed(() =>
@@ -110,19 +119,37 @@ export class EventRegisterComponent {
   protected readonly singleTicket = computed(() => (this.ticketOptions().length === 1 ? this.ticketOptions()[0] : null));
   /** Everything the question markup reads, built once per form or validation pass instead of calling methods during change detection. */
   protected readonly questionViews = computed(() =>
-    (this.form()?.questions ?? []).map((question, index) => ({
-      question,
-      trackId: `${this.formVersion()}:${question.id}`,
-      index,
-      key: this.qKey(index),
-      label: `${question.text}${question.required ? ' *' : ''}`,
-      choices: question.choices.map((choice, j) => ({ text: choice.text, key: this.choiceKey(index, j) })),
-      invalid: this.fieldErrors().has(question.id),
-      errorId: `event-register-error-${index}`,
-      errorText: this.fieldMessages()[question.id] ?? (question.required ? 'This question is required.' : 'Please check this answer.'),
-      submitting: this.view() === 'submitting',
-    }))
+    (this.form()?.questions ?? [])
+      .map((question, index) => ({
+        question,
+        trackId: `${this.formVersion()}:${question.id}`,
+        index,
+        key: this.qKey(index),
+        label: `${question.text}${question.required ? ' *' : ''}`,
+        choices: question.choices.map((choice, j) => ({ text: choice.text, key: this.choiceKey(index, j) })),
+        link: toSafeHttpsUrl(question.link)?.toString() ?? null,
+        invalid: this.fieldErrors().has(question.id),
+        errorId: `event-register-error-${index}`,
+        errorText: this.fieldMessages()[question.id] ?? (question.required ? 'This question is required.' : 'Please check this answer.'),
+        submitting: this.view() === 'submitting',
+      }))
+      .filter((view) => !this.isConsent(view.question))
   );
+  /** The confirmation box, shown when the form has a required consent, with the https links those consents carry. */
+  protected readonly consentView = computed(() => {
+    const consents = (this.form()?.questions ?? []).filter((q) => this.isConsent(q));
+    if (consents.length === 0) {
+      return null;
+    }
+    return {
+      links: consents.flatMap((q) => {
+        const link = toSafeHttpsUrl(q.link);
+        return link ? [{ id: q.id, text: q.text.replace(/\s+/g, ' ').trim(), link: link.toString() }] : [];
+      }),
+      invalid: this.fieldErrors().has(EVENT_REGISTER_CONSENT_KEY),
+      errorText: this.fieldMessages()[EVENT_REGISTER_CONSENT_KEY] ?? EVENT_REGISTER_CONSENT_REQUIRED_MESSAGE,
+    };
+  });
   /** Link for a paid ticket: the service's Cvent page with the campaign parameters kept. The sign-in hop is Cvent's / LFX's own. */
   protected readonly paidHandoffUrl = computed<string | null>(() => {
     const raw = this.selectedTicket()?.registration_url;
@@ -400,8 +427,17 @@ export class EventRegisterComponent {
 
   /** Rebuilds the controls for a (re)loaded form, keeping what the person typed only where it is still valid for the new form. */
   private applyForm(next: EventServiceRegistrationForm): void {
-    const previous = new Map((this.form()?.questions ?? []).map((q, i) => [q.id, { type: q.type, values: this.answerValues(q, i) }]));
+    // A consent's answer comes from the confirmation box, never kept for its question: a consent that turns optional starts unticked.
+    const previous = new Map(
+      (this.form()?.questions ?? []).flatMap((q, i) => (this.isConsent(q) ? [] : [[q.id, { type: q.type, values: this.answerValues(q, i) }] as const]))
+    );
     const previousTicket = this.selectedTicketId();
+    // Agreement covers the consents the person saw, their links and agreement text included: a form whose consents changed asks again.
+    const consentIds = (questions: EventServiceFormQuestion[]): string =>
+      JSON.stringify(questions.filter((q) => this.isConsent(q)).map((q) => [q.id, q.text, q.link ?? '', q.choices[0]?.text ?? '']));
+    if (consentIds(this.form()?.questions ?? []) !== consentIds(next.questions)) {
+      this.consentGroup.controls.agree.setValue(false, { emitEvent: false });
+    }
 
     Object.keys(this.answersGroup.controls).forEach((name) => this.answersGroup.removeControl(name));
     this.formVersion.update((v) => v + 1);
@@ -410,6 +446,9 @@ export class EventRegisterComponent {
       // A kept answer must still be a choice the question offers, and the question type must be the one it was typed against.
       const kept = old && old.type === question.type ? old.values : [];
       const values = question.choices.length > 0 ? kept.filter((v) => question.choices.some((c) => c.text === v)) : kept;
+      if (this.isConsent(question)) {
+        return; // answered by the confirmation box
+      }
       if (question.type === 'MultiChoice') {
         question.choices.forEach((choice, j) => this.answersGroup.addControl(this.choiceKey(i, j), new FormControl(values.includes(choice.text))));
       } else if (question.type === 'SingleChoice') {
@@ -435,6 +474,14 @@ export class EventRegisterComponent {
     this.selectedTicketId.set(key);
   }
 
+  /**
+   * A required consent, as the event service lists one: a MultiChoice question whose only choice is the agreement, such as "I agree", that the
+   * event's configuration marks required. An optional one-choice question (an opt-in, or any other single checkbox) keeps its own checkbox.
+   */
+  private isConsent(question: EventServiceFormQuestion): boolean {
+    return question.required && question.type === 'MultiChoice' && question.choices.length === 1;
+  }
+
   private qKey(index: number): string {
     return `q${index}`;
   }
@@ -445,6 +492,9 @@ export class EventRegisterComponent {
 
   /** What the person answered, as the service wants it: text as typed (blank is no answer), the chosen text, or every ticked choice text. */
   private answerValues(question: EventServiceFormQuestion, index: number): string[] {
+    if (this.isConsent(question)) {
+      return this.consentGroup.controls.agree.value ? [question.choices[0].text] : [];
+    }
     if (question.type === 'MultiChoice') {
       return question.choices.filter((_, j) => this.answersGroup.controls[this.choiceKey(index, j)]?.value === true).map((c) => c.text);
     }
@@ -681,7 +731,13 @@ export class EventRegisterComponent {
         }
       }
     }
+    if (form.questions.some((q) => this.isConsent(q)) && !this.consentGroup.controls.agree.value) {
+      problems[EVENT_REGISTER_CONSENT_KEY] = EVENT_REGISTER_CONSENT_REQUIRED_MESSAGE;
+    }
     form.questions.forEach((question, i) => {
+      if (this.isConsent(question)) {
+        return; // checked as the confirmation box above
+      }
       const values = this.answerValues(question, i);
       if (question.required && values.length === 0) {
         problems[question.id] = 'This question is required.';

@@ -1,0 +1,304 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import {
+  META_BRAND_SAFETY_KEYS,
+  META_BRAND_SAFETY_LEVELS,
+  META_BRAND_SAFETY_TIERS,
+  META_CREATE_CONTROL_OFF_MESSAGES,
+  META_CREATE_CONTROL_FAILED_MESSAGES,
+  META_CREATE_CONTROL_PENDING_MESSAGES,
+  META_CREATE_CONTROL_UNSAVED_MESSAGES,
+  META_MAX_EXCLUDED_PUBLISHER_LISTS,
+  META_NUMERIC_ID_PATTERN,
+  META_PUBLISHER_BLOCK_LISTS_REASONS,
+  META_SPEND_CAP_MAX_MINOR_UNITS,
+  META_SPEND_CAP_MIN_USD,
+} from '../constants/campaign.constants';
+import type {
+  MetaBrandSafety,
+  MetaBrandSafetyLevel,
+  MetaBrandSafetyTier,
+  CampaignListResult,
+  MetaConfigRefusal,
+  MetaCreateCapabilities,
+  MetaCreateControlKey,
+  MetaCreateControlsCheck,
+  MetaCreateControls,
+  MetaCreateControlsDraft,
+  MetaCreateControlsEnabled,
+  MetaPublisherBlockListOption,
+  MetaPublisherBlockListPickerState,
+  MetaPublisherBlockListPickerView,
+  MetaPublisherBlockListsResult,
+} from '../interfaces/campaign.interface';
+
+/**
+ * The Meta create controls of #7418: the campaign spend cap and the ad set's brand safety (brief E7,
+ * lfx-v2-campaign-service#848) and Advantage+ creative (brief E8, #844). The create route and the Implement tab hold a
+ * create to the same rules, so a bad value is caught before Create rather than by campaign-service.
+ */
+
+/** Every control, from the record the compiler holds complete, so a new one cannot slip past the present-while-off refusal. */
+const CONTROL_KEYS = Object.keys(META_CREATE_CONTROL_OFF_MESSAGES) as MetaCreateControlKey[];
+
+/** What holds Create for a control the page has no answer on, by where the check stands. */
+const CHECK_MESSAGES: Readonly<Record<MetaCreateControlsCheck, Readonly<Record<MetaCreateControlKey, string>>>> = {
+  pending: META_CREATE_CONTROL_PENDING_MESSAGES,
+  unsaved: META_CREATE_CONTROL_UNSAVED_MESSAGES,
+  failed: META_CREATE_CONTROL_FAILED_MESSAGES,
+};
+
+/** A typed spend cap: digits, then at most two decimals. */
+const SPEND_CAP_TEXT_PATTERN = /^\d+(\.\d{1,2})?$/;
+
+const LEVEL_SHAPE_MESSAGE = `Use ${META_BRAND_SAFETY_TIERS.map((t) => `${t.tier}_`).join(', ')} with ${META_BRAND_SAFETY_LEVELS.map((l) => l.level).join(', ')}.`;
+
+function plainRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
+/** The tier of a `<TIER>_<LEVEL>` content filter level, matched ignoring case as campaign-service does, or `null` when unknown. */
+function filterLevelTier(raw: string): MetaBrandSafetyTier | null {
+  const value = raw.trim().toUpperCase();
+  for (const { tier } of META_BRAND_SAFETY_TIERS) {
+    if (META_BRAND_SAFETY_LEVELS.some(({ level }) => value === `${tier}_${level}`)) return tier;
+  }
+  return null;
+}
+
+/** The #7418 capabilities of a list read, each `null` (unanswered) when the read is absent or predates it. */
+export function metaCreateCapabilities(
+  result: Pick<CampaignListResult, 'metaPixelListEnabled' | 'metaSpendCapEnabled' | 'metaBrandSafetyEnabled' | 'metaAdvantageCreativeEnabled'> | null
+): MetaCreateCapabilities {
+  return {
+    pixelList: result?.metaPixelListEnabled ?? null,
+    spendCap: result?.metaSpendCapEnabled ?? null,
+    brandSafety: result?.metaBrandSafetyEnabled ?? null,
+    advantageCreative: result?.metaAdvantageCreativeEnabled ?? null,
+  };
+}
+
+/** An empty draft: no spend cap, no content filter level, no block list, Advantage+ creative off. Sends nothing. */
+export function emptyMetaCreateControlsDraft(): MetaCreateControlsDraft {
+  return { spendCap: '', contentFilterLevels: {}, excludedPublisherListIds: [], advantageCreative: false };
+}
+
+/** Why a spend cap cannot be sent, or `null`. */
+function spendCapRefusal(value: unknown): string | null {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return 'The spend cap must be an amount above 0.';
+  const minor = Math.round(value * 100);
+  // Checked first: a number this large has no exact cents, so the cent check below would misname it.
+  if (minor >= META_SPEND_CAP_MAX_MINOR_UNITS) return 'The spend cap is too large.';
+  // An exact round trip, as `isWholeMultiple` in campaign-bidding.utils.ts: campaign-service refuses any finer amount.
+  if (minor / 100 !== value) return "The spend cap can't be finer than a cent.";
+  if (value < META_SPEND_CAP_MIN_USD) return `Meta's smallest spend cap is ${META_SPEND_CAP_MIN_USD} USD.`;
+  return null;
+}
+
+/** Why a brand-safety block cannot be sent, as a refusal naming the field, or `null`. */
+function brandSafetyRefusal(value: unknown): MetaConfigRefusal | null {
+  const field = 'metaConfig.brandSafety';
+  const block = plainRecord(value);
+  if (!block) return { field, message: 'Brand safety must be an object.' };
+  const unknownKey = Object.keys(block).find((key) => !(META_BRAND_SAFETY_KEYS as readonly string[]).includes(key));
+  if (unknownKey !== undefined) return { field: `${field}.${unknownKey}`, message: `Send only ${META_BRAND_SAFETY_KEYS.join(' and ')}, spelled exactly.` };
+  const levels = block['contentFilterLevels'];
+  if (levels !== undefined && levels !== null) {
+    const levelsField = `${field}.contentFilterLevels`;
+    if (!Array.isArray(levels)) return { field: levelsField, message: 'Content filter levels must be a list.' };
+    const tiers = new Map<MetaBrandSafetyTier, string>();
+    for (const level of levels as unknown[]) {
+      const tier = typeof level === 'string' ? filterLevelTier(level) : null;
+      if (tier === null) return { field: levelsField, message: LEVEL_SHAPE_MESSAGE };
+      const upper = (level as string).trim().toUpperCase();
+      const held = tiers.get(tier);
+      if (held !== undefined && held !== upper) return { field: levelsField, message: 'Pick one content filter level per placement group.' };
+      tiers.set(tier, upper);
+    }
+  }
+  const ids = block['excludedPublisherListIds'];
+  if (ids !== undefined && ids !== null) {
+    const idsField = `${field}.excludedPublisherListIds`;
+    if (!Array.isArray(ids)) return { field: idsField, message: 'Block lists must be a list of ids.' };
+    if (!(ids as unknown[]).every((id) => typeof id === 'string' && META_NUMERIC_ID_PATTERN.test(id.trim()))) {
+      return { field: idsField, message: 'Each block list id must be a number.' };
+    }
+    if (new Set((ids as string[]).map((id) => id.trim())).size > META_MAX_EXCLUDED_PUBLISHER_LISTS) {
+      return { field: idsField, message: `Exclude at most ${META_MAX_EXCLUDED_PUBLISHER_LISTS} block lists.` };
+    }
+  }
+  return null;
+}
+
+/**
+ * Why `raw`'s spend cap, brand safety or Advantage+ creative cannot be sent, or `null`. Typed runtime checks, since the
+ * create route has no body validator; absent or null is "not set". In this order: a control present while this
+ * deployment does not send it (never a silent drop; `advantageCreative: false` is the default and passes), then each
+ * value against campaign-service's rules.
+ */
+export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCreateControlKey, boolean>): MetaConfigRefusal | null {
+  const meta = plainRecord(raw);
+  if (!meta) return null;
+  for (const key of CONTROL_KEYS) {
+    const value = meta[key];
+    if (value === undefined || value === null || enabled[key]) continue;
+    if (key === 'advantageCreative' && value === false) continue;
+    return { field: `metaConfig.${key}`, message: META_CREATE_CONTROL_OFF_MESSAGES[key] };
+  }
+  if (meta['spendCap'] !== undefined && meta['spendCap'] !== null) {
+    const message = spendCapRefusal(meta['spendCap']);
+    if (message !== null) return { field: 'metaConfig.spendCap', message };
+  }
+  if (meta['brandSafety'] !== undefined && meta['brandSafety'] !== null) {
+    const refusal = brandSafetyRefusal(meta['brandSafety']);
+    if (refusal !== null) return refusal;
+  }
+  const advantage = meta['advantageCreative'];
+  if (advantage !== undefined && advantage !== null && typeof advantage !== 'boolean') {
+    return { field: 'metaConfig.advantageCreative', message: 'Advantage+ creative must be on or off.' };
+  }
+  return null;
+}
+
+/**
+ * The #7418 fields a create forwards from a `raw` that passed {@link metaCreateControlsRefusal}: the spend cap as sent;
+ * brand safety with its levels upper-cased and its ids trimmed, each de-duplicated, empty lists dropped and an empty block
+ * left out; Advantage+ creative only when on, since off is campaign-service's default.
+ */
+export function compactMetaCreateControls(raw: unknown): MetaCreateControls {
+  const meta = plainRecord(raw);
+  if (!meta) return {};
+  const out: MetaCreateControls = {};
+  if (typeof meta['spendCap'] === 'number') out.spendCap = meta['spendCap'];
+  const block = plainRecord(meta['brandSafety']);
+  if (block) {
+    const brandSafety: MetaBrandSafety = {};
+    const levels = Array.isArray(block['contentFilterLevels']) ? (block['contentFilterLevels'] as string[]).map((level) => level.trim().toUpperCase()) : [];
+    const ids = Array.isArray(block['excludedPublisherListIds']) ? (block['excludedPublisherListIds'] as string[]).map((id) => id.trim()) : [];
+    if (levels.length > 0) brandSafety.contentFilterLevels = [...new Set(levels)];
+    if (ids.length > 0) brandSafety.excludedPublisherListIds = [...new Set(ids)];
+    if (brandSafety.contentFilterLevels || brandSafety.excludedPublisherListIds) out.brandSafety = brandSafety;
+  }
+  if (meta['advantageCreative'] === true) out.advantageCreative = true;
+  return out;
+}
+
+/** Whether `raw` names Publisher Block Lists of the shared ad account, which only `global_marketing_ops` may send (#848). */
+export function metaCreateControlsNameBlockLists(raw: unknown): boolean {
+  const ids = plainRecord(plainRecord(raw)?.['brandSafety'])?.['excludedPublisherListIds'];
+  return Array.isArray(ids) && ids.length > 0;
+}
+
+/** The #7418 controls a draft asks for, before any flag: what the tab would send if every control were on. */
+function metaCreateControlsRequested(draft: MetaCreateControlsDraft): MetaCreateControls {
+  const out: MetaCreateControls = {};
+  const cap = draft.spendCap.trim();
+  // Plain decimal text only: `Number` would read `0x100` as 256 or `1e3` as 1000, a cap the operator never typed.
+  if (cap !== '') out.spendCap = SPEND_CAP_TEXT_PATTERN.test(cap) ? Number(cap) : Number.NaN;
+  const levels = META_BRAND_SAFETY_TIERS.flatMap(({ tier }) => {
+    const level: MetaBrandSafetyLevel | undefined = draft.contentFilterLevels[tier];
+    return level === undefined ? [] : [`${tier}_${level}`];
+  });
+  if (levels.length > 0 || draft.excludedPublisherListIds.length > 0) {
+    out.brandSafety = {
+      ...(levels.length > 0 ? { contentFilterLevels: levels } : {}),
+      ...(draft.excludedPublisherListIds.length > 0 ? { excludedPublisherListIds: [...draft.excludedPublisherListIds] } : {}),
+    };
+  }
+  if (draft.advantageCreative) out.advantageCreative = true;
+  return out;
+}
+
+/** The #7418 fields a create carries from the draft: each only on its explicit yes. Anything else holds Create ({@link metaCreateControlsDraftRefusal}). */
+export function metaCreateControlsForCreate(draft: MetaCreateControlsDraft, enabled: MetaCreateControlsEnabled): MetaCreateControls {
+  const requested = metaCreateControlsRequested(draft);
+  const out: MetaCreateControls = {};
+  if (requested.spendCap !== undefined && enabled.spendCap === true) out.spendCap = requested.spendCap;
+  if (requested.brandSafety !== undefined && enabled.brandSafety === true) out.brandSafety = requested.brandSafety;
+  if (requested.advantageCreative === true && enabled.advantageCreative === true) out.advantageCreative = true;
+  return out;
+}
+
+/** Whether the draft holds a control the page has no answer on yet: the only case a capability Retry can change. */
+export function metaCreateControlsUnanswered(draft: MetaCreateControlsDraft, enabled: MetaCreateControlsEnabled): boolean {
+  const requested = metaCreateControlsRequested(draft);
+  return CONTROL_KEYS.some((key) => {
+    const held = key === 'advantageCreative' ? requested.advantageCreative === true : requested[key] !== undefined;
+    return held && enabled[key] === null;
+  });
+}
+
+/**
+ * Why the draft's spend cap, brand safety or Advantage+ creative holds Create, or `null`: one the page is still checking, one this
+ * deployment answered no to (never dropped; clear it), else the create route's own rules ({@link metaCreateControlsRefusal}).
+ */
+export function metaCreateControlsDraftRefusal(
+  draft: MetaCreateControlsDraft,
+  enabled: MetaCreateControlsEnabled,
+  check: MetaCreateControlsCheck = 'pending'
+): string | null {
+  const requested = metaCreateControlsRequested(draft);
+  const unanswered = CONTROL_KEYS.find((key) => {
+    const held = key === 'advantageCreative' ? requested.advantageCreative === true : requested[key] !== undefined;
+    return held && enabled[key] === null;
+  });
+  if (unanswered !== undefined) return CHECK_MESSAGES[check][unanswered];
+  const flags = { spendCap: enabled.spendCap === true, brandSafety: enabled.brandSafety === true, advantageCreative: enabled.advantageCreative === true };
+  return metaCreateControlsRefusal(requested, flags)?.message ?? null;
+}
+
+/** Whether the tab shows each #7418 control: on its explicit yes, or while the draft still holds a value for it, so it can be cleared. */
+export function metaCreateControlsShown(draft: MetaCreateControlsDraft, enabled: MetaCreateControlsEnabled): Record<MetaCreateControlKey, boolean> {
+  const requested = metaCreateControlsRequested(draft);
+  return {
+    spendCap: enabled.spendCap === true || requested.spendCap !== undefined,
+    brandSafety: enabled.brandSafety === true || requested.brandSafety !== undefined,
+    advantageCreative: enabled.advantageCreative === true || requested.advantageCreative === true,
+  };
+}
+
+/**
+ * campaign-service's block list read (`GET /projects/{project_id}/meta-ads/publisher-block-lists`), camel-cased, or `null`
+ * when unreadable (no `block_lists` array). A row with a non-numeric id is dropped, a repeated id offered once, and
+ * upstream order (by name) kept.
+ */
+export function metaPublisherBlockListsFromPayload(payload: unknown): MetaPublisherBlockListsResult | null {
+  const body = plainRecord(payload);
+  if (!body || !Array.isArray(body['block_lists'])) return null;
+  const seen = new Set<string>();
+  const blockLists: MetaPublisherBlockListOption[] = [];
+  for (const row of body['block_lists'] as unknown[]) {
+    const list = plainRecord(row);
+    const id = list?.['id'];
+    if (!list || typeof id !== 'string' || !META_NUMERIC_ID_PATTERN.test(id) || seen.has(id)) continue;
+    seen.add(id);
+    blockLists.push({ id, name: typeof list['name'] === 'string' ? list['name'] : '' });
+  }
+  return { accountId: typeof body['account_id'] === 'string' ? body['account_id'] : '', blockLists, blockListCount: blockLists.length };
+}
+
+/** Why the block lists cannot be offered for a failed read with this HTTP status: the 403 without `global_marketing_ops`, or any other failure. */
+export function metaPublisherBlockListPickerReason(status: number): string {
+  return status === 403 ? META_PUBLISHER_BLOCK_LISTS_REASONS.restricted : META_PUBLISHER_BLOCK_LISTS_REASONS.failed;
+}
+
+/**
+ * What the block list picker shows: a multi-select over the listed block lists (each `name (id)`, or the id alone),
+ * keeping every held id the list lacks as its own option so it stays visible and can be removed; otherwise why not. A
+ * failed or empty read still shows the held ids, so they can be cleared.
+ */
+export function metaPublisherBlockListPickerView(state: MetaPublisherBlockListPickerState, heldIds: readonly string[]): MetaPublisherBlockListPickerView {
+  if (state.status === 'loading' || state.status === 'idle') return { mode: 'loading', choices: [], note: null };
+  const listed = state.status === 'loaded' ? state.blockLists : [];
+  const choices = listed.map((list) => {
+    const name = list.name.trim();
+    return { value: list.id, label: name === '' || name === list.id ? list.id : `${name} (${list.id})` };
+  });
+  for (const id of heldIds) {
+    if (!listed.some((list) => list.id === id)) choices.push({ value: id, label: `Block list ${id} (not listed)` });
+  }
+  let note = state.reason;
+  if (state.status === 'loaded') note = listed.length === 0 ? META_PUBLISHER_BLOCK_LISTS_REASONS.empty : null;
+  return { mode: choices.length > 0 ? 'select' : 'note', choices, note };
+}

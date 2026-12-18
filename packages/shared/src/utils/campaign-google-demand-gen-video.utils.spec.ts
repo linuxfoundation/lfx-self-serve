@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { googleDemandGenVideoCreativeRefusal, googleDemandGenVideoIdsRefusal } from './campaign-google-demand-gen-video.utils';
+import { googleDemandGenVideoCreativeRefusal, googleDemandGenVideoIdsRefusal, googleDemandGenVideoListProblem } from './campaign-google-demand-gen-video.utils';
 
 /** A video ad campaign-service accepts: one of everything required, at the widths Google allows. */
 const VALID = {
@@ -55,7 +55,8 @@ describe('googleDemandGenVideoCreativeRefusal', () => {
     ['a logo URL with no host', { ...VALID, logoImages: ['https:///logo.png'] }, 'well-formed https image URL'],
     ['a logo URL whose authority is only credentials', { ...VALID, logoImages: ['https://user@/logo.png'] }, 'well-formed https image URL'],
     ['an opaque https logo', { ...VALID, logoImages: ['https:cdn.example/logo.png'] }, 'well-formed https image URL'],
-    ['a logo stored-image ref with a blank id', { ...VALID, logoImages: [{ imageAssetId: '  ' }] }, 'well-formed https image URL'],
+    // The BFF drops a blank-id ref before the wire (googleImageRefList), so upstream sees no logo at all.
+    ['a logo stored-image ref with a blank id', { ...VALID, logoImages: [{ imageAssetId: '  ' }] }, 'needs exactly one logo image, and 0 are set'],
     ['a logo URL whose port is not digits', { ...VALID, logoImages: ['https://cdn.example:abc/logo.png'] }, 'well-formed https image URL'],
     ['a logo URL with a bad escape in the path', { ...VALID, logoImages: ['https://cdn.example/%ZZ.png'] }, 'well-formed https image URL'],
     ['a logo URL with a bad escape in the fragment', { ...VALID, logoImages: ['https://cdn.example/logo.png#%G1'] }, 'well-formed https image URL'],
@@ -128,5 +129,30 @@ describe('googleDemandGenVideoCreativeRefusal', () => {
 
   it('judges the videos first, as upstream does, so a bad id is named before a missing logo', () => {
     expect(googleDemandGenVideoCreativeRefusal({ ...VALID, youtubeVideoIds: ['bad id'], logoImages: [] })).toContain('not a YouTube video ID');
+  });
+});
+
+describe('googleDemandGenVideoListProblem', () => {
+  // #7387: one field's verdict is the judge's sentence for the same entries, so the tab's field and the
+  // judge cannot disagree; only the floors (an empty field) are the judge's alone.
+  it.each<[string, 'logoImages' | 'headlines' | 'youtubeVideoIds', unknown[]]>([
+    ['two logos', 'logoImages', ['https://cdn.example/a.png', { imageAssetId: '11111111-0000-4000-8000-000000000001' }]],
+    ['a malformed logo', 'logoImages', ['http://cdn.example/a.png']],
+    ['one logo with a blank beside it', 'logoImages', ['https://cdn.example/a.png', '\u0085']],
+    ['a repeat before a long line', 'headlines', ['Join', 'JOIN', 'h'.repeat(41)]],
+    ['a long line before a repeat', 'headlines', ['h'.repeat(41), 'Join', 'JOIN']],
+    ['a repeat past a line Go trims away', 'headlines', ['Join', '\u0085', 'JOIN']],
+    ['six headlines', 'headlines', ['a', 'b', 'c', 'd', 'e', 'f']],
+    ['distinct headlines', 'headlines', ['a', 'b']],
+    ['a repeated YouTube id', 'youtubeVideoIds', ['dQw4w9WgXcQ', 'dQw4w9WgXcQ']],
+    ['a YouTube link', 'youtubeVideoIds', ['https://www.youtube.com/watch?v=dQw4w9WgXcQ']],
+  ])('%s', (_name, control, value) => {
+    expect(googleDemandGenVideoListProblem(control, value)).toBe(googleDemandGenVideoCreativeRefusal({ ...VALID, [control]: value }));
+  });
+
+  it('leaves an empty field to the floors', () => {
+    expect(googleDemandGenVideoListProblem('logoImages', [])).toBeNull();
+    expect(googleDemandGenVideoListProblem('headlines', [])).toBeNull();
+    expect(googleDemandGenVideoListProblem('youtubeVideoIds', ['  '])).toBeNull();
   });
 });

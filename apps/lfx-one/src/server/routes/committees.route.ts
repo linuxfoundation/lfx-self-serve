@@ -6,7 +6,7 @@ import { Router } from 'express';
 import { CommitteeActivityController } from '../controllers/committee-activity.controller';
 import { CommitteeController } from '../controllers/committee.controller';
 import { CommitteeEngagementController } from '../controllers/committee-engagement.controller';
-import { committeeMemberAccountLookupRateLimiter } from '../middleware/rate-limit.middleware';
+import { committeeInviteAccountReconcileRateLimiter, committeeMemberAccountLookupRateLimiter } from '../middleware/rate-limit.middleware';
 import { uploadBodyParser } from '../middleware/upload-body.middleware';
 
 const router = Router();
@@ -50,6 +50,12 @@ router.get('/:uid/activity', (req, res, next) => committeeActivityController.get
 // ── Invite routes (invite-by-email add-member) ───────────────────────────────
 router.get('/:id/invites', (req, res, next) => committeeController.getCommitteeInvites(req, res, next));
 router.post('/:id/invites', (req, res, next) => committeeController.createCommitteeInvite(req, res, next));
+// Revokes pending invites for the same LF account after a direct add (#7277): writer-gated in the controller,
+// throttled per user here because one call fans out to several directory lookups. Registered before the
+// /:id/invites/:inviteId routes.
+router.post('/:id/invites/account-reconcile', committeeInviteAccountReconcileRateLimiter, (req, res, next) =>
+  committeeController.reconcileCommitteeInviteAccounts(req, res, next)
+);
 router.delete('/:id/invites/:inviteId', (req, res, next) => committeeController.revokeCommitteeInvite(req, res, next));
 router.post('/:id/invites/:inviteId/accept', (req, res, next) => committeeController.acceptCommitteeInvite(req, res, next));
 router.post('/:id/invites/:inviteId/decline', (req, res, next) => committeeController.declineCommitteeInvite(req, res, next));

@@ -98,3 +98,5 @@ export const PERSON_KEY_PATTERN = /^(cdp:)?[A-Za-z0-9_-]{4,128}$/;
 export const GITHUB_ACCOUNT_NAME_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
 
 export const GITHUB_REPOSITORY_ID_PATTERN = /^\d{1,20}$/;
+
+export const GITLAB_GROUP_URL_PATTERN = /^https:\/\/gitlab\.com\/([\w.-]+(?:\/[\w.-]+)*)\/?$/i;

@@ -30,6 +30,7 @@ const { getEffectiveEmailMock, assertCommitteeWriteMock, committeeSvc } = vi.hoi
     bulkCreateCommitteeMembers: vi.fn(),
     withdrawApplication: vi.fn(),
     lookupMemberAccountByEmail: vi.fn(),
+    reconcileAccountInvites: vi.fn(),
   },
 }));
 
@@ -42,6 +43,7 @@ vi.mock('@lfx-one/shared/constants', async () => {
   return {
     ALLOWED_FILE_TYPES: [],
     MEMBER_IMPORT_BULK_CHUNK_SIZE_MAX: 100,
+    COMMITTEE_INVITE_ACCOUNT_RECONCILE_MAX_ITEMS: 100,
     DOCUMENT_DELETE_TYPES: documentConstants.DOCUMENT_DELETE_TYPES,
     COMMITTEE_DOCUMENT_NAME_MAX_LENGTH: documentConstants.COMMITTEE_DOCUMENT_NAME_MAX_LENGTH,
     DOCUMENT_UPDATE_TYPES: documentConstants.DOCUMENT_UPDATE_TYPES,
@@ -984,6 +986,113 @@ describe('CommitteeController.lookupCommitteeMemberAccount (#7229)', () => {
     const { req, res, next } = buildLookupReqRes({ email: EMAIL });
 
     await controller.lookupCommitteeMemberAccount(req, res, next);
+
+    expect(next).toHaveBeenCalledWith(outage);
+    expect(res.json).not.toHaveBeenCalled();
+  });
+});
+
+describe('CommitteeController.reconcileCommitteeInviteAccounts (#7277)', () => {
+  const MEMBER_EMAIL = 'ada@acme-motors.example';
+  const VALID_BODY = { member_emails: [MEMBER_EMAIL], invite_uids: [INVITE_ID] };
+
+  let controller: CommitteeController;
+
+  function buildReconcileReqRes(body: unknown, id: string = COMMITTEE_ID) {
+    const req: any = { params: { id }, body, query: {}, path: '/test', log: {} };
+    const res: any = { json: vi.fn(), status: vi.fn().mockReturnThis() };
+    return { req, res, next: vi.fn() };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    controller = new CommitteeController();
+    assertCommitteeWriteMock.mockResolvedValue(undefined);
+  });
+
+  it.each([
+    ['a committee id that is not a UUID', VALID_BODY, `${COMMITTEE_ID}/../other`, 'id'],
+    ['missing member emails', { invite_uids: [INVITE_ID] }, COMMITTEE_ID, 'member_emails'],
+    ['a string instead of a member email list', { ...VALID_BODY, member_emails: MEMBER_EMAIL }, COMMITTEE_ID, 'member_emails'],
+    ['an empty member email list', { ...VALID_BODY, member_emails: [] }, COMMITTEE_ID, 'member_emails'],
+    ['a partial member email', { ...VALID_BODY, member_emails: ['ada@acme'] }, COMMITTEE_ID, 'member_emails'],
+    ['a non-string member email', { ...VALID_BODY, member_emails: [42] }, COMMITTEE_ID, 'member_emails'],
+    [
+      'too many member emails',
+      { ...VALID_BODY, member_emails: Array.from({ length: 101 }, (_, i) => `member${i}@acme-motors.example`) },
+      COMMITTEE_ID,
+      'member_emails',
+    ],
+    ['missing invite uids', { member_emails: [MEMBER_EMAIL] }, COMMITTEE_ID, 'invite_uids'],
+    ['an empty invite uid list', { ...VALID_BODY, invite_uids: [] }, COMMITTEE_ID, 'invite_uids'],
+    ['an invite uid that is not a UUID', { ...VALID_BODY, invite_uids: ['invite-1'] }, COMMITTEE_ID, 'invite_uids'],
+    ['too many invite uids', { ...VALID_BODY, invite_uids: Array.from({ length: 101 }, () => INVITE_ID) }, COMMITTEE_ID, 'invite_uids'],
+  ])('rejects %s with a 400 before the write gate or any lookup', async (_label, body, id, field) => {
+    const { req, res, next } = buildReconcileReqRes(body, id);
+
+    await controller.reconcileCommitteeInviteAccounts(req, res, next);
+
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400, validationErrors: [expect.objectContaining({ field })] }));
+    expect(assertCommitteeWriteMock).not.toHaveBeenCalled();
+    expect(committeeSvc.reconcileAccountInvites).not.toHaveBeenCalled();
+    expect(res.json).not.toHaveBeenCalled();
+  });
+
+  it('accepts lists at the cap', async () => {
+    committeeSvc.reconcileAccountInvites.mockResolvedValueOnce({ revoked: 0, unresolved: 0, failed: 0 });
+    const emails = Array.from({ length: 100 }, (_, i) => `member${i}@acme-motors.example`);
+    const { req, res, next } = buildReconcileReqRes({ member_emails: emails, invite_uids: Array.from({ length: 100 }, () => INVITE_ID) });
+
+    await controller.reconcileCommitteeInviteAccounts(req, res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(res.json).toHaveBeenCalledWith({ revoked: 0, unresolved: 0, failed: 0 });
+  });
+
+  it('sends a non-writer to next with the 403 and never reconciles', async () => {
+    const forbidden = new AuthorizationError('You do not have permission to manage this group');
+    assertCommitteeWriteMock.mockRejectedValueOnce(forbidden);
+    const { req, res, next } = buildReconcileReqRes(VALID_BODY);
+
+    await controller.reconcileCommitteeInviteAccounts(req, res, next);
+
+    expect(assertCommitteeWriteMock).toHaveBeenCalledWith(req, COMMITTEE_ID, 'reconcile_committee_invite_accounts');
+    expect(next).toHaveBeenCalledWith(forbidden);
+    expect(committeeSvc.reconcileAccountInvites).not.toHaveBeenCalled();
+    expect(res.json).not.toHaveBeenCalled();
+  });
+
+  it('checks write access first, then answers with the counts only', async () => {
+    committeeSvc.reconcileAccountInvites.mockResolvedValueOnce({ revoked: 1, unresolved: 0, failed: 0, email: MEMBER_EMAIL, username: 'ada-lovelace' });
+    const { req, res, next } = buildReconcileReqRes(VALID_BODY);
+
+    await controller.reconcileCommitteeInviteAccounts(req, res, next);
+
+    expect(assertCommitteeWriteMock.mock.invocationCallOrder[0]).toBeLessThan(committeeSvc.reconcileAccountInvites.mock.invocationCallOrder[0]);
+    expect(committeeSvc.reconcileAccountInvites).toHaveBeenCalledWith(req, COMMITTEE_ID, [MEMBER_EMAIL], [INVITE_ID]);
+    expect(res.json).toHaveBeenCalledWith({ revoked: 1, unresolved: 0, failed: 0 });
+    expect(Object.keys(res.json.mock.calls[0][0])).toEqual(['revoked', 'unresolved', 'failed']);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('never logs the emails', async () => {
+    committeeSvc.reconcileAccountInvites.mockResolvedValueOnce({ revoked: 1, unresolved: 0, failed: 0 });
+    const { logger } = await import('../services/logger.service');
+    const { req, res, next } = buildReconcileReqRes(VALID_BODY);
+
+    await controller.reconcileCommitteeInviteAccounts(req, res, next);
+
+    const logged = JSON.stringify([vi.mocked(logger.startOperation).mock.calls[0][2], vi.mocked(logger.success).mock.calls[0][3]]);
+    expect(logged).toContain('"revoked":1');
+    expect(logged).not.toContain('acme-motors.example');
+  });
+
+  it('sends an invite-list failure to next', async () => {
+    const outage = new Error('query service unavailable');
+    committeeSvc.reconcileAccountInvites.mockRejectedValueOnce(outage);
+    const { req, res, next } = buildReconcileReqRes(VALID_BODY);
+
+    await controller.reconcileCommitteeInviteAccounts(req, res, next);
 
     expect(next).toHaveBeenCalledWith(outage);
     expect(res.json).not.toHaveBeenCalled();

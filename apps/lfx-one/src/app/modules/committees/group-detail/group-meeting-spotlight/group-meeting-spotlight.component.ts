@@ -45,7 +45,7 @@ import { CommitteeMeetingsHomeFeed, MEETINGS_HOME_COMMITTEE } from './committee-
   ],
   templateUrl: './group-meeting-spotlight.component.html',
   // The cards read this named container for their stacked and narrow layouts.
-  host: { class: 'block @container/meeting-spotlight' },
+  host: { class: 'block @container/meeting-spotlight', '[class.hidden]': 'noMeetings()' },
 })
 export class GroupMeetingSpotlightComponent {
   protected readonly store = inject(MeetingsHomeStore);
@@ -64,6 +64,7 @@ export class GroupMeetingSpotlightComponent {
   });
   protected readonly noUpcoming: Signal<boolean> = computed(() => !this.store.upcomingLoading() && !this.store.upcomingFailed() && !this.store.nextCardRow());
   protected readonly noPast: Signal<boolean> = computed(() => !this.store.lastMeetingLoading() && !this.store.lastMeetingFailed() && !this.store.lastMeeting());
+  protected readonly noMeetings: Signal<boolean> = computed(() => this.noUpcoming() && this.noPast());
 
   public constructor() {
     const userService = inject(UserService);

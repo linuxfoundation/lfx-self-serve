@@ -8,7 +8,7 @@ import { PendingActionItem, ProjectContext, ProjectSettings } from '@lfx-one/sha
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { ProjectApplicationService } from '@services/project-application.service';
-import { ProjectService } from '@services/project.service';
+import { PendingActionsService } from '@services/pending-actions.service';
 import { catchError, map, Observable, of, Subject, tap, throwError } from 'rxjs';
 import { By } from '@angular/platform-browser';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -114,7 +114,7 @@ describe('ProjectDashboardComponent — Formation badge/subtitle (GH-1955)', () 
       imports: [ProjectDashboardComponent],
       providers: [
         { provide: FeatureFlagService, useValue: { getBooleanFlag: () => flagEnabled } },
-        { provide: ProjectService, useValue: { getPendingActions: () => of([]) } },
+        { provide: PendingActionsService, useValue: { getPendingActions: () => of([]), invalidate: vi.fn() } },
         { provide: ProjectApplicationService, useValue: { getAccessState: () => of({ isFormationTeam: false, isLfStaff: false }) } },
         {
           provide: ProjectContextService,
@@ -293,7 +293,7 @@ describe('ProjectDashboardComponent — formation entry card', () => {
             activeProjectAnnouncementDateReadable: signal(false),
           },
         },
-        { provide: ProjectService, useValue: { getPendingActions: vi.fn(() => of([])) } },
+        { provide: PendingActionsService, useValue: { getPendingActions: vi.fn(() => of([])), invalidate: vi.fn() } },
         { provide: ProjectApplicationService, useValue: { getAccessState: () => of({ isFormationTeam: false, isLfStaff: false }) } },
         { provide: FeatureFlagService, useValue: { getBooleanFlag: (key: string) => (key === FORMATION_ENABLED_FLAG ? formationEnabled : signal(false)) } },
       ],
@@ -362,7 +362,7 @@ describe.each([false, true])('ProjectDashboardComponent — formation status blo
       imports: [ProjectDashboardComponent],
       providers: [
         { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(flag) } },
-        { provide: ProjectService, useValue: { getPendingActions: () => of([]) } },
+        { provide: PendingActionsService, useValue: { getPendingActions: () => of([]), invalidate: vi.fn() } },
         { provide: ProjectApplicationService, useValue: { getAccessState: () => of(opts.access) } },
         {
           provide: ProjectContextService,

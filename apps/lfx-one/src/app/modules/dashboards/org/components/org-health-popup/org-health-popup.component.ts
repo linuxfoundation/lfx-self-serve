@@ -24,6 +24,8 @@ export class OrgHealthPopupComponent {
   public readonly maintainer = input<number | null>(null);
   public readonly security = input<number | null>(null);
   public readonly development = input<number | null>(null);
+  /** Optional hint shown at the foot of the popup, e.g. that clicking the host badge opens Insights. */
+  public readonly footerHint = input<string | null>(null);
 
   protected readonly unavailableText = ORG_HEALTH_POPUP_UNAVAILABLE_TEXT;
   protected readonly available = computed(() => this.label() != null && this.score() != null);

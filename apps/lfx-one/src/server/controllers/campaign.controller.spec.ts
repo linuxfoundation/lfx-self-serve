@@ -50,6 +50,8 @@ import {
   NEWSLETTER_BRIEF_UNCONFIRMED_MESSAGE,
   META_LEAD_FORMS_ACCESS_UNAVAILABLE_CODE,
   META_LEAD_FORMS_RESTRICTED_CODE,
+  META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_CODE,
+  META_PUBLISHER_BLOCK_LISTS_RESTRICTED_CODE,
   REDDIT_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE,
   REDDIT_CUSTOM_AUDIENCES_RESTRICTED_CODE,
   CAMPAIGN_TWITTER_WEB_EVENT_TAG_ENV,
@@ -1446,6 +1448,8 @@ describe('CampaignController.createCampaign cutover', () => {
         // three silently unscheduled.
         startDate: '2026-04-01',
         endDate: '2026-04-30',
+        // Display's single ad group is named by the Targeting choice, Prospecting by default (#7400).
+        ...(channel === 'display' ? { displayAdGroupName: 'Prospecting' } : {}),
       });
     }
   );
@@ -3028,6 +3032,64 @@ describe('CampaignController.createCampaign cutover', () => {
 
       expect(await sendWith({ leadFormId: '1234567890123456' })).toBeNull();
       expect(refusal()).toMatchObject({ code: META_LEAD_FORMS_ACCESS_UNAVAILABLE_CODE });
+    });
+  });
+
+  /**
+   * The Meta spend cap, brand safety and Advantage+ creative (#7418), wiring only: the rules are table-tested in
+   * campaign-meta-create-controls.utils.spec.ts. Refused while off (never dropped), block lists answered on
+   * `global_marketing_ops`, and the checked fields forwarded compacted.
+   */
+  describe('meta create controls', () => {
+    async function sendWith(extra: Record<string, unknown>): Promise<Record<string, unknown> | null> {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+      const metaConfig = {
+        budgetUsd: 250,
+        lifetimeBudget: false,
+        startDate: '2026-01-01',
+        endDate: '2026-02-01',
+        geoTargets: ['US'],
+        variants: [{ primaryText: 'p', headline: 'h' }],
+        objective: 'traffic',
+        ...extra,
+      };
+      await controller.createCampaign(buildReq({ platforms: ['meta-ads'], metaConfig }, { project: 'tlf', brief_id: 'b-1' }), res, next);
+      return createCampaigns.mock.calls.length > 0 ? (envelopeFor(createCampaigns)['metaConfig'] as Record<string, unknown>) : null;
+    }
+
+    beforeEach(() => {
+      isServerFeatureEnabled.mockImplementation(() => true);
+    });
+
+    it('refuses a spend cap with a 400 while it is off, creating nothing', async () => {
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaSpendCap);
+
+      expect(await sendWith({ spendCap: 500 })).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.spendCap');
+    });
+
+    it('forwards the checked controls compacted, asking global_marketing_ops only for block lists', async () => {
+      expect(await sendWith({ spendCap: 500, advantageCreative: false, brandSafety: { contentFilterLevels: ['feed_strict'] } })).toMatchObject({
+        spendCap: 500,
+        brandSafety: { contentFilterLevels: ['FEED_STRICT'] },
+      });
+      expect(envelopeFor(createCampaigns)['metaConfig']).not.toHaveProperty('advantageCreative');
+      expect(personaDetectionService.checkProjectGlobalMarketingOpsStrict).not.toHaveBeenCalled();
+    });
+
+    it('refuses block lists from a caller without global_marketing_ops with the coded 403, creating nothing', async () => {
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValueOnce(false);
+
+      expect(await sendWith({ brandSafety: { excludedPublisherListIds: ['7'] } })).toBeNull();
+      expect(vi.mocked(next).mock.calls[0]?.[0]).toMatchObject({ code: META_PUBLISHER_BLOCK_LISTS_RESTRICTED_CODE });
+    });
+
+    it('answers block lists with the coded 503 when the access check cannot be made, creating nothing', async () => {
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockRejectedValueOnce(new Error('access check unavailable'));
+
+      expect(await sendWith({ brandSafety: { excludedPublisherListIds: ['7'] } })).toBeNull();
+      expect(vi.mocked(next).mock.calls[0]?.[0]).toMatchObject({ code: META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_CODE });
     });
   });
 
@@ -7386,6 +7448,26 @@ describe('CampaignController.createCampaign cutover', () => {
     });
   });
 
+  describe('Display ad group named by Targeting (#7400)', () => {
+    const AD = { headlines: ['Join us'] };
+    const create = async (fields: Record<string, unknown>): Promise<void> => {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000007400', error: null });
+      await controller.createCampaign(buildReq(googleBody({ campaignTypes: ['display'], ...fields } as never), { project: 'tlf', brief_id: 'b-1' }), res, next);
+    };
+    const config = (): Record<string, unknown> => envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>;
+
+    it("sends the Targeting label as the single ad group's name, and none beside named ad groups", async () => {
+      await create({ displayCreative: AD, googleTargeting: 'retargeting' });
+      expect(next).not.toHaveBeenCalled();
+      expect(config()['displayAdGroupName']).toBe('Retargeting');
+      createCampaigns.mockClear();
+
+      await create({ googleTargeting: 'retargeting', displayAdGroups: [{ name: 'EU', creative: AD }] });
+      expect(next).not.toHaveBeenCalled();
+      expect(config()).not.toHaveProperty('displayAdGroupName');
+    });
+  });
+
   describe('Demand Gen audiences (#5244)', () => {
     const AUDIENCE = 'customers/1234567890/audiences/42';
     const IMAGE = { headlines: ['Join us'] };
@@ -8223,6 +8305,28 @@ describe('CampaignController.createCampaign cutover', () => {
 
       expect(createCampaigns).not.toHaveBeenCalled();
       expect(refusalFrom()).toMatchObject({ statusCode: 400, field: 'callToActionText', message: expect.stringContaining('does not accept') });
+    });
+
+    // #7376, #7377: campaign-service refuses a repeated headline or a malformed or repeated pasted image URL only after
+    // Create; the BFF names it first through the shared judge the Implement tab holds Create on.
+    it.each([
+      [
+        'a Display headline repeated in another case',
+        { campaignTypes: ['display'], displayCreative: { headlines: ['Join us', 'JOIN US'] } },
+        'displayCreative.headlines',
+        'Display ad: Headline 2 repeats an earlier one',
+      ],
+      [
+        'a Performance Max image URL that is not https',
+        { campaignTypes: ['performance-max'], performanceMaxCreative: { marketingImages: ['http://cdn.example.org/a.png'] } },
+        'performanceMaxCreative.marketingImages',
+        'Performance Max asset group: Entry 1 in',
+      ],
+    ])('refuses %s by name, creating nothing', async (_label, overrides, field, cause) => {
+      await controller.createCampaign(buildReq(googleBody(overrides), { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({ statusCode: 400, field, message: expect.stringContaining(cause) });
     });
 
     it('sends a listed Demand Gen image call to action unchanged', async () => {

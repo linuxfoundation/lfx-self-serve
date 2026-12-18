@@ -306,7 +306,10 @@
         </ng-template>
         <ng-template lfxUiTableCell="permission" let-row>
           @let item = row | groupRosterRow;
-          <lfx-ui-badge [tone]="item.permissionTone" data-testid="group-members-permission">{{ item.permission }}</lfx-ui-badge>
+          <!-- lfx-ui-badge keeps only a static tabindex, so the focusable tooltip host is a wrapper (#7277). -->
+          <span class="inline-flex" [attr.tabindex]="item.permissionTooltip ? 0 : null" [lfxUiTooltip]="item.permissionTooltip">
+            <lfx-ui-badge [tone]="item.permissionTone" data-testid="group-members-permission">{{ item.permission }}</lfx-ui-badge>
+          </span>
         </ng-template>
         <ng-template lfxUiTableCell="actions" let-row>
           @let item = row | groupRosterRow;

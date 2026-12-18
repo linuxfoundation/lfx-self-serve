@@ -276,6 +276,12 @@ export interface GoogleBriefEventFacts {
   countryCode: string;
 }
 
+/** A word in an event's name that says which foundation presents it, and that foundation's slug (#7401). */
+export interface GoogleBusinessNameEventFoundation {
+  pattern: RegExp;
+  slug: string;
+}
+
 /**
  * The brief's lines a Demand Gen video ad is filled from (#7092), each list in the order the Implement tab tries them.
  * Width, repeats and the count are left to the caller, which fits and caps each list to its field.
@@ -284,7 +290,8 @@ export interface GoogleDemandGenVideoSeedSource {
   headlines: unknown[];
   longHeadlines: unknown[];
   descriptions: unknown[];
-  businessName: unknown;
+  /** The business names to try, in order (#7401): the caller takes the first that fits its field. */
+  businessNames: unknown[];
   /** One of `GOOGLE_DEMAND_GEN_VIDEO_CALLS_TO_ACTION`'s values, or '' when the brief's is not on that list. */
   callToAction: string;
 }
@@ -315,11 +322,39 @@ export interface GoogleCopyWarningInput {
   eventName: string;
   headlines: readonly unknown[];
   descriptions: readonly unknown[];
+  /**
+   * The ad's long headlines: the responsive display ad's one (#7399); left out for ads that take none. Judged for clipped
+   * forms and job promises, as a line a description must not repeat, and for length when `widths.longHeadline` is given;
+   * never paired with the headlines, which it stands in for.
+   */
+  longHeadlines?: readonly unknown[];
+  /** Whether Google tries the headlines as alternatives for one slot (a responsive display ad, #7399) rather than showing several together. */
+  headlinesAlternate?: boolean;
   /** The Search ad's display paths, path 1 first; empty for other ads. Path 2 is judged only beside a path 1, as Google shows it. */
   paths?: readonly unknown[];
   /** How many sitelinks the Search campaign carries; left out for ads that take none, which are not judged on it (#7084). */
   sitelinkCount?: number;
-  widths: { headline: number; description: number; path?: number };
+  widths: { headline: number; description: number; path?: number; longHeadline?: number };
+}
+
+/** One responsive display ad for `googleDisplayCopyWarnings` (#7399): the single ad, or a named ad group's with its name. */
+export interface GoogleDisplayCopyWarningAd {
+  /** The named ad group's name as the create sends it; left out for the single Display ad. */
+  groupName?: string;
+  /** The ad as the create sends it (`displayCreative` or a group's `creative`); anything else reads as no copy. */
+  creative: unknown;
+}
+
+/** A Display campaign's ads as Create would send them, and the widths their lines are held to (#7399). */
+export interface GoogleDisplayCopyWarningInput {
+  /** As {@link GoogleCopyWarningInput.programType}. */
+  programType?: CampaignProgramType;
+  /** As {@link GoogleCopyWarningInput.eventName}. */
+  eventName: string;
+  ads: readonly GoogleDisplayCopyWarningAd[];
+  widths: { headline: number; longHeadline: number; description: number };
+  /** The most headlines and descriptions an ad takes; a list over its count is not judged, as Create refuses it anyway. */
+  maxCounts: { headline: number; description: number };
 }
 
 /**
@@ -2142,6 +2177,16 @@ export interface CampaignImplementationDraft {
    */
   redditEditedSubreddits?: string[];
   redditEditedInterests?: string[];
+  /**
+   * The Reddit keywords as the operator edited them (#7419), on the terms of the edited subreddits above: carried only
+   * once edited, and restored over what the brief seeds (its Reddit keywords, else its generic keywords).
+   */
+  redditEditedKeywords?: string[];
+  /**
+   * The Reddit target countries as the operator edited them (#7423), on the terms of the edited subreddits above:
+   * carried only once edited, and restored over the brief's seed (its recommended countries, else the form's country).
+   */
+  redditEditedGeoTargets?: string[];
   /**
    * The Reddit ad variants as the operator edited them (#6108 row 6), on the terms of the edited subreddits above: carried
    * only once edited, and restored over the brief's seed. Not the `redditVariants` key an older build wrote: that was a
@@ -4225,6 +4270,8 @@ export interface MetaCreateRefusalInput {
   adOptionsBlock: string | null;
   adOptionsError: string | null;
   leadFormError: string | null;
+  /** Why the spend cap, brand safety or Advantage+ creative cannot be sent (#7418), or `null`/absent when clear. */
+  createControlsError?: string | null;
   /** A carousel is chosen but this deployment no longer offers it (#6331). */
   carouselUnavailable?: boolean;
   /** Why the variants' videos hold Create (#6332), `null` when clear; read only while no carousel is chosen. */
@@ -4343,6 +4390,23 @@ export interface MetaCampaignCreateRequest {
    * 400 while the capability is off, and with a 403 for a caller without `global_marketing_ops`.
    */
   leadFormId?: string;
+  /**
+   * The campaign's spend cap (#7418, brief E7; campaign-service v1.0.69, #848), in whole units of the ad account's currency
+   * like the budget. Sent ONLY when `CampaignListResult.metaSpendCapEnabled` is an explicit yes; the create route refuses
+   * it with a 400 otherwise.
+   */
+  spendCap?: number;
+  /**
+   * The ad set's brand-safety content filter levels and excluded Publisher Block Lists (#7418, brief E7). Same gate, on
+   * `metaBrandSafetyEnabled`; block lists also need `global_marketing_ops` on the project (403 without it).
+   */
+  brandSafety?: MetaBrandSafety;
+  /**
+   * Advantage+ creative (#7418, brief E8; campaign-service #844): `true` opts every creative's Advantage+ features in. Absent
+   * opts them out, which is what the tab sends unless the operator turns it on. Create only. Same gate, on
+   * `metaAdvantageCreativeEnabled`.
+   */
+  advantageCreative?: boolean;
 }
 
 /** The three optional Meta ad choices of #5934, each a `metaConfig` key of its own. */
@@ -4881,6 +4945,8 @@ export type RedditDraftSnapshot = Pick<
   | 'redditDemographics'
   | 'redditEditedSubreddits'
   | 'redditEditedInterests'
+  | 'redditEditedKeywords'
+  | 'redditEditedGeoTargets'
   | 'redditEditedVariants'
   | 'redditBudgetType'
   | 'redditPlacements'
@@ -4915,6 +4981,10 @@ export interface RedditDraftState {
   demographics: RedditDemographicsDraft;
   /** The subreddits and interests once the operator edited them, else `null`: an unedited list stays the brief's, out of the draft. */
   editedTargetingLists: RedditTargetingListsDraft | null;
+  /** The keywords once the operator edited them (#7419), else `null`: unedited keywords stay the brief's, out of the draft. */
+  editedKeywords: string[] | null;
+  /** The target countries once the operator edited them (#7423), else `null`: unedited countries stay the brief's, out of the draft. */
+  editedGeoTargets: string[] | null;
   delivery: RedditDeliveryDraft;
   /** The ad variants once the operator edited them (#6108 row 6), else `null`: unedited variants stay the brief's, out of the draft. */
   editedVariants: RedditAdVariant[] | null;
@@ -4945,6 +5015,10 @@ export interface RedditDraftRestore {
   demographics?: RedditDemographicsDraft;
   /** Both lists as edited, set over the brief's seed; absent when the draft carries neither. */
   editedTargetingLists?: RedditTargetingListsDraft;
+  /** The keywords as edited (#7419), set over the brief's seed; absent when the draft carries none. */
+  editedKeywords?: string[];
+  /** The target countries as edited (#7423), set over the brief's seed; absent when the draft carries none. */
+  editedGeoTargets?: string[];
   /** The budget type, placements, devices and expansion; absent when the draft carries none of them. */
   delivery?: RedditDeliveryDraft;
   /** The ad variants as edited, set over the brief's seed; absent when the draft carries none. */
@@ -5370,6 +5444,101 @@ export interface MetaLeadFormDraft {
   manualBidding: boolean;
   /** The chosen call to action; absent or blank is "Not set". */
   callToAction?: string;
+}
+
+/** The Meta create controls of #7418 (brief E7 and E8), each a `metaConfig` key of its own. */
+/** Where the capability check stands for a held #7418 control: running, impossible until the brief is saved, or failed. */
+export type MetaCreateControlsCheck = 'pending' | 'unsaved' | 'failed';
+
+export type MetaCreateControlKey = 'spendCap' | 'brandSafety' | 'advantageCreative';
+/** Whether this deployment sends each #7418 control: `CampaignListResult.metaSpendCapEnabled` and its two siblings. `null` is unanswered. */
+export type MetaCreateControlsEnabled = Record<MetaCreateControlKey, boolean | null>;
+/** Every Meta create capability #7418 adds, read together from `CampaignListResult`: the three controls and the pixel list. */
+export interface MetaCreateCapabilities extends MetaCreateControlsEnabled {
+  pixelList: boolean | null;
+}
+/** A Meta brand-safety tier: in-content (Facebook in-stream and Reels), Audience Network, or feeds. */
+export type MetaBrandSafetyTier = 'FACEBOOK' | 'AN' | 'FEED';
+/** A Meta content filter level: Expanded, Moderate or Limited inventory. */
+export type MetaBrandSafetyLevel = 'RELAXED' | 'STANDARD' | 'STRICT';
+/** One brand-safety tier as the Implement tab shows it. */
+export interface MetaBrandSafetyTierView {
+  tier: MetaBrandSafetyTier;
+  label: string;
+  hint: string;
+}
+/** `metaConfig.brandSafety` as campaign-service takes it (#848): `<TIER>_<LEVEL>` values, at most one per tier, and block list ids. */
+export interface MetaBrandSafety {
+  contentFilterLevels?: string[];
+  excludedPublisherListIds?: string[];
+}
+/** The #7418 fields a Meta create sends: only the ones set, each only on its explicit yes. */
+export type MetaCreateControls = Pick<MetaCampaignCreateRequest, MetaCreateControlKey>;
+/** The #7418 controls as the Implement tab holds them. Every value starts empty, which sends nothing. */
+export interface MetaCreateControlsDraft {
+  /** The spend cap as typed; blank is none. */
+  spendCap: string;
+  /** The content filter level picked on each tier; an absent tier is "Not set". */
+  contentFilterLevels: Partial<Record<MetaBrandSafetyTier, MetaBrandSafetyLevel>>;
+  /** The Publisher Block List ids picked, in the order picked. */
+  excludedPublisherListIds: string[];
+  /** Advantage+ creative: off (opted out) unless turned on. */
+  advantageCreative: boolean;
+}
+
+/** One pixel of the Meta ad account (#7418, brief E6), camel-cased from campaign-service's `meta-pixel`. */
+export interface MetaPixelOption {
+  id: string;
+  /** The name in Events Manager; may be empty. Not an identifier. */
+  name: string;
+  /** When the pixel last fired, in UTC; absent for a pixel that never fired. */
+  lastFiredTime?: string;
+}
+/** The Meta pixel read (`GET /api/campaigns/meta/pixels`): the ad account, its pixels and how many. */
+export interface MetaPixelsResult {
+  accountId: string;
+  pixels: MetaPixelOption[];
+  pixelCount: number;
+}
+/** Where the Meta pixel picker stands; `unavailable` carries why the typed box is offered instead. */
+export interface MetaPixelPickerState {
+  status: 'idle' | 'loading' | 'loaded' | 'unavailable';
+  pixels: MetaPixelOption[];
+  reason: string | null;
+}
+/** What the Meta pixel picker shows: a select over the read list, or the typed-id box with why. */
+export interface MetaPixelPickerView {
+  mode: 'loading' | 'select' | 'text';
+  choices: { value: string; label: string }[];
+  /** A held id the list does not hold (typed earlier, or restored), kept as its own option so it stays visible. */
+  heldIdUnlisted: boolean;
+  /** The line under the control, or `null`. */
+  note: string | null;
+}
+
+/** One Publisher Block List of the Meta ad account (#7418, brief E7). */
+export interface MetaPublisherBlockListOption {
+  id: string;
+  /** The block list's name; may be empty. Not an identifier. */
+  name: string;
+}
+/** The Meta block list read (`GET /api/campaigns/meta/publisher-block-lists`). */
+export interface MetaPublisherBlockListsResult {
+  accountId: string;
+  blockLists: MetaPublisherBlockListOption[];
+  blockListCount: number;
+}
+/** Where the Meta block list picker stands; `unavailable` carries why. */
+export interface MetaPublisherBlockListPickerState {
+  status: 'idle' | 'loading' | 'loaded' | 'unavailable';
+  blockLists: MetaPublisherBlockListOption[];
+  reason: string | null;
+}
+/** What the block list picker shows: a multi-select over the read list (held ids it lacks kept as their own options), or why not. */
+export interface MetaPublisherBlockListPickerView {
+  mode: 'loading' | 'select' | 'note';
+  choices: { value: string; label: string }[];
+  note: string | null;
 }
 
 /** Where the Meta custom-audience picker stands; `unavailable` carries the sentence the typed boxes are offered with. */
@@ -8814,6 +8983,20 @@ export interface CampaignServiceMetaLeadForms {
   form_count: number;
 }
 
+/** campaign-service `GET /projects/{project_id}/meta-ads/pixels` (`global_marketing_ops`; lfx-v2-campaign-service#846). */
+export interface CampaignServiceMetaPixels {
+  account_id: string;
+  pixels: { id: string; name: string; last_fired_time?: string }[];
+  pixel_count: number;
+}
+
+/** campaign-service `GET /projects/{project_id}/meta-ads/publisher-block-lists` (`global_marketing_ops`; 400 while brand safety is off; #848). */
+export interface CampaignServiceMetaPublisherBlockLists {
+  account_id: string;
+  block_lists: { id: string; name: string }[];
+  block_list_count: number;
+}
+
 /**
  * One element of campaign-service's shared negative keyword list read (`google-ads-shared-negative-keyword-list`,
  * linuxfoundation/lfx-v2-campaign-service#715). `member_count` is absent when Google sent none.
@@ -10122,6 +10305,12 @@ export interface CampaignRow {
   keywordTargetingUnavailableReason: string;
   /** The row's platform when it is offered keyword targeting; `null` otherwise. */
   keywordTargetingPlatform: KeywordTargetingPlatform | null;
+  /** Whether the row shows the LinkedIn targeting control at all (#7404): LinkedIn campaigns, while this deployment sends custom targeting. */
+  linkedInTargetingOffered: boolean;
+  /** Why that control is disabled (`linkedInTargetingUpdateUnavailableReason`) — set when offered but not available, empty otherwise. */
+  linkedInTargetingUnavailableReason: string;
+  /** Why an open targeting panel cannot submit RIGHT NOW (stale validator, another write in flight), or `''`. */
+  linkedInTargetingBlockedReason: string;
 }
 
 /** The bid the Optimize tab's bid editor submits, or that a change confirmed. */
@@ -10902,6 +11091,16 @@ export interface CampaignListResult {
    * check cannot be made. Optional, so a BFF that predates it reads as unanswered.
    */
   metaLeadFormsEnabled?: boolean | null;
+  /**
+   * Whether a Meta create may carry `metaConfig.spendCap`, `brandSafety` and `advantageCreative` (#7418): `cutoverOwnsCreate()`
+   * AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_SPEND_CAP`, `..._META_BRAND_SAFETY` and `..._META_ADVANTAGE_CREATIVE`, one each.
+   * Deployment-wide. Optional, so a BFF that predates them reads as unanswered.
+   */
+  metaSpendCapEnabled?: boolean;
+  /** Whether the Implement tab offers the Meta pixel picker (#7418): `cutoverOwnsCreate()` AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_PIXEL_LIST`. */
+  metaPixelListEnabled?: boolean;
+  metaBrandSafetyEnabled?: boolean;
+  metaAdvantageCreativeEnabled?: boolean;
   /**
    * Whether THIS caller may send Google audience segments (`audienceSegments` or
    * `campaignAudienceSegments`) on a create.
@@ -11767,6 +11966,61 @@ export interface CampaignBidUpdateResult {
   etag?: string;
   /** The row's status, which a bid change leaves exactly as found. */
   serviceStatus: string;
+}
+
+// ---------------------------------------------------------------------------
+// LinkedIn targeting change on Optimize (#7404)
+// ---------------------------------------------------------------------------
+
+/**
+ * What the Optimize tab's LinkedIn targeting panel edits (#7404): the create-time editor's draft and the locations. The
+ * whole audience, never a delta, because campaign-service's `update-campaign-targeting` replaces LinkedIn's
+ * targetingCriteria wholesale.
+ */
+export interface LinkedInTargetingUpdateChange {
+  draft: LinkedInTargetingDraft;
+  geoTargets: LinkedInGeoTarget[];
+}
+
+/** `PATCH /api/campaigns/:campaignId/targeting?project=` body. */
+export interface LinkedInTargetingUpdateRequest {
+  /** Parent brief of the campaign being changed. */
+  briefId: string;
+  /** The campaign row's current ETag, sent as `If-Match`. A missing one is a 428 upstream and a stale one a 412. */
+  etag: string;
+  /** The complete targeting, in `linkedInConfig.targeting`'s shape. */
+  targeting: LinkedInTargeting;
+  /** The complete locations: 1 to 100 `urn:li:geo:<id>` URNs. */
+  geoTargets: string[];
+}
+
+/** Everything needed to address and authorize one targeting change, as the browser and server clients take it. */
+export interface LinkedInTargetingUpdateParams {
+  projectSlug: string;
+  briefId: string;
+  campaignId: string;
+  targeting: LinkedInTargeting;
+  geoTargets: string[];
+  /** The etag read WITH the campaign, not one cached from an earlier render. */
+  etag: string;
+}
+
+/** The BFF's answer to a confirmed targeting change. */
+export interface LinkedInTargetingUpdateResult {
+  campaignId: string;
+  /** The row's NEW ETag. The caller's own validator went stale when this write committed. */
+  etag?: string;
+  /** The row's status, which a targeting change leaves exactly as found. */
+  serviceStatus: string;
+}
+
+/** The last non-success targeting change of a row, classified like a bid change. */
+export type LinkedInTargetingUpdateOutcome = CampaignBudgetOutcome;
+
+/** A targeting change this session CONFIRMED for a row, with the row version the write returned (`null` when unreadable). */
+export interface LinkedInTargetingUpdateConfirmed {
+  change: LinkedInTargetingUpdateChange;
+  version: number | null;
 }
 
 // ---------------------------------------------------------------------------

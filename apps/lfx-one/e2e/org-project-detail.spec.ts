@@ -541,6 +541,7 @@ test.describe('Org Project Detail — hero health popup', () => {
     await expect(page.getByTestId('org-health-popup-row-security')).toContainText('—/35');
     await expect(page.getByTestId('org-health-popup-row-development')).toContainText('22/25');
     await expect(page.getByTestId('org-health-popup-link')).toHaveCount(0);
+    await expect(page.getByTestId('org-health-popup-insights-hint')).toContainText('LFX Insights');
     await expect(page.getByTestId('org-health-popup-bar-missing')).toBeVisible();
     await expect(page.getByTestId('org-health-popup-partial-divider')).toBeVisible();
     await expect(page.getByTestId('org-health-popup-partial-note')).toHaveText(
@@ -557,7 +558,7 @@ test.describe('Org Project Detail — hero health popup', () => {
     await expect(page.getByTestId('org-health-popup-headline')).toHaveText('Healthy* (52/65)');
     await expect(page.getByTestId('project-detail-health-badge')).toHaveAttribute(
       'aria-label',
-      'Health: Healthy, partial score (52/65). Maintainer Health 30/40, Security & Supply Chain -/35, Development Activity 22/25.'
+      'Health: Healthy, partial score (52/65). Maintainer Health 30/40, Security & Supply Chain -/35, Development Activity 22/25. Opens LFX Insights in a new tab.'
     );
   });
 

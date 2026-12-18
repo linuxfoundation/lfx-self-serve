@@ -9,8 +9,10 @@ import type {
   ProjectGithubOrganizationCreate,
   ProjectGithubOrganizationList,
   ProjectGithubRepositoriesEnforce,
+  ProjectGitlabGroupCreate,
+  ProjectGitlabGroupList,
 } from '@lfx-one/shared/interfaces';
-import { isUuid, isValidGithubOrgName } from '@lfx-one/shared/utils';
+import { gitlabGroupPathFromUrl, isUuid, isValidGithubOrgName } from '@lfx-one/shared/utils';
 import type { NextFunction, Request, Response } from 'express';
 
 import type { EasyClaGroupSummary } from '../types/cla.types';
@@ -122,6 +124,46 @@ export class ProjectClasController {
       logger.success(req, 'add_project_github_organization', startTime, { project_uid: projectUid, installed: organization.installed });
       res.setHeader('Cache-Control', 'no-store');
       res.status(201).json(organization);
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async listGitlabGroups(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'list_project_gitlab_groups');
+
+    try {
+      const projectUid = req.params['projectUid'] as string;
+      const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
+
+      const groups = await this.projectClaService.listGitlabGroups(req, projectSfid);
+      const body: ProjectGitlabGroupList = { projectUid, groups };
+
+      logger.success(req, 'list_project_gitlab_groups', startTime, { project_uid: projectUid, group_count: groups.length });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(body);
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async addGitlabGroup(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'add_project_gitlab_group');
+
+    try {
+      const projectUid = req.params['projectUid'] as string;
+      const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
+      const raw = (req.body as Partial<ProjectGitlabGroupCreate> | undefined)?.groupUrl;
+      const fullPath = typeof raw === 'string' ? gitlabGroupPathFromUrl(raw) : null;
+      if (!fullPath) {
+        throw ServiceValidationError.forField('groupUrl', 'Invalid GitLab group URL', { operation: 'add_project_gitlab_group' });
+      }
+
+      const group = await this.projectClaService.addGitlabGroup(req, projectSfid, fullPath);
+
+      logger.success(req, 'add_project_gitlab_group', startTime, { project_uid: projectUid, installed: group.installed });
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(201).json(group);
     } catch (error: unknown) {
       next(error);
     }
