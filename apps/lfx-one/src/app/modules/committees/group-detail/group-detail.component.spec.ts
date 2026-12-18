@@ -51,6 +51,7 @@ interface GroupDetailState {
   infoRef: { closed: Subject<void>; close: () => void } | null;
   description: () => { nativeElement: { scrollHeight: number; clientHeight: number } } | undefined;
   descriptionClamped: () => boolean;
+  descriptionExpanded: { set: (value: boolean) => void };
   measureDescription: () => void;
 }
 
@@ -232,6 +233,21 @@ describe('GroupDetailComponent', () => {
     page.description = () => ({ nativeElement: { scrollHeight: 60, clientHeight: 40 } });
     page.measureDescription();
     expect(page.descriptionClamped()).toBe(true);
+
+    // Expanded text no longer overflows, but the toggle stays to collapse it again.
+    page.descriptionExpanded.set(true);
+    page.description = () => ({ nativeElement: { scrollHeight: 60, clientHeight: 60 } });
+    page.measureDescription();
+    expect(page.descriptionClamped()).toBe(true);
+  });
+
+  it('closes the subscribe dialog when the route moves to another group', () => {
+    const page = state(create());
+    const ref = { onClose: new Subject<void>(), close: vi.fn() };
+    openDialog.mockReturnValueOnce(ref);
+    page.subscribeToCalendar();
+    paramMap.next(convertToParamMap({ id: 'group-2' }));
+    expect(ref.close).toHaveBeenCalled();
   });
 
   it("shows the group's own type in its class colour", () => {

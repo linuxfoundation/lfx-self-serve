@@ -167,15 +167,20 @@
               <h1 class="font-display text-[24px] font-light leading-[1.2] text-gray-900" data-testid="group-detail-name">{{ group.name }}</h1>
               @if (group.description) {
                 <p class="flex items-center gap-[4px] text-[12px] leading-[1.55] text-gray-500" data-testid="group-detail-description">
-                  <!-- Two lines keep the sticky header short; the tooltip carries the rest. -->
-                  <span
-                    #description
-                    class="line-clamp-2"
-                    [attr.tabindex]="descriptionClamped() ? 0 : null"
-                    [lfxUiTooltip]="group.description"
-                    [lfxUiTooltipDisabled]="!descriptionClamped()"
-                    >{{ group.description }}</span
-                  >
+                  <!-- Two lines keep the sticky header short; the toggle shows the rest. -->
+                  <span [id]="idPrefix + '-description'" #description [class.line-clamp-2]="!descriptionExpanded()">{{ group.description }}</span>
+                  @if (descriptionClamped()) {
+                    <lfx-ui-button
+                      class="flex-none"
+                      size="tiny"
+                      variant="tertiary-accent"
+                      [ariaExpanded]="descriptionExpanded()"
+                      [ariaControls]="idPrefix + '-description'"
+                      (click)="descriptionExpanded.set(!descriptionExpanded())"
+                      data-testid="group-detail-description-toggle"
+                      >{{ descriptionExpanded() ? 'Show less' : 'Show more' }}</lfx-ui-button
+                    >
+                  }
                   @if (canEdit()) {
                     <lfx-ui-button
                       size="tiny"

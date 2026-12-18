@@ -13,6 +13,7 @@ import {
   DestroyRef,
   ElementRef,
   inject,
+  linkedSignal,
   PLATFORM_ID,
   Signal,
   signal,
@@ -185,8 +186,9 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   protected readonly headerFirst: Signal<boolean> = computed(() => !this.pendingInvitation());
   protected readonly deleting = signal(false);
   protected readonly infoOpen = signal(false);
-  /** The header shows two lines of the description; past that, the full text is a tooltip. */
+  /** The header shows two lines of the description; past that, a toggle reveals the rest. */
   protected readonly descriptionClamped = signal(false);
+  protected readonly descriptionExpanded = linkedSignal({ source: () => this.committee()?.uid, computation: () => false });
   /** The name typed in the delete confirmation. */
   protected readonly deleteName = signal('');
   protected readonly deleteMatches: Signal<boolean> = computed(() => this.deleteName().trim() === this.committee()?.name);
@@ -350,12 +352,12 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   }
 
   protected editCharter(): void {
-    this.afterInfoClosed(() => this.openEditCharter());
+    this.afterInfoClosed(() => this.trackDialog(this.openEditCharter()));
   }
 
   protected subscribeToCalendar(): void {
     const group = this.committee();
-    if (group?.uid) this.afterInfoClosed(() => openIcalSubscribeDialog(this.addDialogs, group));
+    if (group?.uid) this.afterInfoClosed(() => this.trackDialog(openIcalSubscribeDialog(this.addDialogs, group)));
   }
 
   /** Width changes don't reach the drawer, so it closes once the column shows again. */
@@ -539,9 +541,18 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     this.closeInfo();
   }
 
-  /** Reads the description so the render effect re-measures when it changes. */
+  /** Reads the description so the render effect re-measures when it changes; an expanded one keeps its toggle. */
+  /** Keeps the ref so a group switch or leaving the page closes the dialog. */
+  private trackDialog(ref: DynamicDialogRef | null): void {
+    this.addDialogRef = ref;
+    ref?.onClose.pipe(take(1)).subscribe(() => {
+      if (this.addDialogRef === ref) this.addDialogRef = null;
+    });
+  }
+
   private measureDescription(): void {
     const el = this.description()?.nativeElement;
+    if (this.descriptionExpanded()) return;
     this.descriptionClamped.set(!!this.committee()?.description && !!el && el.scrollHeight > el.clientHeight);
   }
 
