@@ -1579,6 +1579,7 @@ export interface ProjectGithubOrganizationRow extends ProjectGithubOrganization 
   rowState: ProjectGithubOrganizationRowState;
   repositoryLabel: string;
   installLabel: string;
+  repositoryRows: ProjectGitlabRepositoryRow[];
 }
 
 export interface ProjectGithubOrganizationsReadyState {
@@ -1685,6 +1686,7 @@ export interface ProjectGitlabGroupsReadyState {
   kind: 'ready';
   groups: ProjectGitlabGroup[];
   canCreate: boolean;
+  canEnforce: boolean;
 }
 
 export type ProjectGitlabGroupsState = { kind: 'loading' } | { kind: 'no-access' } | { kind: 'unavailable' } | ProjectGitlabGroupsReadyState;

@@ -8,6 +8,7 @@ import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_PERMISSION_CHECKS, PROJECT_GITLAB_
 import type { ProjectClaAccess, ProjectClaPermissions, ProjectGitlabGroup } from '@lfx-one/shared/interfaces';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { UserService } from '@services/user.service';
+import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
 import { NEVER, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -73,6 +74,7 @@ describe('ProjectGitlabGroupsComponent (#6712)', () => {
         { provide: ProjectEasyclaService, useValue: { getAccess, listGitlabGroups, addGitlabGroup } },
         { provide: UserService, useValue: { impersonating } },
         { provide: DialogService, useValue: { open } },
+        { provide: MessageService, useValue: { add: vi.fn() } },
       ],
     });
   });

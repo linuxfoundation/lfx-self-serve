@@ -6,13 +6,16 @@ import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup } from '@angular/forms';
 import { PROJECT_GITLAB_GROUP_COPY, PROJECT_GITLAB_GROUPS_LOADING_STATE as LOADING } from '@lfx-one/shared/constants';
-import type { ProjectGitlabGroup, ProjectGitlabGroupRow, ProjectGitlabGroupsState } from '@lfx-one/shared/interfaces';
-import { gitlabGroupPathFromUrl, gitlabGroupRowState, isSameGitlabGroupPath } from '@lfx-one/shared/utils';
+import type { ProjectGitlabGroup, ProjectGitlabGroupRow, ProjectGitlabGroupsState, ProjectGitlabRepositoryRow } from '@lfx-one/shared/interfaces';
+import { githubRepoLockReason, githubRepoRowState, gitlabGroupPathFromUrl, gitlabGroupRowState, isSameGitlabGroupPath } from '@lfx-one/shared/utils';
 import { ButtonComponent } from '@components/button/button.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
 import { TagComponent } from '@components/tag/tag.component';
+import { ToggleComponent } from '@components/toggle/toggle.component';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { UserService } from '@services/user.service';
+import { ConfirmationService, MessageService } from 'primeng/api';
+import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { catchError, map, Observable, of, startWith, switchMap, take } from 'rxjs';
 
@@ -24,7 +27,8 @@ import {
 
 @Component({
   selector: 'lfx-project-gitlab-groups',
-  imports: [ButtonComponent, InputTextComponent, TagComponent],
+  imports: [ButtonComponent, ConfirmDialogModule, InputTextComponent, TagComponent, ToggleComponent],
+  providers: [ConfirmationService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './project-gitlab-groups.component.html',
 })
@@ -33,9 +37,12 @@ export class ProjectGitlabGroupsComponent {
   private readonly userService = inject(UserService);
   private readonly dialogService = inject(DialogService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly confirmationService = inject(ConfirmationService);
+  private readonly messageService = inject(MessageService);
 
   public readonly projectUid = input.required<string>();
   public readonly projectName = input.required<string>();
+  public readonly claGroupId = input<string>('');
 
   protected readonly addForm = new FormGroup({ groupUrl: new FormControl('', { nonNullable: true }) });
 
@@ -50,6 +57,10 @@ export class ProjectGitlabGroupsComponent {
   protected readonly state: Signal<ProjectGitlabGroupsState> = this.initState();
   protected readonly rows = computed((): ProjectGitlabGroupRow[] => this.initRows());
   protected readonly canAdd = computed((): boolean => this.initCanAdd());
+  protected readonly canEnforce = computed((): boolean => this.initCanEnforce());
+  protected readonly enforcing = signal(false);
+  private readonly switchRevision = signal(0);
+  protected readonly switchVersion = this.switchRevision.asReadonly();
 
   public constructor() {
     this.destroyRef.onDestroy(() => this.installDialog?.close());
@@ -97,6 +108,23 @@ export class ProjectGitlabGroupsComponent {
     ref?.onDestroy.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(() => {
       if (this.installDialog === ref) this.installDialog = null;
       this.retry();
+    });
+  }
+
+  protected onToggleRepository(row: ProjectGitlabRepositoryRow, checked: boolean): void {
+    if (!this.canEnforce() || this.enforcing() || row.rowState === 'locked' || !row.gitlabId || (row.rowState === 'unreachable' && checked)) {
+      this.resetSwitches();
+      return;
+    }
+    this.confirmationService.confirm({
+      header: checked ? this.copy.enforceTitle : this.copy.unenforceTitle,
+      message: `${checked ? this.copy.enforcePrompt : this.copy.unenforcePrompt} ${row.name}?`,
+      acceptLabel: checked ? this.copy.enforceTitle : this.copy.unenforceTitle,
+      rejectLabel: this.copy.cancel,
+      acceptButtonStyleClass: 'p-button-sm',
+      rejectButtonStyleClass: 'p-button-secondary p-button-sm p-button-outlined',
+      accept: () => this.setEnforced(row, checked),
+      reject: () => this.resetSwitches(),
     });
   }
 
@@ -157,8 +185,47 @@ export class ProjectGitlabGroupsComponent {
       ...group,
       rowState: gitlabGroupRowState(group),
       repositoryLabel: `${group.repositoryCount} ${group.repositoryCount === 1 ? this.copy.project : this.copy.projects}`,
+      repositoryRows: group.repositories.map((repository) => ({
+        ...repository,
+        rowState: githubRepoRowState(repository, this.claGroupId()),
+        lockReason: githubRepoLockReason(repository, this.claGroupId()),
+        switchLabel: `${this.copy.enforceFor} ${repository.name}`,
+      })),
       installLabel: `${this.copy.install} ${this.copy.installFor} gitlab.com/${group.fullPath}`,
     }));
+  }
+
+  private setEnforced(row: ProjectGitlabRepositoryRow, enforced: boolean): void {
+    this.enforcing.set(true);
+    this.projectEasycla
+      .setGitlabRepositoriesEnforced(this.projectUid(), this.claGroupId(), { gitlabIds: [row.gitlabId], enforced })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.enforcing.set(false);
+          this.messageService.add({ severity: 'success', summary: this.copy.enforceTitle, detail: enforced ? this.copy.enforced : this.copy.unenforced });
+          this.retry();
+        },
+        error: () => {
+          this.enforcing.set(false);
+          this.resetSwitches();
+          this.messageService.add({
+            severity: 'error',
+            summary: this.copy.enforceTitle,
+            detail: enforced ? this.copy.enforceFailed : this.copy.unenforceFailed,
+          });
+          this.retry();
+        },
+      });
+  }
+
+  private resetSwitches(): void {
+    this.switchRevision.update((count) => count + 1);
+  }
+
+  private initCanEnforce(): boolean {
+    const state = this.state();
+    return state.kind === 'ready' && state.canEnforce && this.claGroupId() !== '' && !this.userService.impersonating();
   }
 
   private initCanAdd(): boolean {
@@ -178,6 +245,7 @@ export class ProjectGitlabGroupsComponent {
                     kind: 'ready',
                     groups: list.groups,
                     canCreate: access.permissions.gitlabOrganizationsCreate === true,
+                    canEnforce: access.permissions.gitlabRepositoriesUpdate === true,
                   })
                 )
               )

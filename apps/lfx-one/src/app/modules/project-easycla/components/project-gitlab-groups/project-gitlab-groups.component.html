@@ -126,6 +126,70 @@
                   (onClick)="openInstall(row)"
                   [attr.data-testid]="'project-gitlab-group-install-' + row.fullPath" />
               }
+              @if (row.ownedByProject && row.rowState === 'installed') {
+                <div class="flex w-full flex-col gap-2" [attr.data-testid]="'project-gitlab-group-repos-' + row.fullPath">
+                  <p class="text-sm text-gray-500">{{ copy.enforceHint }}</p>
+                  @if (row.repositoryRows.length > 0) {
+                    <ul class="flex flex-col divide-y divide-gray-100" [attr.aria-label]="copy.repositoriesTitle + ' gitlab.com/' + row.fullPath">
+                      @for (repo of row.repositoryRows; track repo.gitlabId || repo.name) {
+                        <li class="flex flex-wrap items-center justify-between gap-3 py-2" [attr.data-testid]="'project-gitlab-repo-row-' + repo.name">
+                          <div class="flex flex-wrap items-center gap-2">
+                            @if (repo.url) {
+                              <a
+                                [href]="repo.url"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="inline-flex items-center gap-1 text-sm text-blue-600 hover:underline"
+                                [attr.data-testid]="'project-gitlab-repo-link-' + repo.name">
+                                {{ repo.name }}
+                                <i class="fa-light fa-arrow-up-right-from-square text-xs" aria-hidden="true"></i>
+                                <span class="sr-only">{{ copy.opensInNewTab }}</span>
+                              </a>
+                            } @else {
+                              <span class="text-sm text-gray-900">{{ repo.name }}</span>
+                            }
+                            @if (!repo.reachable) {
+                              <lfx-tag
+                                [value]="copy.unreachable"
+                                severity="warn"
+                                [rounded]="true"
+                                [tooltip]="copy.unreachableDetail"
+                                [attr.data-testid]="'project-gitlab-repo-unreachable-' + repo.name" />
+                            }
+                          </div>
+                          <div class="flex items-center gap-2">
+                            @for (version of [switchVersion()]; track version) {
+                              <lfx-toggle
+                                [checked]="repo.enforced"
+                                [disabled]="
+                                  !canEnforce() ||
+                                  enforcing() ||
+                                  repo.rowState === 'locked' ||
+                                  !repo.gitlabId ||
+                                  (repo.rowState === 'unreachable' && !repo.enforced)
+                                "
+                                [ariaLabel]="repo.switchLabel"
+                                (checkedChange)="onToggleRepository(repo, $event)"
+                                [dataTest]="'project-gitlab-repo-enforce-' + repo.name" />
+                            }
+                            @if (repo.lockReason) {
+                              <lfx-tag
+                                [value]="copy.locked"
+                                icon="fa-light fa-lock"
+                                severity="secondary"
+                                [rounded]="true"
+                                [tooltip]="repo.lockReason"
+                                [attr.data-testid]="'project-gitlab-repo-locked-' + repo.name" />
+                            }
+                          </div>
+                        </li>
+                      }
+                    </ul>
+                  } @else {
+                    <p class="text-sm text-gray-500" [attr.data-testid]="'project-gitlab-group-repos-empty-' + row.fullPath">{{ copy.noRepositories }}</p>
+                  }
+                </div>
+              }
             </li>
           }
         </ul>
@@ -135,3 +199,5 @@
     }
   }
 </section>
+
+<p-confirmDialog />
