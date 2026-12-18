@@ -10,6 +10,7 @@ import type {
   OrgLensReadQualification,
 } from '@lfx-one/shared/interfaces';
 import { isBoardCategory, VALKEY_CACHE } from '@lfx-one/shared/constants';
+// The utilities barrel loads Angular's PlatformLocation in the server runtime.
 import { isObjectRowArray } from '@lfx-one/shared/utils/object.utils';
 import { Request } from 'express';
 

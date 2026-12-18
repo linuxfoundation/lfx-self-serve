@@ -17,6 +17,7 @@ import {
   ORG_INFLUENCE_CUMULATIVE_MEASURE_LABELS,
   ORG_INFLUENCE_CDP_RANK_NOT_AVAILABLE_TOOLTIP,
   ORG_INFLUENCE_CDP_UNMEASURED_MEASURE_NOTE,
+  ORG_INFLUENCE_MEASURE_LABEL_EVENT_SPONSORSHIPS,
   ORG_INFLUENCE_CUMULATIVE_MEASURE_SUFFIX,
   ORG_INFLUENCE_MEASURE_LABEL_MEETING_ATTENDANCE,
   ORG_INFLUENCE_REFERENCE_WINDOW_LABEL,
@@ -133,7 +134,8 @@ export class OrgMeetingsInfluenceComponent {
         ...row,
         // Hoisted from the template: a method call there allocates a new command array per row on every change-detection pass (frontend-checklist §4).
         projectLink: this.isCdp() ? null : this.orgLens.orgLensLink('projects', row.projectSlug),
-        hasUnavailableMeasure: row.breakdown.some((segment) => segment.pct === null),
+        hasUnavailableMeasure:
+          this.isCdp() && row.breakdown.some((segment) => segment.pct === null && segment.label === ORG_INFLUENCE_MEASURE_LABEL_EVENT_SPONSORSHIPS),
         bandChipClass: BAND_CHIP_CLASS[row.band],
         bandLabel: PD_BAND_TAG[row.band].label,
         bandBars: this.buildSignalBars(BAND_SIGNAL_RANK[row.band], BAND_SIGNAL_FILL[row.band], BAND_SIGNAL_FILL_LIGHT[row.band]),

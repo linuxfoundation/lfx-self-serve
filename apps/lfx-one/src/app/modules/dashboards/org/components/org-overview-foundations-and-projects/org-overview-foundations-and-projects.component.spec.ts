@@ -363,6 +363,7 @@ describe('OrgOverviewFoundationsAndProjectsComponent Governance Roles', () => {
     lensKey: key,
     name: key,
     membershipTier: null,
+    engagementMeasured: true,
   });
   const selected = signal(company('alpha'));
   const counts = { boardMembers: 1, committeeMembers: 0, total: 1 };

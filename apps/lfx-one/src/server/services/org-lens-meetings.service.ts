@@ -403,15 +403,14 @@ export class OrgLensMeetingsService {
   }
 
   /**
-   * The nine `{label, pct}` measures of one influence row. A `pct` the warehouse holds as NULL is a measure that is not
-   * measured for the company (a CDP company's Event Sponsorships), so it stays `null`: rounding it would turn it into `0`.
+   * A null CDP share is unmeasured. Account shares retain their numeric fallback.
    */
   private parseBreakdown(value: unknown): OrgInfluenceBreakdownSegment[] {
     return this.parseVariantArray(value).flatMap((item) => {
       if (item === null || typeof item !== 'object') return [];
       const entry = item as { label?: unknown; pct?: unknown };
       if (typeof entry.label !== 'string') return [];
-      return [{ label: entry.label, pct: entry.pct === null || entry.pct === undefined ? null : this.round1(entry.pct) }];
+      return [{ label: entry.label, pct: this.source === 'cdp' && (entry.pct === null || entry.pct === undefined) ? null : this.round1(entry.pct) }];
     });
   }
 

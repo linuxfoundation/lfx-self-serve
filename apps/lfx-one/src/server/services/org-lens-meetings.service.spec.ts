@@ -272,6 +272,12 @@ describe('OrgLensMeetingsService — a CDP company reads the CDP twin tables', (
     expect(row.rankLabel).toBe('');
   });
 
+  it('keeps a missing account sponsorship share numeric', async () => {
+    execute.mockResolvedValue({ rows: [influenceRow({ BREAKDOWN: [{ label: 'Event Sponsorships', pct: null }] })] });
+    const [row] = await new OrgLensMeetingsService().getInfluenceRows(req, 'acc', 'past365d');
+    expect(row.breakdown).toEqual([{ label: 'Event Sponsorships', pct: 0 }]);
+  });
+
   it('keeps a NULL share in the breakdown as null instead of rounding it to 0', async () => {
     execute.mockResolvedValue({
       rows: [

@@ -25,8 +25,6 @@ export class CdpCompanySectionLoader<K extends CdpDataSectionKey> {
   public readonly data = computed(() => this.result().data);
   /** The shared empty state to render in place of the section's content; null while loading and when it has content. */
   public readonly emptyState: Signal<OrgLensEmptyStateName | null> = computed(() => cdpCompanySectionEmptyState(this.state()));
-  /** The company's name, for the section's "nothing recorded" wording; the caller can already read it on the page. */
-  public readonly companyName = computed(() => this.context.page()?.company.name ?? '');
 
   public constructor(private readonly key: K) {
     this.result = this.initResult();
