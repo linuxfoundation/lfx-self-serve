@@ -135,8 +135,9 @@ export function toProjectGithubOrganization(org: EasyClaProjectGithubOrganizatio
   };
 }
 
-export function toProjectGitlabGroup(org: EasyClaProjectGitlabOrganization, canInstall: boolean): ProjectGitlabGroup {
+export function toProjectGitlabGroup(org: EasyClaProjectGitlabOrganization, projectSfid: string, canInstall: boolean): ProjectGitlabGroup {
   const connectionStatus = toGithubConnectionStatus(org.connection_status);
+  const ownedByProject = org.project_sfid === projectSfid;
   const fullPath = org.organization_full_path ?? '';
   const groupId = org.organization_external_id ?? 0;
   return {
@@ -148,7 +149,8 @@ export function toProjectGitlabGroup(org: EasyClaProjectGitlabOrganization, canI
     autoEnabled: org.auto_enabled ?? false,
     branchProtectionEnabled: org.branch_protection_enabled ?? false,
     repositoryCount: (org.repositories ?? []).length,
-    installUrl: canInstall ? toGitlabInstallUrl(org.installation_url) : null,
+    ownedByProject,
+    installUrl: canInstall && ownedByProject ? toGitlabInstallUrl(org.installation_url) : null,
   };
 }
 
@@ -395,7 +397,7 @@ export class ProjectClaService {
       isImpersonating(req) ? Promise.resolve(false) : this.projectClaAccessService.canConnectGitlabGroups(req, projectSfid),
     ]);
 
-    return groups.map((org) => toProjectGitlabGroup(org, canInstall && org.project_sfid === projectSfid));
+    return groups.map((org) => toProjectGitlabGroup(org, projectSfid, canInstall));
   }
 
   public async addGitlabGroup(req: Request, projectSfid: string, fullPath: string): Promise<ProjectGitlabGroup> {
@@ -414,7 +416,7 @@ export class ProjectClaService {
 
     const existing = groups.find((org) => org.project_sfid === projectSfid && isSameGitlabGroupPath(org.organization_full_path ?? '', fullPath));
     if (existing) {
-      return toProjectGitlabGroup(existing, true);
+      return toProjectGitlabGroup(existing, projectSfid, true);
     }
 
     let upstream: unknown;
@@ -445,7 +447,7 @@ export class ProjectClaService {
         }
       );
     }
-    return toProjectGitlabGroup(group, group.project_sfid === projectSfid);
+    return toProjectGitlabGroup(group, projectSfid, true);
   }
 
   private async fetchGitlabOrganizations(req: Request, projectSfid: string, operation: string): Promise<EasyClaProjectGitlabOrganization[]> {

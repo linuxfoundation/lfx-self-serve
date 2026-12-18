@@ -694,6 +694,7 @@ describe('ProjectClaService', () => {
             autoEnabled: true,
             branchProtectionEnabled: true,
             repositoryCount: 2,
+            ownedByProject: true,
             installUrl: INSTALL_URL,
           },
           {
@@ -705,6 +706,7 @@ describe('ProjectClaService', () => {
             autoEnabled: false,
             branchProtectionEnabled: false,
             repositoryCount: 0,
+            ownedByProject: false,
             installUrl: null,
           },
         ]);
@@ -739,6 +741,7 @@ describe('ProjectClaService', () => {
         expect(gatewayFetch.mock.calls[0][2].bearerToken).toBe('v2-token');
         expect(canConnectGitlabGroups).not.toHaveBeenCalled();
         expect(group.installUrl).toBeNull();
+        expect(group.ownedByProject).toBe(false);
       });
 
       it.each([

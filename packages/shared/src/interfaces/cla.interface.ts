@@ -1640,6 +1640,7 @@ export interface ProjectGitlabGroup {
   autoEnabled: boolean;
   branchProtectionEnabled: boolean;
   repositoryCount: number;
+  ownedByProject: boolean;
   installUrl: string | null;
 }
 

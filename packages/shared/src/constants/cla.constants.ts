@@ -1362,6 +1362,7 @@ export const PROJECT_GITLAB_GROUP_COPY = {
   addFailed: 'The GitLab group could not be connected. Please try again.',
   stillConnecting: 'EasyCLA is still connecting this group. Check the list again in a minute.',
   checkAgain: 'Check again',
+  otherProject: 'Belongs to another project in this foundation',
   listTitle: 'GitLab groups',
   empty: 'No GitLab groups have been added',
   noViewAccess: "You don't have access to this project's GitLab groups.",

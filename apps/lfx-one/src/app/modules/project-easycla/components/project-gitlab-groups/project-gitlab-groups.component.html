@@ -114,7 +114,9 @@
                   }
                 }
               </div>
-              @if (row.rowState !== 'installed' && canAdd()) {
+              @if (!row.ownedByProject) {
+                <span class="text-xs text-gray-500" [attr.data-testid]="'project-gitlab-group-other-project-' + row.fullPath">{{ copy.otherProject }}</span>
+              } @else if (row.rowState !== 'installed' && canAdd()) {
                 <lfx-button
                   [label]="copy.install"
                   icon="fa-brands fa-gitlab"

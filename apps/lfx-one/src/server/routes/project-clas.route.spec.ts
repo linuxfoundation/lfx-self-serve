@@ -141,6 +141,7 @@ const GITLAB_GROUP: ProjectGitlabGroup = {
   autoEnabled: false,
   branchProtectionEnabled: false,
   repositoryCount: 0,
+  ownedByProject: true,
   installUrl: null,
 };
 

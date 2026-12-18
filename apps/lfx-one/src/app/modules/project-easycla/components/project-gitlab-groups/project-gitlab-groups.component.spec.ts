@@ -37,6 +37,7 @@ function group(overrides: Partial<ProjectGitlabGroup> = {}): ProjectGitlabGroup 
     autoEnabled: false,
     branchProtectionEnabled: false,
     repositoryCount: 3,
+    ownedByProject: true,
     installUrl: INSTALL_URL,
     ...overrides,
   };
@@ -172,6 +173,19 @@ describe('ProjectGitlabGroupsComponent (#6712)', () => {
 
       expect(component['addError']()).toBe(error);
       expect(addGitlabGroup).not.toHaveBeenCalled();
+    });
+
+    it('asks EasyCLA about a group another project owns, so its own answer explains the conflict', () => {
+      listGitlabGroups.mockReturnValue(
+        of({ projectUid: PROJECT_UID, groups: [group({ fullPath: 'sibling-group', ownedByProject: false, installUrl: null })] })
+      );
+      addGitlabGroup.mockReturnValue(NEVER);
+      const component = mount();
+
+      connectWith(component, 'https://gitlab.com/sibling-group');
+
+      expect(component['addError']()).toBe('');
+      expect(addGitlabGroup).toHaveBeenCalledWith(PROJECT_UID, 'https://gitlab.com/sibling-group');
     });
 
     it('sends nothing while impersonating, even when the form is submitted', () => {
@@ -352,6 +366,16 @@ describe('ProjectGitlabGroupsComponent (#6712)', () => {
       expect(query('project-gitlab-group-unreadable-unreadable-group')?.textContent?.trim()).toBe(PROJECT_GITLAB_GROUP_COPY.unreadable);
       expect(query('project-gitlab-group-projects-unreadable-group')).toBeNull();
       expect(query('project-gitlab-group-install-unreadable-group')?.textContent).toContain(PROJECT_GITLAB_GROUP_COPY.install);
+    });
+
+    it('offers no Install for a group owned by another project, and says whose it is', async () => {
+      const sibling = group({ fullPath: 'sibling-group', installed: false, connectionStatus: 'no_connection', ownedByProject: false, installUrl: null });
+      listGitlabGroups.mockReturnValue(of({ projectUid: PROJECT_UID, groups: [sibling] }));
+
+      const { query } = await render();
+
+      expect(query('project-gitlab-group-install-sibling-group')).toBeNull();
+      expect(query('project-gitlab-group-other-project-sibling-group')?.textContent?.trim()).toBe(PROJECT_GITLAB_GROUP_COPY.otherProject);
     });
 
     it('announces loading while the list is on its way', async () => {

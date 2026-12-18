@@ -183,7 +183,7 @@ export class ProjectGitlabGroupsComponent {
 
   private validate(fullPath: string | null): string {
     if (!fullPath) return this.copy.invalidUrl;
-    if (this.rows().some((row) => isSameGitlabGroupPath(row.fullPath, fullPath))) return this.copy.duplicate;
+    if (this.rows().some((row) => row.ownedByProject && isSameGitlabGroupPath(row.fullPath, fullPath))) return this.copy.duplicate;
     return '';
   }
 }
