@@ -4,7 +4,7 @@ description: How to invite guests, add a group, message guests, resend invitatio
 audience: [all]
 product_area: Meetings
 tags: [meetings, participants, guests, invite, registrants, groups, resend invite, add myself, message guests, email guests]
-last_updated: 2026-12-10
+last_updated: 2026-12-18
 intercom_collection: Meetings
 ---
 
@@ -81,7 +81,7 @@ The **Invited** card shows how many people are invited. When the meeting collect
 
 On a meeting's join page, the **People Invited** card shows only how many people are invited until you open the guest list, with **Show Members**, the invited count, or **Invite people**. When the meeting collects RSVPs, it then shows how many replied **Yes**, **Maybe**, and **No**.
 
-On a phone, each guest's row shows their status as text: **Accepted**, **Declined**, **Invite declined** (they declined the calendar invitation without replying to the RSVP), **Maybe**, or **Pending**. A guest with no name on file appears as **Guest**.
+On a phone, each guest's row shows their status as text: **Accepted**, **Declined**, **Invite declined** (they declined the calendar invitation without replying to the RSVP), **Maybe**, or **Pending**. A guest whose earlier answer no longer applies shows **Needs reconfirmation · previously Accepted** (or Declined, or Maybe). This happens after an organizer changes when the meeting happens, such as its start time, length, or repeat pattern, and sends updated invitations. Guests are asked to answer again, and until they do they are not counted as accepted or declined. Changing only the topic or agenda does not ask guests to answer again. A guest with no name on file appears as **Guest**.
 
 Use **Search people...** to filter a long list by name or email. Organizers of an upcoming meeting also see a checkbox on each guest's row and **Select all**, which selects every guest the current search and filters show. Changing the search or a filter clears the selection. In the guest list on the meeting card, the role filter shows only **Organizers**, or only **Hosts**, meaning guests marked as a Meeting Host who aren't organizers. Organizers are hosts already, so they appear under **Organizers** and not under **Hosts**.
 

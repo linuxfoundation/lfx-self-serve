@@ -31,6 +31,11 @@ export interface ApiRequestOptions {
    * calls and silently attribute one call's identity to another.
    */
   bearerToken?: string;
+  /**
+   * Aborts the upstream call early, e.g. when the browser that asked for it disconnects, so a live
+   * platform read is not left running for nobody. The timeout still applies alongside it.
+   */
+  signal?: AbortSignal;
 }
 
 /**

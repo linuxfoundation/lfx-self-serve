@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { CDP_COMPANY_ERROR_CODES, CDP_COMPANY_SECTION_KEYS } from '@lfx-one/shared/constants';
+import { CDP_COMPANY_DEFAULT_SECTION, CDP_COMPANY_ERROR_CODES, CDP_COMPANY_NO_ACCOUNT_PAGES, CDP_COMPANY_SECTION_KEYS } from '@lfx-one/shared/constants';
 import type {
+  CdpCompanyNoAccountPageKey,
   CdpCompanySectionPayloads,
   CdpCompanySectionViewState,
   CdpCompanyShellState,
@@ -44,6 +45,15 @@ export function formatCdpCompanyDate(date: string | null | undefined): string | 
 /** True for a CDP section key — guards a URL segment before it is reused in a redirect. */
 export function isCdpSectionKey(value: string | null | undefined): value is CdpSectionKey {
   return !!value && (CDP_COMPANY_SECTION_KEYS as readonly string[]).includes(value);
+}
+
+function isCdpCompanyNoAccountPageKey(value: string | null | undefined): value is CdpCompanyNoAccountPageKey {
+  return !!value && Object.hasOwn(CDP_COMPANY_NO_ACCOUNT_PAGES, value);
+}
+
+/** The page a merge redirect keeps: the CDP section or "no linked company account" page on screen, else the default section. */
+export function cdpCompanyRedirectPage(path: string | null | undefined): CdpSectionKey | CdpCompanyNoAccountPageKey {
+  return isCdpSectionKey(path) || isCdpCompanyNoAccountPageKey(path) ? path : CDP_COMPANY_DEFAULT_SECTION;
 }
 
 /** The refusal `code` of a CDP BFF error, when the body carries one. */

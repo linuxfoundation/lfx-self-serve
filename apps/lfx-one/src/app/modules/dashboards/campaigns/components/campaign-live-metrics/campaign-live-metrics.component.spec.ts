@@ -147,9 +147,9 @@ describe('CampaignLiveMetricsComponent (#3299)', () => {
     expect(getCampaignMetrics).toHaveBeenCalledTimes(1);
   });
 
-  // LinkedIn reports `costInUsd` whatever the account bills in; every other platform, the account's own.
+  // Without a named currency LinkedIn's cost claims no currency (#7397); every other platform's reads as the account's own.
   it.each([
-    ['linkedin-ads', 'Cost (USD)'],
+    ['linkedin-ads', 'Cost (currency not reported)'],
     ['meta-ads', 'Cost (ad account currency)'],
     ['reddit-ads', 'Cost (ad account currency)'],
   ])('labels the cost of a %s row %s', (platform, label) => {
@@ -157,6 +157,15 @@ describe('CampaignLiveMetricsComponent (#3299)', () => {
     load();
 
     expect(text('optimization-campaign-live-cost-label-c-1')).toBe(label);
+  });
+
+  // The per-brief metrics row names LinkedIn's account currency on the row's cost (#7397).
+  it("labels a LinkedIn brief-wide row's cost with the currency the read names", () => {
+    fixture.componentRef.setInput('platform', 'linkedin-ads');
+    fixture.componentRef.setInput('briefRow', { campaign_id: 'c-1', platform: 'linkedin-ads', status: 'ok', metrics: { ...METRICS, currency: 'EUR' } });
+    fixture.detectChanges();
+
+    expect(text('optimization-campaign-live-cost-label-c-1')).toBe('Cost (EUR)');
   });
 
   // A row the brief-wide read could not measure states its reason, and a click asks for the precise one.

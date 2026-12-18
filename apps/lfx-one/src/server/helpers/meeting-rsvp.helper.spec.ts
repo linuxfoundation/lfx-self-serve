@@ -81,3 +81,33 @@ describe('attachRsvpsToRegistrants', () => {
     expect((original as any).rsvp).toBeUndefined();
   });
 });
+
+describe('attachRsvpsToRegistrants — response resets', () => {
+  const registrants = [{ uid: 'r1' }] as unknown as MeetingRegistrant[];
+  const answer = rsvp({ id: 'a', scope: 'all', modified_at: '2026-12-15T23:46:15Z' });
+  const resets = [{ from_occurrence_id: '1797552000', reset_at: '2026-12-16T00:10:40Z' }];
+
+  it('drops an answer given before a reset that covers the occurrence', () => {
+    expect(attachRsvpsToRegistrants(registrants, [answer], '1797552000', false, resets)[0].rsvp).toBeNull();
+  });
+
+  it('keeps the answer for dates before the reset and when no resets are given', () => {
+    expect(attachRsvpsToRegistrants(registrants, [answer], '1796947200', false, resets)[0].rsvp?.id).toBe('a');
+    expect(attachRsvpsToRegistrants(registrants, [answer], '1797552000')[0].rsvp?.id).toBe('a');
+  });
+
+  it('surfaces the stale answer as previous_rsvp, and nothing when the answer still applies', () => {
+    expect(attachRsvpsToRegistrants(registrants, [answer], '1797552000', false, resets)[0].previous_rsvp?.id).toBe('a');
+    expect(attachRsvpsToRegistrants(registrants, [answer], '1796947200', false, resets)[0].previous_rsvp).toBeNull();
+  });
+
+  it('judges a one-off meeting against its own date when no occurrence is given', () => {
+    // Answer choice keeps the original occurrence (none here); only freshness uses the one-off id.
+    const oneOffResets = [{ from_occurrence_id: '1797552000000', single_occurrence: true, reset_at: '2026-12-16T00:10:40Z' }];
+    const [row] = attachRsvpsToRegistrants(registrants, [answer], undefined, false, oneOffResets, '1797552000000');
+
+    expect(row.rsvp).toBeNull();
+    expect(row.previous_rsvp?.id).toBe('a');
+    expect(attachRsvpsToRegistrants(registrants, [answer], undefined, false, oneOffResets)[0].rsvp?.id).toBe('a');
+  });
+});

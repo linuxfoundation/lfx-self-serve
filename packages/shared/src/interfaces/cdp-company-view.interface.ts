@@ -46,9 +46,22 @@ export interface CdpCompanySectionMeta {
   description: string;
 }
 
-/** A Company Lens section a CDP company never offers, greyed in its navigation. */
-export interface CdpCompanyOffNavItem {
+/** Label, icon and route key of one row of a CDP company's navigation. */
+export interface CdpCompanyNavItem {
   key: string;
   label: string;
   icon: string;
+}
+
+/** A Company Lens page a CDP company opens although its data belongs to a company account. */
+export type CdpCompanyNoAccountPageKey = 'easycla' | 'roi';
+
+/** Navigation label, icon and page-header copy of one such page. */
+export interface CdpCompanyNoAccountPage {
+  key: CdpCompanyNoAccountPageKey;
+  label: string;
+  icon: string;
+  description: string;
+  /** What the page would show, opening its "no linked company account" reason ("CLA signatures"). */
+  noun: string;
 }

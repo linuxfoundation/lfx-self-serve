@@ -35,6 +35,10 @@ import type {
   Vote,
 } from '../interfaces';
 import {
+  getLatestResetSequence,
+  resolveRsvpFreshnessOccurrenceId,
+  selectMeetingPreviousRsvp,
+  selectMeetingRsvp,
   buildCommitteeCadenceSummary,
   buildMeetingOccurrenceOptions,
   buildMeetingOccurrenceRoute,
@@ -2314,5 +2318,53 @@ describe('transformV1SummaryToV2 tombstone', () => {
     const v1 = { id: 'sum-1', content: 'Notes' } as unknown as PastMeetingSummary;
 
     expect(transformV1SummaryToV2(v1)).not.toHaveProperty('deleted_at');
+  });
+});
+
+describe('one-off meeting RSVP freshness', () => {
+  const start = '2026-12-20T15:00:00Z';
+  const startMs = String(Date.parse(start));
+  const oneOff = buildMeetingFixture({
+    id: 'm-1',
+    start_time: start,
+    response_resets: [{ from_occurrence_id: startMs, reset_at: '2026-12-16T00:10:40Z', ics_sequence: 5 }],
+  });
+  const answer = (ics_sequence: number): MeetingRsvp => ({
+    id: `a${ics_sequence}`,
+    meeting_id: 'm-1',
+    registrant_id: 'r-1',
+    username: 'alice',
+    email: 'alice@example.com',
+    response_type: 'declined',
+    scope: 'all',
+    created_at: '2026-12-15T23:46:15Z',
+    ics_sequence,
+  });
+
+  it('judges a non-recurring meeting against its own start', () => {
+    expect(resolveRsvpFreshnessOccurrenceId(oneOff)).toBe(startMs);
+  });
+
+  it('drops an answer to an older invite and reports it as the previous answer', () => {
+    expect(selectMeetingRsvp(oneOff, undefined, [answer(4)])).toBeNull();
+    expect(selectMeetingPreviousRsvp(oneOff, undefined, [answer(4)])?.response_type).toBe('declined');
+  });
+
+  it('keeps an answer to the updated invite', () => {
+    expect(selectMeetingRsvp(oneOff, undefined, [answer(5)])?.id).toBe('a5');
+    expect(selectMeetingPreviousRsvp(oneOff, undefined, [answer(5)])).toBeNull();
+  });
+});
+
+describe('getLatestResetSequence', () => {
+  const reset = (ics_sequence?: number) => ({ from_occurrence_id: '1797552000', reset_at: '2026-12-16T00:10:40Z', ics_sequence });
+
+  it.each([
+    ['no resets', undefined, undefined],
+    ['an empty list', [], undefined],
+    ['resets recorded without a sequence', [reset(), reset(0)], undefined],
+    ['the highest sequence among several', [reset(3), reset(7), reset(5)], 7],
+  ])('returns the right value for %s', (_name, resets, expected) => {
+    expect(getLatestResetSequence({ response_resets: resets })).toBe(expected);
   });
 });
