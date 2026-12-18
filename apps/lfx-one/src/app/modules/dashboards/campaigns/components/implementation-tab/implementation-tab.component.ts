@@ -684,6 +684,7 @@ import {
   redditTargetingExclusionsCapability,
   redditTargetingListsCapability,
   redditTargetingListsInEffect,
+  redditKeywordsInEffect,
   redditAdPerVariantAuthorsPost,
   redditAdPerVariantRefusal,
   redditAdVariantsCapability,
@@ -907,6 +908,7 @@ import { RedditCustomAudiencesComponent } from '../reddit-custom-audiences/reddi
 import { RedditTargetingExclusionsComponent } from '../reddit-targeting-exclusions/reddit-targeting-exclusions.component';
 import { RedditSubCountryGeoComponent } from '../reddit-subcountry-geo/reddit-subcountry-geo.component';
 import { RedditDemographicsComponent } from '../reddit-demographics/reddit-demographics.component';
+import { RedditKeywordsComponent } from '../reddit-keywords/reddit-keywords.component';
 import { RedditTargetingListsComponent } from '../reddit-targeting-lists/reddit-targeting-lists.component';
 import { RedditDeliveryComponent } from '../reddit-delivery/reddit-delivery.component';
 import { RedditAdVariantsComponent } from '../reddit-ad-variants/reddit-ad-variants.component';
@@ -1020,6 +1022,7 @@ let linkedInVariantKeySequence = 0;
     RedditTargetingExclusionsComponent,
     RedditSubCountryGeoComponent,
     RedditDemographicsComponent,
+    RedditKeywordsComponent,
     RedditTargetingListsComponent,
     RedditDeliveryComponent,
     RedditAdVariantsComponent,
@@ -3814,18 +3817,20 @@ export class ImplementationTabComponent implements OnInit {
     }))
   );
   protected readonly showRedditSection = computed(() => this.selectedPlatforms().includes('reddit-ads'));
+  /** The keywords as the operator edited them on this brief (#7419), else `null`. Kept apart from the seed, and in the draft only once edited. */
+  protected readonly redditEditedKeywords = signal<string[] | null>(null);
   /**
-   * The keywords a Reddit dispatch will actually carry.
-   *
-   * Mirrors `submit()`'s own fallback: brief-supplied Reddit keywords when present, otherwise the
-   * generic brief keywords. Showing only `redditKeywords()` would render an empty list for the
-   * common case where the fallback is what ships — the section would then be hiding exactly the
-   * targeting it exists to surface.
+   * The keywords a Reddit dispatch will actually carry, as shown and sent (#7419): the operator's edits once made, else the
+   * seed — the brief's Reddit keywords when present, otherwise the generic brief keywords (`redditEffectiveKeywords`), so
+   * an unedited brief sends exactly what it did before keywords were editable.
    */
   protected readonly redditEffectiveKeywords = computed<string[]>(() =>
-    redditEffectiveKeywords(
-      this.redditKeywords(),
-      this.briefKeywords().map((k) => k.term)
+    redditKeywordsInEffect(
+      redditEffectiveKeywords(
+        this.redditKeywords(),
+        this.briefKeywords().map((k) => k.term)
+      ),
+      this.redditEditedKeywords()
     )
   );
 
@@ -7206,6 +7211,12 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
+  /** The keywords as edited in `lfx-reddit-keywords` (#7419), kept in the draft. */
+  protected onRedditKeywordsChange(keywords: string[]): void {
+    this.redditEditedKeywords.set(keywords);
+    this.emitDraft();
+  }
+
   /** The delivery choices, kept in the draft. */
   protected onRedditDeliveryChange(delivery: RedditDeliveryDraft): void {
     this.redditDelivery.set(delivery);
@@ -9767,7 +9778,7 @@ export class ImplementationTabComponent implements OnInit {
               // something the operator was never shown.
               subreddits: this.redditEffectiveSubreddits(),
               interests: this.redditTargetingLists().interests,
-              keywords: this.redditKeywords().length > 0 ? this.redditKeywords() : this.briefKeywords().map((k) => k.term),
+              keywords: this.redditEffectiveKeywords(),
               // The edits only while one ad per variant is offered (#6108 row 6), else the brief's, as before; variant 1 alone with a video post (row 8).
               variants: this.redditVariantsSentNow(),
               // Always sent, never conditioned on differing from the default: both creators fall
@@ -11998,6 +12009,7 @@ export class ImplementationTabComponent implements OnInit {
     if (redditRestore.demographics !== undefined) this.redditDemographics.set(redditRestore.demographics);
     if (redditRestore.delivery !== undefined) this.redditDelivery.set(redditRestore.delivery);
     if (redditRestore.editedTargetingLists !== undefined) this.redditEditedTargetingLists.set(redditRestore.editedTargetingLists);
+    if (redditRestore.editedKeywords !== undefined) this.redditEditedKeywords.set(redditRestore.editedKeywords);
     if (redditRestore.editedVariants !== undefined) this.redditEditedVariants.set(redditRestore.editedVariants);
     // The Meta image, on the Reddit image's terms above.
     const metaImageRestore = metaImageDraftRestore(draft);
@@ -12736,6 +12748,7 @@ export class ImplementationTabComponent implements OnInit {
         subCountryGeoTargets: this.redditSubCountryGeoTargets(),
         demographics: this.redditDemographics(),
         editedTargetingLists: this.redditEditedTargetingLists(),
+        editedKeywords: this.redditEditedKeywords(),
         delivery: this.redditDelivery(),
         editedVariants: this.redditEditedVariants(),
       }),
@@ -12802,6 +12815,7 @@ export class ImplementationTabComponent implements OnInit {
     this.redditDemographics.set(redditReset.demographics);
     this.redditDelivery.set(redditReset.delivery);
     this.redditEditedTargetingLists.set(null);
+    this.redditEditedKeywords.set(null);
     this.redditEditedVariants.set(null);
     this.redditBudgetUsd.set(redditReset.budgetUsd);
     this.setRedditBriefLists(redditReset);

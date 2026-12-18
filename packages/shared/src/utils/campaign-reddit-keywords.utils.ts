@@ -1,0 +1,38 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { REDDIT_KEYWORD_MAX_LENGTH } from '../constants/campaign.constants';
+
+/**
+ * Editable Reddit keywords on the Implement tab (#7419). Unlike subreddits and interests, campaign-service does not
+ * resolve keywords against Reddit, so they are editable whatever `redditTargetingResolutionEnabled` says. Since cs#807
+ * they make their own `… | Keywords` ad group. These rules catch what Reddit would never take as a keyword.
+ */
+
+/** The keywords a create shows and sends: the operator's edits once made, else the brief's seed (`redditEffectiveKeywords`). */
+export function redditKeywordsInEffect(seed: readonly string[], edited: readonly string[] | null): string[] {
+  return [...(edited ?? seed)];
+}
+
+/** A typed keyword as the list holds it: trimmed, inner runs of whitespace kept as one space. */
+export function redditKeywordEntry(raw: string): string {
+  return raw.trim().replace(/\s+/g, ' ');
+}
+
+/** Whether `keywords` already holds `entry`, ignoring case, so a keyword typed again in another case is not added twice. */
+export function redditKeywordHeld(keywords: readonly string[], entry: string): boolean {
+  const needle = entry.toLowerCase();
+  return keywords.some((held) => redditKeywordEntry(held).toLowerCase() === needle);
+}
+
+/**
+ * Why a keyword ({@link redditKeywordEntry}) is not added, or `null`: blank, longer than
+ * {@link REDDIT_KEYWORD_MAX_LENGTH} characters (counted as characters, not UTF-16 units), or with markup (`<` or `>`),
+ * which campaign-service's keyword read refuses. A keyword already held is not an error: adding it again changes nothing.
+ */
+export function redditKeywordAddRefusal(entry: string): string | null {
+  if (entry === '') return 'Enter a keyword.';
+  if ([...entry].length > REDDIT_KEYWORD_MAX_LENGTH) return `A keyword is at most ${REDDIT_KEYWORD_MAX_LENGTH} characters.`;
+  if (/[<>]/.test(entry)) return 'A keyword cannot contain < or >.';
+  return null;
+}

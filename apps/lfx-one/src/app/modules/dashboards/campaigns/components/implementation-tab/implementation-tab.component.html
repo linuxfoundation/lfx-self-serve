@@ -6787,16 +6787,11 @@
             }
           }
 
-          @if (redditEffectiveKeywords().length > 0) {
-            <div class="mb-4">
-              <label class="mb-2 block text-xs font-medium text-gray-700">Keywords ({{ redditEffectiveKeywords().length }})</label>
-              <div class="flex flex-wrap gap-2">
-                @for (kw of redditEffectiveKeywords(); track kw) {
-                  <span class="inline-flex items-center rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-700">{{ kw }}</span>
-                }
-              </div>
-            </div>
-          }
+          <!-- Keywords (#7419): always editable, since campaign-service does not resolve them against Reddit. Seeded from the
+               brief's Reddit keywords, else its generic keywords (`redditEffectiveKeywords`); sent as shown. -->
+          <div class="mb-4">
+            <lfx-reddit-keywords [keywords]="redditEffectiveKeywords()" (keywordsChange)="onRedditKeywordsChange($event)" />
+          </div>
 
           <!-- Bidding (#3299): offered only when this deployment can honour it; see `biddingAvailable`. -->
           @if (biddingAvailable()) {
