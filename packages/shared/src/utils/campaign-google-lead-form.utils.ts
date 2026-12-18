@@ -202,24 +202,39 @@ const GO_VALID_ENCODED_EXTRA = "!$&'()*+,;=:@[]%";
 
 /**
  * One URL component's length as Go writes it. A path or fragment made only of characters Go accepts
- * as already escaped is written as typed; anything else (always the host) is percent-decoded and every
- * byte Go escapes in that component becomes three.
+ * as already escaped is written as typed; anything else (always the host) is percent-decoded byte by
+ * byte, as Go does even when the bytes are not valid UTF-8, and every byte Go escapes becomes three.
  */
 function goEscapedBytes(raw: string, mode: 'host' | 'path' | 'fragment'): number {
   const plain = (ch: string): boolean => /[A-Za-z0-9]/.test(ch) || GO_UNESCAPED[mode].includes(ch);
   if (mode !== 'host' && [...raw].every((ch) => plain(ch) || GO_VALID_ENCODED_EXTRA.includes(ch) || (mode === 'fragment' && ch === '?'))) {
     return raw.length;
   }
-  let decoded: Uint8Array;
-  try {
-    decoded = new TextEncoder().encode(decodeURIComponent(raw));
-  } catch {
-    // Not valid percent-encoded UTF-8: measure the raw bytes, each escaped, the most Go could write.
-    decoded = new TextEncoder().encode(raw);
-  }
+  const decoded = goUnescapedBytes(raw);
   let total = 0;
   for (const byte of decoded) total += byte < 0x80 && plain(String.fromCharCode(byte)) ? 1 : 3;
   return total;
+}
+
+/**
+ * Go's `unescape`: each `%XX` becomes that one byte, valid UTF-8 or not, and every other character its
+ * UTF-8 bytes. `isGoogleAdsServableUrl` has already refused a `%` not followed by two hex digits.
+ */
+function goUnescapedBytes(raw: string): number[] {
+  const out: number[] = [];
+  const encoder = new TextEncoder();
+  for (let i = 0; i < raw.length; i++) {
+    if (raw[i] === '%' && /^[0-9A-Fa-f]{2}$/.test(raw.slice(i + 1, i + 3))) {
+      out.push(parseInt(raw.slice(i + 1, i + 3), 16));
+      i += 2;
+      continue;
+    }
+    const codePoint = raw.codePointAt(i) ?? 0;
+    const ch = String.fromCodePoint(codePoint);
+    out.push(...encoder.encode(ch));
+    if (codePoint > 0xffff) i++;
+  }
+  return out;
 }
 
 function issue(field: CampaignGoogleLeadFormIssue['field'], message: string): CampaignGoogleLeadFormIssue {

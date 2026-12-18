@@ -4949,6 +4949,7 @@ describe('CampaignController.createCampaign cutover', () => {
       callExtensions: [{ countryCode: 'US', phoneNumber: '+1 415 555 0100' }],
       promotions: [{ promotionTarget: 'Conference passes', discountPercent: 25 }],
       prices: [{ type: 'EVENTS', offerings: [{ header: 'Standard', description: 'Two days', amount: 499, currencyCode: 'USD' }] }],
+      leadForms: [{ businessName: 'Example Foundation', fields: ['EMAIL'] }],
       biddingStrategy: 'MAXIMIZE_CONVERSIONS',
       cpcBid: 2.5,
       targetCpa: 40,
@@ -4996,6 +4997,17 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(error.field).toBe(field);
       expect(error.message).toContain(`Google ${label} cannot be applied`);
       expect(error.message).toContain(`omit ${field}`);
+    });
+
+    // Pinned by name, because the table above is derived from the list and so cannot notice an entry missing from it.
+    it('refuses a Search lead form while the cutover is dark rather than creating the campaign without it (#7420)', async () => {
+      isServerFeatureEnabled.mockReturnValue(false);
+      legacyServes();
+
+      await controller.createCampaign(buildReq(googleBody({ leadForms: NON_EMPTY['leadForms'] }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+      expect(legacyCreate).not.toHaveBeenCalled();
+      expect(refusalFrom().field).toBe('leadForms');
     });
 
     // The table above sends each field on the default channel; this pins the request an operator actually

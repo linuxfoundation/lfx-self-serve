@@ -7027,6 +7027,7 @@ export const GOOGLE_CUTOVER_ONLY_CREATE_FIELDS = [
   { field: 'callExtensions', label: 'call extensions' },
   { field: 'promotions', label: 'promotions' },
   { field: 'prices', label: 'price extensions' },
+  { field: 'leadForms', label: 'lead forms' },
   // The Performance Max asset group's search themes (linuxfoundation/lfx-v2-campaign-service#461), judged after the extensions upstream.
   { field: 'performanceMaxSearchThemes', label: 'Performance Max search themes' },
   // The asset group's audience signal (#5262), judged after the themes by the same validator upstream.

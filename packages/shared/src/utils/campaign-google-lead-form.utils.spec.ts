@@ -123,6 +123,7 @@ describe('googleAdsGoSerializedUrlBytes', () => {
     ['a non-ASCII path, each UTF-8 byte escaped', 'https://example.org/é', 26],
     ['a non-ASCII query, kept as typed', 'https://example.org/?q=é', 25],
     ['a space in the fragment, escaped', 'https://example.org/#a b', 26],
+    ['a non-UTF-8 escape beside a non-ASCII path, one byte each', 'https://example.org/%FFé', 29],
   ])('%s', (_name, url, bytes) => {
     expect(googleAdsGoSerializedUrlBytes(url)).toBe(bytes);
   });
