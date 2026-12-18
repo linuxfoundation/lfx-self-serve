@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RedditGeoTargetsComponent } from './reddit-geo-targets.component';
 
-// The rules (codes, exclusions, the US default note) are tested in `campaign-reddit-geo-targets.utils.spec.ts`; these test the wiring.
+// The rules (codes, exclusions, the empty-list note) are tested in `campaign-reddit-geo-targets.utils.spec.ts`; these test the wiring.
 describe('RedditGeoTargetsComponent', () => {
   let fixture: ComponentFixture<RedditGeoTargetsComponent>;
 
@@ -39,11 +39,11 @@ describe('RedditGeoTargetsComponent', () => {
     expect(query('reddit-geo-targets-add-error')?.textContent).toContain('MX is excluded.');
   });
 
-  it('removes a country and states the US default once none is sent', () => {
+  it('removes a country and asks for one once none is sent', () => {
     query('reddit-geo-targets-remove-US')?.click();
     fixture.componentRef.setInput('sent', []);
     fixture.detectChanges();
     expect(fixture.componentInstance.geoTargets()).toEqual(['CA']);
-    expect(query('reddit-geo-targets-note')?.textContent).toContain('Reddit targets the United States.');
+    expect(query('reddit-geo-targets-note')?.textContent).toContain('add a country, or a region, city or DMA below');
   });
 });

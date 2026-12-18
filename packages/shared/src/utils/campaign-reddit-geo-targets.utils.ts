@@ -52,10 +52,13 @@ export function redditGeoTargetsFromDraft(value: unknown): string[] | undefined 
 }
 
 /**
- * What the countries editor says about what is sent, or `null` when every listed country is sent: with no country and
- * no location, campaign-service targets the US; with locations only, they are all that is targeted.
+ * What the countries editor says about what is sent, or `null` when a country is sent: with locations only, they are
+ * all that is targeted; with neither, Create is held (`redditCreateRefusal`), so the operator is never sent to the US
+ * default campaign-service would pick (#5980).
  */
 export function redditGeoTargetsNote(sent: readonly string[], locationsSent: boolean): string | null {
   if (sent.length > 0) return null;
-  return locationsSent ? 'No countries are sent: only the regions, cities and DMAs below are targeted.' : 'No countries: Reddit targets the United States.';
+  return locationsSent
+    ? 'No countries are sent: only the regions, cities and DMAs below are targeted.'
+    : 'No countries: add a country, or a region, city or DMA below, before creating.';
 }

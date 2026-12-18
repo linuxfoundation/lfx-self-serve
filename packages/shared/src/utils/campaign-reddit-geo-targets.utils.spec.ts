@@ -50,7 +50,7 @@ describe('redditGeoTargetsFromDraft', () => {
 describe('redditGeoTargetsNote', () => {
   it('says nothing while a country is sent, else what the create targets instead', () => {
     expect(redditGeoTargetsNote(['GB'], false)).toBeNull();
-    expect(redditGeoTargetsNote([], false)).toBe('No countries: Reddit targets the United States.');
+    expect(redditGeoTargetsNote([], false)).toBe('No countries: add a country, or a region, city or DMA below, before creating.');
     expect(redditGeoTargetsNote([], true)).toBe('No countries are sent: only the regions, cities and DMAs below are targeted.');
   });
 });
