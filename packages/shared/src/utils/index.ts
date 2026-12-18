@@ -222,6 +222,7 @@ export * from './campaign-linkedin-document-form.utils';
 export * from './campaign-creative-asset-queue.utils';
 export * from './campaign-email-copy-stageable.utils';
 export * from './campaign-email-hero-image.utils';
+export * from './campaign-staging-error.utils';
 export * from './campaign-survey-audience.utils';
 export * from './campaign-creative-asset-role.utils';
 export * from './campaign-linkedin-lead-gen-form.utils';

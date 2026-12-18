@@ -9280,3 +9280,24 @@ export const CAMPAIGN_BRIEF_STORED_COPY_FIELDS = [
   ['googleStructuredSnippets', 'googleStructuredSnippets'],
   ['negativeKeywords', 'negativeKeywords'],
 ] as const;
+
+/**
+ * The fragment campaign-service's refusal carries when a brief's slot is held by a create that was
+ * left unresolved ("a prior dispatch left an incomplete campaign upstream; reconciliation
+ * required", `orchestrator.go`'s `unfinishedResult` and its two sibling sites). Upstream that text
+ * is a fixed literal — the row it refers to travels in separate structured fields
+ * (`identifyRow` sets `CampaignRowID`, `SlotVersion` and `Variant`, never `Error`) — so matching
+ * is a case-insensitive SUBSTRING purely to survive rewording or wrapping, not because anything
+ * is interpolated into it. The guidance below going missing is a silent failure, which is why
+ * this errs loose rather than exact.
+ */
+export const CAMPAIGN_RECONCILIATION_REQUIRED_FRAGMENT = 'reconciliation required';
+
+/**
+ * Appended to campaign-service's reconciliation refusal, because that refusal alone names no
+ * remedy and the remedy is not on the screen the operator is looking at. Abandoning the row frees
+ * the slot; it is on the Implement tab's "Already created for this event" panel, and it touches
+ * nothing in HubSpot (#7148).
+ */
+export const CAMPAIGN_RECONCILIATION_GUIDANCE =
+  'Open the Implement tab and abandon the unfinished campaign under "Already created for this event", then stage again. Abandoning clears the LFX record only — it does not change anything in HubSpot.';

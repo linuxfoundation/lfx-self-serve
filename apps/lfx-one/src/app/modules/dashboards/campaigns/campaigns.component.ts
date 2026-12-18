@@ -130,6 +130,7 @@ import {
   briefSaveMergeRequest,
   briefSaveOverPlatforms,
   campaignEmailHeroImageFileError,
+  campaignStagingErrorMessage,
   canonicalHttpUrl,
   classifyEmailTemplate,
   deriveEmailTemplateScope,
@@ -5772,12 +5773,14 @@ export class CampaignsComponent {
         }
         // The HubSpot row's own refusal ("no audience found for this brief") before the job's
         // generic failure text, which is all `errors[0]` holds when the job itself set no error.
-        if (hubspotOutcome !== undefined && !hubspotOutcome.ok && (hubspotOutcome.error ?? '') !== '') {
-          throw new Error(hubspotOutcome.error);
+        // Shared with the single-send path (`pollStagingJob`) so the ordering cannot drift apart;
+        // it also appends what to do about a reconciliation refusal.
+        const sequenceFailure = campaignStagingErrorMessage(result, `HubSpot did not create the ${send.label}.`);
+        if (sequenceFailure !== '') {
+          throw new Error(sequenceFailure);
         }
-        if (result.errors.length > 0) {
-          throw new Error(result.errors[0]);
-        }
+        // Past that throw the job settled clean: it fires for a HubSpot row reporting `ok: false`
+        // whatever the job's own `errors` held, so no second per-platform check is needed below.
 
         // Record WHERE the draft landed. Without it the operator has to find three emails by name
         // among the hundreds the portal holds -- the template picker's own copy says "Showing 100
@@ -5785,10 +5788,6 @@ export class CampaignsComponent {
         // right portal rather than whichever one the reader happens to be signed into; the id is
         // kept too, because the link is absent when that portal id is unknown.
         const hubspotResult = (result.platformResults ?? []).find((platform) => platform.platform === 'hubspot');
-        // A finished job can still report the HubSpot create as failed, with its reason on the row.
-        if (hubspotResult !== undefined && !hubspotResult.ok) {
-          throw new Error(hubspotResult.error || `HubSpot did not create the ${send.label}.`);
-        }
         const draftUrl = this.hubspotDraftUrl(hubspotResult?.hubspotUrl);
         const draftId = hubspotResult?.campaignId ?? '';
         // The draft's warnings stay on its row: a retry after a later send fails skips this one, and its warnings must
@@ -7911,11 +7910,6 @@ export class CampaignsComponent {
           }
           // A terminal answer: the job is no longer one a cancel could leave unresolved.
           this.dispatchedStage = null;
-          if (outcome.errors.length > 0) {
-            this.emailStaging.set('error');
-            this.emailStagingMessage.set(outcome.errors[0]);
-            return;
-          }
 
           // The PER-PLATFORM result decides, not just the top-level errors. campaign-service
           // reports a partial outcome as `{ platform: 'hubspot', ok: false, error }` with an EMPTY
@@ -7923,10 +7917,18 @@ export class CampaignsComponent {
           // staging that failed -- and the operator would go looking for a draft that is not
           // there. The paid Implementation tab already reads these rows per platform; this path
           // did not.
+          //
+          // Both failure shapes are read TOGETHER, and the row's own reason wins over the job's
+          // generic text, because `errors[0]` holds only "campaign creation failed" while the row
+          // says what actually refused. Reading `errors` first (as this did) hid every reason the
+          // service gives -- most damagingly the reconciliation refusal, whose remedy sits on
+          // another tab. `campaignStagingErrorMessage` is shared with the survey sequence path so
+          // the two orderings cannot drift apart again.
           const hubspotResult = outcome.platformResults?.find((r) => r.platform === 'hubspot');
-          if (hubspotResult !== undefined && !hubspotResult.ok) {
+          const failureMessage = campaignStagingErrorMessage(outcome, 'The draft could not be created in HubSpot.');
+          if (failureMessage !== '') {
             this.emailStaging.set('error');
-            this.emailStagingMessage.set(hubspotResult.error ?? 'The draft could not be created in HubSpot.');
+            this.emailStagingMessage.set(failureMessage);
             return;
           }
 
