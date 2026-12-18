@@ -25,6 +25,7 @@ import {
   TRAVEL_FUND_SCHOLARSHIP_REASON_MAX_LENGTH,
   VALID_EVENT_SORT_FIELDS,
   VALID_VISA_REQUEST_SORT_FIELDS,
+  VIRTUAL_REGISTRATION_COLUMN,
   WHOLE_NUMBER_PATTERN,
   YES_NO_OPTIONS,
 } from '@lfx-one/shared/constants';
@@ -61,6 +62,7 @@ import {
   OrgSearchResponse,
   OrgSearchResult,
   RequestType,
+  SnowflakeQueryResult,
   VisaRequest,
   VisaRequestApplication,
   VisaRequestApplicationResponse,
@@ -92,6 +94,7 @@ import { getApiGatewayBaseUrl } from '../helpers/api-gateway.helper';
 import { registrantFilterSql } from '../helpers/event-registrant.helper';
 import { gatewayFetch } from '../helpers/gateway-fetch.helper';
 import { mapGithubIdentities } from '../helpers/github-identities.helper';
+import { isInvalidIdentifierError } from '../helpers/snowflake-error.helper';
 import { getEffectiveSub, isImpersonating } from '../utils/auth-helper';
 import { Auth0Service } from './auth0.service';
 import { logger } from './logger.service';
@@ -244,6 +247,8 @@ export class EventsService {
 
     let sql: string;
     let binds: string[];
+    // The visa picker's read without the in-person filter, for while the warehouse doesn't have the column yet (#7318).
+    let inPersonFallbackSql: string | null = null;
 
     if (isPast === false) {
       // Upcoming tab: show events from affiliated projects UNION user's registered events.
@@ -277,7 +282,7 @@ export class EventsService {
       const hasAffiliatedSlugs = slugs.length > 0;
       const affiliatedFilter = hasAffiliatedSlugs ? `AND LOWER(PROJECT_SLUG) IN (${slugs.map(() => '?').join(', ')})` : 'AND 1=0';
 
-      sql = `
+      const buildUpcomingSql = (inPersonFilter: string): string => `
         WITH affiliated_upcoming AS (
           SELECT
             EVENT_ID,
@@ -323,7 +328,7 @@ export class EventsService {
           FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
           WHERE ${registrantFilter.sql}
             AND NOT (${this.isPastEventSql()})
-            AND REGISTRATION_STATUS = 'Accepted'
+            AND REGISTRATION_STATUS = 'Accepted'${inPersonFilter}
             ${eventIdFilter.filter}
           QUALIFY ROW_NUMBER() OVER (PARTITION BY EVENT_ID ORDER BY EVENT_START_DATE) = 1
         ),
@@ -343,7 +348,7 @@ export class EventsService {
           FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
           WHERE ${registrantFilter.sql}
             AND NOT (${this.isPastEventSql()})
-            AND REGISTRATION_STATUS = 'Accepted'
+            AND REGISTRATION_STATUS = 'Accepted'${inPersonFilter}
           -- Matching on ID or case-folded email can return several rows per event; keep one, preferring Accepted then attended.
           QUALIFY ROW_NUMBER() OVER (PARTITION BY EVENT_ID ORDER BY IFF(REGISTRATION_STATUS = 'Accepted', 0, 1), USER_ATTENDED DESC NULLS LAST) = 1
         ),
@@ -403,6 +408,14 @@ export class EventsService {
         ORDER BY ${sortField} ${normalizedSortOrder}
         LIMIT ${normalizedPageSize} OFFSET ${normalizedOffset}
       `;
+      // Visa letters are for in-person registrations only (#7318), so virtual rows leave both of the user's CTEs. In
+      // registered_events that keeps a virtual registration from winning combined's visa dedupe over an in-person one on a
+      // sibling platform event with the same Salesforce ID; in user_reg it runs before the dedupe, so an in-person row still
+      // wins for a user registered both ways. A virtual-only user then has no user_reg row, which visaRequestAcceptedFilter
+      // drops. affiliated_upcoming is left alone: its rows stand for the event, not the user. Other upcoming reads never
+      // touch the column.
+      sql = buildUpcomingSql(visaMode ? ` ${this.inPersonRegistrationSql()}` : '');
+      inPersonFallbackSql = visaMode ? buildUpcomingSql('') : null;
 
       const affiliatedUpcomingBinds: string[] = [...eventIdFilter.binds, ...slugs];
       const registeredEventsBinds: string[] = [...registrantFilter.binds, ...eventIdFilter.binds];
@@ -492,7 +505,7 @@ export class EventsService {
 
     let result;
     try {
-      result = await this.snowflakeService.execute<MyEventRow>(sql, binds);
+      result = await this.executeWithInPersonFallback<MyEventRow>(req, 'get_my_events', sql, binds, inPersonFallbackSql);
     } catch (error) {
       // Registered-only counts must distinguish an unavailable query from a confirmed zero.
       if (isPast === false && registeredOnly) {
@@ -887,24 +900,31 @@ export class EventsService {
    * (the user's accepted registration for an upcoming visa-eligible event), or null when they may not apply.
    * The picker keys events on the Salesforce event ID, but user-service looks events up by `platform.event_view.sfid`,
    * which is the platform EVENT_ID for a platform event; sending the Salesforce ID returns a 404. So this returns EVENT_ID.
-   * Unlike the list queries, a Snowflake failure throws so a submit is never accepted or rejected on missing data.
+   * Unlike the list queries, a Snowflake failure throws so a submit is never accepted or rejected on missing data. A
+   * virtual-only registration is refused, the same as in the picker (#7318).
    */
   public async getVisaRequestEventId(req: Request, registrant: EventRegistrantIdentity, eventId: string): Promise<string | null> {
     const registrantFilter = registrantFilterSql(registrant);
 
     // Two platform events can share a Salesforce event ID; order by EVENT_ID so the pick is stable.
-    const sql = `
+    const buildSql = (inPersonFilter: string): string => `
       SELECT EVENT_ID
       FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
       WHERE ${registrantFilter.sql}
         AND ${this.visaEventIdSql()} = ?
         AND NOT (${this.isPastEventSql()})
-        AND REGISTRATION_STATUS = 'Accepted' AND IS_VISA_REQUEST_ACCEPTED = TRUE
+        AND REGISTRATION_STATUS = 'Accepted' AND IS_VISA_REQUEST_ACCEPTED = TRUE${inPersonFilter}
       ORDER BY EVENT_ID
       LIMIT 1
     `;
 
-    const result = await this.snowflakeService.execute<{ EVENT_ID: string }>(sql, [...registrantFilter.binds, eventId]);
+    const result = await this.executeWithInPersonFallback<{ EVENT_ID: string }>(
+      req,
+      'check_event_request_eligibility',
+      buildSql(` ${this.inPersonRegistrationSql()}`),
+      [...registrantFilter.binds, eventId],
+      buildSql('')
+    );
     const userServiceEventId = result.rows[0]?.EVENT_ID ?? null;
 
     logger.debug(req, 'check_event_request_eligibility', 'Checked visa letter eligibility', {
@@ -1553,6 +1573,44 @@ export class EventsService {
   private visaEventIdSql(alias?: string): string {
     const prefix = alias ? `${alias}.` : '';
     return `COALESCE(${prefix}SALESFORCE_EVENT_ID, ${prefix}EVENT_ID)`;
+  }
+
+  /**
+   * Keeps only in-person registrations for visa letters (#7318): NULL and FALSE pass, TRUE is dropped. Valid only directly
+   * against ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS.
+   */
+  private inPersonRegistrationSql(): string {
+    return `AND COALESCE(${VIRTUAL_REGISTRATION_COLUMN}, FALSE) = FALSE`;
+  }
+
+  /**
+   * Runs a visa read with the in-person filter (#7318). Until the warehouse build adds the column, Snowflake rejects the
+   * read as an invalid identifier. That is expected during the rollout, so it is kept out of error telemetry and the
+   * circuit breaker, logged, and `fallbackSql` (the read without the filter, as before) runs instead. The filter then
+   * applies from the first read after the column ships. Any other error rejects. With no `fallbackSql`, `sql` runs as is.
+   */
+  private async executeWithInPersonFallback<T>(
+    req: Request,
+    operation: string,
+    sql: string,
+    binds: string[],
+    fallbackSql: string | null
+  ): Promise<SnowflakeQueryResult<T>> {
+    if (fallbackSql === null) {
+      return this.snowflakeService.execute<T>(sql, binds);
+    }
+
+    try {
+      return await this.snowflakeService.execute<T>(sql, binds, { expectInvalidIdentifier: VIRTUAL_REGISTRATION_COLUMN });
+    } catch (error) {
+      if (!isInvalidIdentifierError(error, VIRTUAL_REGISTRATION_COLUMN)) {
+        throw error;
+      }
+      logger.warning(req, operation, `${VIRTUAL_REGISTRATION_COLUMN} is not in the warehouse yet; reading visa eligibility without the in-person filter`, {
+        err: error,
+      });
+      return this.snowflakeService.execute<T>(fallbackSql, binds);
+    }
   }
 
   /**

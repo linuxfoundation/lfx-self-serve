@@ -47,6 +47,7 @@ vi.mock('@lfx-one/shared/constants', async () => {
     YES_NO_OPTIONS: actual.YES_NO_OPTIONS,
     VALID_EVENT_SORT_FIELDS: new Set(['EVENT_NAME', 'PROJECT_NAME', 'EVENT_START_DATE', 'EVENT_CITY']),
     VALID_VISA_REQUEST_SORT_FIELDS: new Set(['EVENT_NAME', 'EVENT_CITY', 'APPLICATION_DATE']),
+    VIRTUAL_REGISTRATION_COLUMN: actual.VIRTUAL_REGISTRATION_COLUMN,
     WHOLE_NUMBER_PATTERN: /^\d+$/,
   };
 });
@@ -1143,6 +1144,126 @@ describe('EventsService event request eligibility', () => {
     snowflakeMocks.execute.mockRejectedValue(new Error('snowflake down'));
 
     await expect(check(service)).rejects.toThrow('snowflake down');
+  });
+});
+
+describe('EventsService visa letters exclude virtual registrations (#7318)', () => {
+  const IN_PERSON_FILTER = 'AND COALESCE(IS_VIRTUAL_REGISTRATION, FALSE) = FALSE';
+  const EXPECT_MISSING_COLUMN = { expectInvalidIdentifier: 'IS_VIRTUAL_REGISTRATION' };
+  const VISA = { isPast: false, pageSize: 10, offset: 0, registeredOnly: true, isVisaRequestAccepted: true };
+  const missingColumn = (): Error =>
+    Object.assign(new Error("SQL compilation error: error line 40 at position 48\ninvalid identifier 'IS_VIRTUAL_REGISTRATION'"), { code: '000904' });
+  let service: InstanceType<typeof EventsService>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    snowflakeMocks.execute.mockResolvedValue({ rows: [] });
+    service = new EventsService();
+  });
+
+  const pickVisaEvents = (options: Record<string, unknown> = VISA) => service.getMyEvents({} as never, REGISTRANT, options as never);
+  const checkVisaEligibility = () => service.getVisaRequestEventId({} as never, REGISTRANT, 'evt-1');
+  const call = (index: number): [string, string[], unknown] => snowflakeMocks.execute.mock.calls[index] as [string, string[], unknown];
+
+  describe('visa picker', () => {
+    it("drops the user's virtual rows in registered_events and user_reg, and nowhere else", async () => {
+      await pickVisaEvents();
+
+      expect(snowflakeMocks.execute).toHaveBeenCalledTimes(1);
+      const [sql, , options] = call(0);
+      // registered_events: a virtual row on one platform event must not win the visa dedupe over an in-person row on a
+      // sibling platform event that shares its Salesforce ID.
+      expect(sql).toMatch(
+        /AND REGISTRATION_STATUS = 'Accepted' AND COALESCE\(IS_VIRTUAL_REGISTRATION, FALSE\) = FALSE\s*QUALIFY ROW_NUMBER\(\) OVER \(PARTITION BY EVENT_ID ORDER BY EVENT_START_DATE\) = 1\s*\),\s*user_reg AS/
+      );
+      // user_reg: on its Accepted line, just above its one-row-per-event QUALIFY.
+      expect(sql).toMatch(/AND REGISTRATION_STATUS = 'Accepted' AND COALESCE\(IS_VIRTUAL_REGISTRATION, FALSE\) = FALSE\s*-- Matching on ID/);
+      // Not affiliated_upcoming, whose rows stand for the event, not the user.
+      expect(sql.match(/IS_VIRTUAL_REGISTRATION/g)).toHaveLength(2);
+      // A virtual-only user then has no user_reg row, which the visa filter removes.
+      expect(sql).toContain('AND r.IS_VISA_REQUEST_ACCEPTED = TRUE');
+      expect(options).toEqual(EXPECT_MISSING_COLUMN);
+    });
+
+    it.each([
+      ['the upcoming list', { isPast: false, pageSize: 10, offset: 0 }],
+      ['registered upcoming events', { isPast: false, pageSize: 10, offset: 0, registeredOnly: true }],
+    ])('leaves %s without the column', async (_label, options) => {
+      await pickVisaEvents(options);
+
+      expect(snowflakeMocks.execute).toHaveBeenCalledTimes(1);
+      const [sql, , queryOptions] = call(0);
+      expect(sql).not.toContain('IS_VIRTUAL_REGISTRATION');
+      expect(queryOptions).toBeUndefined();
+    });
+
+    it('reads without the filter while the warehouse has no column, and logs it', async () => {
+      snowflakeMocks.execute
+        .mockRejectedValueOnce(missingColumn())
+        .mockResolvedValueOnce({ rows: [buildRow({ EVENT_ID: 'sf-1', PLATFORM_EVENT_ID: 'platform-1', IS_REGISTERED: true })] });
+
+      const result = await pickVisaEvents();
+
+      expect(snowflakeMocks.execute).toHaveBeenCalledTimes(2);
+      const [withFilter, withFilterBinds] = call(0);
+      const [withoutFilter, withoutFilterBinds, fallbackOptions] = call(1);
+      expect(withoutFilter).not.toContain('IS_VIRTUAL_REGISTRATION');
+      // Only the filter differs: the fallback is the same read as before #7318.
+      expect(withoutFilter).toBe(withFilter.replaceAll(` ${IN_PERSON_FILTER}`, ''));
+      expect(withoutFilterBinds).toEqual(withFilterBinds);
+      expect(fallbackOptions).toBeUndefined();
+      expect(result.data[0]).toMatchObject({ id: 'sf-1', platformEventId: 'platform-1' });
+      expect(logger.warning).toHaveBeenCalledWith(
+        expect.anything(),
+        'get_my_events',
+        'IS_VIRTUAL_REGISTRATION is not in the warehouse yet; reading visa eligibility without the in-person filter',
+        expect.objectContaining({ err: expect.any(Error) })
+      );
+    });
+
+    it('does not retry on any other error', async () => {
+      snowflakeMocks.execute.mockRejectedValueOnce(Object.assign(new Error("SQL compilation error:\ninvalid identifier 'OTHER_COLUMN'"), { code: '000904' }));
+
+      await expect(pickVisaEvents()).rejects.toThrow('OTHER_COLUMN');
+      expect(snowflakeMocks.execute).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('submit check', () => {
+    it('refuses a virtual registration', async () => {
+      await checkVisaEligibility();
+
+      expect(snowflakeMocks.execute).toHaveBeenCalledTimes(1);
+      const [sql, binds, options] = call(0);
+      expect(sql).toContain(`AND REGISTRATION_STATUS = 'Accepted' AND IS_VISA_REQUEST_ACCEPTED = TRUE ${IN_PERSON_FILTER}`);
+      expect(binds).toEqual([USER_EMAIL, 'evt-1']);
+      expect(options).toEqual(EXPECT_MISSING_COLUMN);
+    });
+
+    it('checks as before while the warehouse has no column', async () => {
+      snowflakeMocks.execute.mockRejectedValueOnce(missingColumn()).mockResolvedValueOnce({ rows: [{ EVENT_ID: 'platform-1' }] });
+
+      await expect(checkVisaEligibility()).resolves.toBe('platform-1');
+
+      expect(snowflakeMocks.execute).toHaveBeenCalledTimes(2);
+      const [withoutFilter, binds] = call(1);
+      expect(withoutFilter).not.toContain('IS_VIRTUAL_REGISTRATION');
+      expect(withoutFilter).toContain("AND REGISTRATION_STATUS = 'Accepted' AND IS_VISA_REQUEST_ACCEPTED = TRUE\n");
+      expect(binds).toEqual([USER_EMAIL, 'evt-1']);
+    });
+
+    it('throws on any other error instead of deciding eligibility', async () => {
+      snowflakeMocks.execute.mockRejectedValueOnce(new Error('snowflake down'));
+
+      await expect(checkVisaEligibility()).rejects.toThrow('snowflake down');
+      expect(snowflakeMocks.execute).toHaveBeenCalledTimes(1);
+    });
+
+    it('throws when the read without the filter fails too', async () => {
+      snowflakeMocks.execute.mockRejectedValueOnce(missingColumn()).mockRejectedValueOnce(new Error('snowflake down'));
+
+      await expect(checkVisaEligibility()).rejects.toThrow('snowflake down');
+    });
   });
 });
 

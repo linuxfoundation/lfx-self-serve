@@ -84,7 +84,7 @@ export function buildOrgTrainingPairsCte(
         PERSON_KEY,
         PAIR_KEY,
         IS_CERTIFIED,
-        ACTIVITY_TS,
+        LAST_ACTIVITY_TS AS ACTIVITY_TS,
         TRAINING_TAB,
         FOUNDATION_ID,
         FOUNDATION_NAME,

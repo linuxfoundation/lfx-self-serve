@@ -39,6 +39,8 @@ describe('PlanningTabComponent brief read-back', () => {
   const exampleBrief = {
     eventDetails: { slug: 'kubecon-eu-2026', name: 'KubeCon EU 2026' },
     selectedPlatforms: ['google-ads'],
+    // A saved section, so the brief covers the Google tile and is offered (#7313, rule 1).
+    structuredCopy: { google_search: {} },
   } as unknown as CampaignBriefOutput;
 
   const foundationA = {
@@ -268,6 +270,46 @@ describe('PlanningTabComponent brief read-back', () => {
     expect(campaignService.loadBrief).toHaveBeenCalledWith('kubecon-eu-2026', 'foundation-a', 'paid-marketing', '');
     expect(savedBrief()).toEqual(exampleBrief);
     expect(savedBriefWarning()).toBeNull();
+  });
+
+  // The rules are table-tested in campaign-brief-merge.utils.spec.ts (`savedBriefTileSeed`, `savedBriefCoversSelection`);
+  // these pin the wiring (#7313, rules 8 and 1).
+  describe('a saved brief and the platform tiles (#7313)', () => {
+    const savedRedditBrief = {
+      ...exampleBrief,
+      selectedPlatforms: ['reddit-ads'],
+      structuredCopy: { reddit_promoted: { variants: [] } },
+    } as unknown as CampaignBriefOutput;
+    const tiles = () => fixture.componentInstance as unknown as { selectedPlatforms(): Set<string>; togglePlatform(platform: string): void };
+    const offer = () => (fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-saved-brief"]');
+
+    beforeEach(() => {
+      campaignService.loadBrief.mockReturnValue(of({ status: 'loaded', brief: savedRedditBrief, briefId: 'brief-123', etag: 'W/"v1"', approved: true }));
+    });
+
+    it('starts untouched tiles on the saved platforms, offers the brief, and goes back when the brief goes', async () => {
+      await typeEventUrl('https://events.example.com/kubecon-eu-2026');
+      fixture.detectChanges();
+
+      expect([...tiles().selectedPlatforms()]).toEqual(['reddit-ads']);
+      expect(offer()).not.toBeNull();
+
+      // Another event with no saved brief: the seeded tiles go back to the default rather than carry over.
+      campaignService.loadBrief.mockReturnValue(of({ status: 'none', brief: null, briefId: null, etag: null, approved: false }));
+      await typeEventUrl('https://events.example.com/osff-london-2026');
+      fixture.detectChanges();
+
+      expect([...tiles().selectedPlatforms()]).toEqual(['google-ads']);
+    });
+
+    it('keeps tiles the operator chose, and offers no brief that lacks one of them', async () => {
+      tiles().togglePlatform('linkedin-ads');
+      await typeEventUrl('https://events.example.com/kubecon-eu-2026');
+      fixture.detectChanges();
+
+      expect([...tiles().selectedPlatforms()]).toEqual(['google-ads', 'linkedin-ads']);
+      expect(offer()).toBeNull();
+    });
   });
 
   it('still offers restore when the stored brief slug differs from the url segment', async () => {
@@ -966,9 +1008,24 @@ describe('PlanningTabComponent brief read-back', () => {
         expect(live?.textContent).toContain("Proceeding adds this brief's platforms to it.");
       });
 
+      it('offers no actions when the saved brief lacks a ticked platform, and says Proceed adds to it (#7313, rule 1)', async () => {
+        (fixture.componentInstance as unknown as { togglePlatform(platform: string): void }).togglePlatform('linkedin-ads');
+        await foundBeforeGenerating(loadedUnderGenerated);
+
+        const banner = fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief"]') as HTMLElement | null;
+        expect(banner?.textContent).toContain('It lacks a platform ticked here');
+        expect(fixture.nativeElement.querySelector('[data-testid="planning-review-restore-brief"]')).toBeNull();
+        const live = fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief-live"]') as HTMLElement | null;
+        expect(live?.textContent).toContain("Proceeding adds this brief's platforms to it.");
+      });
+
       // The rule is table-tested in campaign-brief-merge.utils.spec.ts (`briefCombinedWithSaved`); this pins the wiring
       // (#7313): the offer under the generated slug in, the combined brief out on Proceed.
       it('hands Implement the saved platforms with the generated one on Proceed', async () => {
+        // The operator picks Google themselves, so the found brief does not move the tiles (#7313, rule 8).
+        const tiles = fixture.componentInstance as unknown as { togglePlatform(platform: string): void };
+        tiles.togglePlatform('google-ads');
+        tiles.togglePlatform('google-ads');
         await foundBeforeGenerating({
           ...loadedUnderGenerated,
           brief: {

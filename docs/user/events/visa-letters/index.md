@@ -4,13 +4,13 @@ description: Request a visa support letter to help international attendees obtai
 audience: [all]
 product_area: Events
 tags: [events, visa-letters, visa, travel, attendance]
-last_updated: 2026-12-14
+last_updated: 2026-12-16
 intercom_collection: Events
 ---
 
 A visa support letter helps international attendees obtain the travel documentation they need to enter the event's host country. You request a visa support letter from the **Visa Letters** tab on the Events page.
 
-> **Note:** You can request a visa support letter only for an event you are registered for. If you have not registered yet, register for the event first, then return to request your letter. A new registration can take 24 to 48 hours to appear in LFX, and the event isn't listed in **Choose an Event** until then, so allow time before your visa deadline.
+> **Note:** You can request a visa support letter only for an event you are registered to attend in person. A virtual registration doesn't qualify, so an event you registered for virtually isn't listed. If you have not registered yet, register for the event first, then return to request your letter. A new registration can take 24 to 48 hours to appear in LFX, and the event isn't listed in **Choose an Event** until then, so allow time before your visa deadline.
 
 ## Steps
 
@@ -18,7 +18,7 @@ A visa support letter helps international attendees obtain the travel documentat
 2. Select **Events** from the left navigation sidebar.
 3. Open the **Visa Letters** tab.
 4. Select **New Letter Application**.
-5. **Choose an Event** — select the event you are attending, then select **Next Step**. The list shows upcoming events where your registration has been accepted and the event offers visa letters.
+5. **Choose an Event** — select the event you are attending, then select **Next Step**. The list shows upcoming events where your in-person registration has been accepted and the event offers visa letters. An event you registered for virtually isn't listed, even if it is a hybrid event.
 6. **Terms and Conditions** — review them and select **I Agree**.
 7. **Apply** — complete the **Applicant Information** and select **Submit Application**. Use **Previous Step** to go back and change an earlier step.
 
