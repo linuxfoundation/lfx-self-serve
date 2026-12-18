@@ -389,7 +389,7 @@ describe('MetaAdSetsPanelComponent', () => {
     });
   });
 
-  describe('read-only Ads section', () => {
+  describe('Ads section', () => {
     const ad = (over: Partial<CampaignServiceMetaAd> = {}): CampaignServiceMetaAd => ({
       id: '999',
       listed: true,
@@ -452,14 +452,19 @@ describe('MetaAdSetsPanelComponent', () => {
       expect(q('meta-ad-set-ads-truncated-111')).toBeNull();
     });
 
-    it('is strictly read-only: the section offers no per-ad action', () => {
+    it("forwards an ad's Pause as a request carrying the ad, and offers none while a change is pending", () => {
       listMetaAdSets.mockReturnValue(of(list([adSet()])));
-      listMetaAds.mockReturnValue(of(ads([ad(), ad({ id: '998', status: 'PAUSED' })])));
+      listMetaAds.mockReturnValue(of(ads([ad()])));
       render();
       toggleAds();
+      (q('meta-ad-toggle-999') as HTMLButtonElement).click();
 
-      expect(q('meta-ad-set-ads-111')!.querySelectorAll('button')).toHaveLength(0);
-      expect(emitted).toEqual([]);
+      expect(emitted).toEqual([{ adSetId: '111', adSetName: 'Leads — US', status: 'PAUSED', kind: 'toggle', ad: { id: '999', name: ad().name } }]);
+
+      fixture.componentRef.setInput('pending', { adSetId: '111', kind: 'toggle', adId: '999' });
+      fixture.detectChanges();
+      expect((q('meta-ad-toggle-999') as HTMLButtonElement).disabled).toBe(true);
+      expect(q('meta-ad-set-toggle-111')!.getAttribute('aria-busy')).toBeNull();
     });
 
     it('collapses without another read, and expanding again re-reads', () => {

@@ -1,7 +1,10 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import express from 'express';
 import type { Request, Response } from 'express';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const {
@@ -9,6 +12,7 @@ const {
   getVotes,
   getVotesSummary,
   getVoteStatusCounts,
+  getVoteOutcomes,
   getMyVotes,
   getVoteReminderRecipients,
   getVoteSummaryPreview,
@@ -29,6 +33,7 @@ const {
   getVotes: vi.fn(),
   getVotesSummary: vi.fn(),
   getVoteStatusCounts: vi.fn(),
+  getVoteOutcomes: vi.fn(),
   getMyVotes: vi.fn(),
   getVoteReminderRecipients: vi.fn(),
   getVoteSummaryPreview: vi.fn(),
@@ -51,6 +56,7 @@ vi.mock('../services/vote.service', () => ({
     public getVotes = getVotes;
     public getVotesSummary = getVotesSummary;
     public getVoteStatusCounts = getVoteStatusCounts;
+    public getVoteOutcomes = getVoteOutcomes;
     public getMyVotes = getMyVotes;
     public getVoteReminderRecipients = getVoteReminderRecipients;
     public getVoteSummaryPreview = getVoteSummaryPreview;
@@ -69,7 +75,10 @@ vi.mock('../helpers/vote-write-access.helper', () => ({ assertVoteWrite, hasVote
 vi.mock('../services/logger.service', () => ({ logger: { startOperation: vi.fn(), success, sanitize: vi.fn((value: unknown) => value) } }));
 vi.mock('@lfx-one/shared/utils', async () => {
   const { normalizeVoteGroupNames } = await vi.importActual<typeof import('@lfx-one/shared/utils/poll.utils')>('@lfx-one/shared/utils/poll.utils');
-  return { codePointLength: (value: string) => [...value].length, normalizeVoteGroupNames };
+  const { countVoteListOutcomeStates } = await vi.importActual<typeof import('@lfx-one/shared/utils/vote-list-outcome.utils')>(
+    '@lfx-one/shared/utils/vote-list-outcome.utils'
+  );
+  return { codePointLength: (value: string) => [...value].length, countVoteListOutcomeStates, normalizeVoteGroupNames };
 });
 
 import { VOTE_VOTERS_DRAFT } from '@lfx-one/shared/constants';
@@ -317,6 +326,82 @@ describe('VoteController management reads', () => {
     expect(getVotes).toHaveBeenCalledWith(req, req.query);
     expect(json).toHaveBeenCalledExactlyOnceWith(result);
     expect(next).not.toHaveBeenCalled();
+  });
+});
+
+describe('VoteController list outcomes (#6221)', () => {
+  const controller = new VoteController();
+  const json = vi.fn();
+  const res = { json } as unknown as Response;
+  const next = vi.fn();
+  const request = (query: Record<string, unknown>) => ({ query }) as unknown as Request;
+  beforeEach(() => vi.resetAllMocks());
+
+  it.each([
+    {},
+    { uid: '' },
+    { uid: 'bad:uid' },
+    { uid: 'x'.repeat(129) },
+    { uid: [] },
+    { uid: ['valid', ' '] },
+    { uid: { a: 'valid' } },
+    { uid: { 1: 'valid' } },
+    { uid: Array.from({ length: 51 }, (_, i) => `vote-${i}`) },
+    { uid: 'valid', status: 'ended' },
+    { uids: 'valid' },
+  ])('rejects a malformed or unsupported outcomes query %j', async (query) => {
+    await controller.getVoteOutcomes(request(query), res, next);
+    expect(next).toHaveBeenCalledWith(expect.any(ServiceValidationError));
+    expect(getVoteOutcomes).not.toHaveBeenCalled();
+    expect(json).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['one id', 'vote-a', ['vote-a']],
+    ['repeated ids, deduplicated in order', ['vote-b', 'vote-a', 'vote-b'], ['vote-b', 'vote-a']],
+    ['the most ids allowed', Array.from({ length: 50 }, (_, i) => `vote-${i}`), Array.from({ length: 50 }, (_, i) => `vote-${i}`)],
+  ])('forwards %s and returns the outcomes', async (_case, uid, expected) => {
+    const response = { outcomes: [{ uid: 'vote-a', state: 'final', tag: 'passed', tally: '3 Yes' }] };
+    getVoteOutcomes.mockResolvedValue(response);
+    const req = request({ uid });
+
+    await controller.getVoteOutcomes(req, res, next);
+
+    expect(getVoteOutcomes).toHaveBeenCalledWith(req, expected);
+    expect(json).toHaveBeenCalledWith(response);
+    expect(success).toHaveBeenCalledWith(req, 'get_vote_outcomes', undefined, {
+      vote_count: expected.length,
+      state_counts: { final: 1, held: 0, unavailable: 0 },
+    });
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it.each([21, 25, 50])('accepts %i repeated uid keys as parsed by the real Express query parser', async (count) => {
+    const ids = Array.from({ length: count }, (_, i) => `vote-${i}`);
+    getVoteOutcomes.mockResolvedValue({ outcomes: [] });
+    const app = express();
+    app.get('/outcomes', (req, response, nextFn) => controller.getVoteOutcomes(req, response, nextFn));
+    const server = await new Promise<Server>((resolve) => {
+      const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+    });
+    try {
+      const { port } = server.address() as AddressInfo;
+      const response = await fetch(`http://127.0.0.1:${port}/outcomes?${ids.map((id) => `uid=${id}`).join('&')}`);
+      expect(response.status).toBe(200);
+      expect(getVoteOutcomes).toHaveBeenCalledWith(expect.anything(), ids);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it('propagates a service failure via next(error)', async () => {
+    const error = new MicroserviceError("Couldn't verify your access", 503, 'ACCESS_CHECK_UNAVAILABLE', { operation: 'get_vote_outcomes' });
+    getVoteOutcomes.mockRejectedValue(error);
+
+    await controller.getVoteOutcomes(request({ uid: 'vote-a' }), res, next);
+
+    expect(next).toHaveBeenCalledWith(error);
+    expect(json).not.toHaveBeenCalled();
   });
 });
 

@@ -8,8 +8,19 @@ import type {
   OrgLensFoundationsAndProjectsResponse,
   OrgLensFoundationsRawRow,
   OrgLensFoundationsStatStrip,
+  OrgLensMeetingTypeCounts,
   OrgLensMembershipAvailability,
 } from '@lfx-one/shared/interfaces';
+
+/** A row's meetings this week by type; Outside LF rows count none, as the tile does. `total` is the sum of the types, as the tile's is. */
+function toMeetingCounts(raw: OrgLensFoundationsRawRow, isLfRow: boolean): OrgLensMeetingTypeCounts {
+  const board = isLfRow ? (raw.MEETINGS_THIS_WEEK_BOARD ?? 0) : 0;
+  const technical = isLfRow ? (raw.MEETINGS_THIS_WEEK_TECHNICAL ?? 0) : 0;
+  const marketing = isLfRow ? (raw.MEETINGS_THIS_WEEK_MARKETING ?? 0) : 0;
+  const workingGroup = isLfRow ? (raw.MEETINGS_THIS_WEEK_WORKING_GROUP ?? 0) : 0;
+  const other = isLfRow ? (raw.MEETINGS_THIS_WEEK_OTHER ?? 0) : 0;
+  return { total: board + technical + marketing + workingGroup + other, board, technical, marketing, workingGroup, other };
+}
 
 /**
  * Shapes the joined foundations and projects rows of one company into the Overview response: the same shaping for an
@@ -79,6 +90,7 @@ export function shapeOrgLensFoundationsResponse(
           boardMember: (raw.BOARD_MEMBER_SEAT_COUNT ?? 0) > 0,
           committeeMember: (raw.COMMITTEE_MEMBER_SEAT_COUNT ?? 0) > 0,
         },
+        meetingsThisWeek: toMeetingCounts(raw, raw.ROW_KIND !== 'outside_lf'),
         projects: [],
       };
       rowsByFoundation.set(raw.FOUNDATION_ID, row);

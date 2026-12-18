@@ -157,11 +157,13 @@ import type {
   CampaignServiceMetaAds,
   CampaignServiceMetaAdSets,
   CampaignServiceMetaAdSetStatusChange,
+  CampaignServiceMetaAdStatusChange,
   CampaignServicePlatformAudienceMap,
   CampaignServiceSettingsReadback,
   KeywordTargetingRemovalsRequest,
   MetaAdSetStatusParams,
   MetaAdSetStatusRequest,
+  MetaAdStatusParams,
   MonitorAccountSource,
   RedditKeywordMetricsResponse,
   RedditKeywordsWindow,
@@ -1639,7 +1641,7 @@ export class CampaignService {
     return this.http.get<CampaignServiceMetaAdSets>(`/api/campaigns/${encodeURIComponent(campaignId)}/meta-ad-sets`, { params });
   }
 
-  /** The ads under one Meta ad set and their delivery over `window`. Read-only: there is no per-ad lever. */
+  /** The ads under one Meta ad set and their delivery over `window`. A read; one ad is paused or resumed by `updateMetaAdStatus`. */
   public listMetaAds(
     projectSlug: string,
     briefId: string,
@@ -1673,6 +1675,21 @@ export class CampaignService {
     const body: MetaAdSetStatusRequest = { briefId, status, etag };
     return this.http.post<CampaignServiceMetaAdSetStatusChange>(
       `/api/campaigns/${encodeURIComponent(campaignId)}/meta-ad-sets/${encodeURIComponent(adSetId)}/status`,
+      body,
+      { params: new HttpParams().set('project', projectSlug) }
+    );
+  }
+
+  /**
+   * Pause or resume ONE ad of a Meta ad set (`toggle-meta-ad-status`), with the ad-set lever's
+   * contract: `etag` is the row's, and the answer's etag (bumped when the deliberate-pause record of
+   * an ad of the created ad set changes) must be adopted. `ALREADY_IN_STATE` means nothing was sent.
+   */
+  public updateMetaAdStatus(params: MetaAdStatusParams): Observable<CampaignServiceMetaAdStatusChange> {
+    const { projectSlug, campaignId, adSetId, adId, briefId, status, etag } = params;
+    const body: MetaAdSetStatusRequest = { briefId, status, etag };
+    return this.http.post<CampaignServiceMetaAdStatusChange>(
+      `/api/campaigns/${encodeURIComponent(campaignId)}/meta-ad-sets/${encodeURIComponent(adSetId)}/ads/${encodeURIComponent(adId)}/status`,
       body,
       { params: new HttpParams().set('project', projectSlug) }
     );

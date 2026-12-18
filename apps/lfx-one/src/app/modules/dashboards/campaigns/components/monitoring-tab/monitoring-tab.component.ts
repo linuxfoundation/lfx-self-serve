@@ -30,10 +30,15 @@ import {
   campaignMonitorGoogleAccountNote,
   campaignMonitorManagedElsewhere,
   campaignMonitorProvenance,
+  buildGoogleKeywordCsvRows,
+  buildGoogleMonitorCampaignCsvRows,
   campaignMonitorSystemAccountNote,
+  downloadCsv,
   formatPercent,
   googleInsightsWindowNote,
+  googleMonitorCsvFilename,
   googleMonitorReadsOwnConnection,
+  googleMonitorReadWindowDays,
   monitorAccountPickerOptions,
   monitorAccountPickerSelection,
 } from '@lfx-one/shared/utils';
@@ -419,6 +424,16 @@ export class MonitoringTabComponent implements OnInit {
    */
   protected readonly keywordTotalsUnverified = computed(() => this.keywordsData()?.truncated === undefined);
   protected readonly hasKeywords = computed(() => this.keywords().length > 0);
+  /** The keyword Export CSV button's text, naming a truncated read's top N; its accessible name starts with it (#7382). */
+  protected readonly keywordExportLabel = computed(() => (this.keywordTotalsPartial() ? `Export CSV (top ${this.keywords().length})` : 'Export CSV'));
+  /**
+   * Keyword Export CSV is offered only while the rows on screen are the rows it would write: never
+   * during a reload, and never after a failed or refused one, which keeps the previous window's
+   * `keywordsData` behind the error state (#7382).
+   */
+  protected readonly keywordExportAvailable = computed(
+    () => this.hasKeywords() && !this.keywordsLoading() && this.keywordsError() === null && !this.keywordsRestricted()
+  );
   protected readonly keywordTotalPages = computed(() => Math.max(1, Math.ceil(this.keywords().length / MONITOR_KEYWORD_PAGE_SIZE)));
   protected readonly hasKeywordPrevPage = computed(() => this.keywordPage() > 1);
   protected readonly hasKeywordNextPage = computed(() => this.keywordPage() < this.keywordTotalPages());
@@ -677,6 +692,28 @@ export class MonitoringTabComponent implements OnInit {
 
   protected goToKeywordPage(page: number): void {
     this.keywordPage.set(Math.max(1, Math.min(page, this.keywordTotalPages())));
+  }
+
+  /** Downloads the Google campaign table as CSV (#7382), every row, raw figures. Browser-only; a no-op on the server. */
+  protected exportGoogleCampaignsCsv(): void {
+    downloadCsv(
+      // Named by the window the read covered, not the one asked for: the legacy read clamps 60/90 days to 30.
+      googleMonitorCsvFilename('campaigns', googleMonitorReadWindowDays(this.monitorData()?.dateRange?.mode)),
+      buildGoogleMonitorCampaignCsvRows(this.campaigns(), this.monitorData()?.amountsInAccountCurrency === true)
+    );
+  }
+
+  /**
+   * Downloads EVERY keyword the read returned as CSV (#7382), not only the page on screen. A truncated
+   * read (top keywords only) is named `-partial` and closes with a note row saying so; a read whose
+   * completeness is unknown closes with a not-confirmed note, as the caption above the table does.
+   */
+  protected exportKeywordsCsv(): void {
+    const data = this.keywordsData();
+    downloadCsv(
+      googleMonitorCsvFilename('keywords', data?.days ?? null, this.keywordTotalsPartial()),
+      buildGoogleKeywordCsvRows(this.keywords(), data?.amountsInAccountCurrency === true, data?.truncated)
+    );
   }
 
   protected copyName(name: string): void {

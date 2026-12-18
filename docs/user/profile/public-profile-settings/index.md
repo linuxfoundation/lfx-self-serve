@@ -4,7 +4,7 @@ description: Make your LFX profile public or private and choose which sections a
 audience: [all]
 product_area: Profile
 tags: [profile, public-profile, visibility, privacy, settings]
-last_updated: 2026-12-16
+last_updated: 2026-12-17
 intercom_collection: Profile
 ---
 
@@ -50,17 +50,17 @@ When your profile is public, you can adjust the section switches on the **Blocks
 
 ### Personal data tab
 
-| Switch                          | What it shows                                                      |
-| ------------------------------- | ------------------------------------------------------------------ |
-| **General profile information** | Name, title, affiliation, and avatar shown on your public profile. |
-| **About me**                    | An older About me text from your previous profile.                 |
-| **Personal information**        | Location and other personal details.                               |
+| Switch                          | What it shows                                                                                                                                                      |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **General profile information** | Groups About me and Personal information. Turning it off hides both.                                                                                               |
+| **About me**                    | An older About me text from your previous profile. It shows only when your current About me is not shown.                                                          |
+| **Personal information**        | Your name, job title, company, About me, and GitHub and LinkedIn links at the top of your public profile. A photo you uploaded in LFX shows even when this is off. |
 
 **About me** and **Personal information** sit under **General profile information**. Turning **General profile information** on or off turns both of them on or off with it, and it stays on while either of them is on.
 
-> **About me:** Don't rely on the **About me** switch to hide the current bio you entered in **Personal information**. It can still appear when the switch is off. The public profile shows the current bio if it's available and uses the older text only as a fallback. See [Your public profile](../public-profile/).
+> **What controls the top of your public profile:** **Personal information** shows your name, job title, company, GitHub and LinkedIn links and the About me you entered in **Personal information**. Turn it off to hide all of them. A photo you uploaded in LFX still shows when it is off. **About me** shows only an older About me text from your previous profile, and only when your current About me is not shown. **General profile information** doesn't control anything on its own; it turns the other two on or off together. See [Your public profile](../public-profile/).
 
-The public page shows your profile header. It can also show **Foundations & projects involvement** and **Recognitions** when there are contributions or badges to display. **Committees & groups**, **Event speaking**, **Training enrollment**, **Certifications**, **Skills**, and **Personal information** don't have separate sections on the public page.
+The public page shows your profile header. It can also show **Foundations & projects involvement** and **Recognitions** when there are contributions or badges to display. **Committees & groups**, **Event speaking**, **Training enrollment**, **Certifications** and **Skills** don't have separate sections on the public page.
 
 ## Save or cancel your changes
 

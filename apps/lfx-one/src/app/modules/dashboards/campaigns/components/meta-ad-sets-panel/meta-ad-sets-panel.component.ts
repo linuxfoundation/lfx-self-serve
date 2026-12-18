@@ -22,6 +22,7 @@ import type {
   MetaAdSetStatus,
   MetaAdSetToggleOutcome,
   MetaAdSetToggleRequest,
+  MetaAdToggleChange,
 } from '@lfx-one/shared/interfaces';
 import { metaAdSetCampaignEligibility, toMetaAdSetDisplayRow } from '@lfx-one/shared/utils';
 import { ButtonComponent } from '@components/button/button.component';
@@ -45,8 +46,9 @@ import { MetaAdSetAdsComponent } from '../meta-ad-set-ads/meta-ad-set-ads.compon
  * has a reason to block it (`blockedReason`: a stale or unknown validator, another write). Only the
  * button whose action is actually running carries the spinner and `aria-busy`.
  *
- * Each ad set also expands into a read-only Ads section (`lfx-meta-ad-set-ads`), mounted only while
- * expanded so its ads are read lazily, and re-read on the same `reloadToken`.
+ * Each ad set also expands into an Ads section (`lfx-meta-ad-set-ads`), mounted only while expanded
+ * so its ads are read lazily, and re-read on the same `reloadToken`. Its per-ad Pause/Resume comes
+ * up through `toggleAd` and goes to the parent as a `toggleAdSet` request carrying the ad.
  */
 @Component({
   selector: 'lfx-meta-ad-sets-panel',
@@ -148,7 +150,15 @@ export class MetaAdSetsPanelComponent {
     this.request(row, row.recordAction, 'record');
   }
 
-  /** Expands or collapses one ad set's read-only Ads section; expanding mounts it, which reads its ads. */
+  /** An ad's Pause/Resume from the ad set's Ads section, asked of the parent like an ad-set change. */
+  protected toggleAd(row: MetaAdSetPanelRow, change: MetaAdToggleChange): void {
+    if (this.locked()) {
+      return;
+    }
+    this.toggleAdSet.emit({ adSetId: row.adSet.id, adSetName: row.name, status: change.status, kind: change.kind, ad: change.ad });
+  }
+
+  /** Expands or collapses one ad set's Ads section; expanding mounts it, which reads its ads. */
   protected toggleAds(adSetId: string): void {
     this.expandedAdSets.update((current) => {
       const next = new Set(current);
@@ -236,7 +246,8 @@ export class MetaAdSetsPanelComponent {
   private initRecordCheck(): Signal<MetaAdSetRecordCheck | null> {
     return computed(() => {
       const outcome = this.outcome();
-      if (outcome === null || outcome.state !== 'unconfirmed') {
+      // An ad's record is checked on its own row ("Deliberately paused" in the re-read Ads section).
+      if (outcome === null || outcome.state !== 'unconfirmed' || outcome.adId !== undefined) {
         return null;
       }
       const direction = outcome.requestedStatus;

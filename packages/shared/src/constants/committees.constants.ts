@@ -13,6 +13,7 @@ import type {
   GroupBehavioralClass,
   GroupDetailEngagementRow,
   GroupDetailTabDisplay,
+  GroupListToolbarView,
   GroupComposerChoice,
   GroupComposerStep,
   GroupMemberFilterKey,
@@ -994,6 +995,18 @@ export const GROUP_MEMBER_FILTER_PREFIX: Record<GroupMemberFilterKey, string> = 
   organization: 'Company:',
   period: 'Period:',
 };
+
+/** View switch of the redesigned group Meetings tab. */
+export const GROUP_MEETING_VIEWS: GroupListToolbarView[] = [
+  { value: 'list', label: 'List' },
+  { value: 'calendar', label: 'Calendar' },
+];
+
+/** Time filter of the redesigned group Meetings tab list. */
+export const GROUP_MEETING_TIME_OPTIONS: GroupListToolbarView[] = [
+  { value: 'upcoming', label: 'Upcoming' },
+  { value: 'past', label: 'Past' },
+];
 
 /** Navigation state for links from the redesigned Groups page, so the group page shows "Groups" as its back link. */
 export const GROUPS_HOME_LINK_STATE = { backLabel: 'Groups', fromMeLens: true } as const;

@@ -289,7 +289,11 @@ export class GroupSettingsDrawerComponent {
     if (this.saving() || this.listsBusy()) return false;
     if (!this.committee() || !Object.keys(this.changes()).length) return true;
     if (this.discardAnswer) return this.discardAnswer;
-    const ref = this.modal.open<boolean>(this.discardDialog(), { role: 'alertdialog', describedBy: true });
+    const ref = this.modal.open<boolean>(this.discardDialog(), {
+      role: 'alertdialog',
+      describedBy: true,
+      autoFocus: '[data-autofocus] button',
+    });
     // The prompt goes with the drawer, which then keeps nothing to discard.
     const closePrompt = this.destroyRef.onDestroy(() => ref.close(false));
     this.discardAnswer = firstValueFrom(ref.closed.pipe(map((discard) => discard === true))).finally(() => {

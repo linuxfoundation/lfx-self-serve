@@ -154,6 +154,21 @@ buckets rows with the shared `countVotesByStatus`. `all` counts every row, inclu
 unrecognized after normalization; those rows fall into no per-status bucket. Status, quick
 filters, and pagination never affect these counts.
 
+`GET /api/votes/outcomes` returns `{ outcomes: [{ uid, state, tag, tally }] }` for the closed rows
+of the redesigned votes list (#6221; the rows that render these outcomes land in #7338). It accepts only `uid`, once or repeated, with 1 to
+`VOTE_LIST_OUTCOMES_MAX` (50, the largest rows-per-page option) ids matching
+`/^[A-Za-z0-9_-]{1,128}$/`; duplicates collapse, every other key is a 400, and the response is
+`Cache-Control: private, no-store`. One strict `vote#writer` access check covers every id; a failed
+check is the results route's 503 `ACCESS_CHECK_UNAVAILABLE`. Each vote then goes through the exact
+read and gate of `GET /api/votes/:uid/results` (`VoteService.readVoteResults`: writers read
+directly, everyone else only an ended vote they were invited to and not removed from),
+`VOTE_LIST_OUTCOMES_CONCURRENCY` (5) at a time through `settleInBatches`, and the shared Node-safe
+`buildVoteListOutcome` reduces the payload with the vote detail page's own builders, so comments and
+raw tallies never leave the server. `state` is `final` (tag and tally set), `held` (pseudo-anonymous
+results still held) or `unavailable` (not ended, refused by the gate, or any other per-vote failure,
+which is logged — 403/404 at DEBUG, the rest at WARN — without failing the batch); `held` and
+`unavailable` carry null tag and tally. Entries follow request order.
+
 `GET /api/votes` and `GET /api/votes/count` narrow to several groups with the same clauses: one
 repeated `filters_or=committee_name:<group>` per group, which the BFF already forwards upstream
 verbatim, so a multi-group list total and its tab count come from the same query-service OR group.

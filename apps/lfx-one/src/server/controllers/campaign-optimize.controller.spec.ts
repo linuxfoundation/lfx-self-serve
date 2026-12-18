@@ -17,6 +17,7 @@ const {
   listMetaAdSets,
   listMetaAds,
   updateMetaAdSetStatus,
+  updateMetaAdStatus,
   adoptCampaign,
   getKeywordTargeting,
   removeKeywordTargeting,
@@ -32,6 +33,7 @@ const {
   listMetaAdSets: vi.fn(),
   listMetaAds: vi.fn(),
   updateMetaAdSetStatus: vi.fn(),
+  updateMetaAdStatus: vi.fn(),
   adoptCampaign: vi.fn(),
   getKeywordTargeting: vi.fn(),
   removeKeywordTargeting: vi.fn(),
@@ -50,6 +52,7 @@ vi.mock('../services/campaign-optimize.service', () => ({
     public listMetaAdSets = listMetaAdSets;
     public listMetaAds = listMetaAds;
     public updateMetaAdSetStatus = updateMetaAdSetStatus;
+    public updateMetaAdStatus = updateMetaAdStatus;
     public adoptCampaign = adoptCampaign;
     public getKeywordTargeting = getKeywordTargeting;
     public removeKeywordTargeting = removeKeywordTargeting;
@@ -418,6 +421,40 @@ describe('CampaignOptimizeController.updateMetaAdSetStatus', () => {
 
     expectFieldError(next, field);
     expect(updateMetaAdSetStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignOptimizeController.updateMetaAdStatus', () => {
+  const params = { campaignId: CAMPAIGN, adSetId: '120210000000000888', adId: '120210000000000999' };
+  const body = { briefId: BRIEF, status: 'ACTIVE', etag: '"4"' };
+
+  it('validates as the ad-set lever does and forwards the ad id', async () => {
+    updateMetaAdStatus.mockResolvedValue({ outcome: 'APPLIED', etag: '"5"' });
+
+    await controller.updateMetaAdStatus(buildReq({ params, body }), res, next);
+
+    expect(updateMetaAdStatus).toHaveBeenCalledWith(expect.anything(), {
+      projectSlug: 'tlf',
+      briefId: BRIEF,
+      campaignId: CAMPAIGN,
+      adSetId: '120210000000000888',
+      adId: '120210000000000999',
+      status: 'ACTIVE',
+      etag: '"4"',
+    });
+    expect(res.json).toHaveBeenCalledWith({ outcome: 'APPLIED', etag: '"5"' });
+  });
+
+  it.each([
+    ['adId', { ...params, adId: '0999' }, body],
+    ['adId', { ...params, adId: '9/9' }, body],
+    ['adSetId', { ...params, adSetId: '0123' }, body],
+    ['status', params, { ...body, status: 'active' }],
+  ])('refuses a bad %s before any round trip', async (field, p, b) => {
+    await controller.updateMetaAdStatus(buildReq({ params: p, body: b }), res, next);
+
+    expectFieldError(next, field);
+    expect(updateMetaAdStatus).not.toHaveBeenCalled();
   });
 });
 

@@ -152,18 +152,13 @@
         }
       </div>
 
-      @if (canEdit()) {
-        @for (hint of menuHints(); track hint) {
-          <span class="text-[12px] text-ui-neutral-500" data-testid="group-weekly-brief-hint">{{ hint }}</span>
-        }
-        @if (committee().has_mailing_list && shareAccessFailed()) {
-          <span class="flex flex-wrap items-center gap-[8px] text-[12px] text-ui-neutral-500" data-testid="group-weekly-brief-access-error">
-            Unable to verify sharing access. Please retry.
-            <lfx-ui-button size="tiny" variant="tertiary-accent" (click)="shareAccessRetryRequested.emit()" data-testid="group-weekly-brief-access-retry"
-              >Retry</lfx-ui-button
-            >
-          </span>
-        }
+      @if (canEdit() && committee().has_mailing_list && shareAccessFailed()) {
+        <span class="flex flex-wrap items-center gap-[8px] text-[12px] text-ui-neutral-500" data-testid="group-weekly-brief-access-error">
+          Unable to verify sharing access. Please retry.
+          <lfx-ui-button size="tiny" variant="tertiary-accent" (click)="shareAccessRetryRequested.emit()" data-testid="group-weekly-brief-access-retry"
+            >Retry</lfx-ui-button
+          >
+        </span>
       }
     </section>
   }

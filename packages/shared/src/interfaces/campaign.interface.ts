@@ -2143,6 +2143,16 @@ export interface CampaignImplementationDraft {
   redditEditedSubreddits?: string[];
   redditEditedInterests?: string[];
   /**
+   * The Reddit keywords as the operator edited them (#7419), on the terms of the edited subreddits above: carried only
+   * once edited, and restored over what the brief seeds (its Reddit keywords, else its generic keywords).
+   */
+  redditEditedKeywords?: string[];
+  /**
+   * The Reddit target countries as the operator edited them (#7423), on the terms of the edited subreddits above:
+   * carried only once edited, and restored over the brief's seed (its recommended countries, else the form's country).
+   */
+  redditEditedGeoTargets?: string[];
+  /**
    * The Reddit ad variants as the operator edited them (#6108 row 6), on the terms of the edited subreddits above: carried
    * only once edited, and restored over the brief's seed. Not the `redditVariants` key an older build wrote: that was a
    * stale copy of the brief's seed, which a restore deliberately ignores. Sent only while one ad per variant is offered.
@@ -4881,6 +4891,8 @@ export type RedditDraftSnapshot = Pick<
   | 'redditDemographics'
   | 'redditEditedSubreddits'
   | 'redditEditedInterests'
+  | 'redditEditedKeywords'
+  | 'redditEditedGeoTargets'
   | 'redditEditedVariants'
   | 'redditBudgetType'
   | 'redditPlacements'
@@ -4915,6 +4927,10 @@ export interface RedditDraftState {
   demographics: RedditDemographicsDraft;
   /** The subreddits and interests once the operator edited them, else `null`: an unedited list stays the brief's, out of the draft. */
   editedTargetingLists: RedditTargetingListsDraft | null;
+  /** The keywords once the operator edited them (#7419), else `null`: unedited keywords stay the brief's, out of the draft. */
+  editedKeywords: string[] | null;
+  /** The target countries once the operator edited them (#7423), else `null`: unedited countries stay the brief's, out of the draft. */
+  editedGeoTargets: string[] | null;
   delivery: RedditDeliveryDraft;
   /** The ad variants once the operator edited them (#6108 row 6), else `null`: unedited variants stay the brief's, out of the draft. */
   editedVariants: RedditAdVariant[] | null;
@@ -4945,6 +4961,10 @@ export interface RedditDraftRestore {
   demographics?: RedditDemographicsDraft;
   /** Both lists as edited, set over the brief's seed; absent when the draft carries neither. */
   editedTargetingLists?: RedditTargetingListsDraft;
+  /** The keywords as edited (#7419), set over the brief's seed; absent when the draft carries none. */
+  editedKeywords?: string[];
+  /** The target countries as edited (#7423), set over the brief's seed; absent when the draft carries none. */
+  editedGeoTargets?: string[];
   /** The budget type, placements, devices and expansion; absent when the draft carries none of them. */
   delivery?: RedditDeliveryDraft;
   /** The ad variants as edited, set over the brief's seed; absent when the draft carries none. */
@@ -6237,6 +6257,21 @@ export interface GoogleCreativeFieldRefusal {
 export interface GoogleCreativeFieldOption {
   value: string;
   label: string;
+}
+
+/** The Plan tab's Google call-to-action select for one brief (#7378): see `googleBriefCallToActionChoices`. */
+export interface GoogleBriefCallToActionChoices {
+  /** The value to select: the list's own spelling when the saved one matches it, else the saved value as written. */
+  selected: string;
+  /** The select's options, in order: none, the saved value when it is off the list, then the list. */
+  options: GoogleCreativeFieldOption[];
+  /** True when a saved, non-empty call to action is not on the list, so the tab flags it instead of dropping it. */
+  unlisted: boolean;
+  /**
+   * True when the value is one the Implement tab still seeds on some Google ad (Display, Demand Gen image or Demand Gen
+   * video); false for an off-list value no ad takes, which Implement drops. True for an empty value.
+   */
+  acceptedByGoogle: boolean;
 }
 
 /**
@@ -9120,6 +9155,21 @@ export interface GoogleMonitorKpisView {
   conversions: string;
 }
 
+/** Which Google Monitor table a CSV export holds (#7382). */
+export type GoogleMonitorCsvTable = 'campaigns' | 'keywords';
+
+/**
+ * A rule of the legacy Google monitor (`campaign-metrics.service.ts`) whose advice differs by channel (#7379):
+ * keyword advice only applies to Search, so Display, Demand Gen and the other channels get advice without it.
+ */
+export type GoogleLegacyAdviceRule = 'limited' | 'underspending' | 'high_cpc';
+
+/** A legacy rule's advice for a Search campaign and for any other channel. */
+export interface GoogleLegacyAdvice {
+  search: string;
+  nonSearch: string;
+}
+
 /** One row of the Google Ads campaign table. */
 export interface GoogleMonitorCampaignRowView {
   /** The account-wide read's provenance tag ("Created outside LFX", or the recording project); null otherwise. */
@@ -11977,6 +12027,18 @@ export interface CampaignServiceCampaignMetrics {
    * because an older campaign-service sends none, and that case keeps the previous behaviour.
    */
   conversions_status?: CampaignConversionsStatus;
+  /**
+   * Summed value of the conversions over the window, in WHOLE units of the ad account's own currency
+   * (not micros), which the read does not name. Present only when `conversions_status` is `reported`,
+   * and today only on Google Ads. ABSENT means "not measured here", never a measured 0.
+   */
+  conversion_value?: number;
+  /**
+   * Return on ad spend: `conversion_value` over cost in the same currency, a dimensionless RATIO (2.41
+   * means 2.41 per unit spent). ABSENT when that division is not a measurement (no value, no spend);
+   * a present 0 is a real measurement (spent, earned no value). Never render absent as 0.
+   */
+  roas?: number;
   email?: CampaignServiceEmailMetrics;
 }
 

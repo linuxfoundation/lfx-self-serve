@@ -94,6 +94,20 @@ describe('VotesTableComponent — rows chrome', () => {
     expect(rows()).toEqual(['other']);
   });
 
+  it('drops the viewed group from the meta line and keeps other groups', async () => {
+    const votes = [vote('mine', { committee_uid: 'group-1' }), vote('theirs', { committee_uid: 'group-2', committee_name: 'Other Group' })];
+    await render({
+      chrome: 'rows',
+      votes,
+      statusTab: 'all',
+      externalFilters: filters({ status: null }),
+      editQueryParamsFallback: { committee_uid: 'group-1' },
+    });
+
+    expect(has('votes-group-text-mine')).toBe(false);
+    expect(has('votes-group-link-theirs')).toBe(true);
+  });
+
   it('matches any of several groups', async () => {
     const votes = [...VOTES, vote('third', { committee_name: 'Third Group' })];
     await render({ chrome: 'rows', votes, externalFilters: filters({ groups: ['Other Group', 'Third Group'] }) });

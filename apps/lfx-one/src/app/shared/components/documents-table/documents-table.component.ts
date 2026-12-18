@@ -6,7 +6,6 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, output, si
 import { RouterLink } from '@angular/router';
 import { ButtonComponent } from '@components/button/button.component';
 import { MenuComponent } from '@components/menu/menu.component';
-import { SummaryModalComponent } from '@components/summary-modal/summary-modal.component';
 import { TableComponent } from '@components/table/table.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { DOCUMENT_FOLDER_NOT_EMPTY_MESSAGE } from '@lfx-one/shared/constants';
@@ -15,6 +14,7 @@ import { getDocumentSourceLink } from '@lfx-one/shared/utils';
 import { DocumentDisplayNamePipe } from '@app/shared/pipes/document-display-name.pipe';
 import { DocumentKindTagPipe } from '@app/shared/pipes/document-kind-tag.pipe';
 import { MyDocumentSourceTagPipe } from '@app/shared/pipes/my-document-source-tag.pipe';
+import { downloadDocument as downloadDocumentFile, openDocumentUrl, previewDocumentSummary } from '@app/shared/utils/document-actions.util';
 import { ConfirmationService, MenuItem, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogService } from 'primeng/dynamicdialog';
@@ -118,47 +118,15 @@ export class DocumentsTableComponent {
   }
 
   protected openDocument(doc: MyDocumentItem): void {
-    if (!doc.url) return;
-    try {
-      const url = new URL(doc.url);
-      if (['http:', 'https:'].includes(url.protocol)) {
-        window.open(doc.url, '_blank', 'noopener,noreferrer');
-      }
-    } catch {
-      // Invalid URL — silently ignore
-    }
+    openDocumentUrl(doc);
   }
 
   protected previewSummary(doc: MyDocumentItem): void {
-    this.dialogService.open(SummaryModalComponent, {
-      width: '700px',
-      modal: true,
-      draggable: false,
-      resizable: false,
-      data: {
-        summaryUid: doc.summaryUid,
-        pastMeetingUid: doc.groupOrMeetingUid,
-        meetingTitle: doc.groupOrMeetingName,
-        summaryContent: doc.summaryContent ?? '',
-        approved: false,
-        readOnly: true,
-      },
-    });
+    previewDocumentSummary(this.dialogService, doc);
   }
 
   protected downloadDocument(doc: MyDocumentItem): void {
-    // BFF URL: let server Content-Disposition control the filename.
-    const useBffDownload = !!doc.downloadUrl;
-    const targetUrl =
-      doc.downloadUrl ?? (doc.url ? `/api/documents/download?url=${encodeURIComponent(doc.url)}&filename=${encodeURIComponent(doc.name || 'download')}` : null);
-    if (!targetUrl) return;
-    const a = document.createElement('a');
-    a.href = targetUrl;
-    // Proxy path falls back to display name — original filename may not be recoverable.
-    if (!useBffDownload) {
-      a.download = doc.name || 'download';
-    }
-    a.click();
+    downloadDocumentFile(doc);
   }
 
   private initRows(): Signal<MyDocumentTableRow[]> {

@@ -93,6 +93,12 @@ export const VISA_LETTER_MANUAL_ERROR_CODE = 'VISA_LETTER_MANUAL';
 export const VISA_LETTER_NOT_ISSUED_ERROR_CODE = 'VISA_LETTER_NOT_ISSUED';
 
 /**
+ * `EVENT_REGISTRATIONS` column that marks a virtual registration, which doesn't qualify for a visa letter (#7318). Until
+ * the warehouse build adds it, the visa reads fall back to reading without it.
+ */
+export const VIRTUAL_REGISTRATION_COLUMN = 'IS_VIRTUAL_REGISTRATION';
+
+/**
  * Status filter options for Foundation Lens events.
  * Values are raw EVENT_STATUS DB values except 'coming-soon', which is a sentinel
  * that the server maps to `IN ('Pending', 'Planned')` rather than a parameterized bind.

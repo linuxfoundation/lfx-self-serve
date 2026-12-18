@@ -2230,7 +2230,7 @@ describe('OptimizationTabComponent — wasted-keyword all-clear completeness', (
    * The campaign-service Google read (#4526) can return rows it could not read or pace, with zero
    * placeholders: an unread row must not rank as a 0% CTR, and unknown pacing must not read as 0%.
    */
-  it('leaves unread display campaigns out and shows unknown pacing as Unknown', () => {
+  it('lists only Display and Demand Gen, leaves unread ones out and shows unknown pacing as Unknown', () => {
     fixture.detectChanges();
     const display = (campaignId: string, overrides: Record<string, unknown>): Record<string, unknown> => ({
       name: campaignId,
@@ -2266,6 +2266,11 @@ describe('OptimizationTabComponent — wasted-keyword all-clear completeness', (
         display('read', { pacingPct: 120 }),
         display('unread', { fetchFailed: true, ctr: 0, pacingPct: 0 }),
         display('unpaced', { pacingUnknown: true, pacingPct: 0, ctr: 5 }),
+        // #7379: only Display and Demand Gen belong in the table, read from the name's channel token.
+        display('dg', { adFormat: 'DG Display', ctr: 6 }),
+        display('pmax', { adFormat: 'PMax' }),
+        display('video', { adFormat: 'Video' }),
+        display('search', { adFormat: 'Search' }),
       ],
       accountTotals: { budgetDay: 300, impressions: 3000, clicks: 120, spend: 75, conversions: 3 },
       actionItems: [],
@@ -2274,6 +2279,7 @@ describe('OptimizationTabComponent — wasted-keyword all-clear completeness', (
     expect(instance.displayCampaigns().map((c) => [c.campaignId, c.displayPacingPct, c.displayPacingText])).toEqual([
       ['read', 100, '120%'],
       ['unpaced', 0, 'Unknown'],
+      ['dg', 50, '50%'],
     ]);
   });
 
@@ -4537,6 +4543,7 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
 describe('OptimizationTabComponent — Meta ad sets (#3299)', () => {
   let fixture: ComponentFixture<OptimizationTabComponent>;
   let updateMetaAdSetStatus: ReturnType<typeof vi.fn>;
+  let updateMetaAdStatus: ReturnType<typeof vi.fn>;
   let listMetaAdSets: ReturnType<typeof vi.fn>;
   let updateCampaignStatus: ReturnType<typeof vi.fn>;
   let getCampaignRecord: ReturnType<typeof vi.fn>;
@@ -4589,6 +4596,11 @@ describe('OptimizationTabComponent — Meta ad sets (#3299)', () => {
     updateMetaAdSetStatus = vi
       .fn()
       .mockReturnValue(of({ campaign_id: 'c-1', ad_set_id: '120210000000000888', requested_status: 'PAUSED', outcome: 'APPLIED', etag: '"4"' }));
+    updateMetaAdStatus = vi
+      .fn()
+      .mockReturnValue(
+        of({ campaign_id: 'c-1', ad_set_id: '120210000000000888', ad_id: '120210000000000999', requested_status: 'PAUSED', outcome: 'APPLIED', etag: '"4"' })
+      );
     listMetaAdSets = vi.fn().mockReturnValue(of(adSets([adSet()])));
     // The authoritative row read does not answer unless a test says so, so the index path is what
     // releases a hold by default.
@@ -4608,7 +4620,21 @@ describe('OptimizationTabComponent — Meta ad sets (#3299)', () => {
           provide: CampaignService,
           useValue: {
             updateMetaAdSetStatus,
+            updateMetaAdStatus,
             listMetaAdSets,
+            listMetaAds: vi.fn().mockReturnValue(
+              of({
+                campaign_id: 'c-1',
+                platform_campaign_id: '120210000000000555',
+                ad_set_id: '120210000000000888',
+                window: 'last_30_days',
+                currency: 'USD',
+                read_at: '2026-10-15T09:30:00Z',
+                truncated: false,
+                ads: [{ id: '120210000000000999', listed: true, name: 'Image A', status: 'ACTIVE', impressions: 1, clicks: 0, cost_micros: 0, ctr: 0 }],
+                ad_count: 1,
+              })
+            ),
             getCampaignRecord,
             updateCampaignStatus,
             getMonitorData: vi.fn().mockReturnValue(of(null)),
@@ -4695,6 +4721,29 @@ describe('OptimizationTabComponent — Meta ad sets (#3299)', () => {
     expect(q('meta-ad-sets-outcome-applied')!.textContent).toContain('Paused Leads — US.');
 
     // The pause bumped the row's version: the next write on the row must send the NEW validator.
+    (q('optimization-campaign-toggle-c-1') as HTMLButtonElement).click();
+    expect(updateCampaignStatus.mock.calls[0][0].etag).toBe('"4"');
+  });
+
+  it("pauses one ad from the ad set's Ads section with the row's validator, and adopts the one it returns", () => {
+    render([doc()]);
+    openPanel();
+    (q('meta-ad-set-ads-toggle-120210000000000888') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    (q('meta-ad-toggle-120210000000000999') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(updateMetaAdSetStatus).not.toHaveBeenCalled();
+    expect(updateMetaAdStatus).toHaveBeenCalledWith({
+      projectSlug: 'tlf',
+      briefId: 'b-1',
+      campaignId: 'c-1',
+      adSetId: '120210000000000888',
+      adId: '120210000000000999',
+      status: 'PAUSED',
+      etag: '"3"',
+    });
+    expect(q('meta-ad-sets-outcome-applied')!.textContent).toContain('Paused Image A.');
     (q('optimization-campaign-toggle-c-1') as HTMLButtonElement).click();
     expect(updateCampaignStatus.mock.calls[0][0].etag).toBe('"4"');
   });

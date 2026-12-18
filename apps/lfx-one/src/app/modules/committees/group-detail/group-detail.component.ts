@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { DialogRef } from '@angular/cdk/dialog';
+import { CdkMenuTrigger } from '@angular/cdk/menu';
 import { NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Signal, signal, TemplateRef, viewChild } from '@angular/core';
@@ -14,15 +15,24 @@ import {
   GROUP_DETAIL_INFO_DRAWER_WIDTH,
   GROUP_DETAIL_TABS,
   IMPERSONATION_BANNER_HEIGHT_PX,
+  VOTE_METHOD_OPTIONS,
 } from '@lfx-one/shared/constants';
-import { Committee, CommitteeMember, CommitteeTab, EditChairsDialogResult, GroupDetailTypeBadge, UiTabItem } from '@lfx-one/shared/interfaces';
-import { buildCommitteeCreateQueryParams, canManageCommitteeMembers, committeeRouteIdMatches, getGroupBehavioralClass } from '@lfx-one/shared/utils';
+import { PollType } from '@lfx-one/shared/enums';
+import { Committee, CommitteeMember, CommitteeTab, EditChairsDialogResult, GroupDetailTypeBadge, Survey, UiTabItem } from '@lfx-one/shared/interfaces';
+import {
+  buildCommitteeCreateQueryParams,
+  canManageCommitteeMembers,
+  committeeRouteIdMatches,
+  getGroupBehavioralClass,
+  voteMethodCreateLabel,
+} from '@lfx-one/shared/utils';
 import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
 import { DocumentFormComponent } from '@components/document-form/document-form.component';
 import { InvitationSubtextPipe } from '@pipes/invitation-subtext.pipe';
 import { JoinModeLabelPipe } from '@pipes/join-mode-label.pipe';
 import { CommitteeService } from '@services/committee.service';
 import { LensService } from '@services/lens.service';
+import { SurveyService } from '@services/survey.service';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiDrawerComponent } from '@shared/uikit/drawer/drawer.component';
@@ -49,15 +59,15 @@ import { distinctUntilChanged, filter, finalize, map, skip, Subscription, take }
 import { CommitteeViewComponent } from '../committee-view/committee-view.component';
 import { AddMemberDialogComponent } from '../components/add-member-dialog/add-member-dialog.component';
 import { CommitteeAboutComponent } from '../components/committee-about/committee-about.component';
-import { CommitteeDocumentsComponent } from '../components/committee-documents/committee-documents.component';
-import { CommitteeMeetingsComponent } from '../components/committee-meetings/committee-meetings.component';
 import { CommitteeOverviewComponent } from '../components/committee-overview/committee-overview.component';
 import { CommitteeSettingsTabComponent } from '../components/committee-settings-tab/committee-settings-tab.component';
-import { CommitteeSurveysComponent } from '../components/committee-surveys/committee-surveys.component';
-import { CommitteeVotesComponent } from '../components/committee-votes/committee-votes.component';
 import { GroupSettingsDrawerComponent } from '../groups-redesign/components/group-settings-drawer/group-settings-drawer.component';
 import { GroupMeetingSpotlightComponent } from './group-meeting-spotlight/group-meeting-spotlight.component';
+import { GroupDocumentsComponent } from './group-documents/group-documents.component';
+import { GroupMeetingsComponent } from './group-meetings/group-meetings.component';
 import { GroupMembersComponent } from './group-members/group-members.component';
+import { GroupSurveysComponent } from './group-surveys/group-surveys.component';
+import { GroupVotesComponent } from './group-votes/group-votes.component';
 import { GroupRecentActivityComponent } from './group-recent-activity/group-recent-activity.component';
 import { GroupDetailInfoComponent } from '../components/group-detail-info/group-detail-info.component';
 import { openEditChairsDialog, saveCommitteeChairs } from '../utils/committee-chairs.util';
@@ -70,6 +80,7 @@ import { waitForMemberCount } from '../utils/committee-member-poll.util';
 @Component({
   selector: 'lfx-group-detail',
   imports: [
+    CdkMenuTrigger,
     NgTemplateOutlet,
     RouteLoadingComponent,
     ToastMessageComponent,
@@ -90,13 +101,13 @@ import { waitForMemberCount } from '../utils/committee-member-poll.util';
     UiTabsComponent,
     UiTooltipDirective,
     CommitteeAboutComponent,
-    CommitteeDocumentsComponent,
-    CommitteeMeetingsComponent,
+    GroupDocumentsComponent,
+    GroupMeetingsComponent,
     GroupMembersComponent,
+    GroupVotesComponent,
     CommitteeOverviewComponent,
     CommitteeSettingsTabComponent,
-    CommitteeSurveysComponent,
-    CommitteeVotesComponent,
+    GroupSurveysComponent,
     GroupMeetingSpotlightComponent,
     GroupRecentActivityComponent,
     GroupDetailInfoComponent,
@@ -117,13 +128,14 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   private readonly pageDestroyRef = inject(DestroyRef);
   private readonly modal = inject(UiModalService);
   private readonly uiToast = inject(UiToastService);
+  private readonly surveyApi = inject(SurveyService);
   private readonly viewer = inject(UserService);
   private readonly addDialogs = inject(DialogService);
   private readonly meetingComposer = inject(MeetingComposerService);
   private readonly lens = inject(LensService);
   private readonly pageRoute = inject(ActivatedRoute);
   private readonly membersTab = viewChild(GroupMembersComponent);
-  private readonly documentsTab = viewChild(CommitteeDocumentsComponent);
+  private readonly documentsTab = viewChild(GroupDocumentsComponent);
   private readonly drawer = inject(UiDrawerService);
   private readonly leaveDialog = viewChild.required<TemplateRef<unknown>>('leaveDialog');
   private readonly deleteDialog = viewChild.required<TemplateRef<unknown>>('deleteDialog');
@@ -157,6 +169,15 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   protected readonly hasMenu: Signal<boolean> = computed(() => this.canLeave() || this.canEdit());
   /** Add/Create shows its progress while it re-checks access or loads folders. */
   protected readonly preparingAdd = signal(false);
+  protected readonly deletingSurvey = signal(false);
+  /** Drafts deleted here; the eventually consistent survey index may still return them for a while. */
+  private readonly deletedSurveyUids = signal<ReadonlySet<string>>(new Set());
+  protected readonly shownSurveys: Signal<Survey[]> = computed(() => {
+    const deleted = this.deletedSurveyUids();
+    return deleted.size ? this.surveys().filter((survey) => !deleted.has(survey.uid)) : this.surveys();
+  });
+  /** The Add menu's Create Vote submenu: the same methods, in the same order, as the Votes tab's Create Vote menu. */
+  protected readonly voteMethods = VOTE_METHOD_OPTIONS.map((option) => ({ ...option, label: voteMethodCreateLabel(option) }));
   /** The route's group id; the loaded group lags it on a switch, so Add/Create checks against it. */
   private readonly routeId: Signal<string | null> = toSignal(this.pageRoute.paramMap.pipe(map((params) => params.get('id'))), {
     initialValue: this.pageRoute.snapshot?.paramMap.get('id') ?? null,
@@ -363,11 +384,31 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     );
   }
 
-  protected createVote(): void {
+  protected createVote(pollType: PollType): void {
     this.withFreshWriter(
       'votes',
-      (committee) => void this.navigator.navigate(['/votes', 'create'], { queryParams: buildCommitteeCreateQueryParams(committee) })
+      (committee) => void this.navigator.navigate(['/votes', 'create'], { queryParams: { ...buildCommitteeCreateQueryParams(committee), poll_type: pollType } })
     );
+  }
+
+  /** Runs here, not in the tab, so switching tabs doesn't cancel the delete or the list reload. */
+  protected deleteSurvey(survey: Survey): void {
+    if (this.deletingSurvey()) return;
+    this.deletingSurvey.set(true);
+    this.surveyApi
+      .deleteSurvey(survey.uid)
+      .pipe(
+        finalize(() => this.deletingSurvey.set(false)),
+        takeUntilDestroyed(this.pageDestroyRef)
+      )
+      .subscribe({
+        next: () => {
+          this.uiToast.show({ variant: 'dark', message: 'Survey deleted' });
+          this.deletedSurveyUids.update((uids) => new Set(uids).add(survey.uid));
+          this.onSurveysRefreshed();
+        },
+        error: () => this.uiToast.show({ variant: 'error', message: 'Unable to Delete', description: 'Failed to delete the survey. Please try again.' }),
+      });
   }
 
   protected createSurvey(): void {
@@ -442,7 +483,9 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     return computed(() =>
       this.visibleTabs()
         .map((tab) => {
-          const count = tab.badge?.() ?? null;
+          let count = tab.key === 'surveys' && !this.surveysLoading() ? this.shownSurveys().length : (tab.badge?.() ?? null);
+          // The Meetings list shows dated rows from another feed, so v1's series count would not match it.
+          if (tab.key === 'meetings') count = null;
           return { value: tab.key, ...GROUP_DETAIL_TABS[tab.key], ...(count ? { count } : {}) };
         })
         .sort((a, b) => order.indexOf(a.value) - order.indexOf(b.value))

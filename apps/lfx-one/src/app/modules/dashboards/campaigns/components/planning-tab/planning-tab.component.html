@@ -388,7 +388,7 @@
           -->
           <div role="status" aria-live="polite" class="sr-only" data-testid="planning-saved-brief-live">{{ savedBriefAnnouncement() }}</div>
 
-          @if (savedBrief(); as saved) {
+          @if (offeredBrief(); as saved) {
             <div class="flex items-start gap-3 rounded-md border border-blue-200 bg-blue-50 px-3 py-2" data-testid="planning-saved-brief">
               <i class="fa-light fa-rotate-left mt-0.5 text-blue-600" aria-hidden="true"></i>
               <div class="flex flex-col gap-2">
@@ -419,8 +419,9 @@
             </div>
           }
 
-          <!-- Amber, not blue: unlike the offer above, this one says generating will REPLACE something. -->
-          @if (savedBriefWarning(); as warning) {
+          <!-- Amber, not blue: unlike the offer above, this one says generating will REPLACE something.
+               Not for a brief found but not offered (#7313, rule 1): its warnings speak of restoring it. -->
+          @if ((savedBrief() === null || offeredBrief()) && savedBriefWarning(); as warning) {
             <p class="text-xs text-amber-700" data-testid="planning-saved-brief-warning">
               <i class="fa-light fa-triangle-exclamation mr-1" aria-hidden="true"></i>{{ warning }}
             </p>
@@ -967,7 +968,8 @@
       The saved-brief offer on the review step (#5492). Either the input step's offer, which survives
       generation, or a brief `lookUpGeneratedSlug` found under the generator's slug, which is the one the
       save is keyed on. The input step's banner is gone with that step, so its actions are offered here
-      too. Only when the offer is stored under the generated slug and is not this session's own
+      too, while the brief covers every ticked platform (`offeredBrief`, #7313 rule 1). A brief that lacks
+      one offers no actions: the banner only says Proceed adds this brief's platforms to it. Only when the offer is stored under the generated slug and is not this session's own
       (`savedBriefBlocksSave`) does it say the generated brief can't be saved over it; no other offer stops
       the save. Its live region sits above this step's @if: see there.
     -->
@@ -978,7 +980,13 @@
           <p class="text-xs text-blue-900">
             A brief was already saved for <span class="font-medium">{{ saved.eventDetails.name || saved.eventDetails.slug }}</span
             >.
-            @if (!savedBriefBlocksSave()) {
+            @if (!offeredBrief() && notOfferedSavedBriefMerges()) {
+              It lacks a platform ticked here, so if you proceed with this one, its platforms are added to the saved brief and its other platforms keep their
+              copy. Where it already has a ticked platform or Google campaign type, Implement asks before saving over it, unless you saved, restored or opened
+              that brief here.
+            } @else if (!offeredBrief()) {
+              It is saved under another event address and lacks a platform ticked here, so if you proceed with this one it is saved separately.
+            } @else if (!savedBriefBlocksSave()) {
               @if (isEmailLike()) {
                 Restore it if you want it instead of this one.
               } @else {
@@ -991,23 +999,30 @@
               already has is not saved over: open the saved brief to edit it instead.
             }
           </p>
-          @if (savedBriefWarning(); as warning) {
+          @if (offeredBrief() && savedBriefWarning(); as warning) {
             <p class="text-xs text-amber-700" data-testid="planning-review-saved-brief-warning">
               <i class="fa-light fa-triangle-exclamation mr-1" aria-hidden="true"></i>{{ warning }}
             </p>
           }
-          <div class="flex flex-wrap items-center gap-2">
-            @if (!isEmailLike()) {
+          @if (offeredBrief()) {
+            <div class="flex flex-wrap items-center gap-2">
+              @if (!isEmailLike()) {
+                <lfx-button
+                  label="Open to edit"
+                  size="small"
+                  icon="fa-light fa-pen-to-square"
+                  (click)="openSavedBriefToEdit()"
+                  ariaLabel="Open the saved brief to edit it"
+                  data-testid="planning-review-open-saved-brief" />
+              }
               <lfx-button
-                label="Open to edit"
+                label="Restore saved brief"
                 size="small"
-                icon="fa-light fa-pen-to-square"
-                (click)="openSavedBriefToEdit()"
-                ariaLabel="Open the saved brief to edit it"
-                data-testid="planning-review-open-saved-brief" />
-            }
-            <lfx-button label="Restore saved brief" size="small" [outlined]="true" (click)="restoreSavedBrief()" data-testid="planning-review-restore-brief" />
-          </div>
+                [outlined]="true"
+                (click)="restoreSavedBrief()"
+                data-testid="planning-review-restore-brief" />
+            </div>
+          }
         </div>
       </div>
     } @else if (!editingExistingBrief() && savedBriefWarningBlocksSave() && savedBriefWarning(); as warning) {
@@ -1190,6 +1205,7 @@
               </div>
               <div class="flex flex-col gap-1.5">
                 @for (h of editSearchHeadlines(); track $index) {
+                  @let hWidth = h | googleCopyWidth: 'headlines';
                   <div class="flex items-center gap-2">
                     <div class="relative flex-1">
                       <input
@@ -1197,14 +1213,14 @@
                         [value]="h"
                         (input)="editSearchHeadlines.set(updateEditItem(editSearchHeadlines(), $index, $any($event.target).value))"
                         [class]="
-                          h.length > 30
+                          hWidth > 30
                             ? 'w-full rounded-md border border-red-300 bg-red-50 px-3 py-1.5 pr-16 text-xs text-red-800 focus:outline-none focus:ring-1 focus:ring-red-500'
                             : 'w-full rounded-md border border-gray-300 px-3 py-1.5 pr-16 text-xs text-gray-800 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500'
                         " />
                       <span
                         class="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 font-mono text-xs"
-                        [class]="h.length > 30 ? 'text-red-500' : 'text-gray-400'">
-                        {{ h.length }}/30
+                        [class]="hWidth > 30 ? 'text-red-500' : 'text-gray-400'">
+                        {{ hWidth }}/30
                       </span>
                     </div>
                     <button
@@ -1228,6 +1244,7 @@
               </div>
               <div class="flex flex-col gap-1.5">
                 @for (d of editSearchDescriptions(); track $index) {
+                  @let dWidth = d | googleCopyWidth: 'descriptions';
                   <div class="flex items-center gap-2">
                     <div class="relative flex-1">
                       <input
@@ -1235,14 +1252,14 @@
                         [value]="d"
                         (input)="editSearchDescriptions.set(updateEditItem(editSearchDescriptions(), $index, $any($event.target).value))"
                         [class]="
-                          d.length > 90
+                          dWidth > 90
                             ? 'w-full rounded-md border border-red-300 bg-red-50 px-3 py-1.5 pr-16 text-xs text-red-800 focus:outline-none focus:ring-1 focus:ring-red-500'
                             : 'w-full rounded-md border border-gray-300 px-3 py-1.5 pr-16 text-xs text-gray-800 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500'
                         " />
                       <span
                         class="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 font-mono text-xs"
-                        [class]="d.length > 90 ? 'text-red-500' : 'text-gray-400'">
-                        {{ d.length }}/90
+                        [class]="dWidth > 90 ? 'text-red-500' : 'text-gray-400'">
+                        {{ dWidth }}/90
                       </span>
                     </div>
                     <button
@@ -1261,7 +1278,7 @@
       }
 
       <!-- EDIT MODE: Display / Demand Gen Copy -->
-      @if (editDisplayHeadlines().length > 0 || editDisplayDescriptions().length > 0) {
+      @if (editDisplayHeadlines().length > 0 || paidEditForm.controls.longHeadlines.length > 0 || editDisplayDescriptions().length > 0) {
         <div class="rounded-lg border border-blue-200 bg-white p-5" data-testid="planning-display-copy-edit">
           <h3 class="mb-4 text-sm font-semibold text-gray-900">
             <i class="fa-brands fa-google mr-1.5 text-gray-400" aria-hidden="true"></i>
@@ -1279,6 +1296,7 @@
               </div>
               <div class="flex flex-col gap-1.5">
                 @for (h of editDisplayHeadlines(); track $index) {
+                  @let hWidth = h | googleCopyWidth: 'headlines';
                   <div class="flex items-center gap-2">
                     <div class="relative flex-1">
                       <input
@@ -1286,20 +1304,65 @@
                         [value]="h"
                         (input)="editDisplayHeadlines.set(updateEditItem(editDisplayHeadlines(), $index, $any($event.target).value))"
                         [class]="
-                          h.length > 30
+                          hWidth > 30
                             ? 'w-full rounded-md border border-red-300 bg-red-50 px-3 py-1.5 pr-16 text-xs text-red-800 focus:outline-none focus:ring-1 focus:ring-red-500'
                             : 'w-full rounded-md border border-gray-300 px-3 py-1.5 pr-16 text-xs text-gray-800 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500'
                         " />
                       <span
                         class="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 font-mono text-xs"
-                        [class]="h.length > 30 ? 'text-red-500' : 'text-gray-400'">
-                        {{ h.length }}/30
+                        [class]="hWidth > 30 ? 'text-red-500' : 'text-gray-400'">
+                        {{ hWidth }}/30
                       </span>
                     </div>
                     <button
                       type="button"
                       (click)="removeEditItem(editDisplayHeadlines, $index)"
                       aria-label="Remove headline"
+                      class="shrink-0 text-gray-400 hover:text-red-500">
+                      <i class="fa-light fa-trash-can text-xs" aria-hidden="true"></i>
+                    </button>
+                  </div>
+                }
+              </div>
+            </div>
+
+            <div data-testid="planning-display-long-headlines-edit">
+              <div class="mb-2 flex items-center justify-between">
+                <h4 class="text-xs font-medium text-gray-500">Long headlines (max 90 chars each, used on the Display ad)</h4>
+                @if (paidEditForm.controls.longHeadlines.length < maxDisplayLongHeadlines) {
+                  <button
+                    type="button"
+                    (click)="addLongHeadline()"
+                    class="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700"
+                    data-testid="planning-display-long-headline-add">
+                    <i class="fa-light fa-plus" aria-hidden="true"></i> Add
+                  </button>
+                }
+              </div>
+              <div class="flex flex-col gap-1.5">
+                @for (row of paidEditForm.controls.longHeadlines.controls; track row; let i = $index) {
+                  @let lhWidth = row.value.text | googleCopyWidth: 'longHeadline';
+                  <div class="flex items-center gap-2">
+                    <div class="relative flex-1">
+                      <lfx-input-text
+                        [form]="row"
+                        control="text"
+                        size="small"
+                        ariaLabel="Long headline"
+                        dataTest="planning-display-long-headline-input"
+                        [invalid]="lhWidth > 90"
+                        [styleClass]="lhWidth > 90 ? 'pr-16 text-xs border-red-300 bg-red-50 text-red-800' : 'pr-16 text-xs'" />
+                      <span
+                        class="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 font-mono text-xs"
+                        [class]="lhWidth > 90 ? 'text-red-500' : 'text-gray-400'">
+                        {{ lhWidth }}/90
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      (click)="removeLongHeadline(i)"
+                      aria-label="Remove long headline"
+                      data-testid="planning-display-long-headline-remove"
                       class="shrink-0 text-gray-400 hover:text-red-500">
                       <i class="fa-light fa-trash-can text-xs" aria-hidden="true"></i>
                     </button>
@@ -1317,6 +1380,7 @@
               </div>
               <div class="flex flex-col gap-1.5">
                 @for (d of editDisplayDescriptions(); track $index) {
+                  @let dWidth = d | googleCopyWidth: 'descriptions';
                   <div class="flex items-center gap-2">
                     <div class="relative flex-1">
                       <input
@@ -1324,14 +1388,14 @@
                         [value]="d"
                         (input)="editDisplayDescriptions.set(updateEditItem(editDisplayDescriptions(), $index, $any($event.target).value))"
                         [class]="
-                          d.length > 90
+                          dWidth > 90
                             ? 'w-full rounded-md border border-red-300 bg-red-50 px-3 py-1.5 pr-16 text-xs text-red-800 focus:outline-none focus:ring-1 focus:ring-red-500'
                             : 'w-full rounded-md border border-gray-300 px-3 py-1.5 pr-16 text-xs text-gray-800 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500'
                         " />
                       <span
                         class="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 font-mono text-xs"
-                        [class]="d.length > 90 ? 'text-red-500' : 'text-gray-400'">
-                        {{ d.length }}/90
+                        [class]="dWidth > 90 ? 'text-red-500' : 'text-gray-400'">
+                        {{ dWidth }}/90
                       </span>
                     </div>
                     <button
@@ -1348,12 +1412,26 @@
 
             <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
               <div class="flex flex-col gap-1">
-                <h4 class="text-xs font-medium text-gray-500">Call to Action</h4>
-                <input
-                  type="text"
-                  [value]="editDisplayCta()"
-                  (input)="editDisplayCta.set($any($event.target).value)"
-                  class="rounded-md border border-gray-300 px-3 py-1.5 text-xs text-gray-800 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                <label for="planning-display-cta" class="text-xs font-medium text-gray-500">Call to Action</label>
+                @let ctaChoices = displayCtaChoices();
+                <lfx-select
+                  [form]="paidEditForm"
+                  control="callToAction"
+                  inputId="planning-display-cta"
+                  [options]="ctaChoices.options"
+                  size="small"
+                  [styleClass]="ctaChoices.unlisted ? 'w-full border-amber-400' : 'w-full'"
+                  dataTest="planning-display-cta-select" />
+                @if (ctaChoices.unlisted) {
+                  <p class="text-xs text-amber-700" data-testid="planning-display-cta-unlisted">
+                    @if (ctaChoices.acceptedByGoogle) {
+                      "{{ ctaChoices.selected }}" is not on the list for this brief{{ isEventBrief() ? ': event ads use a registration button' : '' }}. Choose
+                      one from the list.
+                    } @else {
+                      "{{ ctaChoices.selected }}" is not a call to action Google Ads accepts, so Implement will not use it. Choose one from the list.
+                    }
+                  </p>
+                }
               </div>
               <div class="flex flex-col gap-1">
                 <h4 class="text-xs font-medium text-gray-500">Business Name</h4>
@@ -1484,11 +1562,12 @@
               <h4 class="mb-2 text-xs font-medium text-gray-500">Headlines (max 30 chars each)</h4>
               <div class="flex flex-wrap gap-1.5">
                 @for (h of asStringArray(search['headlines']); track $index) {
+                  @let hWidth = h | googleCopyWidth: 'headlines';
                   <span
                     class="rounded-md border px-2.5 py-1 text-xs"
-                    [class]="h.length > 30 ? 'border-red-300 bg-red-50 text-red-800' : 'border-gray-200 bg-gray-50 text-gray-800'">
+                    [class]="hWidth > 30 ? 'border-red-300 bg-red-50 text-red-800' : 'border-gray-200 bg-gray-50 text-gray-800'">
                     {{ h }}
-                    <span class="ml-1 font-mono text-gray-400">{{ h.length }}/30</span>
+                    <span class="ml-1 font-mono text-gray-400">{{ hWidth }}/30</span>
                   </span>
                 }
               </div>
@@ -1498,11 +1577,12 @@
               <h4 class="mb-2 text-xs font-medium text-gray-500">Descriptions (max 90 chars each)</h4>
               <div class="flex flex-col gap-1.5">
                 @for (d of asStringArray(search['descriptions']); track $index) {
+                  @let dWidth = d | googleCopyWidth: 'descriptions';
                   <div
                     class="flex items-start justify-between rounded-md border px-3 py-2 text-xs"
-                    [class]="d.length > 90 ? 'border-red-300 bg-red-50 text-red-800' : 'border-gray-200 bg-gray-50 text-gray-800'">
+                    [class]="dWidth > 90 ? 'border-red-300 bg-red-50 text-red-800' : 'border-gray-200 bg-gray-50 text-gray-800'">
                     <span>{{ d }}</span>
-                    <span class="ml-2 shrink-0 font-mono text-gray-400">{{ d.length }}/90</span>
+                    <span class="ml-2 shrink-0 font-mono text-gray-400">{{ dWidth }}/90</span>
                   </div>
                 }
               </div>
@@ -1524,25 +1604,44 @@
               <h4 class="mb-2 text-xs font-medium text-gray-500">Headlines (max 30 chars each)</h4>
               <div class="flex flex-wrap gap-1.5">
                 @for (h of asStringArray(display['headlines']); track $index) {
+                  @let hWidth = h | googleCopyWidth: 'headlines';
                   <span
                     class="rounded-md border px-2.5 py-1 text-xs"
-                    [class]="h.length > 30 ? 'border-red-300 bg-red-50 text-red-800' : 'border-gray-200 bg-gray-50 text-gray-800'">
+                    [class]="hWidth > 30 ? 'border-red-300 bg-red-50 text-red-800' : 'border-gray-200 bg-gray-50 text-gray-800'">
                     {{ h }}
-                    <span class="ml-1 font-mono text-gray-400">{{ h.length }}/30</span>
+                    <span class="ml-1 font-mono text-gray-400">{{ hWidth }}/30</span>
                   </span>
                 }
               </div>
             </div>
 
+            @if (asStringArray(display['long_headlines']).length > 0) {
+              <div data-testid="planning-display-long-headlines">
+                <h4 class="mb-2 text-xs font-medium text-gray-500">Long headlines (max 90 chars each, used on the Display ad)</h4>
+                <div class="flex flex-col gap-1.5">
+                  @for (lh of asStringArray(display['long_headlines']); track $index) {
+                    @let lhWidth = lh | googleCopyWidth: 'longHeadline';
+                    <div
+                      class="flex items-start justify-between rounded-md border px-3 py-2 text-xs"
+                      [class]="lhWidth > 90 ? 'border-red-300 bg-red-50 text-red-800' : 'border-gray-200 bg-gray-50 text-gray-800'">
+                      <span>{{ lh }}</span>
+                      <span class="ml-2 shrink-0 font-mono text-gray-400">{{ lhWidth }}/90</span>
+                    </div>
+                  }
+                </div>
+              </div>
+            }
+
             <div>
               <h4 class="mb-2 text-xs font-medium text-gray-500">Descriptions (max 90 chars each)</h4>
               <div class="flex flex-col gap-1.5">
                 @for (d of asStringArray(display['descriptions']); track $index) {
+                  @let dWidth = d | googleCopyWidth: 'descriptions';
                   <div
                     class="flex items-start justify-between rounded-md border px-3 py-2 text-xs"
-                    [class]="d.length > 90 ? 'border-red-300 bg-red-50 text-red-800' : 'border-gray-200 bg-gray-50 text-gray-800'">
+                    [class]="dWidth > 90 ? 'border-red-300 bg-red-50 text-red-800' : 'border-gray-200 bg-gray-50 text-gray-800'">
                     <span>{{ d }}</span>
-                    <span class="ml-2 shrink-0 font-mono text-gray-400">{{ d.length }}/90</span>
+                    <span class="ml-2 shrink-0 font-mono text-gray-400">{{ dWidth }}/90</span>
                   </div>
                 }
               </div>
@@ -1552,6 +1651,15 @@
               <div>
                 <h4 class="mb-1 text-xs font-medium text-gray-500">Call to Action</h4>
                 <span class="rounded-full bg-blue-100 px-3 py-1 text-xs font-medium text-blue-700">{{ display['call_to_action'] }}</span>
+                @if (savedDisplayCtaChoices().unlisted) {
+                  <p class="mt-1.5 text-xs text-amber-700" data-testid="planning-display-cta-unlisted-saved">
+                    @if (savedDisplayCtaChoices().acceptedByGoogle) {
+                      Not on the list for this brief{{ isEventBrief() ? ': event ads use a registration button' : '' }}. Edit the copy to choose one.
+                    } @else {
+                      Not a call to action Google Ads accepts, so Implement will not use it. Edit the copy to choose one.
+                    }
+                  </p>
+                }
               </div>
             }
 
