@@ -592,6 +592,7 @@ describe('getVoteListRowOutcome (#6221, #7338)', () => {
     vote({ status: PollStatus.ENDED, num_response_received: 3, total_voting_request_invitations: 9, ...overrides });
   const final: VoteListOutcomeEntry = { uid: 'synthetic-vote', state: 'final', tag: 'passed', tally: '3 Yes' };
   const held: VoteListOutcomeEntry = { uid: 'synthetic-vote', state: 'held', tag: null, tally: null };
+  const unavailable: VoteListOutcomeEntry = { uid: 'synthetic-vote', state: 'unavailable', tag: null, tally: null };
   const outcome = (row: Vote, meLens: boolean, entry: VoteListOutcomeEntry | null | undefined) =>
     getVoteListRowOutcome(row, computeVoteRowParticipation(row), meLens, entry);
 
@@ -621,7 +622,7 @@ describe('getVoteListRowOutcome (#6221, #7338)', () => {
   });
 
   it.each([
-    ['an unavailable entry', ended(), { uid: 'synthetic-vote', state: 'unavailable', tag: null, tally: null } as VoteListOutcomeEntry],
+    ['an unavailable entry', ended(), unavailable],
     ['a missing entry', ended(), undefined],
     ['an open vote', vote(), final],
     ['a draft', vote({ status: PollStatus.DISABLED }), final],
