@@ -131,7 +131,7 @@ export class GroupSurveysComponent extends SurveysTableComponent {
     if (this.deleting()) return;
     this.closeDialog();
     this.pendingDelete.set(survey);
-    this.dialogRef = this.modal.open(this.deleteDialog(), { describedBy: true });
+    this.dialogRef = this.modal.open(this.deleteDialog(), { role: 'alertdialog', describedBy: true, autoFocus: '[data-autofocus] button' });
   }
 
   protected override onViewResults(survey: Survey): void {

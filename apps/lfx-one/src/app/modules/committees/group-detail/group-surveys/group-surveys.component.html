@@ -72,7 +72,13 @@
     data-testid="group-surveys-table">
     <ng-template lfxUiTableCell="name" let-row>
       @let item = row | groupSurveyRow;
-      <span class="font-semibold text-gray-900" data-testid="group-surveys-name">{{ item.survey.survey_title }}</span>
+      <button
+        type="button"
+        class="text-left font-semibold text-gray-900 underline-offset-2 hover:underline"
+        (click)="onViewResults(item.survey)"
+        data-testid="group-surveys-name">
+        {{ item.survey.survey_title }}
+      </button>
     </ng-template>
     <ng-template lfxUiTableCell="type" let-row>
       @let item = row | groupSurveyRow;
@@ -101,7 +107,7 @@
         <span class="text-gray-400">—</span>
       } @else {
         <span class="flex flex-col gap-[2px]">
-          <span class="text-gray-900">{{ survey.survey_cutoff_date | date: 'MMM d, y' : 'UTC' }}</span>
+          <span class="text-gray-900">{{ survey.survey_cutoff_date | date: 'MMM d, y' }}</span>
           @if (survey.displayStatus !== SurveyStatus.CLOSED) {
             @let countdown = survey.survey_cutoff_date | dueDateLabel: viewerTimezone;
             @if (countdown) {
