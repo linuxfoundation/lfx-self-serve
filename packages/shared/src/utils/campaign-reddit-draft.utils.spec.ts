@@ -268,6 +268,7 @@ describe('redditDraftRestore: edited subreddits and interests', () => {
 describe('redditDraftRestore: edited keywords (#7419)', () => {
   it.each<[string, unknown, unknown]>([
     ['a stored list, keeping only its strings', ['service mesh', 7], ['service mesh']],
+    ['only the keywords the editor would take, trimmed', ['  service  mesh ', '', '<b>', 'k'.repeat(201)], ['service mesh']],
     ['a cleared list', [], []],
     ['no key (an older draft), so the seed stands', undefined, undefined],
   ])('restores %s', (_name, keywords, expected) => {

@@ -35,12 +35,15 @@ describe('RedditKeywordsComponent', () => {
     expect(fixture.componentInstance.keywords()).toEqual(['kubernetes', 'service mesh']);
   });
 
-  it('shows why a keyword is refused and removes one', () => {
+  it('shows why a keyword is refused and removes only the clicked copy of a repeated seed', () => {
     add('<b>');
     expect(query('reddit-keywords-add-error')?.textContent).toContain('A keyword cannot contain < or >.');
 
+    // A brief's generic keywords can repeat a term under two match types; the seed is sent as it was.
+    fixture.componentRef.setInput('keywords', ['kubernetes', 'kubernetes']);
+    fixture.detectChanges();
     query('reddit-keywords-remove-0')?.click();
     fixture.detectChanges();
-    expect(fixture.componentInstance.keywords()).toEqual([]);
+    expect(fixture.componentInstance.keywords()).toEqual(['kubernetes']);
   });
 });

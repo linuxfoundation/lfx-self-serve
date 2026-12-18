@@ -32,8 +32,12 @@ export class RedditKeywordsComponent {
     box.writeValue(null);
   }
 
-  protected onRemove(keyword: string): void {
+  /**
+   * Removes the keyword at `index`, by position: a brief's generic keywords can repeat a term under two match types, and
+   * the seed is sent as it was before keywords were editable, so a value may appear twice and only the one clicked goes.
+   */
+  protected onRemove(index: number): void {
     this.addError.set(null);
-    this.keywords.update((current) => current.filter((held) => held !== keyword));
+    this.keywords.update((current) => current.filter((_held, i) => i !== index));
   }
 }

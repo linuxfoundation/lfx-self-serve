@@ -26,6 +26,19 @@ export function redditKeywordHeld(keywords: readonly string[], entry: string): b
 }
 
 /**
+ * A stored draft's edited keywords: each string read as {@link redditKeywordEntry} and kept only if
+ * {@link redditKeywordAddRefusal} takes it, so a restored list holds nothing the editor would refuse; else `undefined`
+ * (not an array: the brief's seed stands).
+ */
+export function redditKeywordsFromDraft(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value
+    .filter((entry): entry is string => typeof entry === 'string')
+    .map(redditKeywordEntry)
+    .filter((entry) => redditKeywordAddRefusal(entry) === null);
+}
+
+/**
  * Why a keyword ({@link redditKeywordEntry}) is not added, or `null`: blank, longer than
  * {@link REDDIT_KEYWORD_MAX_LENGTH} characters (counted as characters, not UTF-16 units), or with markup (`<` or `>`),
  * which campaign-service's keyword read refuses. A keyword already held is not an error: adding it again changes nothing.

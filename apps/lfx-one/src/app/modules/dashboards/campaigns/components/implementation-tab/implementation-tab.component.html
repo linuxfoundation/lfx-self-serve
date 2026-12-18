@@ -6774,7 +6774,7 @@
           } @else {
             <!-- Gate on the EFFECTIVE list, matching the count and chips below. Gating on the raw
                  list renders "Subreddits (0)" with no chips for a brief whose names all normalise
-                 away — the geo and keyword blocks already gate on their effective lists. -->
+                 away — the geo block already gates on its effective list. Keywords are always shown, editable (#7419). -->
             @if (redditEffectiveSubreddits().length > 0) {
               <div class="mb-4">
                 <label class="mb-2 block text-xs font-medium text-gray-700">Subreddits ({{ redditEffectiveSubreddits().length }})</label>
@@ -6787,8 +6787,8 @@
             }
           }
 
-          <!-- Keywords (#7419): always editable, since campaign-service does not resolve them against Reddit. Seeded from the
-               brief's Reddit keywords, else its generic keywords (`redditEffectiveKeywords`); sent as shown. -->
+          <!-- Keywords (#7419): always editable, since campaign-service does not resolve them against Reddit. Shows the
+               operator's edits once made, else the brief's Reddit keywords, else its generic keywords; sent as shown. -->
           <div class="mb-4">
             <lfx-reddit-keywords [keywords]="redditEffectiveKeywords()" (keywordsChange)="onRedditKeywordsChange($event)" />
           </div>
