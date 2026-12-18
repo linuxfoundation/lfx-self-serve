@@ -4692,6 +4692,9 @@ export const LINKEDIN_TARGETING_UPDATE_BLOCKED_STALE_REASON =
 
 /** Why the targeting panel cannot submit while another change of the row is in flight. */
 export const LINKEDIN_TARGETING_UPDATE_BLOCKED_BUSY_REASON = 'Another change to this campaign is still in progress. Change the targeting once it finishes.';
+/** An open panel that started from this session's saved targeting, after a newer write on the row was seen. */
+export const LINKEDIN_TARGETING_UPDATE_BLOCKED_PREFILL_STALE_REASON =
+  'This campaign changed since you opened the panel, so the targeting shown may be out of date. Close the panel and open it again to start over.';
 
 /** The BFF's wording for a targeting change nobody answered: it may already be live on LinkedIn. */
 export const LINKEDIN_TARGETING_UPDATE_OUTCOME_UNCONFIRMED =

@@ -358,6 +358,8 @@ export class OptimizationTabComponent implements OnInit {
   protected readonly linkedInTargetingOutcome = signal<Partial<Record<string, LinkedInTargetingUpdateOutcome>>>({});
   /** The targeting this session CONFIRMED per row, with the version the write returned. The index carries no targeting. */
   protected readonly confirmedLinkedInTargeting = signal<Partial<Record<string, LinkedInTargetingUpdateConfirmed>>>({});
+  /** Rows whose open panel started from this session's saved targeting (set on each opening). */
+  protected readonly linkedInTargetingOpenedWithPrefill = signal<Record<string, boolean>>({});
   /** What each row's panel starts from: the confirmed targeting, while no newer write on the row is known (`linkedInTargetingUpdatePrefill`). */
   protected readonly linkedInTargetingPrefill = computed(() => {
     const confirmed = this.confirmedLinkedInTargeting();
@@ -792,6 +794,9 @@ export class OptimizationTabComponent implements OnInit {
     const budgetPacing = this.budgetPacing();
     const bidPending = this.bidPending();
     const confirmedBids = this.confirmedBid();
+    const targetingEditorOpen = this.linkedInTargetingEditorOpen();
+    const targetingOpenedWithPrefill = this.linkedInTargetingOpenedWithPrefill();
+    const targetingPrefill = this.linkedInTargetingPrefill();
     const adSetPending = this.adSetPending();
     const linkedInTargetingPending = this.linkedInTargetingPending();
     const linkedInTargetingEnabled = this.linkedInTargetingEnabled();
@@ -911,7 +916,8 @@ export class OptimizationTabComponent implements OnInit {
         linkedInTargetingUnavailableReason,
         linkedInTargetingBlockedReason: linkedInTargetingUpdateBlockedReason(
           conflicted,
-          pendingDirection !== undefined || !!budgetPending[campaign.id] || !!bidPending[campaign.id] || adSetBusy
+          pendingDirection !== undefined || !!budgetPending[campaign.id] || !!bidPending[campaign.id] || adSetBusy,
+          !!targetingEditorOpen[campaign.id] && !!targetingOpenedWithPrefill[campaign.id] && targetingPrefill[campaign.id] === undefined
         ),
       };
     });
@@ -1780,6 +1786,7 @@ export class OptimizationTabComponent implements OnInit {
     if (!row.linkedInTargetingOffered || row.linkedInTargetingUnavailableReason !== '') {
       return;
     }
+    this.linkedInTargetingOpenedWithPrefill.update((opened) => ({ ...opened, [id]: this.linkedInTargetingPrefill()[id] !== undefined }));
     this.linkedInTargetingEditorOpen.update((open) => ({ ...open, [id]: true }));
   }
 
@@ -2905,6 +2912,7 @@ export class OptimizationTabComponent implements OnInit {
         this.bidOutcome.set({});
         this.confirmedBid.set({});
         this.linkedInTargetingEditorOpen.set({});
+        this.linkedInTargetingOpenedWithPrefill.set({});
         this.linkedInTargetingPending.set({});
         this.linkedInTargetingOutcome.set({});
         this.confirmedLinkedInTargeting.set({});

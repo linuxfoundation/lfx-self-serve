@@ -22,6 +22,7 @@ import {
   CAMPAIGN_RESUME_REFUSED_CODE,
   CAMPAIGN_TOGGLE_FAILURE_MESSAGES,
   CAMPAIGN_TOGGLE_UNCONFIRMED_MESSAGES,
+  LINKEDIN_TARGETING_UPDATE_BLOCKED_PREFILL_STALE_REASON,
   LINKEDIN_TARGETING_UPDATE_CONFLICT_MESSAGE,
   META_AD_SET_BLOCKED_STALE_REASON,
   META_AD_SET_CONFLICT_MESSAGE,
@@ -4021,7 +4022,7 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
     expect(updateCampaignBid).toHaveBeenLastCalledWith(expect.objectContaining({ etag: '"4"' }));
   });
 
-  it('reopens on the saved targeting only until a newer write on the row is seen', () => {
+  it('reopens on the saved targeting only until a newer write on the row is seen, and blocks a panel left open past one', () => {
     const change: LinkedInTargetingUpdateChange = {
       draft: { clauses: [{ skills: [{ urn: 'urn:li:skill:17', name: 'Kubernetes' }] }], exclude: {}, segmentsAccountId: null },
       geoTargets: [{ urn: 'urn:li:geo:103644278', label: 'United States' }],
@@ -4036,12 +4037,19 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
     openForm().submitTargeting.emit(change);
     fixture.detectChanges();
 
-    expect(openForm().initial()).toEqual(change);
+    const reopened = openForm();
+    expect(reopened.initial()).toEqual(change);
+    expect(reopened.blockedReason()).toBe('');
+
+    // Someone else writes the row while the prefilled panel is open: Save would send the old audience under v5.
+    render([doc({ platform: 'linkedin-ads', version: 5, etag: '"5"' })]);
+    expect(reopened.blockedReason()).toBe(LINKEDIN_TARGETING_UPDATE_BLOCKED_PREFILL_STALE_REASON);
+
     (q('optimization-campaign-li-targeting-edit-c-1') as HTMLButtonElement).click();
     fixture.detectChanges();
-
-    render([doc({ platform: 'linkedin-ads', version: 5, etag: '"5"' })]);
-    expect(openForm().initial()).toBeNull();
+    const fresh = openForm();
+    expect(fresh.initial()).toBeNull();
+    expect(fresh.blockedReason()).toBe('');
   });
 
   it('drops a targeting 412 message once a refresh shows the row moved on', () => {
