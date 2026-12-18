@@ -418,7 +418,7 @@
         disabledReason="Coming soon"
         (triggered)="createVote(method.value)"
         [attr.data-testid]="'group-detail-add-vote-' + method.value"
-        >{{ voteMethodLabel(method) }}</lfx-ui-menu-item
+        >{{ method.label }}</lfx-ui-menu-item
       >
     }
   </lfx-ui-menu>

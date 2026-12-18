@@ -177,8 +177,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     return deleted.size ? this.surveys().filter((survey) => !deleted.has(survey.uid)) : this.surveys();
   });
   /** The Add menu's Create Vote submenu: the same methods, in the same order, as the Votes tab's Create Vote menu. */
-  protected readonly voteMethods = VOTE_METHOD_OPTIONS;
-  protected readonly voteMethodLabel = voteMethodCreateLabel;
+  protected readonly voteMethods = VOTE_METHOD_OPTIONS.map((option) => ({ ...option, label: voteMethodCreateLabel(option) }));
   /** The route's group id; the loaded group lags it on a switch, so Add/Create checks against it. */
   private readonly routeId: Signal<string | null> = toSignal(this.pageRoute.paramMap.pipe(map((params) => params.get('id'))), {
     initialValue: this.pageRoute.snapshot?.paramMap.get('id') ?? null,
