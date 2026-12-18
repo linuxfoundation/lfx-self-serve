@@ -2143,6 +2143,11 @@ export interface CampaignImplementationDraft {
   redditEditedSubreddits?: string[];
   redditEditedInterests?: string[];
   /**
+   * The Reddit keywords as the operator edited them (#7419), on the terms of the edited subreddits above: carried only
+   * once edited, and restored over what the brief seeds (its Reddit keywords, else its generic keywords).
+   */
+  redditEditedKeywords?: string[];
+  /**
    * The Reddit ad variants as the operator edited them (#6108 row 6), on the terms of the edited subreddits above: carried
    * only once edited, and restored over the brief's seed. Not the `redditVariants` key an older build wrote: that was a
    * stale copy of the brief's seed, which a restore deliberately ignores. Sent only while one ad per variant is offered.
@@ -4881,6 +4886,7 @@ export type RedditDraftSnapshot = Pick<
   | 'redditDemographics'
   | 'redditEditedSubreddits'
   | 'redditEditedInterests'
+  | 'redditEditedKeywords'
   | 'redditEditedVariants'
   | 'redditBudgetType'
   | 'redditPlacements'
@@ -4915,6 +4921,8 @@ export interface RedditDraftState {
   demographics: RedditDemographicsDraft;
   /** The subreddits and interests once the operator edited them, else `null`: an unedited list stays the brief's, out of the draft. */
   editedTargetingLists: RedditTargetingListsDraft | null;
+  /** The keywords once the operator edited them (#7419), else `null`: unedited keywords stay the brief's, out of the draft. */
+  editedKeywords: string[] | null;
   delivery: RedditDeliveryDraft;
   /** The ad variants once the operator edited them (#6108 row 6), else `null`: unedited variants stay the brief's, out of the draft. */
   editedVariants: RedditAdVariant[] | null;
@@ -4945,6 +4953,8 @@ export interface RedditDraftRestore {
   demographics?: RedditDemographicsDraft;
   /** Both lists as edited, set over the brief's seed; absent when the draft carries neither. */
   editedTargetingLists?: RedditTargetingListsDraft;
+  /** The keywords as edited (#7419), set over the brief's seed; absent when the draft carries none. */
+  editedKeywords?: string[];
   /** The budget type, placements, devices and expansion; absent when the draft carries none of them. */
   delivery?: RedditDeliveryDraft;
   /** The ad variants as edited, set over the brief's seed; absent when the draft carries none. */

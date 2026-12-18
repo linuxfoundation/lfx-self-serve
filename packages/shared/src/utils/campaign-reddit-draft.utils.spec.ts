@@ -32,6 +32,7 @@ describe('redditDraftFields', () => {
     subCountryGeoTargets: ['US-CA', '662'],
     demographics: { gender: 'FEMALE', languages: ['EN'], schedule: [{ startDay: 1, startHour: 9, endDay: 1, endHour: 17 }] },
     editedTargetingLists: { subreddits: ['kubernetes'], interests: ['technology_v3'] },
+    editedKeywords: ['service mesh'],
     delivery: { budgetType: 'daily', placements: ['FEED'], platforms: ['DESKTOP', 'MOBILE_WEB'], expandTargeting: false },
     editedVariants: [{ headline: 'Edited headline', body: 'Brief body' }, { headline: 'Second' }],
   };
@@ -62,6 +63,7 @@ describe('redditDraftFields', () => {
       redditDemographics: { gender: 'FEMALE', languages: ['EN'], schedule: [{ startDay: 1, startHour: 9, endDay: 1, endHour: 17 }] },
       redditEditedSubreddits: ['kubernetes'],
       redditEditedInterests: ['technology_v3'],
+      redditEditedKeywords: ['service mesh'],
       redditBudgetType: 'daily',
       redditPlacements: ['FEED'],
       redditPlatforms: ['DESKTOP', 'MOBILE_WEB'],
@@ -70,8 +72,9 @@ describe('redditDraftFields', () => {
     });
   });
 
-  it('leaves unedited subreddits, interests and variants out, so the brief re-seeds them', () => {
-    const fields = redditDraftFields({ ...state, editedTargetingLists: null, editedVariants: null });
+  it('leaves unedited subreddits, interests, keywords and variants out, so the brief re-seeds them', () => {
+    const fields = redditDraftFields({ ...state, editedTargetingLists: null, editedKeywords: null, editedVariants: null });
+    expect(fields).not.toHaveProperty('redditEditedKeywords');
     expect(fields).not.toHaveProperty('redditEditedSubreddits');
     expect(fields).not.toHaveProperty('redditEditedInterests');
     expect(fields).not.toHaveProperty('redditEditedVariants');
@@ -259,6 +262,18 @@ describe('redditDraftRestore: edited subreddits and interests', () => {
   ])('restores %s', (_name, subs, interests, expected) => {
     // @ts-expect-error -- a draft is replayed from stored JSON whose inner shape is not validated
     expect(redditDraftRestore(draft({ redditEditedSubreddits: subs, redditEditedInterests: interests })).editedTargetingLists).toEqual(expected);
+  });
+});
+
+describe('redditDraftRestore: edited keywords (#7419)', () => {
+  it.each<[string, unknown, unknown]>([
+    ['a stored list, keeping only its strings', ['service mesh', 7], ['service mesh']],
+    ['only the keywords the editor would take, trimmed', ['  service  mesh ', '', '<b>', 'k'.repeat(201)], ['service mesh']],
+    ['a cleared list', [], []],
+    ['no key (an older draft), so the seed stands', undefined, undefined],
+  ])('restores %s', (_name, keywords, expected) => {
+    // @ts-expect-error -- a draft is replayed from stored JSON whose inner shape is not validated
+    expect(redditDraftRestore(draft({ redditEditedKeywords: keywords })).editedKeywords).toEqual(expected);
   });
 });
 

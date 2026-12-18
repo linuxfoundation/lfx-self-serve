@@ -5498,6 +5498,13 @@ export const REDDIT_TARGETING_EXCLUSION_LISTS: readonly RedditTargetingExclusion
  */
 export const REDDIT_TARGETING_LIST_LIMITS = { subreddits: 100, interests: 200 } as const;
 
+/**
+ * The longest Reddit keyword the Implement tab adds, in characters (#7419): campaign-service's `maxKeywordTextLen`, which
+ * its keyword read and removal apply (lfx-v2-campaign-service `internal/platform/reddit/keyword_performance.go`), so a
+ * keyword created here can later be read and removed there.
+ */
+export const REDDIT_KEYWORD_MAX_LENGTH = 200;
+
 /** The Reddit targeting lists the Implement tab can edit, in order (#6108 row 4). */
 export const REDDIT_TARGETING_LISTS: readonly RedditTargetingListView[] = [
   { key: 'subreddits', label: 'Subreddits', placeholder: 'Enter a subreddit, e.g. r/kubernetes' },

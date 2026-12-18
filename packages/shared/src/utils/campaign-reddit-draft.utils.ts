@@ -25,6 +25,7 @@ import { redditDeliveryDraftFields, redditDeliveryFromDraft } from './campaign-r
 import { emptyRedditDemographicsDraft, redditDemographicsFromDraft, redditDemographicsHeld } from './campaign-reddit-demographics.utils';
 import { redditSubCountryGeoFromDraft } from './campaign-reddit-subcountry-geo.utils';
 import { redditTargetingExclusionsFromDraft } from './campaign-reddit-targeting-exclusions.utils';
+import { redditKeywordsFromDraft } from './campaign-reddit-keywords.utils';
 import { redditBriefInterestSeed, redditTargetingListFromDraft } from './campaign-reddit-targeting-lists.utils';
 import { emptyRedditVideoPostDraft, redditVideoPostFromDraft, redditVideoPostHeld } from './campaign-reddit-video.utils';
 
@@ -79,6 +80,7 @@ export function redditDraftFields(state: RedditDraftState): RedditDraftSnapshot 
           redditEditedInterests: [...state.editedTargetingLists.interests],
         }
       : {}),
+    ...(state.editedKeywords ? { redditEditedKeywords: [...state.editedKeywords] } : {}),
     ...redditDeliveryDraftFields(state.delivery),
     ...(state.editedVariants ? { redditEditedVariants: state.editedVariants.map((variant) => ({ ...variant })) } : {}),
   };
@@ -140,6 +142,8 @@ export function redditDraftRestore(draft: RedditDraftSnapshot): RedditDraftResto
   if (subreddits !== undefined || interests !== undefined) {
     restore.editedTargetingLists = { subreddits: subreddits ?? [], interests: interests ?? [] };
   }
+  const editedKeywords = redditKeywordsFromDraft(draft.redditEditedKeywords);
+  if (editedKeywords !== undefined) restore.editedKeywords = editedKeywords;
   const delivery = redditDeliveryFromDraft(draft);
   if (delivery !== undefined) restore.delivery = delivery;
   const editedVariants = redditAdVariantsFromDraft(draft.redditEditedVariants);
