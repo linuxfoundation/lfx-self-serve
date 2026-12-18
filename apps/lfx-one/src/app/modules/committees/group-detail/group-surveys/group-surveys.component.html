@@ -101,7 +101,7 @@
         <span class="text-gray-400">—</span>
       } @else {
         <span class="flex flex-col gap-[2px]">
-          <span class="text-gray-900">{{ survey.survey_cutoff_date | date: 'MMM d, y' }}</span>
+          <span class="text-gray-900">{{ survey.survey_cutoff_date | date: 'MMM d, y' : 'UTC' }}</span>
           @if (survey.displayStatus !== SurveyStatus.CLOSED) {
             @let countdown = survey.survey_cutoff_date | dueDateLabel: viewerTimezone;
             @if (countdown) {
@@ -144,12 +144,7 @@
           }
         }
         @if (item.canDelete) {
-          <lfx-ui-button
-            variant="danger-tertiary"
-            size="small"
-            [disabled]="isDeleting()"
-            (click)="onDeleteSurvey(item.survey)"
-            data-testid="group-surveys-delete"
+          <lfx-ui-button variant="danger-tertiary" size="small" [disabled]="deleting()" (click)="onDeleteSurvey(item.survey)" data-testid="group-surveys-delete"
             >Delete</lfx-ui-button
           >
         }
@@ -178,7 +173,7 @@
 </ng-template>
 
 <ng-template #deleteDialog let-ref="dialogRef">
-  @if (deleting(); as survey) {
+  @if (pendingDelete(); as survey) {
     <lfx-ui-modal size="sm" closable heading="Delete Survey" data-testid="group-surveys-delete-dialog">
       <p [id]="ref.id + '-subtitle'" class="text-[14px] leading-[1.6] text-gray-700">
         Delete the draft survey <strong class="font-semibold text-gray-900">{{ survey.survey_title }}</strong

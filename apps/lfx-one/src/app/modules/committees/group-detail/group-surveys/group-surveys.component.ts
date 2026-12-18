@@ -3,8 +3,7 @@
 
 import { DatePipe } from '@angular/common';
 import { DialogRef } from '@angular/cdk/dialog';
-import { Component, computed, DestroyRef, inject, input, linkedSignal, output, signal, Signal, TemplateRef, viewChild } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Component, computed, DestroyRef, inject, input, linkedSignal, model, output, signal, Signal, TemplateRef, viewChild } from '@angular/core';
 import { Router } from '@angular/router';
 import { GROUP_SURVEY_STATUS_TONE, GROUP_SURVEY_VIEWS, GROUP_SURVEYS_PAGE_SIZE, SURVEY_STATUS_LABELS, SURVEY_TYPE_LABELS, SurveyStatus } from '@lfx-one/shared';
 import {
@@ -19,7 +18,6 @@ import {
 import { DueDateLabelColorPipe } from '@pipes/due-date-label-color.pipe';
 import { DueDateLabelPipe } from '@pipes/due-date-label.pipe';
 import { ScheduledSendAriaLabelPipe, ScheduledSendTooltipPipe } from '@pipes/scheduled-send-tooltip.pipe';
-import { SurveyService } from '@services/survey.service';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.component';
@@ -32,10 +30,8 @@ import { UiSelectComponent } from '@shared/uikit/select/select.component';
 import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
 import { UiTableCellDirective } from '@shared/uikit/table/table-cell.directive';
 import { UiTableComponent } from '@shared/uikit/table/table.component';
-import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
 import { ConfirmationService } from 'primeng/api';
-import { finalize } from 'rxjs';
 
 import { SurveyResultsDrawerComponent } from '../../../surveys/components/survey-results-drawer/survey-results-drawer.component';
 import { SurveysTableComponent } from '../../../surveys/components/surveys-table/surveys-table.component';
@@ -76,9 +72,7 @@ import { GroupSurveyRowPipe } from './group-survey-row.pipe';
 })
 export class GroupSurveysComponent extends SurveysTableComponent {
   private readonly router = inject(Router);
-  private readonly surveyService = inject(SurveyService);
   private readonly modal = inject(UiModalService);
-  private readonly toast = inject(UiToastService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly deleteDialog = viewChild.required<TemplateRef<unknown>>('deleteDialog');
   private dialogRef?: DialogRef<unknown, unknown>;
@@ -86,12 +80,16 @@ export class GroupSurveysComponent extends SurveysTableComponent {
   /** True while the page re-checks write access before opening the create flow. */
   public readonly creating = input<boolean>(false);
   public readonly create = output<void>();
+  /** True while the page deletes a draft. */
+  public readonly deleting = input<boolean>(false);
+  /** The page deletes, so a tab switch can't cancel the delete or the reload. */
+  public readonly delete = output<Survey>();
+  public readonly resultsVisible = model(false);
 
   protected readonly pageSize = GROUP_SURVEYS_PAGE_SIZE;
   /** What the search field shows; the inherited form holds the debounced copy. */
   protected readonly searchText = signal('');
-  protected readonly deleting = signal<Survey | null>(null);
-  protected readonly resultsVisible = signal(false);
+  protected readonly pendingDelete = signal<Survey | null>(null);
   protected readonly resultsSurvey = signal<Survey | null>(null);
 
   protected readonly columns: Signal<UiTableColumn[]> = computed(() => [
@@ -128,11 +126,11 @@ export class GroupSurveysComponent extends SurveysTableComponent {
     this.destroyRef.onDestroy(() => this.closeDialog());
   }
 
-  /** Asks in a uikit modal, then deletes the draft and has the page reload the list. */
+  /** Asks in a uikit modal, then has the page delete the draft. */
   protected override onDeleteSurvey(survey: Survey): void {
-    if (this.isDeleting()) return;
+    if (this.deleting()) return;
     this.closeDialog();
-    this.deleting.set(survey);
+    this.pendingDelete.set(survey);
     this.dialogRef = this.modal.open(this.deleteDialog(), { describedBy: true });
   }
 
@@ -142,23 +140,9 @@ export class GroupSurveysComponent extends SurveysTableComponent {
   }
 
   protected confirmDelete(): void {
-    const survey = this.deleting();
+    const survey = this.pendingDelete();
     this.closeDialog();
-    if (!survey) return;
-    this.isDeleting.set(true);
-    this.surveyService
-      .deleteSurvey(survey.uid)
-      .pipe(
-        finalize(() => this.isDeleting.set(false)),
-        takeUntilDestroyed(this.destroyRef)
-      )
-      .subscribe({
-        next: () => {
-          this.toast.show({ variant: 'dark', message: 'Survey deleted' });
-          this.refresh.emit();
-        },
-        error: () => this.toast.show({ variant: 'error', message: 'Unable to Delete', description: 'Failed to delete the survey. Please try again.' }),
-      });
+    if (survey) this.delete.emit(survey);
   }
 
   protected edit(survey: SurveyTableRow): void {

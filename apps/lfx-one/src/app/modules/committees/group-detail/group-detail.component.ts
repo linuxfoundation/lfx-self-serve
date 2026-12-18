@@ -15,7 +15,7 @@ import {
   GROUP_DETAIL_TABS,
   IMPERSONATION_BANNER_HEIGHT_PX,
 } from '@lfx-one/shared/constants';
-import { Committee, CommitteeMember, CommitteeTab, EditChairsDialogResult, GroupDetailTypeBadge, UiTabItem } from '@lfx-one/shared/interfaces';
+import { Committee, CommitteeMember, CommitteeTab, EditChairsDialogResult, GroupDetailTypeBadge, Survey, UiTabItem } from '@lfx-one/shared/interfaces';
 import { buildCommitteeCreateQueryParams, canManageCommitteeMembers, committeeRouteIdMatches, getGroupBehavioralClass } from '@lfx-one/shared/utils';
 import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
 import { DocumentFormComponent } from '@components/document-form/document-form.component';
@@ -23,6 +23,7 @@ import { InvitationSubtextPipe } from '@pipes/invitation-subtext.pipe';
 import { JoinModeLabelPipe } from '@pipes/join-mode-label.pipe';
 import { CommitteeService } from '@services/committee.service';
 import { LensService } from '@services/lens.service';
+import { SurveyService } from '@services/survey.service';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiDrawerComponent } from '@shared/uikit/drawer/drawer.component';
@@ -117,6 +118,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   private readonly pageDestroyRef = inject(DestroyRef);
   private readonly modal = inject(UiModalService);
   private readonly uiToast = inject(UiToastService);
+  private readonly surveyApi = inject(SurveyService);
   private readonly viewer = inject(UserService);
   private readonly addDialogs = inject(DialogService);
   private readonly meetingComposer = inject(MeetingComposerService);
@@ -157,6 +159,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   protected readonly hasMenu: Signal<boolean> = computed(() => this.canLeave() || this.canEdit());
   /** Add/Create shows its progress while it re-checks access or loads folders. */
   protected readonly preparingAdd = signal(false);
+  protected readonly deletingSurvey = signal(false);
   /** The route's group id; the loaded group lags it on a switch, so Add/Create checks against it. */
   private readonly routeId: Signal<string | null> = toSignal(this.pageRoute.paramMap.pipe(map((params) => params.get('id'))), {
     initialValue: this.pageRoute.snapshot?.paramMap.get('id') ?? null,
@@ -368,6 +371,25 @@ export class GroupDetailComponent extends CommitteeViewComponent {
       'votes',
       (committee) => void this.navigator.navigate(['/votes', 'create'], { queryParams: buildCommitteeCreateQueryParams(committee) })
     );
+  }
+
+  /** Runs here, not in the tab, so switching tabs doesn't cancel the delete or the list reload. */
+  protected deleteSurvey(survey: Survey): void {
+    if (this.deletingSurvey()) return;
+    this.deletingSurvey.set(true);
+    this.surveyApi
+      .deleteSurvey(survey.uid)
+      .pipe(
+        finalize(() => this.deletingSurvey.set(false)),
+        takeUntilDestroyed(this.pageDestroyRef)
+      )
+      .subscribe({
+        next: () => {
+          this.uiToast.show({ variant: 'dark', message: 'Survey deleted' });
+          this.onSurveysRefreshed();
+        },
+        error: () => this.uiToast.show({ variant: 'error', message: 'Unable to Delete', description: 'Failed to delete the survey. Please try again.' }),
+      });
   }
 
   protected createSurvey(): void {

@@ -10,46 +10,40 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 import { Survey } from '@lfx-one/shared/interfaces';
-import { SurveyService } from '@services/survey.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
-import { of, throwError } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { GroupSurveysComponent } from './group-surveys.component';
 
-const SURVEYS = [
-  {
+const survey = (overrides: Partial<Survey>): Survey => ({
+  uid: 'survey',
+  survey_title: 'Survey',
+  survey_status: 'open',
+  survey_cutoff_date: null,
+  is_nps_survey: false,
+  is_project_survey: false,
+  committees: [],
+  committee_category: '',
+  total_responses: 0,
+  total_recipients: 10,
+  created_at: '2026-10-01T00:00:00Z',
+  last_modified_at: '2026-10-01T00:00:00Z',
+  creator_name: 'Sam Example',
+  ...overrides,
+});
+const SURVEYS: Survey[] = [
+  survey({
     uid: 's-open',
     survey_title: 'Roadmap poll',
-    survey_status: 'open',
     survey_cutoff_date: '2999-01-01T00:00:00Z',
-    is_nps_survey: false,
     total_responses: 3,
-    total_recipients: 10,
     response_status: 'responded',
     survey_link: 'https://survey.example/open',
-  },
-  {
-    uid: 's-new',
-    survey_title: 'Meeting time',
-    survey_status: 'open',
-    survey_cutoff_date: '2999-02-01T00:00:00Z',
-    is_nps_survey: false,
-    total_responses: 0,
-    total_recipients: 10,
-    survey_link: 'https://survey.example/new',
-  },
-  { uid: 's-draft', survey_title: 'Board NPS', survey_status: 'draft', is_nps_survey: true, total_responses: 0, total_recipients: 0 },
-  {
-    uid: 's-closed',
-    survey_title: 'Retro',
-    survey_status: 'closed',
-    survey_cutoff_date: '2026-11-01T00:00:00Z',
-    is_nps_survey: false,
-    total_responses: 8,
-    total_recipients: 10,
-  },
-] as unknown as Survey[];
+  }),
+  survey({ uid: 's-new', survey_title: 'Meeting time', survey_cutoff_date: '2999-02-01T00:00:00Z', survey_link: 'https://survey.example/new' }),
+  survey({ uid: 's-draft', survey_title: 'Board NPS', survey_status: 'draft', is_nps_survey: true, total_recipients: 0 }),
+  survey({ uid: 's-closed', survey_title: 'Retro', survey_status: 'closed', survey_cutoff_date: '2026-11-01T00:00:00Z', total_responses: 8 }),
+];
 
 /** Same logic with no template, for tests that only read signals. */
 @Component({ selector: 'lfx-group-surveys-state', template: '' })
@@ -68,25 +62,12 @@ type SurveysState = GroupSurveysComponent & {
 
 describe('GroupSurveysComponent', () => {
   let fixture: ComponentFixture<GroupSurveysComponent>;
-  let surveyService: { deleteSurvey: ReturnType<typeof vi.fn> };
   const STATE_ONLY = GroupSurveysStateComponent;
-
-  beforeEach(() => {
-    surveyService = { deleteSurvey: vi.fn(() => of(undefined)) };
-  });
 
   async function setup(manager: boolean, type: Type<GroupSurveysComponent> = GroupSurveysComponent, surveys: Survey[] = SURVEYS): Promise<SurveysState> {
     TestBed.configureTestingModule({
       imports: [type],
-      providers: [
-        provideNoopAnimations(),
-        provideRouter([]),
-        provideHttpClient(),
-        provideHttpClientTesting(),
-        ConfirmationService,
-        MessageService,
-        { provide: SurveyService, useValue: surveyService },
-      ],
+      providers: [provideNoopAnimations(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(), ConfirmationService, MessageService],
     });
     fixture = TestBed.createComponent(type);
     fixture.componentRef.setInput('surveys', surveys);
@@ -123,30 +104,18 @@ describe('GroupSurveysComponent', () => {
     expect(page.rows().map((row) => row.uid)).toEqual(['s-draft']);
   });
 
-  it('deletes a draft after the confirmation and asks the page to reload', async () => {
+  it('asks the page to delete a draft after the confirmation, and holds Delete while it runs', async () => {
     const page = await setup(true);
-    const refreshed = vi.fn();
-    page.refresh.subscribe(refreshed);
+    const deleted = vi.fn();
+    page.delete.subscribe(deleted);
 
     page.onDeleteSurvey(SURVEYS[2]);
     page.confirmDelete();
+    expect(deleted).toHaveBeenCalledWith(SURVEYS[2]);
 
-    expect(surveyService.deleteSurvey).toHaveBeenCalledWith('s-draft');
-    expect(refreshed).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps the list and frees Delete again when the delete fails', async () => {
-    surveyService.deleteSurvey.mockReturnValue(throwError(() => new Error('failed')));
-    const page = await setup(true);
-    const refreshed = vi.fn();
-    page.refresh.subscribe(refreshed);
-
-    page.onDeleteSurvey(SURVEYS[2]);
-    page.confirmDelete();
+    fixture.componentRef.setInput('deleting', true);
     await fixture.whenStable();
-
-    expect(refreshed).not.toHaveBeenCalled();
-    expect(q('group-surveys-delete')[0].querySelector('button')?.disabled).toBe(false);
+    expect(q('group-surveys-delete')[0].querySelector('button')?.disabled).toBe(true);
   });
 
   it('tells an empty group, an empty view and a filtered list apart', async () => {

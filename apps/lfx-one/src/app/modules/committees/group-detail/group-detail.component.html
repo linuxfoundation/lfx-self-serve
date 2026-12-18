@@ -380,6 +380,8 @@
                 [committeeUid]="group.uid"
                 [creating]="preparingAdd()"
                 (create)="createSurvey()"
+                [deleting]="deletingSurvey()"
+                (delete)="deleteSurvey($event)"
                 (refresh)="onSurveysRefreshed()" />
             }
             @case ('documents') {
