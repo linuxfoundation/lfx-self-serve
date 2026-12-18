@@ -21,6 +21,8 @@ import { GroupVotesComponent } from './group-votes.component';
 class VotesTableStubComponent {
   public readonly externalFilters = input<VoteFilterState | null>(null);
   public readonly statusTab = input<string>('all');
+  public readonly listTab = input<string | null>(null);
+  public readonly loading = input<boolean>(false);
   public readonly showDraftTab = input<boolean>(true);
   public readonly viewVote = output<string>();
 }
@@ -97,6 +99,7 @@ describe('GroupVotesComponent', () => {
     toolbar().search.set('  vote ');
     fixture.detectChanges();
     expect(table().statusTab()).toBe(PollStatus.ENDED);
+    expect(table().listTab()).toBe(PollStatus.ENDED);
     expect(table().externalFilters()).toMatchObject({ search: 'vote', pollType: null, sort: VoteSort.RECENTLY_CLOSED });
 
     const component = fixture.componentInstance as unknown as { onSort(value: string): void; onPollType(value: string): void };
@@ -115,6 +118,11 @@ describe('GroupVotesComponent', () => {
     toolbar().chipRemoved.emit('type');
     fixture.detectChanges();
     expect(toolbar().chips()).toEqual([]);
+  });
+
+  it('shows the table loader over the previous group rows while votes reload', () => {
+    render({ votes: VOTES, votesLoading: true });
+    expect(table().loading()).toBe(true);
   });
 
   it('shows the empty state for a group with no votes', () => {

@@ -1,11 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, Signal, signal } from '@angular/core';
+import { isPlatformBrowser } from '@angular/common';
+import { Component, computed, inject, PLATFORM_ID, Signal, signal, viewChild } from '@angular/core';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { PollStatus } from '@lfx-one/shared';
 import { VOTE_POLL_TYPE_FILTER_OPTIONS, VOTE_SORT_DEFAULT_BY_TAB, VOTE_SORT_OPTIONS } from '@lfx-one/shared/constants';
 import { PollType, VoteSort } from '@lfx-one/shared/enums';
-import { GroupListFilterChip, GroupListToolbarView, VoteFilterState } from '@lfx-one/shared/interfaces';
+import { GroupListFilterChip, GroupListToolbarView, VoteFilterState, VotesListTab } from '@lfx-one/shared/interfaces';
 import { matchesVotePollTypeFilter } from '@lfx-one/shared/utils';
 import { VoteCreateMenuComponent } from '@app/modules/votes/components/vote-create-menu/vote-create-menu.component';
 import { VotesTableComponent } from '@app/modules/votes/components/votes-table/votes-table.component';
@@ -14,6 +16,8 @@ import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.com
 import { UiOptionComponent } from '@shared/uikit/select/option.component';
 import { UiSelectComponent } from '@shared/uikit/select/select.component';
 import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
+
+import { filter, interval, map, pairwise } from 'rxjs';
 
 import { CommitteeVotesComponent } from '../../components/committee-votes/committee-votes.component';
 import { GroupListToolbarComponent } from '../group-list-toolbar/group-list-toolbar.component';
@@ -38,6 +42,10 @@ import { GroupListToolbarComponent } from '../group-list-toolbar/group-list-tool
   host: { class: 'flex flex-col gap-[16px]', 'data-testid': 'group-votes' },
 })
 export class GroupVotesComponent extends CommitteeVotesComponent {
+  private readonly platformId = inject(PLATFORM_ID);
+  private readonly createButton = viewChild<UiButtonComponent>('createButton');
+  private readonly createMenu = viewChild<VoteCreateMenuComponent>('createMenu');
+
   protected readonly typeOptions = VOTE_POLL_TYPE_FILTER_OPTIONS;
   protected readonly sortOptions = VOTE_SORT_OPTIONS;
   protected readonly skeletonRows = [1, 2, 3];
@@ -50,7 +58,9 @@ export class GroupVotesComponent extends CommitteeVotesComponent {
 
   protected readonly views: Signal<GroupListToolbarView[]> = this.initViews();
   /** The picked view while it is offered; Draft falls back to All once write access is gone. */
-  protected readonly activeView: Signal<string> = computed(() => (this.views().some((view) => view.value === this.view()) ? this.view() : 'all'));
+  protected readonly activeView: Signal<VotesListTab> = computed(() =>
+    this.views().some((view) => view.value === this.view()) ? (this.view() as VotesListTab) : 'all'
+  );
   protected readonly sort: Signal<VoteSort> = computed(() => this.sortChoice() ?? VOTE_SORT_DEFAULT_BY_TAB[this.activeView()] ?? VoteSort.CLOSING_SOONEST);
   protected readonly filters: Signal<VoteFilterState> = computed(() => ({
     search: this.search().trim(),
@@ -63,6 +73,13 @@ export class GroupVotesComponent extends CommitteeVotesComponent {
   /** Rows left after the view, search and type, matching the table's own client-side filters. */
   protected readonly shownCount: Signal<number> = this.initShownCount();
   protected readonly showSkeleton: Signal<boolean> = computed(() => this.votesLoading() && this.votes().length === 0);
+  /** Ticks the rows' deadline labels, quorum urgency and reminder bells while the tab stays open. */
+  protected readonly listNowMs: Signal<number> = this.initListClock();
+
+  public constructor() {
+    super();
+    this.returnFocusWhenMenuCloses();
+  }
 
   protected onView(view: string | null): void {
     this.view.set(view ?? 'all');
@@ -90,6 +107,26 @@ export class GroupVotesComponent extends CommitteeVotesComponent {
   protected clearAll(): void {
     this.resetFilters();
     this.search.set('');
+  }
+
+  private initListClock(): Signal<number> {
+    if (!isPlatformBrowser(this.platformId)) return signal(Date.now());
+    return toSignal(interval(60_000).pipe(map(() => Date.now())), { initialValue: Date.now() });
+  }
+
+  /** The menu returns focus to the button's non-focusable host, so focus goes back to Create Vote unless another menu holds it. */
+  private returnFocusWhenMenuCloses(): void {
+    if (!isPlatformBrowser(this.platformId)) return;
+    toObservable(computed(() => this.createMenu()?.isOpen() ?? false))
+      .pipe(
+        pairwise(),
+        filter(([wasOpen, open]) => wasOpen && !open),
+        takeUntilDestroyed()
+      )
+      .subscribe(() => {
+        const active = document.activeElement;
+        if (!active || active === document.body || this.createMenu()?.contains(active)) this.createButton()?.focus();
+      });
   }
 
   private initViews(): Signal<GroupListToolbarView[]> {

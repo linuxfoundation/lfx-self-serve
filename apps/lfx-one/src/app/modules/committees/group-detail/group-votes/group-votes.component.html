@@ -17,6 +17,7 @@
   <ng-container toolbarActions>
     @if (canEdit()) {
       <lfx-ui-button
+        #createButton
         variant="secondary-accent"
         icon="fa-light fa-plus"
         iconOnly
@@ -77,11 +78,13 @@
     chrome="rows"
     [externalFilters]="filters()"
     [statusTab]="activeView()"
+    [listTab]="activeView()"
+    [listNowMs]="listNowMs()"
     [votes]="votes()"
     [hasPMOAccess]="canEdit()"
     [showParticipationProgress]="true"
     [showDraftTab]="canEdit()"
-    [loading]="votesLoading() && votes().length === 0"
+    [loading]="votesLoading()"
     [totalRecords]="votes().length"
     [editQueryParamsFallback]="editVoteQueryParams()"
     [canCancelVotes]="true"
