@@ -45,7 +45,9 @@ export function buildGithubInstallInstructions({ organizationName, projectName, 
   ].join('\n');
 }
 
-export function githubRepoLockReason(repository: ProjectGithubRepository, claGroupId: string): string {
+type EnforceableRepository = Pick<ProjectGithubRepository, 'enforced' | 'reachable' | 'ownership' | 'claGroupId'>;
+
+export function githubRepoLockReason(repository: EnforceableRepository, claGroupId: string): string {
   if (repository.ownership === 'other-project') {
     return repository.enforced ? PROJECT_GITHUB_REPO_COPY.lockedOtherProjectEnforced : PROJECT_GITHUB_REPO_COPY.lockedOtherProjectLinked;
   }
@@ -55,7 +57,7 @@ export function githubRepoLockReason(repository: ProjectGithubRepository, claGro
   return '';
 }
 
-export function githubRepoRowState(repository: ProjectGithubRepository, claGroupId: string): ProjectGithubRepositoryRowState {
+export function githubRepoRowState(repository: EnforceableRepository, claGroupId: string): ProjectGithubRepositoryRowState {
   if (githubRepoLockReason(repository, claGroupId)) return 'locked';
   if (!repository.reachable) return 'unreachable';
   return repository.enforced ? 'enforced' : 'enforceable';
@@ -77,7 +79,7 @@ function canUnenforce(state: ProjectGithubRepositoryRowState, enforced: boolean)
   return state === 'enforced' || (state === 'unreachable' && enforced);
 }
 
-export function githubOrgDisassociateBlock(repositories: ProjectGithubRepository[]): string {
+export function githubOrgDisassociateBlock(repositories: Pick<ProjectGithubRepository, 'enforced' | 'ownership'>[]): string {
   const enforced = repositories.filter((repository) => repository.enforced);
   if (enforced.length === 0) return '';
   const elsewhere = enforced.some((repository) => repository.ownership === 'other-project');

@@ -12,9 +12,11 @@ import type {
   ProjectGithubRepository,
   ProjectGithubRepositoryOwnership,
   ProjectGitlabGroup,
+  ProjectGitlabRepository,
 } from '@lfx-one/shared/interfaces';
 import {
   githubOrgDisassociateBlock,
+  githubRepoLockReason,
   gitlabGroupRejectionCopy,
   gitlabGroupUrl,
   isHttpsUrl,
@@ -33,6 +35,7 @@ import type {
   EasyClaProjectGithubRepository,
   EasyClaProjectGitlabOrganization,
   EasyClaProjectGitlabOrganizationList,
+  EasyClaProjectGitlabRepository,
   EasyClaTemplate,
 } from '../types/cla.types';
 import { PROJECT_CLA_RELAYED_REJECTION_STATUSES } from '../constants';
@@ -154,11 +157,28 @@ export function toProjectGithubOrganization(org: EasyClaProjectGithubOrganizatio
   };
 }
 
+export function toProjectGitlabRepository(repository: EasyClaProjectGitlabRepository, projectSfid: string): ProjectGitlabRepository {
+  const ownership = toRepositoryOwnership(repository.project_id, projectSfid);
+  const gitlabId = repository.repository_gitlab_id ?? 0;
+  const url = repository.repository_url ?? '';
+  return {
+    gitlabId: Number.isSafeInteger(gitlabId) && gitlabId > 0 ? String(gitlabId) : '',
+    name: repository.repository_name ?? '',
+    url: isHttpsUrl(url) && new URL(url).hostname === 'gitlab.com' ? url : '',
+    enforced: repository.enabled ?? false,
+    reachable: repository.connection_status !== 'connection_failure',
+    ownership,
+    claGroupId: ownership === 'this-project' && repository.cla_group_id ? repository.cla_group_id : null,
+  };
+}
+
 export function toProjectGitlabGroup(org: EasyClaProjectGitlabOrganization, projectSfid: string, canInstall: boolean): ProjectGitlabGroup {
   const connectionStatus = toGithubConnectionStatus(org.connection_status);
   const ownedByProject = org.project_sfid === projectSfid;
   const fullPath = org.organization_full_path ?? '';
   const groupId = org.organization_external_id ?? 0;
+  // A sibling project's group is listed for context only; its repositories are that project's to manage.
+  const repositories = ownedByProject ? (org.repositories ?? []).map((repository) => toProjectGitlabRepository(repository, projectSfid)) : [];
   return {
     groupId: Number.isSafeInteger(groupId) && groupId > 0 ? groupId : 0,
     fullPath,
@@ -170,6 +190,7 @@ export function toProjectGitlabGroup(org: EasyClaProjectGitlabOrganization, proj
     repositoryCount: (org.repositories ?? []).length,
     ownedByProject,
     installUrl: canInstall && ownedByProject ? toGitlabInstallUrl(org.installation_url) : null,
+    repositories,
   };
 }
 
@@ -486,6 +507,54 @@ export class ProjectClaService {
       );
     }
     return toProjectGitlabGroup(group, projectSfid, true);
+  }
+
+  public async setGitlabRepositoriesEnforced(req: Request, projectSfid: string, claGroupId: string, gitlabIds: string[], enforced: boolean): Promise<void> {
+    const operation = enforced ? 'enforce_project_gitlab_repositories' : 'unenforce_project_gitlab_repositories';
+    if (!(await this.projectClaAccessService.canEnforceGitlabRepositories(req, projectSfid))) {
+      throw gitlabForbidden(operation, 'Failed to update GitLab repositories: ACS does not allow updating GitLab repositories');
+    }
+
+    // EasyCLA updates a repository by its GitLab id alone, so only repositories this project owns are sent.
+    const repositories = new Map<string, ProjectGitlabRepository>();
+    for (const org of await this.fetchGitlabOrganizations(req, projectSfid, operation)) {
+      for (const repository of toProjectGitlabGroup(org, projectSfid, false).repositories) {
+        if (repository.gitlabId) repositories.set(repository.gitlabId, repository);
+      }
+    }
+
+    const ids: number[] = [];
+    for (const gitlabId of gitlabIds) {
+      const repository = repositories.get(gitlabId);
+      if (!repository) {
+        throw new ResourceNotFoundError('GitLab repository in this project', gitlabId, { operation, service: SERVICE, code: PROJECT_CLA_ERROR_CODES.notFound });
+      }
+      const lockReason = githubRepoLockReason(repository, claGroupId);
+      if (lockReason) {
+        throw new MicroserviceError('GitLab repository is locked by another project or CLA Group', 409, PROJECT_CLA_ERROR_CODES.rejected, {
+          operation,
+          service: SERVICE,
+          clientMessage: lockReason,
+        });
+      }
+      if (repository.enforced !== enforced) ids.push(Number(gitlabId));
+    }
+    if (ids.length === 0) return;
+
+    try {
+      await gatewayFetch<unknown>(req, `${claServiceBaseUrl(SERVICE)}/v4/project/${encodeURIComponent(projectSfid)}/gitlab/repositories`, {
+        operation,
+        service: SERVICE,
+        method: 'PUT',
+        body: enforced ? { cla_group_id: claGroupId, enroll: ids } : { cla_group_id: claGroupId, unenroll: ids },
+        errorMessage: 'Failed to update CLA enforcement on GitLab repositories',
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+        acceptEmptyBody: true,
+      });
+    } catch (error: unknown) {
+      throw toGitlabGroupError(error, operation);
+    }
   }
 
   private async fetchGitlabOrganizations(req: Request, projectSfid: string, operation: string): Promise<EasyClaProjectGitlabOrganization[]> {

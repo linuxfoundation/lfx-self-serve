@@ -33,5 +33,8 @@ router.put('/cla-groups/:claGroupId/github/organizations/:organizationName/confi
 );
 router.get('/gitlab/groups', (req, res, next) => projectClasController.listGitlabGroups(req, res, next));
 router.post('/gitlab/groups', (req, res, next) => projectClasController.addGitlabGroup(req, res, next));
+router.put('/cla-groups/:claGroupId/gitlab/repositories', requireProjectClaGroup, (req, res, next) =>
+  projectClasController.setGitlabRepositoriesEnforced(req, res, next)
+);
 
 export default router;

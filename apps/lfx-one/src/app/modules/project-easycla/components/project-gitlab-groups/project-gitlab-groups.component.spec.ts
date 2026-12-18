@@ -39,6 +39,7 @@ function group(overrides: Partial<ProjectGitlabGroup> = {}): ProjectGitlabGroup 
     repositoryCount: 3,
     ownedByProject: true,
     installUrl: INSTALL_URL,
+    repositories: [],
     ...overrides,
   };
 }

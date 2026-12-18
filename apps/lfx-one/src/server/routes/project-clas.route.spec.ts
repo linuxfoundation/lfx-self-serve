@@ -143,6 +143,7 @@ const GITLAB_GROUP: ProjectGitlabGroup = {
   repositoryCount: 0,
   ownedByProject: true,
   installUrl: null,
+  repositories: [],
 };
 
 const ACCESS: ProjectClaAccess = {

@@ -11,6 +11,7 @@ import type {
   ProjectGithubRepositoriesEnforce,
   ProjectGitlabGroupCreate,
   ProjectGitlabGroupList,
+  ProjectGitlabRepositoriesEnforce,
 } from '@lfx-one/shared/interfaces';
 import { gitlabGroupPathFromUrl, isUuid, isValidGithubOrgName } from '@lfx-one/shared/utils';
 import type { NextFunction, Request, Response } from 'express';
@@ -40,6 +41,18 @@ function githubIdsFrom(raw: unknown, operation: string): string[] {
     throw ServiceValidationError.forField('githubIds', `githubIds must hold 1 to ${GITHUB_REPOSITORY_ENFORCE_MAX} GitHub repository ids`, { operation });
   }
   return ids;
+}
+
+function gitlabIdsFrom(raw: unknown, operation: string): string[] {
+  const ids: unknown[] = Array.isArray(raw) ? [...new Set<unknown>(raw)] : [];
+  const valid =
+    ids.length > 0 &&
+    ids.length <= GITHUB_REPOSITORY_ENFORCE_MAX &&
+    ids.every((id) => typeof id === 'string' && GITHUB_REPOSITORY_ID_PATTERN.test(id) && Number.isSafeInteger(Number(id)) && Number(id) > 0);
+  if (!valid) {
+    throw ServiceValidationError.forField('gitlabIds', `gitlabIds must hold 1 to ${GITHUB_REPOSITORY_ENFORCE_MAX} GitLab repository ids`, { operation });
+  }
+  return ids as string[];
 }
 
 function toSnakeConfig(config: ProjectGithubOrganizationConfig): { auto_enabled: boolean; branch_protection_enabled: boolean } {
@@ -164,6 +177,33 @@ export class ProjectClasController {
       logger.success(req, 'add_project_gitlab_group', startTime, { project_uid: projectUid, installed: group.installed });
       res.setHeader('Cache-Control', 'no-store');
       res.status(201).json(group);
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async setGitlabRepositoriesEnforced(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'set_project_gitlab_repositories_enforced';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
+      const summary = res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary;
+      const body = req.body as Partial<ProjectGitlabRepositoriesEnforce> | undefined;
+      if (typeof body?.enforced !== 'boolean') {
+        throw ServiceValidationError.forField('enforced', 'enforced must be a boolean', { operation });
+      }
+      const gitlabIds = gitlabIdsFrom(body.gitlabIds, operation);
+
+      await this.projectClaService.setGitlabRepositoriesEnforced(req, projectSfid, summary.cla_group_id ?? '', gitlabIds, body.enforced);
+
+      logger.success(req, operation, startTime, {
+        project_uid: req.params['projectUid'],
+        cla_group_id: summary.cla_group_id,
+        enforced: body.enforced,
+        repository_count: gitlabIds.length,
+      });
+      res.status(204).end();
     } catch (error: unknown) {
       next(error);
     }

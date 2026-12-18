@@ -56,6 +56,10 @@ export class ProjectClaAccessService {
     return { view: permissions.gitlabOrganizationsView === true, create: permissions.gitlabOrganizationsCreate === true };
   }
 
+  public async canEnforceGitlabRepositories(req: Request, projectSfid: string): Promise<boolean> {
+    return (await this.checkPermissions(req, projectSfid)).gitlabRepositoriesUpdate === true;
+  }
+
   private async checkPermissions(req: Request, projectSfid: string): Promise<ProjectClaPermissions> {
     const operation = 'check_project_cla_permissions';
     try {

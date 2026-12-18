@@ -1642,6 +1642,28 @@ export interface ProjectGitlabGroup {
   repositoryCount: number;
   ownedByProject: boolean;
   installUrl: string | null;
+  repositories: ProjectGitlabRepository[];
+}
+
+export interface ProjectGitlabRepository {
+  gitlabId: string;
+  name: string;
+  url: string;
+  enforced: boolean;
+  reachable: boolean;
+  ownership: ProjectGithubRepositoryOwnership;
+  claGroupId: string | null;
+}
+
+export interface ProjectGitlabRepositoriesEnforce {
+  gitlabIds: string[];
+  enforced: boolean;
+}
+
+export interface ProjectGitlabRepositoryRow extends ProjectGitlabRepository {
+  rowState: ProjectGithubRepositoryRowState;
+  lockReason: string;
+  switchLabel: string;
 }
 
 export interface ProjectGitlabGroupList {
