@@ -495,18 +495,27 @@
                       Change targeting
                     </button>
                   }
-                  <!-- LinkedIn rows only (#7462): move the campaign's end date. -->
+                  <!--
+                    LinkedIn rows only (#7462): move the campaign's end date. Like the budget disclosure,
+                    `aria-disabled` (not `disabled`) for an unavailable row, so a panel left open when a refresh
+                    makes the row unavailable can hand focus back here on Cancel.
+                  -->
                   @if (row.linkedInScheduleOffered) {
                     <button
                       type="button"
                       (click)="toggleLinkedInScheduleEditor(row)"
                       [id]="'campaign-li-end-date-edit-' + row.campaign.id"
-                      [disabled]="row.linkedInScheduleUnavailableReason !== '' || linkedInSchedulePending()[row.campaign.id]"
-                      [attr.aria-expanded]="row.linkedInScheduleUnavailableReason === '' ? !!linkedInScheduleEditorOpen()[row.campaign.id] : null"
+                      [disabled]="linkedInSchedulePending()[row.campaign.id]"
+                      [attr.aria-disabled]="row.linkedInScheduleUnavailableReason !== '' && !linkedInScheduleEditorOpen()[row.campaign.id] ? 'true' : null"
+                      [attr.aria-expanded]="
+                        row.linkedInScheduleUnavailableReason === '' || linkedInScheduleEditorOpen()[row.campaign.id]
+                          ? !!linkedInScheduleEditorOpen()[row.campaign.id]
+                          : null
+                      "
                       [attr.aria-controls]="linkedInScheduleEditorOpen()[row.campaign.id] ? 'campaign-li-end-date-panel-' + row.campaign.id : null"
                       [attr.aria-describedby]="row.linkedInScheduleUnavailableReason === '' ? null : 'campaign-li-end-date-unavailable-' + row.campaign.id"
                       [attr.aria-label]="'Change end date for ' + row.campaign.campaign_name"
-                      class="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                      class="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                       [attr.data-testid]="'optimization-campaign-li-end-date-edit-' + row.campaign.id">
                       Change end date
                     </button>

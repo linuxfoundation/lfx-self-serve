@@ -56,6 +56,10 @@
     <p class="text-xs text-gray-600" [attr.data-testid]="'optimization-campaign-li-end-date-blocked-' + campaignId()">{{ reason }}</p>
   }
 
+  @if (retryAdvice(); as advice) {
+    <p class="text-xs text-amber-800" [attr.data-testid]="'optimization-campaign-li-end-date-retry-advice-' + campaignId()">{{ advice }}</p>
+  }
+
   <div class="flex items-center gap-2">
     <lfx-button
       type="submit"

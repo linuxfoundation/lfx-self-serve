@@ -3,7 +3,7 @@
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { LINKEDIN_SCHEDULE_UPDATE_PAST_MESSAGE } from '@lfx-one/shared/constants';
+import { LINKEDIN_SCHEDULE_UPDATE_PAST_MESSAGE, LINKEDIN_SCHEDULE_UPDATE_VERIFY_ADVICE } from '@lfx-one/shared/constants';
 import { LinkedInScheduleUpdateChange } from '@lfx-one/shared/interfaces';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
@@ -53,6 +53,12 @@ describe('LinkedInEndDateFormComponent', () => {
     submitted.mockClear();
     (q('optimization-campaign-li-end-date-retry-c-1')!.querySelector('button') as HTMLButtonElement).click();
     expect(submitted).toHaveBeenCalledWith({ endDate: '2020-01-01' });
+
+    // Retry carries the advice to check LinkedIn, unless the shown outcome already gives it.
+    expect(q('optimization-campaign-li-end-date-retry-advice-c-1')!.textContent).toContain(LINKEDIN_SCHEDULE_UPDATE_VERIFY_ADVICE);
+    fixture.componentRef.setInput('outcome', { state: 'unconfirmed', message: `Not confirmed. ${LINKEDIN_SCHEDULE_UPDATE_VERIFY_ADVICE}` });
+    fixture.detectChanges();
+    expect(q('optimization-campaign-li-end-date-retry-advice-c-1')).toBeNull();
   });
 
   it("shows the parent's failed outcome and blocks a save while blocked", () => {

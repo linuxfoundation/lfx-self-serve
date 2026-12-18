@@ -4134,6 +4134,18 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
     expect((fixture.debugElement.query(By.directive(LinkedInEndDateFormComponent)).componentInstance as LinkedInEndDateFormComponent).blockedReason()).toBe(
       LINKEDIN_SCHEDULE_UPDATE_ADOPTED_REASON
     );
+
+    // The disclosure stays focusable for Cancel to hand focus back to, and reads as disabled once the panel closes.
+    const disclosure = q('optimization-campaign-li-end-date-edit-c-1') as HTMLButtonElement;
+    expect(disclosure.disabled).toBe(false);
+    expect(disclosure.getAttribute('aria-expanded')).toBe('true');
+    disclosure.click();
+    fixture.detectChanges();
+    expect(q('optimization-campaign-li-end-date-form-c-1')).toBeNull();
+    expect(disclosure.getAttribute('aria-disabled')).toBe('true');
+    disclosure.click();
+    fixture.detectChanges();
+    expect(q('optimization-campaign-li-end-date-form-c-1')).toBeNull();
   });
 
   it("shows campaign-service's end-date refusal readably in the panel", () => {

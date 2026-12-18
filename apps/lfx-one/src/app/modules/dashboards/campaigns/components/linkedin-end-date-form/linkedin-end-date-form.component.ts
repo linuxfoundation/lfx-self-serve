@@ -4,7 +4,7 @@
 import { Component, computed, input, output, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { ButtonComponent } from '@components/button/button.component';
-import { LINKEDIN_SCHEDULE_UPDATE_NOTE } from '@lfx-one/shared/constants';
+import { LINKEDIN_SCHEDULE_UPDATE_NOTE, LINKEDIN_SCHEDULE_UPDATE_VERIFY_ADVICE } from '@lfx-one/shared/constants';
 import type { LinkedInScheduleUpdateChange, LinkedInScheduleUpdateOutcome } from '@lfx-one/shared/interfaces';
 import { linkedInScheduleEndDateRefusal, linkedInScheduleUpdateTodayUtc } from '@lfx-one/shared/utils';
 
@@ -39,6 +39,15 @@ export class LinkedInEndDateFormComponent {
   public readonly form = new FormGroup({ endDate: new FormControl<string>('', { nonNullable: true }) });
 
   protected readonly note = LINKEDIN_SCHEDULE_UPDATE_NOTE;
+  /**
+   * The advice to check LinkedIn beside **Retry**, unless the shown outcome already gives it: a retry of a future date
+   * is a new LinkedIn write, and a later busy refusal or a refresh clearing a 412 can replace the outcome that said so.
+   */
+  protected readonly retryAdvice = computed(() => {
+    if (this.retryEndDate() === null) return '';
+    const shown = this.outcome()?.message ?? '';
+    return shown.toLowerCase().includes('verify') ? '' : LINKEDIN_SCHEDULE_UPDATE_VERIFY_ADVICE;
+  });
   /** The earliest date the picker offers: today in UTC, the day campaign-service counts in. Refreshed on focus, so a panel left open past UTC midnight does not offer yesterday. */
   protected readonly minDate = signal(linkedInScheduleUpdateTodayUtc(new Date()));
   /** The field's refusal, shown once a save was tried. */
