@@ -138,6 +138,48 @@ export const VOTE_LIST_DEADLINE_DATE_FORMAT = "EEE, MMM d '·' h:mm a";
 /** date-fns format of the viewer's own ballot date on a voted votes-list row (#7101), e.g. "Dec 7". */
 export const VOTE_LIST_BALLOT_DATE_FORMAT = 'MMM d';
 
+/**
+ * State of one closed vote's outcome for the redesigned votes list (#6221): `final` (tag and tally set), `held` (a
+ * pseudo-anonymous vote's results are still held) or `unavailable` (not ended, no access, or the read failed).
+ */
+export const VOTE_LIST_OUTCOME_STATE = {
+  FINAL: 'final',
+  HELD: 'held',
+  UNAVAILABLE: 'unavailable',
+} as const;
+
+/**
+ * Server verdict classification of a closed vote's list outcome (#6221): Passed or Did not pass for a single-question Majority
+ * Yes/No vote; for a single-question Majority vote with other choices, Decided when a choice wins and Did not pass otherwise;
+ * Decided for every other method and for multi-question votes. `GET /api/votes/outcomes` sends the first three on `final`
+ * entries and keeps them for the API, but the votes-list rows don't render the tag (#7338): they show only the tally, and
+ * derive Results pending from a `held` entry. `PENDING` is never sent; it names that held state for the type.
+ */
+export const VOTE_LIST_OUTCOME_TAG = {
+  PASSED: 'passed',
+  DID_NOT_PASS: 'did_not_pass',
+  DECIDED: 'decided',
+  PENDING: 'pending',
+} as const;
+
+/** Pill label of a closed votes-list row whose results are still held (#6221). Final results show no verdict pill (#7338). */
+export const VOTE_LIST_RESULTS_PENDING_LABEL = 'Results pending';
+
+/** After-tally suffix of a closed Me-lens votes-list row whose viewer voted (#6221). */
+export const VOTE_LIST_YOU_VOTED_SUFFIX = 'you voted';
+
+/** After-tally suffix of a closed Me-lens votes-list row whose viewer did not vote (#6221). */
+export const VOTE_LIST_YOU_DIDNT_VOTE_SUFFIX = "you didn't vote";
+
+/** Most vote ids one `GET /api/votes/outcomes` request accepts (#6221): the largest rows-per-page option of the votes list. */
+export const VOTE_LIST_OUTCOMES_MAX = 50;
+
+/** How many `GET /api/votes/outcomes` batches the votes list keeps in flight at once (#6221), so a long Me-lens history doesn't burst. */
+export const VOTE_LIST_OUTCOMES_BATCH_CONCURRENCY = 2;
+
+/** How many votes' results `GET /api/votes/outcomes` reads at a time (#6221). */
+export const VOTE_LIST_OUTCOMES_CONCURRENCY = 5;
+
 /** Sentinel thrown by `submitMyResponse` when the user has no pre-allocated vote_response row. */
 export const INVITATION_NOT_FOUND = 'INVITATION_NOT_FOUND';
 

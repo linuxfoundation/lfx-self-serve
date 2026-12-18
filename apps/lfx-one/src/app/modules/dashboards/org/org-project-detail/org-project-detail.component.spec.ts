@@ -377,6 +377,28 @@ describe('OrgProjectDetailComponent — healthMeta', () => {
       'Health: Fair, partial score (52/65). Maintainer Health 30/40, Security & Supply Chain -/35, Development Activity 22/25.'
     );
   });
+
+  it('announces the Insights click action in the badge name only when the hero has an Insights URL', async () => {
+    const withUrl = await createComponent({ ...HERO, health: 'excellent', lfxInsightsUrl: 'https://insights.linuxfoundation.org/project/x' });
+    expect(withUrl['heroHealthBadgeAriaLabel']()).toMatch(/Opens LFX Insights in a new tab\.$/);
+
+    TestBed.resetTestingModule();
+    const withoutUrl = await createComponent({ ...HERO, health: 'excellent', lfxInsightsUrl: null });
+    expect(withoutUrl['heroHealthBadgeAriaLabel']()).toBe(withoutUrl['heroHealthAriaLabel']());
+  });
+
+  it('opens the Insights URL in a new tab without an opener, and does nothing for a null URL', async () => {
+    const component = await createComponent(HERO);
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+
+    component['openInsights']('https://insights.linuxfoundation.org/project/x');
+    expect(open).toHaveBeenCalledWith('https://insights.linuxfoundation.org/project/x', '_blank', 'noopener,noreferrer');
+
+    open.mockClear();
+    component['openInsights'](null);
+    expect(open).not.toHaveBeenCalled();
+    open.mockRestore();
+  });
 });
 
 /**

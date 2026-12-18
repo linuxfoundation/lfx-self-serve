@@ -5,14 +5,14 @@ import { Router } from 'express';
 
 import { VoteController } from '../controllers/vote.controller';
 import { blockDuringImpersonation } from '../middleware/impersonation-readonly.middleware';
-import { voteWriteRateLimiter } from '../middleware/rate-limit.middleware';
+import { voteOutcomesRateLimiter, voteWriteRateLimiter } from '../middleware/rate-limit.middleware';
 
 const router = Router();
 
 const voteController = new VoteController();
 
-// Summary responses contain voter identities, including partial/failed send details (#4830).
-router.use(['/:uid/summary-recipients', '/:uid/summary'], (_req, res, next) => {
+// Summary responses contain voter identities, including partial/failed send details (#4830); list outcomes (#6221) are per-viewer results.
+router.use(['/:uid/summary-recipients', '/:uid/summary', '/outcomes'], (_req, res, next) => {
   res.setHeader('Cache-Control', 'private, no-store');
   next();
 });
@@ -28,6 +28,9 @@ router.get('/summary', (req, res, next) => voteController.getVotesSummary(req, r
 
 // GET /votes/status-counts - per-status tab totals (must precede /:uid)
 router.get('/status-counts', (req, res, next) => voteController.getVoteStatusCounts(req, res, next));
+
+// GET /votes/outcomes - compact outcomes of closed votes for the redesigned list (#6221, must precede /:uid)
+router.get('/outcomes', voteOutcomesRateLimiter, (req, res, next) => voteController.getVoteOutcomes(req, res, next));
 
 // GET /votes/my-votes - get votes the current user has been invited to
 router.get('/my-votes', (req, res, next) => voteController.getMyVotes(req, res, next));

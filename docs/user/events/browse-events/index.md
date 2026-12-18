@@ -4,7 +4,7 @@ description: How to find and view LFX events in LFX Self Serve.
 audience: [all]
 product_area: Events
 tags: [events, browse, attendance]
-last_updated: 2026-12-16
+last_updated: 2026-12-18
 intercom_collection: Events
 ---
 
@@ -58,12 +58,18 @@ On the **Recommended for you** card, select **Register in LFX** to register in t
 **Register in LFX** opens a registration page in LFX:
 
 1. Choose a ticket if there is more than one. Free tickets show **Free**; paid tickets show their price.
-2. Check **Your details**, which are filled in from your LFX profile, and answer the event's questions. Required questions are marked with an asterisk.
+2. Check **Your details**, which are filled in from your LFX profile, and answer the event's questions. Required questions are marked with an asterisk. If the event has terms to agree to, such as a code of conduct, tick **I agree to this event's terms and policies** before you register; the links below it open the terms.
 3. Select **Register**. When the registration is confirmed you see a confirmation number and a QR code to use at check-in. If confirmation takes a moment, keep the page open or come back to it later.
 
-For a paid ticket the page shows the price and **Continue to registration and payment**, which opens the event's registration site in a new tab; you pay and finish there. If you're already registered, the page shows your confirmation number instead of the form. If an event can't be registered for in LFX yet, the page says **Registration in LFX isn't available for this event yet** and, when the event has one, links to its registration site.
+For a paid ticket the page shows the price and **Continue to registration and payment**, which opens the event's registration site in a new tab; you pay and finish there. If you're already registered, the page shows your confirmation number instead of the form. See [Cancel a registration](#cancel-a-registration). If an event can't be registered for in LFX yet, the page says **Registration in LFX isn't available for this event yet** and, when the event has one, links to its registration site.
 
 A new registration can take 24 to 48 hours to appear in your list. To find events beyond your projects, select **Discover events** on the **Recommended for you** card, which opens the Events page in the Foundation lens, or [events.linuxfoundation.org](https://events.linuxfoundation.org/) in a new tab if you cannot open that lens.
+
+## Cancel a registration
+
+If you registered for an event in LFX, open its registration page again: it shows **You're registered** with your confirmation number and, where the event allows cancelling in LFX, **Cancel registration**. Select **Cancel registration**, then **Yes, cancel registration** to confirm, or **Keep registration** to leave it as it is. When the cancellation is confirmed, the page says **Your registration is cancelled**, and **Register again** brings back the form while registration is open.
+
+If the event site takes a moment to confirm the cancellation, the page says so; check it again in a few minutes. **Cancel registration** isn't shown for a registration made on the event's own site, which you change there. If the page says a registration can only be cancelled on the event site, select **Manage your registration on the event site**.
 
 ## Empty states
 

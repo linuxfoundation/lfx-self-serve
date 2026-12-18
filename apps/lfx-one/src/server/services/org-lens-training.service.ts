@@ -28,6 +28,7 @@ import type {
   OrgTrainingGroupRow,
   OrgTrainingGroupsParams,
   OrgTrainingGroupsResponse,
+  OrgTrainingMonthly,
   OrgTrainingStats,
   OrgTrainingStatsQuery,
   OrgLensReadQualification,
@@ -48,6 +49,8 @@ import { orgPeopleQueryOptions, orgPeopleTable } from '../helpers/org-people-sou
 import {
   buildOrgTrainingPairsCte,
   ORG_TRAINING_GROUP_SQL,
+  ORG_TRAINING_MONTHLY_SQL,
+  ORG_TRAINING_MONTHLY_WINDOW_MONTHS,
   orgTrainingAccountPredicate,
   orgTrainingParamSignature,
   orgTrainingStatusPredicate,
@@ -66,6 +69,13 @@ interface OrgTrainingPairStatsRow {
   TRAININGS_COMPLETED: number;
   CERTIFIED_PAIRS: number;
   PEOPLE_IN_TRAINING: number;
+}
+
+interface OrgTrainingMonthlyRow {
+  MONTH_KEY: string;
+  PEOPLE: number;
+  CERTIFIED_PEOPLE: number;
+  COURSES: number;
 }
 
 interface OrgTrainingCountRow {
@@ -171,6 +181,17 @@ export class OrgLensTrainingService {
   public async getTrainingStats(accountId: string, query: OrgTrainingStatsQuery, qualification: OrgLensReadQualification): Promise<OrgTrainingStats> {
     const source = this.orgSource(accountId, qualification);
     return this.readTrainingStats(source, source, query);
+  }
+
+  /** The Overview's Education charts: the monthly trend of the same pairs the headline counts, so chart and headline agree on scope. */
+  public async getTrainingMonthly(accountId: string, query: OrgTrainingStatsQuery, qualification: OrgLensReadQualification): Promise<OrgTrainingMonthly> {
+    const source = this.orgSource(accountId, qualification);
+    return this.readTrainingMonthly(source, source, query);
+  }
+
+  /** Monthly trend of a family roll-up: each person and each person-course pair counts once across the served accounts. */
+  public async getFamilyTrainingMonthly(scope: OrgTrainingFamilyScope, query: OrgTrainingStatsQuery): Promise<OrgTrainingMonthly> {
+    return this.readTrainingMonthly(this.familySource(scope.rollUpKey, scope.members), this.familySource(scope.rollUpKey, scope.organizations), query);
   }
 
   /** Dropdown options: the people-list pairs in range, unfiltered. */
@@ -384,6 +405,38 @@ export class OrgLensTrainingService {
       () => this.fetchTrainingStats(source.accounts, query, source.people),
       isTrainingStats
     );
+  }
+
+  private async readTrainingMonthly(source: OrgTrainingSource, filterSource: OrgTrainingSource, query: OrgTrainingStatsQuery): Promise<OrgTrainingMonthly> {
+    const months = trainingMonthlyWindow(new Date());
+    // A filter value the org never carries answers zeros without touching the cache or the warehouse, as the stats read does.
+    if (!(await this.carriesOnlyKnownFilters(filterSource, query))) {
+      return zeroFilledTrainingMonthly(months, []);
+    }
+    const rows = await source.cache(
+      // The window start is part of the key: the zero-fill runs against the window at read time, so a result cached before a month
+      // rolled over must not be reused for the new window.
+      `training-monthly:v2:${months[0].key}:${orgTrainingFiltersSignature(query)}`,
+      () => this.fetchTrainingMonthlyRows(source.accounts, query, source.people),
+      isTrainingMonthlyRows
+    );
+    return zeroFilledTrainingMonthly(months, rows);
+  }
+
+  private async fetchTrainingMonthlyRows(
+    accounts: readonly string[],
+    query: OrgTrainingStatsQuery,
+    people: OrgPeopleSource = 'account'
+  ): Promise<OrgTrainingMonthlyRow[]> {
+    const { cte, binds } = buildOrgTrainingPairsCte(accounts, query, people);
+    const sql = `WITH ${cte} ${ORG_TRAINING_MONTHLY_SQL}`;
+    const result = await this.snowflakeService.execute<OrgTrainingMonthlyRow>(sql, binds, orgPeopleQueryOptions(people, ['ORG_PEOPLE_TRAINING_PAIRS']));
+    return result.rows.map((row) => ({
+      MONTH_KEY: String(row.MONTH_KEY),
+      PEOPLE: Number(row.PEOPLE ?? 0),
+      CERTIFIED_PEOPLE: Number(row.CERTIFIED_PEOPLE ?? 0),
+      COURSES: Number(row.COURSES ?? 0),
+    }));
   }
 
   private readFilterOptions(source: OrgTrainingSource, range: OrgLensTimeRange): Promise<OrgTrainingFilterOptions> {
@@ -834,6 +887,40 @@ function rowOrganization(organization: OrgRollUpSetOrg): OrgLensRowOrganization 
 const isNumber = (value: unknown): boolean => typeof value === 'number' && Number.isFinite(value);
 const isNullableNumber = (value: unknown): boolean => value === null || isNumber(value);
 const isNullableString = (value: unknown): boolean => value === null || typeof value === 'string';
+
+/** The calendar months of the Education charts, oldest first: the last 24 ending with the current one (to date), keyed `YYYY-MM` with a `Mon YYYY` label. */
+export function trainingMonthlyWindow(now: Date): { key: string; label: string }[] {
+  const months: { key: string; label: string }[] = [];
+  for (let back = ORG_TRAINING_MONTHLY_WINDOW_MONTHS - 1; back >= 0; back--) {
+    const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - back, 1));
+    months.push({
+      key: `${month.getUTCFullYear()}-${String(month.getUTCMonth() + 1).padStart(2, '0')}`,
+      label: month.toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }),
+    });
+  }
+  return months;
+}
+
+/** One entry per window month, zero where the warehouse had no row, so the chart never skips or compresses a month. */
+export function zeroFilledTrainingMonthly(months: { key: string; label: string }[], rows: readonly OrgTrainingMonthlyRow[]): OrgTrainingMonthly {
+  const byMonth = new Map(rows.map((row) => [row.MONTH_KEY, row]));
+  return {
+    monthlyLabels: months.map((month) => month.label),
+    peopleMonthly: months.map((month) => byMonth.get(month.key)?.PEOPLE ?? 0),
+    certifiedPeopleMonthly: months.map((month) => byMonth.get(month.key)?.CERTIFIED_PEOPLE ?? 0),
+    coursesMonthly: months.map((month) => byMonth.get(month.key)?.COURSES ?? 0),
+  };
+}
+
+function isTrainingMonthlyRows(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (row) =>
+        !!row && typeof row === 'object' && typeof row.MONTH_KEY === 'string' && isNumber(row.PEOPLE) && isNumber(row.CERTIFIED_PEOPLE) && isNumber(row.COURSES)
+    )
+  );
+}
 
 /** The full OrgTrainingStats shape: a partial or stale payload misses and is refetched instead of reaching the client. */
 function isTrainingStats(value: unknown): boolean {

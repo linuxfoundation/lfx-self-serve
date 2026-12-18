@@ -634,6 +634,7 @@ describe('ProjectController.getProjectMeetings', () => {
         'id',
         'meeting_and_occurrence_id',
         'meeting_type',
+        'next_occurrence_start_time',
         'occurrences',
         'recurrence',
         'restricted',
@@ -660,6 +661,25 @@ describe('ProjectController.getProjectMeetings', () => {
     await controller.getProjectMeetings(req, res, next);
 
     expect(res.json.mock.calls[0][0].meetings[0]).toMatchObject({ meeting_type: 'Technical', restricted: false, recurrence, description: 'Roadmap review' });
+  });
+
+  it('passes the next occurrence start time through and drops an empty value', async () => {
+    meetingSvc.getMeetings.mockImplementation((_req: any, _query: any, resourceType: string) =>
+      Promise.resolve({
+        data:
+          resourceType === 'v1_meeting'
+            ? [buildMeeting({ id: 'moved', next_occurrence_start_time: '2027-01-04T15:30:00Z' }), buildMeeting({ id: 'unset', next_occurrence_start_time: '' })]
+            : [],
+        page_token: undefined,
+      })
+    );
+    const { req, res, next } = buildMeetingsReqRes();
+
+    await controller.getProjectMeetings(req, res, next);
+
+    const { meetings } = res.json.mock.calls[0][0];
+    expect(meetings.find((m: { id: string }) => m.id === 'moved').next_occurrence_start_time).toBe('2027-01-04T15:30:00Z');
+    expect(meetings.find((m: { id: string }) => m.id === 'unset').next_occurrence_start_time).toBeUndefined();
   });
 
   it('restricted meeting has no description', async () => {

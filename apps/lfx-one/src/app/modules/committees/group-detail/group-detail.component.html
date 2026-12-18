@@ -282,6 +282,7 @@
                 [membersLoading]="membersLoading()"
                 [canEdit]="canEdit()"
                 [redesignBrief]="true"
+                [hideActivityFeed]="true"
                 [canShareWeeklyBriefByEmail]="canShareWeeklyBriefByEmail()"
                 [shareAccessLoading]="shareAccessLoading()"
                 [shareAccessError]="shareAccessError()"
@@ -293,15 +294,17 @@
                 [hasPendingApplication]="hasPendingApplication()"
                 [meetings]="upcomingMeetings()"
                 [upcomingMeetingsLoading]="meetingsLoading()"
-                [engagementEnabled]="engagementMetricsEnabled()"
-                [engagement]="engagement()"
-                [engagementLoading]="engagementLoading()"
-                [engagementWindow]="engagementWindow()"
                 [engagementAccessible]="canAccessEngagement()"
-                (engagementWindowChange)="onEngagementWindowChange($event)"
                 (joinRequested)="handleJoinRequest()"
                 (tabNavigated)="handleTabNavigation($event)"
                 (committeeUpdated)="refreshMembers()" />
+              <lfx-group-recent-activity
+                class="mt-[24px] block"
+                [committee]="group"
+                [visitor]="isVisitor() && !canEdit()"
+                [roleLoading]="myRoleLoading()"
+                [canEdit]="canEdit()"
+                (tabNavigated)="handleTabNavigation($event)" />
             }
             @case ('about') {
               <lfx-committee-about
@@ -326,7 +329,7 @@
             }
             @case ('members') {
               @if (isMembersTabVisible()) {
-                <lfx-committee-members
+                <lfx-group-members
                   [committee]="group"
                   [members]="members()"
                   [membersLoading]="membersLoading()"
@@ -350,7 +353,7 @@
             }
             @case ('votes') {
               @if (isVotesTabVisible()) {
-                <lfx-committee-votes
+                <lfx-group-votes
                   [committee]="group"
                   [canEdit]="canEdit()"
                   [votes]="votes()"
@@ -361,7 +364,7 @@
               }
             }
             @case ('meetings') {
-              <lfx-committee-meetings
+              <lfx-group-meetings
                 [committee]="group"
                 [canEdit]="canEdit()"
                 [isVisitor]="isVisitorForPrivacy()"
@@ -370,15 +373,19 @@
                 [meetingsLoading]="meetingsLoading()" />
             }
             @case ('surveys') {
-              <lfx-committee-surveys
-                [committee]="group"
-                [canEdit]="canEdit()"
-                [surveys]="surveys()"
-                [surveysLoading]="surveysLoading()"
+              <lfx-group-surveys
+                [surveys]="shownSurveys()"
+                [hasPMOAccess]="canEdit()"
+                [loading]="surveysLoading()"
+                [committeeUid]="group.uid"
+                [creating]="preparingAdd()"
+                (create)="createSurvey()"
+                [deleting]="deletingSurvey()"
+                (delete)="deleteSurvey($event)"
                 (refresh)="onSurveysRefreshed()" />
             }
             @case ('documents') {
-              <lfx-committee-documents [committee]="group" [canEdit]="canEdit()" (documentsChanged)="onDocumentsChanged()" />
+              <lfx-group-documents [committee]="group" [canEdit]="canEdit()" (documentsChanged)="onDocumentsChanged()" />
             }
             @case ('settings') {
               <lfx-committee-settings-tab [committee]="group" [canEdit]="canEdit()" (committeeUpdated)="onSettingsSaved()" />
@@ -402,6 +409,21 @@
   }
 </div>
 
+<ng-template #voteMethodsMenu>
+  <lfx-ui-menu ariaLabel="Voting method" data-testid="group-detail-add-vote-menu">
+    @for (method of voteMethods; track method.value) {
+      <lfx-ui-menu-item
+        [icon]="method.icon"
+        [disabled]="!!method.disabled"
+        disabledReason="Coming soon"
+        (triggered)="createVote(method.value)"
+        [attr.data-testid]="'group-detail-add-vote-' + method.value"
+        >{{ method.label }}</lfx-ui-menu-item
+      >
+    }
+  </lfx-ui-menu>
+</ng-template>
+
 <ng-template #addMenu>
   <lfx-ui-menu ariaLabel="Add or create" data-testid="group-detail-add-menu">
     @if (canAddMember()) {
@@ -417,7 +439,9 @@
     }
     <lfx-ui-menu-item icon="fa-light fa-calendar-plus" (triggered)="createMeeting()" data-testid="group-detail-add-meeting">Create Meeting</lfx-ui-menu-item>
     @if (committee()?.enable_voting) {
-      <lfx-ui-menu-item icon="fa-light fa-check-to-slot" (triggered)="createVote()" data-testid="group-detail-add-vote">Create Vote</lfx-ui-menu-item>
+      <lfx-ui-menu-item icon="fa-light fa-check-to-slot" [cdkMenuTriggerFor]="voteMethodsMenu" data-testid="group-detail-add-vote"
+        >Create Vote</lfx-ui-menu-item
+      >
     }
     <lfx-ui-menu-item icon="fa-light fa-clipboard-list" (triggered)="createSurvey()" data-testid="group-detail-add-survey">Create Survey</lfx-ui-menu-item>
     <lfx-ui-menu-separator />
@@ -429,6 +453,11 @@
     </lfx-ui-menu-group>
   </lfx-ui-menu>
 </ng-template>
+
+<!-- Keyed by group, so a group switch destroys the drawer and its form instead of saving them to the new group. -->
+@for (group of settingsGroup(); track group.uid) {
+  <lfx-group-settings-drawer [group]="group" (saved)="onSettingsSaved()" (deleteRequested)="confirmDelete()" (committeeUpdated)="onSettingsSaved()" />
+}
 
 <ng-template #actionsMenu>
   <lfx-ui-menu ariaLabel="Group actions" data-testid="group-detail-menu">
@@ -465,6 +494,11 @@
     [subGroupsLoading]="subGroupsLoading()"
     [meetings]="upcomingMeetings()"
     [meetingsLoading]="meetingsLoading()"
+    [showEngagement]="engagementMetricsEnabled() && canAccessEngagement()"
+    [engagement]="engagement()"
+    [engagementLoading]="engagementLoading()"
+    [engagementWindow]="engagementWindow()"
+    (engagementWindowChange)="onEngagementWindowChange($event)"
     (editChairsRequested)="editChairs()"
     (addChannelRequested)="addChannel()"
     (projectNavigationRequested)="navigateToParentProject()"

@@ -3,7 +3,7 @@
 
 import '@angular/compiler';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   BEHAVIORAL_CLASS_CALENDAR_COLORS,
@@ -23,6 +23,7 @@ import {
   resolveMeetingCalendarClickRoute,
   resolvePublicCalendarLegend,
   expandRecurrenceDates,
+  resolveRecurrenceExpansionStart,
 } from './meeting-calendar.utils';
 
 import { MeetingVisibility, RecurrenceType } from '../enums';
@@ -246,6 +247,75 @@ describe('publicMeetingToCalendarEvents', () => {
     expect(events[0].classNames).toContain('cursor-default');
     expect(resolveMeetingCalendarClickRoute(events[0].extendedProps!)).toBeNull();
     expect(events[1].classNames).not.toContain('cursor-default');
+  });
+
+  describe('cancelled occurrences of an expanded series whose start_time has drifted from its real occurrences', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const weeklyOnMonday = (): MeetingRecurrence => ({ type: RecurrenceType.WEEKLY, repeat_interval: 1, weekly_days: '2' });
+    ({ type: RecurrenceType.WEEKLY, repeat_interval: 1, weekly_days: '2', end_times: null, end_date_time: null }) as unknown as MeetingRecurrence;
+
+    // Series start is 10:00 America/New_York but the real (cancelled) occurrences are at 10:30, so the expanded
+    // ids never equal the cancelled ids.
+    const driftedWeekly = (): PublicCalendarMeeting =>
+      publicMeeting({
+        start_time: '2026-05-04T14:00:00Z',
+        recurrence: weeklyOnMonday(),
+        cancelled_occurrences: ['1797867000', '1798471800'],
+      });
+
+    it('renders the cancelled dates as inert cancelled events and no live event on the same days', () => {
+      vi.useFakeTimers({ now: new Date('2026-12-16T19:00:00Z'), toFake: ['Date'] });
+
+      const events = publicMeetingToCalendarEvents(driftedWeekly());
+      const cancelled = events.filter((e) => e.extendedProps?.cancelled);
+
+      expect(cancelled.map((e) => e.start)).toEqual(['2026-12-21T15:30:00.000Z', '2026-12-28T15:30:00.000Z']);
+      expect(cancelled.every((e) => e.classNames?.includes('cursor-default'))).toBe(true);
+      expect(cancelled.every((e) => resolveMeetingCalendarClickRoute(e.extendedProps!) === null)).toBe(true);
+      expect(events.filter((e) => !e.extendedProps?.cancelled && ['2026-12-21', '2026-12-28'].includes(String(e.start).slice(0, 10)))).toEqual([]);
+      expect(events.some((e) => !e.extendedProps?.cancelled && e.start === '2027-01-04T15:00:00.000Z')).toBe(true);
+    });
+
+    it('drops a later drifted live date on a cancelled day once the cancelled time has started', () => {
+      // Real occurrence 10:30 ET (already started at 10:45), series time drifted later to 11:00 ET.
+      vi.useFakeTimers({ now: new Date('2026-12-21T15:45:00Z'), toFake: ['Date'] });
+
+      const events = publicMeetingToCalendarEvents({ ...driftedWeekly(), start_time: '2026-05-04T15:00:00Z' });
+
+      expect(events.filter((e) => !e.extendedProps?.cancelled && String(e.start).startsWith('2026-12-21'))).toEqual([]);
+    });
+
+    it('keeps a cancelled final date cancelled rather than falling back to the live series start', () => {
+      // Last date of the series: drifted 11:00 ET start, cancelled 10:30 ET already started at 10:45.
+      const now = new Date('2026-12-21T15:45:00Z');
+      vi.useFakeTimers({ now, toFake: ['Date'] });
+      const lastDate = (): PublicCalendarMeeting => ({
+        ...driftedWeekly(),
+        start_time: '2026-12-21T16:00:00Z',
+        cancelled_occurrences: ['1797867000'],
+        recurrence: { ...weeklyOnMonday(), end_date_time: '2026-12-21T23:00:00Z' },
+      });
+
+      const events = publicMeetingToCalendarEvents(lastDate());
+
+      expect(events).toHaveLength(1);
+      expect(events[0].extendedProps?.cancelled).toBe(true);
+      expect(events[0].start).toBe('2026-12-21T15:30:00.000Z');
+      expect(publicMeetingToCalendarGridEntries(lastDate(), now)).toEqual([]);
+      expect(buildPublicMeetingIcs(lastDate(), now)).not.toContain('DTSTART:20261221');
+    });
+
+    it('leaves cancelled dates out of the grid entries and the ics', () => {
+      const now = new Date('2026-12-16T19:00:00Z');
+      const entries = publicMeetingToCalendarGridEntries(driftedWeekly(), now);
+
+      expect(entries.map((e) => e.startTime)).not.toContain('2026-12-21T15:00:00.000Z');
+      expect(entries.map((e) => e.startTime)).not.toContain('2026-12-21T15:30:00.000Z');
+      expect(buildPublicMeetingIcs(driftedWeekly(), now)).not.toContain('DTSTART:20261221');
+    });
   });
 
   it('falls back to the series duration for an occurrence with no per-occurrence override', () => {
@@ -861,6 +931,78 @@ describe('expandRecurrenceDates', () => {
       const recurrence: MeetingRecurrence = { type: RecurrenceType.WEEKLY, repeat_interval: 1, weekly_days: '4' } as MeetingRecurrence;
       const results = expandRecurrenceDates('2026-01-07T17:00:00Z', recurrence, 60, [], NOW, '');
       expect(results.length).toBeGreaterThan(0);
+    });
+  });
+});
+
+describe('recurrence expansion anchored on next_occurrence_start_time', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // Series start is 10:00 America/New_York; an "all following" edit moved it to 10:30, which only the next occurrence reflects.
+  const movedMondays = (over: Partial<PublicCalendarMeeting> = {}): PublicCalendarMeeting => ({
+    id: 'meeting-1',
+    title: 'Office Hours',
+    start_time: '2026-05-04T14:00:00Z',
+    next_occurrence_start_time: '2027-01-04T15:30:00Z',
+    duration: 30,
+    timezone: 'America/New_York',
+    meeting_type: null,
+    restricted: false,
+    recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1, weekly_days: '2' },
+    occurrences: [],
+    cancelled_occurrences: ['1797867000', '1798471800'],
+    ...over,
+  });
+
+  it('expands public dates at the moved time, with cancelled dates left cancelled', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-17T19:09:00Z'), toFake: ['Date'] });
+
+    const events = publicMeetingToCalendarEvents(movedMondays());
+    const live = events.filter((e) => !e.extendedProps?.cancelled).map((e) => e.start);
+
+    expect(live.slice(0, 3)).toEqual(['2027-01-04T15:30:00.000Z', '2027-01-11T15:30:00.000Z', '2027-01-18T15:30:00.000Z']);
+    expect(events.filter((e) => e.extendedProps?.cancelled).map((e) => e.start)).toEqual(['2026-12-21T15:30:00.000Z', '2026-12-28T15:30:00.000Z']);
+  });
+
+  it('keeps the moved wall-clock time across the daylight saving change', () => {
+    vi.useFakeTimers({ now: new Date('2027-03-01T00:00:00Z'), toFake: ['Date'] });
+
+    const events = publicMeetingToCalendarEvents(movedMondays({ next_occurrence_start_time: '2027-03-08T15:30:00Z', cancelled_occurrences: [] }));
+
+    // Mon Mar 8 2027 is before the US change on Mar 14 (10:30 EST = 15:30Z); Mar 15 is after it (10:30 EDT = 14:30Z).
+    expect(events.slice(0, 2).map((e) => e.start)).toEqual(['2027-03-08T15:30:00.000Z', '2027-03-15T14:30:00.000Z']);
+  });
+
+  it('expands signed-in calendar dates at the moved time too', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-17T19:09:00Z'), toFake: ['Date'] });
+
+    const events = meetingToCalendarEvents({ ...movedMondays(), project_uid: 'p-1', project_name: 'Podman' } as never);
+
+    expect(events.filter((e) => !e.extendedProps?.cancelled)[0].start).toBe('2027-01-04T15:30:00.000Z');
+  });
+
+  describe('resolveRecurrenceExpansionStart', () => {
+    const base = { start_time: '2026-05-04T14:00:00Z', recurrence: { end_times: undefined } };
+
+    it('uses the next occurrence when it is a valid later time', () => {
+      expect(resolveRecurrenceExpansionStart({ ...base, next_occurrence_start_time: '2027-01-04T15:30:00Z' })).toBe('2027-01-04T15:30:00Z');
+    });
+
+    it.each([
+      ['absent', undefined],
+      ['empty', ''],
+      ['unparseable', 'not-a-date'],
+      ['before the series start', '2026-01-01T00:00:00Z'],
+    ])('keeps the series start when the next occurrence is %s', (_label, next) => {
+      expect(resolveRecurrenceExpansionStart({ ...base, next_occurrence_start_time: next })).toBe('2026-05-04T14:00:00Z');
+    });
+
+    it('keeps the series start for a series that stops after a set number of meetings', () => {
+      expect(
+        resolveRecurrenceExpansionStart({ start_time: base.start_time, recurrence: { end_times: 10 }, next_occurrence_start_time: '2027-01-04T15:30:00Z' })
+      ).toBe('2026-05-04T14:00:00Z');
     });
   });
 });

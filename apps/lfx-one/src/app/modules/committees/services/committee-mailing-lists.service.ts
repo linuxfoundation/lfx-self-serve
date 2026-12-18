@@ -106,6 +106,10 @@ export class CommitteeMailingListsService {
   // against stale data, which would otherwise strand every card locked forever with no way out
   // (#4899 review). Drives a retry affordance in the drawer; cleared on the next successful refresh.
   public mlRefreshFailed = signal(false);
+  /** A picker or Sync Now dialog is open; Escape reaches the drawer behind it, which must not close. */
+  public readonly dialogOpen = signal(false);
+  /** Add List is checking access before its picker opens. */
+  public readonly checkingPickerAccess = signal(false);
   // Keyed by mailing list uid. Holds a sync-settings save result between the moment a drawer card
   // emits it and the next real refresh — lets the drawer and settings card reflect a just-saved
   // sync_mode immediately instead of racing the query index's eventual-consistency window via the
@@ -341,7 +345,7 @@ export class CommitteeMailingListsService {
     const ref = this.drawerService.open(template, {
       width: 600,
       // Blocks Escape/backdrop/close-button dismissal while any card's save is in flight (#4899 review).
-      canClose: () => this.drawerSavingCount() === 0,
+      canClose: () => this.drawerSavingCount() === 0 && !this.dialogOpen(),
     });
     this.autoSyncDrawerRef = ref;
     this.autoSyncDrawerCommitteeUid = this.committee()?.uid;
@@ -430,9 +434,14 @@ export class CommitteeMailingListsService {
     const committeeUid = committee.uid;
     const projectUid = committee.project_uid;
 
+    this.checkingPickerAccess.set(true);
     this.committeeService
       .getCommittee(committeeUid)
-      .pipe(take(1), takeUntilDestroyed(this.destroyRef))
+      .pipe(
+        take(1),
+        finalize(() => this.checkingPickerAccess.set(false)),
+        takeUntilDestroyed(this.destroyRef)
+      )
       .subscribe({
         next: (fresh) => {
           if (fresh?.writer !== true) {
@@ -459,10 +468,13 @@ export class CommitteeMailingListsService {
       modal: true,
       closable: true,
       draggable: false,
+      // Above the CDK overlay, so the dialog shows over the group settings drawer.
+      baseZIndex: 10001,
       data: { mailingListUid: ml.uid, mailingListName: ml.group_name, committeeUid: this.committee().uid, syncMode: ml.sync_mode },
     });
 
     if (!ref) return;
+    this.trackDialog(ref);
 
     ref.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((result: MailingListSyncPreviewDialogResult | null) => {
       this.refreshMl$.next();
@@ -509,6 +521,12 @@ export class CommitteeMailingListsService {
           this.messageService.add({ severity: 'error', summary: 'Error', detail });
         },
       });
+  }
+
+  /** Marks a dialog open until its ref is destroyed, whichever component opened it. */
+  public trackDialog(ref: DynamicDialogRef): void {
+    this.dialogOpen.set(true);
+    ref.onDestroy.pipe(take(1)).subscribe(() => this.dialogOpen.set(false));
   }
 
   // -- Private methods --
@@ -582,6 +600,8 @@ export class CommitteeMailingListsService {
       modal: true,
       closable: true,
       draggable: false,
+      // Above the CDK overlay, so the dialog shows over the group settings drawer.
+      baseZIndex: 10001,
       data: {
         mailingLists: this.projectMailingLists(),
         associatedUids,
@@ -590,6 +610,7 @@ export class CommitteeMailingListsService {
         committeeUid,
       },
     }) as DynamicDialogRef;
+    this.trackDialog(ref);
 
     ref.onClose.pipe(take(1)).subscribe((result: MailingListPickerDialogResult | null) => {
       if (!result) return;

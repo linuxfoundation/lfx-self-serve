@@ -233,7 +233,29 @@ export function buildCampaignLiveCounters(metrics: CampaignServiceCampaignMetric
     ctrPct: metrics.ctr * 100,
     windowLabel: CAMPAIGN_LIVE_METRICS_WINDOW_PHRASES[metrics.window] ?? metrics.window,
     ...liveConversions(metrics, platform, isEmail),
+    ...liveConversionValue(metrics, isEmail),
   };
+}
+
+/**
+ * The live conversion value and ROAS (#7381) from campaign-service's `conversion_value` and `roas`
+ * (lfx-v2-campaign-service#175: present only when conversions are `reported`, Google Ads only today).
+ * Each is shown only when it arrived as a finite number beside a `reported` status; absent stays
+ * `null` and hides the counter, so a value nobody measured never reads as 0. A PRESENT 0 is a real
+ * measurement and is shown. The value carries no currency symbol (the read names none), and ROAS is
+ * the ratio campaign-service derived, never recomputed here from cost.
+ */
+function liveConversionValue(metrics: CampaignServiceCampaignMetrics, isEmail: boolean): Pick<CampaignLiveCounters, 'conversionValue' | 'roas'> {
+  if (isEmail || metrics.conversions_status !== 'reported') {
+    return { conversionValue: null, roas: null };
+  }
+  const roas = twoDecimalText(metrics.roas);
+  return { conversionValue: twoDecimalText(metrics.conversion_value), roas: roas === null ? null : `${roas}x` };
+}
+
+/** A reported figure to two decimals (`4,820.50`), or `null` when it is absent or not a finite number, never 0. */
+function twoDecimalText(value: number | undefined): string | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : null;
 }
 
 /**

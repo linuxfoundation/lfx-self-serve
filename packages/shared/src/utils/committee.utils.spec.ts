@@ -14,8 +14,16 @@ import { describe, expect, it } from 'vitest';
 
 import { CommitteeMemberVisibility } from '../enums/committee.enum';
 import { CommitteeMemberVotingStatus } from '../enums/committee-member.enum';
-import type { Committee, CommitteeInvite, CommitteeMember, CommitteeTableRow, CreateCommitteeMemberRequest, GroupsEngagementStats } from '../interfaces';
-import { FOUNDATION_LEVEL_GROUP_FALLBACK_LABEL, SSO_GROUP_NAME_PENDING_LABEL } from '../constants/committees.constants';
+import type {
+  Committee,
+  CommitteeInvite,
+  CommitteeMember,
+  CommitteeMemberEngagementRowView,
+  CommitteeTableRow,
+  CreateCommitteeMemberRequest,
+  GroupsEngagementStats,
+} from '../interfaces';
+import { COMMITTEE_INHERITED_PERMISSION_TOOLTIP, FOUNDATION_LEVEL_GROUP_FALLBACK_LABEL, SSO_GROUP_NAME_PENDING_LABEL } from '../constants/committees.constants';
 import { CommitteeMemberRole } from '../enums/committee-member.enum';
 import {
   buildCommitteeCreateQueryParams,
@@ -31,6 +39,7 @@ import {
   countVotingReps,
   getCommitteeMailingListLink,
   getCommitteeMemberPermissionLabel,
+  getCommitteeMemberPermissionTooltip,
   getEditableCommitteeCategories,
   getGroupChannels,
   getGroupCommands,
@@ -52,6 +61,7 @@ import {
   resolveTypeDisplay,
   selfMemberNeedsDetails,
   sortCommitteeTableRows,
+  toGroupRosterRow,
 } from './committee.utils';
 
 /** Minimal committee builder — only the fields the resolver reads. */
@@ -1026,6 +1036,23 @@ describe('getCommitteeMemberPermissionLabel', () => {
   });
 });
 
+describe('getCommitteeMemberPermissionTooltip', () => {
+  it.each([
+    ['manage', true, COMMITTEE_INHERITED_PERMISSION_TOOLTIP],
+    ['review', true, COMMITTEE_INHERITED_PERMISSION_TOOLTIP],
+    ['manage', false, ''],
+    ['review', false, ''],
+    ['member', false, ''],
+  ] as const)('explains %s (inherited: %s) with %j', (level, inherited, expected) => {
+    expect(getCommitteeMemberPermissionTooltip({ level, inherited })).toBe(expected);
+  });
+
+  it('explains that the permission comes from the project or foundation, not the group', () => {
+    expect(COMMITTEE_INHERITED_PERMISSION_TOOLTIP).toContain('project or foundation permissions');
+    expect(COMMITTEE_INHERITED_PERMISSION_TOOLTIP).toContain("doesn't grant a permission");
+  });
+});
+
 describe('sortCommitteeTableRows', () => {
   const memberRow = (overrides: Partial<CommitteeMember>): CommitteeTableRow => ({ rowType: 'member', data: member(overrides) });
   const inviteRow = (overrides: Partial<CommitteeInvite>): CommitteeTableRow => ({
@@ -1126,12 +1153,15 @@ describe('seedGroupSettings', () => {
       join_mode: 'invite_only',
       enable_voting: true,
       public: false,
+      chat_channel: '',
+      repository: '',
+      website: '',
     });
   });
 });
 
 describe('buildGroupSettingsChanges', () => {
-  const seeded = seedGroupSettings({ uid: 'g1', name: 'Docs', category: 'Working Group', parent_uid: 'p1' } as Committee);
+  const seeded = seedGroupSettings({ uid: 'g1', name: 'Docs', category: 'Working Group', parent_uid: 'p1', website: 'https://docs.example.org' } as Committee);
   const cases: [string, Record<string, unknown>, Record<string, unknown>][] = [
     ['nothing changed', {}, {}],
     ['a padded rename, trimmed', { name: '  Docs WG ' }, { name: 'Docs WG' }],
@@ -1140,6 +1170,8 @@ describe('buildGroupSettingsChanges', () => {
     ['an empty type is never sent', { category: '' }, {}],
     ['a toggled feature', { enable_voting: true }, { enable_voting: true }],
     ['social listening is off for a non-Board type', { members_can_view_social_listening: true }, {}],
+    ['a padded link, trimmed with a lowercase scheme', { chat_channel: ' HTTPS://chat.example.org/c ' }, { chat_channel: 'https://chat.example.org/c' }],
+    ['an emptied link clears it', { website: ' ' }, { website: null }],
   ];
 
   it.each(cases)('%s', (_name, edits, expected) => {
@@ -1167,5 +1199,78 @@ describe('withFollowedDisplayName', () => {
 
   it.each(cases)('%s', (_name, current, changes, expected) => {
     expect(withFollowedDisplayName(changes, current as Committee)).toEqual(expected);
+  });
+});
+
+describe('toGroupRosterRow', () => {
+  const engagement: CommitteeMemberEngagementRowView = {
+    row: { uid: 'mem-1', attended: 1, invited: 4, rate: 0.25, classification: 'Low', role: 'Chair', voting_status: 'Voting Rep', committee_meetings: 4 },
+    meetingsLabel: '1/4',
+    context: 'Chair — attended 1 of 4 invited meetings',
+    severity: 'warn',
+  };
+
+  it('maps a voting rep with a company site, real engagement and a direct manager grant', () => {
+    const row = toGroupRosterRow(
+      committee({ writers: [grantee] }),
+      member({
+        organization: { name: 'Acme', website: 'https://acme.example' },
+        role: { name: CommitteeMemberRole.CHAIR },
+        voting: { status: CommitteeMemberVotingStatus.VOTING_REP },
+      } as Partial<CommitteeMember>),
+      engagement,
+      true
+    );
+    expect(row).toMatchObject({
+      name: 'Jordan Doe',
+      email: 'jdoe@example.com',
+      company: 'Acme',
+      companyUrl: 'https://acme.example',
+      role: 'Chair',
+      votingStatus: 'Voting Rep',
+      votingTone: 'success',
+      meetings: '1/4',
+      engagement: 'Low',
+      engagementTone: 'warning',
+      engagementContext: 'Chair — attended 1 of 4 invited meetings',
+      permission: 'Manager',
+      permissionTone: 'success',
+      permissionTooltip: '',
+    });
+  });
+
+  it('explains an inherited manager grant in the permission tooltip (#7277)', () => {
+    const row = toGroupRosterRow(committee({ inherited_writers: [grantee] }), member(), engagement, true);
+    expect(row).toMatchObject({
+      permission: 'Manager (inherited)',
+      permissionTone: 'success',
+      permissionTooltip: COMMITTEE_INHERITED_PERMISSION_TOOLTIP,
+    });
+  });
+
+  it('blanks the None role, falls back for missing data and drops the tag when engagement is degraded', () => {
+    const row = toGroupRosterRow(
+      committee(),
+      member({
+        first_name: '',
+        last_name: '',
+        organization: { name: '', website: 'javascript:alert(1)' },
+        role: { name: CommitteeMemberRole.NONE },
+      } as Partial<CommitteeMember>),
+      engagement,
+      false
+    );
+    expect(row).toMatchObject({
+      name: '-',
+      company: '',
+      companyUrl: null,
+      role: '',
+      votingStatus: '—',
+      votingTone: 'neutral',
+      engagement: null,
+      engagementTone: 'neutral',
+      permission: 'Member',
+      permissionTone: 'neutral',
+    });
   });
 });

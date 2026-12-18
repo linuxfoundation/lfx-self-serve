@@ -38,6 +38,55 @@
         </p>
         <lfx-qr-code data-dd-privacy="hidden" [value]="number" label="Registration confirmation QR code" />
       }
+      @if (canCancel()) {
+        @if (confirmingCancel()) {
+          <div class="flex flex-col gap-3" data-testid="event-register-cancel-confirm">
+            <p class="text-sm text-gray-700">Cancel your registration for this event? You can register again while registration is open.</p>
+            <div class="flex flex-wrap gap-3">
+              <button
+                type="button"
+                class="w-fit rounded bg-red-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+                [disabled]="cancelling()"
+                (click)="cancelRegistration()"
+                data-testid="event-register-cancel-yes">
+                {{ cancelling() ? 'Cancelling…' : 'Yes, cancel registration' }}
+              </button>
+              <button
+                type="button"
+                class="w-fit rounded border border-gray-300 px-4 py-2 text-sm font-medium text-gray-900 disabled:opacity-50"
+                [disabled]="cancelling()"
+                (click)="keepRegistration()"
+                data-testid="event-register-cancel-no">
+                Keep registration
+              </button>
+            </div>
+          </div>
+        } @else {
+          <button type="button" class="w-fit text-sm text-red-700 hover:underline" (click)="askToCancel()" data-testid="event-register-cancel">
+            Cancel registration
+          </button>
+        }
+      }
+      @if (cancelNotice()) {
+        <p class="text-sm text-gray-700" role="status" data-testid="event-register-cancel-notice">{{ cancelNotice() }}</p>
+      }
+      @if (fallbackUrl(); as url) {
+        <a [href]="url" target="_blank" rel="noopener noreferrer" class="text-sm text-blue-600 hover:underline" data-testid="event-register-cancel-fallback"
+          >Manage your registration on the event site</a
+        >
+      }
+      <a routerLink="/events" class="text-sm text-blue-600 hover:underline">Back to events</a>
+    }
+    @case ('cancelled') {
+      <h1 class="text-2xl font-semibold text-gray-900" data-testid="event-register-cancelled">Your registration is cancelled</h1>
+      <p class="text-sm text-gray-600">You can register again while registration is open.</p>
+      <button
+        type="button"
+        class="w-fit rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white"
+        (click)="registerAgain()"
+        data-testid="event-register-again">
+        Register again
+      </button>
       <a routerLink="/events" class="text-sm text-blue-600 hover:underline">Back to events</a>
     }
     @case ('confirming') {
@@ -180,8 +229,34 @@
                 @if (view.invalid) {
                   <p class="text-xs text-red-700" [id]="view.errorId" role="alert">{{ view.errorText }}</p>
                 }
-                @if (view.question.link) {
-                  <a [href]="view.question.link" target="_blank" rel="noopener noreferrer" class="text-xs text-blue-600 hover:underline">Read more</a>
+                @if (view.link) {
+                  <a [href]="view.link" target="_blank" rel="noopener noreferrer" class="text-xs text-blue-600 hover:underline">Read more</a>
+                }
+              </div>
+            }
+
+            @if (consentView(); as consent) {
+              <div class="flex flex-col gap-1" data-testid="event-register-consent">
+                <div [class.text-red-700]="consent.invalid">
+                  <lfx-checkbox
+                    [form]="consentGroup"
+                    control="agree"
+                    inputId="event-register-consent-agree"
+                    [ariaDescribedBy]="consent.invalid ? 'event-register-consent-error' : undefined"
+                    label="I agree to this event's terms and policies. *" />
+                </div>
+                @if (consent.invalid) {
+                  <p class="text-xs text-red-700" id="event-register-consent-error" role="alert">{{ consent.errorText }}</p>
+                }
+                @for (item of consent.links; track item.id) {
+                  <a
+                    [href]="item.link"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="w-fit text-xs text-blue-600 hover:underline"
+                    [attr.data-testid]="'event-register-consent-link-' + item.id"
+                    >{{ item.text }}</a
+                  >
                 }
               </div>
             }

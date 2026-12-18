@@ -271,6 +271,20 @@
         <p class="text-sm text-gray-500" data-testid="monitoring-empty-list-note">{{ emptyListNote }}</p>
       } @else {
         <!-- Campaign Table -->
+        <!-- Withheld while a new window loads: the rows on screen are still the previous window's, and a newer read is on its way. -->
+        @if (googleCampaignRows().length > 0 && !loading()) {
+          <div class="flex justify-end">
+            <button
+              type="button"
+              (click)="exportGoogleCampaignsCsv()"
+              aria-label="Export CSV of Google Ads campaigns"
+              class="flex items-center gap-1.5 rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+              data-testid="monitoring-campaign-export-csv">
+              <i class="fa-light fa-file-csv" aria-hidden="true"></i>
+              Export CSV
+            </button>
+          </div>
+        }
         <div class="overflow-hidden rounded-lg border border-gray-200 bg-white" data-testid="monitoring-campaign-table">
           <div class="overflow-x-auto">
             <table class="w-full text-left text-sm">
@@ -310,6 +324,17 @@
                             data-testid="monitoring-campaign-provenance">
                             {{ row.provenance }}
                           </span>
+                        }
+                        @if (row.adoptable) {
+                          <!-- #7380: records the campaign under a brief so LFX One can pause it; nothing changes in Google Ads. -->
+                          <lfx-button
+                            label="Adopt"
+                            size="small"
+                            [text]="true"
+                            ariaHaspopup="dialog"
+                            [ariaLabel]="'Adopt ' + row.name"
+                            (onClick)="openGoogleAdopt(row.campaignId, row.name)"
+                            [attr.data-testid]="'monitoring-campaign-adopt-' + row.campaignId" />
                         }
                       </div>
                       <p class="text-xs text-gray-400">{{ row.shortName }}</p>
@@ -1008,7 +1033,25 @@
             <span class="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600">{{ keywords().length }} keywords</span>
           }
         </div>
+        <!-- Only while the rows on screen are the rows it would write: hidden during a reload and after a failed or refused one (#7382). -->
+        @if (keywordExportAvailable()) {
+          <button
+            type="button"
+            (click)="exportKeywordsCsv()"
+            [attr.aria-label]="keywordExportLabel() + ' of Google Ads keywords'"
+            class="flex items-center gap-1.5 rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+            data-testid="keyword-export-csv">
+            <i class="fa-light fa-file-csv" aria-hidden="true"></i>
+            {{ keywordExportLabel() }}
+          </button>
+        }
       </div>
+      @if (keywordWindowNote(); as note) {
+        <p class="text-xs text-gray-500" data-testid="keyword-window-note">
+          <i class="fa-light fa-circle-info mr-1" aria-hidden="true"></i>
+          {{ note }}
+        </p>
+      }
 
       @if (keywordsLoading() && !keywordsData()) {
         <div class="flex items-center justify-center rounded-lg border border-gray-200 bg-white p-8" data-testid="keyword-loading">

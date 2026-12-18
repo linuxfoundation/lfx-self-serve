@@ -13,23 +13,33 @@ import {
   ORG_EVENTS_SPEAKERS_CAPTION_PHRASE,
   ORG_LENS_DEFAULT_VIEW_PHRASE,
   ORG_OVERVIEW_ACTIVE_CONTRIBUTORS_DEFINITION,
+  ORG_OVERVIEW_ATTENDEES_PAGE_NOTE,
+  ORG_OVERVIEW_CDP_PAGE_NOTE,
+  ORG_OVERVIEW_EVENTS_PAGE_NOTE,
   ORG_OVERVIEW_EVENT_ATTENDEES_SUBTITLE,
   ORG_OVERVIEW_EVENTS_DISTINCT_PEOPLE_NOTE,
   ORG_OVERVIEW_MAINTAINER_ROLES_DEFINITION,
   ORG_TRAINING_STAT_DEFINITIONS,
 } from '@lfx-one/shared/constants';
-import type { Account, DashboardMetricCard, OrgTrainingStats } from '@lfx-one/shared/interfaces';
+import type { Account, DashboardMetricCard, OrgTrainingMonthly, OrgTrainingStats } from '@lfx-one/shared/interfaces';
 import { buildOrgTrainingStatTiles } from '@lfx-one/shared/utils';
 import { MetricCardComponent } from '@components/metric-card/metric-card.component';
 import { SelectComponent } from '@components/select/select.component';
 import { AccountContextService } from '@services/account-context.service';
 import { OrgInvolvementAnalyticsService } from '@services/org-involvement-analytics.service';
 import { OrgLensTrainingService } from '@shared/services/org-lens-training.service';
+import { OrgLensViewModeService } from '@shared/services/org-lens-view-mode.service';
 import { OrgOverviewCompanyService } from '@shared/services/org-overview-company.service';
 import { Observable, of, Subject, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { OrgOverviewCardDrawerComponent } from './org-overview-card-drawer/org-overview-card-drawer.component';
 import { OrgOverviewInvolvementComponent } from './org-overview-involvement.component';
+
+/** The pages the all employee view hides (`OrgLensViewModeService.hiddenPages`); empty is the full view. */
+const hiddenPages = signal<readonly string[]>([]);
+
+beforeEach(() => hiddenPages.set([]));
 
 const ACCOUNT_ID = 'acc-1';
 const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
@@ -50,10 +60,18 @@ const TRAINING_STATS: OrgTrainingStats = {
   peopleInTraining: 25,
 };
 
+const TRAINING_MONTHLY: OrgTrainingMonthly = {
+  monthlyLabels: ['Jan 2030', 'Feb 2030', 'Mar 2030'],
+  peopleMonthly: [30, 0, 45],
+  certifiedPeopleMonthly: [5, 0, 9],
+  coursesMonthly: [60, 0, 80],
+};
+
 async function buildMetrics(
   maintainers: object = { accountId: ACCOUNT_ID, maintainerRoles: 20, monthlyData: [12, 15], monthlyLabels: ['Jan 2030', 'Feb 2030'] },
   trainingStats: Observable<OrgTrainingStats> = of(TRAINING_STATS),
-  cdpCompany = false
+  cdpCompany = false,
+  trainingMonthly: Observable<OrgTrainingMonthly> = of(TRAINING_MONTHLY)
 ): Promise<DashboardMetricCard[]> {
   const selectedAccount = signal<Account>({ accountId: ACCOUNT_ID, accountName: 'Acme Motors', membershipTier: '', uid: 'org-uid-1', slug: 'acme' });
   const analytics = {
@@ -77,7 +95,8 @@ async function buildMetrics(
     providers: [
       { provide: AccountContextService, useValue: { selectedAccount, selectedUrlSegment: signal('acme'), isRollUp: signal(false) } },
       { provide: OrgInvolvementAnalyticsService, useValue: analytics },
-      { provide: OrgLensTrainingService, useValue: { getTrainingStats: () => trainingStats } },
+      { provide: OrgLensViewModeService, useValue: { hiddenPages } },
+      { provide: OrgLensTrainingService, useValue: { getTrainingStats: () => trainingStats, getTrainingMonthly: () => trainingMonthly } },
       ...(cdpCompany
         ? [
             {
@@ -158,7 +177,8 @@ describe('OrgOverviewInvolvementComponent training tile', () => {
     expect(card.value).toBe(pageTile.display);
     expect(card.subtitle).toBe('People · Past 2 years · as of Mar 5, 2030');
     expect(card.subtitle).toBe(pageTile.caption);
-    expect(card.tooltipText).toBe(pageTile.tooltip);
+    expect(card.tooltipText).toContain(pageTile.tooltip);
+    expect(card.tooltipText).toContain('do not add up to the headline');
     expect(card.tooltipText).toContain('people list');
     // The learners outside the people list are not part of the headline.
     expect(card.value).not.toBe((TRAINING_STATS.peopleWithTrainingActivity + (TRAINING_STATS.learnersOutsidePeopleList ?? 0)).toLocaleString('en-US'));
@@ -169,25 +189,86 @@ describe('OrgOverviewInvolvementComponent training tile', () => {
     ]);
   });
 
-  it('renders the three Education tiles as stat-only cards: no chart, no chart caption, no chart data', async () => {
+  it('charts the three Education cards from the monthly read: violet line, teal bars and an orange line, with the distinct-per-month caption', async () => {
     const metrics = await buildMetrics();
+
+    const people = peopleCard(metrics);
+    const certified = certifiedCard(metrics);
+    const courses = trainingCard(metrics);
+    for (const card of [people, certified, courses]) {
+      expect(card.hideChart).toBe(false);
+      expect(card.chartCaption).toBe(`Distinct ${card === courses ? 'person-course pairs' : 'people'} per month, Jan 2030 – Mar 2030 to date`);
+      expect(card.chartData?.labels).toEqual(TRAINING_MONTHLY.monthlyLabels);
+      expect(card.tooltipText).toContain('do not add up to the headline');
+    }
+    expect(people.chartType).toBe('line');
+    expect(people.chartData?.datasets[0].data).toEqual([30, 0, 45]);
+    expect(certified.chartType).toBe('bar');
+    expect(certified.chartData?.datasets[0].data).toEqual([5, 0, 9]);
+    expect(courses.chartData?.datasets[0].data).toEqual([60, 0, 80]);
+    const hues = [people, certified, courses].map((card) => card.chartData?.datasets[0].borderColor);
+    expect(new Set(hues).size).toBe(3);
+    // Every one of the seven cards now shows a chart.
+    expect(metrics.filter((metric) => metric.hideChart)).toHaveLength(0);
+  });
+
+  it('keeps the headline and hides the chart when the monthly read fails, never a flat zero line', async () => {
+    const metrics = await buildMetrics(
+      undefined,
+      of(TRAINING_STATS),
+      false,
+      throwError(() => new Error('boom'))
+    );
 
     for (const card of [peopleCard(metrics), trainingCard(metrics), certifiedCard(metrics)]) {
       expect(card.hideChart).toBe(true);
       expect(card.chartData).toBeUndefined();
       expect(card.chartCaption).toBeUndefined();
+      expect(card.tooltipText).not.toContain('do not add up');
     }
-    // The other cards keep their charts.
-    expect(metrics.filter((metric) => metric.hideChart)).toHaveLength(3);
+    expect(peopleCard(metrics).value).toBe('1,830');
   });
 
-  it('opens Training & Certification with no query when an Education tile is clicked', async () => {
+  it('hides the chart and shows the dash when the stats read fails, even if the monthly read answered', async () => {
+    const metrics = await buildMetrics(
+      undefined,
+      throwError(() => new Error('boom'))
+    );
+
+    for (const card of [peopleCard(metrics), trainingCard(metrics), certifiedCard(metrics)]) {
+      expect(card.value).toBe('—');
+      expect(card.hideChart).toBe(true);
+      expect(card.tooltipText).not.toContain('do not add up');
+    }
+  });
+
+  it('shows no chart for a CDP company, whose training figures carry no monthly data', async () => {
+    const metrics = await buildMetrics(undefined, of(TRAINING_STATS), true);
+
+    for (const card of [peopleCard(metrics), trainingCard(metrics), certifiedCard(metrics)]) {
+      expect(card.hideChart).toBe(true);
+      expect(card.chartData).toBeUndefined();
+    }
+  });
+
+  it('opens the card panel, linking to Training with no query, when an Education tile is clicked', async () => {
+    const open = vi.spyOn(OrgOverviewCardDrawerComponent, 'open').mockReturnValue(undefined as never);
     const navigate = vi.spyOn(Router.prototype, 'navigate').mockResolvedValue(true);
     await buildMetrics();
     const fixture = TestBed.createComponent(OrgOverviewInvolvementComponent);
-    fixture.componentInstance.openTraining();
+    await fixture.whenStable();
+    fixture.componentInstance.openCard('org-overview-involvement-card-people-with-training-activity');
 
-    expect(navigate).toHaveBeenCalledWith(['/company', 'acme', 'training']);
+    expect(open).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        card: expect.objectContaining({ testId: 'org-overview-involvement-card-people-with-training-activity' }),
+        link: { commands: ['/company', 'acme', 'training'], queryParams: {} },
+        footerLabel: 'View training',
+      })
+    );
+    expect(navigate).not.toHaveBeenCalled();
+    open.mockRestore();
     navigate.mockRestore();
   });
 
@@ -228,7 +309,7 @@ describe('OrgOverviewInvolvementComponent training tile', () => {
     TestBed.configureTestingModule({
       imports: [OrgOverviewInvolvementComponent],
       providers: [
-        { provide: AccountContextService, useValue: { selectedAccount, isRollUp: signal(false) } },
+        { provide: AccountContextService, useValue: { selectedAccount, selectedUrlSegment: signal('acme'), isRollUp: signal(false) } },
         {
           provide: OrgInvolvementAnalyticsService,
           useValue: {
@@ -247,7 +328,8 @@ describe('OrgOverviewInvolvementComponent training tile', () => {
               }),
           },
         },
-        { provide: OrgLensTrainingService, useValue: { getTrainingStats } },
+        { provide: OrgLensViewModeService, useValue: { hiddenPages } },
+        { provide: OrgLensTrainingService, useValue: { getTrainingStats, getTrainingMonthly: () => of(TRAINING_MONTHLY) } },
       ],
     });
     TestBed.overrideComponent(OrgOverviewInvolvementComponent, { set: { template: '', imports: [] } });
@@ -282,7 +364,7 @@ describe('OrgOverviewInvolvementComponent training tile', () => {
     TestBed.configureTestingModule({
       imports: [OrgOverviewInvolvementComponent],
       providers: [
-        { provide: AccountContextService, useValue: { selectedAccount, isRollUp: signal(false) } },
+        { provide: AccountContextService, useValue: { selectedAccount, selectedUrlSegment: signal('acme'), isRollUp: signal(false) } },
         {
           provide: OrgInvolvementAnalyticsService,
           useValue: {
@@ -301,7 +383,8 @@ describe('OrgOverviewInvolvementComponent training tile', () => {
               }),
           },
         },
-        { provide: OrgLensTrainingService, useValue: { getTrainingStats: () => pending } },
+        { provide: OrgLensViewModeService, useValue: { hiddenPages } },
+        { provide: OrgLensTrainingService, useValue: { getTrainingStats: () => pending, getTrainingMonthly: () => of(TRAINING_MONTHLY) } },
       ],
     });
     TestBed.overrideComponent(OrgOverviewInvolvementComponent, { set: { template: '', imports: [] } });
@@ -309,12 +392,18 @@ describe('OrgOverviewInvolvementComponent training tile', () => {
     await fixture.whenStable();
 
     expect(peopleCard(fixture.componentInstance.primaryMetrics())).toMatchObject({ loading: true, value: '—' });
+    const open = vi.spyOn(OrgOverviewCardDrawerComponent, 'open').mockReturnValue(undefined as never);
+    fixture.componentInstance.openCard('org-overview-involvement-card-people-with-training-activity');
+    expect(open).not.toHaveBeenCalled();
 
     pending.next(TRAINING_STATS);
     pending.complete();
     await fixture.whenStable();
 
     expect(peopleCard(fixture.componentInstance.primaryMetrics())).toMatchObject({ loading: false, value: '1,830' });
+    fixture.componentInstance.openCard('org-overview-involvement-card-people-with-training-activity');
+    expect(open).toHaveBeenCalledTimes(1);
+    open.mockRestore();
   });
 });
 
@@ -331,6 +420,46 @@ describe('OrgOverviewInvolvementComponent Education tooltips of a CDP company', 
     }
   });
 
+  it("opens a CDP company's own sections, passing the query only to People, the one section that reads it", async () => {
+    await buildMetrics(undefined, of(TRAINING_STATS), true);
+    const links = TestBed.createComponent(OrgOverviewInvolvementComponent).componentInstance.cardLinks();
+
+    expect(links['org-overview-involvement-card-maintainers']).toEqual({
+      commands: ['/company', CDP_ID, 'people'],
+      queryParams: { tab: 'contributors', maintainers: 'only' },
+    });
+    expect(links['org-overview-involvement-card-event-speakers']).toEqual({ commands: ['/company', CDP_ID, 'events'], queryParams: {} });
+    expect(links['org-overview-involvement-card-certified-employees']).toEqual({ commands: ['/company', CDP_ID, 'training'], queryParams: {} });
+  });
+
+  it("tells a CDP company's Events and Training panels that the page's totals differ, and People's panels nothing", async () => {
+    const open = vi.spyOn(OrgOverviewCardDrawerComponent, 'open').mockReturnValue(undefined as never);
+    await buildMetrics(undefined, of(TRAINING_STATS), true);
+    const fixture = TestBed.createComponent(OrgOverviewInvolvementComponent);
+    await fixture.whenStable();
+    const component = fixture.componentInstance;
+
+    component.openCard('org-overview-involvement-card-certified-employees');
+    expect(open).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ note: ORG_OVERVIEW_CDP_PAGE_NOTE }));
+    component.openCard('org-overview-involvement-card-active-contributors');
+    expect(open).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ note: null }));
+    open.mockRestore();
+  });
+
+  it('explains on the Events panels that the Events page lists events, not people', async () => {
+    const open = vi.spyOn(OrgOverviewCardDrawerComponent, 'open').mockReturnValue(undefined as never);
+    await buildMetrics();
+    const fixture = TestBed.createComponent(OrgOverviewInvolvementComponent);
+    await fixture.whenStable();
+    const component = fixture.componentInstance;
+
+    component.openCard('org-overview-involvement-card-event-attendees');
+    expect(open).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ note: ORG_OVERVIEW_ATTENDEES_PAGE_NOTE }));
+    component.openCard('org-overview-involvement-card-event-speakers');
+    expect(open).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ note: ORG_OVERVIEW_EVENTS_PAGE_NOTE }));
+    open.mockRestore();
+  });
+
   it("keeps the account definitions on an account company's Education tiles", async () => {
     const metrics = await buildMetrics();
 
@@ -340,8 +469,7 @@ describe('OrgOverviewInvolvementComponent Education tooltips of a CDP company', 
 });
 
 describe('OrgOverviewInvolvementComponent Education cards in the template', () => {
-  it('binds clickable on all three Education cards (and no other) and opens Training & Certification from each card click', async () => {
-    const navigate = vi.spyOn(Router.prototype, 'navigate').mockResolvedValue(true);
+  async function renderCards(): Promise<{ cards: (HTMLElement & { testId: string; clickable: boolean })[] }> {
     const selectedAccount = signal<Account>({ accountId: ACCOUNT_ID, accountName: 'Acme Motors', membershipTier: '', uid: 'org-uid-1', slug: 'acme' });
     TestBed.configureTestingModule({
       imports: [OrgOverviewInvolvementComponent],
@@ -365,28 +493,78 @@ describe('OrgOverviewInvolvementComponent Education cards in the template', () =
               }),
           },
         },
-        { provide: OrgLensTrainingService, useValue: { getTrainingStats: () => of(TRAINING_STATS) } },
+        { provide: OrgLensViewModeService, useValue: { hiddenPages } },
+        { provide: OrgLensTrainingService, useValue: { getTrainingStats: () => of(TRAINING_STATS), getTrainingMonthly: () => of(TRAINING_MONTHLY) } },
       ],
     });
     TestBed.overrideComponent(OrgOverviewInvolvementComponent, { remove: { imports: [MetricCardComponent] }, add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] } });
     const fixture = TestBed.createComponent(OrgOverviewInvolvementComponent);
     await fixture.whenStable();
     fixture.detectChanges();
+    return {
+      cards: [...(fixture.nativeElement as HTMLElement).querySelectorAll('lfx-metric-card')] as (HTMLElement & { testId: string; clickable: boolean })[],
+    };
+  }
 
-    const cards = [...(fixture.nativeElement as HTMLElement).querySelectorAll('lfx-metric-card')] as (HTMLElement & { testId: string; clickable: boolean })[];
-    const clickable = cards.filter((card) => card.clickable).map((card) => card.testId);
-    expect(clickable).toEqual([
-      'org-overview-involvement-card-people-with-training-activity',
-      'org-overview-involvement-card-certified-employees',
-      'org-overview-involvement-card-training-enrollments',
-    ]);
+  it('binds clickable on every involvement card and opens each card panel linking to its page, tab and filter, without navigating', async () => {
+    const open = vi.spyOn(OrgOverviewCardDrawerComponent, 'open').mockReturnValue(undefined as never);
+    const navigate = vi.spyOn(Router.prototype, 'navigate').mockResolvedValue(true);
+    const { cards } = await renderCards();
 
-    for (const card of cards.filter((entry) => entry.clickable)) {
-      navigate.mockClear();
+    expect(cards.every((card) => card.clickable)).toBe(true);
+    const expected: Record<string, { link: { commands: string[]; queryParams: Record<string, string> }; footerLabel: string }> = {
+      'org-overview-involvement-card-active-contributors': {
+        link: { commands: ['/company', 'acme', 'people'], queryParams: { tab: 'contributors' } },
+        footerLabel: 'View contributors',
+      },
+      'org-overview-involvement-card-maintainers': {
+        link: { commands: ['/company', 'acme', 'people'], queryParams: { tab: 'contributors', maintainers: 'only' } },
+        footerLabel: 'View maintainers',
+      },
+      'org-overview-involvement-card-event-attendees': {
+        link: { commands: ['/company', 'acme', 'events'], queryParams: { tab: 'past', status: 'registered' } },
+        footerLabel: 'View past events',
+      },
+      'org-overview-involvement-card-event-speakers': {
+        link: { commands: ['/company', 'acme', 'events'], queryParams: { tab: 'past', status: 'speaker-accepted' } },
+        footerLabel: 'View past events',
+      },
+      'org-overview-involvement-card-certified-employees': {
+        link: { commands: ['/company', 'acme', 'training'], queryParams: { tab: 'certifications' } },
+        footerLabel: 'View certifications',
+      },
+      'org-overview-involvement-card-training-enrollments': {
+        link: { commands: ['/company', 'acme', 'training'], queryParams: { tab: 'trainings' } },
+        footerLabel: 'View trainings',
+      },
+      'org-overview-involvement-card-people-with-training-activity': {
+        link: { commands: ['/company', 'acme', 'training'], queryParams: {} },
+        footerLabel: 'View training',
+      },
+    };
+    expect(cards.map((card) => card.testId).sort()).toEqual(Object.keys(expected).sort());
+    for (const card of cards) {
+      open.mockClear();
       card.dispatchEvent(new Event('cardClick'));
-      expect(navigate).toHaveBeenCalledWith(['/company', 'acme', 'training']);
+      expect(open).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ ...expected[card.testId], card: expect.objectContaining({ testId: card.testId }) })
+      );
     }
+    expect(navigate).not.toHaveBeenCalled();
+    open.mockRestore();
     navigate.mockRestore();
+  });
+
+  it('opens the panel without a page link for a page the all employee view hides, and keeps every card clickable', async () => {
+    const open = vi.spyOn(OrgOverviewCardDrawerComponent, 'open').mockReturnValue(undefined as never);
+    hiddenPages.set(['memberships', 'people', 'easycla', 'profile', 'groups']);
+    const { cards } = await renderCards();
+
+    expect(cards.every((card) => card.clickable)).toBe(true);
+    cards.find((card) => card.testId === 'org-overview-involvement-card-maintainers')?.dispatchEvent(new Event('cardClick'));
+    expect(open).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ link: null, footerLabel: 'View maintainers' }));
+    open.mockRestore();
   });
 });
 
@@ -469,7 +647,7 @@ describe('OrgOverviewInvolvementComponent organization scope', () => {
     TestBed.configureTestingModule({
       imports: [OrgOverviewInvolvementComponent],
       providers: [
-        { provide: AccountContextService, useValue: { selectedAccount, isRollUp: signal(false) } },
+        { provide: AccountContextService, useValue: { selectedAccount, selectedUrlSegment: signal('acme'), isRollUp: signal(false) } },
         {
           provide: OrgInvolvementAnalyticsService,
           useValue: {
@@ -488,7 +666,8 @@ describe('OrgOverviewInvolvementComponent organization scope', () => {
               }),
           },
         },
-        { provide: OrgLensTrainingService, useValue: { getTrainingStats: () => of(TRAINING_STATS) } },
+        { provide: OrgLensViewModeService, useValue: { hiddenPages } },
+        { provide: OrgLensTrainingService, useValue: { getTrainingStats: () => of(TRAINING_STATS), getTrainingMonthly: () => of(TRAINING_MONTHLY) } },
       ],
     });
     // The real template, without the chart cards jsdom cannot draw.
@@ -552,7 +731,8 @@ describe('OrgOverviewInvolvementComponent in a family roll-up', () => {
           },
         },
         { provide: OrgInvolvementAnalyticsService, useValue: analytics },
-        { provide: OrgLensTrainingService, useValue: { getTrainingStats } },
+        { provide: OrgLensViewModeService, useValue: { hiddenPages } },
+        { provide: OrgLensTrainingService, useValue: { getTrainingStats, getTrainingMonthly: () => of(TRAINING_MONTHLY) } },
       ],
     });
     if (template) {
@@ -632,22 +812,36 @@ describe('OrgOverviewInvolvementComponent in a family roll-up', () => {
     expect(router.parseUrl(router.url).queryParamMap.get('company')).toBe(ALPHA.accountId);
   });
 
-  it('opens Training & Certification for the company the address picks', async () => {
+  it('opens Training & Certification, on its Certifications tab, for the company the address picks', async () => {
     const { fixture } = await buildRollUp(`/company/${ROLL_UP_KEY}/overview?company=${ZETA.accountId}`);
-    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const open = vi.spyOn(OrgOverviewCardDrawerComponent, 'open').mockReturnValue(undefined as never);
 
-    fixture.componentInstance.openTraining();
+    fixture.componentInstance.openCard('org-overview-involvement-card-certified-employees');
 
-    expect(navigate).toHaveBeenCalledWith(['/company', ROLL_UP_KEY, 'training'], { queryParams: { company: ZETA.accountId } });
+    expect(open).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ link: { commands: ['/company', ROLL_UP_KEY, 'training'], queryParams: { tab: 'certifications', company: ZETA.accountId } } })
+    );
+    open.mockRestore();
   });
 
-  it('opens Training & Certification with no query when no company is picked', async () => {
+  it('opens Training & Certification with no company when none is picked, and gives People no link in a roll-up', async () => {
     const { fixture } = await buildRollUp();
-    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const open = vi.spyOn(OrgOverviewCardDrawerComponent, 'open').mockReturnValue(undefined as never);
 
-    fixture.componentInstance.openTraining();
+    fixture.componentInstance.openCard('org-overview-involvement-card-people-with-training-activity');
 
-    expect(navigate).toHaveBeenCalledWith(['/company', ROLL_UP_KEY, 'training']);
+    expect(open).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ link: { commands: ['/company', ROLL_UP_KEY, 'training'], queryParams: {} } })
+    );
+    open.mockRestore();
+    expect(fixture.componentInstance.cardLinks()['org-overview-involvement-card-active-contributors']).toBeNull();
+    expect(fixture.componentInstance.cardLinks()['org-overview-involvement-card-maintainers']).toBeNull();
+    expect(fixture.componentInstance.cardLinks()['org-overview-involvement-card-event-speakers']).toEqual({
+      commands: ['/company', ROLL_UP_KEY, 'events'],
+      queryParams: { tab: 'past', status: 'speaker-accepted' },
+    });
   });
 
   it('clears the Company pick from the address when All companies is chosen', async () => {

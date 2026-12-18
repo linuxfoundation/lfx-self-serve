@@ -153,6 +153,25 @@ describe('PublicProfileHeroRedesignComponent', () => {
     expect(query('hero-bio')?.textContent).toBe(bio);
   });
 
+  it('wraps a long unbroken name, title, company and Bio inside the hero', async () => {
+    const long = 'x'.repeat(200);
+    const { query } = await render({ ...BASIC, Name: long, Title: long, AccountName: long, Bio: `https://example.com/${long}` });
+
+    expect(query('hero-name')?.classList.contains('[overflow-wrap:anywhere]')).toBe(true);
+    for (const testId of ['hero-title', 'hero-company-name']) {
+      expect(query(testId)?.classList.contains('min-w-0')).toBe(true);
+      expect(query(testId)?.classList.contains('[overflow-wrap:anywhere]')).toBe(true);
+    }
+    expect(query('hero-bio')?.classList.contains('break-words')).toBe(true);
+  });
+
+  it('wraps a long unbroken legacy About inside the hero', async () => {
+    const { query } = await render({ ...BASIC, Bio: '' }, `https://example.com/${'x'.repeat(200)}`);
+
+    expect(query('hero-bio')?.classList.contains('hero-about')).toBe(true);
+    expect(query('hero-bio')?.classList.contains('break-words')).toBe(true);
+  });
+
   it('shows no bio block when there is neither a Bio nor an About', async () => {
     const { query } = await render({ ...BASIC, Bio: '' });
 

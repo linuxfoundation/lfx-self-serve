@@ -6,6 +6,7 @@ import type {
   OrgLensFoundationsAndProjectsResponse,
   OrgLensFoundationsSectionState,
   OrgLensMembershipAvailability,
+  OrgOverviewCardLink,
 } from '../interfaces/org-lens.interface';
 
 /** Canonical 13-class membership tier order — used for breakdown rendering and any rank-aware comparator. */
@@ -74,6 +75,59 @@ export const ORG_CONTRIBUTORS_MONTHLY_PEOPLE_VIEW = 'ORG_CONTRIBUTORS_MONTHLY_PE
 
 export const ORG_OVERVIEW_COMPANY_QUERY_PARAM = 'company';
 
+/** The panel note of the Event Attendees card: the Events page counts events, and its Registered status leaves out events attended without a registration. */
+export const ORG_OVERVIEW_ATTENDEES_PAGE_NOTE =
+  'The Events page lists events, not people, and its Registered status leaves out events people attended without registering, so its totals differ from this number.';
+
+/** The panel note of the Event Speakers card: the Events page counts events, not people. */
+export const ORG_OVERVIEW_EVENTS_PAGE_NOTE = 'The Events page lists events, not people, so its totals differ from this number.';
+
+/** The panel note of a CDP company's Events and Training cards: its page covers a longer period and does not show the card's figure. */
+export const ORG_OVERVIEW_CDP_PAGE_NOTE = "This company's page covers a longer period and does not show this figure, so its totals differ from this number.";
+
+/**
+ * Where each Overview involvement card opens (epic #7355, story #7356), keyed by the card's testId: the Company Lens page, the
+ * query that lands on the tab or filter behind the number, and whether a CDP company's section of that name reads the query.
+ * No `?range=`: the cards count in the Past 2 years window, every destination's default, so the page's headline matches.
+ * `maintainers=only` is read by the People Contributors tab once the Maintainers filter lands (#7359); until then it is ignored.
+ */
+export const ORG_OVERVIEW_CARD_LINKS: Readonly<Record<string, OrgOverviewCardLink>> = {
+  'org-overview-involvement-card-active-contributors': {
+    page: 'people',
+    query: { tab: 'contributors' },
+    cdpReadsQuery: true,
+    footerLabel: 'View contributors',
+  },
+  'org-overview-involvement-card-maintainers': {
+    page: 'people',
+    query: { tab: 'contributors', maintainers: 'only' },
+    cdpReadsQuery: true,
+    footerLabel: 'View maintainers',
+  },
+  'org-overview-involvement-card-event-attendees': {
+    page: 'events',
+    query: { tab: 'past', status: 'registered' },
+    cdpReadsQuery: false,
+    footerLabel: 'View past events',
+    note: ORG_OVERVIEW_ATTENDEES_PAGE_NOTE,
+  },
+  'org-overview-involvement-card-event-speakers': {
+    page: 'events',
+    query: { tab: 'past', status: 'speaker-accepted' },
+    cdpReadsQuery: false,
+    footerLabel: 'View past events',
+    note: ORG_OVERVIEW_EVENTS_PAGE_NOTE,
+  },
+  'org-overview-involvement-card-certified-employees': {
+    page: 'training',
+    query: { tab: 'certifications' },
+    cdpReadsQuery: false,
+    footerLabel: 'View certifications',
+  },
+  'org-overview-involvement-card-training-enrollments': { page: 'training', query: { tab: 'trainings' }, cdpReadsQuery: false, footerLabel: 'View trainings' },
+  'org-overview-involvement-card-people-with-training-activity': { page: 'training', query: {}, cdpReadsQuery: false, footerLabel: 'View training' },
+};
+
 export const ORG_OVERVIEW_ROLL_UP_SCOPE_LOCALS_KEY = 'orgOverviewRollUpScope';
 
 export const ORG_OVERVIEW_ROLL_UP_TOTALS_NOTE = 'A person in more than one company is counted once in the totals.';
@@ -103,3 +157,17 @@ export const ORG_LENS_PROJECT_ORG_VALUE_EXCLUDING_COLUMN = 'ORG_VALUE_EXCLUDING_
 
 /** Project Detail's sparkline series (METRIC_KEY) of maintainer roles, drawn on the Maintainer roles card (lfx-self-serve#4605). */
 export const ORG_LENS_PROJECT_MAINTAINER_ROLES_METRIC_KEY = 'maintainer-roles';
+
+/** Page size of the Projects tile panel. */
+export const ORG_LENS_PROJECTS_PANEL_PAGE_SIZE = 50;
+
+/** The dot colour of each influence bucket in the Projects tile panel. */
+export const ORG_LENS_INFLUENCE_DOT_CLASS: Record<'Leading' | 'Contributing' | 'Participating' | 'Silent', string> = {
+  Leading: 'bg-emerald-700',
+  Contributing: 'bg-blue-500',
+  Participating: 'bg-amber-500',
+  Silent: 'bg-gray-400',
+};
+
+/** Names that stand in for a missing one; a seat holder whose name parts are all one of these has no real name. */
+export const ORG_LENS_PLACEHOLDER_SEAT_NAME = /^(unknown|unknown member|n\/a|none|null|-|—)$/i;

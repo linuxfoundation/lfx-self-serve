@@ -30,6 +30,9 @@ import { AboutMeFormComponent } from '../about-me-form/about-me-form.component';
 import { CommunityEventFormComponent } from '../community-event-form/community-event-form.component';
 import { TravelExpensesFormComponent } from '../travel-expenses-form/travel-expenses-form.component';
 import {
+  MY_EVENTS_SALESFORCE_ERROR_TOAST_KEY,
+  MY_EVENTS_SALESFORCE_ID_MISSING_MESSAGE,
+  SALESFORCE_ID_NOT_FOUND_ERROR,
   TRAVEL_FUND_EMAIL_NOT_VERIFIED_ERROR,
   TRAVEL_FUND_EMAIL_NOT_VERIFIED_ON_SUBMIT_MESSAGE,
   TRAVEL_FUND_GITHUB_ACCOUNT_NOT_LINKED_ERROR,
@@ -183,11 +186,10 @@ export class TravelFundApplicationDialogComponent {
   public onSubmitApplication(): void {
     const event = this.selectedEvent();
     const aboutMe = this.aboutMeData();
-    const userId = this.userService.apiGatewayUserId();
 
     const communityEvent = this.isCommunityEvent() ? this.communityEventData() : null;
 
-    if (!event || !aboutMe || !userId || this.impersonating() || (this.isCommunityEvent() && !communityEvent)) return;
+    if (!event || !aboutMe || this.impersonating() || (this.isCommunityEvent() && !communityEvent)) return;
 
     this.submitting.set(true);
 
@@ -197,7 +199,6 @@ export class TravelFundApplicationDialogComponent {
       eventName,
       ...(communityEvent ? { communityEvent } : {}),
       termsAccepted: this.termsAccepted(),
-      userId,
       aboutMe,
       expenses: this.expensesData() ?? {
         airfareCost: 0,
@@ -235,6 +236,10 @@ export class TravelFundApplicationDialogComponent {
           }
           if (error instanceof HttpErrorResponse && error.error?.code === TRAVEL_FUND_EMAIL_NOT_VERIFIED_ERROR) {
             this.onEmailNotVerified();
+            return;
+          }
+          if (error instanceof HttpErrorResponse && error.error?.code === SALESFORCE_ID_NOT_FOUND_ERROR) {
+            this.onSalesforceIdMissing();
             return;
           }
           this.messageService.add({
@@ -298,6 +303,21 @@ export class TravelFundApplicationDialogComponent {
     this.messageService.add({ severity: 'error', summary: 'Email Not Verified', detail: TRAVEL_FUND_EMAIL_NOT_VERIFIED_ON_SUBMIT_MESSAGE });
     this.step.set('about-me');
     this.aboutMeForm()?.reloadEmails();
+  }
+
+  /** The server couldn't resolve the applicant's Salesforce ID from their token: point them at support (#6983). */
+  private onSalesforceIdMissing(): void {
+    this.messageService.add({
+      key: MY_EVENTS_SALESFORCE_ERROR_TOAST_KEY,
+      severity: 'error',
+      summary: 'Error',
+      detail: MY_EVENTS_SALESFORCE_ID_MISSING_MESSAGE,
+      data: { showSupport: true },
+      closable: true,
+      // Sticky: the Contact Support CTA is the only remediation path — a 3s auto-dismiss
+      // (PrimeNG default life) would remove it before most users finish reading.
+      sticky: true,
+    });
   }
 
   /** Reopens a saved application on its event and step; the step's forms start from the saved answers. */

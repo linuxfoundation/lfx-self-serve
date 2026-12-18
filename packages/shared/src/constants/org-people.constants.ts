@@ -19,6 +19,8 @@ import type {
   OrgEmploymentFilter,
   OrgEmploymentOption,
   OrgEventAttendeesResponse,
+  OrgMaintainersFilter,
+  OrgMaintainersOption,
   OrgPeopleRelation,
   OrgScopeFilter,
   OrgScopeOption,
@@ -194,6 +196,25 @@ export const ORG_TEAM_MEMBERS_OPTIONS: readonly OrgTeamMembersOption[] = [
   { label: 'Exclude team members', value: 'exclude' },
   { label: 'Include team members', value: 'include' },
 ] as const;
+
+/**
+ * Maintainers filter on People → Contributors (lfx-self-serve#7359): `only` narrows the list to people holding at least
+ * one maintainer role (ORG_MAINTAINER_ROLES, the same roles, window and team-member rule as the tab's Maintainer roles
+ * stat). The Overview's Maintainer roles card links to it as `?tab=contributors&maintainers=only`.
+ */
+export const ORG_MAINTAINERS_OPTIONS: readonly OrgMaintainersOption[] = [
+  { label: 'All contributors', value: 'all' },
+  { label: 'Maintainers only', value: 'only' },
+] as const;
+
+/** Default maintainers filter — everyone; the URL drops `?maintainers=` when it is active. */
+export const DEFAULT_ORG_MAINTAINERS: OrgMaintainersFilter = 'all';
+
+/** URL query parameter of the maintainers filter. */
+export const ORG_MAINTAINERS_QUERY_PARAM = 'maintainers';
+
+/** Accessible label of the maintainers filter. */
+export const ORG_MAINTAINERS_LABEL = 'Maintainers';
 
 /** Default team members filter — the URL drops `?teamMembers=` when it is active. */
 export const DEFAULT_ORG_TEAM_MEMBERS: OrgTeamMembersFilter = 'exclude';

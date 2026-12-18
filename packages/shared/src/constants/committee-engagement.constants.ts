@@ -6,6 +6,7 @@
 import type { CommitteeEngagementClassification, CommitteeEngagementWindow } from '../interfaces/committee-engagement.interface';
 import type { TagSeverity } from '../interfaces/components.interface';
 import type { FilterPillOption } from '../interfaces/dashboard-metric.interface';
+import type { UiTone } from '../interfaces/uikit.interface';
 
 /**
  * Time windows the committee-member engagement warehouse model is built for (LFXV2-1705), and
@@ -77,4 +78,15 @@ export const COMMITTEE_ENGAGEMENT_CLASSIFICATION_TAG_SEVERITY: Record<CommitteeE
   New: 'secondary',
   Emeritus: 'secondary',
   'LF Staff': 'secondary',
+};
+
+/** Badge tone per engagement classification on the redesigned group Members table; seat states stay neutral. */
+export const GROUP_ENGAGEMENT_TONE: Record<CommitteeEngagementClassification, UiTone> = {
+  High: 'success',
+  Medium: 'accent',
+  Low: 'warning',
+  Inactive: 'danger',
+  New: 'neutral',
+  Emeritus: 'neutral',
+  'LF Staff': 'neutral',
 };

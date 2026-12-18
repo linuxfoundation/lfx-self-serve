@@ -101,19 +101,24 @@
                   type="button"
                   data-testid="project-detail-health-badge"
                   class="rounded bg-transparent p-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                  [attr.aria-label]="heroHealthAriaLabel()"
+                  [attr.aria-label]="heroHealthBadgeAriaLabel()"
                   aria-haspopup="dialog"
                   [attr.aria-expanded]="heroHealthPopup.isOpen()"
+                  [class.cursor-pointer]="h.lfxInsightsUrl"
                   (mouseenter)="heroHealthPopup.show($event)"
                   (mouseleave)="heroHealthPopup.scheduleHide()"
                   (focus)="heroHealthPopup.show($event)"
                   (blur)="heroHealthPopup.scheduleHide()"
-                  (click)="heroHealthPopup.show($event)"
-                  (keydown.enter)="heroHealthPopup.showAndFocus($event)"
-                  (keydown.space)="$event.preventDefault(); heroHealthPopup.showAndFocus($event)">
+                  (click)="openInsights(h.lfxInsightsUrl)">
                   <span class="inline-flex px-2.5 py-1 rounded-full text-xs font-semibold" [style.backgroundColor]="hm.bg" [style.color]="hm.text">{{
                     hm.label
                   }}</span>
+                  @if (h.lfxInsightsUrl) {
+                    <i
+                      class="fa-light fa-arrow-up-right-from-square ml-1.5 text-xs text-gray-500"
+                      aria-hidden="true"
+                      data-testid="project-detail-health-badge-icon"></i>
+                  }
                 </button>
                 <lfx-org-health-popup
                   #heroHealthPopup
@@ -122,7 +127,8 @@
                   [maxScore]="h.healthMaxScore"
                   [maintainer]="h.healthMaintainer"
                   [security]="h.healthSecurity"
-                  [development]="h.healthDevelopment" />
+                  [development]="h.healthDevelopment"
+                  [footerHint]="h.lfxInsightsUrl ? 'Click to view this project on LFX Insights (opens in a new tab)' : null" />
               </span>
             }
           </div>

@@ -12694,7 +12694,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"express@npm:^4.18.2, express@npm:^4.22.1":
+"express@npm:^4.22.1, express@npm:^4.22.2":
   version: 4.22.3
   resolution: "express@npm:4.22.3"
   dependencies:
@@ -15554,7 +15554,7 @@ __metadata:
     esbuild: "npm:0.28.1"
     eslint: "npm:^9.39.1"
     exceljs: "npm:4.4.0"
-    express: "npm:^4.18.2"
+    express: "npm:^4.22.2"
     express-openid-connect: "npm:^2.19.2"
     express-rate-limit: "npm:^8.3.2"
     form-data: "npm:^4.0.4"

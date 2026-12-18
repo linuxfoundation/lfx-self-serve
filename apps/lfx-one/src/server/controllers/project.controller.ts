@@ -1467,6 +1467,7 @@ export class ProjectController {
    */
   private toPublicCalendarMeeting(meeting: Meeting | PastMeeting, publicCommitteeUids: ReadonlySet<string>, withDescription: boolean): PublicCalendarMeeting {
     const pastRow = meeting as Partial<PastMeeting>;
+    const liveRow = meeting as Partial<Meeting>;
     const recurrence = meeting.recurrence;
     return {
       id: meeting.id,
@@ -1499,6 +1500,7 @@ export class ProjectController {
         status: occurrence.status,
       })),
       cancelled_occurrences: meeting.cancelled_occurrences,
+      next_occurrence_start_time: liveRow.next_occurrence_start_time || undefined,
       scheduled_start_time: pastRow.scheduled_start_time,
       meeting_and_occurrence_id: pastRow.meeting_and_occurrence_id,
       // Restricted to committees the public group directory lists, and UIDs only. A PUBLIC meeting can be

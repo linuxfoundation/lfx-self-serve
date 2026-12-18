@@ -46,6 +46,16 @@ export class ProjectClaAccessService {
     }
   }
 
+  public async canConnectGitlabGroups(req: Request, projectSfid: string): Promise<boolean> {
+    return (await this.gitlabGroupPermissions(req, projectSfid)).create;
+  }
+
+  // An unreadable ACS answer rejects as unavailable rather than reading as a refusal, so the GitLab tab stays retryable.
+  public async gitlabGroupPermissions(req: Request, projectSfid: string): Promise<{ view: boolean; create: boolean }> {
+    const permissions = await this.checkPermissions(req, projectSfid);
+    return { view: permissions.gitlabOrganizationsView === true, create: permissions.gitlabOrganizationsCreate === true };
+  }
+
   private async checkPermissions(req: Request, projectSfid: string): Promise<ProjectClaPermissions> {
     const operation = 'check_project_cla_permissions';
     try {

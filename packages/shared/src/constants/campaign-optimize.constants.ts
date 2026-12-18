@@ -116,10 +116,9 @@ export const CAMPAIGN_AUDIENCE_FAILED_MESSAGE = 'The audience read failed. Try a
  * campaign-service's `localCampaignRefMethod` calls (`design/connection.go`). The id is a query
  * parameter upstream, so this refuses early what upstream would refuse with a 400.
  *
- * Google Ads is absent: its resolve is internal to the keyword actions and has no BFF route.
- * LinkedIn's is the decoder Pattern of `resolve-linkedin-ads-campaign` and Microsoft's that of
- * `resolve-microsoft-ads-campaign` (each a positive int64 with no leading zero; upstream also refuses
- * one past int64 with 400).
+ * LinkedIn's is the decoder Pattern of `resolve-linkedin-ads-campaign`, Microsoft's that of
+ * `resolve-microsoft-ads-campaign` and Google's that of `resolve-google-ads-campaign` (#7380, the adopt
+ * dialog's check): each a positive int64 with no leading zero; upstream also refuses one past int64 with 400.
  */
 export const CAMPAIGN_REF_ID_PATTERNS: Readonly<Record<CampaignRefPlatform, RegExp>> = {
   'meta-ads': /^[1-9][0-9]{0,31}$/,
@@ -127,14 +126,15 @@ export const CAMPAIGN_REF_ID_PATTERNS: Readonly<Record<CampaignRefPlatform, RegE
   'twitter-ads': /^[A-Za-z0-9]{1,64}$/,
   'linkedin-ads': /^[1-9][0-9]{0,18}$/,
   'microsoft-ads': /^[1-9][0-9]{0,18}$/,
+  'google-ads': /^[1-9][0-9]{0,18}$/,
 };
 
 /** The campaign-ref platforms whose ids are int64 upstream, so must also be within its range. */
-export const CAMPAIGN_REF_INT64_PLATFORMS: ReadonlySet<CampaignRefPlatform> = new Set<CampaignRefPlatform>(['linkedin-ads', 'microsoft-ads']);
+export const CAMPAIGN_REF_INT64_PLATFORMS: ReadonlySet<CampaignRefPlatform> = new Set<CampaignRefPlatform>(['linkedin-ads', 'microsoft-ads', 'google-ads']);
 
 /**
  * Whether a platform campaign id passes the campaign-ref resolve's id rule. The pattern is the shape;
- * LinkedIn's and Microsoft's ids must also be within int64 (upstream refuses one past 9223372036854775807 with 400),
+ * LinkedIn's, Microsoft's and Google's ids must also be within int64 (upstream refuses one past 9223372036854775807 with 400),
  * which a regex states badly, so that range is checked arithmetically.
  */
 export function isValidCampaignRefId(platform: CampaignRefPlatform, value: unknown): boolean {
@@ -162,9 +162,9 @@ export const CAMPAIGN_REF_PLATFORMS_PENDING_UPSTREAM: ReadonlySet<CampaignRefPla
 export const REDDIT_KEYWORDS_WINDOWS = MICROSOFT_KEYWORDS_WINDOWS;
 
 /**
- * The platforms the BFF lets a caller ADOPT an existing campaign on. campaign-service's
- * `adopt-campaign` also accepts `google-ads`; that is left to the Google Ads owner and refused here
- * until they wire it. LinkedIn joined with campaign-service #318.
+ * The platforms the BFF lets a caller ADOPT an existing campaign on: every platform campaign-service's
+ * `adopt-campaign` accepts. LinkedIn joined with campaign-service #318, Google Ads with #7380. An
+ * adopted campaign can be paused from LFX One but not resumed, on every platform.
  */
 export const CAMPAIGN_ADOPT_PLATFORMS: ReadonlySet<CampaignAdoptPlatform> = new Set<CampaignAdoptPlatform>([
   'microsoft-ads',
@@ -172,6 +172,7 @@ export const CAMPAIGN_ADOPT_PLATFORMS: ReadonlySet<CampaignAdoptPlatform> = new 
   'reddit-ads',
   'twitter-ads',
   'linkedin-ads',
+  'google-ads',
 ]);
 
 /**
@@ -187,6 +188,9 @@ export const ADOPT_PLATFORM_CAMPAIGN_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
  * checked here as well as upstream.
  */
 export const META_AD_SET_ID_PATTERN = /^[1-9][0-9]{0,31}$/;
+
+/** A Meta ad id: the same shape (`toggle-meta-ad-status` `ad_id`), interpolated into the upstream path too. */
+export const META_AD_ID_PATTERN = META_AD_SET_ID_PATTERN;
 
 /** The ad-set statuses `toggle-meta-ad-set-status` accepts, in Meta's own vocabulary. */
 export const META_AD_SET_STATUSES: ReadonlySet<MetaAdSetStatus> = new Set<MetaAdSetStatus>(['ACTIVE', 'PAUSED']);
@@ -259,6 +263,35 @@ export const META_AD_SET_STATUS_UNCONFIRMED_OUTCOME: CampaignLeverUnconfirmedOut
   message: META_AD_SET_STATUS_OUTCOME_UNCONFIRMED,
   marker: /\bunconfirmed\b|\bstatus was changed\b/i,
 };
+
+/**
+ * The `code` the BFF answers when ONE AD's status change (`toggle-meta-ad-status`) may or may not
+ * have reached Meta. The per-ad lever answers with the ad-set lever's words ("unconfirmed", "the
+ * ad's status was changed on Meta, but ..."), so it is classified with the same marker.
+ */
+export const META_AD_STATUS_UNCONFIRMED_CODE = 'META_AD_STATUS_UNCONFIRMED';
+
+/** What the BFF says alongside `META_AD_STATUS_UNCONFIRMED_CODE`. */
+export const META_AD_STATUS_OUTCOME_UNCONFIRMED =
+  'The ad status change could not be confirmed and may or may not have been applied. Reload the ads to verify before retrying.';
+
+/** How the BFF classifies a failed per-ad status change: the ad-set lever's marker, the ad's words. */
+export const META_AD_STATUS_UNCONFIRMED_OUTCOME: CampaignLeverUnconfirmedOutcome = {
+  code: META_AD_STATUS_UNCONFIRMED_CODE,
+  message: META_AD_STATUS_OUTCOME_UNCONFIRMED,
+  marker: META_AD_SET_STATUS_UNCONFIRMED_OUTCOME.marker,
+};
+
+/**
+ * The `code` the BFF answers when an ad's status change is CONFIRMED on Meta but campaign-service
+ * could not confirm its deliberate-pause record (its answered 503 says it "could not be confirmed",
+ * matched by `META_AD_SET_PAUSE_RECORD_UNCONFIRMED_MARKER`).
+ */
+export const META_AD_PAUSE_RECORD_UNCONFIRMED_CODE = 'META_AD_PAUSE_RECORD_UNCONFIRMED';
+
+/** What the BFF says alongside `META_AD_PAUSE_RECORD_UNCONFIRMED_CODE`. */
+export const META_AD_PAUSE_RECORD_OUTCOME_UNCONFIRMED =
+  "The ad's status on Meta is as requested, but whether the campaign's deliberate-pause record was updated could not be confirmed. Reload the ads and check Deliberately paused before resuming the campaign.";
 
 /** How the BFF classifies a failed keyword removal: the unconfirmed arm says "are unconfirmed", the definite one "could not be removed". */
 export const KEYWORD_TARGETING_REMOVAL_UNCONFIRMED_OUTCOME: CampaignLeverUnconfirmedOutcome = {
@@ -405,6 +438,12 @@ export const CAMPAIGN_LIVE_COST_LABELS = {
   usd: 'Cost (USD)',
   account: 'Cost (ad account currency)',
 } as const;
+
+/**
+ * The live conversion value counter's label (#7381). campaign-service reports the value in the ad
+ * account's own currency and does not name it, so the label says so rather than printing a symbol.
+ */
+export const CAMPAIGN_LIVE_CONVERSION_VALUE_LABEL = 'Conv. value (ad account currency)';
 
 /** The window a row's live counters cover, in words, keyed by campaign-service's `window`. */
 export const CAMPAIGN_LIVE_METRICS_WINDOW_PHRASES: Readonly<Record<CampaignMetricsWindow, string>> = {
@@ -892,6 +931,26 @@ export const META_AD_UNLISTED_NOTE = 'Not listed by Meta (deleted, archived, or 
 
 /** The creative cell when neither the creative's name nor its id is reported. */
 export const META_AD_CREATIVE_NOT_REPORTED = 'Creative not reported';
+
+/**
+ * What the panel says when an ad's change may or may not have reached Meta. Never retried here. It
+ * does not claim the re-read landed: the Ads section may still be loading, have failed, or be collapsed.
+ */
+export const META_AD_UNCONFIRMED_MESSAGE =
+  "The ad status change may or may not have been applied — reload to verify. The ads are re-read below: expand the ad set and check the ad's status and Deliberately paused there (Retry if the read fails) before trying again.";
+
+/** What the panel says for a 412 on an ad's change: nothing was changed. */
+export const META_AD_CONFLICT_MESSAGE =
+  'This campaign changed since it was loaded, and nothing was changed. The ads are re-read below; refresh the campaign list before trying again.';
+
+/** What the panel says for a refusal of an ad's change whose response carried no readable message. */
+export const META_AD_FAILURE_FALLBACK = "The ad's status could not be changed.";
+
+/** Why a paused ad outside the ad set created here offers no Resume: campaign-service activates only that ad set's ads. */
+export const META_AD_RESUME_ELSEWHERE_REASON = 'Only ads of the ad set created here can be resumed here; resume this one in Meta Ads Manager.';
+
+/** Why an ad offers no action (deleted, archived, unreported, or no longer listed by Meta). */
+export const META_AD_NO_ACTION_REASON = 'This ad cannot be paused or resumed.';
 
 // --- Keyword targeting panel (Reddit and X) ----------------------------------
 

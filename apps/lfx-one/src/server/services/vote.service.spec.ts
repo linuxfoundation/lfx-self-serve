@@ -62,6 +62,7 @@ const {
   addAccessToResources,
   checkSingleAccessStrict,
   assertVoteWrite,
+  getVoteWriteAccess,
   sendEmail,
 } = vi.hoisted(() => ({
   proxyRequest: vi.fn(),
@@ -80,6 +81,7 @@ const {
   addAccessToResources: vi.fn(async (_req: unknown, resources: unknown[]) => resources),
   checkSingleAccessStrict: vi.fn(async () => false),
   assertVoteWrite: vi.fn(),
+  getVoteWriteAccess: vi.fn<(...args: unknown[]) => Promise<Map<string, boolean>>>(async () => new Map()),
   sendEmail: vi.fn(),
 }));
 
@@ -96,13 +98,19 @@ vi.mock('@lfx-one/shared/utils', async () => {
   );
   const { maskIdentifierForLogs } = await vi.importActual<typeof import('@lfx-one/shared/utils/email.utils')>('@lfx-one/shared/utils/email.utils');
   const { escapeHtml } = await vi.importActual<typeof import('@lfx-one/shared/utils/html-utils')>('@lfx-one/shared/utils/html-utils');
+  // The real #6221 list-outcome builder, so the outcomes route is tested against the rule the list shows.
+  const { buildVoteListOutcome, countVoteListOutcomeStates } = await vi.importActual<typeof import('@lfx-one/shared/utils/vote-list-outcome.utils')>(
+    '@lfx-one/shared/utils/vote-list-outcome.utils'
+  );
   return {
     buildVoteGroupFilterClauses,
+    buildVoteListOutcome,
     computeIsFoundation,
     compareVotesByRecency,
     sortVotesBySort,
     computeResultPercentage,
     countVotesByStatus,
+    countVoteListOutcomeStates,
     getVoteQuorumProgress,
     isVoteBelowQuorumClosingSoon,
     isVoteClosingSoon,
@@ -150,7 +158,7 @@ vi.mock('./email.service', () => ({
     public sendEmail = sendEmail;
   },
 }));
-vi.mock('../helpers/vote-write-access.helper', () => ({ assertVoteWrite }));
+vi.mock('../helpers/vote-write-access.helper', () => ({ assertVoteWrite, getVoteWriteAccess }));
 vi.mock('../helpers/entity-project-enrichment.helper', () => ({
   fetchEntityProject,
   toEntityProjectFields,
@@ -1332,6 +1340,132 @@ describe('VoteService', () => {
 
         expect(await service.getVoteResults(req, RESULTS_UID, nonWriter)).toEqual(heldPayload);
       });
+    });
+  });
+
+  describe('getVoteOutcomes (#6221)', () => {
+    const [WRITER_UID, VOTER_UID, OTHER_UID] = ['v-outcome-writer', 'v-outcome-voter', 'v-outcome-other'];
+    const invitedRow = { uid: 'vr-outcome', vote_uid: VOTER_UID, voter_removed: false };
+    const endedVote = (uid: string, overrides: Record<string, unknown> = {}) => ({
+      ...voteFixture,
+      uid,
+      status: 'ended',
+      poll_type: PollType.GENERIC,
+      pseudo_anonymity: false,
+      poll_questions: [{ question_id: 'q-1' }],
+      ...overrides,
+    });
+    const countResults = (overrides: Record<string, unknown> = {}) => ({
+      poll_results: [
+        {
+          question: {
+            question_id: 'q-1',
+            prompt: 'Pick one',
+            type: 'single_choice',
+            choices: [
+              { choice_id: 'c-a', choice_text: 'Option A' },
+              { choice_id: 'c-b', choice_text: 'Option B' },
+            ],
+          },
+          generic_choice_votes: [
+            { choice_id: 'c-a', vote_count: 3, percentage: 75 },
+            { choice_id: 'c-b', vote_count: 1, percentage: 25 },
+          ],
+        },
+      ],
+      comment_results: [{ prompt: { prompt_id: 'p-1', prompt: 'Why?' }, responses: [{ comment_text: 'Synthetic comment' }] }],
+      num_recipients: 5,
+      num_votes_cast: 4,
+      num_abstained: 0,
+      poll_end_time: '2026-10-10T18:00:00Z',
+      ...overrides,
+    });
+    const finalEntry = (uid: string) => ({ uid, state: 'final', tag: 'decided', tally: 'Winner: Option A' });
+    const unavailable = (uid: string) => ({ uid, state: 'unavailable', tag: null, tally: null });
+    /** Routes each vote's lookup and results read by uid; an Error value is thrown. */
+    const mockVotes = (byUid: Record<string, { vote: unknown; results: unknown }>) =>
+      proxyRequest.mockImplementation(async (_req: unknown, _service: unknown, path: string) => {
+        const uid = path.split('/')[2];
+        const value = path.endsWith('/results') ? byUid[uid].results : byUid[uid].vote;
+        if (value instanceof Error) throw value;
+        return value;
+      });
+    const writers = (...uids: string[]) => new Map([WRITER_UID, VOTER_UID, OTHER_UID].map((uid) => [uid, uids.includes(uid)]));
+
+    beforeEach(() => {
+      vi.spyOn(service, 'getMyVoteResponse').mockResolvedValue(invitedRow as never);
+    });
+
+    it('checks writer access once for every uid and returns compact outcomes in request order', async () => {
+      getVoteWriteAccess.mockResolvedValue(writers(WRITER_UID));
+      mockVotes({
+        [WRITER_UID]: { vote: endedVote(WRITER_UID), results: countResults() },
+        [VOTER_UID]: { vote: endedVote(VOTER_UID), results: countResults() },
+      });
+
+      const response = await service.getVoteOutcomes(req, [VOTER_UID, WRITER_UID]);
+
+      expect(getVoteWriteAccess).toHaveBeenCalledTimes(1);
+      expect(getVoteWriteAccess).toHaveBeenCalledWith(req, [VOTER_UID, WRITER_UID], 'get_vote_outcomes');
+      expect(response).toEqual({ outcomes: [finalEntry(VOTER_UID), finalEntry(WRITER_UID)] });
+      expect(JSON.stringify(response)).not.toContain('Synthetic comment');
+      // Only the non-writer goes through the invitation gate.
+      expect(service.getMyVoteResponse).toHaveBeenCalledTimes(1);
+      expect(service.getMyVoteResponse).toHaveBeenCalledWith(req, VOTER_UID);
+    });
+
+    it('reads held pseudo-anonymous results as held', async () => {
+      getVoteWriteAccess.mockResolvedValue(writers(WRITER_UID));
+      mockVotes({ [WRITER_UID]: { vote: endedVote(WRITER_UID, { pseudo_anonymity: true }), results: countResults({ results_held: true }) } });
+
+      expect(await service.getVoteOutcomes(req, [WRITER_UID])).toEqual({ outcomes: [{ uid: WRITER_UID, state: 'held', tag: null, tally: null }] });
+    });
+
+    it('marks a vote the results gate refuses as unavailable, logged at DEBUG', async () => {
+      vi.mocked(service.getMyVoteResponse).mockResolvedValue(null);
+      mockVotes({ [VOTER_UID]: { vote: endedVote(VOTER_UID), results: countResults() } });
+
+      expect(await service.getVoteOutcomes(req, [VOTER_UID])).toEqual({ outcomes: [unavailable(VOTER_UID)] });
+      expect(proxyRequest.mock.calls.some(([, , path]) => String(path).endsWith('/results'))).toBe(false);
+      expect(logger.debug).toHaveBeenCalledWith(req, 'get_vote_outcomes', expect.any(String), { vote_uid: VOTER_UID, status_code: 403 });
+      expect(logger.warning).not.toHaveBeenCalled();
+    });
+
+    it('reads an ended named vote with no per-question results like one with no votes cast', async () => {
+      getVoteWriteAccess.mockResolvedValue(writers(WRITER_UID));
+      mockVotes({
+        [WRITER_UID]: { vote: endedVote(WRITER_UID, { poll_type: PollType.MAJORITY }), results: countResults({ poll_results: [], num_votes_cast: 0 }) },
+      });
+
+      expect(await service.getVoteOutcomes(req, [WRITER_UID])).toEqual({
+        outcomes: [{ uid: WRITER_UID, state: 'final', tag: 'did_not_pass', tally: 'No votes cast' }],
+      });
+    });
+
+    it("marks a writer's vote that has not ended as unavailable", async () => {
+      getVoteWriteAccess.mockResolvedValue(writers(WRITER_UID));
+      mockVotes({ [WRITER_UID]: { vote: endedVote(WRITER_UID, { status: 'active' }), results: countResults() } });
+
+      expect(await service.getVoteOutcomes(req, [WRITER_UID])).toEqual({ outcomes: [unavailable(WRITER_UID)] });
+    });
+
+    it('keeps the rest of the batch when one vote fails, logging that vote at WARN', async () => {
+      const upstream = new MicroserviceError('Upstream failed', 500, 'UPSTREAM_ERROR', { operation: 'get_vote_results' });
+      getVoteWriteAccess.mockResolvedValue(writers(WRITER_UID, OTHER_UID));
+      mockVotes({
+        [WRITER_UID]: { vote: endedVote(WRITER_UID), results: countResults() },
+        [OTHER_UID]: { vote: endedVote(OTHER_UID), results: upstream },
+      });
+
+      expect(await service.getVoteOutcomes(req, [OTHER_UID, WRITER_UID])).toEqual({ outcomes: [unavailable(OTHER_UID), finalEntry(WRITER_UID)] });
+      expect(logger.warning).toHaveBeenCalledWith(req, 'get_vote_outcomes', expect.any(String), { vote_uid: OTHER_UID, err: upstream });
+    });
+
+    it('fails the whole request with a 503 when writer access cannot be verified', async () => {
+      getVoteWriteAccess.mockRejectedValue(new MicroserviceError('Access unavailable', 503, 'ACCESS_CHECK_UNAVAILABLE'));
+
+      await expect(service.getVoteOutcomes(req, [WRITER_UID])).rejects.toMatchObject({ statusCode: 503, code: 'ACCESS_CHECK_UNAVAILABLE' });
+      expect(proxyRequest).not.toHaveBeenCalled();
     });
   });
 

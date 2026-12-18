@@ -1,0 +1,16 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<button
+  type="button"
+  class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-gray-500 hover:text-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+  [pTooltip]="text()"
+  tooltipPosition="top"
+  tooltipEvent="both"
+  tooltipStyleClass="max-w-xs text-xs"
+  [attr.aria-label]="ariaLabel()"
+  [attr.aria-describedby]="descriptionId()"
+  [attr.data-testid]="testId()">
+  <i class="fa-light fa-circle-info text-sm" aria-hidden="true"></i>
+</button>
+<span class="sr-only" [id]="descriptionId()">{{ text() }}</span>

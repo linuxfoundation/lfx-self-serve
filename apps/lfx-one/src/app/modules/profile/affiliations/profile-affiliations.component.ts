@@ -1,7 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, Signal } from '@angular/core';
+import { isPlatformBrowser } from '@angular/common';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, PLATFORM_ID, signal, Signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ButtonComponent } from '@components/button/button.component';
 import { CardComponent } from '@components/card/card.component';
@@ -58,6 +59,7 @@ export class ProfileAffiliationsComponent {
   // Read-only when impersonating — affiliation mutations act on the real account and are blocked server-side.
   public readonly impersonating = this.userService.impersonating;
   private readonly projectService = inject(ProjectService);
+  private readonly platformId = inject(PLATFORM_ID);
 
   public readonly hideHeader = input(false);
   public readonly compact = input(false);
@@ -427,6 +429,11 @@ export class ProfileAffiliationsComponent {
   }
 
   private initApiProjectGroups(): Signal<ProjectGroup[]> {
+    // Browser only (#6983): the four reads are credentialed, so a server-rendered copy can't reach the browser and the
+    // page would fetch them twice. `loading` stays true, so the server renders the skeleton.
+    if (!isPlatformBrowser(this.platformId)) {
+      return signal<ProjectGroup[]>([]);
+    }
     return toSignal(
       forkJoin([
         this.userService.getCdpProjectAffiliations(),

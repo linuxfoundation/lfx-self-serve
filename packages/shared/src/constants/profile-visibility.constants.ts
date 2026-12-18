@@ -47,6 +47,13 @@ export const PROFILE_VISIBILITY_DEFAULTS: Readonly<Record<(typeof PROFILE_VISIBI
 /**
  * Per-key UI metadata for the drawer (label + helper description). `parent` marks a child section so
  * the drawer indents it under `basic`. Labels follow the PublicProfile redesign "Sections" tab.
+ *
+ * Descriptions follow what the user-service generator actually gates (`events/preference.go`): every
+ * upstream `basic.*` field (name, previous-profile photo `LogoURL`, job title, company, Bio, GitHub, LinkedIn) on
+ * `personalInfo`, and the legacy top-level `About` on `aboutMe`. The generator does not read `basic`, which only
+ * switches its two children here. The LFX-uploaded photo (`basic.avatarUrl`) is derived by `projectPublicProfile`
+ * from the username, not read from the artifact, so no switch hides it. Revisit this copy if
+ * https://github.com/linuxfoundation/user-service/issues/1481 changes that gating.
  */
 export const PROFILE_VISIBILITY_SECTIONS: readonly {
   key: (typeof PROFILE_VISIBILITY_KEYS)[number];
@@ -54,9 +61,20 @@ export const PROFILE_VISIBILITY_SECTIONS: readonly {
   description: string;
   parent?: (typeof PROFILE_VISIBILITY_KEYS)[number];
 }[] = [
-  { key: 'basic', name: 'General profile information', description: 'Name, title, affiliation, and avatar shown on your public profile.' },
-  { key: 'aboutMe', name: 'About me', description: 'Your long-form bio.', parent: 'basic' },
-  { key: 'personalInfo', name: 'Personal information', description: 'Location and other personal details.', parent: 'basic' },
+  { key: 'basic', name: 'General profile information', description: 'Groups About me and Personal information. Turning it off hides both.' },
+  {
+    key: 'aboutMe',
+    name: 'About me',
+    description: 'An older About me text from your previous profile. It shows only when your current About me is not shown.',
+    parent: 'basic',
+  },
+  {
+    key: 'personalInfo',
+    name: 'Personal information',
+    description:
+      'Your name, job title, company, About me, and GitHub and LinkedIn links at the top of your public profile. A photo you uploaded in LFX shows even when this is off.',
+    parent: 'basic',
+  },
   { key: 'technical_contribution', name: 'Project contributions', description: 'Commits, pull requests, and issues across projects.' },
   { key: 'community_roles', name: 'Committees & groups', description: 'Committee and group memberships and roles.' },
   { key: 'event_activities', name: 'Event speaking', description: 'Talks and sessions you have presented at events.' },

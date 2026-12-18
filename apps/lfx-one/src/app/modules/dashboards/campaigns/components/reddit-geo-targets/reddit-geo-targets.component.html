@@ -1,0 +1,49 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-2" data-testid="reddit-geo-targets" (focusin)="listLoaded.set(true)">
+  <lfx-ui-combobox
+    #box
+    freeText
+    size="small"
+    [label]="'Countries (' + geoTargets().length + ')'"
+    placeholder="Search countries or enter a country code"
+    emptyText="No country matches"
+    (valueChange)="onAdd($event, box)"
+    data-testid="reddit-geo-targets-add">
+    <!-- The ~250 countries render once the editor first takes focus, so every Reddit mount of the Implement tab does not pay
+         for them (#5980). A first chevron click focuses and opens in one step, before they render; the combobox then highlights
+         the first row that arrives. Kept once loaded. -->
+    @if (listLoaded()) {
+      @for (country of countryOptions(); track country.id) {
+        <lfx-ui-option [value]="country.id" [label]="country.label" />
+      }
+    }
+  </lfx-ui-combobox>
+  <div class="flex flex-wrap items-center gap-2">
+    @for (chip of chips(); track chip.code) {
+      <span
+        class="inline-flex items-center gap-1 rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700"
+        [attr.data-testid]="'reddit-geo-targets-' + chip.code">
+        {{ chip.label }}
+        @if (chip.replaced) {
+          <span class="text-gray-500" [attr.data-testid]="'reddit-geo-targets-replaced-' + chip.code">(replaced by a location)</span>
+        }
+        <button
+          type="button"
+          (click)="onRemove(chip.code)"
+          class="ml-0.5 text-blue-600 hover:text-blue-800"
+          [attr.aria-label]="'Remove ' + chip.label"
+          [attr.data-testid]="'reddit-geo-targets-remove-' + chip.code">
+          <i class="fa-light fa-xmark text-[10px]" aria-hidden="true"></i>
+        </button>
+      </span>
+    }
+  </div>
+  @if (note(); as text) {
+    <p class="text-xs text-gray-500" data-testid="reddit-geo-targets-note">{{ text }}</p>
+  }
+  @if (addError(); as error) {
+    <p role="alert" class="text-xs text-red-600" data-testid="reddit-geo-targets-add-error">{{ error }}</p>
+  }
+</div>

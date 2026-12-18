@@ -82,6 +82,10 @@ export interface MentorshipProgram {
   logoUrl?: string;
   /** True when upstream status is `pending` or `published` and the program has no logo (R12). List rows only. */
   logoMissing?: boolean;
+  /** The Program Admin's "Accept mentor requests" setting. Detail header only. */
+  acceptMentorRequests?: boolean;
+  /** Whether a mentor can ask to join now, as upstream works it out: published, the setting on, and a term that has not ended. Detail header only. */
+  mentorRequestsOpen?: boolean;
   createdOn: string;
   updatedOn: string;
 }
@@ -370,6 +374,11 @@ export interface MentorshipAdminTermOption {
   status: MentorshipTermRowStatus;
 }
 
+/** Body of `PUT /api/mentorship/admin/programs/:programId/mentor-requests`: the "Accept mentor requests" setting to save. */
+export interface MentorshipMentorRequestsSettingRequest {
+  accept: boolean;
+}
+
 /** Payload of `GET /api/mentorship/admin/programs/:programId`: the header, the four tab counts and the term options. */
 export interface MentorshipAdminProgramPage {
   program: MentorshipProgram;
@@ -526,6 +535,8 @@ export interface MentorshipUpstreamProgramHeader {
     status: string;
     project_name?: string;
     logo_url?: string;
+    accept_mentor_requests?: boolean;
+    mentor_requests_open?: boolean;
     created_on: string;
     updated_on: string;
   };

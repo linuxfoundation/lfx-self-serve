@@ -3,9 +3,11 @@
 
 import { describe, expect, it } from 'vitest';
 
-import type { CommitteeMemberEngagement } from '../interfaces/committee-engagement.interface';
+import type { CommitteeEngagementResponse, CommitteeMemberEngagement } from '../interfaces/committee-engagement.interface';
 import {
   formatCommitteeEngagementMeetings,
+  getCommitteeEngagementActiveMembersLabel,
+  getCommitteeEngagementAttendanceRateLabel,
   formatCommitteeEngagementRatePercent,
   isCommitteeEngagementRowAtRisk,
   toCommitteeEngagementWindow,
@@ -93,5 +95,33 @@ describe('formatCommitteeEngagementRatePercent', () => {
     expect(formatCommitteeEngagementRatePercent(0.785)).toBe('79%');
     expect(formatCommitteeEngagementRatePercent(0)).toBe('0%');
     expect(formatCommitteeEngagementRatePercent(1)).toBe('100%');
+  });
+});
+
+describe('getCommitteeEngagementAttendanceRateLabel', () => {
+  const summary = { attendance_rate: 0.78, active_count: 4, eligible_count: 6, total_count: 9, at_risk_count: 2 };
+  const response = (members: CommitteeMemberEngagement[]): CommitteeEngagementResponse => ({
+    members,
+    summary,
+    computed_at: null,
+    data_available: true,
+    data_source: 'live',
+  });
+
+  it.each([
+    ['an invited rate-eligible member', [buildRow()], '78%'],
+    ['only a never-invited member', [buildRow({ invited: 0, attended: 0 })], null],
+    ['only non-voting LF Staff', [buildRow({ role: 'LF Staff', voting_status: 'None', classification: 'LF Staff' })], null],
+    ['no members', [], null],
+  ])('with %s returns %s', (_case, members, expected) => {
+    expect(getCommitteeEngagementAttendanceRateLabel(response(members))).toBe(expected);
+  });
+});
+
+describe('getCommitteeEngagementActiveMembersLabel', () => {
+  it('shows active out of eligible, or null when no seat is eligible', () => {
+    const summary = { attendance_rate: 0.5, active_count: 4, eligible_count: 6, total_count: 9, at_risk_count: 0 };
+    expect(getCommitteeEngagementActiveMembersLabel(summary)).toBe('4/6');
+    expect(getCommitteeEngagementActiveMembersLabel({ ...summary, active_count: 0, eligible_count: 0 })).toBeNull();
   });
 });

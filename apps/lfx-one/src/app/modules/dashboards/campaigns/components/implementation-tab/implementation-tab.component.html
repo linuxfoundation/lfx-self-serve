@@ -6701,18 +6701,17 @@
             }
           </div>
 
-          <!-- Targeting, all AI-recommended from the brief. Rendered read-only so the operator can
-               REVIEW what will dispatch; editing them is a separate change. -->
-          @if (redditSentGeoTargets().length > 0) {
-            <div class="mb-4">
-              <label class="mb-2 block text-xs font-medium text-gray-700">Geo Targets</label>
-              <div class="flex flex-wrap gap-2">
-                @for (geo of redditSentGeoTargets(); track geo) {
-                  <span class="inline-flex items-center rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700">{{ geo }}</span>
-                }
-              </div>
-            </div>
-          }
+          <!-- Target countries (#7423): editable, seeded from the brief's recommended countries, else the form's country.
+               Listed before the sub-country rule; a country a location replaces is marked and not sent (`redditSentGeoTargets`). -->
+          <div class="mb-4">
+            <lfx-reddit-geo-targets
+              [geoTargets]="redditEffectiveGeoTargets()"
+              (geoTargetsChange)="onRedditGeoTargetsChange($event)"
+              [sent]="redditSentGeoTargets()"
+              [locationsSent]="redditLocationsSent()"
+              [locationsAvailable]="redditSubCountryGeoAvailable()"
+              [excluded]="redditSentExcludedGeoTargets()" />
+          </div>
 
           <!-- Regions, cities and DMAs (#6108 row 7): only while this deployment sends them
                (LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SUBCOUNTRY_GEO); each one replaces its country in the geo targets above. -->
@@ -6774,7 +6773,7 @@
           } @else {
             <!-- Gate on the EFFECTIVE list, matching the count and chips below. Gating on the raw
                  list renders "Subreddits (0)" with no chips for a brief whose names all normalise
-                 away — the geo and keyword blocks already gate on their effective lists. -->
+                 away — the geo block already gates on its effective list. Keywords are always shown, editable (#7419). -->
             @if (redditEffectiveSubreddits().length > 0) {
               <div class="mb-4">
                 <label class="mb-2 block text-xs font-medium text-gray-700">Subreddits ({{ redditEffectiveSubreddits().length }})</label>
@@ -6787,16 +6786,11 @@
             }
           }
 
-          @if (redditEffectiveKeywords().length > 0) {
-            <div class="mb-4">
-              <label class="mb-2 block text-xs font-medium text-gray-700">Keywords ({{ redditEffectiveKeywords().length }})</label>
-              <div class="flex flex-wrap gap-2">
-                @for (kw of redditEffectiveKeywords(); track kw) {
-                  <span class="inline-flex items-center rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-700">{{ kw }}</span>
-                }
-              </div>
-            </div>
-          }
+          <!-- Keywords (#7419): always editable, since campaign-service does not resolve them against Reddit. Shows the
+               operator's edits once made, else the brief's Reddit keywords, else its generic keywords; sent as shown. -->
+          <div class="mb-4">
+            <lfx-reddit-keywords [keywords]="redditEffectiveKeywords()" (keywordsChange)="onRedditKeywordsChange($event)" />
+          </div>
 
           <!-- Bidding (#3299): offered only when this deployment can honour it; see `biddingAvailable`. -->
           @if (biddingAvailable()) {

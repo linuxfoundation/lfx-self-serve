@@ -11,6 +11,7 @@ import type {
   ProjectClaPermissionKey,
   ProjectEasyclaPageState,
   ProjectGithubOrganizationsState,
+  ProjectGitlabGroupsState,
 } from '../interfaces/cla.interface';
 import { ORG_LENS_URL_ROOT } from './org-lens-url.constants';
 
@@ -1331,4 +1332,66 @@ export const PROJECT_GITHUB_REPO_COPY = {
   save: 'Save Changes',
   saved: 'Organization settings saved.',
   saveFailed: 'The organization settings could not be saved. Please try again.',
+} as const;
+
+export const PROJECT_REPOSITORIES_TABS = [
+  { id: 'github', label: 'GitHub' },
+  { id: 'gitlab', label: 'GitLab' },
+] as const;
+
+export const PROJECT_REPOSITORIES_COPY = {
+  tabsLabel: 'Repository sources',
+} as const;
+
+export const PROJECT_GITLAB_GROUPS_LOADING_STATE: ProjectGitlabGroupsState = { kind: 'loading' };
+
+export const GITLAB_GROUP_URL_MAX_LENGTH = 'https://gitlab.com/'.length + 255;
+
+export const PROJECT_GITLAB_GROUP_REJECTIONS = [{ match: 'already taken by another project', copy: 'GitLab group already exists in another project' }] as const;
+
+export const PROJECT_GITLAB_GROUP_COPY = {
+  heading: 'GitLab',
+  hint: 'GitLab groups connected to this project. Authorize the EasyCLA GitLab App on a group to check its projects.',
+  addTitle: 'Add GitLab Group',
+  urlLabel: 'GitLab group URL',
+  urlPlaceholder: 'https://gitlab.com/example-group',
+  connect: 'Connect',
+  invalidUrl: 'Enter a GitLab Group URL, for example https://gitlab.com/example-group',
+  duplicate: 'This group is already associated with this project.',
+  rejectedFallback: 'The GitLab group could not be connected. Please check the URL and try again.',
+  addFailed: 'The GitLab group could not be connected. Please try again.',
+  stillConnecting: 'EasyCLA is still connecting this group. Check the list again in a minute.',
+  checkAgain: 'Check again',
+  otherProject: 'Not managed by this project',
+  listTitle: 'GitLab groups',
+  empty: 'No GitLab groups have been added',
+  noViewAccess: "You don't have access to this project's GitLab groups.",
+  loadFailed: 'GitLab groups could not be loaded.',
+  retry: 'Try again',
+  loading: 'Loading GitLab groups',
+  notConnected: 'Not connected',
+  unreadable: "Can't read projects",
+  unreadableDetail: "EasyCLA can't read this group's projects from GitLab. Reinstall the EasyCLA GitLab App to reconnect it.",
+  project: 'project',
+  projects: 'projects',
+  install: 'Install GitLab EasyCLA App',
+  installFor: 'for',
+  dialogTitle: 'Connect EasyCLA App to GitLab Group',
+  dialogIntro: 'How to install the EasyCLA GitLab App:',
+  dialogSteps: [
+    'Make sure you are signed in to GitLab.',
+    'Click Install GitLab EasyCLA App. GitLab opens its authorization page in a new tab.',
+    'Review the permissions and click Authorize at the bottom of the page.',
+    "When GitLab shows the success page, close that window, return here and click I'm Done Installing.",
+  ],
+  dialogAlreadyAuthorized: 'If you have authorized the EasyCLA GitLab App before, GitLab skips the authorization page.',
+  dialogOwnerOnly: "Only an owner of the GitLab group can authorize the app. When it's done, click I'm Done Installing.",
+  noInstallUrl: "EasyCLA hasn't provided an authorization link for this group yet. Close this dialog and try again in a minute.",
+  notOwner: 'Not an owner?',
+  copyInstructions: 'Copy instructions for an owner',
+  copied: 'Instructions copied, with the group and the authorization link.',
+  copyFailed: 'The instructions could not be copied.',
+  cancel: 'Cancel',
+  done: "I'm Done Installing",
+  opensInNewTab: '(opens in a new tab)',
 } as const;

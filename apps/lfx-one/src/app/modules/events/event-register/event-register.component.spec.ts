@@ -32,13 +32,25 @@ const choice = (id: string, texts: string[], required = false): EventServiceForm
   required,
 });
 const text = (id: string, required = false): EventServiceFormQuestion => ({ id, text: id, type: 'OpenEndedTextOneLine', choices: [], required });
+// A consent, as the event service lists one: a MultiChoice question whose only choice is the agreement.
+const consent = (id: string, label: string, required = false, link?: string): EventServiceFormQuestion => ({
+  id,
+  text: label,
+  type: 'MultiChoice',
+  choices: [{ text: 'I agree' }],
+  required,
+  ...(link ? { link } : {}),
+});
 
 // The component keeps its state in protected members; the spec drives it the way the template does (through the form controls).
 interface Page {
   view: () => string;
   contactGroup: FormGroup;
   answersGroup: FormGroup;
+  consentGroup: FormGroup;
   ticketGroup: FormGroup;
+  questionViews: () => { question: EventServiceFormQuestion }[];
+  consentView: () => { links: { id: string; text: string; link: string }[]; invalid: boolean; errorText: string } | null;
   fieldErrors: () => Set<string>;
   fieldMessages: () => Record<string, string>;
   errorMessage: () => string | null;
@@ -48,6 +60,14 @@ interface Page {
   locked: () => boolean;
   submit: () => Promise<void>;
   clearChoice: (index: number) => void;
+  canCancel: () => boolean;
+  confirmingCancel: () => boolean;
+  cancelNotice: () => string | null;
+  confirmationNumber: () => string | null;
+  askToCancel: () => void;
+  keepRegistration: () => void;
+  cancelRegistration: () => Promise<void>;
+  registerAgain: () => void;
 }
 
 async function settle(): Promise<void> {
@@ -113,6 +133,11 @@ describe('EventRegisterComponent', () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+    // A confirmation asks the setup once more, whether cancelling is offered (offerCancel); the tests in "cancelling a registration" assert
+    // that read, the others end on it.
+    for (const request of http?.match((r) => r.method === 'GET' && r.url.endsWith('/register/setup')) ?? []) {
+      request.flush({ kind: 'unavailable' });
+    }
     http?.verify();
   });
 
@@ -391,6 +416,108 @@ describe('EventRegisterComponent', () => {
     expect(page.view()).toBe('form');
   });
 
+  describe('one confirmation box for the required consents', () => {
+    const consentForm = (questions: EventServiceFormQuestion[] = []) =>
+      baseForm({
+        questions: [
+          consent('coc', 'Code of\r\nConduct', true, 'https://e.example/coc'),
+          text('q-company'),
+          consent('app', 'Event App\r\nConsent', true),
+          ...questions,
+        ],
+      });
+
+    it('shows the required consents as one box, with their https links; an optional one-choice question keeps its own checkbox', async () => {
+      const page = await open(consentForm([consent('news', 'Newsletter'), consent('bad', 'Photo release', true, 'javascript:alert(1)')]));
+
+      expect(page.questionViews().map((v) => v.question.id)).toEqual(['q-company', 'news']);
+      expect(page.consentView()).toEqual({
+        links: [{ id: 'coc', text: 'Code of Conduct', link: 'https://e.example/coc' }],
+        invalid: false,
+        errorText: "Please agree to the event's terms to register.",
+      });
+    });
+
+    it('requires the box before registering', async () => {
+      const page = await open(baseForm({ questions: [consent('app', 'Event App Consent', true)] }));
+
+      await page.submit();
+
+      http.expectNone(SUBMIT);
+      expect(page.fieldErrors().has('consent')).toBe(true);
+      expect(page.consentView()?.invalid).toBe(true);
+      expect(page.fieldErrors().has('app')).toBe(false);
+      expect(page.view()).toBe('form');
+    });
+
+    it('agrees to every required consent when the box is ticked, and leaves an optional one to its own checkbox', async () => {
+      const page = await open(consentForm([consent('news', 'Newsletter')]));
+      page.answersGroup.controls['q1'].setValue('Example');
+      page.consentGroup.controls['agree'].setValue(true);
+
+      const submit = page.submit();
+      await settle();
+      const request = http.expectOne(SUBMIT);
+      expect(request.request.body.answers).toEqual([
+        { question_id: 'coc', values: ['I agree'] },
+        { question_id: 'q-company', values: ['Example'] },
+        { question_id: 'app', values: ['I agree'] },
+      ]);
+      request.flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' });
+      await submit;
+    });
+
+    it('shows no box on a form without a required consent', async () => {
+      const page = await open(
+        baseForm({ questions: [consent('news', 'Newsletter'), { ...consent('topics', 'Topics', true), choices: [{ text: 'A' }, { text: 'B' }] }] })
+      );
+
+      expect(page.consentView()).toBeNull();
+      expect(page.questionViews().map((v) => v.question.id)).toEqual(['news', 'topics']);
+    });
+
+    it('after form_changed keeps the box ticked while the consents are the same, and asks again when one changes, its link included', async () => {
+      const page = await open(consentForm());
+      page.consentGroup.controls['agree'].setValue(true);
+
+      const reload = async (form: EventServiceRegistrationForm) => {
+        const submit = page.submit();
+        await settle();
+        http.expectOne(SUBMIT).flush({ code: 'form_changed' }, { status: 409, statusText: 'Conflict' });
+        await submit;
+        await settle();
+        http.expectOne(SETUP).flush({ kind: 'form', form });
+        await settle();
+      };
+
+      await reload({ ...consentForm([text('q-new')]), form_revision: 'rev-2' });
+      expect(page.consentGroup.controls['agree'].value).toBe(true);
+
+      const moved = consentForm();
+      moved.questions[0] = { ...moved.questions[0], link: 'https://e.example/coc-2027' };
+      await reload({ ...moved, form_revision: 'rev-3' });
+      expect(page.consentGroup.controls['agree'].value).toBe(false);
+    });
+
+    it("after form_changed a consent that turns optional shows its own checkbox unticked, not the box's agreement", async () => {
+      const page = await open(consentForm());
+      page.consentGroup.controls['agree'].setValue(true);
+
+      const submit = page.submit();
+      await settle();
+      http.expectOne(SUBMIT).flush({ code: 'form_changed' }, { status: 409, statusText: 'Conflict' });
+      await submit;
+      await settle();
+      const optional = consentForm();
+      optional.questions[2] = { ...optional.questions[2], required: false };
+      http.expectOne(SETUP).flush({ kind: 'form', form: { ...optional, form_revision: 'rev-2' } });
+      await settle();
+
+      expect(page.questionViews().map((v) => v.question.id)).toEqual(['q-company', 'app']);
+      expect(page.answersGroup.controls['q2_c0'].value).toBe(false);
+    });
+  });
+
   describe('next_action from the service', () => {
     const rejected = (nextAction: string, errorCode: string, fallbackUrl?: string) => ({
       registration_uid: 'r1',
@@ -597,6 +724,169 @@ describe('EventRegisterComponent', () => {
 
       http.expectNone('/api/events/summit/register/status/r1');
       expect(page.view()).toBe('form');
+    });
+  });
+
+  describe('cancelling a registration', () => {
+    const CANCEL = '/api/events/summit/register/reg-1';
+
+    async function registered(state: Record<string, unknown> = { registrationUid: 'reg-1', canCancel: true }): Promise<Page> {
+      const page = create();
+      http.expectOne(SETUP).flush({ kind: 'registered', eventName: 'Summit', ticketName: 'Attendee', confirmationNumber: 'CONF-1', ...state });
+      await settle();
+      return page;
+    }
+
+    it('offers cancelling right after a registration confirms, when the service says it can be cancelled', async () => {
+      const page = await open(baseForm());
+      const submit = page.submit();
+      await settle();
+      http.expectOne(SUBMIT).flush({ registration_uid: 'reg-1', status: 'confirmed', next_action: 'none', confirmation_number: 'CONF-1' });
+      await submit;
+      expect(page.view()).toBe('confirmed');
+
+      http.expectOne(SETUP).flush({ kind: 'registered', eventName: 'Summit', confirmationNumber: 'CONF-1', registrationUid: 'reg-1', canCancel: true });
+      await settle();
+      expect(page.view()).toBe('registered');
+      expect(page.canCancel()).toBe(true);
+      expect(page.confirmationNumber()).toBe('CONF-1');
+    });
+
+    it('also offers cancelling when polling ends on a confirmation without its number', async () => {
+      const page = await open(baseForm());
+      vi.useFakeTimers();
+      const submit = page.submit();
+      await vi.advanceTimersByTimeAsync(0);
+      http.expectOne(SUBMIT).flush({ registration_uid: 'reg-1', status: 'confirmed', next_action: 'none' });
+      // The status keeps saying confirmed without a number until the five-minute schedule runs out.
+      for (let elapsed = 0; elapsed <= 300_000; ) {
+        const step = elapsed < 30_000 ? 2000 : 10_000;
+        await vi.advanceTimersByTimeAsync(step);
+        elapsed += step;
+        for (const poll of http.match('/api/events/summit/register/status/reg-1')) {
+          poll.flush({ registration_uid: 'reg-1', status: 'confirmed', next_action: 'none' });
+        }
+      }
+      await submit;
+      expect(page.view()).toBe('confirmed');
+
+      http.expectOne(SETUP).flush({ kind: 'registered', eventName: 'Summit', confirmationNumber: 'CONF-1', registrationUid: 'reg-1', canCancel: true });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(page.view()).toBe('registered');
+      expect(page.canCancel()).toBe(true);
+    });
+
+    it('keeps the confirmation as it is when the service does not offer cancelling', async () => {
+      const page = await open(baseForm());
+      const submit = page.submit();
+      await settle();
+      http.expectOne(SUBMIT).flush({ registration_uid: 'reg-1', status: 'confirmed', next_action: 'none', confirmation_number: 'CONF-1' });
+      await submit;
+
+      http.expectOne(SETUP).flush({ kind: 'registered', eventName: 'Summit', confirmationNumber: 'CONF-1', registrationUid: 'reg-1', canCancel: false });
+      await settle();
+      expect(page.view()).toBe('confirmed');
+      expect(page.canCancel()).toBe(false);
+    });
+
+    it('asks first, then cancels and shows the cancelled view; "Register again" reloads the page', async () => {
+      const page = await registered();
+      expect(page.canCancel()).toBe(true);
+
+      await page.cancelRegistration();
+      http.expectNone(CANCEL); // not before the person confirms
+
+      page.askToCancel();
+      expect(page.confirmingCancel()).toBe(true);
+      const pending = page.cancelRegistration();
+      const request = http.expectOne(CANCEL);
+      expect(request.request.method).toBe('DELETE');
+      request.flush({ registration_uid: 'reg-1', status: 'cancelled', next_action: 'none' });
+      await pending;
+
+      expect(page.view()).toBe('cancelled');
+      expect(page.confirmationNumber()).toBeNull();
+      expect(page.canCancel()).toBe(false);
+
+      page.registerAgain();
+      http.expectOne(SETUP).flush({ kind: 'form', form: baseForm() });
+      await settle();
+      expect(page.view()).toBe('form');
+    });
+
+    it('"Keep registration" closes the question without cancelling', async () => {
+      const page = await registered();
+      page.askToCancel();
+      page.keepRegistration();
+      expect(page.confirmingCancel()).toBe(false);
+      await page.cancelRegistration();
+      http.expectNone(CANCEL);
+      expect(page.view()).toBe('registered');
+    });
+
+    it('keeps the registration on screen while Cvent has not shown the cancellation (202), and does not offer it again', async () => {
+      const page = await registered();
+      page.askToCancel();
+      const pending = page.cancelRegistration();
+      http.expectOne(CANCEL).flush({ registration_uid: 'reg-1', status: 'confirmed', next_action: 'check_status' }, { status: 202, statusText: 'Accepted' });
+      await pending;
+
+      expect(page.view()).toBe('registered');
+      expect(page.canCancel()).toBe(false);
+      expect(page.cancelNotice()).toContain('being confirmed');
+    });
+
+    it('says to cancel on the event site when the service refuses (cancel_in_cvent), with its link', async () => {
+      const page = await registered();
+      page.askToCancel();
+      const pending = page.cancelRegistration();
+      http
+        .expectOne(CANCEL)
+        .flush(
+          { error: 'This registration cannot be completed as submitted.', code: 'cancel_in_cvent', fallback_url: 'https://cvent.example/e' },
+          { status: 409, statusText: 'Conflict' }
+        );
+      await pending;
+
+      expect(page.view()).toBe('registered');
+      expect(page.canCancel()).toBe(false);
+      expect(page.cancelNotice()).toBe('This registration can only be cancelled on the event site.');
+      expect(new URL(page.fallbackUrl() as string).origin).toBe('https://cvent.example');
+    });
+
+    it('drops an event-site link that is not https', async () => {
+      const page = await registered();
+      page.askToCancel();
+      const pending = page.cancelRegistration();
+      http
+        .expectOne(CANCEL)
+        .flush({ error: 'Conflict', code: 'cancel_in_cvent', fallback_url: 'javascript:alert(1)' }, { status: 409, statusText: 'Conflict' });
+      await pending;
+
+      expect(page.cancelNotice()).toBe('This registration can only be cancelled on the event site.');
+      expect(page.fallbackUrl()).toBeNull();
+    });
+
+    it('offers cancelling again after a passing failure', async () => {
+      const page = await registered();
+      page.askToCancel();
+      const pending = page.cancelRegistration();
+      http.expectOne(CANCEL).flush({ error: 'Registration is temporarily unavailable. Please try again.' }, { status: 503, statusText: 'Unavailable' });
+      await pending;
+
+      expect(page.canCancel()).toBe(true);
+      expect(page.cancelNotice()).toBe('Registration is temporarily unavailable. Please try again.');
+    });
+
+    it('offers no cancel for a registration without a uid or that the service does not let LFX cancel', async () => {
+      for (const state of [{ canCancel: true }, { registrationUid: 'reg-1', canCancel: false }, {}]) {
+        TestBed.resetTestingModule();
+        const page = await registered(state);
+        expect(page.canCancel()).toBe(false);
+        page.askToCancel();
+        await page.cancelRegistration();
+        http.expectNone(CANCEL);
+      }
     });
   });
 });

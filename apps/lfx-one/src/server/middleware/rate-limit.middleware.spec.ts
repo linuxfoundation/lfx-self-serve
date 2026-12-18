@@ -20,6 +20,7 @@ import {
   publicApiRateLimiter,
   selfResendInviteRateLimiter,
   voteLinkRateLimiter,
+  voteOutcomesRateLimiter,
   shareKitMemberRateLimiter,
 } from './rate-limit.middleware';
 import {
@@ -468,6 +469,21 @@ describe('committeeMemberAccountLookupRateLimiter (#7229)', () => {
 
     expect((await request({ sub }, committeeMemberAccountLookupRateLimiter)).allowed).toBe(false);
     expect((await request({ sub: `${sub}-another-manager` }, committeeMemberAccountLookupRateLimiter)).allowed).toBe(true);
+  });
+});
+
+describe('voteOutcomesRateLimiter (#6221)', () => {
+  it('allows 30 batches per user per window, then rejects with the default 429', async () => {
+    const sub = testSub();
+    for (let attempt = 0; attempt < 30; attempt++) {
+      expect((await request({ sub }, voteOutcomesRateLimiter)).allowed, `outcomes call ${attempt}`).toBe(true);
+    }
+
+    const rejected = await request({ sub }, voteOutcomesRateLimiter);
+
+    expect(rejected.allowed).toBe(false);
+    expect(rejected.statusCode).toBe(429);
+    expect((await request({ sub: `${sub}-other` }, voteOutcomesRateLimiter)).allowed).toBe(true);
   });
 });
 

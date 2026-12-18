@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, inject, signal, Signal, WritableSignal } from '@angular/core';
+import { afterNextRender, Component, computed, ElementRef, inject, Injector, signal, Signal, viewChild, WritableSignal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -28,7 +28,7 @@ import { ProjectContextService } from '@services/project-context.service';
 import { OpenIntercomDirective } from '@shared/directives/open-intercom.directive';
 import { MessageService } from 'primeng/api';
 import { SkeletonModule } from 'primeng/skeleton';
-import { BehaviorSubject, catchError, combineLatest, debounceTime, distinctUntilChanged, finalize, of, startWith, switchMap, tap } from 'rxjs';
+import { BehaviorSubject, catchError, combineLatest, debounceTime, distinctUntilChanged, finalize, merge, of, startWith, Subject, switchMap, tap } from 'rxjs';
 
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
 import { MailingListTableComponent } from '../components/mailing-list-table/mailing-list-table.component';
@@ -58,6 +58,10 @@ export class MailingListDashboardComponent {
   private readonly router = inject(Router);
   private readonly lensService = inject(LensService);
   private readonly messageService = inject(MessageService);
+  private readonly injector = inject(Injector);
+
+  private readonly membershipContent = viewChild<ElementRef<HTMLElement>>('membershipContent');
+  private readonly membershipRetry = viewChild<ButtonComponent, ElementRef<HTMLElement>>('membershipRetry', { read: ElementRef });
 
   // Protected constants
   protected readonly mailingListLabel = MAILING_LIST_LABEL.singular;
@@ -70,6 +74,8 @@ export class MailingListDashboardComponent {
   public mailingListsLoading = signal<boolean>(true);
   public servicesLoaded = signal<boolean>(false);
   public refresh = new BehaviorSubject<void>(undefined);
+  /** Re-reads memberships only, so a Retry does not swap the page for the project-list spinner and drop focus. */
+  private readonly membershipReload = new Subject<void>();
 
   // Signals derived from form control valueChanges
   private readonly searchTerm: Signal<string> = this.initSearchTerm();
@@ -93,8 +99,18 @@ export class MailingListDashboardComponent {
   // Complex computed/toSignal signals
   public readonly project: Signal<ProjectContext | null> = this.initProject();
   protected readonly canWrite = this.projectContextService.canWrite;
+  /** Readers lose Join on listed mailing lists when memberships fail to load; maintainers, board members and empty projects never show Join, so they need no notice. */
+  protected readonly showMembershipNotice: Signal<boolean> = computed(
+    () =>
+      !this.isMeLens() &&
+      this.myMailingListsError() &&
+      this.mailingLists().length > 0 &&
+      !this.canWrite() &&
+      this.personaService.currentPersona() !== 'board-member'
+  );
   public readonly mailingLists: Signal<GroupsIOMailingList[]> = this.initMailingLists();
-  public readonly myMailingLists: Signal<MyMailingList[]> = this.initMyMailingLists();
+  private readonly indexedMyMailingLists = this.initMyMailingLists();
+  public readonly myMailingLists: Signal<MyMailingList[]> = computed(() => this.mailingListService.withPendingSelfMemberships(this.indexedMyMailingLists()));
   public readonly myMailingListUids: Signal<Set<string>> = computed(() => new Set(this.myMailingLists().map((ml) => ml.uid)));
   public readonly committeeOptions: Signal<FilterOption[]> = this.initCommitteeOptions();
   public readonly statusOptions: Signal<FilterPillOption[]> = this.initStatusOptions();
@@ -164,6 +180,12 @@ export class MailingListDashboardComponent {
    */
   public onProjectFilterChange(value: string | null): void {
     this.projectFilter.set(value);
+  }
+
+  protected retryMyMailingLists(): void {
+    // Move focus before the error branch (and its Retry button) disappears.
+    this.membershipContent()?.nativeElement.focus();
+    this.membershipReload.next();
   }
 
   // Private initializer functions
@@ -429,16 +451,29 @@ export class MailingListDashboardComponent {
   /**
    * Fetches unconditionally (not gated to Me lens) because `myMailingListUids` — derived from this
    * signal — feeds the Join/Leave state on the Foundation/Project/Org tables too, not just Me lens.
+   * The call is shared and cached across lenses, so the first load reuses a fresh cached result;
+   * every later `refresh` emission (the table's refreshes after Join and Leave) bypasses the cache
+   * (#6982).
    */
   private initMyMailingLists(): Signal<MyMailingList[]> {
     return toSignal(
-      this.refresh.pipe(
-        switchMap(() => {
+      merge(this.refresh, this.membershipReload).pipe(
+        switchMap((_, index) => {
           this.myMailingListsLoading.set(true);
           this.myMailingListsError.set(false);
-          return this.mailingListService.getMyMailingLists().pipe(
-            catchError(() => {
+          return this.mailingListService.getMyMailingLists({ skipCache: index > 0 }).pipe(
+            catchError((error) => {
+              console.error('Failed to load my mailing lists', error);
               this.myMailingListsError.set(true);
+              afterNextRender(
+                () => {
+                  const content = this.membershipContent()?.nativeElement;
+                  if (content && content.ownerDocument.activeElement === content) {
+                    this.membershipRetry()?.nativeElement.querySelector('button')?.focus();
+                  }
+                },
+                { injector: this.injector }
+              );
               return of([] as MyMailingList[]);
             }),
             finalize(() => this.myMailingListsLoading.set(false))

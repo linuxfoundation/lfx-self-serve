@@ -13,7 +13,9 @@ import type {
 } from '@lfx-one/shared/interfaces';
 import {
   CAMPAIGN_ACT_FOUNDATION_CHANGED_MESSAGE,
+  GOOGLE_KEYWORD_CSV_PARTIAL_NOTE,
   MONITOR_GOOGLE_ROLE_REFUSAL_FALLBACK_MESSAGE,
+  MONITOR_KEYWORD_PAGE_SIZE,
   MONITOR_SHARED_ACCOUNT_RESTRICTED_CODE,
 } from '@lfx-one/shared/constants';
 import { CampaignService } from '@services/campaign.service';
@@ -27,6 +29,30 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CampaignActDialogComponent } from '../campaign-act-dialog/campaign-act-dialog.component';
 import { CampaignAdoptDialogComponent } from '../campaign-adopt-dialog/campaign-adopt-dialog.component';
 import { MonitoringTabComponent } from './monitoring-tab.component';
+
+/** Captures what `downloadCsv` would download (#7382) and its file name: jsdom has no object URLs, so they are stubbed. */
+async function captureCsvDownload(click: () => void): Promise<{ csv: string; filename: string }> {
+  const blobs: Blob[] = [];
+  let filename = '';
+  const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    filename = this.download;
+  });
+  const create = vi.fn((blob: Blob) => {
+    blobs.push(blob);
+    return 'blob:csv';
+  });
+  const urls = URL as unknown as { createObjectURL?: unknown; revokeObjectURL?: unknown };
+  const original = { createObjectURL: urls.createObjectURL, revokeObjectURL: urls.revokeObjectURL };
+  Object.assign(urls, { createObjectURL: create, revokeObjectURL: vi.fn() });
+  try {
+    click();
+  } finally {
+    Object.assign(urls, original);
+    anchorClick.mockRestore();
+  }
+  expect(create).toHaveBeenCalledTimes(1);
+  return { csv: await blobs[0].text(), filename };
+}
 
 /** Account totals with no delivery in the window: an empty list with these keeps the panel's empty state (#7189). */
 const NO_DELIVERY = { budgetDay: 0, spend: 0, impressions: 0, clicks: 0, conversions: 0, campaignCount: 0 };
@@ -187,6 +213,37 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
     );
   });
 
+  it('exports every keyword, not only the page on screen, as a named partial file when truncated (#7382)', async () => {
+    const base = keywordsResponse();
+    const many = Array.from({ length: MONITOR_KEYWORD_PAGE_SIZE + 2 }, (_, i) => ({ ...base.keywords[0], keyword: `kw-${i}`, criterionId: `${i}` }));
+    render(keywordsResponse({ keywords: many, truncated: true }));
+    const { csv, filename } = await captureCsvDownload(() =>
+      (fixture.nativeElement.querySelector('[data-testid="keyword-export-csv"]') as HTMLButtonElement).click()
+    );
+    const lines = csv
+      .replace(/^\ufeff/, '')
+      .trim()
+      .split(/\r?\n/);
+
+    expect(filename).toBe('google-ads-keywords-last-30-days-partial.csv');
+    expect(lines[0]).toContain('Keyword,Match type,Quality score');
+    expect(lines[0]).toContain('Spend (USD)');
+    // Header, every keyword (more than one page), then the partial note.
+    expect(lines).toHaveLength(many.length + 2);
+    expect(lines[lines.length - 1]).toContain(GOOGLE_KEYWORD_CSV_PARTIAL_NOTE.slice(0, 40));
+  });
+
+  it('labels a truncated keyword export partial, and withholds it after a failed reload (#7382)', () => {
+    const button = (): HTMLElement | null => fixture.nativeElement.querySelector('[data-testid="keyword-export-csv"]');
+    render(keywordsResponse({ truncated: true }));
+    expect(button()?.textContent).toContain('Export CSV (top');
+
+    // A failed reload keeps the previous rows behind the error state; exporting them would mislabel the window.
+    (fixture.componentInstance as unknown as { keywordsError: { set(v: string): void } }).keywordsError.set('Failed to load keywords');
+    fixture.detectChanges();
+    expect(button()).toBeNull();
+  });
+
   it("keeps the legacy read's dollar amounts and no currency note", () => {
     render(keywordsResponse());
     expect((fixture.nativeElement.querySelector('[data-testid="keyword-row-0"]') as HTMLElement).textContent).toContain('$25.00');
@@ -293,7 +350,7 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
       googleAdsUrl: '',
     };
 
-    function renderRow(overrides: Record<string, unknown>, totals: Record<string, unknown> = {}): string[] {
+    function renderRow(overrides: Record<string, unknown>, totals: Record<string, unknown> = {}, response: Record<string, unknown> = {}): string[] {
       fixture.detectChanges();
       const instance = fixture.componentInstance as unknown as { monitorData: { set(v: unknown): void } };
       instance.monitorData.set({
@@ -302,6 +359,7 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
         campaigns: [{ ...base, ...overrides }],
         accountTotals: { budgetDay: 100, impressions: 1000, clicks: 40, spend: 25, conversions: 12.5, ...totals },
         actionItems: [],
+        ...response,
       });
       fixture.detectChanges();
       const row: HTMLElement = fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-row-0"]');
@@ -309,6 +367,20 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
     }
 
     const kpiConversions = (): string => fixture.nativeElement.querySelector('[data-testid="monitoring-kpi-conversions"]')?.textContent?.trim() ?? '';
+
+    it('exports the campaign table as CSV from the Export CSV button, named by the window read (#7382)', async () => {
+      // 90 days asked, 30 read (the legacy read's clamp): the file names the 30 the rows cover.
+      (fixture.componentInstance as unknown as { selectedDays: { set(v: number): void } }).selectedDays.set(90);
+      renderRow({ conversionsMeasured: false });
+      const { csv, filename } = await captureCsvDownload(() =>
+        (fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-export-csv"]') as HTMLButtonElement).click()
+      );
+
+      expect(filename).toBe('google-ads-campaigns-last-30-days.csv');
+      expect(csv).toContain('Campaign,Campaign ID,Status');
+      // An unmeasured conversion count is an empty cell, never 0.
+      expect(csv).toContain(',1000,40,4,0.63,,50,');
+    });
 
     it('keeps a measured row exactly as the legacy read renders it', () => {
       const cells = renderRow({ fetchFailed: false, pacingUnknown: false, conversionsMeasured: true });
@@ -320,6 +392,34 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
       expect(fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-provenance"]')?.textContent?.trim()).toBe('LFX: cncf');
       renderRow({});
       expect(fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-provenance"]')).toBeNull();
+    });
+
+    it("offers Adopt only on a Google row created outside LFX on the project's own account, opening the adopt dialog (#7380)", () => {
+      const adopt = (): HTMLElement | null => fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-adopt-555"]');
+      const ownAccount = { accountId: '1234567890', ownConnectionAccountId: '123-456-7890' };
+      // Recorded by a project, or a project-scoped read (no provenance at all): nothing to adopt.
+      renderRow({ recordedProjectId: 'cncf' }, {}, ownAccount);
+      expect(adopt()).toBeNull();
+      renderRow({}, {}, ownAccount);
+      expect(adopt()).toBeNull();
+      // Another account than the project's own connected one, or no connected one: adoption would read elsewhere.
+      renderRow({ recordedProjectId: null }, {}, { accountId: '1234567890', ownConnectionAccountId: '9876543210' });
+      expect(adopt()).toBeNull();
+      renderRow({ recordedProjectId: null }, {}, { accountId: '1234567890' });
+      expect(adopt()).toBeNull();
+
+      renderRow({ recordedProjectId: null }, {}, ownAccount);
+      vi.mocked(TestBed.inject(DialogService).open).mockReturnValue({ onClose: of(true) } as never);
+      const getMonitorData = vi.mocked(TestBed.inject(CampaignService).getMonitorData);
+      getMonitorData.mockClear();
+      (fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-adopt-555"] button') as HTMLButtonElement).click();
+
+      expect(TestBed.inject(DialogService).open).toHaveBeenCalledWith(
+        CampaignAdoptDialogComponent,
+        expect.objectContaining({ data: expect.objectContaining({ projectSlug: 'tlf', platform: 'google-ads', platformCampaignId: '555' }) })
+      );
+      // Adopted: the read is refreshed so the row shows the project that now records it.
+      expect(getMonitorData).toHaveBeenCalled();
     });
 
     it('renders every figure of an unread row as a dash', () => {
@@ -2258,6 +2358,32 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(kw).toContain('$0.63');
       expect(el('keyword-row-0')?.querySelector('.bg-blue-100')?.textContent?.trim()).toBe('EXACT');
       expect(text('keyword-totals')).toContain('$25.00');
+    });
+
+    it('offers 60 and 90 days and says when Google keywords cover fewer (#7384)', async () => {
+      await setup({ viaCampaignService: false, platforms: {} });
+      service['getMonitorData'].mockReturnValue(of(googleMonitor));
+      service['getKeywords'].mockReturnValue(of(keywords));
+      (el('monitoring-range-90') as HTMLButtonElement).click();
+      fixture.detectChanges();
+
+      expect(el('monitoring-range-60')).not.toBeNull();
+      expect(service['getKeywords']).toHaveBeenLastCalledWith('cncf', 90);
+      expect(text('keyword-window-note')).toContain('last 30 days');
+    });
+
+    it('drops the keyword window note when the read for a new range fails (#7384)', async () => {
+      await setup({ viaCampaignService: false, platforms: {} });
+      service['getMonitorData'].mockReturnValue(of(googleMonitor));
+      service['getKeywords'].mockReturnValue(of({ ...keywords, days: 7 }));
+      (el('monitoring-range-7') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      service['getKeywords'].mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500, error: { error: 'boom' } })));
+      (el('monitoring-range-90') as HTMLButtonElement).click();
+      fixture.detectChanges();
+
+      // The 7-day keywords still held are not the new pick's window, so no note claims they are.
+      expect(el('keyword-window-note')).toBeNull();
     });
 
     /**

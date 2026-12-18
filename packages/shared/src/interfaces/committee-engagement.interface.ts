@@ -71,11 +71,11 @@ export interface CommitteeEngagementSummary {
    * ignores that same member. A UI surfacing both side-by-side should call this out.
    * Edge case: a roster made up entirely of LF Staff+non-voting seats reports `0` here via the same
    * `invited <= 0` sentinel an empty/never-invited roster reports — indistinguishable from "no data
-   * yet" at this field alone. The UI-facing consumer
-   * (`CommitteeEngagementSummaryComponent.attendanceRateLabel`) re-derives the rate-eligible
-   * population from `members[]` via `isCommitteeMemberRateEligible` and renders `'—'` instead of a
-   * literal `0%` when no rate-eligible member has any invites this window, mirroring
-   * `eligible_count`'s `activeMembersLabel` guard below. A future change that filters or truncates
+   * yet" at this field alone. `getCommitteeEngagementAttendanceRateLabel` (used by every UI
+   * consumer) re-derives the rate-eligible population from `members[]` via
+   * `isCommitteeMemberRateEligible` and returns `null` (shown as `'—'`) instead of a literal `0%`
+   * when no rate-eligible member has any invites this window, mirroring `eligible_count`'s guard
+   * in `getCommitteeEngagementActiveMembersLabel`. A future change that filters or truncates
    * `members[]` would silently defeat that gate.
    */
   attendance_rate: number;
@@ -98,9 +98,9 @@ export interface CommitteeEngagementSummary {
    * passthroughs that stay populated regardless. Reaches `0` for a roster made up entirely of
    * Emeritus and/or non-voting-LF-Staff seats — a different population than `attendance_rate`
    * sums over (Emeritus is excluded here but feeds `attendance_rate`'s sum), so the two fields' `0`
-   * cases don't imply each other either direction. The UI-facing consumer
-   * (`CommitteeEngagementSummaryComponent.activeMembersLabel`) renders `'—'` rather than the
-   * literal `active_count/eligible_count` ratio when this is `0`.
+   * cases don't imply each other either direction. `getCommitteeEngagementActiveMembersLabel`
+   * (used by every UI consumer) returns `null` (shown as `'—'`) rather than the literal
+   * `active_count/eligible_count` ratio when this is `0`.
    */
   eligible_count: number;
   /** Full committee roster size (including members with no engagement data, and including Emeritus/LF Staff+non-voting seats — use `eligible_count`, not this field, as the `active_count` ratio's denominator). */

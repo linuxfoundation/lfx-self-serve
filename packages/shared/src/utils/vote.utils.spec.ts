@@ -11,7 +11,7 @@ import '@angular/compiler';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LEGACY_VOTE_TIMEZONE } from '../constants/timezones.constants';
-import { MY_VOTES_RESPONSE_TAB, VOTE_SORT_DEFAULT_BY_TAB } from '../constants/vote.constants';
+import { MY_VOTES_RESPONSE_TAB, VOTE_METHOD_OPTIONS, VOTE_SORT_DEFAULT_BY_TAB } from '../constants/vote.constants';
 import { CommitteeMemberVotingStatus } from '../enums/committee-member.enum';
 import { IndexedVoteResponseStatus, PollStatus, PollType, VoteResponseStatus, VoteRowParticipationState, VoteSort, VoteVoterStatus } from '../enums';
 import type {
@@ -90,6 +90,7 @@ import {
   matchesVoteVoterChoice,
   mergeCommentResults,
   parseVoteMethodParam,
+  voteMethodCreateLabel,
   partitionVoteSummaryRecipients,
   rankedAnswerChoices,
   resolveVoterResultsState,
@@ -567,6 +568,18 @@ describe('parseVoteMethodParam (#2921)', () => {
     [null, PollType.GENERIC],
   ])('%s -> %s', (value, expected) => {
     expect(parseVoteMethodParam(value)).toBe(expected);
+  });
+});
+
+describe('voteMethodCreateLabel', () => {
+  it.each([
+    [PollType.GENERIC, 'Plurality vote'],
+    [PollType.MAJORITY, 'Majority vote'],
+    [PollType.INSTANT_RUNOFF_VOTE, 'Instant Runoff'],
+    [PollType.CONDORCET_IRV, 'Condorcet IRV'],
+    [PollType.MEEK_STV, 'Meek STV'],
+  ])('%s -> %s', (value, expected) => {
+    expect(voteMethodCreateLabel(VOTE_METHOD_OPTIONS.find((option) => option.value === value)!)).toBe(expected);
   });
 });
 

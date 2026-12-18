@@ -10,7 +10,7 @@ import { FeatureFlagService } from '@services/feature-flag.service';
 import { MailingListService } from '@services/mailing-list.service';
 import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CommitteeMailingListsService } from './committee-mailing-lists.service';
@@ -75,5 +75,16 @@ describe('CommitteeMailingListsService', () => {
     TestBed.tick();
 
     expect((service as unknown as { associatedMlOverrides: () => Map<string, unknown> }).associatedMlOverrides().size).toBe(0);
+  });
+
+  it('marks a Sync Now dialog open until it is destroyed', () => {
+    const onDestroy = new Subject<void>();
+    vi.spyOn(TestBed.inject(DialogService), 'open').mockReturnValue({ onClose: new Subject(), onDestroy } as never);
+
+    service.openSyncPreviewDialog(list('ml-1', true));
+    expect(service.dialogOpen()).toBe(true);
+
+    onDestroy.next();
+    expect(service.dialogOpen()).toBe(false);
   });
 });

@@ -352,6 +352,8 @@ router.get('/reddit/campaign-ref', (req, res, next) => optimizeController.resolv
 router.get('/twitter/campaign-ref', (req, res, next) => optimizeController.resolvePlatformCampaign(req, res, next, 'twitter-ads'));
 router.get('/linkedin/campaign-ref', (req, res, next) => optimizeController.resolvePlatformCampaign(req, res, next, 'linkedin-ads'));
 router.get('/microsoft/campaign-ref', (req, res, next) => optimizeController.resolvePlatformCampaign(req, res, next, 'microsoft-ads'));
+// The adopt dialog's check of an unconfirmed Google adoption (#7380), `resolve-google-ads-campaign` upstream.
+router.get('/google/campaign-ref', (req, res, next) => optimizeController.resolvePlatformCampaign(req, res, next, 'google-ads'));
 // Reddit keyword performance, read-only (campaign-service #331). Takes `?window=` like the Microsoft keyword read.
 router.get('/reddit/keywords', (req, res, next) => optimizeController.getRedditKeywords(req, res, next));
 // Binds a campaign that already exists on its platform to a brief; creates nothing upstream.
@@ -362,10 +364,12 @@ router.post('/adopt', (req, res, next) => optimizeController.adoptCampaign(req, 
 router.get('/:campaignId/record', (req, res, next) => optimizeController.getCampaignRecord(req, res, next));
 router.get('/:campaignId/settings', (req, res, next) => optimizeController.getCampaignSettings(req, res, next));
 router.get('/:campaignId/meta-ad-sets', (req, res, next) => optimizeController.listMetaAdSets(req, res, next));
-// Read-only: there is no per-ad lever. `truncated` in the answer says Meta's ad listing passed its page cap.
+// `truncated` in the answer says Meta's ad listing passed its page cap. One ad is paused or resumed below.
 router.get('/:campaignId/meta-ad-sets/:adSetId/ads', (req, res, next) => optimizeController.listMetaAds(req, res, next));
 // If-Match from the body's etag. A 503 that may have reached Meta answers code META_AD_SET_STATUS_UNCONFIRMED.
 router.post('/:campaignId/meta-ad-sets/:adSetId/status', (req, res, next) => optimizeController.updateMetaAdSetStatus(req, res, next));
+// The per-ad lever, guarded the same way. A 503 that may have reached Meta answers code META_AD_STATUS_UNCONFIRMED.
+router.post('/:campaignId/meta-ad-sets/:adSetId/ads/:adId/status', (req, res, next) => optimizeController.updateMetaAdStatus(req, res, next));
 router.get('/:campaignId/keyword-targeting', (req, res, next) => optimizeController.getKeywordTargeting(req, res, next));
 // Positional response: results[i] answers keywords[i]. Reddit requires the read's revision.
 router.post('/:campaignId/keyword-targeting/removals', (req, res, next) => optimizeController.removeKeywordTargeting(req, res, next));

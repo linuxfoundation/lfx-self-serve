@@ -4,6 +4,7 @@
 import { ALLOWED_ORG_LOGO_MIME_TYPES, MAX_ORG_LOGO_SIZE_BYTES, ORG_ACCOUNT_ID_PATTERN } from '@lfx-one/shared/constants';
 import express, { NextFunction, Request, Response, Router } from 'express';
 
+import { CdpContributionsController } from '../controllers/cdp-contributions.controller';
 import { CdpOverviewController } from '../controllers/cdp-overview.controller';
 import { CdpPeopleController } from '../controllers/cdp-people.controller';
 import { CdpProjectsController } from '../controllers/cdp-projects.controller';
@@ -28,6 +29,7 @@ import { OrgLensGroupsController } from '../controllers/org-lens-groups.controll
 import { OrgLensTrainingController } from '../controllers/org-lens-training.controller';
 import { isOrgLensEmployeeViewEnabled } from '../helpers/org-lens-employee-view-flag.helper';
 import {
+  cdpContributionsByOrgUidParam,
   cdpOverviewByOrgUidParam,
   cdpPeopleByOrgUidParam,
   cdpProjectsByOrgUidParam,
@@ -97,6 +99,7 @@ function buildOrgsRouter(): Router {
   const orgIdentityController = new OrgIdentityController();
   const cdpOverviewController = new CdpOverviewController();
   const cdpProjectsController = new CdpProjectsController();
+  const cdpContributionsController = new CdpContributionsController();
   const cdpPeopleController = new CdpPeopleController();
 
   // Spec 020 — org-selector identity & role-grants endpoints.
@@ -129,9 +132,10 @@ function buildOrgsRouter(): Router {
 
   // CDP key resolver (lfx-self-serve#2092), declared before the org-membership gate below: a CDP id in `:orgUid`
   // (a company with no linked account) is answered here from the CDP tables behind the LF-staff check. Any other id
-  // falls through to the gate and the account routes, unchanged. Only these two Overview reads, the Projects list and the
-  // People reads below accept a CDP id; Projects search, project detail, workspaces, key contacts, Company Lens Access,
-  // company addresses and every write stay account-only (the gate refuses a CDP id).
+  // falls through to the gate and the account routes, unchanged. Only these two Overview reads, the Projects list, the
+  // People reads and the Code Contributions read below accept a CDP id; Projects search, project detail, workspaces, key
+  // contacts, Company Lens Access, company addresses, the organization scope and every write stay account-only (the gate
+  // refuses a CDP id).
   router.get(
     '/:orgUid/lens/foundations-and-projects',
     cdpOverviewByOrgUidParam((req, res, next) => cdpOverviewController.foundationsAndProjects(req, res, next))
@@ -151,6 +155,10 @@ function buildOrgsRouter(): Router {
   router.get(
     '/:orgUid/lens/projects',
     cdpProjectsByOrgUidParam((req, res, next) => cdpProjectsController.getProjects(req, res, next))
+  );
+  router.get(
+    '/:orgUid/lens/contributions',
+    cdpContributionsByOrgUidParam((req, res, next) => cdpContributionsController.getContributions(req, res, next))
   );
   router.get(
     '/:orgUid/lens/people/all',
@@ -309,6 +317,7 @@ function buildOrgsRouter(): Router {
 
   // Shared Training / Trainees view: one stats call, one options call, one group-by table + drawer.
   router.get('/:orgUid/lens/training/stats', (req, res, next) => orgLensTrainingController.getTrainingStats(req, res, next));
+  router.get('/:orgUid/lens/training/monthly', (req, res, next) => orgLensTrainingController.getTrainingMonthly(req, res, next));
   router.get('/:orgUid/lens/training/filter-options', (req, res, next) => orgLensTrainingController.getFilterOptions(req, res, next));
   router.get('/:orgUid/lens/training/groups/employees', blockEmployeeView, (req, res, next) => orgLensTrainingController.getGroupEmployees(req, res, next));
   router.get('/:orgUid/lens/training/groups', (req, res, next) => orgLensTrainingController.getGroups(req, res, next));

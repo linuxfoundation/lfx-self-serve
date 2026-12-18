@@ -133,7 +133,7 @@
             aria-labelledby="project-cla-group-detail-tab-repositories"
             data-testid="project-cla-group-detail-panel-repositories">
             @if (project(); as activeProject) {
-              <lfx-project-github-organizations [projectUid]="activeProject.uid" [projectName]="activeProject.name" [claGroupId]="view.group.claGroupId" />
+              <lfx-project-repositories [projectUid]="activeProject.uid" [projectName]="activeProject.name" [claGroupId]="view.group.claGroupId" />
             }
           </div>
         } @else {

@@ -38,6 +38,7 @@ import {
   MentorshipProgramLogoUploadResult,
   MentorshipProgramsResponse,
   MentorshipProgramTermRow,
+  MentorshipMentorRequestsSettingRequest,
   MentorshipProgramVisibilityAction,
 } from '@lfx-one/shared/interfaces';
 import { catchError, map, Observable, of, retry, take, throwError, timer } from 'rxjs';
@@ -256,6 +257,14 @@ export class MentorshipAdminService {
     return this.http
       .post<void>(`/api/mentorship/admin/programs/${encodeURIComponent(programId)}/${action}`, {})
       .pipe(take(1), this.logFailure('setProgramVisibility'));
+  }
+
+  /** Saves the program's "Accept mentor requests" setting. Resolves on 204. */
+  public setMentorRequests(programId: string, accept: boolean): Observable<void> {
+    const body: MentorshipMentorRequestsSettingRequest = { accept };
+    return this.http
+      .put<void>(`/api/mentorship/admin/programs/${encodeURIComponent(programId)}/mentor-requests`, body)
+      .pipe(take(1), this.logFailure('setMentorRequests'));
   }
 
   /**

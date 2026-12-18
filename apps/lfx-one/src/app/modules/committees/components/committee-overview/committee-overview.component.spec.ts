@@ -75,3 +75,38 @@ describe('CommitteeOverviewComponent vote navigation', () => {
     expect(navigate).toHaveBeenCalledExactlyOnceWith(['/votes', uid]);
   });
 });
+
+describe('CommitteeOverviewComponent hideActivityFeed', () => {
+  const render = async (hide: boolean): Promise<ReturnType<typeof vi.fn>> => {
+    const getCommitteeActivity = vi.fn(() => of([]));
+    TestBed.configureTestingModule({
+      imports: [CommitteeOverviewComponent],
+      providers: [
+        { provide: Router, useValue: { navigate: vi.fn() } },
+        { provide: CommitteeService, useValue: { getCommitteeActivity } },
+        { provide: MeetingService, useValue: { getMeetingsCountByCommittee: () => of(0), getPastMeetingsByCommittee: () => of([]) } },
+        { provide: VoteService, useValue: { getVotesByCommittee: () => of([]), mergeRecentlyOpenedVotes: (votes: Vote[]) => votes } },
+        { provide: SurveyService, useValue: { getSurveysByCommittee: () => of([]) } },
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(false) } },
+        { provide: WeeklyBriefService, useValue: {} },
+        { provide: HiddenActionsService, useValue: { isActionHidden: () => false } },
+      ],
+    }).overrideComponent(CommitteeOverviewComponent, { set: { template: '', imports: [] } });
+    const fixture = TestBed.createComponent(CommitteeOverviewComponent);
+    fixture.componentRef.setInput('committee', { uid: 'committee-1', name: 'Synthetic Group' } as Committee);
+    fixture.componentRef.setInput('myRoleLoading', false);
+    fixture.componentRef.setInput('hideActivityFeed', hide);
+    await fixture.whenStable();
+    fixture.destroy();
+    return getCommitteeActivity;
+  };
+
+  it('skips the v1 feed request when the group page draws its own', async () => {
+    expect(await render(true)).not.toHaveBeenCalled();
+  });
+
+  it('still loads the v1 feed by default', async () => {
+    expect(await render(false)).toHaveBeenCalledWith('committee-1');
+  });
+});

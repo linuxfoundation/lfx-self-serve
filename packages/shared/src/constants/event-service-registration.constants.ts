@@ -68,6 +68,21 @@ export const EVENT_REGISTER_USE_FALLBACK_MESSAGES: Record<string, string> = {
   contact_incomplete: 'Your contact details are incomplete. Please complete your registration on the event site.',
 };
 
+/** Text for a refused or unconfirmed cancellation, by the service's error `code`. Anything else uses the BFF's message for the status. */
+export const EVENT_REGISTER_CANCEL_ERROR_MESSAGES: Record<string, string> = {
+  cancel_in_cvent: 'This registration can only be cancelled on the event site.',
+  not_cancellable: 'This registration cannot be cancelled here.',
+  cancellation_unconfirmed: 'We could not confirm the cancellation yet. Please try again in a moment.',
+  edit_in_progress: 'Your registration is being updated. Please try again in a moment.',
+};
+
+/** The permanent cancel refusals (asking again here is refused again): the person is sent to the event site, with the warehouse link when the service sent none. */
+export const EVENT_REGISTER_CANCEL_REFUSAL_CODES: readonly string[] = ['cancel_in_cvent', 'not_cancellable'];
+
+/** Field key of the register form's one confirmation box, which stands for every required consent on the form. */
+export const EVENT_REGISTER_CONSENT_KEY = 'consent';
+export const EVENT_REGISTER_CONSENT_REQUIRED_MESSAGE = "Please agree to the event's terms to register.";
+
 /** Text for a submit_again outcome, by the service's error_code. */
 export const EVENT_REGISTER_SUBMIT_AGAIN_MESSAGES: Record<string, string> = {
   upstream_unavailable: 'Registration is temporarily unavailable. Please try again.',

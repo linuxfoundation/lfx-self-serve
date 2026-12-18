@@ -17,6 +17,9 @@ import type {
   ProjectGithubOrganizationConfig,
   ProjectGithubOrganizationList,
   ProjectGithubRepositoriesEnforce,
+  ProjectGitlabGroup,
+  ProjectGitlabGroupCreate,
+  ProjectGitlabGroupList,
 } from '@lfx-one/shared/interfaces';
 import { catchError, combineLatest, distinctUntilChanged, map, Observable, of, shareReplay, startWith, switchMap, throwError } from 'rxjs';
 
@@ -78,6 +81,15 @@ export class ProjectEasyclaService {
   public addGithubOrganization(projectUid: string, organizationName: string): Observable<ProjectGithubOrganization> {
     const body: ProjectGithubOrganizationCreate = { organizationName };
     return this.http.post<ProjectGithubOrganization>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/github/organizations`, body);
+  }
+
+  public listGitlabGroups(projectUid: string): Observable<ProjectGitlabGroupList> {
+    return this.http.get<ProjectGitlabGroupList>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/gitlab/groups`);
+  }
+
+  public addGitlabGroup(projectUid: string, groupUrl: string): Observable<ProjectGitlabGroup> {
+    const body: ProjectGitlabGroupCreate = { groupUrl };
+    return this.http.post<ProjectGitlabGroup>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/gitlab/groups`, body);
   }
 
   public enforceGithubRepositories(projectUid: string, claGroupId: string, body: ProjectGithubRepositoriesEnforce): Observable<void> {

@@ -6,6 +6,8 @@ import type {
   VOTE_DEADLINE_GROUP,
   VOTE_DEADLINE_TONE,
   VOTE_DETAIL_SUMMARY_CARD_ACTIONS,
+  VOTE_LIST_OUTCOME_STATE,
+  VOTE_LIST_OUTCOME_TAG,
   VOTE_LIST_ROW_ACTION,
   VOTE_LIST_QUORUM_TONE,
   VOTE_LIST_ROW_MIDDLE_KIND,
@@ -477,6 +479,41 @@ export interface VoteListRowActionContext {
   ballotReadOnly: boolean;
 }
 
+/** State of a closed vote's list outcome (#6221), derived from `VOTE_LIST_OUTCOME_STATE`. */
+export type VoteListOutcomeState = (typeof VOTE_LIST_OUTCOME_STATE)[keyof typeof VOTE_LIST_OUTCOME_STATE];
+
+/** Server verdict classification of a closed vote's list outcome (#6221), derived from `VOTE_LIST_OUTCOME_TAG`; the rows don't render it (#7338). */
+export type VoteListOutcomeTag = (typeof VOTE_LIST_OUTCOME_TAG)[keyof typeof VOTE_LIST_OUTCOME_TAG];
+
+/** Tag a `final` entry of `GET /api/votes/outcomes` carries (#6221): every outcome tag but `pending`; kept for the API, not rendered by the rows (#7338). */
+export type VoteListOutcomeResultTag = Exclude<VoteListOutcomeTag, typeof VOTE_LIST_OUTCOME_TAG.PENDING>;
+
+/**
+ * One vote's compact outcome from `GET /api/votes/outcomes` (#6221)
+ * @description `tag` and `tally` are set only for `final`; `held` and `unavailable` carry nulls, so no result reaches a
+ * viewer the results gate would refuse.
+ */
+export interface VoteListOutcomeEntry {
+  uid: string;
+  state: VoteListOutcomeState;
+  tag: VoteListOutcomeResultTag | null;
+  /** Short tally, e.g. "11 Yes · 1 abstain", "Winner: Option B" or "2 questions" */
+  tally: string | null;
+}
+
+/** Response of `GET /api/votes/outcomes` (#6221): one entry per requested vote, in request order. */
+export interface VoteListOutcomesResponse {
+  outcomes: VoteListOutcomeEntry[];
+}
+
+/** Outcome shown in place of turnout in a closed redesigned votes-list row's middle column (#6221). */
+export interface VoteListRowOutcome {
+  /** "Results pending" while a pseudo-anonymous vote's results are held; null for final results, which show no verdict pill (#7338) */
+  pendingLabel: string | null;
+  /** Tally and the lens suffix joined by " · ", e.g. "11 Yes · 1 abstain · you voted"; null when there is neither */
+  line: string | null;
+}
+
 /** Precomputed display of one redesigned votes-list row (#7101), rebuilt on each clock tick. */
 export interface VoteListRowView<T extends Vote = Vote> {
   row: T;
@@ -495,6 +532,8 @@ export interface VoteListRowView<T extends Vote = Vote> {
   remindCount: number | null;
   /** The row awaits the viewer's ballot in the Me lens, so it carries the blue accent (#7201) */
   needsBallot: boolean;
+  /** A closed vote's outcome, shown in place of `middle`; null keeps the middle column (#6221) */
+  outcome: VoteListRowOutcome | null;
 }
 
 /** One rendered section of the redesigned votes list (#7101); a flat list is one section with a null key and label. */

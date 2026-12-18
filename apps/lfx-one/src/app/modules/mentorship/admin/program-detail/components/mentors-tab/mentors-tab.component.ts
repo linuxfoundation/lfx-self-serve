@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, output, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { serverAuthoredMessage } from '@app/shared/utils/http-error.utils';
@@ -11,7 +11,11 @@ import { ButtonComponent } from '@components/button/button.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
 import { SelectComponent } from '@components/select/select.component';
 import { TableComponent } from '@components/table/table.component';
+import { ToggleComponent } from '@components/toggle/toggle.component';
 import {
+  MENTORSHIP_ACCEPT_MENTOR_REQUESTS_INFO_LABEL,
+  MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL,
+  MENTORSHIP_ACCEPT_MENTOR_REQUESTS_TOOLTIP,
   MENTORSHIP_ADMIN_DECISION_FAILED_MESSAGE,
   MENTORSHIP_ADMIN_DECISION_IN_FLIGHT_MESSAGE,
   MENTORSHIP_ADMIN_MANAGEMENT_PAGE_SIZE,
@@ -32,6 +36,7 @@ import {
   MENTORSHIP_ADMIN_MENTORS_LOAD_ERROR_MESSAGE,
   MENTORSHIP_ALL_STATUSES_OPTION_LABEL,
   MENTORSHIP_IMPERSONATION_READ_ONLY_ERROR_CODE,
+  MENTORSHIP_MENTOR_REQUESTS_CLOSED_NOTE,
 } from '@lfx-one/shared/constants';
 import {
   FilterOption,
@@ -51,11 +56,13 @@ import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogService } from 'primeng/dynamicdialog';
 import { catchError, debounceTime, distinctUntilChanged, map, Observable, of, switchMap, take, tap } from 'rxjs';
 
+import { InfoTipComponent } from '../../../../components/info-tip/info-tip.component';
 import { InviteMentorDialogComponent } from '../invite-mentor-dialog/invite-mentor-dialog.component';
 
 /**
  * Mentors tab — the program's mentors and their invitation status, one server page at a time. The toolbar pairs a
- * search and status filter (both go upstream) with an Invite mentor button, which opens the Invite a mentor dialog:
+ * search and status filter (both go upstream), the program's "Accept mentor requests" switch (the page saves it), and an
+ * Invite mentor button, which opens the Invite a mentor dialog:
  * pick an LF user found by name, LF username or full email, or invite a full email no LF account uses by email. Rows expose
  * Approve / Decline / Revoke invite / Remove / Invite again, gated by the mentor's status; each confirms, writes through
  * the BFF, then reloads the page and has the parent refresh the tab counts. Invite again re-sends the invite, which sets
@@ -71,6 +78,8 @@ import { InviteMentorDialogComponent } from '../invite-mentor-dialog/invite-ment
     InputTextComponent,
     SelectComponent,
     TableComponent,
+    ToggleComponent,
+    InfoTipComponent,
     MentorshipPublicUrlPipe,
   ],
   providers: [ConfirmationService],
@@ -95,11 +104,30 @@ export class MentorsTabComponent {
    * a write that lands after a tab switch destroyed this tab must still refresh the parent's counts.
    */
   public readonly countsRefresh = input<() => void>(() => undefined);
+  /** The program's "Accept mentor requests" setting, as the page holds it. */
+  public readonly acceptMentorRequests = input(false);
+  /** Whether upstream says mentors can ask to join now; `undefined` while a save is in flight. */
+  public readonly mentorRequestsOpen = input<boolean | undefined>(undefined);
+  /** True while the setting is saving; the switch is disabled until it lands. */
+  public readonly mentorRequestsBusy = input(false);
+  /** Emitted with the new value when the admin flips the switch; the page writes it. */
+  public readonly mentorRequestsChange = output<boolean>();
 
   protected readonly pageSize = MENTORSHIP_ADMIN_MANAGEMENT_PAGE_SIZE;
   protected readonly loadErrorMessage = MENTORSHIP_ADMIN_MENTORS_LOAD_ERROR_MESSAGE;
   protected readonly inviteLabel = MENTORSHIP_ADMIN_MENTOR_INVITE_BUTTON_LABEL;
   protected readonly accountPendingLabel = MENTORSHIP_ADMIN_MENTOR_ACCOUNT_PENDING_LABEL;
+  protected readonly mentorRequestsLabel = MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL;
+  protected readonly mentorRequestsInfoLabel = MENTORSHIP_ACCEPT_MENTOR_REQUESTS_INFO_LABEL;
+  /**
+   * The switch's info tooltip. While the setting is on and upstream says requests are closed (`false`, not unknown, so a
+   * save in flight does not show it), it also says why mentors can't ask to join right now.
+   */
+  protected readonly mentorRequestsTooltip = computed(() =>
+    this.acceptMentorRequests() && this.mentorRequestsOpen() === false
+      ? `${MENTORSHIP_ACCEPT_MENTOR_REQUESTS_TOOLTIP} ${MENTORSHIP_MENTOR_REQUESTS_CLOSED_NOTE}`
+      : MENTORSHIP_ACCEPT_MENTOR_REQUESTS_TOOLTIP
+  );
 
   protected readonly statusOptions: FilterOption<MentorshipAdminMentorStatus | null>[] = [
     { label: MENTORSHIP_ALL_STATUSES_OPTION_LABEL, value: null },

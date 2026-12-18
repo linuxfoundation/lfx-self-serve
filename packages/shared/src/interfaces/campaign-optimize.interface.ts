@@ -238,9 +238,15 @@ export interface CampaignServiceMetaAd {
   clicks: number;
   cost_micros: number;
   ctr: number;
+  /**
+   * true when this is an ad of the campaign's recorded ad set and campaign-service holds a
+   * DELIBERATE pause of it (made through `toggle-meta-ad-status`): resuming the campaign then leaves
+   * it PAUSED. campaign-service's record, not Meta's. Read three-valued: absent is unknown.
+   */
+  deliberately_paused?: boolean;
 }
 
-/** `meta-ads`: the ads under ONE ad set of a Meta campaign, read live. Strictly read-only upstream. */
+/** `meta-ads`: the ads under ONE ad set of a Meta campaign, read live. The read changes nothing; `toggle-meta-ad-status` pauses or resumes one ad. */
 export interface CampaignServiceMetaAds {
   campaign_id: string;
   platform_campaign_id: string;
@@ -284,6 +290,16 @@ export interface MetaAdSetStatusParams extends MetaAdSetStatusRequest {
   adSetId: string;
 }
 
+/** The pause or resume of ONE ad (`toggle-meta-ad-status`): the ad-set lever's params plus the ad. */
+export interface MetaAdStatusParams extends MetaAdSetStatusParams {
+  adId: string;
+}
+
+/** The outcome of `toggle-meta-ad-status` (`meta-ad-status-change`). */
+export interface CampaignServiceMetaAdStatusChange extends CampaignServiceMetaAdSetStatusChange {
+  ad_id?: string;
+}
+
 /**
  * Response of `GET /api/campaigns/:campaignId/record?project=&briefId=`: the campaign row read from
  * campaign-service itself (not the asynchronous index), with its CURRENT ETag, plus whether this
@@ -294,8 +310,8 @@ export interface CampaignRecordResult {
   statusToggleEnabled: boolean;
 }
 
-/** A platform `adopt-campaign` may be asked for through the BFF (Google Ads is excluded). */
-export type CampaignAdoptPlatform = 'microsoft-ads' | 'meta-ads' | 'reddit-ads' | 'twitter-ads' | 'linkedin-ads';
+/** A platform `adopt-campaign` may be asked for through the BFF. Google Ads joined with #7380. */
+export type CampaignAdoptPlatform = 'microsoft-ads' | 'meta-ads' | 'reddit-ads' | 'twitter-ads' | 'linkedin-ads' | 'google-ads';
 
 /** Body of `POST /api/campaigns/adopt?project=`. */
 export interface CampaignAdoptRequest {
@@ -438,7 +454,7 @@ export interface NegativeKeywordsRevisionState {
 }
 
 /** A platform whose campaign-ref resolve the BFF exposes. */
-export type CampaignRefPlatform = 'meta-ads' | 'reddit-ads' | 'twitter-ads' | 'linkedin-ads' | 'microsoft-ads';
+export type CampaignRefPlatform = 'meta-ads' | 'reddit-ads' | 'twitter-ads' | 'linkedin-ads' | 'microsoft-ads' | 'google-ads';
 
 /** The reporting windows the Reddit keyword read accepts: the Microsoft set (`yesterday` and `last_14_days` are 400 upstream). */
 export type RedditKeywordsWindow = MicrosoftKeywordsWindow;
@@ -697,12 +713,19 @@ export type PlatformAudienceErrorKind = 'no-connection' | 'conflict' | 'unavaila
  */
 export type MetaAdSetActionKind = 'toggle' | 'record';
 
-/** The pause or resume the ad-set panel asks its parent to send. */
-export interface MetaAdSetToggleRequest {
-  adSetId: string;
-  adSetName: string;
+/** The pause or resume of ONE ad that its Ads section asks the ad-set panel to send. */
+export interface MetaAdToggleChange {
+  ad: { id: string; name: string };
   status: MetaAdSetStatus;
   kind: MetaAdSetActionKind;
+}
+
+/** The pause or resume the ad-set panel asks its parent to send. */
+export interface MetaAdSetToggleRequest extends Omit<MetaAdToggleChange, 'ad'> {
+  adSetId: string;
+  adSetName: string;
+  /** Set when the change is to ONE ad of the ad set (`toggle-meta-ad-status`), not the ad set. */
+  ad?: MetaAdToggleChange['ad'];
 }
 
 /**
@@ -724,6 +747,8 @@ export interface CampaignValidatorHold {
 export interface MetaAdSetPendingChange {
   adSetId: string;
   kind: MetaAdSetActionKind;
+  /** The ad whose change is in flight, when it is a per-ad change. */
+  adId?: string;
 }
 
 /**
@@ -756,6 +781,8 @@ export interface MetaAdSetToggleOutcome {
   adSetId: string;
   adSetName: string;
   requestedStatus: MetaAdSetStatus;
+  /** The ad the change was to, when it was a per-ad change. */
+  adId?: string;
 }
 
 /** One ad set as the panel renders it. */
@@ -797,7 +824,7 @@ export interface MetaAdSetDisplayRow {
   budgetNote: string;
 }
 
-/** One ad as the ad-set panel's Ads section renders it (`toMetaAdDisplayRow`). Read-only: no action. */
+/** One ad as the ad-set panel's Ads section renders it (`toMetaAdDisplayRow`), with the Pause/Resume and record actions it offers. */
 export interface MetaAdDisplayRow {
   id: string;
   /** The ad's name, or its id when Meta reported none. */
@@ -816,11 +843,27 @@ export interface MetaAdDisplayRow {
   ctr: number | null;
   /** Whole units of the read's currency (`cost_micros / 1e6`). */
   spend: number | null;
+  /** The action offered (Pause or Resume), or `null` when none can be sent from here. */
+  action: MetaAdSetStatus | null;
+  /** The button's visible word. */
+  actionLabel: string;
+  /** Why no action is offered, or `''`. */
+  noActionReason: string;
+  /** The re-send that records or clears a deliberate pause without changing Meta (see `MetaAdSetDisplayRow.recordAction`). */
+  recordAction: MetaAdSetStatus | null;
+  /** The second action's visible words, or `''`. */
+  recordActionLabel: string;
+  /** Why `action` cannot be sent while the CAMPAIGN is in its current state, or `''`. */
+  actionBlockedReason: string;
+  /** Why `recordAction` cannot be sent while the campaign is in its current state, or `''`. */
+  recordActionBlockedReason: string;
+  /** campaign-service's record of a deliberate pause: only an explicit `true` shows it. */
+  deliberatelyPaused: boolean;
 }
 
 /**
  * A display row as the ad-set panel binds it: the ids each action's `aria-describedby` points at,
- * or `null`, and whether the row's read-only Ads section is expanded.
+ * or `null`, and whether the row's Ads section is expanded.
  */
 export interface MetaAdSetPanelRow extends MetaAdSetDisplayRow {
   actionDescribedBy: string | null;
@@ -933,10 +976,13 @@ export interface CampaignActDialogResult {
   adopt: true;
 }
 
-/** `DialogService` data of the adopt dialog. A Monitor platform: adoptable, and resolvable to check an unconfirmed adoption. */
+/**
+ * `DialogService` data of the adopt dialog. An adoptable platform, every one of which is also resolvable to check an
+ * unconfirmed adoption: a Monitor act platform, or Google Ads, whose Monitor rows open the dialog directly (#7380).
+ */
 export interface CampaignAdoptDialogData {
   projectSlug: string;
-  platform: CampaignMonitorActPlatform;
+  platform: CampaignAdoptPlatform;
   platformCampaignId: string;
   campaignName: string;
 }
@@ -997,6 +1043,14 @@ export interface CampaignLiveCounters {
   conversions: string | null;
   /** Whether `conversions` is a measured total (shown as a number) rather than a reason. */
   conversionsReported: boolean;
+  /**
+   * The conversion value (#7381), in whole units of the ad account's own currency, to two decimals and
+   * without a symbol. `null` hides the counter: conversions not `reported`, or the read carried no value
+   * (every platform but Google Ads today). Never a 0 standing in for an absent value.
+   */
+  conversionValue: string | null;
+  /** Return on ad spend as a ratio (`2.41x`); `null`, so hidden, whenever campaign-service sent none. */
+  roas: string | null;
 }
 
 /**

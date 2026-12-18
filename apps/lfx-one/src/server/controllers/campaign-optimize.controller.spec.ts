@@ -17,6 +17,7 @@ const {
   listMetaAdSets,
   listMetaAds,
   updateMetaAdSetStatus,
+  updateMetaAdStatus,
   adoptCampaign,
   getKeywordTargeting,
   removeKeywordTargeting,
@@ -32,6 +33,7 @@ const {
   listMetaAdSets: vi.fn(),
   listMetaAds: vi.fn(),
   updateMetaAdSetStatus: vi.fn(),
+  updateMetaAdStatus: vi.fn(),
   adoptCampaign: vi.fn(),
   getKeywordTargeting: vi.fn(),
   removeKeywordTargeting: vi.fn(),
@@ -50,6 +52,7 @@ vi.mock('../services/campaign-optimize.service', () => ({
     public listMetaAdSets = listMetaAdSets;
     public listMetaAds = listMetaAds;
     public updateMetaAdSetStatus = updateMetaAdSetStatus;
+    public updateMetaAdStatus = updateMetaAdStatus;
     public adoptCampaign = adoptCampaign;
     public getKeywordTargeting = getKeywordTargeting;
     public removeKeywordTargeting = removeKeywordTargeting;
@@ -421,6 +424,40 @@ describe('CampaignOptimizeController.updateMetaAdSetStatus', () => {
   });
 });
 
+describe('CampaignOptimizeController.updateMetaAdStatus', () => {
+  const params = { campaignId: CAMPAIGN, adSetId: '120210000000000888', adId: '120210000000000999' };
+  const body = { briefId: BRIEF, status: 'ACTIVE', etag: '"4"' };
+
+  it('validates as the ad-set lever does and forwards the ad id', async () => {
+    updateMetaAdStatus.mockResolvedValue({ outcome: 'APPLIED', etag: '"5"' });
+
+    await controller.updateMetaAdStatus(buildReq({ params, body }), res, next);
+
+    expect(updateMetaAdStatus).toHaveBeenCalledWith(expect.anything(), {
+      projectSlug: 'tlf',
+      briefId: BRIEF,
+      campaignId: CAMPAIGN,
+      adSetId: '120210000000000888',
+      adId: '120210000000000999',
+      status: 'ACTIVE',
+      etag: '"4"',
+    });
+    expect(res.json).toHaveBeenCalledWith({ outcome: 'APPLIED', etag: '"5"' });
+  });
+
+  it.each([
+    ['adId', { ...params, adId: '0999' }, body],
+    ['adId', { ...params, adId: '9/9' }, body],
+    ['adSetId', { ...params, adSetId: '0123' }, body],
+    ['status', params, { ...body, status: 'active' }],
+  ])('refuses a bad %s before any round trip', async (field, p, b) => {
+    await controller.updateMetaAdStatus(buildReq({ params: p, body: b }), res, next);
+
+    expectFieldError(next, field);
+    expect(updateMetaAdStatus).not.toHaveBeenCalled();
+  });
+});
+
 describe('CampaignOptimizeController.adoptCampaign', () => {
   const body = { briefId: BRIEF, platform: 'reddit-ads', platformCampaignId: 't2_abc123' };
 
@@ -448,8 +485,16 @@ describe('CampaignOptimizeController.adoptCampaign', () => {
     expect(res.status).toHaveBeenCalledWith(201);
   });
 
+  it('accepts Google Ads, which campaign-service adopts (#7380)', async () => {
+    adoptCampaign.mockResolvedValue({ id: CAMPAIGN });
+
+    await controller.adoptCampaign(buildReq({ body: { ...body, platform: 'google-ads', platformCampaignId: '24183781329' } }), res, next);
+
+    expect(adoptCampaign).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ platform: 'google-ads', platformCampaignId: '24183781329' }));
+    expect(res.status).toHaveBeenCalledWith(201);
+  });
+
   it.each([
-    ['platform', { ...body, platform: 'google-ads' }],
     ['platform', { ...body, platform: 'hubspot' }],
     ['platformCampaignId', { ...body, platformCampaignId: ' 123' }],
     ['platformCampaignId', { ...body, platformCampaignId: 'x'.repeat(65) }],

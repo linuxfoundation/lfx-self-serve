@@ -5,7 +5,11 @@ import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormGroup } from '@angular/forms';
 import { ButtonComponent } from '@components/button/button.component';
+import { ToggleComponent } from '@components/toggle/toggle.component';
 import {
+  MENTORSHIP_ACCEPT_MENTOR_REQUESTS_INFO_LABEL,
+  MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL,
+  MENTORSHIP_ACCEPT_MENTOR_REQUESTS_TOOLTIP,
   MENTORSHIP_ENROLL_DELETE_TERM_CONFIRM,
   MENTORSHIP_ENROLL_SETUP_INTRO,
   MENTORSHIP_ENROLL_SETUP_MENTOR_INFO,
@@ -21,12 +25,13 @@ import { ConfirmationService } from 'primeng/api';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { startWith, switchMap, take } from 'rxjs';
 
+import { InfoTipComponent } from '../../../../components/info-tip/info-tip.component';
 import { SkillsPickerComponent } from '../../../../components/skills-picker/skills-picker.component';
 import { EnrollTermDialogComponent } from '../enroll-term-dialog/enroll-term-dialog.component';
 
 @Component({
   selector: 'lfx-mentorship-enroll-setup-step',
-  imports: [ButtonComponent, SkillsPickerComponent],
+  imports: [ButtonComponent, InfoTipComponent, SkillsPickerComponent, ToggleComponent],
   templateUrl: './enroll-setup-step.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -45,6 +50,9 @@ export class EnrollSetupStepComponent {
   protected readonly mentorInfo = MENTORSHIP_ENROLL_SETUP_MENTOR_INFO;
   protected readonly termsHelper = MENTORSHIP_ENROLL_SETUP_TERMS_HELPER;
   protected readonly mentorDocsUrl = MENTORSHIP_MENTOR_DOCS_URL;
+  protected readonly mentorRequestsLabel = MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL;
+  protected readonly mentorRequestsTooltip = MENTORSHIP_ACCEPT_MENTOR_REQUESTS_TOOLTIP;
+  protected readonly mentorRequestsInfoLabel = MENTORSHIP_ACCEPT_MENTOR_REQUESTS_INFO_LABEL;
   protected readonly maxTerms = MENTORSHIP_MAX_OPEN_TERMS;
   protected readonly maxTermsMessage = MENTORSHIP_MAX_OPEN_TERMS_MESSAGE;
 

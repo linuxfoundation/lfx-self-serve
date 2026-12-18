@@ -37,7 +37,7 @@ class FormHostComponent {
   selector: 'lfx-ui-test-collapse-host',
   imports: [UiSwitchComponent, UiSwitchOptionComponent, ReactiveFormsModule],
   template:
-    '<lfx-ui-switch ariaLabel="Status" size="small" [collapseToSelect]="collapse()" [formControl]="control"><lfx-ui-switch-option value="all" label="All" /><lfx-ui-switch-option value="active" label="Active" icon="fa-light fa-circle" /><lfx-ui-switch-option value="ended" label="Ended" [disabled]="true" /></lfx-ui-switch>',
+    '<lfx-ui-switch ariaLabel="Status" size="small" [collapseToSelect]="collapse()" [formControl]="control"><lfx-ui-switch-option value="all" label="All" /><lfx-ui-switch-option value="active" label="Active" icon="fa-light fa-circle" [count]="3" /><lfx-ui-switch-option value="ended" label="Ended" [disabled]="true" /></lfx-ui-switch>',
 })
 class CollapseHostComponent {
   public readonly collapse = signal(true);
@@ -297,6 +297,11 @@ describe('UiSwitchComponent and UiSwitchOptionComponent', () => {
       expect(switchHost?.classList).not.toContain('relative');
     });
 
+    it('shows a count after the label only on the option that has one', () => {
+      const counts = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="ui-switch-option-count"]')) as HTMLElement[];
+      expect(counts.map((c) => c.textContent?.trim())).toEqual(['3']);
+    });
+
     it('swaps the options for a select of the same size, named by ariaLabel, when they do not fit', () => {
       expect(trigger().getAttribute('aria-label')).toBe('Status');
       expect(trigger().className).toContain('h-ui-small');
@@ -309,7 +314,7 @@ describe('UiSwitchComponent and UiSwitchOptionComponent', () => {
       trigger().click();
       await fixture.whenStable();
       const options = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="ui-option"]'));
-      expect(options.map((o) => o.textContent?.trim())).toEqual(['All', 'Active', 'Ended']);
+      expect(options.map((o) => o.textContent?.trim())).toEqual(['All', 'Active (3)', 'Ended']);
       expect(options[1].querySelector('[data-testid="ui-option-icon"] i')?.className).toContain('fa-circle');
       expect(options[2].getAttribute('aria-disabled')).toBe('true');
 

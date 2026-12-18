@@ -796,6 +796,12 @@ export class AccountSettingsComponent {
     if (!this.showsSection(ACCOUNT_SETTINGS_SECTIONS.EMAIL_SETTINGS)) {
       return signal<EmailSettingsState>({ emails: null, invite: null, inviteLoadFailed: false });
     }
+    // Browser only (#6983): these reads are credentialed, so a server-rendered copy can't reach the browser and the page
+    // would fetch them twice. The server renders the loading state; the browser fetches on hydration.
+    if (!isPlatformBrowser(this.platformId)) {
+      this.emailLoading.set(true);
+      return signal<EmailSettingsState>({ emails: null, invite: null, inviteLoadFailed: false });
+    }
     return toSignal(
       this.emailRefresh.pipe(
         switchMap((): Observable<EmailSettingsState> => {

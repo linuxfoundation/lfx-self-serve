@@ -1,0 +1,137 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section class="flex flex-col gap-4" aria-labelledby="project-gitlab-groups-heading" data-testid="project-gitlab-groups">
+  <div class="flex flex-col gap-1">
+    <h2 id="project-gitlab-groups-heading" class="flex items-center gap-2 text-base font-semibold text-gray-900">
+      <i class="fa-brands fa-gitlab" aria-hidden="true"></i>
+      {{ copy.heading }}
+    </h2>
+    <p class="text-sm text-gray-500">{{ copy.hint }}</p>
+  </div>
+
+  @switch (state().kind) {
+    @case ('loading') {
+      <div class="flex justify-center py-8" role="status" aria-live="polite" data-testid="project-gitlab-groups-loading">
+        <div class="h-7 w-7 shrink-0 rounded-full border-2 border-blue-200 border-t-blue-500 animate-spin" aria-hidden="true"></div>
+        <span class="sr-only">{{ copy.loading }}</span>
+      </div>
+    }
+    @case ('no-access') {
+      <p class="text-sm text-gray-500" data-testid="project-gitlab-groups-no-access">{{ copy.noViewAccess }}</p>
+    }
+    @case ('unavailable') {
+      <div class="flex flex-wrap items-center gap-3" role="alert" data-testid="project-gitlab-groups-unavailable">
+        <p class="text-sm text-gray-700">{{ copy.loadFailed }}</p>
+        <lfx-button
+          [label]="copy.retry"
+          icon="fa-light fa-arrow-rotate-right"
+          size="small"
+          [outlined]="true"
+          (onClick)="retry()"
+          data-testid="project-gitlab-groups-retry" />
+      </div>
+    }
+    @case ('ready') {
+      @if (canAdd()) {
+        <form
+          class="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-4"
+          aria-labelledby="project-gitlab-groups-add-title"
+          (submit)="onSubmit($event)"
+          data-testid="project-gitlab-groups-add">
+          <h3 id="project-gitlab-groups-add-title" class="text-sm font-semibold text-gray-900">{{ copy.addTitle }}</h3>
+          <div class="flex flex-wrap items-start gap-3">
+            <div class="flex w-96 max-w-full flex-col gap-1">
+              <label for="project-gitlab-groups-url" class="sr-only">{{ copy.urlLabel }}</label>
+              <lfx-input-text
+                [form]="addForm"
+                control="groupUrl"
+                inputId="project-gitlab-groups-url"
+                size="small"
+                autocomplete="off"
+                [placeholder]="copy.urlPlaceholder"
+                [invalid]="!!addError()"
+                [describedBy]="addError() ? 'project-gitlab-groups-url-error' : null"
+                data-testid="project-gitlab-groups-url" />
+              @if (addError()) {
+                <p id="project-gitlab-groups-url-error" class="text-xs text-red-600" role="alert" data-testid="project-gitlab-groups-add-error">
+                  {{ addError() }}
+                </p>
+                @if (connectingPath()) {
+                  <lfx-button
+                    [label]="copy.checkAgain"
+                    icon="fa-light fa-arrow-rotate-right"
+                    size="small"
+                    [text]="true"
+                    [loading]="adding()"
+                    [disabled]="adding()"
+                    (onClick)="checkAgain()"
+                    data-testid="project-gitlab-groups-check-again" />
+                }
+              }
+            </div>
+            <lfx-button
+              type="submit"
+              [label]="copy.connect"
+              size="small"
+              [loading]="adding()"
+              [disabled]="adding()"
+              data-testid="project-gitlab-groups-connect" />
+          </div>
+        </form>
+      }
+
+      @if (rows().length > 0) {
+        <ul
+          class="flex flex-col divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white"
+          [attr.aria-label]="copy.listTitle"
+          data-testid="project-gitlab-groups-list">
+          @let gitlabRows = rows();
+          @for (row of gitlabRows; track row.fullPath) {
+            <li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3" [attr.data-testid]="'project-gitlab-group-row-' + row.fullPath">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-sm font-medium text-gray-900" [attr.data-testid]="'project-gitlab-group-name-' + row.fullPath"
+                  >gitlab.com/{{ row.fullPath }}</span
+                >
+                @switch (row.rowState) {
+                  @case ('installed') {
+                    <span class="text-xs text-gray-500" [attr.data-testid]="'project-gitlab-group-projects-' + row.fullPath">{{ row.repositoryLabel }}</span>
+                  }
+                  @case ('unreadable') {
+                    <lfx-tag
+                      [value]="copy.unreadable"
+                      severity="warn"
+                      [rounded]="true"
+                      [tooltip]="copy.unreadableDetail"
+                      [attr.data-testid]="'project-gitlab-group-unreadable-' + row.fullPath" />
+                  }
+                  @default {
+                    <lfx-tag
+                      [value]="copy.notConnected"
+                      severity="warn"
+                      [rounded]="true"
+                      [attr.data-testid]="'project-gitlab-group-not-connected-' + row.fullPath" />
+                  }
+                }
+              </div>
+              @if (!row.ownedByProject) {
+                <span class="text-xs text-gray-500" [attr.data-testid]="'project-gitlab-group-other-project-' + row.fullPath">{{ copy.otherProject }}</span>
+              } @else if (row.rowState !== 'installed' && canAdd()) {
+                <lfx-button
+                  [label]="copy.install"
+                  icon="fa-brands fa-gitlab"
+                  size="small"
+                  [outlined]="true"
+                  [ariaLabel]="row.installLabel"
+                  (onClick)="openInstall(row)"
+                  [attr.data-testid]="'project-gitlab-group-install-' + row.fullPath" />
+              }
+            </li>
+          }
+        </ul>
+      } @else {
+        <p class="text-sm text-gray-500" data-testid="project-gitlab-groups-empty">{{ copy.empty }}</p>
+      }
+    }
+  }
+</section>

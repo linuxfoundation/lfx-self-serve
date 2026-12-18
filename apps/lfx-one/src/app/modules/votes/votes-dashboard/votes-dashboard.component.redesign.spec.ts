@@ -94,6 +94,8 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       getVotesSummaryByProject: vi.fn(() => of({ active_votes: 4, closing_soon: 1, as_of: new Date(NOW).toISOString() })),
       getVoteStatusCountsByProject: vi.fn(() => of({ all: 9, active: 4, disabled: 2, ended: 3 })),
       getVotesByProjectPaginated: vi.fn(() => of({ data: [vote('managed', 1)], page_token: undefined })),
+      // Closed-row outcomes (#6221) the rows-chrome table asks for.
+      getVoteOutcomes: vi.fn(() => of({ outcomes: [] })),
     };
     TestBed.configureTestingModule({
       imports: [VotesDashboardComponent, StateOnlyVotesDashboardComponent],

@@ -36,6 +36,7 @@ import type {
   CampaignOptimizeLever,
   CampaignPlatform,
   CampaignRow,
+  CampaignServiceMetaAdStatusChange,
   CampaignToggleAction,
   CampaignToggleStatus,
   CampaignValidatorHold,
@@ -106,6 +107,7 @@ import {
   META_AD_SET_BLOCKED_BUSY_REASON,
   META_AD_SET_BLOCKED_STALE_REASON,
   META_AD_SET_UNCONFIRMED_MESSAGE,
+  META_AD_UNCONFIRMED_MESSAGE,
   META_AD_SETS_CAMPAIGN_PLATFORM,
   META_AD_SETS_UNAVAILABLE_UNPROVISIONED_REASON,
   MONITOR_CUTOVER_MISMATCH_CODE,
@@ -127,6 +129,7 @@ import {
   campaignMonitorProvenance,
   campaignEtagVersion,
   campaignLabelColumns,
+  isGoogleDisplayTableCampaign,
   keywordActionKey,
   keywordIdentityKey,
   metaAdSetCampaignEligibility,
@@ -135,7 +138,7 @@ import {
   monitorAccountPickerSelection,
 } from '@lfx-one/shared/utils';
 import { AdsCurrencyPipe, AdsPctPipe, EventLabelPipe, PacingClassPipe, PriorityClassPipe, QualityScoreClassPipe } from '@pipes/campaign-optimization.pipe';
-import { metaAdSetFailureOutcome, metaAdSetWriteLeftValidatorKnown } from '@shared/utils/campaign-ad-set-error.utils';
+import { metaAdFailureOutcome, metaAdSetFailureOutcome, metaAdSetWriteLeftValidatorKnown } from '@shared/utils/campaign-ad-set-error.utils';
 import { campaignBidFailureOutcome } from '@shared/utils/campaign-bid-error.utils';
 import { campaignBudgetFailureOutcome } from '@shared/utils/campaign-budget-error.utils';
 import { isDailyOnlyBudgetPlatform, readCampaignBudgetPacing } from '@shared/utils/campaign-budget-pacing.utils';
@@ -147,7 +150,7 @@ import { CampaignRemovedKeywordsService } from '@services/campaign-removed-keywo
 import { campaignNegativeKeywordsKey } from '@shared/utils/campaign-negative-keywords.utils';
 import { CampaignService } from '@services/campaign.service';
 import { MessageService } from 'primeng/api';
-import { catchError, EMPTY, map, of, skip, switchMap, take, type Subscription } from 'rxjs';
+import { catchError, EMPTY, map, type Observable, of, skip, switchMap, take, type Subscription } from 'rxjs';
 
 import { CampaignBidFormComponent } from '../campaign-bid-form/campaign-bid-form.component';
 import { CampaignBudgetFormComponent } from '../campaign-budget-form/campaign-budget-form.component';
@@ -704,14 +707,15 @@ export class OptimizationTabComponent implements OnInit {
   });
 
   /**
-   * The non-Search campaigns, lowest CTR first. On the campaign-service path (#4526) a row campaign-service
+   * The Display and Demand Gen campaigns, lowest CTR first (#7379): read from the name's channel token, so
+   * Performance Max, Video and a name outside the convention are left out rather than listed as Display. On the campaign-service path (#4526) a row campaign-service
    * could not read carries zero placeholders, so it is left out rather than ranked as a 0% CTR, and a row
    * it could not pace shows "Unknown" with an empty bar rather than a measured 0%. The legacy read sets
    * neither flag, so its rows are unchanged.
    */
   protected readonly displayCampaigns = computed(() => {
     return this.campaigns()
-      .filter((c) => !c.adFormat.toLowerCase().includes('search') && c.fetchFailed !== true)
+      .filter((c) => isGoogleDisplayTableCampaign(c.adFormat) && c.fetchFailed !== true)
       .sort((a, b) => a.ctr - b.ctr)
       .map((c) => ({
         ...c,
@@ -1491,6 +1495,9 @@ export class OptimizationTabComponent implements OnInit {
    * not have been applied), and after a 409 that says the status WAS changed. After a PAUSE that
    * came back unconfirmed, the panel shows campaign-service's advice to re-read
    * `deliberately_paused`, and what the re-read shows.
+   *
+   * A request that carries an `ad` changes that ONE ad instead (`toggle-meta-ad-status`): the same
+   * row state, validator, lock and re-read, with the ad's own words and failure classifier.
    */
   protected changeMetaAdSetStatus(row: CampaignRow, request: MetaAdSetToggleRequest): void {
     const campaign = row.campaign;
@@ -1504,6 +1511,7 @@ export class OptimizationTabComponent implements OnInit {
       adSetId: request.adSetId,
       adSetName: request.adSetName,
       requestedStatus: request.status,
+      ...(request.ad ? { adId: request.ad.id } : {}),
     });
     // The template disables the toggles for these rows; reaching here means the DOM and the
     // computed disagreed, so refuse rather than send a change upstream would refuse anyway.
@@ -1527,13 +1535,13 @@ export class OptimizationTabComponent implements OnInit {
       return;
     }
 
-    this.adSetPending.update((p) => ({ ...p, [id]: { adSetId: request.adSetId, kind: request.kind } }));
+    this.adSetPending.update((p) => ({ ...p, [id]: { adSetId: request.adSetId, kind: request.kind, ...(request.ad ? { adId: request.ad.id } : {}) } }));
     this.adSetOutcome.update((o) => this.omitKeys(o, [id]));
     const dispatchedIn = this.contextGeneration;
     const campaignName = campaign.campaign_name;
     const verb = request.status === 'PAUSED' ? 'Paused' : 'Resumed';
     const unconfirmed = (message: string): void => {
-      this.announceAdSetFailure(campaignName, request.adSetName, 'unconfirmed', message);
+      this.announceAdSetFailure(campaignName, request, 'unconfirmed', message);
       if (dispatchedIn !== this.contextGeneration) {
         return;
       }
@@ -1546,77 +1554,73 @@ export class OptimizationTabComponent implements OnInit {
     // `take(1)`, not `takeUntilDestroyed`, for the toggle's reason: a tab switch destroys this
     // component, and aborting a write on a live ad set would leave its outcome unknown with nothing
     // shown. The toast carries the outcome past the component.
-    this.campaignService
-      .updateMetaAdSetStatus({
-        projectSlug: this.projectSlug(),
-        briefId: this.briefId(),
-        campaignId: id,
-        adSetId: request.adSetId,
-        status: request.status,
-        etag,
-      })
-      .pipe(take(1))
-      .subscribe({
-        next: (result) => {
-          // A 2xx counts as applied only when it answers THIS request: the same ad set, the same
-          // status, and an outcome campaign-service defines. Anything else proves nothing about what
-          // Meta holds, so it takes the unconfirmed path: no success toast, and its etag is not
-          // adopted (it may not be this row's).
-          const answers =
-            !!result &&
-            result.ad_set_id === request.adSetId &&
-            result.requested_status === request.status &&
-            (result.outcome === 'APPLIED' || result.outcome === 'ALREADY_IN_STATE');
-          if (!answers) {
-            unconfirmed(META_AD_SET_UNCONFIRMED_MESSAGE);
-            return;
+    const params = { projectSlug: this.projectSlug(), briefId: this.briefId(), campaignId: id, adSetId: request.adSetId, status: request.status, etag };
+    const ad = request.ad;
+    const write$: Observable<CampaignServiceMetaAdStatusChange> = ad
+      ? this.campaignService.updateMetaAdStatus({ ...params, adId: ad.id })
+      : this.campaignService.updateMetaAdSetStatus(params);
+    write$.pipe(take(1)).subscribe({
+      next: (result) => {
+        // A 2xx counts as applied only when it answers THIS request: the same ad set, the same
+        // status, and an outcome campaign-service defines. Anything else proves nothing about what
+        // Meta holds, so it takes the unconfirmed path: no success toast, and its etag is not
+        // adopted (it may not be this row's).
+        const answers =
+          !!result &&
+          result.ad_set_id === request.adSetId &&
+          (ad === undefined || result.ad_id === ad.id) &&
+          result.requested_status === request.status &&
+          (result.outcome === 'APPLIED' || result.outcome === 'ALREADY_IN_STATE');
+        if (!answers) {
+          unconfirmed(ad ? META_AD_UNCONFIRMED_MESSAGE : META_AD_SET_UNCONFIRMED_MESSAGE);
+          return;
+        }
+        const already = result.outcome === 'ALREADY_IN_STATE';
+        const message = this.adSetSuccessMessage(request, already, verb);
+        this.messageService.add({ severity: 'success', summary: `${ad ? 'Ad' : 'Ad set'} changed in ${campaignName}`, detail: message, life: 5000 });
+        if (dispatchedIn !== this.contextGeneration) {
+          return;
+        }
+        this.adSetPending.update((p) => this.omitKeys(p, [id]));
+        this.adSetOutcome.update((o) => ({ ...o, [id]: outcomeOf(already ? 'already' : 'applied', message) }));
+        this.bumpAdSetsReload(id);
+        // A pause or resume of the recorded ad set bumped the row's version. Without the fresh
+        // etag the next write on this row would replay a dead validator and 412.
+        if (result.etag) {
+          this.toggledEtag.update((e) => ({ ...e, [id]: result.etag as string }));
+          if (this.listReadInFlight) {
+            this.etagsWrittenDuringRead.add(id);
           }
-          const already = result.outcome === 'ALREADY_IN_STATE';
-          const message = this.adSetSuccessMessage(request, already, verb);
-          this.messageService.add({ severity: 'success', summary: `Ad set changed in ${campaignName}`, detail: message, life: 5000 });
-          if (dispatchedIn !== this.contextGeneration) {
-            return;
-          }
-          this.adSetPending.update((p) => this.omitKeys(p, [id]));
-          this.adSetOutcome.update((o) => ({ ...o, [id]: outcomeOf(already ? 'already' : 'applied', message) }));
-          this.bumpAdSetsReload(id);
-          // A pause or resume of the recorded ad set bumped the row's version. Without the fresh
-          // etag the next write on this row would replay a dead validator and 412.
-          if (result.etag) {
-            this.toggledEtag.update((e) => ({ ...e, [id]: result.etag as string }));
-            if (this.listReadInFlight) {
-              this.etagsWrittenDuringRead.add(id);
-            }
-          }
-        },
-        error: (err: unknown) => {
-          const failure = metaAdSetFailureOutcome(err);
-          if (failure.state === 'unconfirmed') {
-            unconfirmed(failure.message);
-            return;
-          }
-          this.announceAdSetFailure(campaignName, request.adSetName, failure.state, failure.message);
-          if (dispatchedIn !== this.contextGeneration) {
-            return;
-          }
-          this.adSetPending.update((p) => this.omitKeys(p, [id]));
-          this.adSetOutcome.update((o) => ({ ...o, [id]: outcomeOf(failure.state, failure.message) }));
-          // Re-read, never retry: the operator decides from what Meta now holds.
-          this.bumpAdSetsReload(id);
-          // Same evidence as the toggle's 412: this view's validator is dead for every control on the row.
-          if (failure.state === 'conflict') {
-            this.conflictedCampaignIds.update((ids) => {
-              const next = new Set(ids);
-              next.add(id);
-              return next;
-            });
-          } else if (!metaAdSetWriteLeftValidatorKnown(err)) {
-            // A 409 that says the status WAS changed, a definite 503 that settled the record, any
-            // 5xx: each may have bumped the row's version, so its validator is unknown too.
-            this.holdUnknownValidator(id, etag);
-          }
-        },
-      });
+        }
+      },
+      error: (err: unknown) => {
+        const failure = ad ? metaAdFailureOutcome(err) : metaAdSetFailureOutcome(err);
+        if (failure.state === 'unconfirmed') {
+          unconfirmed(failure.message);
+          return;
+        }
+        this.announceAdSetFailure(campaignName, request, failure.state, failure.message);
+        if (dispatchedIn !== this.contextGeneration) {
+          return;
+        }
+        this.adSetPending.update((p) => this.omitKeys(p, [id]));
+        this.adSetOutcome.update((o) => ({ ...o, [id]: outcomeOf(failure.state, failure.message) }));
+        // Re-read, never retry: the operator decides from what Meta now holds.
+        this.bumpAdSetsReload(id);
+        // Same evidence as the toggle's 412: this view's validator is dead for every control on the row.
+        if (failure.state === 'conflict') {
+          this.conflictedCampaignIds.update((ids) => {
+            const next = new Set(ids);
+            next.add(id);
+            return next;
+          });
+        } else if (!metaAdSetWriteLeftValidatorKnown(err)) {
+          // A 409 that says the status WAS changed, a definite 503 that settled the record, any
+          // 5xx: each may have bumped the row's version, so its validator is unknown too.
+          this.holdUnknownValidator(id, etag);
+        }
+      },
+    });
   }
 
   /**
@@ -3365,29 +3369,32 @@ export class OptimizationTabComponent implements OnInit {
    *   status WAS changed on Meta while the campaign row moved, so "not changed" could be false. The
    *   detail (campaign-service's own sentence) says which.
    */
-  private announceAdSetFailure(campaignName: string, adSetName: string, state: MetaAdSetToggleOutcome['state'], message: string): void {
+  private announceAdSetFailure(campaignName: string, request: MetaAdSetToggleRequest, state: MetaAdSetToggleOutcome['state'], message: string): void {
+    const noun = request.ad ? 'Ad' : 'Ad set';
+    const name = request.ad?.name ?? request.adSetName;
     if (state === 'unconfirmed') {
-      this.messageService.add({ severity: 'warn', summary: `Ad set change not confirmed: ${adSetName} (${campaignName})`, detail: message, sticky: true });
+      this.messageService.add({ severity: 'warn', summary: `${noun} change not confirmed: ${name} (${campaignName})`, detail: message, sticky: true });
       return;
     }
     if (state === 'conflict') {
-      this.messageService.add({ severity: 'error', summary: `Ad set not changed: ${adSetName} (${campaignName})`, detail: message, sticky: true });
+      this.messageService.add({ severity: 'error', summary: `${noun} not changed: ${name} (${campaignName})`, detail: message, sticky: true });
       return;
     }
-    this.messageService.add({ severity: 'error', summary: `Ad set change needs attention: ${adSetName} (${campaignName})`, detail: message, sticky: true });
+    this.messageService.add({ severity: 'error', summary: `${noun} change needs attention: ${name} (${campaignName})`, detail: message, sticky: true });
   }
 
   /** What a confirmed ad-set change says. A record re-send changed nothing on Meta; say what it did instead. */
   private adSetSuccessMessage(request: MetaAdSetToggleRequest, already: boolean, verb: string): string {
+    const name = request.ad?.name ?? request.adSetName;
     if (request.kind === 'record' && already) {
       return request.status === 'PAUSED'
-        ? `Recorded ${request.adSetName}'s deliberate pause; nothing was sent to Meta.`
-        : `Cleared ${request.adSetName}'s deliberate-pause record; nothing was sent to Meta.`;
+        ? `Recorded ${name}'s deliberate pause; nothing was sent to Meta.`
+        : `Cleared ${name}'s deliberate-pause record; nothing was sent to Meta.`;
     }
     if (already) {
-      return `${request.adSetName} was already ${request.status === 'PAUSED' ? 'paused' : 'active'}; nothing was sent to Meta.`;
+      return `${name} was already ${request.status === 'PAUSED' ? 'paused' : 'active'}; nothing was sent to Meta.`;
     }
-    return `${verb} ${request.adSetName}.`;
+    return `${verb} ${name}.`;
   }
 
   /**

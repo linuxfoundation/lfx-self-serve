@@ -140,10 +140,11 @@ export class MentorshipMentorService {
   }
 
   /**
-   * One page of the programs a mentor can ask to join: published programs, optionally narrowed by
-   * name, read from the plain program list rather than the public catalog, since the picker needs
-   * only each program's id and name. A page with no usable total is treated as the last one, so the
-   * picker never asks for more than exists.
+   * One page of the programs a mentor can ask to join: published programs whose mentor requests are
+   * open (upstream's `mentor_requests_open`: the Program Admin accepts them and a term has not
+   * ended), optionally narrowed by name, read from the plain program list rather than the public
+   * catalog, since the picker needs only each program's id and name. A page with no usable total is
+   * treated as the last one, so the picker never asks for more than exists.
    */
   public async getOpenPrograms(req: Request, query: MentorshipMentorOpenProgramsQuery = {}): Promise<MentorshipMentorOpenProgramsResponse> {
     const offset = query.offset ?? 0;
@@ -155,6 +156,7 @@ export class MentorshipMentorService {
       'GET',
       {
         status: 'published',
+        mentor_requests_open: true,
         limit: MENTORSHIP_MENTOR_OPEN_PROGRAMS_PAGE_SIZE,
         offset,
         ...(query.search ? { search: escapeMentorshipIlikeSearch(query.search) } : {}),

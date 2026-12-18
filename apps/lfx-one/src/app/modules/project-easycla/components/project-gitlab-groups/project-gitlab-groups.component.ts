@@ -1,0 +1,200 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { HttpErrorResponse } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, Signal, signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { FormControl, FormGroup } from '@angular/forms';
+import { PROJECT_GITLAB_GROUP_COPY, PROJECT_GITLAB_GROUPS_LOADING_STATE as LOADING } from '@lfx-one/shared/constants';
+import type { ProjectGitlabGroup, ProjectGitlabGroupRow, ProjectGitlabGroupsState } from '@lfx-one/shared/interfaces';
+import { gitlabGroupPathFromUrl, gitlabGroupRowState, isSameGitlabGroupPath } from '@lfx-one/shared/utils';
+import { ButtonComponent } from '@components/button/button.component';
+import { InputTextComponent } from '@components/input-text/input-text.component';
+import { TagComponent } from '@components/tag/tag.component';
+import { ProjectEasyclaService } from '@services/project-easycla.service';
+import { UserService } from '@services/user.service';
+import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
+import { catchError, map, Observable, of, startWith, switchMap, take } from 'rxjs';
+
+import { gitlabGroupAddErrorCopy } from '../../project-easycla.utils';
+import {
+  ProjectGitlabInstallDialogComponent,
+  projectGitlabInstallDialogConfig,
+} from '../project-gitlab-install-dialog/project-gitlab-install-dialog.component';
+
+@Component({
+  selector: 'lfx-project-gitlab-groups',
+  imports: [ButtonComponent, InputTextComponent, TagComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  templateUrl: './project-gitlab-groups.component.html',
+})
+export class ProjectGitlabGroupsComponent {
+  private readonly projectEasycla = inject(ProjectEasyclaService);
+  private readonly userService = inject(UserService);
+  private readonly dialogService = inject(DialogService);
+  private readonly destroyRef = inject(DestroyRef);
+
+  public readonly projectUid = input.required<string>();
+  public readonly projectName = input.required<string>();
+
+  protected readonly addForm = new FormGroup({ groupUrl: new FormControl('', { nonNullable: true }) });
+
+  protected readonly copy = PROJECT_GITLAB_GROUP_COPY;
+  protected readonly addError = signal('');
+  protected readonly adding = signal(false);
+  protected readonly connectingPath = signal<string | null>(null);
+  private readonly reload = signal(0);
+  // The dialog is attached to the document body, so it outlives this tab unless closed here.
+  private installDialog: DynamicDialogRef | null = null;
+
+  protected readonly state: Signal<ProjectGitlabGroupsState> = this.initState();
+  protected readonly rows = computed((): ProjectGitlabGroupRow[] => this.initRows());
+  protected readonly canAdd = computed((): boolean => this.initCanAdd());
+
+  public constructor() {
+    this.destroyRef.onDestroy(() => this.installDialog?.close());
+  }
+
+  protected onSubmit(event: Event): void {
+    event.preventDefault();
+    this.connect();
+  }
+
+  protected connect(): void {
+    if (!this.canAdd() || this.adding()) return;
+    const groupUrl = this.addForm.controls.groupUrl.value.trim();
+    const fullPath = gitlabGroupPathFromUrl(groupUrl);
+    const error = this.validate(fullPath);
+    this.addError.set(error);
+    this.connectingPath.set(null);
+    if (error || !fullPath) return;
+
+    this.adding.set(true);
+    this.projectEasycla
+      .addGitlabGroup(this.projectUid(), groupUrl)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (group) => this.connected(group),
+        error: (failure: unknown) => {
+          const status = failure instanceof HttpErrorResponse ? failure.status : 0;
+          if (status >= 500) {
+            this.findAfterFailure(fullPath, status === 504);
+            return;
+          }
+          this.adding.set(false);
+          this.addError.set(gitlabGroupAddErrorCopy(failure));
+        },
+      });
+  }
+
+  protected openInstall(group: Pick<ProjectGitlabGroup, 'fullPath' | 'installUrl'>): void {
+    this.installDialog?.close();
+    const ref = this.dialogService.open(
+      ProjectGitlabInstallDialogComponent,
+      projectGitlabInstallDialogConfig({ fullPath: group.fullPath, projectName: this.projectName(), installUrl: group.installUrl })
+    ) as DynamicDialogRef | null;
+    this.installDialog = ref;
+    ref?.onDestroy.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      if (this.installDialog === ref) this.installDialog = null;
+      this.retry();
+    });
+  }
+
+  protected retry(): void {
+    this.reload.update((count) => count + 1);
+  }
+
+  protected checkAgain(): void {
+    const fullPath = this.connectingPath();
+    if (!fullPath || this.adding()) return;
+    this.adding.set(true);
+    this.findAfterFailure(fullPath, true);
+  }
+
+  private connected(group: ProjectGitlabGroup): void {
+    this.adding.set(false);
+    this.connectingPath.set(null);
+    this.addError.set('');
+    this.addForm.reset();
+    this.openInstall(group);
+  }
+
+  private findAfterFailure(fullPath: string, timedOut: boolean): void {
+    this.projectEasycla
+      .listGitlabGroups(this.projectUid())
+      .pipe(
+        map((list) => ({ listed: true, group: list.groups.find((group) => group.ownedByProject && isSameGitlabGroupPath(group.fullPath, fullPath)) ?? null })),
+        catchError(() => of({ listed: false, group: null })),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(({ listed, group }) => {
+        if (group) {
+          this.connected(group);
+          return;
+        }
+        this.adding.set(false);
+        this.connectingPath.set(timedOut ? fullPath : null);
+        this.addError.set(timedOut ? this.copy.stillConnecting : this.copy.addFailed);
+        if (listed) this.retry();
+      });
+  }
+
+  private initState(): Signal<ProjectGitlabGroupsState> {
+    const reload$ = toObservable(this.reload);
+    return toSignal(
+      toObservable(this.projectUid).pipe(
+        switchMap((projectUid) => reload$.pipe(map((_, index) => ({ projectUid, refresh: index > 0 })))),
+        switchMap(({ projectUid, refresh }) => this.load(projectUid, refresh && this.state().kind === 'ready'))
+      ),
+      { initialValue: LOADING }
+    );
+  }
+
+  private initRows(): ProjectGitlabGroupRow[] {
+    const state = this.state();
+    if (state.kind !== 'ready') return [];
+    return state.groups.map((group) => ({
+      ...group,
+      rowState: gitlabGroupRowState(group),
+      repositoryLabel: `${group.repositoryCount} ${group.repositoryCount === 1 ? this.copy.project : this.copy.projects}`,
+      installLabel: `${this.copy.install} ${this.copy.installFor} gitlab.com/${group.fullPath}`,
+    }));
+  }
+
+  private initCanAdd(): boolean {
+    const state = this.state();
+    return state.kind === 'ready' && state.canCreate && !this.userService.impersonating();
+  }
+
+  private load(projectUid: string, keepCurrentRows: boolean): Observable<ProjectGitlabGroupsState> {
+    const state$ = this.projectEasycla.getAccess(projectUid).pipe(
+      switchMap(
+        (access): Observable<ProjectGitlabGroupsState> =>
+          access.permissions.gitlabOrganizationsView !== true
+            ? of({ kind: 'no-access' })
+            : this.projectEasycla.listGitlabGroups(projectUid).pipe(
+                map(
+                  (list): ProjectGitlabGroupsState => ({
+                    kind: 'ready',
+                    groups: list.groups,
+                    canCreate: access.permissions.gitlabOrganizationsCreate === true,
+                  })
+                )
+              )
+      ),
+      catchError((error: unknown) => {
+        const httpError = error instanceof HttpErrorResponse ? error : null;
+        if (httpError?.status === 403) return of<ProjectGitlabGroupsState>({ kind: 'no-access' });
+        console.error('Failed to load GitLab groups:', httpError?.status ?? 'unknown', httpError?.message ?? String(error));
+        return of<ProjectGitlabGroupsState>({ kind: 'unavailable' });
+      })
+    );
+    return keepCurrentRows ? state$ : state$.pipe(startWith(LOADING));
+  }
+
+  private validate(fullPath: string | null): string {
+    if (!fullPath) return this.copy.invalidUrl;
+    if (this.rows().some((row) => row.ownedByProject && isSameGitlabGroupPath(row.fullPath, fullPath))) return this.copy.duplicate;
+    return '';
+  }
+}

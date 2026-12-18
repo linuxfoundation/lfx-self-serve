@@ -12,7 +12,11 @@ export interface PublicProfile {
    */
   isPublic: boolean;
   basic?: PublicProfileBasic;
-  /** Long-form bio / about section (HTML or markdown). */
+  /**
+   * Legacy About me (HTML or markdown) from the owner's previous profile (v1 `platform.user_aboutme`). The
+   * user-service generator includes it only when the owner's About me switch (`aboutMe`) is on, and the hero
+   * shows it only when `basic.Bio` is empty.
+   */
   About?: string;
   technical_contribution?: PublicProfileTechnicalContribution;
   badges?: PublicProfileBadge[];
@@ -30,6 +34,12 @@ export interface PublicProfilePageState {
   profile: PublicProfile | null;
 }
 
+/**
+ * The owner's identity block, from v1 Salesforce data. The user-service generator includes every upstream field only when
+ * the owner's Personal information switch (`personalInfo`) is on; it does not read the General profile information
+ * switch (`basic`). The generator always writes `basic` (empty when the switch is off), and the proxy adds `avatarUrl`
+ * to it regardless of the switch, so an LFX-uploaded photo shows even with Personal information off.
+ */
 export interface PublicProfileBasic {
   Name?: string;
   LogoURL?: string;
@@ -43,9 +53,15 @@ export interface PublicProfileBasic {
   avatarUrl?: string;
   LinkedInID?: string;
   GithubID?: string;
+  /** v1 job title (`merged_user.title`), synced from the job title in Personal information. */
   Title?: string;
+  /** v1 bio (`bio__c`), synced from About me in Personal information. Takes precedence over the legacy `About`. */
   Bio?: string;
-  /** Current employer/affiliation shown as "{Title} at {AccountName}"; a value containing "Individual" is a placeholder and is hidden. */
+  /**
+   * Current employer/affiliation shown as "{Title} at {AccountName}"; a value containing "Individual" is a placeholder and is hidden.
+   * Read from the v1 account (`merged_user.accountid`): a company change in Personal information does not reach it until
+   * https://github.com/linuxfoundation/lfx-self-serve/issues/7282 ships.
+   */
   AccountName?: string;
   AccountLogoURL?: string;
   Identities?: PublicProfileIdentity[];

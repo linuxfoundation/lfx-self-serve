@@ -15,6 +15,7 @@ import type {
   GroupChannel,
   GroupEditLink,
   GroupNameParts,
+  GroupRosterRow,
   JoinMode,
   ParentCommitteeOption,
 } from '../interfaces/committee.interface';
@@ -30,21 +31,27 @@ import type {
   StagedMemberBatch,
 } from '../interfaces/member.interface';
 import type { UiToastConfig } from '../interfaces/uikit.interface';
+import type { CommitteeMemberEngagementRowView } from '../interfaces/committee-engagement.interface';
 import type { BadgeSeverity, TagSeverity } from '../interfaces/components.interface';
 import type { PersonaType } from '../interfaces/persona.interface';
 import type { StatCardItem } from '../interfaces/stat-card.interface';
 import {
   CATEGORY_BEHAVIORAL_CLASS,
   COMMITTEE_CATEGORIES,
+  COMMITTEE_INHERITED_PERMISSION_TOOLTIP,
   COMMITTEE_SETTINGS_FEATURES,
   FILTERED_COMMITTEE_CATEGORIES,
   FOUNDATION_LEVEL_GROUP_FALLBACK_LABEL,
+  GROUP_PERMISSION_TONE,
   GROUP_SETTINGS_GENERAL_KEYS,
+  GROUP_SETTINGS_LINK_KEYS,
   GROUPS_ENGAGEMENT_ICON_CLASS,
   MEMBER_FORM_VOTING_STATUSES,
+  NO_VOTING_STATUS_LABEL,
   OTHER_GROUPS_LABEL,
   SSO_GROUP_NAME_PENDING_LABEL,
 } from '../constants/committees.constants';
+import { GROUP_ENGAGEMENT_TONE } from '../constants/committee-engagement.constants';
 import { SOCIAL_LISTENING_GROUP_CATEGORIES } from '../constants/social-listening.constants';
 import { formatRelativeTime } from './date-time.utils';
 import { getMailingListCommands } from './mailing-list.utils';
@@ -427,6 +434,15 @@ export function getCommitteeMemberPermissionLabel(permission: CommitteePermissio
   if (permission === 'manage') return `Manager${suffix}`;
   if (permission === 'review') return `Reviewer${suffix}`;
   return 'Member';
+}
+
+/**
+ * Members table tooltip for a roster permission (#7277): the inherited-permission explanation for an
+ * inherited Manager or Reviewer, and `''` (no tooltip, so the tag stays unfocusable) for a direct role
+ * or a plain member.
+ */
+export function getCommitteeMemberPermissionTooltip(info: CommitteeMemberPermissionInfo): string {
+  return info.inherited ? COMMITTEE_INHERITED_PERMISSION_TOOLTIP : '';
 }
 
 // ── Members table sorting (#6987) ───────────────────────────────────────────
@@ -918,7 +934,7 @@ export function getSelectableMeetingCommittees<T extends Pick<Committee, 'uid' |
   return options.filter((committee) => committee.writer === true || kept.has(committee.uid));
 }
 
-/** The Group settings drawer's form values for a saved group: General fields trimmed, then every feature toggle. */
+/** The Group settings drawer's form values for a saved group: General and link fields trimmed, then every feature toggle. */
 export function seedGroupSettings(committee: Committee): Record<string, unknown> {
   return {
     name: (committee.name ?? '').trim(),
@@ -927,6 +943,7 @@ export function seedGroupSettings(committee: Committee): Record<string, unknown>
     parent_uid: committee.parent_uid ?? '',
     member_visibility: committee.member_visibility || CommitteeMemberVisibility.HIDDEN,
     join_mode: committee.join_mode || 'invite_only',
+    ...Object.fromEntries(GROUP_SETTINGS_LINK_KEYS.map((key) => [key, String(committee[key as keyof Committee] ?? '').trim()])),
     ...Object.fromEntries(COMMITTEE_SETTINGS_FEATURES.map((feature) => [feature.key, committee[feature.key as keyof Committee] === true])),
   };
 }
@@ -934,14 +951,19 @@ export function seedGroupSettings(committee: Committee): Record<string, unknown>
 /**
  * The Group settings drawer's values that differ from `seeded`, so a stale drawer never reverts another writer's edit.
  * Names are trimmed, an empty type is never sent, an empty parent detaches the group, and a non-Board type turns social listening off.
+ * A link goes up trimmed with a lowercase scheme, which upstream matches case-sensitively; an empty one clears it.
  */
 export function buildGroupSettingsChanges(values: Record<string, unknown>, seeded: Record<string, unknown>): CommitteeUpdateData {
   const next: Record<string, unknown> = { ...values, name: String(values['name'] ?? '').trim(), description: String(values['description'] ?? '').trim() };
+  GROUP_SETTINGS_LINK_KEYS.forEach((key) => (next[key] = String(values[key] ?? '').trim()));
   if (!canGroupGrantSocialListening(String(next['category'] || seeded['category'] || ''))) next['members_can_view_social_listening'] = false;
-  const keys = [...GROUP_SETTINGS_GENERAL_KEYS, ...COMMITTEE_SETTINGS_FEATURES.map((feature) => feature.key)];
+  const keys = [...GROUP_SETTINGS_GENERAL_KEYS, ...GROUP_SETTINGS_LINK_KEYS, ...COMMITTEE_SETTINGS_FEATURES.map((feature) => feature.key)];
   const changes: Record<string, unknown> = Object.fromEntries(keys.filter((key) => next[key] !== seeded[key]).map((key) => [key, next[key]]));
   if (!changes['category']) delete changes['category'];
   if ('parent_uid' in changes) changes['parent_uid'] = changes['parent_uid'] || null;
+  GROUP_SETTINGS_LINK_KEYS.filter((key) => key in changes).forEach(
+    (key) => (changes[key] = String(changes[key]).replace(/^https?:/i, (scheme) => scheme.toLowerCase()) || null)
+  );
   return changes as CommitteeUpdateData;
 }
 
@@ -949,4 +971,40 @@ export function buildGroupSettingsChanges(values: Record<string, unknown>, seede
 export function withFollowedDisplayName(changes: CommitteeUpdateData, current: Committee): CommitteeUpdateData {
   if (!changes.name || (current.display_name && current.display_name !== current.name)) return changes;
   return { ...changes, display_name: changes.name };
+}
+
+// ── Redesigned group Members table ──────────────────────────────────────────
+
+/** Builds a redesigned Members table row; the engagement tag shows only with real (non-degraded) engagement data. */
+export function toGroupRosterRow(
+  committee: Committee | null | undefined,
+  member: CommitteeMember,
+  engagement: CommitteeMemberEngagementRowView | undefined,
+  dataAvailable: boolean
+): GroupRosterRow {
+  const permission = resolveCommitteeMemberPermission(committee, member);
+  const role = member.role?.name ?? '';
+  const status = member.voting?.status ?? '';
+  const classification = dataAvailable ? (engagement?.row?.classification ?? null) : null;
+  const website = member.organization?.website ?? '';
+  return {
+    uid: member.uid,
+    member,
+    name: composeFullName(member.first_name, member.last_name) || '-',
+    email: member.email ?? '',
+    company: member.organization?.name ?? '',
+    // Only web links: a stored javascript: or data: value never becomes an href.
+    companyUrl: /^https?:\/\//i.test(website) ? website : null,
+    role: role === CommitteeMemberRole.NONE ? '' : role,
+    votingStatus: status || NO_VOTING_STATUS_LABEL,
+    votingTone: status === CommitteeMemberVotingStatus.VOTING_REP ? 'success' : 'neutral',
+    meetings: engagement?.meetingsLabel ?? '—',
+    engagement: classification,
+    // A tier added server-side before this UI knows it degrades to neutral.
+    engagementTone: (classification && GROUP_ENGAGEMENT_TONE[classification]) || 'neutral',
+    engagementContext: engagement?.context ?? '',
+    permission: getCommitteeMemberPermissionLabel(permission.level, permission.inherited),
+    permissionTone: GROUP_PERMISSION_TONE[permission.level],
+    permissionTooltip: getCommitteeMemberPermissionTooltip(permission),
+  };
 }

@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { PROJECT_CLA_ERROR_CODES, PROJECT_GITHUB_ORG_COPY } from '@lfx-one/shared/constants';
+import { PROJECT_CLA_ERROR_CODES, PROJECT_GITHUB_ORG_COPY, PROJECT_GITLAB_GROUP_COPY } from '@lfx-one/shared/constants';
 import { describe, expect, it } from 'vitest';
 
-import { githubOrgAddErrorCopy, projectClaFailureState, projectClaGroupDetailFailureState } from './project-easycla.utils';
+import { githubOrgAddErrorCopy, gitlabGroupAddErrorCopy, projectClaFailureState, projectClaGroupDetailFailureState } from './project-easycla.utils';
 
 function httpError(status: number, code?: string): HttpErrorResponse {
   return new HttpErrorResponse({ status, error: code ? { code } : null });
@@ -53,6 +53,26 @@ describe('project EasyCLA failure states', () => {
       ['a non-HTTP error', new Error('bug'), PROJECT_GITHUB_ORG_COPY.addFailed],
     ])('maps %s', (_case, error, copy) => {
       expect(githubOrgAddErrorCopy(error)).toBe(copy);
+    });
+  });
+
+  describe('gitlabGroupAddErrorCopy (#6712)', () => {
+    const rejected = (status: number, message: unknown): HttpErrorResponse =>
+      new HttpErrorResponse({ status, error: { code: PROJECT_CLA_ERROR_CODES.rejected, error: message } });
+
+    it.each([
+      [
+        'a group already in another project',
+        rejected(409, 'unable to add or update the GitLab Group/Organization - already taken by another project'),
+        'GitLab group already exists in another project',
+      ],
+      ['another refusal', rejected(400, 'unable to add GitLab organization'), PROJECT_GITLAB_GROUP_COPY.rejectedFallback],
+      ['a refusal with no message', rejected(400, undefined), PROJECT_GITLAB_GROUP_COPY.rejectedFallback],
+      ['our own URL check', httpError(400, 'VALIDATION_ERROR'), PROJECT_GITLAB_GROUP_COPY.rejectedFallback],
+      ['an outage', httpError(502, PROJECT_CLA_ERROR_CODES.unavailable), PROJECT_GITLAB_GROUP_COPY.addFailed],
+      ['a non-HTTP error', new Error('bug'), PROJECT_GITLAB_GROUP_COPY.addFailed],
+    ])('maps %s', (_case, error, copy) => {
+      expect(gitlabGroupAddErrorCopy(error)).toBe(copy);
     });
   });
 });

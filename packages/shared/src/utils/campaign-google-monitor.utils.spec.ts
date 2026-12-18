@@ -1,0 +1,213 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { describe, expect, it } from 'vitest';
+
+import { GOOGLE_KEYWORD_CSV_PARTIAL_NOTE, GOOGLE_KEYWORD_CSV_UNVERIFIED_NOTE } from '../constants/campaign.constants';
+import type { CampaignMetrics, KeywordMetrics } from '../interfaces/campaign.interface';
+import {
+  buildGoogleKeywordCsvRows,
+  buildGoogleMonitorCampaignCsvRows,
+  googleCampaignChannelFromAdFormat,
+  googleLegacyActionAdvice,
+  googleMonitorCsvFilename,
+  googleMonitorReadWindowDays,
+  isGoogleDisplayTableCampaign,
+} from './campaign-google-monitor.utils';
+
+describe('isGoogleDisplayTableCampaign (#7379)', () => {
+  it.each([
+    ['DG Display', true],
+    ['Display', true],
+    [' dg display ', true],
+    ['PMax', false],
+    ['Video', false],
+    ['Search', false],
+    // A name outside the convention carries no channel and is not guessed into the table.
+    ['', false],
+    ['Brand', false],
+  ])('%j -> %s', (adFormat, expected) => {
+    expect(isGoogleDisplayTableCampaign(adFormat)).toBe(expected);
+  });
+
+  it('reads each channel from its whole token', () => {
+    expect(googleCampaignChannelFromAdFormat('DG Display')).toBe('demand-gen');
+    expect(googleCampaignChannelFromAdFormat('pmax')).toBe('performance-max');
+    expect(googleCampaignChannelFromAdFormat(undefined)).toBeNull();
+  });
+});
+
+describe('googleLegacyActionAdvice (#7379)', () => {
+  it.each(['limited', 'underspending', 'high_cpc'] as const)('advises keywords on Search only for %s', (rule) => {
+    expect(googleLegacyActionAdvice(rule, true)).toMatch(/keyword/i);
+    expect(googleLegacyActionAdvice(rule, false)).not.toMatch(/keyword/i);
+  });
+});
+
+const campaign = (overrides: Partial<CampaignMetrics>): CampaignMetrics => ({
+  name: 'Events | KubeCon | EMEA | Conversions | Prospecting | Search | CNCF | TOF | 2026',
+  shortName: 'KubeCon',
+  eventName: 'KubeCon',
+  adFormat: 'Search',
+  targeting: 'Prospecting',
+  status: 'enabled',
+  startDate: '2026-11-01',
+  endDate: '2026-11-30',
+  budgetDay: 50,
+  totalBudget: 1500,
+  spend: 412.345,
+  impressions: 10000,
+  clicks: 300,
+  ctr: 3,
+  avgCpc: 1.3745,
+  conversions: 0.4,
+  pacingPct: 82,
+  pacingLabel: 'normal',
+  campaignId: '24183781329',
+  googleAdsUrl: '',
+  ...overrides,
+});
+
+describe('buildGoogleMonitorCampaignCsvRows (#7382)', () => {
+  it('writes raw figures, naming the currency in the header', () => {
+    const [header, row] = buildGoogleMonitorCampaignCsvRows([campaign({ recordedProjectId: null })], false);
+
+    expect(header).toContain('Spend (USD)');
+    expect(row).toEqual([
+      'Events | KubeCon | EMEA | Conversions | Prospecting | Search | CNCF | TOF | 2026',
+      '24183781329',
+      'enabled',
+      '2026-11-01',
+      '2026-11-30',
+      50,
+      1500,
+      412.35,
+      10000,
+      300,
+      3,
+      1.37,
+      0.4,
+      82,
+      'Created outside LFX',
+    ]);
+    expect(buildGoogleMonitorCampaignCsvRows([], true)[0]).toContain('Spend (ad account currency)');
+  });
+
+  it('leaves what nobody measured empty, never 0', () => {
+    const [, unread, unpaced, unmeasured] = buildGoogleMonitorCampaignCsvRows(
+      [campaign({ fetchFailed: true }), campaign({ pacingUnknown: true, pacingPct: 0 }), campaign({ conversionsMeasured: false, conversions: 0 })],
+      false
+    );
+
+    expect(unread.slice(5, 14)).toEqual(['', '', '', '', '', '', '', '', '']);
+    expect(unpaced[13]).toBe('');
+    expect(unmeasured[12]).toBe('');
+    // A rate with no denominator: CTR with no impressions, CPC with no clicks.
+    const [, noImpressions] = buildGoogleMonitorCampaignCsvRows([campaign({ impressions: 0, clicks: 0, ctr: 0, avgCpc: 0 })], false);
+    expect(noImpressions.slice(10, 12)).toEqual(['', '']);
+  });
+
+  it('writes conversions unrounded, so fractional credit below 0.01 survives', () => {
+    expect(buildGoogleMonitorCampaignCsvRows([campaign({ conversions: 0.004 })], false)[1][12]).toBe(0.004);
+  });
+});
+
+describe('buildGoogleKeywordCsvRows (#7382)', () => {
+  const keyword: KeywordMetrics = {
+    keyword: 'kubernetes conference',
+    matchType: 'PHRASE',
+    qualityScore: null,
+    status: 'ENABLED',
+    adGroup: 'Core',
+    adGroupId: '1',
+    criterionId: '2',
+    campaign: 'KubeCon Search',
+    campaignId: '24183781329',
+    googleAdsUrl: '',
+    impressions: 900,
+    clicks: 45,
+    ctr: 5,
+    avgCpc: 1.111,
+    spend: 50,
+    conversions: 2,
+  };
+
+  it('writes every keyword, a missing quality score as an empty cell', () => {
+    const rows = buildGoogleKeywordCsvRows([keyword, { ...keyword, qualityScore: 7 }], true, false);
+
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toContain('Spend (ad account currency)');
+    expect(rows[1]).toEqual(['kubernetes conference', 'PHRASE', '', 'ENABLED', 'KubeCon Search', '24183781329', 'Core', 900, 45, 5, 1.11, 50, 2]);
+    expect(rows[2][2]).toBe(7);
+    expect(buildGoogleKeywordCsvRows([{ ...keyword, conversions: 0.004 }], true, false)[1][12]).toBe(0.004);
+    expect(buildGoogleKeywordCsvRows([{ ...keyword, impressions: 0, clicks: 0, ctr: 0, avgCpc: 0 }], true, false)[1].slice(9, 11)).toEqual(['', '']);
+  });
+
+  it.each([
+    { truncated: false, note: null },
+    { truncated: true, note: GOOGLE_KEYWORD_CSV_PARTIAL_NOTE },
+    { truncated: undefined, note: GOOGLE_KEYWORD_CSV_UNVERIFIED_NOTE },
+  ])('closes the export with the completeness note for truncated=$truncated', ({ truncated, note }) => {
+    const rows = buildGoogleKeywordCsvRows([keyword], false, truncated);
+
+    expect(rows.slice(2)).toEqual(note === null ? [] : [[note]]);
+  });
+});
+
+/**
+ * Every window this PR labels (#7382), checked against what the read covered, never the window the tab asked for:
+ * the campaign export's file from the response's `dateRange.mode` (the legacy read clamps 60/90 days to 30), the
+ * keyword export's from the keyword response's own `days`. The note rows name no window at all.
+ */
+describe('Google Monitor export windows (#7382)', () => {
+  it.each([
+    {
+      what: 'campaigns, 90 days read',
+      table: 'campaigns',
+      days: googleMonitorReadWindowDays('last_90_days'),
+      partial: false,
+      file: 'google-ads-campaigns-last-90-days.csv',
+    },
+    {
+      what: 'campaigns, 60 asked, legacy read 30',
+      table: 'campaigns',
+      days: googleMonitorReadWindowDays('last_30_days'),
+      partial: false,
+      file: 'google-ads-campaigns-last-30-days.csv',
+    },
+    {
+      what: 'campaigns, upper-case mode',
+      table: 'campaigns',
+      days: googleMonitorReadWindowDays('LAST_14_DAYS'),
+      partial: false,
+      file: 'google-ads-campaigns-last-14-days.csv',
+    },
+    {
+      what: 'campaigns, mode names no window',
+      table: 'campaigns',
+      days: googleMonitorReadWindowDays('custom'),
+      partial: false,
+      file: 'google-ads-campaigns.csv',
+    },
+    { what: 'campaigns, no response', table: 'campaigns', days: googleMonitorReadWindowDays(undefined), partial: false, file: 'google-ads-campaigns.csv' },
+    { what: 'keywords, 30 days read', table: 'keywords', days: 30, partial: false, file: 'google-ads-keywords-last-30-days.csv' },
+    { what: 'keywords, truncated', table: 'keywords', days: 30, partial: true, file: 'google-ads-keywords-last-30-days-partial.csv' },
+    { what: 'keywords, no response', table: 'keywords', days: null, partial: false, file: 'google-ads-keywords.csv' },
+  ] as const)('names the $what export $file', ({ table, days, partial, file }) => {
+    expect(googleMonitorCsvFilename(table, days, partial)).toBe(file);
+  });
+
+  it('labels the campaign columns that come from the read window as the window, not as the flight', () => {
+    const [header] = buildGoogleMonitorCampaignCsvRows([], false);
+
+    expect(header.slice(3, 7)).toEqual(['Window start', 'Window end', 'Daily budget (USD)', 'Daily budget × window days (USD)']);
+    expect(header).not.toContain('Start date');
+    expect(header.join(',')).not.toMatch(/Total budget/);
+  });
+
+  it('keeps every window out of the note rows, so a note never states a period', () => {
+    for (const note of [GOOGLE_KEYWORD_CSV_PARTIAL_NOTE, GOOGLE_KEYWORD_CSV_UNVERIFIED_NOTE]) {
+      expect(note).not.toMatch(/\d+\s*days?|last \d/i);
+    }
+  });
+});

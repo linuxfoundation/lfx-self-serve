@@ -12,6 +12,7 @@ import {
   campaignMonitorProvenance,
   campaignMonitorScope,
   campaignMonitorSystemAccountNote,
+  googleMonitorReadsOwnConnection,
   hasAccountDelivery,
   monitorAccountPickerOptions,
   monitorAccountPickerSelection,
@@ -216,5 +217,18 @@ describe('campaignMonitorEmptyListNote', () => {
     ['campaigns listed: the table', 2, delivered, null],
   ] as const)('%s', (_name, count, totals, want) => {
     expect(campaignMonitorEmptyListNote(count, totals)).toBe(want);
+  });
+});
+
+describe('googleMonitorReadsOwnConnection (#7380)', () => {
+  it.each([
+    { read: '1234567890', own: '1234567890', expected: true },
+    { read: '123-456-7890', own: '1234567890', expected: true },
+    { read: '1234567890', own: '9876543210', expected: false },
+    { read: '1234567890', own: undefined, expected: false },
+    { read: undefined, own: '1234567890', expected: false },
+    { read: '', own: '', expected: false },
+  ])('read $read against own $own is $expected', ({ read, own, expected }) => {
+    expect(googleMonitorReadsOwnConnection(read, own)).toBe(expected);
   });
 });

@@ -11,6 +11,7 @@ import {
   EventServiceRegistrationStatus,
   EventServiceSettingsResponse,
 } from '@lfx-one/shared/interfaces';
+import { toSafeHttpsUrl } from '@lfx-one/shared/utils';
 import { Request } from 'express';
 
 import { MicroserviceError, ResourceNotFoundError } from '../errors';
@@ -18,6 +19,7 @@ import { EventUidResolver } from './event-uid-resolver.service';
 import type { EventsService } from './events.service';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
+import { forgetRegistrationLookups } from './registration-lookup.service';
 
 /**
  * Native registration through lfx-v2-event-service (epic #6524, D3). Every call carries the signed-in person's token through the shared
@@ -28,7 +30,8 @@ export class EventServiceRegistrationService {
   public constructor(
     private readonly proxy: Pick<MicroserviceProxyService, 'proxyRequest'> = new MicroserviceProxyService(),
     private readonly resolver: Pick<EventUidResolver, 'resolveDetailed'> = new EventUidResolver(),
-    private readonly events?: Pick<EventsService, 'getEventLinksBySlug'>
+    private readonly events?: Pick<EventsService, 'getEventLinksBySlug'>,
+    private readonly forgetPasses: (req: Request) => void = forgetRegistrationLookups
   ) {}
 
   /**
@@ -63,6 +66,8 @@ export class EventServiceRegistrationService {
           ticketName: existing.ticket_name,
           eventName: existing.event_name ?? '',
           confirmationNumber: existing.confirmation_number,
+          // Only a registration made in LFX has a uid; the service says whether cancelling it here is on.
+          ...(existing.registration_uid ? { registrationUid: existing.registration_uid, canCancel: existing.can_cancel === true } : {}),
         };
       }
     }
@@ -108,21 +113,42 @@ export class EventServiceRegistrationService {
   }
 
   /**
+   * Cancels the person's registration: the service answers the owner only, `cancelled` (200) or `confirmed` + `check_status` (202) while Cvent shows it.
+   * Once the service has taken the cancellation, the person's cached wallet-pass lookups on this replica are dropped. Best effort: other replicas, and a
+   * read made before Cvent settles a 202, may still serve the cached registration until its five-minute TTL ends, the same window as a cancellation
+   * made on Cvent's own site (check-in reads Cvent).
+   */
+  public async cancel(req: Request, registrationUid: string): Promise<EventServiceRegistrationStatus> {
+    const status = await this.call<EventServiceRegistrationStatus>(req, `/registrations/${encodeURIComponent(registrationUid)}`, 'DELETE');
+    this.forgetPasses(req);
+    return status;
+  }
+
+  /** The event's own registration (Cvent) page from the warehouse, else its event page: the first that is a usable https link. Best effort: undefined when there is none or the read fails. */
+  public async eventSiteUrl(req: Request, slug: string): Promise<string | undefined> {
+    try {
+      // Loaded on first use: only the "not open" and refused-cancel paths need the warehouse-backed events service.
+      const events = this.events ?? new (await import('./events.service')).EventsService();
+      const links = await events.getEventLinksBySlug(req, slug);
+      // The page links https only, so an http registration URL must not hide an https event page.
+      for (const candidate of [links?.registrationUrl, links?.eventUrl]) {
+        const url = toSafeHttpsUrl(candidate);
+        if (url) {
+          return url.toString();
+        }
+      }
+      return undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
    * "Not open in LFX". The link is the service's `fallback_url` when it sent one, else the event's own registration (Cvent) page from the
    * warehouse. Best effort: with no link the page still says it is not open. Never throws for an event the service does not know.
    */
   private async unavailable(req: Request, slug: string, fallbackUrl?: string): Promise<EventRegisterPageState> {
-    let url = fallbackUrl;
-    if (!url) {
-      try {
-        // Loaded on first use: only this "not open" path needs the warehouse-backed events service.
-        const events = this.events ?? new (await import('./events.service')).EventsService();
-        const links = await events.getEventLinksBySlug(req, slug);
-        url = links?.registrationUrl ?? links?.eventUrl ?? undefined;
-      } catch {
-        url = undefined;
-      }
-    }
+    const url = fallbackUrl || (await this.eventSiteUrl(req, slug));
     return { kind: 'unavailable', ...(url ? { fallbackUrl: url } : {}) };
   }
 
@@ -146,7 +172,7 @@ export class EventServiceRegistrationService {
     return resolution.value.eventUid;
   }
 
-  private async call<T>(req: Request, path: string, method: 'GET' | 'POST', data?: unknown, headers?: Record<string, string>): Promise<T> {
+  private async call<T>(req: Request, path: string, method: 'GET' | 'POST' | 'DELETE', data?: unknown, headers?: Record<string, string>): Promise<T> {
     try {
       return await this.proxy.proxyRequest<T>(req, EVENT_SERVICE_REGISTRATION_SERVICE, path, method, undefined, data, headers);
     } catch (error) {

@@ -20,7 +20,7 @@ tags:
     roll-up,
     company-family,
   ]
-last_updated: 2026-12-04
+last_updated: 2026-12-17
 intercom_collection: Company
 ---
 
@@ -69,7 +69,7 @@ Selecting an event's attendee count or speaker count opens a panel that names th
 
 When a panel has no one to show, it says **No attendees found for this event.** or **No speakers found for this event.** A search that matches no one says **No attendees match your search.** or **No speakers match your search.** If a panel fails to load, it says **Could not load attendees. Close this panel and open it again to retry.** or **Could not load speakers. Close this panel and open it again to retry.**
 
-The filters are kept in the page address (`?range=`, `?foundation=`, `?participation=`, `?eventScope=`), left out while they are at their defaults, and carried when you switch between the Upcoming and Past tabs. **Clear filters** returns all of them, and the search and status, to their defaults.
+The filters are kept in the page address (`?range=`, `?foundation=`, `?participation=`, `?eventScope=`, `?status=`), left out while they are at their defaults, and carried when you switch between the Upcoming and Past tabs. **Clear filters** returns all of them, and the search and status, to their defaults.
 
 ### What does the Events page show for a company family?
 

@@ -74,6 +74,8 @@ export class MailingListSyncSettingsComponent {
   // committee-settings-tab's openSyncPreviewDialog onClose: refresh the list always, and only notify
   // the committee of a change when `committeeChanged` is true) (#5786).
   public readonly syncApplied = output<MailingListSyncPreviewDialogResult>();
+  /** The Sync Now dialog opened; a host drawer tracks the ref to hold off closing until it goes. */
+  public readonly dialogOpened = output<DynamicDialogRef>();
 
   protected readonly committeeLabel = COMMITTEE_LABEL;
   protected readonly MailingListSyncMode = MailingListSyncMode;
@@ -282,6 +284,7 @@ export class MailingListSyncSettingsComponent {
       data: { mailingListUid: ml.uid, mailingListName: ml.group_name, committeeUid, syncMode },
     });
     if (!ref) return;
+    this.dialogOpened.emit(ref);
     ref.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((result: MailingListSyncPreviewDialogResult | null) => {
       if (result) this.syncApplied.emit(result);
     });

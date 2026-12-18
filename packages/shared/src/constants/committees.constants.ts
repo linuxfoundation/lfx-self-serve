@@ -6,17 +6,23 @@ import { CommitteeMemberAppointedBy, CommitteeMemberRole, CommitteeMemberVotingS
 import type {
   BehavioralClassDisplayConfig,
   CommitteeCategoryInfo,
+  CommitteeMemberFilterChip,
+  CommitteePermissionLevel,
   CommitteeSettingsFeature,
   CommitteeTab,
   GroupBehavioralClass,
+  GroupDetailEngagementRow,
   GroupDetailTabDisplay,
+  GroupListToolbarView,
   GroupComposerChoice,
   GroupComposerStep,
+  GroupMemberFilterKey,
   GroupsHomeFilters,
   GroupTypeOption,
   JoinMode,
 } from '../interfaces/committee.interface';
 import type { MeetingAllowedVotingStatus } from '../interfaces/meeting.interface';
+import type { CommitteeMemberSortField } from '../interfaces/member.interface';
 import type { UiChoiceboxIconTone, UiTabItem, UiTone } from '../interfaces/uikit.interface';
 import { lfxColors } from './colors.constants';
 import { SOCIAL_LISTENING_GROUP_CATEGORIES } from './social-listening.constants';
@@ -306,14 +312,21 @@ export const GROUP_COMPOSER_STEPS: GroupComposerStep[] = [
 /** Upstream limit on a group's name (and the display name derived from it). */
 export const GROUP_NAME_MAX_LENGTH = 100;
 
-/** Tabs of the Group settings drawer; Channels joins them once its tab is built. */
+/** Tabs of the Group settings drawer. */
 export const GROUP_SETTINGS_TABS: UiTabItem[] = [
   { value: 'general', label: 'General', icon: 'fa-light fa-sliders' },
+  { value: 'channels', label: 'Channels', icon: 'fa-light fa-comments' },
   { value: 'features', label: 'Features', icon: 'fa-light fa-toggle-on' },
 ];
 
 /** General fields of the Group settings drawer; the feature toggles follow `COMMITTEE_SETTINGS_FEATURES`. */
 export const GROUP_SETTINGS_GENERAL_KEYS = ['name', 'description', 'category', 'parent_uid', 'member_visibility', 'join_mode'];
+
+/** Link fields of the Group settings drawer's Channels tab. */
+export const GROUP_SETTINGS_LINK_KEYS = ['chat_channel', 'repository', 'website'];
+
+/** Update error codes raised by a Slack webhook in the save, which reject the whole save before any write. */
+export const GROUP_WEBHOOK_SAVE_REJECT_CODES = ['FEATURE_DISABLED', 'IMPERSONATION_READ_ONLY', 'NOT_PROJECT_WRITER'];
 
 /** Group fields stored on the committee settings resource, which list rows never carry. */
 export const GROUP_SETTINGS_ONLY_KEYS = [
@@ -322,6 +335,7 @@ export const GROUP_SETTINGS_ONLY_KEYS = [
   'show_meeting_attendees',
   'member_visibility',
   'members_can_view_social_listening',
+  'chat_webhook_url',
 ];
 
 /** Upstream limit on a group's chat channel URL. */
@@ -925,6 +939,28 @@ export const GROUP_LEADERSHIP_ROLES: CommitteeMemberRole[] = [
   CommitteeMemberRole.SECRETARY,
 ];
 
+/** Engagement rows in the group page's right column, in order; the component fills in the values. */
+export const GROUP_ENGAGEMENT_ROWS: Pick<GroupDetailEngagementRow, 'key' | 'label' | 'icon' | 'tip'>[] = [
+  {
+    key: 'attendance',
+    label: 'Attendance Rate',
+    icon: 'fa-light fa-chart-line',
+    tip: 'Share of invited meetings attended by roster members in the selected period. Includes Emeritus seats; excludes non-voting LF Staff seats.',
+  },
+  {
+    key: 'active',
+    label: 'Active Members',
+    icon: 'fa-light fa-user-check',
+    tip: 'Members who attended at least one meeting in the selected period, out of all members who count toward it. Excludes Emeritus and non-voting LF Staff seats.',
+  },
+  {
+    key: 'at-risk',
+    label: 'At Risk',
+    icon: 'fa-light fa-triangle-exclamation',
+    tip: 'Members with low attendance, or none despite being invited, in the selected period.',
+  },
+];
+
 /** Width of the group page's info drawer, in px. */
 export const GROUP_DETAIL_INFO_DRAWER_WIDTH = 400;
 
@@ -940,13 +976,51 @@ export const GROUPS_JOIN_MODE_FILTER_ORDER: JoinMode[] = ['open', 'application',
 /** Width of the redesigned Groups page Filters popover above phone width, in px. */
 export const GROUPS_HOME_FILTERS_PANEL_WIDTH = 344;
 
+/** Rows per page of the redesigned group Members table. */
+export const GROUP_MEMBERS_PAGE_SIZE = 10;
+
+/** Badge tone per permission on the redesigned group Members table. */
+export const GROUP_PERMISSION_TONE: Record<CommitteePermissionLevel, UiTone> = { manage: 'success', review: 'accent', member: 'neutral' };
+
+/** Switch options of the redesigned group Members table; At Risk shows only with engagement data. */
+export const GROUP_MEMBER_VIEWS: CommitteeMemberFilterChip[] = ['all', 'voting', 'observers', 'chairs', 'atRisk'];
+
+/** Columns the redesigned group Members table sorts by; Meetings and Engagement don't sort. */
+export const GROUP_MEMBER_SORT_FIELDS: CommitteeMemberSortField[] = ['name', 'organization', 'role', 'votingStatus', 'permission'];
+
+/** Chip prefix per Members filter. */
+export const GROUP_MEMBER_FILTER_PREFIX: Record<GroupMemberFilterKey, string> = {
+  role: 'Role:',
+  votingStatus: 'Voting Status:',
+  organization: 'Company:',
+  period: 'Period:',
+};
+
+/** View switch of the redesigned group Meetings tab. */
+export const GROUP_MEETING_VIEWS: GroupListToolbarView[] = [
+  { value: 'list', label: 'List' },
+  { value: 'calendar', label: 'Calendar' },
+];
+
+/** Time filter of the redesigned group Meetings tab list. */
+export const GROUP_MEETING_TIME_OPTIONS: GroupListToolbarView[] = [
+  { value: 'upcoming', label: 'Upcoming' },
+  { value: 'past', label: 'Past' },
+];
+
 /** Navigation state for links from the redesigned Groups page, so the group page shows "Groups" as its back link. */
 export const GROUPS_HOME_LINK_STATE = { backLabel: 'Groups', fromMeLens: true } as const;
 
 /** How long Undo stays offered after a withdraw or decline on the Groups page. */
 export const GROUPS_HOME_UNDO_MS = 8000;
 
-/** Max concurrent create-invite requests when fanning out a bulk committee invite. */
+/**
+ * Max concurrent requests in the committee invite and member fan-outs: the Add Member dialog's bulk invites and
+ * direct adds, the member import's invite cleanup, the create/edit wizard's staged invites and CSV member lookups,
+ * and the server's invite account reconcile (#7277), which runs its auth-service `email_to_username` lookups and
+ * upstream revoke DELETEs in batches of this size. Those lookups spend the Auth0 Management API quota shared with
+ * login and profile flows, so raising this also raises the server's burst rate against that quota.
+ */
 export const COMMITTEE_INVITE_CONCURRENCY = 5;
 
 /** localStorage key persisting the My Groups list↔card view toggle. Browser-only: written behind isPlatformBrowser (persistViewMode), read from afterNextRender post-hydration (restoreViewMode) — both in committee-dashboard.component.ts. */
@@ -1007,6 +1081,44 @@ export const COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_MAX = 30;
  * (same pattern as `FORMATION_PEOPLE_ENRICHMENT_BUDGET_MS`).
  */
 export const COMMITTEE_MEMBER_ACCOUNT_LOOKUP_BUDGET_MS = 4000;
+
+/**
+ * Per-list cap for the Add Member dialog's invite account reconcile (#7277): `member_emails` and
+ * `invite_uids` each hold at most this many entries. Every entry is one auth-service `email_to_username`
+ * lookup, so the cap bounds the Auth0 Management API spend of one call.
+ */
+export const COMMITTEE_INVITE_ACCOUNT_RECONCILE_MAX_ITEMS = 100;
+
+/**
+ * Wall-clock budget for one invite account reconcile call (#7277). Past it the dialog stops waiting, warns that
+ * it couldn't check every pending invitation and closes; the members are already added.
+ */
+export const COMMITTEE_INVITE_ACCOUNT_RECONCILE_BUDGET_MS = 15000;
+
+/**
+ * Server-side budget for one invite account reconcile call (#7277), measured from when the BFF starts it. No
+ * new lookup or revoke batch starts once it has passed, and the work it skips counts as `unresolved`, so the
+ * dialog warns. It sits below `COMMITTEE_INVITE_ACCOUNT_RECONCILE_BUDGET_MS` by more than one
+ * `NATS_CONFIG.REQUEST_TIMEOUT` lookup batch, so the server stops issuing revokes before the dialog stops waiting.
+ */
+export const COMMITTEE_INVITE_ACCOUNT_RECONCILE_SERVER_BUDGET_MS = 8000;
+
+/**
+ * Per-user budget for `POST /api/committees/:id/invites/account-reconcile` (#7277). It caps requests, not
+ * lookups: one call can resolve up to `COMMITTEE_INVITE_ACCOUNT_RECONCILE_MAX_ITEMS` member and as many invite
+ * emails, so this allows up to about 2,000 directory lookups per user per minute per pod, well above the
+ * single-email account lookup's 30. The call needs the group's write permission and returns counts only.
+ */
+export const COMMITTEE_INVITE_ACCOUNT_RECONCILE_RATE_LIMIT_WINDOW_MS = 60 * 1000;
+export const COMMITTEE_INVITE_ACCOUNT_RECONCILE_RATE_LIMIT_MAX = 10;
+
+/**
+ * Tooltip on the Members tab's "Manager (inherited)" and "Reviewer (inherited)" tags (#7277). The permission
+ * comes from the project or foundation permissions (`inherited_writers` / `inherited_auditors`), not from
+ * group membership, so the copy says adding someone to the group did not grant it.
+ */
+export const COMMITTEE_INHERITED_PERMISSION_TOOLTIP =
+  "Comes from this person's project or foundation permissions. Adding someone to a group doesn't grant a permission.";
 
 /**
  * Add Member search placeholder for a manager (#7346): names searches cover only the groups the user

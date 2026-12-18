@@ -114,6 +114,23 @@ describe('CdpPeopleController', () => {
     projectViewAccess.mockResolvedValue({ viewable: new Set(['kubernetes']), unresolved: new Set(['outside-project', 'unflagged-project']) });
   });
 
+  describe('maintainers filter (lfx-self-serve#7359)', () => {
+    it('rejects an unknown maintainers value with a 400 naming the field, before any read', async () => {
+      const { next } = await run('getContributors', { ...QUERY, maintainers: 'bogus' });
+
+      expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 400 });
+      expect((next.mock.calls[0][0] as Error).message).toContain('maintainers');
+      expect(execute).not.toHaveBeenCalled();
+    });
+
+    it('accepts maintainers=only and lists nobody when no maintainer role is read', async () => {
+      const { next, body } = await run('getContributors', { ...QUERY, maintainers: 'only' });
+
+      expect(next).not.toHaveBeenCalled();
+      expect((body as OrgContributorsResponse).contributors).toEqual([]);
+    });
+  });
+
   describe('project visibility', () => {
     it('keeps a Contributors project row only when the caller views it, or when the Projects page lists it outside the LF with no v2 project', async () => {
       const { res, next, body } = await run('getContributors');

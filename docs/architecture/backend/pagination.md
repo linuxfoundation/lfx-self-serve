@@ -140,8 +140,8 @@ False/omitted flags preserve the ordinary response shape. Summary and list both 
 status tabs (#3687). It accepts exactly one nonempty `parent=project:<uid>`, plus an optional
 nonempty `name` search, one or more `group` committee names, and an optional `poll_type` that
 must be exactly one known `PollType` value (#6361). `group` may repeat up to
-`VOTE_GROUP_FILTER_MAX` (20) times (#6971): Express's `qs` parser turns a 21st repeated key into an
-index-keyed object, so the BFF caps there and returns a 400 rather than scoping wrongly. Other keys,
+`VOTE_GROUP_FILTER_MAX` (20) times (#6971): Express (4.22.2+) parses repeated keys as an array, so the
+BFF caps the list at 20 and rejects an object-shaped `group` with a 400 rather than scoping wrongly. Other keys,
 repeated values of any other key, a blank or non-string `group`, more than 20 distinct groups and
 unknown or differently cased voting types are rejected; accepted name/group values are trimmed and
 duplicate groups collapse. Unlike the summary, search and Voting Type apply here, because each tab
@@ -154,12 +154,30 @@ buckets rows with the shared `countVotesByStatus`. `all` counts every row, inclu
 unrecognized after normalization; those rows fall into no per-status bucket. Status, quick
 filters, and pagination never affect these counts.
 
+`GET /api/votes/outcomes` returns `{ outcomes: [{ uid, state, tag, tally }] }` for the closed rows
+of the redesigned votes list (#6221; the rows that render these outcomes land in #7338). It accepts only `uid`, once or repeated, with 1 to
+`VOTE_LIST_OUTCOMES_MAX` (50, the largest rows-per-page option) ids matching
+`/^[A-Za-z0-9_-]{1,128}$/`; duplicates collapse, every other key is a 400, and the response is
+`Cache-Control: private, no-store`. One strict `vote#writer` access check covers every id; a failed
+check is the results route's 503 `ACCESS_CHECK_UNAVAILABLE`. Each vote then goes through the exact
+read and gate of `GET /api/votes/:uid/results` (`VoteService.readVoteResults`: writers read
+directly, everyone else only an ended vote they were invited to and not removed from),
+`VOTE_LIST_OUTCOMES_CONCURRENCY` (5) at a time through `settleInBatches`, and the shared Node-safe
+`buildVoteListOutcome` reduces the payload with the vote detail page's own builders, so comments and
+raw tallies never leave the server. The list rows show only `tally`, never `tag` (#7338), so a single-question
+Majority Yes/No tally without a winner leads with "No winner" or "Tied: Yes and No" before its counts
+("No winner · 6 Yes · 4 No"). `state` is `final` (tag and tally set), `held` (pseudo-anonymous
+results still held) or `unavailable` (not ended, refused by the gate, or any other per-vote failure,
+which is logged — 403/404 at DEBUG, the rest at WARN — without failing the batch); `held` and
+`unavailable` carry null tag and tally. Entries follow request order.
+
 `GET /api/votes` and `GET /api/votes/count` narrow to several groups with the same clauses: one
 repeated `filters_or=committee_name:<group>` per group, which the BFF already forwards upstream
 verbatim, so a multi-group list total and its tab count come from the same query-service OR group.
 Recognized `status:`/`poll_type:` clauses are still stripped from `filters` and matched locally.
 Before any upstream call both endpoints require `filters_or` to be one clause or a list of nonblank
-`field:value` clauses; an object (21+ repeated keys), a non-string entry or a blank field or value
+`field:value` clauses; an object (bracketed keys such as `filters_or[a]=`), a non-string entry or a
+blank field or value
 is a 400, never an `[object Object]` upstream term.
 
 Any `filters=status:<x>` clause whose value normalizes to a known `PollStatus` (`active`,
@@ -315,6 +333,12 @@ For a paginated source that also performs authorization and enrichment, a timeou
 `CommitteeService.getManagedPendingApplications` shares a five-second deadline across discovery pages, writer checks, live reads, and committee-name enrichment. Writer checks run sequentially in batches of at most 100. Groups that pass are then narrowed to those whose own `settings.writers` roster lists the caller (username, then email), so project/foundation admins with inherited writer access do not get every group's requests in their pending actions; roster reads run ten at a time, a 403/404 means "not on the roster", and any other failure rejects the source. Live reads run ten at a time and do not start another wave after the deadline. Metadata reads are likewise limited to one 100-UID batch at a time and pass the same deadline through `getCommitteesByIds`. Timeout or other strict failures reject the entire application source; the Me pending-actions aggregator isolates that failure from its other sources rather than returning an incomplete application list.
 
 This is containment, not writer-scoped discovery. The query service filters returned applications by viewer access, but its status-only candidate search can still walk unrelated pending records upstream. Its direct-grant filter and access-check's `/my-grants` do not enumerate effective inherited writers, so using them as a no-manager short-circuit would exclude legitimate managers. Fully scoped discovery requires an upstream contract that preserves effective writer access.
+
+`GET /api/mailing-lists/my-mailing-lists` keeps its array response when a linked-group, Groups.io service, or project enrichment batch fails. It sets
+`X-LFX-Mailing-List-Enrichment-Failed: true` only for an unsuccessful lookup, not for successfully queried but missing
+or inaccessible records. The Angular client preserves the flag through hydration and displays the returned lists without
+reusing that response on the next visit. It also displays confirmed self-service Join and Leave changes while waiting
+for the index, and does not cache a response that still disagrees with a confirmed membership change.
 
 ## Frontend: Service Layer
 
