@@ -95,12 +95,42 @@ describe('linkedInRowLeads', () => {
     ['unreported leads, never 0', { spend: 120 }, { leads: null, costPerLead: null }],
     ['a failed row: its leads, but no cost per lead', { spend: 0, leads: 4, fetchFailed: true }, { leads: 4, costPerLead: null }],
     ['a failed row with no leads reported', { spend: 0, fetchFailed: true }, { leads: null, costPerLead: null }],
+    ['leads with a spend of 0: spend unreported, no cost per lead', { spend: 0, leads: 3 }, { leads: 3, costPerLead: null }],
+    ['no leads and a spend of 0', { spend: 0, leads: 0 }, { leads: 0, costPerLead: null }],
   ])('reads %s', (_name, row, expected) => {
     expect(linkedInRowLeads(row)).toEqual(expected);
   });
 });
 
 describe('linkedInLeadsTotals', () => {
+  it('names no cost per lead when a row reported leads with a spend of 0, since its spend may be unreported', () => {
+    expect(
+      linkedInLeadsTotals([
+        { spend: 100, leads: 4 },
+        { spend: 0, leads: 2 },
+      ])
+    ).toEqual({
+      leads: 6,
+      costPerLead: null,
+      reportedCount: 2,
+      rowCount: 2,
+    });
+  });
+
+  it('keeps the rate when a row with a spend of 0 reported no leads', () => {
+    expect(
+      linkedInLeadsTotals([
+        { spend: 100, leads: 4 },
+        { spend: 0, leads: 0 },
+      ])
+    ).toEqual({
+      leads: 4,
+      costPerLead: 25,
+      reportedCount: 2,
+      rowCount: 2,
+    });
+  });
+
   it('sums only the rows that reported leads, and divides their spend alone', () => {
     expect(linkedInLeadsTotals([{ spend: 100, leads: 4 }, { spend: 50, leads: 1 }, { spend: 900 }])).toEqual({
       leads: 5,

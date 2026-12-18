@@ -66,24 +66,33 @@ export function linkedInBidCurrencyWanted(campaign: { platform?: unknown; platfo
 }
 
 /**
- * One row's leads and cost per lead. A row marked failed (its budget or another read failed) keeps a
- * lead count campaign-service still returned, but gets no cost per lead, because its spend is not
- * trusted (lfx-v2-campaign-service#825).
+ * Whether a row's spend can't be trusted as a cost-per-lead numerator. A failed row (its budget or
+ * another read failed, lfx-v2-campaign-service#825) is one. So is a row with leads but a spend of 0:
+ * campaign-service leaves spend at 0, unflagged, when LinkedIn omits `costInLocalCurrency`, and lead
+ * gen form leads come from paid delivery, so a 0 beside leads is read as unreported, not free.
+ */
+function linkedInSpendUntrusted(row: LinkedInLeadsRow, leads: number): boolean {
+  return row.fetchFailed === true || (leads > 0 && row.spend === 0);
+}
+
+/**
+ * One row's leads and cost per lead. A row whose spend is untrusted ({@link linkedInSpendUntrusted})
+ * keeps the lead count campaign-service returned, but gets no cost per lead.
  */
 export function linkedInRowLeads(row: LinkedInLeadsRow): LinkedInLeadsSummary {
   const leads = linkedInMonitorCount(row.leads);
   if (leads === undefined) {
     return { leads: null, costPerLead: null };
   }
-  return { leads, costPerLead: !row.fetchFailed && leads > 0 ? row.spend / leads : null };
+  return { leads, costPerLead: leads > 0 && !linkedInSpendUntrusted(row, leads) ? row.spend / leads : null };
 }
 
 /**
  * The Leads tile: leads summed over the rows that reported them, and cost per lead as the spend of
  * THOSE rows over that sum. Never the account's total spend, which also covers rows that reported no
  * leads (and, on an account-wide read, campaigns that are not listed). A failed row's leads count, but
- * if any failed row reported a lead count (0 included) the tile names no cost per lead, since that
- * row's spend is not trusted. `leads` is `null` when
+ * if any failed row reported a lead count (0 included), or any row reported leads with a spend of 0,
+ * the tile names no cost per lead, since that row's spend is not trusted. `leads` is `null` when
  * no row reported the metric.
  */
 export function linkedInLeadsTotals(rows: readonly LinkedInLeadsRow[]): LinkedInLeadsTotals {
@@ -98,7 +107,8 @@ export function linkedInLeadsTotals(rows: readonly LinkedInLeadsRow[]): LinkedIn
       spend += row.spend;
       reportedCount++;
       // Any lead count from a failed row, 0 included: its spend may be an unread 0 (lfx-v2-campaign-service#825).
-      failedContributes ||= row.fetchFailed === true;
+      // Likewise a row with leads but a spend of 0, which campaign-service also returns when LinkedIn omits spend.
+      failedContributes ||= linkedInSpendUntrusted(row, summary.leads);
     }
   }
   if (reportedCount === 0) {

@@ -172,6 +172,12 @@ export class CampaignOptimizeController {
     // `close` before it was sent means the browser went away: abort the upstream platform read
     // too, so it stops counting against LinkedIn's request allowance. (`req`'s `close` fires once
     // the request body is read, not on a disconnect, so it is the response that is watched.)
+    // A browser that left while the request was still in authentication or the role guard has
+    // already fired `close`, which won't fire again: start no platform read for it at all.
+    if (res.destroyed) {
+      logger.debug(req, operation, 'Client disconnected before dispatch; settings read skipped', { campaignId: target.campaignId });
+      return;
+    }
     const disconnect = new AbortController();
     const onClose = (): void => {
       if (!res.writableEnded) {

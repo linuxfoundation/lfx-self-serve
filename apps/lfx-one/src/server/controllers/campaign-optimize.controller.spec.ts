@@ -331,6 +331,16 @@ describe('CampaignOptimizeController per-campaign reads', () => {
     expect(res.json).not.toHaveBeenCalled();
   });
 
+  it('starts no upstream settings read when the browser left before dispatch', async () => {
+    Object.assign(res, { destroyed: true });
+
+    await controller.getCampaignSettings(buildReq({ params: { campaignId: CAMPAIGN }, query: { project: 'tlf', briefId: BRIEF } }), res, next);
+
+    expect(getCampaignSettings).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+    expect(res.json).not.toHaveBeenCalled();
+  });
+
   it('leaves the upstream read alone once the response was sent', async () => {
     let upstreamSignal: AbortSignal | undefined;
     getCampaignSettings.mockImplementation(async (_req: unknown, _target: unknown, signal: AbortSignal) => {
