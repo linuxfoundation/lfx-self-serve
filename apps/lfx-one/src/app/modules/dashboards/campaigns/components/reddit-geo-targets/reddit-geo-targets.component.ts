@@ -24,11 +24,15 @@ export class RedditGeoTargetsComponent {
   public readonly sent = input<string[]>([]);
   /** Whether regions, cities or DMAs are sent beside the countries. */
   public readonly locationsSent = input(false);
+  /** Whether the regions, cities and DMAs editor is shown, so the empty-list note can point to it. */
+  public readonly locationsAvailable = input(false);
   /** The excluded countries, which cannot also be targeted. */
   public readonly excluded = input<string[]>([]);
 
   public readonly geoTargets = model.required<string[]>();
 
+  /** Whether the country list is open; its options render only then. */
+  protected readonly listOpen = signal(false);
   /** Why the last typed or picked country was not added, or `null`. */
   protected readonly addError = signal<string | null>(null);
 
@@ -43,7 +47,7 @@ export class RedditGeoTargetsComponent {
     const taken = new Set([...this.geoTargets(), ...this.excluded().map(redditGeoTargetEntry)]);
     return COUNTRIES.filter((c) => !taken.has(c.value)).map((c) => ({ id: c.value, label: `${c.label} (${c.value})` }));
   });
-  protected readonly note: Signal<string | null> = computed(() => redditGeoTargetsNote(this.sent(), this.locationsSent()));
+  protected readonly note: Signal<string | null> = computed(() => redditGeoTargetsNote(this.sent(), this.locationsSent(), this.locationsAvailable()));
 
   /** Adds a typed or picked country, refusing what the create would refuse (`redditGeoTargetAddRefusal`), then clears the box. */
   protected onAdd(value: string | null, box: UiComboboxComponent): void {

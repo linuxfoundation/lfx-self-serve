@@ -49,8 +49,10 @@ describe('redditGeoTargetsFromDraft', () => {
 
 describe('redditGeoTargetsNote', () => {
   it('says nothing while a country is sent, else what the create targets instead', () => {
-    expect(redditGeoTargetsNote(['GB'], false)).toBeNull();
-    expect(redditGeoTargetsNote([], false)).toBe('No countries: add a country, or a region, city or DMA below, before creating.');
-    expect(redditGeoTargetsNote([], true)).toBe('No countries are sent: only the regions, cities and DMAs below are targeted.');
+    expect(redditGeoTargetsNote(['GB'], false, true)).toBeNull();
+    expect(redditGeoTargetsNote([], false, true)).toBe('No countries: add a country, or a region, city or DMA below, before creating.');
+    // Without the regions, cities and DMAs editor, the note does not point to it.
+    expect(redditGeoTargetsNote([], false, false)).toBe('No countries: add a country before creating.');
+    expect(redditGeoTargetsNote([], true, true)).toBe('No countries are sent: only the regions, cities and DMAs below are targeted.');
   });
 });

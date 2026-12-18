@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { UiComboboxComponent } from '@shared/uikit/combobox/combobox.component';
+import { UiOptionComponent } from '@shared/uikit/select/option.component';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RedditGeoTargetsComponent } from './reddit-geo-targets.component';
@@ -26,12 +28,22 @@ describe('RedditGeoTargetsComponent', () => {
     fixture.componentRef.setInput('geoTargets', ['US', 'CA']);
     fixture.componentRef.setInput('sent', ['US']);
     fixture.componentRef.setInput('excluded', ['MX']);
+    fixture.componentRef.setInput('locationsAvailable', true);
     fixture.detectChanges();
   });
 
   it('marks a country a location replaces and adds a typed one, refusing an excluded one', () => {
     expect(query('reddit-geo-targets-replaced-CA')).not.toBeNull();
     expect(query('reddit-geo-targets-replaced-US')).toBeNull();
+    // The country list renders only while open, and never offers a held or excluded country.
+    const options = (): string[] =>
+      fixture.debugElement.queryAll(By.directive(UiOptionComponent)).map((o) => (o.componentInstance as UiOptionComponent).value());
+    expect(options()).toEqual([]);
+    (fixture.nativeElement.querySelector('[data-testid="reddit-geo-targets-add"] input') as HTMLInputElement).click();
+    fixture.detectChanges();
+    expect(options()).toContain('GB');
+    expect(options()).not.toContain('US');
+    expect(options()).not.toContain('MX');
 
     add('gb');
     add('mx');
