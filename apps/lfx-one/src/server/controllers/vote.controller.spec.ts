@@ -220,7 +220,7 @@ describe('VoteController management reads', () => {
     { parent: 'project:a', group: ['A', ''] },
     { parent: 'project:a', group: ['A', { name: 'B' }] },
     { parent: 'project:a', group: { name: 'A' } },
-    // Express (qs arrayLimit 20) parses 21 repeated `group` keys as an index-keyed object (#6971).
+    // An index-keyed object `group` and 21 repeated keys (an array since Express 4.22.2) are both rejected (#6971).
     { parent: 'project:a', group: Object.fromEntries(Array.from({ length: 21 }, (_, i) => [String(i), `Synthetic Group ${i}`])) },
     { parent: 'project:a', group: Array.from({ length: 21 }, (_, i) => `Synthetic Group ${i}`) },
     { parent: 'project:a', poll_type: '' },

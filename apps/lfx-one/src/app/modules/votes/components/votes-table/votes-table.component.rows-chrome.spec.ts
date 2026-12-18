@@ -2,20 +2,20 @@
 // SPDX-License-Identifier: MIT
 
 import { BreakpointObserver } from '@angular/cdk/layout';
-import { signal } from '@angular/core';
+import { PLATFORM_ID, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 import { PollStatus, VoteResponseStatus } from '@lfx-one/shared';
 import { PollType, VoteSort } from '@lfx-one/shared/enums';
-import { Vote, VoteFilterState, VoteListOutcomeEntry } from '@lfx-one/shared/interfaces';
+import { Vote, VoteFilterState, VoteListOutcomeEntry, VoteListOutcomesResponse } from '@lfx-one/shared/interfaces';
 import { getTimezoneAbbreviation, getUserTimezone } from '@lfx-one/shared/utils';
 import { MailingListService } from '@services/mailing-list.service';
 import { UserService } from '@services/user.service';
 import { VoteService } from '@services/vote.service';
 import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
-import { of, throwError } from 'rxjs';
+import { defer, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { VoteReminderDialogComponent } from '../vote-reminder-dialog/vote-reminder-dialog.component';
@@ -869,6 +869,62 @@ describe('VotesTableComponent — rows chrome', () => {
       await settle();
 
       expect(requested().map((uids) => uids.length)).toEqual([50, 1]);
+    });
+
+    it('asks again for a held outcome when the same rows reload, but not when the host only recomputes them', async () => {
+      let released = false;
+      getVoteOutcomes.mockImplementation((uids: string[]) =>
+        of({ outcomes: uids.map((uid) => (uid === 'held' && !released ? entry(uid, { state: 'held', tag: null, tally: null }) : entry(uid))) })
+      );
+      const votes = [closed('closed-a'), closed('held')];
+      await page(votes);
+      await settle();
+      expect(text('votes-outcome-pending-held')).toBe('Results pending');
+
+      // The same vote objects in a new array (a clock tick or a host filter): nothing to ask.
+      fixture.componentRef.setInput('votes', [...votes]);
+      await settle();
+      // A reload hands in new objects for the same uids: only the held one is asked again.
+      released = true;
+      fixture.componentRef.setInput('votes', [closed('closed-a'), closed('held')]);
+      await settle();
+
+      expect(requested()).toEqual([['closed-a', 'held'], ['held']]);
+      expect(text('votes-outcome-pending-held')).toBeNull();
+      expect(text('votes-outcome-line-held')).toBe('11 Yes · 1 abstain · 92% turnout');
+    });
+
+    it('keeps at most two batches in flight on a long list', async () => {
+      const replies: Subject<VoteListOutcomesResponse>[] = [];
+      const started: number[] = [];
+      getVoteOutcomes.mockImplementation((uids: string[]) =>
+        defer(() => {
+          started.push(uids.length);
+          const reply = new Subject<VoteListOutcomesResponse>();
+          replies.push(reply);
+          return reply;
+        })
+      );
+      const votes = Array.from({ length: 101 }, (_, i) => closed(`closed-${String(i).padStart(3, '0')}`));
+      await page(votes, { rowsPerPage: 100 });
+      await settle();
+
+      expect(started).toEqual([50, 50]);
+
+      replies[0].next({ outcomes: [] });
+      replies[0].complete();
+      await settle();
+
+      expect(started).toEqual([50, 50, 1]);
+    });
+
+    it('does not ask on the server platform', async () => {
+      TestBed.overrideProvider(PLATFORM_ID, { useValue: 'server' });
+      await page([closed('closed-a')]);
+      await settle();
+
+      expect(getVoteOutcomes).not.toHaveBeenCalled();
+      expect(text('votes-participation-label-closed-a')).toBe('11 of 12 voted');
     });
 
     it('never asks in the default full chrome', async () => {

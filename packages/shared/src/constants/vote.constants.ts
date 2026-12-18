@@ -174,6 +174,9 @@ export const VOTE_LIST_YOU_DIDNT_VOTE_SUFFIX = "you didn't vote";
 /** Most vote ids one `GET /api/votes/outcomes` request accepts (#6221): the largest rows-per-page option of the votes list. */
 export const VOTE_LIST_OUTCOMES_MAX = 50;
 
+/** How many `GET /api/votes/outcomes` batches the votes list keeps in flight at once (#6221), so a long Me-lens history doesn't burst. */
+export const VOTE_LIST_OUTCOMES_BATCH_CONCURRENCY = 2;
+
 /** How many votes' results `GET /api/votes/outcomes` reads at a time (#6221). */
 export const VOTE_LIST_OUTCOMES_CONCURRENCY = 5;
 
