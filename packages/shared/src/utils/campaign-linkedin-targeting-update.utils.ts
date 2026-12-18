@@ -14,7 +14,14 @@ import {
   LINKEDIN_TARGETING_UPDATE_MAX_GEO_TARGETS,
   LINKEDIN_TARGETING_UPDATE_UNPROVISIONED_REASON,
 } from '../constants/campaign.constants';
-import type { CampaignIndexDoc, LinkedInConfigKeyRefusal, LinkedInTargeting, LinkedInTargetingUpdateChange } from '../interfaces/campaign.interface';
+import type {
+  CampaignIndexDoc,
+  LinkedInConfigKeyRefusal,
+  LinkedInTargeting,
+  LinkedInTargetingUpdateChange,
+  LinkedInTargetingUpdateConfirmed,
+} from '../interfaces/campaign.interface';
+import { campaignEtagVersion } from './campaign.utils';
 import { linkedInTargetingRefusal } from './campaign-linkedin-targeting.utils';
 import { emptyLinkedInTargetingDraft, linkedInTargetingDraftRefusal, linkedInTargetingForCreate } from './campaign-linkedin-targeting-form.utils';
 
@@ -110,4 +117,19 @@ export function linkedInTargetingUpdateBlockedReason(conflicted: boolean, otherW
   if (conflicted) return LINKEDIN_TARGETING_UPDATE_BLOCKED_STALE_REASON;
   if (otherWritePending) return LINKEDIN_TARGETING_UPDATE_BLOCKED_BUSY_REASON;
   return '';
+}
+
+/**
+ * What the panel starts from: the targeting this session confirmed, only while no newer write on the row is known. The
+ * index carries no targeting, so a row version past the confirmed one means someone may have replaced it since, and a
+ * prefill of the old audience would then overwrite theirs under a fresh ETag. An unreadable version proves nothing, so it
+ * starts empty too.
+ */
+export function linkedInTargetingUpdatePrefill(
+  confirmed: LinkedInTargetingUpdateConfirmed | undefined,
+  latestEtag: string | null | undefined
+): LinkedInTargetingUpdateChange | null {
+  if (confirmed === undefined || confirmed.version === null) return null;
+  const latest = campaignEtagVersion(latestEtag);
+  return latest !== null && latest <= confirmed.version ? confirmed.change : null;
 }

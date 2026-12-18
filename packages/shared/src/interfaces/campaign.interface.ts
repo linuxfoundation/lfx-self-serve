@@ -11774,6 +11774,12 @@ export interface LinkedInTargetingUpdateResult {
 /** The last non-success targeting change of a row, classified like a bid change. */
 export type LinkedInTargetingUpdateOutcome = CampaignBudgetOutcome;
 
+/** A targeting change this session CONFIRMED for a row, with the row version the write returned (`null` when unreadable). */
+export interface LinkedInTargetingUpdateConfirmed {
+  change: LinkedInTargetingUpdateChange;
+  version: number | null;
+}
+
 // ---------------------------------------------------------------------------
 // Campaign Negative Keywords
 // ---------------------------------------------------------------------------

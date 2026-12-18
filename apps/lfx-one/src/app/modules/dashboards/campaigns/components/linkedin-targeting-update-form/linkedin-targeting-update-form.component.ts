@@ -12,6 +12,7 @@ import {
   LINKEDIN_GEO_SEARCH_DEBOUNCE_MS,
   LINKEDIN_TARGETING_UPDATE_NOTE,
   LINKEDIN_TARGETING_UPDATE_OUTCOME_UNCONFIRMED,
+  LINKEDIN_TARGETING_UPDATE_SEGMENTS_WITHHELD,
 } from '@lfx-one/shared/constants';
 import type {
   LinkedInGeoSearchOption,
@@ -70,6 +71,7 @@ export class LinkedInTargetingUpdateFormComponent implements OnInit {
 
   protected readonly note = LINKEDIN_TARGETING_UPDATE_NOTE;
   protected readonly unconfirmedFallback = LINKEDIN_TARGETING_UPDATE_OUTCOME_UNCONFIRMED;
+  protected readonly segmentsWithheld = LINKEDIN_TARGETING_UPDATE_SEGMENTS_WITHHELD;
   protected readonly geoSearchMinLength = LINKEDIN_GEO_SEARCH_BOUNDS.minQueryLength;
 
   protected readonly draft = signal<LinkedInTargetingDraft>(emptyLinkedInTargetingUpdateChange().draft);
@@ -86,6 +88,7 @@ export class LinkedInTargetingUpdateFormComponent implements OnInit {
     const id = this.campaignId();
     return {
       geo: `linkedin-targeting-update-geo-${id}`,
+      editor: `linkedin-targeting-update-${id}`,
       refusal: `linkedin-targeting-update-refusal-${id}`,
       outcome: `linkedin-targeting-update-outcome-${id}`,
     };

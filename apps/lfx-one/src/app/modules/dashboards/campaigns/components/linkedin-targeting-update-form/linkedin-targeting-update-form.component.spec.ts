@@ -20,6 +20,7 @@ const VALID: LinkedInTargetingUpdateChange = {
 describe('LinkedInTargetingUpdateFormComponent', () => {
   let fixture: ComponentFixture<LinkedInTargetingUpdateFormComponent>;
   let submitted: Mock;
+  let getLinkedInAudiences: Mock;
 
   const q = (testId: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
   const save = (): void => {
@@ -28,12 +29,10 @@ describe('LinkedInTargetingUpdateFormComponent', () => {
   };
 
   beforeEach(async () => {
+    getLinkedInAudiences = vi.fn(() => of({ accountId: '1', audiences: [] }));
     await TestBed.configureTestingModule({
       imports: [LinkedInTargetingUpdateFormComponent],
-      providers: [
-        provideNoopAnimations(),
-        { provide: CampaignService, useValue: { getLinkedInAudiences: vi.fn(() => of({ accountId: '1', audiences: [] })), searchLinkedInGeoTargets: vi.fn() } },
-      ],
+      providers: [provideNoopAnimations(), { provide: CampaignService, useValue: { getLinkedInAudiences, searchLinkedInGeoTargets: vi.fn() } }],
     }).compileComponents();
     fixture = TestBed.createComponent(LinkedInTargetingUpdateFormComponent);
     fixture.componentRef.setInput('projectSlug', 'tlf');
@@ -60,5 +59,19 @@ describe('LinkedInTargetingUpdateFormComponent', () => {
 
     expect(submitted).not.toHaveBeenCalled();
     expect(q('optimization-campaign-li-targeting-refusal-c-1')!.textContent).toContain('Add at least one included targeting clause.');
+  });
+
+  it("gives the editor this row's ids, reads no ad segments, and locks the fields while a save is in flight", () => {
+    fixture.componentRef.setInput('initial', VALID);
+    fixture.detectChanges();
+
+    expect(q('linkedin-targeting-update-c-1-clause-0-facets')).not.toBeNull();
+    expect(getLinkedInAudiences).not.toHaveBeenCalled();
+    expect(q('optimization-campaign-li-targeting-fields-c-1')!.hasAttribute('inert')).toBe(false);
+
+    fixture.componentRef.setInput('pending', true);
+    fixture.detectChanges();
+
+    expect(q('optimization-campaign-li-targeting-fields-c-1')!.hasAttribute('inert')).toBe(true);
   });
 });

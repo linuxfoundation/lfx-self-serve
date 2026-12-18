@@ -22,6 +22,7 @@ import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import type {
   BriefMetrics,
   LinkedInTargetingUpdateChange,
+  LinkedInTargetingUpdateConfirmed,
   LinkedInTargetingUpdateOutcome,
   BriefMetricsRow,
   CampaignBidChange,
@@ -137,6 +138,7 @@ import {
   keywordIdentityKey,
   linkedInTargetingUpdateBlockedReason,
   linkedInTargetingUpdatePayload,
+  linkedInTargetingUpdatePrefill,
   linkedInTargetingUpdateUnavailableReason,
   metaAdSetCampaignEligibility,
   metaAdSetDirectionAllowed,
@@ -354,8 +356,19 @@ export class OptimizationTabComponent implements OnInit {
   protected readonly linkedInTargetingPending = signal<Record<string, boolean>>({});
   /** The last non-success targeting outcome per row; cleared when a new change is dispatched. */
   protected readonly linkedInTargetingOutcome = signal<Partial<Record<string, LinkedInTargetingUpdateOutcome>>>({});
-  /** The targeting this session CONFIRMED per row, which the panel reopens on. The index carries no targeting. */
-  protected readonly confirmedLinkedInTargeting = signal<Partial<Record<string, LinkedInTargetingUpdateChange>>>({});
+  /** The targeting this session CONFIRMED per row, with the version the write returned. The index carries no targeting. */
+  protected readonly confirmedLinkedInTargeting = signal<Partial<Record<string, LinkedInTargetingUpdateConfirmed>>>({});
+  /** What each row's panel starts from: the confirmed targeting, while no newer write on the row is known (`linkedInTargetingUpdatePrefill`). */
+  protected readonly linkedInTargetingPrefill = computed(() => {
+    const confirmed = this.confirmedLinkedInTargeting();
+    const etags = this.toggledEtag();
+    const prefill: Partial<Record<string, LinkedInTargetingUpdateChange>> = {};
+    for (const campaign of this.briefCampaigns() ?? []) {
+      const change = linkedInTargetingUpdatePrefill(confirmed[campaign.id], etags[campaign.id] ?? campaign.etag);
+      if (change !== null) prefill[campaign.id] = change;
+    }
+    return prefill;
+  });
 
   /** Which Google Ads, Microsoft Advertising, Reddit and X rows have their negative-keyword editor open. */
   protected readonly negativesEditorOpen = signal<Record<string, boolean>>({});
@@ -1831,7 +1844,7 @@ export class OptimizationTabComponent implements OnInit {
             return;
           }
           this.linkedInTargetingPending.update((p) => this.omitKeys(p, [id]));
-          this.confirmedLinkedInTargeting.update((c) => ({ ...c, [id]: change }));
+          this.confirmedLinkedInTargeting.update((c) => ({ ...c, [id]: { change, version: campaignEtagVersion(result.etag) } }));
           this.returnFocusToDisclosure(`campaign-li-targeting-edit-${id}`, `campaign-li-targeting-panel-${id}`);
           this.linkedInTargetingEditorOpen.update((open) => this.omitKeys(open, [id]));
           // The change bumped the row's version upstream; the next write on the row needs this one.

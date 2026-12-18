@@ -17,6 +17,7 @@ import {
   linkedInTargetingUpdateChangeRefusal,
   linkedInTargetingUpdateGeoRefusal,
   linkedInTargetingUpdatePayload,
+  linkedInTargetingUpdatePrefill,
   linkedInTargetingUpdateRefusal,
   linkedInTargetingUpdateUnavailableReason,
 } from './campaign-linkedin-targeting-update.utils';
@@ -126,5 +127,19 @@ describe('linkedInTargetingUpdateBlockedReason', () => {
     [false, true, LINKEDIN_TARGETING_UPDATE_BLOCKED_BUSY_REASON],
   ])('conflicted %s, busy %s', (conflicted, busy, expected) => {
     expect(linkedInTargetingUpdateBlockedReason(conflicted, busy)).toBe(expected);
+  });
+});
+
+describe('linkedInTargetingUpdatePrefill', () => {
+  const change = emptyLinkedInTargetingUpdateChange();
+  it.each<[string, { change: LinkedInTargetingUpdateChange; version: number | null } | undefined, string | undefined, LinkedInTargetingUpdateChange | null]>([
+    ['nothing confirmed', undefined, '"4"', null],
+    ['the row is still at the confirmed version', { change, version: 4 }, '"4"', change],
+    ['the index still lags behind the confirmed version', { change, version: 4 }, '"3"', change],
+    ['someone wrote the row since', { change, version: 4 }, '"5"', null],
+    ['the confirmed version is unreadable', { change, version: null }, '"4"', null],
+    ['the row version is unreadable', { change, version: 4 }, undefined, null],
+  ])('%s', (_label, confirmed, latestEtag, expected) => {
+    expect(linkedInTargetingUpdatePrefill(confirmed, latestEtag)).toBe(expected);
   });
 });

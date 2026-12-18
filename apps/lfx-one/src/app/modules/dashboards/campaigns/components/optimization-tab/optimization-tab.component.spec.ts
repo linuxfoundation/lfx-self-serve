@@ -51,6 +51,7 @@ import {
   CampaignServiceMetaAdSets,
   CampaignServiceSettingsReadback,
   CampaignStatusUpdateResult,
+  LinkedInTargetingUpdateChange,
 } from '@lfx-one/shared/interfaces';
 import { CampaignKeywordTargetingService } from '@services/campaign-keyword-targeting.service';
 import { CampaignNegativeKeywordsService } from '@services/campaign-negative-keywords.service';
@@ -4018,6 +4019,29 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
     expect(q('optimization-campaign-li-targeting-form-c-1')).toBeNull();
     changeBid(2);
     expect(updateCampaignBid).toHaveBeenLastCalledWith(expect.objectContaining({ etag: '"4"' }));
+  });
+
+  it('reopens on the saved targeting only until a newer write on the row is seen', () => {
+    const change: LinkedInTargetingUpdateChange = {
+      draft: { clauses: [{ skills: [{ urn: 'urn:li:skill:17', name: 'Kubernetes' }] }], exclude: {}, segmentsAccountId: null },
+      geoTargets: [{ urn: 'urn:li:geo:103644278', label: 'United States' }],
+    };
+    const openForm = (): LinkedInTargetingUpdateFormComponent => {
+      (q('optimization-campaign-li-targeting-edit-c-1') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      return fixture.debugElement.query(By.directive(LinkedInTargetingUpdateFormComponent)).componentInstance as LinkedInTargetingUpdateFormComponent;
+    };
+    fixture.componentRef.setInput('linkedInTargetingEnabled', true);
+    render([doc({ platform: 'linkedin-ads' })]);
+    openForm().submitTargeting.emit(change);
+    fixture.detectChanges();
+
+    expect(openForm().initial()).toEqual(change);
+    (q('optimization-campaign-li-targeting-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    render([doc({ platform: 'linkedin-ads', version: 5, etag: '"5"' })]);
+    expect(openForm().initial()).toBeNull();
   });
 
   it('drops a targeting 412 message once a refresh shows the row moved on', () => {

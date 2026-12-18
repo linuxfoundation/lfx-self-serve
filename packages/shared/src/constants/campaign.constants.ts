@@ -4699,6 +4699,12 @@ export const LINKEDIN_TARGETING_UPDATE_OUTCOME_UNCONFIRMED =
 
 /** Shown for a targeting refusal whose response carried no readable message. */
 export const LINKEDIN_TARGETING_UPDATE_FAILURE_FALLBACK = 'The targeting could not be changed.';
+/**
+ * Why the Optimize panel offers no ad segments. campaign-service writes on the account the campaign was created on, and
+ * the campaign list does not say which one that is, so the project's default account's segments could be the wrong ones.
+ */
+export const LINKEDIN_TARGETING_UPDATE_SEGMENTS_WITHHELD =
+  'Ad segments are not offered here, because the campaign may be on another ad account. Add segments in LinkedIn Campaign Manager.';
 
 /** The platforms a negative keyword can be added on (`add-negative-keywords`). */
 export const NEGATIVE_KEYWORD_CAMPAIGN_PLATFORMS: ReadonlySet<string> = new Set<NegativeKeywordCampaignPlatform>([

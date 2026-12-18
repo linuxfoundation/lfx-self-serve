@@ -623,7 +623,7 @@
                   [projectSlug]="projectSlug()"
                   [campaignId]="row.campaign.id"
                   [campaignName]="row.campaign.campaign_name"
-                  [initial]="confirmedLinkedInTargeting()[row.campaign.id] ?? null"
+                  [initial]="linkedInTargetingPrefill()[row.campaign.id] ?? null"
                   [pending]="!!linkedInTargetingPending()[row.campaign.id]"
                   [blockedReason]="row.linkedInTargetingBlockedReason"
                   [outcome]="linkedInTargetingOutcome()[row.campaign.id] ?? null"
