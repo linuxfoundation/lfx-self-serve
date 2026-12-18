@@ -118,7 +118,16 @@ export class MailingListMaterialsService {
   private async pastOccurrenceStarts(req: Request, meetingUid: string): Promise<string[] | null> {
     try {
       const past = await this.meetingService.getPastOccurrencesForMeeting(req, meetingUid, { throwOnFailure: true });
-      return past.map((p) => p.scheduled_start_time);
+      const starts = past.map((p) => firstValidTimestamp(p.scheduled_start_time));
+      // A zero or unreadable start would parse as year 1 and make the window reach back indefinitely; without every
+      // start the previous occurrence is unknown, the same as a failed read.
+      if (starts.some((start) => !start)) {
+        logger.warning(req, 'get_mailing_list_materials', 'Past occurrences have an unreadable start, showing no mailing list materials', {
+          meeting_id: meetingUid,
+        });
+        return null;
+      }
+      return starts;
     } catch (error) {
       if (isUnsatisfiableFilterError(error)) {
         return [];

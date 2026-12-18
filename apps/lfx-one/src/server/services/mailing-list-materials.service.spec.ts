@@ -221,6 +221,14 @@ describe('MailingListMaterialsService', () => {
       expect(fetchArtifactsMock).not.toHaveBeenCalled();
     });
 
+    it('answers an empty list when a past occurrence has a zero-date start, instead of reaching back to year 1', async () => {
+      getPastOccurrencesMock.mockResolvedValue([{ meeting_and_occurrence_id: 'm-old', scheduled_start_time: '0001-01-01T00:00:00Z' }]);
+      fetchArtifactsMock.mockResolvedValue([artifact('ancient', '2090-01-01T09:00:00Z')]);
+
+      expect(await service.getForMeeting(req, 'meeting-1', OCC.feb)).toEqual([]);
+      expect(fetchArtifactsMock).not.toHaveBeenCalled();
+    });
+
     it('drops the address of a link that is not http(s), so it cannot reach a click handler', async () => {
       fetchArtifactsMock.mockResolvedValue([
         artifact('bad', '2099-01-20T09:00:00Z', { type: 'link', link_url: 'javascript:alert(1)', download_url: undefined, name: 'Pre-read' }),

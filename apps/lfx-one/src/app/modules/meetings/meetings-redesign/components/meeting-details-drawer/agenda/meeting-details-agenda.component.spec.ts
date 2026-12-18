@@ -17,7 +17,7 @@ import {
 import { MeetingService } from '@services/meeting.service';
 import { UiDrawerService } from '@shared/uikit/drawer/drawer.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
-import { of, throwError } from 'rxjs';
+import { of, throwError, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingsHomeEditService } from '../../../services/meetings-home-edit.service';
@@ -242,6 +242,25 @@ describe('MeetingDetailsAgendaComponent', () => {
 
     expect(query('meeting-details-materials-empty')).toBeNull();
     expect(query('mailing-list-materials')).not.toBeNull();
+  });
+
+  it('keeps Edit Materials for organizers when the only materials are the mailed files', async () => {
+    getMeetingMailingListMaterials.mockReturnValue(
+      of([{ artifact_id: 'a1', name: 'board-deck.pdf', type: 'file', url: 'https://lists.example/dl/a1', received_at: '2026-12-11T09:00:00Z' }])
+    );
+    organizer.set(true);
+    occurrence.set(OCCURRENCE);
+    await render();
+
+    expect(query('meeting-details-materials-edit')).not.toBeNull();
+  });
+
+  it('does not show the empty state while the mailing list files are still loading', async () => {
+    getMeetingMailingListMaterials.mockReturnValue(new Subject());
+    occurrence.set(OCCURRENCE);
+    await render();
+
+    expect(query('meeting-details-materials-empty')).toBeNull();
   });
 
   it('reads an upcoming date of a past row from its series', async () => {

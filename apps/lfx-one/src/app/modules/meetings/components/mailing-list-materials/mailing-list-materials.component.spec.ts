@@ -126,11 +126,25 @@ describe('MailingListMaterialsComponent', () => {
   });
 
   it('reports how many materials it shows', async () => {
-    const counts: number[] = [];
+    const counts: (number | null)[] = [];
     fixture.componentInstance.countChange.subscribe((n) => counts.push(n));
 
     await render({ meetingId: 'meeting-1' });
 
+    expect(counts.at(-1)).toBe(2);
+  });
+
+  it('reports null while a lookup is pending and the count once it answers', async () => {
+    const pending = new Subject<MailingListMeetingMaterial[]>();
+    getMeeting.mockReturnValue(pending);
+    const counts: (number | null)[] = [];
+    fixture.componentInstance.countChange.subscribe((n) => counts.push(n));
+
+    await render({ meetingId: 'meeting-1' });
+    expect(counts.at(-1)).toBeNull();
+
+    pending.next([FILE, LINK]);
+    await render({});
     expect(counts.at(-1)).toBe(2);
   });
 
