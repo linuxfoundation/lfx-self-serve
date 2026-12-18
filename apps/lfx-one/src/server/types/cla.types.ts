@@ -804,3 +804,31 @@ export interface EasyClaGithubOrganization {
   autoEnabled?: boolean;
   branchProtectionEnabled?: boolean;
 }
+
+export interface EasyClaProjectGitlabRepository {
+  repository_id?: string;
+  repository_gitlab_id?: number;
+  repository_name?: string;
+  repository_url?: string;
+  cla_group_id?: string;
+  project_id?: string;
+  parent_project_id?: string;
+  enabled?: boolean;
+  connection_status?: string;
+}
+
+export interface EasyClaProjectGitlabOrganization {
+  project_sfid?: string;
+  organization_full_path?: string;
+  organization_external_id?: number;
+  organization_name?: string;
+  connection_status?: string;
+  auto_enabled?: boolean;
+  branch_protection_enabled?: boolean;
+  installation_url?: string | null;
+  repositories?: EasyClaProjectGitlabRepository[] | null;
+}
+
+export interface EasyClaProjectGitlabOrganizationList {
+  list?: EasyClaProjectGitlabOrganization[] | null;
+}

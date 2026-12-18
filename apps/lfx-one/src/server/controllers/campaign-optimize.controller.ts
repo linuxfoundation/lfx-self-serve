@@ -13,6 +13,7 @@ import {
   MAX_KEYWORD_TARGETING_KEYWORD_LENGTH,
   MAX_KEYWORD_TARGETING_REMOVALS,
   MAX_KEYWORD_TARGETING_REVISION_LENGTH,
+  META_AD_ID_PATTERN,
   META_AD_SET_ID_PATTERN,
   META_AD_SET_STATUSES,
   REDDIT_KEYWORDS_WINDOWS,
@@ -167,8 +168,25 @@ export class CampaignOptimizeController {
     }
 
     const startTime = logger.startOperation(req, operation, { campaignId: target.campaignId, briefId: target.briefId });
+    // The Optimize tab cancels its settings reads on a project switch (#7397). The response's
+    // `close` before it was sent means the browser went away: abort the upstream platform read
+    // too, so it stops counting against LinkedIn's request allowance. (`req`'s `close` fires once
+    // the request body is read, not on a disconnect, so it is the response that is watched.)
+    // A browser that left while the request was still in authentication or the role guard has
+    // already fired `close`, which won't fire again: start no platform read for it at all.
+    if (res.destroyed) {
+      logger.debug(req, operation, 'Client disconnected before dispatch; settings read skipped', { campaignId: target.campaignId });
+      return;
+    }
+    const disconnect = new AbortController();
+    const onClose = (): void => {
+      if (!res.writableEnded) {
+        disconnect.abort();
+      }
+    };
+    res.once('close', onClose);
     try {
-      const data = await this.optimizeService.getCampaignSettings(req, target);
+      const data = await this.optimizeService.getCampaignSettings(req, target, disconnect.signal);
       logger.success(req, operation, startTime, {
         campaignId: target.campaignId,
         platform: data.platform,
@@ -177,7 +195,13 @@ export class CampaignOptimizeController {
       });
       res.json(data);
     } catch (error) {
+      if (disconnect.signal.aborted) {
+        logger.debug(req, operation, 'Client disconnected; upstream settings read aborted', { campaignId: target.campaignId });
+        return;
+      }
       next(error);
+    } finally {
+      res.off('close', onClose);
     }
   }
 
@@ -259,7 +283,7 @@ export class CampaignOptimizeController {
 
   /**
    * `GET /api/campaigns/:campaignId/meta-ad-sets/:adSetId/ads?project=&briefId=&window=`: the ads
-   * under one ad set. Read-only; there is no per-ad lever.
+   * under one ad set. A read: one ad is paused or resumed through `updateMetaAdStatus`.
    */
   public async listMetaAds(req: Request, res: Response, next: NextFunction): Promise<void> {
     const operation = 'campaign_meta_ads_list';
@@ -293,48 +317,42 @@ export class CampaignOptimizeController {
    */
   public async updateMetaAdSetStatus(req: Request, res: Response, next: NextFunction): Promise<void> {
     const operation = 'campaign_meta_ad_set_status';
-    const campaignId = readCampaignId(req, operation, next);
-    if (!campaignId) {
+    const change = readMetaStatusChange(req, operation, next);
+    if (!change) {
       return;
     }
-    const adSetId = readAdSetId(req, operation, next);
-    if (!adSetId) {
-      return;
-    }
-    const body = readBody<MetaAdSetStatusRequest>(req, operation, next);
-    if (!body) {
-      return;
-    }
-    if (typeof body.status !== 'string' || !META_AD_SET_STATUSES.has(body.status as MetaAdSetStatus)) {
-      next(fieldError('status', `status must be one of: ${[...META_AD_SET_STATUSES].join(', ')}`, operation, req));
-      return;
-    }
-    const projectSlug = readProject(req);
-    if (!projectSlug) {
-      next(fieldError('project', 'project is required', operation, req));
-      return;
-    }
-    const briefId = readBriefId(body.briefId, operation, req, next);
-    if (!briefId) {
-      return;
-    }
-    const etag = typeof body.etag === 'string' ? body.etag.trim() : '';
-    if (!etag) {
-      next(fieldError('etag', 'etag is required so a concurrent edit cannot be overwritten', operation, req));
-      return;
-    }
-    // A value fetch cannot send as a header would be raised as a transport failure, which this
-    // lever reports as UNCONFIRMED although nothing left the BFF. Refused as the bad input it is.
-    if (!CAMPAIGN_ETAG_HEADER_PATTERN.test(etag)) {
-      next(fieldError('etag', 'etag must be a valid HTTP header value', operation, req));
-      return;
-    }
-
-    const status = body.status as MetaAdSetStatus;
+    const { campaignId, briefId, adSetId, status } = change;
     const startTime = logger.startOperation(req, operation, { campaignId, briefId, adSetId, status });
     try {
-      const result = await this.optimizeService.updateMetaAdSetStatus(req, { projectSlug, briefId, campaignId, adSetId, status, etag });
+      const result = await this.optimizeService.updateMetaAdSetStatus(req, change);
       logger.success(req, operation, startTime, { campaignId, adSetId, status, outcome: result.outcome });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * `POST /api/campaigns/:campaignId/meta-ad-sets/:adSetId/ads/:adId/status?project=` with
+   * `{ briefId, status, etag }`: pause or resume ONE ad (`toggle-meta-ad-status`). Validated exactly
+   * as the ad-set lever, plus the ad id, which is interpolated into the upstream path.
+   */
+  public async updateMetaAdStatus(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_meta_ad_status';
+    const adId = req.params['adId'];
+    if (typeof adId !== 'string' || !META_AD_ID_PATTERN.test(adId)) {
+      next(fieldError('adId', 'adId must be a Meta ad id: 1-32 digits without a leading zero', operation, req));
+      return;
+    }
+    const change = readMetaStatusChange(req, operation, next);
+    if (!change) {
+      return;
+    }
+    const { campaignId, briefId, adSetId, status } = change;
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, adSetId, adId, status });
+    try {
+      const result = await this.optimizeService.updateMetaAdStatus(req, { ...change, adId });
+      logger.success(req, operation, startTime, { campaignId, adSetId, adId, status, outcome: result.outcome });
       res.json(result);
     } catch (error) {
       next(error);
@@ -492,6 +510,55 @@ function readCampaignId(req: Request, operation: string, next: NextFunction): st
     return null;
   }
   return campaignId;
+}
+
+/**
+ * The common input of the ad-set and ad status levers: the campaign and ad set from the path, the
+ * project, and `{ briefId, status, etag }` from the body. Answers the first problem as a 400 and
+ * returns `null`.
+ */
+function readMetaStatusChange(
+  req: Request,
+  operation: string,
+  next: NextFunction
+): { projectSlug: string; briefId: string; campaignId: string; adSetId: string; status: MetaAdSetStatus; etag: string } | null {
+  const campaignId = readCampaignId(req, operation, next);
+  if (!campaignId) {
+    return null;
+  }
+  const adSetId = readAdSetId(req, operation, next);
+  if (!adSetId) {
+    return null;
+  }
+  const body = readBody<MetaAdSetStatusRequest>(req, operation, next);
+  if (!body) {
+    return null;
+  }
+  if (typeof body.status !== 'string' || !META_AD_SET_STATUSES.has(body.status as MetaAdSetStatus)) {
+    next(fieldError('status', `status must be one of: ${[...META_AD_SET_STATUSES].join(', ')}`, operation, req));
+    return null;
+  }
+  const projectSlug = readProject(req);
+  if (!projectSlug) {
+    next(fieldError('project', 'project is required', operation, req));
+    return null;
+  }
+  const briefId = readBriefId(body.briefId, operation, req, next);
+  if (!briefId) {
+    return null;
+  }
+  const etag = typeof body.etag === 'string' ? body.etag.trim() : '';
+  if (!etag) {
+    next(fieldError('etag', 'etag is required so a concurrent edit cannot be overwritten', operation, req));
+    return null;
+  }
+  // A value fetch cannot send as a header would be raised as a transport failure, which these
+  // levers report as UNCONFIRMED although nothing left the BFF. Refused as the bad input it is.
+  if (!CAMPAIGN_ETAG_HEADER_PATTERN.test(etag)) {
+    next(fieldError('etag', 'etag must be a valid HTTP header value', operation, req));
+    return null;
+  }
+  return { projectSlug, briefId, campaignId, adSetId, status: body.status as MetaAdSetStatus, etag };
 }
 
 /** The `:adSetId` route parameter when it is a Meta ad set id (upstream's pattern); otherwise reports a 400 and returns null. */

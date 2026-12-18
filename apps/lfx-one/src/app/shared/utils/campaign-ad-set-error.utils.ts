@@ -3,11 +3,15 @@
 
 import { HttpErrorResponse } from '@angular/common/http';
 import {
+  META_AD_CONFLICT_MESSAGE,
+  META_AD_FAILURE_FALLBACK,
+  META_AD_PAUSE_RECORD_UNCONFIRMED_CODE,
   META_AD_SET_CONFLICT_MESSAGE,
   META_AD_SET_FAILURE_FALLBACK,
   META_AD_SET_PAUSE_RECORD_UNCONFIRMED_CODE,
   META_AD_SET_PRE_SEND_REFUSAL_STATUSES,
   META_AD_SET_UNCONFIRMED_MESSAGE,
+  META_AD_UNCONFIRMED_MESSAGE,
 } from '@lfx-one/shared/constants';
 import type { CampaignBudgetOutcome } from '@lfx-one/shared/interfaces';
 
@@ -30,17 +34,40 @@ import { classifyCampaignWriteFailure, isBffErrorEnvelope } from './campaign-wri
  * - Everything else (a definite 503 saying nothing was changed) is `failed`, verbatim.
  */
 export function metaAdSetFailureOutcome(error: unknown): CampaignBudgetOutcome {
-  const outcome = classifyCampaignWriteFailure(error, {
+  return classifyMetaStatusFailure(error, {
     conflict: META_AD_SET_CONFLICT_MESSAGE,
     unconfirmed: META_AD_SET_UNCONFIRMED_MESSAGE,
     failureFallback: META_AD_SET_FAILURE_FALLBACK,
+    recordCode: META_AD_SET_PAUSE_RECORD_UNCONFIRMED_CODE,
   });
+}
+
+/**
+ * Classify a failed `POST /api/campaigns/:id/meta-ad-sets/:adSetId/ads/:adId/status` (one ad),
+ * exactly as `metaAdSetFailureOutcome` does for an ad set, in the ad's words; its record-only code
+ * is `META_AD_PAUSE_RECORD_UNCONFIRMED`. Whether the validator is still known after a failure is
+ * the same question for both levers (`metaAdSetWriteLeftValidatorKnown`).
+ */
+export function metaAdFailureOutcome(error: unknown): CampaignBudgetOutcome {
+  return classifyMetaStatusFailure(error, {
+    conflict: META_AD_CONFLICT_MESSAGE,
+    unconfirmed: META_AD_UNCONFIRMED_MESSAGE,
+    failureFallback: META_AD_FAILURE_FALLBACK,
+    recordCode: META_AD_PAUSE_RECORD_UNCONFIRMED_CODE,
+  });
+}
+
+function classifyMetaStatusFailure(
+  error: unknown,
+  words: { conflict: string; unconfirmed: string; failureFallback: string; recordCode: string }
+): CampaignBudgetOutcome {
+  const outcome = classifyCampaignWriteFailure(error, words);
   if (outcome.state !== 'unconfirmed') {
     return outcome;
   }
   const body: unknown = error instanceof HttpErrorResponse ? error.error : undefined;
-  const recordOnly = isBffErrorEnvelope(body) && (body as { code: string }).code === META_AD_SET_PAUSE_RECORD_UNCONFIRMED_CODE;
-  return { state: 'unconfirmed', message: recordOnly ? outcome.message : META_AD_SET_UNCONFIRMED_MESSAGE };
+  const recordOnly = isBffErrorEnvelope(body) && (body as { code: string }).code === words.recordCode;
+  return { state: 'unconfirmed', message: recordOnly ? outcome.message : words.unconfirmed };
 }
 
 /**

@@ -994,7 +994,7 @@ describe('SidebarNavService', () => {
       expect(roiItem()).toEqual(expect.objectContaining({ label: 'ROI Metrics' }));
     });
 
-    it('keeps that place on a CDP company page, greyed rather than linked', () => {
+    it('keeps that place on a CDP company page, linked to its "no linked company account" page as EasyCLA is', () => {
       cdpContext.set({
         cdpId: 'cdp-0001',
         settled: true,
@@ -1007,12 +1007,15 @@ describe('SidebarNavService', () => {
 
       const items = TestBed.inject(SidebarNavService).sidebarItems();
       const itemLabels = labels(items);
+      const roi = sectionItems(items, 'Company Engagement').find((item) => item.label === 'ROI Metrics');
+      const easycla = items.find((item) => item.label === 'EasyCLA');
 
       expect(labels(sectionItems(items, 'Company Engagement')).slice(-1)).toEqual(['ROI Metrics']);
       expect(itemLabels.indexOf('EasyCLA')).toBe(itemLabels.indexOf('Company Engagement') + 1);
-      expect(sectionItems(items, 'Company Engagement').find((item) => item.label === 'ROI Metrics')).toEqual(
-        expect.objectContaining({ disabled: true, testId: 'sidebar-cdp-off-roi' })
-      );
+      expect(roi).toEqual(expect.objectContaining({ routerLink: '/company/cdp-0001/roi', testId: 'sidebar-cdp-roi' }));
+      expect(roi?.disabled).toBeFalsy();
+      expect(easycla).toEqual(expect.objectContaining({ routerLink: '/company/cdp-0001/easycla', testId: 'sidebar-cdp-easycla', dividerBefore: true }));
+      expect(easycla?.disabled).toBeFalsy();
     });
   });
 

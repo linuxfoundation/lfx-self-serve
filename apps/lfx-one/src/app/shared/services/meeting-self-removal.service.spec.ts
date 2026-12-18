@@ -6,6 +6,7 @@ import { signal, WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { MeetingRegistrationRemovalResult, User } from '@lfx-one/shared/interfaces';
 import { MeetingService } from '@services/meeting.service';
+import { PendingActionsService } from '@services/pending-actions.service';
 import { UserService } from '@services/user.service';
 import { firstValueFrom, of, Subject, throwError, toArray } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -24,6 +25,7 @@ describe('MeetingSelfRemovalService', () => {
   let rememberRemovedRegistrants: ReturnType<typeof vi.fn>;
   let clearConfirmedMeetingRsvps: ReturnType<typeof vi.fn>;
   let refreshUserMeetings: ReturnType<typeof vi.fn>;
+  let invalidatePendingActions: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     user = signal({ sub: 'synthetic-subject' } as User);
@@ -32,11 +34,13 @@ describe('MeetingSelfRemovalService', () => {
     rememberRemovedRegistrants = vi.fn();
     clearConfirmedMeetingRsvps = vi.fn();
     refreshUserMeetings = vi.fn();
+    invalidatePendingActions = vi.fn();
 
     TestBed.configureTestingModule({
       providers: [
         { provide: MeetingService, useValue: { removeMyMeetingRegistration, markRegistrationRemoved, rememberRemovedRegistrants } },
         { provide: UserService, useValue: { user, viewerUsername: signal(null), clearConfirmedMeetingRsvps, refreshUserMeetings } },
+        { provide: PendingActionsService, useValue: { invalidate: invalidatePendingActions } },
       ],
     });
     service = TestBed.inject(MeetingSelfRemovalService);
@@ -55,6 +59,7 @@ describe('MeetingSelfRemovalService', () => {
     expect(clearConfirmedMeetingRsvps).toHaveBeenCalledWith(MEETING_ID, 'synthetic-subject', complete);
     expect(markRegistrationRemoved).toHaveBeenCalledWith(MEETING_ID, ['synthetic-reg']);
     expect(refreshUserMeetings).not.toHaveBeenCalled();
+    expect(invalidatePendingActions).toHaveBeenCalledTimes(1);
   });
 
   it('forwards a saved registration UID when subscribed', async () => {
@@ -74,6 +79,7 @@ describe('MeetingSelfRemovalService', () => {
     expect(markRegistrationRemoved).not.toHaveBeenCalled();
     expect(rememberRemovedRegistrants).toHaveBeenCalledWith(MEETING_ID, ['synthetic-reg']);
     expect(refreshUserMeetings).toHaveBeenCalledWith(false);
+    expect(invalidatePendingActions).toHaveBeenCalledTimes(1);
   });
 
   it('clears the previous viewer but completes silently when the viewer changed in flight', async () => {
@@ -96,6 +102,7 @@ describe('MeetingSelfRemovalService', () => {
 
     await expect(firstValueFrom(service.remove$(MEETING_ID, 'meetings-home'))).rejects.toBe(error);
     expect(markRegistrationRemoved).not.toHaveBeenCalled();
+    expect(invalidatePendingActions).not.toHaveBeenCalled();
   });
 
   describe('describeFailure', () => {

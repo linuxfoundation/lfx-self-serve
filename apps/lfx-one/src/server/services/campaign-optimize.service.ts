@@ -22,10 +22,13 @@ import {
   KEYWORD_TARGETING_REMOVAL_OUTCOME_UNCONFIRMED,
   KEYWORD_TARGETING_REMOVAL_UNCONFIRMED_CODE,
   KEYWORD_TARGETING_REMOVAL_UNCONFIRMED_OUTCOME,
+  META_AD_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
+  META_AD_PAUSE_RECORD_UNCONFIRMED_CODE,
   META_AD_SET_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
   META_AD_SET_PAUSE_RECORD_UNCONFIRMED_CODE,
   META_AD_SET_PAUSE_RECORD_UNCONFIRMED_MARKER,
   META_AD_SET_STATUS_UNCONFIRMED_OUTCOME,
+  META_AD_STATUS_UNCONFIRMED_OUTCOME,
 } from '@lfx-one/shared/constants';
 import type {
   CampaignAdoptableBrief,
@@ -44,6 +47,7 @@ import type {
   CampaignServiceMetaAds,
   CampaignServiceMetaAdSets,
   CampaignServiceMetaAdSetStatusChange,
+  CampaignServiceMetaAdStatusChange,
   CampaignServicePlatformAudienceMap,
   CampaignServiceRedditKeywords,
   CampaignServiceSettingsReadback,
@@ -203,11 +207,17 @@ export class CampaignOptimizeService {
 
   /**
    * The campaign's current configuration on its platform, compared field by field with what the
-   * row recorded. A pure read upstream: nothing is written to the platform or the row.
+   * row recorded. A pure read upstream: nothing is written to the platform or the row. `signal`
+   * aborts it when the browser that asked has gone (#7397), so it stops holding a platform read.
    */
-  public async getCampaignSettings(req: Request, ref: CampaignServiceCampaignTarget): Promise<CampaignServiceSettingsReadback> {
+  public async getCampaignSettings(req: Request, ref: CampaignServiceCampaignTarget, signal?: AbortSignal): Promise<CampaignServiceSettingsReadback> {
     logger.debug(req, 'get_campaign_settings', 'Reading campaign settings from campaign-service', { campaign_id: ref.campaignId });
-    return this.microserviceProxy.proxyRequest<CampaignServiceSettingsReadback>(req, 'LFX_V2_CAMPAIGN_SERVICE', `${campaignPath(ref)}/settings`, 'GET');
+    const path = `${campaignPath(ref)}/settings`;
+    return signal
+      ? this.microserviceProxy.proxyRequest<CampaignServiceSettingsReadback>(req, 'LFX_V2_CAMPAIGN_SERVICE', path, 'GET', undefined, undefined, undefined, {
+          signal,
+        })
+      : this.microserviceProxy.proxyRequest<CampaignServiceSettingsReadback>(req, 'LFX_V2_CAMPAIGN_SERVICE', path, 'GET');
   }
 
   /** A Meta campaign's ad sets with their delivery over `window`, read live. */
@@ -224,7 +234,7 @@ export class CampaignOptimizeService {
 
   /**
    * The ads under ONE ad set of a Meta campaign with their delivery over `window`, read live.
-   * Strictly read-only upstream: there is no per-ad pause or edit. `truncated` says the listing
+   * A read: nothing is changed upstream (one ad is paused or resumed by `updateMetaAdStatus`). `truncated` says the listing
    * passed its page cap; delivery is never truncated.
    */
   public async listMetaAds(
@@ -267,34 +277,30 @@ export class CampaignOptimizeService {
     req: Request,
     params: CampaignServiceCampaignTarget & { adSetId: string; status: MetaAdSetStatus; etag: string }
   ): Promise<CampaignServiceMetaAdSetStatusChange> {
-    const path = `${campaignPath(params)}/meta-ad-sets/${encodePathSegment(params.adSetId)}/status`;
-    logger.debug(req, 'update_meta_ad_set_status', 'Sending ad set status change to campaign-service', {
-      campaign_id: params.campaignId,
-      ad_set_id: params.adSetId,
-      status: params.status,
+    return this.sendMetaStatusChange(req, `${campaignPath(params)}/meta-ad-sets/${encodePathSegment(params.adSetId)}/status`, params, {
+      operation: 'update_meta_ad_set_status',
+      unconfirmed: META_AD_SET_STATUS_UNCONFIRMED_OUTCOME,
+      recordCode: META_AD_SET_PAUSE_RECORD_UNCONFIRMED_CODE,
+      recordMessage: META_AD_SET_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
     });
+  }
 
-    try {
-      const response = await this.microserviceProxy.proxyRequestWithResponse<CampaignServiceMetaAdSetStatusChange>(
-        req,
-        'LFX_V2_CAMPAIGN_SERVICE',
-        path,
-        'POST',
-        undefined,
-        { status: params.status },
-        { 'If-Match': params.etag }
-      );
-      return { ...response.data, etag: readEtag(response) ?? response.data.etag };
-    } catch (error) {
-      const failure = asLeverFailure(error, 'update_meta_ad_set_status', META_AD_SET_STATUS_UNCONFIRMED_OUTCOME);
-      if (failure === error && error instanceof MicroserviceError && error.statusCode === 503 && upstreamAnswered(error)) {
-        const upstreamMessage = (error.errorBody as { message?: unknown } | undefined)?.message;
-        if (typeof upstreamMessage === 'string' && META_AD_SET_PAUSE_RECORD_UNCONFIRMED_MARKER.test(upstreamMessage)) {
-          throw rewrap(error, 'update_meta_ad_set_status', META_AD_SET_PAUSE_RECORD_UNCONFIRMED_CODE, META_AD_SET_PAUSE_RECORD_OUTCOME_UNCONFIRMED);
-        }
-      }
-      throw failure;
-    }
+  /**
+   * Pause or resume ONE ad of one ad set of a Meta campaign (`toggle-meta-ad-status`). The ad-set
+   * lever's sibling with its guards, outcomes and failures, so it is sent and classified by the same
+   * code, with the ad's own codes: `META_AD_STATUS_UNCONFIRMED` and `META_AD_PAUSE_RECORD_UNCONFIRMED`.
+   */
+  public async updateMetaAdStatus(
+    req: Request,
+    params: CampaignServiceCampaignTarget & { adSetId: string; adId: string; status: MetaAdSetStatus; etag: string }
+  ): Promise<CampaignServiceMetaAdStatusChange> {
+    const path = `${campaignPath(params)}/meta-ad-sets/${encodePathSegment(params.adSetId)}/ads/${encodePathSegment(params.adId)}/status`;
+    return this.sendMetaStatusChange<CampaignServiceMetaAdStatusChange>(req, path, params, {
+      operation: 'update_meta_ad_status',
+      unconfirmed: META_AD_STATUS_UNCONFIRMED_OUTCOME,
+      recordCode: META_AD_PAUSE_RECORD_UNCONFIRMED_CODE,
+      recordMessage: META_AD_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
+    });
   }
 
   /**
@@ -445,6 +451,46 @@ export class CampaignOptimizeService {
       });
     }
     return response;
+  }
+
+  /**
+   * Sends one ad-set or ad status change with the row's ETag as `If-Match`, and classifies its
+   * failure: `asLeverFailure` first, then an answered 503 that says only the deliberate-pause record
+   * "could not be confirmed" becomes `kind.recordCode`, so the UI asks for it to be re-read.
+   */
+  private async sendMetaStatusChange<T extends CampaignServiceMetaAdSetStatusChange>(
+    req: Request,
+    path: string,
+    params: { campaignId: string; adSetId: string; adId?: string; status: MetaAdSetStatus; etag: string },
+    kind: { operation: string; unconfirmed: CampaignLeverUnconfirmedOutcome; recordCode: string; recordMessage: string }
+  ): Promise<T> {
+    logger.debug(req, kind.operation, 'Sending a Meta status change to campaign-service', {
+      campaign_id: params.campaignId,
+      ad_set_id: params.adSetId,
+      ad_id: params.adId,
+      status: params.status,
+    });
+    try {
+      const response = await this.microserviceProxy.proxyRequestWithResponse<T>(
+        req,
+        'LFX_V2_CAMPAIGN_SERVICE',
+        path,
+        'POST',
+        undefined,
+        { status: params.status },
+        { 'If-Match': params.etag }
+      );
+      return { ...response.data, etag: readEtag(response) ?? response.data.etag };
+    } catch (error) {
+      const failure = asLeverFailure(error, kind.operation, kind.unconfirmed);
+      if (failure === error && error instanceof MicroserviceError && error.statusCode === 503 && upstreamAnswered(error)) {
+        const upstreamMessage = (error.errorBody as { message?: unknown } | undefined)?.message;
+        if (typeof upstreamMessage === 'string' && META_AD_SET_PAUSE_RECORD_UNCONFIRMED_MARKER.test(upstreamMessage)) {
+          throw rewrap(error, kind.operation, kind.recordCode, kind.recordMessage);
+        }
+      }
+      throw failure;
+    }
   }
 }
 

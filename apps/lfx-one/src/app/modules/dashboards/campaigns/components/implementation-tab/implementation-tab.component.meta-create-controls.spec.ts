@@ -1,0 +1,183 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { META_CREATE_CONTROL_OFF_MESSAGES } from '@lfx-one/shared/constants';
+import type { CampaignBriefOutput, MetaCreateCapabilities, ProjectContext } from '@lfx-one/shared/interfaces';
+import { emptyMetaCreateControlsDraft } from '@lfx-one/shared/utils';
+import { CampaignService } from '@services/campaign.service';
+import { ProjectContextService } from '@services/project-context.service';
+import { MessageService } from 'primeng/api';
+import { of } from 'rxjs';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ImplementationTabComponent } from './implementation-tab.component';
+import { stubCreativeLibraryUpload, STATE_ONLY, tabComponentUnderTest, trackStateOnlyTests } from './implementation-tab.spec-helper';
+
+stubCreativeLibraryUpload();
+trackStateOnlyTests();
+
+/**
+ * Wiring only (#7418, Meta brief E6–E8). What each control sends and what holds Create are rules in
+ * `campaign-meta-create-controls.utils.ts`, tested there; the pixel picker and the controls are tested in their own specs.
+ * Here: the pixel list capability swaps the typed box for the picker, the helpers' answers reach the request and Create.
+ */
+describe('ImplementationTabComponent meta create controls', () => {
+  let createCampaign: ReturnType<typeof vi.fn>;
+  const ALL_ON: MetaCreateCapabilities = { pixelList: true, spendCap: true, brandSafety: true, advantageCreative: true };
+
+  const brief = (): CampaignBriefOutput =>
+    ({
+      eventDetails: { name: 'KubeCon EU 2026', slug: 'kubecon-eu-2026', countryCode: 'US', registrationUrl: 'https://example.com/kubecon' },
+      totalBudget: 500,
+      selectedPlatforms: ['meta-ads'],
+      metaCopy: { variants: [{ primaryText: 'Primary', headline: 'Headline', description: '' }], recommendedGeos: ['US'] },
+      keywords: [],
+      hsUtm: null,
+    }) as unknown as CampaignBriefOutput;
+  const c = (f: ComponentFixture<ImplementationTabComponent>): Record<string, any> => f.componentInstance as unknown as Record<string, any>;
+
+  async function mount(capabilities: MetaCreateCapabilities): Promise<ComponentFixture<ImplementationTabComponent>> {
+    const f = TestBed.createComponent(tabComponentUnderTest());
+    f.componentRef.setInput('createCapabilityRead', 'ready');
+    f.componentRef.setInput('briefPersistence', { status: 'saved', briefId: 'b-1', message: null, approved: true });
+    f.componentRef.setInput('metaCreateCapabilities', capabilities);
+    f.componentRef.setInput('briefData', brief());
+    f.detectChanges();
+    await f.whenStable();
+    c(f)['selectedPlatforms'].set(['meta-ads']);
+    c(f)['campaignForm'].controls['eventName'].setValue('KubeCon EU 2026');
+    c(f)['campaignForm'].controls['registrationUrl'].setValue('https://example.com/kubecon');
+    c(f)['campaignForm'].controls['startDate'].setValue('2026-09-01');
+    c(f)['campaignForm'].controls['endDate'].setValue('2026-09-30');
+    c(f)['onMetaObjectiveChange']({ target: { value: 'conversions' } });
+    f.detectChanges();
+    await f.whenStable();
+    return f;
+  }
+
+  beforeEach(async () => {
+    createCampaign = vi.fn().mockReturnValue(of({ result: { campaigns: [], errors: [] } }));
+    await TestBed.configureTestingModule({
+      imports: [ImplementationTabComponent],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        ProjectContextService,
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        {
+          provide: CampaignService,
+          useValue: {
+            createCampaign,
+            getLinkedInAccounts: () => of([]),
+            getLinkedInTargetingProfiles: () => of([]),
+            getCreativeAssetPlan: () => of({ platforms: [], assignments: [], gaps: [], unclassified: [], unused: [] }),
+            getMetaPixels: () => of({ accountId: 'act_1', pixels: [{ id: '111', name: 'Events site' }], pixelCount: 1 }),
+            getMetaPublisherBlockLists: () => of({ accountId: 'act_1', blockLists: [], blockListCount: 0 }),
+          },
+        },
+      ],
+    }).compileComponents();
+    TestBed.inject(ProjectContextService).setRouteLensKind('foundation');
+    TestBed.inject(ProjectContextService).setFoundation({ uid: 'uid-tlf', slug: 'tlf', name: 'tlf' } as ProjectContext, false);
+  });
+
+  it('offers the pixel picker and the controls on an explicit yes, and the typed box otherwise', async () => {
+    const on = await mount(ALL_ON);
+    expect(on.nativeElement.querySelector('[data-testid="implementation-meta-pixel-picker"]')).not.toBeNull();
+    expect(on.nativeElement.querySelector('[data-testid="implementation-meta-pixel-id"]')).toBeNull();
+    expect(on.nativeElement.querySelector('[data-testid="implementation-meta-create-controls"]')).not.toBeNull();
+    on.destroy();
+
+    const off = await mount({ pixelList: null, spendCap: null, brandSafety: null, advantageCreative: null });
+    expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-picker"]')).toBeNull();
+    expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-id"]')).not.toBeNull();
+    expect(off.nativeElement.querySelector('[data-testid="implementation-meta-create-controls"]')).toBeNull();
+  });
+
+  it('sends the picked pixel and the controls on metaConfig', STATE_ONLY, async () => {
+    const f = await mount(ALL_ON);
+    c(f)['onMetaPixelIdChange']('111');
+    c(f)['onMetaCreateControlsChange']({
+      ...emptyMetaCreateControlsDraft(),
+      spendCap: '500',
+      contentFilterLevels: { FEED: 'STRICT' },
+      advantageCreative: true,
+    });
+    expect(c(f)['createBlockedReason']()).toBeNull();
+    c(f)['submit']();
+    await f.whenStable();
+    expect(createCampaign.mock.calls.at(-1)?.[0]['metaConfig']).toMatchObject({
+      pixelId: '111',
+      spendCap: 500,
+      brandSafety: { contentFilterLevels: ['FEED_STRICT'] },
+      advantageCreative: true,
+    });
+  });
+
+  it('holds Create for a control this deployment does not send', STATE_ONLY, async () => {
+    const f = await mount({ ...ALL_ON, spendCap: false });
+    c(f)['onMetaPixelIdChange']('111');
+    c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), spendCap: '500' });
+    expect(c(f)['createBlockedReason']()).toContain(META_CREATE_CONTROL_OFF_MESSAGES.spendCap);
+  });
+
+  it('keeps the controls over a re-seed of the same brief, and clears them for another', STATE_ONLY, async () => {
+    const f = await mount(ALL_ON);
+    const controls = { ...emptyMetaCreateControlsDraft(), spendCap: '500' };
+    c(f)['onMetaCreateControlsChange'](controls);
+    f.componentRef.setInput('briefData', brief());
+    f.detectChanges();
+    await f.whenStable();
+    expect(c(f)['metaCreateControls']()).toEqual(controls);
+
+    f.componentRef.setInput('briefPersistence', { status: 'saved', briefId: 'b-2', message: null, approved: true });
+    f.componentRef.setInput('briefData', brief());
+    f.detectChanges();
+    await f.whenStable();
+    expect(c(f)['metaCreateControls']()).toEqual(emptyMetaCreateControlsDraft());
+  });
+
+  it('keeps controls entered before the brief had an id once it gets one for the same event', STATE_ONLY, async () => {
+    const f = await mount(ALL_ON);
+    f.componentRef.setInput('briefPersistence', { status: 'error', briefId: null, message: null, approved: false });
+    const controls = { ...emptyMetaCreateControlsDraft(), spendCap: '500' };
+    c(f)['onMetaCreateControlsChange'](controls);
+    f.componentRef.setInput('briefPersistence', { status: 'saved', briefId: 'b-9', message: null, approved: true });
+    f.componentRef.setInput('briefData', brief());
+    f.detectChanges();
+    await f.whenStable();
+    expect(c(f)['metaCreateControls']()).toEqual(controls);
+
+    // Re-bound to b-9 by that keep, so another saved brief for the same event starts empty.
+    f.componentRef.setInput('briefPersistence', { status: 'saved', briefId: 'b-10', message: null, approved: true });
+    f.componentRef.setInput('briefData', brief());
+    f.detectChanges();
+    await f.whenStable();
+    expect(c(f)['metaCreateControls']()).toEqual(emptyMetaCreateControlsDraft());
+  });
+
+  it('offers Retry only for an unanswered control, never beside a value error', STATE_ONLY, async () => {
+    const f = await mount(ALL_ON);
+    c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), spendCap: '50' });
+    expect(c(f)['metaCreateControlsError']()).not.toBeNull();
+    expect(c(f)['metaCreateControlsRetry']()).toBe(false);
+    f.componentRef.setInput('metaCreateCapabilities', { ...ALL_ON, spendCap: null });
+    f.componentRef.setInput('createCapabilityRead', 'failed');
+    expect(c(f)['metaCreateControlsRetry']()).toBe(true);
+  });
+
+  it('offers Retry for a check cleared with no read in flight, not only a failed one', STATE_ONLY, async () => {
+    const f = await mount({ ...ALL_ON, spendCap: null });
+    f.componentRef.setInput('createCapabilityRead', 'unknown');
+    expect(c(f)['metaCreateControlsCheck']()).toBe('failed');
+    f.componentRef.setInput('createCapabilityRead', 'pending');
+    expect(c(f)['metaCreateControlsCheck']()).toBe('pending');
+    f.componentRef.setInput('briefPersistence', { status: 'off', briefId: null, message: null, approved: false });
+    f.componentRef.setInput('createCapabilityRead', 'unknown');
+    expect(c(f)['metaCreateControlsCheck']()).toBe('unsaved');
+  });
+});

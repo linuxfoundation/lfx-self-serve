@@ -6,6 +6,8 @@ import {
   ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_MAX,
   ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_WINDOW_MS,
   ORG_SEARCH_CDP_PARTIAL_RATE_LIMITED_LOCALS_KEY,
+  COMMITTEE_INVITE_ACCOUNT_RECONCILE_RATE_LIMIT_MAX,
+  COMMITTEE_INVITE_ACCOUNT_RECONCILE_RATE_LIMIT_WINDOW_MS,
   COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_MAX,
   COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_WINDOW_MS,
   ORG_SEARCH_CREATE_ORG_RATE_LIMIT_MAX,
@@ -441,6 +443,29 @@ export const committeeMemberAccountLookupRateLimiter = rateLimit({
   legacyHeaders: false,
   statusCode: 429,
   message: { error: 'Too many lookups. Please wait a moment and try again.', code: 'RATE_LIMITED' },
+  keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
+});
+
+/**
+ * Rate limiter for the Add Member dialog's invite account reconcile
+ * (`POST /api/committees/:id/invites/account-reconcile`, #7277).
+ *
+ * One call resolves every listed member and invite email through auth-service `email_to_username` (up to
+ * `COMMITTEE_INVITE_ACCOUNT_RECONCILE_MAX_ITEMS` per list), spending the Auth0 Management API quota shared
+ * with login and profile flows. It caps requests, not lookups: at up to about 200 lookups a call, 10 calls allow
+ * up to about 2,000 lookups per user per minute per pod, far more than the single-email account lookup's 30. That
+ * bound was accepted because the call needs the group's write permission, can only revoke invites the caller could
+ * already revoke, and returns counts only. The dialog calls it at most once per Add Member submit. Keyed on the
+ * authenticated user's `sub`; the /56-masked IP key is only the unauthenticated fallback. Per-pod MemoryStore, so the effective ceiling is
+ * `limit × pods`.
+ */
+export const committeeInviteAccountReconcileRateLimiter = rateLimit({
+  windowMs: COMMITTEE_INVITE_ACCOUNT_RECONCILE_RATE_LIMIT_WINDOW_MS,
+  max: COMMITTEE_INVITE_ACCOUNT_RECONCILE_RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  statusCode: 429,
+  message: { error: 'Too many invitation checks. Please wait a moment and try again.', code: 'RATE_LIMITED' },
   keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
 });
 

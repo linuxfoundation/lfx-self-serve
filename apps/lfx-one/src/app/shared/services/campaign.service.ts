@@ -111,6 +111,9 @@ import {
   LinkedInLeadFormsResult,
   LinkedInTargetingSearchFacet,
   LinkedInTargetingSearchResult,
+  LinkedInTargetingUpdateParams,
+  LinkedInTargetingUpdateRequest,
+  LinkedInTargetingUpdateResult,
   GoogleAdsAudienceReadType,
   GoogleAdsAudiencesResult,
   GoogleAdsSharedNegativeKeywordListsResult,
@@ -124,6 +127,8 @@ import {
   RedditCustomAudiencesResult,
   RedditPixelsResult,
   MetaLeadFormsResult,
+  MetaPixelsResult,
+  MetaPublisherBlockListsResult,
   MetaTargetingSearchResult,
   MetaTargetingSearchType,
   LinkedInAccount,
@@ -157,11 +162,13 @@ import type {
   CampaignServiceMetaAds,
   CampaignServiceMetaAdSets,
   CampaignServiceMetaAdSetStatusChange,
+  CampaignServiceMetaAdStatusChange,
   CampaignServicePlatformAudienceMap,
   CampaignServiceSettingsReadback,
   KeywordTargetingRemovalsRequest,
   MetaAdSetStatusParams,
   MetaAdSetStatusRequest,
+  MetaAdStatusParams,
   MonitorAccountSource,
   RedditKeywordMetricsResponse,
   RedditKeywordsWindow,
@@ -931,6 +938,22 @@ export class CampaignService {
   }
 
   /**
+   * The pixels of the Meta ad account a create for this project uses, for the Implement tab's pixel picker (#7418). A
+   * coded 403 without `global_marketing_ops` on the project, and a 503 when Meta refuses the read.
+   */
+  public getMetaPixels(projectSlug: string): Observable<MetaPixelsResult> {
+    return this.http.get<MetaPixelsResult>('/api/campaigns/meta/pixels', { params: { project: projectSlug } });
+  }
+
+  /**
+   * The Publisher Block Lists of the Meta ad account a create for this project uses, for the brand-safety picker (#7418).
+   * A coded 403 without `global_marketing_ops`, a 404 while Meta brand safety is off, and a 503 when Meta refuses the read.
+   */
+  public getMetaPublisherBlockLists(projectSlug: string): Observable<MetaPublisherBlockListsResult> {
+    return this.http.get<MetaPublisherBlockListsResult>('/api/campaigns/meta/publisher-block-lists', { params: { project: projectSlug } });
+  }
+
+  /**
    * Meta's interests, behaviors or job titles matching `query`, for the Implement tab's detailed targeting (#5904
    * row 4). A 404 while the search is off on this deployment, and a 503 when Meta is busy or refuses the read.
    */
@@ -1204,6 +1227,19 @@ export class CampaignService {
   }
 
   /**
+   * Replace a live LinkedIn campaign's whole targeting and locations (#7404). The bid change's sibling on the same row
+   * and validator: the row's etag goes upstream as `If-Match`, and the response carries the row's NEW etag. Errors
+   * propagate unhandled so the caller can tell a refusal from a 412 and from an outcome nobody could confirm.
+   */
+  public updateCampaignTargeting(params: LinkedInTargetingUpdateParams): Observable<LinkedInTargetingUpdateResult> {
+    const { projectSlug, briefId, campaignId, targeting, geoTargets, etag } = params;
+    const body: LinkedInTargetingUpdateRequest = { briefId, etag, targeting, geoTargets };
+    return this.http.patch<LinkedInTargetingUpdateResult>(`/api/campaigns/${encodeURIComponent(campaignId)}/targeting`, body, {
+      params: new HttpParams().set('project', projectSlug),
+    });
+  }
+
+  /**
    * Add negative keywords to one Google Ads, Microsoft Advertising, Reddit or X campaign.
    *
    * NOT atomic and POSITIONAL: `results[i]` answers `negativeKeywords[i]`, each with its own outcome,
@@ -1274,7 +1310,7 @@ export class CampaignService {
 
   /**
    * Reads campaign-service's live metrics for ONE campaign on a brief: impressions, clicks, cost (in
-   * micro-units: USD on LinkedIn, the ad account's own currency elsewhere; the response names neither) and CTR.
+   * micro-units of the ad account's own currency, which only LinkedIn's response names) and CTR.
    *
    * Every read reaches the campaign's ad platform. The Optimize tab shows each row's counters from
    * `getBriefMetrics` and calls this only for one row at a time: on Refresh, or for a row the
@@ -1639,7 +1675,7 @@ export class CampaignService {
     return this.http.get<CampaignServiceMetaAdSets>(`/api/campaigns/${encodeURIComponent(campaignId)}/meta-ad-sets`, { params });
   }
 
-  /** The ads under one Meta ad set and their delivery over `window`. Read-only: there is no per-ad lever. */
+  /** The ads under one Meta ad set and their delivery over `window`. A read; one ad is paused or resumed by `updateMetaAdStatus`. */
   public listMetaAds(
     projectSlug: string,
     briefId: string,
@@ -1673,6 +1709,21 @@ export class CampaignService {
     const body: MetaAdSetStatusRequest = { briefId, status, etag };
     return this.http.post<CampaignServiceMetaAdSetStatusChange>(
       `/api/campaigns/${encodeURIComponent(campaignId)}/meta-ad-sets/${encodeURIComponent(adSetId)}/status`,
+      body,
+      { params: new HttpParams().set('project', projectSlug) }
+    );
+  }
+
+  /**
+   * Pause or resume ONE ad of a Meta ad set (`toggle-meta-ad-status`), with the ad-set lever's
+   * contract: `etag` is the row's, and the answer's etag (bumped when the deliberate-pause record of
+   * an ad of the created ad set changes) must be adopted. `ALREADY_IN_STATE` means nothing was sent.
+   */
+  public updateMetaAdStatus(params: MetaAdStatusParams): Observable<CampaignServiceMetaAdStatusChange> {
+    const { projectSlug, campaignId, adSetId, adId, briefId, status, etag } = params;
+    const body: MetaAdSetStatusRequest = { briefId, status, etag };
+    return this.http.post<CampaignServiceMetaAdStatusChange>(
+      `/api/campaigns/${encodeURIComponent(campaignId)}/meta-ad-sets/${encodeURIComponent(adSetId)}/ads/${encodeURIComponent(adId)}/status`,
       body,
       { params: new HttpParams().set('project', projectSlug) }
     );

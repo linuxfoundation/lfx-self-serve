@@ -13,6 +13,8 @@ import {
   META_AD_SET_RECORD_PAUSE_LABEL,
   META_AD_SET_RESUME_BLOCKED_DEGRADED_REASON,
   META_AD_SET_RESUME_ELSEWHERE_REASON,
+  META_AD_NO_ACTION_REASON,
+  META_AD_RESUME_ELSEWHERE_REASON,
 } from '../constants/campaign-optimize.constants';
 import type {
   CampaignServiceMetaAd,
@@ -88,28 +90,55 @@ export function toMetaAdSetDisplayRow(adSet: CampaignServiceMetaAdSet, currency:
       ? `${adSet.budget_amount} ${currency} ${adSet.budget_type}`.replace(/\s+/g, ' ')
       : null;
   const listed = adSet.listed === true;
-  const recorded = adSet.recorded === true;
-  let action: MetaAdSetDisplayRow['action'] = null;
-  let noActionReason = META_AD_SET_NO_ACTION_REASON;
-  if (listed && status === 'ACTIVE') {
-    action = 'PAUSED';
-    noActionReason = '';
-  } else if (listed && status === 'PAUSED') {
-    action = recorded ? 'ACTIVE' : null;
-    noActionReason = recorded ? '' : META_AD_SET_RESUME_ELSEWHERE_REASON;
-  }
-  let recordAction: MetaAdSetDisplayRow['recordAction'] = null;
-  if (listed && recorded && status === 'PAUSED' && adSet.deliberately_paused === false) {
-    recordAction = 'PAUSED';
-  } else if (listed && recorded && status === 'ACTIVE' && adSet.deliberately_paused === true) {
-    recordAction = 'ACTIVE';
-  }
+  const actions = statusActions({ listed, recorded: adSet.recorded === true, status, deliberatelyPaused: adSet.deliberately_paused }, eligibility, {
+    noAction: META_AD_SET_NO_ACTION_REASON,
+    resumeElsewhere: META_AD_SET_RESUME_ELSEWHERE_REASON,
+  });
   return {
     adSet,
     name: typeof adSet.name === 'string' && adSet.name !== '' ? adSet.name : adSet.id,
     status,
     effectiveStatus: effective !== null && effective !== status ? effective : null,
     budget,
+    ...actions,
+    budgetNote: budget === null ? budgetNoteFor(adSet, listed) : '',
+  };
+}
+
+/** The actions of one ad set or ad row: shared, so the two levers cannot drift. */
+type StatusActions = Pick<
+  MetaAdSetDisplayRow,
+  'action' | 'actionLabel' | 'noActionReason' | 'recordAction' | 'recordActionLabel' | 'actionBlockedReason' | 'recordActionBlockedReason'
+>;
+
+/**
+ * The Pause/Resume and record actions for one ad set or one ad, by the rules
+ * `toMetaAdSetDisplayRow` documents. For an ad, `recorded` is whether its AD SET is the one this
+ * service created: campaign-service activates only that ad set's ads, and keeps a deliberate-pause
+ * record only for them (`toggle-meta-ad-status`).
+ */
+function statusActions(
+  target: { listed: boolean; recorded: boolean; status: string | null; deliberatelyPaused: unknown },
+  eligibility: MetaAdSetCampaignEligibility,
+  reasons: { noAction: string; resumeElsewhere: string }
+): StatusActions {
+  const { listed, recorded, status, deliberatelyPaused } = target;
+  let action: MetaAdSetStatus | null = null;
+  let noActionReason = reasons.noAction;
+  if (listed && status === 'ACTIVE') {
+    action = 'PAUSED';
+    noActionReason = '';
+  } else if (listed && status === 'PAUSED') {
+    action = recorded ? 'ACTIVE' : null;
+    noActionReason = recorded ? '' : reasons.resumeElsewhere;
+  }
+  let recordAction: MetaAdSetStatus | null = null;
+  if (listed && recorded && status === 'PAUSED' && deliberatelyPaused === false) {
+    recordAction = 'PAUSED';
+  } else if (listed && recorded && status === 'ACTIVE' && deliberatelyPaused === true) {
+    recordAction = 'ACTIVE';
+  }
+  return {
     action,
     actionLabel: action === 'PAUSED' ? 'Pause' : 'Resume',
     noActionReason,
@@ -117,7 +146,6 @@ export function toMetaAdSetDisplayRow(adSet: CampaignServiceMetaAdSet, currency:
     recordActionLabel: recordActionLabel(recordAction),
     actionBlockedReason: action !== null && !metaAdSetDirectionAllowed(eligibility, action) ? eligibility.reason : '',
     recordActionBlockedReason: recordAction !== null && !metaAdSetDirectionAllowed(eligibility, recordAction) ? eligibility.reason : '',
-    budgetNote: budget === null ? budgetNoteFor(adSet, listed) : '',
   };
 }
 
@@ -141,20 +169,25 @@ function budgetNoteFor(adSet: CampaignServiceMetaAdSet, listed: boolean): string
 }
 
 /**
- * One Meta ad as the ad-set panel's read-only Ads section renders it. Every field is read
- * defensively off the unvalidated wire, as for ad sets: an absent name falls back to the ad's id,
- * the creative is its name, else its id, else says it was not reported, and an effective status is
- * shown only when it differs from the configured one. A counter that is not a finite number is
+ * One Meta ad as the ad-set panel's Ads section renders it, with its Pause/Resume. Every field is
+ * read defensively off the unvalidated wire, as for ad sets: an absent name falls back to the ad's
+ * id, the creative is its name, else its id, else says it was not reported, and an effective status
+ * is shown only when it differs from the configured one. A counter that is not a finite number is
  * `null` (shown as not reported), never `0`.
+ *
+ * The actions follow the ad-set rules (`toMetaAdSetDisplayRow`), with `adSetRecorded` in place of
+ * the ad set's own `recorded`: any listed ACTIVE ad can be paused; a PAUSED one can be resumed
+ * only in the ad set created here; the record actions apply only there too.
  */
-export function toMetaAdDisplayRow(ad: CampaignServiceMetaAd): MetaAdDisplayRow {
+export function toMetaAdDisplayRow(ad: CampaignServiceMetaAd, adSetRecorded: boolean, eligibility: MetaAdSetCampaignEligibility): MetaAdDisplayRow {
   const status = nonEmpty(ad.status);
   const effective = nonEmpty(ad.effective_status);
   const costMicros = finite(ad.cost_micros);
+  const listed = ad.listed === true;
   return {
     id: ad.id,
     name: nonEmpty(ad.name) ?? ad.id,
-    listed: ad.listed === true,
+    listed,
     status,
     effectiveStatus: effective !== null && effective !== status ? effective : null,
     creative: nonEmpty(ad.creative_name) ?? nonEmpty(ad.creative_id) ?? META_AD_CREATIVE_NOT_REPORTED,
@@ -162,6 +195,11 @@ export function toMetaAdDisplayRow(ad: CampaignServiceMetaAd): MetaAdDisplayRow 
     clicks: finite(ad.clicks),
     ctr: finite(ad.ctr),
     spend: costMicros === null ? null : costMicros / 1_000_000,
+    ...statusActions({ listed, recorded: adSetRecorded, status, deliberatelyPaused: ad.deliberately_paused }, eligibility, {
+      noAction: META_AD_NO_ACTION_REASON,
+      resumeElsewhere: META_AD_RESUME_ELSEWHERE_REASON,
+    }),
+    deliberatelyPaused: ad.deliberately_paused === true,
   };
 }
 

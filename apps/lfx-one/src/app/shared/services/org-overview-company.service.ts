@@ -7,15 +7,15 @@ import { AccountContextService } from '@services/account-context.service';
 import { CdpCompanyContextService } from '@services/cdp-company-context.service';
 
 /**
- * The company the Company Lens Overview, Projects or People page is showing. Each page serves both kinds of company
- * (lfx-self-serve#2092, #6610, #6611):
+ * The company the Company Lens Overview, Projects, People, Code Contributions, Events or Training & Certification page
+ * is showing. Each page serves both kinds of company (lfx-self-serve#2092, #6610, #6611, #6612, #6613, #6614):
  *
  * - an account company: the selected company of `AccountContextService`, as before;
- * - a CDP company (`/company/{CDP id}/overview`, `/projects`, `/people`): the company the CDP shell holds for the
+ * - a CDP company (`/company/{CDP id}/overview`, `/projects`, `/people`, `/contributions`, `/events`, `/training`): the company the CDP shell holds for the
  *   address. Its id is the key of every read on those pages, and it is never written to the selected company, its
  *   cookie or the role-grants cache.
  *
- * The Overview, its sections, the Projects page and the People page read the company only from here, so they need no
+ * The Overview, its sections and those pages read the company only from here, so they need no
  * branch per kind beyond what `kind` decides (the membership figures, the account-only tabs and controls, and the links
  * a CDP company has no page for).
  */
@@ -36,7 +36,7 @@ export class OrgOverviewCompanyService {
   });
 
   /**
-   * True on a CDP company's Overview, Projects or People page: no linked company account, so no membership figure, no
+   * True on a CDP company's Company Lens page: no linked company account, so no membership figure, no
    * workspace, key contact, Company Lens Access or edit control, and no Memberships or project page.
    */
   public readonly isCdp: Signal<boolean> = computed(() => this.company().kind === 'cdp');

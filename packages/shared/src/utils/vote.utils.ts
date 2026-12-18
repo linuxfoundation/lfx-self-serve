@@ -89,6 +89,7 @@ import type {
   VoteVoterStatusCounts,
   VoteSummaryRecipient,
   VoteSummaryRecipientPartition,
+  VoteMethodOption,
   VoteSummarySendNotice,
 } from '../interfaces/poll.interface';
 
@@ -225,6 +226,15 @@ export function countEligibleVoters(members: CommitteeMember[], eligibility: str
  */
 export function parseVoteMethodParam(value: string | null): PollType {
   return VOTE_METHOD_OPTIONS.find((option) => option.value === value && !option.disabled)?.value ?? PollType.GENERIC;
+}
+
+/**
+ * A voting method's label in a Create Vote menu
+ * @param option - One of {@link VOTE_METHOD_OPTIONS}
+ * @returns "Plurality vote" and "Majority vote"; "Instant Runoff" and the rest already name a vote
+ */
+export function voteMethodCreateLabel(option: VoteMethodOption): string {
+  return option.value === PollType.GENERIC || option.value === PollType.MAJORITY ? `${option.label} vote` : option.label;
 }
 
 /**

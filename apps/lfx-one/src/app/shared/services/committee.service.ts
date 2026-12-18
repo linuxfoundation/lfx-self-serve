@@ -12,6 +12,8 @@ import {
   CommitteeEngagementResponse,
   CommitteeEngagementWindow,
   CommitteeInvite,
+  CommitteeInviteAccountReconcileRequest,
+  CommitteeInviteAccountReconcileResponse,
   CommitteeJoinApplication,
   CommitteeMember,
   CommitteeMemberAccountLookupResponse,
@@ -35,8 +37,13 @@ import {
   UpdateDocumentRequest,
   UserSearchResult,
 } from '@lfx-one/shared/interfaces';
-import { COMMITTEE_DETAIL_CACHE_TTL_MS, COMMITTEE_MEMBER_ACCOUNT_LOOKUP_BUDGET_MS } from '@lfx-one/shared/constants';
+import {
+  COMMITTEE_DETAIL_CACHE_TTL_MS,
+  COMMITTEE_INVITE_ACCOUNT_RECONCILE_BUDGET_MS,
+  COMMITTEE_MEMBER_ACCOUNT_LOOKUP_BUDGET_MS,
+} from '@lfx-one/shared/constants';
 import { catchError, map, Observable, of, shareReplay, take, tap, throwError, timeout } from 'rxjs';
+import { PendingActionsService } from './pending-actions.service';
 import { UploadQueueService } from './upload-queue.service';
 
 @Injectable({
@@ -47,6 +54,7 @@ export class CommitteeService {
 
   private readonly http = inject(HttpClient);
   private readonly uploadQueue = inject(UploadQueueService);
+  private readonly pendingActionsService = inject(PendingActionsService);
   private readonly committeeDetailCache = new Map<string, { observable: Observable<Committee>; cachedAt: number }>();
 
   public getCommittees(params?: HttpParams): Observable<Committee[]> {
@@ -325,6 +333,29 @@ export class CommitteeService {
     return this.http.post<CommitteeInvite>(`/api/committees/${committeeId}/invites`, data).pipe(take(1));
   }
 
+  /**
+   * After a direct add, asks the server to revoke this group's pending invites that belong to the same LF
+   * account as an added member under another verified email (#7277). The emails go in the POST body. Any
+   * failure (403, 429, directory or query outage), or an answer slower than
+   * `COMMITTEE_INVITE_ACCOUNT_RECONCILE_BUDGET_MS`, resolves `null` so the dialog can warn and still close.
+   */
+  public reconcileAccountInvites(
+    committeeId: string,
+    body: CommitteeInviteAccountReconcileRequest
+  ): Observable<CommitteeInviteAccountReconcileResponse | null> {
+    return this.http.post<CommitteeInviteAccountReconcileResponse>(`/api/committees/${encodeURIComponent(committeeId)}/invites/account-reconcile`, body).pipe(
+      take(1),
+      timeout(COMMITTEE_INVITE_ACCOUNT_RECONCILE_BUDGET_MS),
+      catchError((error: unknown) => {
+        // Status and code only — never the addresses, which the console override ships to CloudWatch.
+        const status = error instanceof HttpErrorResponse ? error.status : undefined;
+        const code = error instanceof HttpErrorResponse ? error.error?.code : undefined;
+        console.error('Error reconciling pending invites:', { status, code });
+        return of(null);
+      })
+    );
+  }
+
   /** Revokes a pending committee invite. */
   public revokeCommitteeInvite(committeeId: string, inviteId: string): Observable<void> {
     return this.http.delete<void>(`/api/committees/${committeeId}/invites/${inviteId}`).pipe(take(1));
@@ -396,7 +427,11 @@ export class CommitteeService {
   public approveApplication(committeeId: string, applicationId: string, body?: ApproveCommitteeJoinApplicationRequest): Observable<CommitteeMember> {
     return this.http.post<CommitteeMember>(`/api/committees/${committeeId}/applications/${applicationId}/approve`, { notify: true, ...body }).pipe(
       take(1),
-      tap(() => this.evictCommitteeDetailCache(committeeId))
+      tap(() => {
+        this.evictCommitteeDetailCache(committeeId);
+        // The reviewed application leaves the manager's pending actions (#6983).
+        this.pendingActionsService.invalidate();
+      })
     );
   }
 
@@ -413,7 +448,10 @@ export class CommitteeService {
         reviewer_notes: reviewerNotes,
         ...body,
       })
-      .pipe(take(1));
+      .pipe(
+        take(1),
+        tap(() => this.pendingActionsService.invalidate())
+      );
   }
 
   // ── Activity Feed (LFXV2-1707) ──────────────────────────────────────────

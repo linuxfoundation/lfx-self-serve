@@ -11,8 +11,16 @@ import type {
   ProjectGithubOrganizationConfig,
   ProjectGithubRepository,
   ProjectGithubRepositoryOwnership,
+  ProjectGitlabGroup,
 } from '@lfx-one/shared/interfaces';
-import { githubOrgDisassociateBlock, isHttpsUrl } from '@lfx-one/shared/utils';
+import {
+  githubOrgDisassociateBlock,
+  gitlabGroupRejectionCopy,
+  gitlabGroupUrl,
+  isHttpsUrl,
+  isSameGitlabGroupPath,
+  toGitlabInstallUrl,
+} from '@lfx-one/shared/utils';
 import type { Request } from 'express';
 
 import type {
@@ -23,6 +31,8 @@ import type {
   EasyClaProjectGithubOrganization,
   EasyClaProjectGithubOrganizationList,
   EasyClaProjectGithubRepository,
+  EasyClaProjectGitlabOrganization,
+  EasyClaProjectGitlabOrganizationList,
   EasyClaTemplate,
 } from '../types/cla.types';
 import { PROJECT_CLA_RELAYED_REJECTION_STATUSES } from '../constants';
@@ -56,6 +66,18 @@ export function toProjectClaError(error: unknown, operation: string): unknown {
     return mapped(error.statusCode === 504 ? 504 : 502, PROJECT_CLA_ERROR_CODES.unavailable, PROJECT_CLA_ERROR_MESSAGES.unavailable);
   }
   return mapped(error.statusCode, error.code, undefined);
+}
+
+function toGitlabGroupError(error: unknown, operation: string): unknown {
+  const mapped = toProjectClaError(error, operation);
+  if (!(mapped instanceof MicroserviceError) || mapped.code !== PROJECT_CLA_ERROR_CODES.rejected || !(error instanceof MicroserviceError)) return mapped;
+  // EasyCLA's rejection text can name another project that owns the group, which this caller may not be allowed to see.
+  return new MicroserviceError(mapped.message, mapped.statusCode, mapped.code, {
+    operation,
+    service: SERVICE,
+    clientMessage: gitlabGroupRejectionCopy(producerMessageFrom(error.errorBody)),
+    transportFailure: mapped.transportFailure,
+  });
 }
 
 function toProjectClaGroupProject(project: EasyClaGroupProject): ProjectClaGroupProject {
@@ -132,6 +154,25 @@ export function toProjectGithubOrganization(org: EasyClaProjectGithubOrganizatio
   };
 }
 
+export function toProjectGitlabGroup(org: EasyClaProjectGitlabOrganization, projectSfid: string, canInstall: boolean): ProjectGitlabGroup {
+  const connectionStatus = toGithubConnectionStatus(org.connection_status);
+  const ownedByProject = org.project_sfid === projectSfid;
+  const fullPath = org.organization_full_path ?? '';
+  const groupId = org.organization_external_id ?? 0;
+  return {
+    groupId: Number.isSafeInteger(groupId) && groupId > 0 ? groupId : 0,
+    fullPath,
+    url: gitlabGroupUrl(fullPath),
+    installed: connectionStatus !== 'no_connection',
+    connectionStatus,
+    autoEnabled: org.auto_enabled ?? false,
+    branchProtectionEnabled: org.branch_protection_enabled ?? false,
+    repositoryCount: (org.repositories ?? []).length,
+    ownedByProject,
+    installUrl: canInstall && ownedByProject ? toGitlabInstallUrl(org.installation_url) : null,
+  };
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -162,6 +203,30 @@ function isWellFormedGithubOrganizationList(upstream: unknown): upstream is Easy
 
 function isWellFormedGithubRepository(repository: unknown): boolean {
   return isRecord(repository) && typeof repository['repository_name'] === 'string' && repository['repository_name'] !== '';
+}
+
+function gitlabForbidden(operation: string, message: string): MicroserviceError {
+  return new MicroserviceError(message, 403, PROJECT_CLA_ERROR_CODES.forbidden, {
+    operation,
+    service: SERVICE,
+    clientMessage: PROJECT_CLA_ERROR_MESSAGES.forbidden,
+  });
+}
+
+function isWellFormedGitlabOrganizationList(upstream: unknown): upstream is EasyClaProjectGitlabOrganizationList | null {
+  if (upstream === null) return true;
+  if (!isRecord(upstream)) return false;
+  const list = upstream['list'];
+  if (list === undefined || list === null) return true;
+  if (!Array.isArray(list)) return false;
+
+  return list.every((org: unknown) => {
+    if (!isRecord(org)) return false;
+    const fullPath = org['organization_full_path'];
+    if (fullPath !== undefined && fullPath !== null && typeof fullPath !== 'string') return false;
+    const repositories = org['repositories'];
+    return repositories === undefined || repositories === null || (Array.isArray(repositories) && repositories.every(isRecord));
+  });
 }
 
 export class ProjectClaService {
@@ -351,6 +416,109 @@ export class ProjectClaService {
       `${this.githubOrganizationsUrl(projectSfid)}/${encodeURIComponent(organization.organizationName)}`,
       { method: 'DELETE' }
     );
+  }
+
+  public async listGitlabGroups(req: Request, projectSfid: string): Promise<ProjectGitlabGroup[]> {
+    const operation = 'list_project_gitlab_groups';
+    const permissions = await this.projectClaAccessService.gitlabGroupPermissions(req, projectSfid);
+    if (!permissions.view) {
+      throw gitlabForbidden(operation, 'Failed to fetch project GitLab groups: ACS does not allow viewing GitLab groups');
+    }
+
+    const groups = await this.fetchGitlabOrganizations(req, projectSfid, operation);
+    const canInstall = permissions.create && !isImpersonating(req);
+    return groups.map((org) => toProjectGitlabGroup(org, projectSfid, canInstall));
+  }
+
+  public async addGitlabGroup(req: Request, projectSfid: string, fullPath: string): Promise<ProjectGitlabGroup> {
+    const operation = 'add_project_gitlab_group';
+    if (!(await this.projectClaAccessService.canConnectGitlabGroups(req, projectSfid))) {
+      throw gitlabForbidden(operation, 'Failed to add project GitLab group: ACS does not allow connecting GitLab groups');
+    }
+
+    let groups: EasyClaProjectGitlabOrganization[];
+    try {
+      groups = await this.fetchGitlabOrganizations(req, projectSfid, operation);
+    } catch (error: unknown) {
+      if (error instanceof MicroserviceError && error.statusCode === 504) {
+        throw new MicroserviceError(error.message, 502, PROJECT_CLA_ERROR_CODES.unavailable, {
+          operation,
+          service: SERVICE,
+          clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+        });
+      }
+      throw error;
+    }
+
+    const existing = groups.find((org) => org.project_sfid === projectSfid && isSameGitlabGroupPath(org.organization_full_path ?? '', fullPath));
+    if (existing) {
+      return toProjectGitlabGroup(existing, projectSfid, true);
+    }
+
+    let upstream: unknown;
+    try {
+      upstream = await gatewayFetch<unknown>(req, this.gitlabOrganizationsUrl(projectSfid), {
+        operation,
+        service: SERVICE,
+        method: 'POST',
+        body: { organization_full_path: fullPath, auto_enabled: false, branch_protection_enabled: false },
+        errorMessage: 'Failed to add project GitLab group',
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+      });
+    } catch (error: unknown) {
+      throw toGitlabGroupError(error, operation);
+    }
+
+    const group = this.gitlabListFrom(upstream, operation).find(
+      (org) => org.project_sfid === projectSfid && isSameGitlabGroupPath(org.organization_full_path ?? '', fullPath)
+    );
+    if (!group) {
+      throw new MicroserviceError(
+        'Failed to add project GitLab group: the group is missing from the project in the upstream answer',
+        502,
+        PROJECT_CLA_ERROR_CODES.unavailable,
+        {
+          operation,
+          service: SERVICE,
+          clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+        }
+      );
+    }
+    return toProjectGitlabGroup(group, projectSfid, true);
+  }
+
+  private async fetchGitlabOrganizations(req: Request, projectSfid: string, operation: string): Promise<EasyClaProjectGitlabOrganization[]> {
+    let upstream: unknown;
+    try {
+      upstream = await gatewayFetch<unknown>(req, this.gitlabOrganizationsUrl(projectSfid), {
+        operation,
+        service: SERVICE,
+        errorMessage: 'Failed to fetch project GitLab groups',
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+        bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
+        bypassCache: true,
+      });
+    } catch (error: unknown) {
+      throw toGitlabGroupError(error, operation);
+    }
+    return this.gitlabListFrom(upstream, operation);
+  }
+
+  private gitlabListFrom(upstream: unknown, operation: string): EasyClaProjectGitlabOrganization[] {
+    if (!isWellFormedGitlabOrganizationList(upstream)) {
+      throw new MicroserviceError('Failed to read project GitLab groups: malformed response from upstream', 502, PROJECT_CLA_ERROR_CODES.unavailable, {
+        operation,
+        service: SERVICE,
+        clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+      });
+    }
+    return (upstream?.list ?? []).filter((org) => !!org.organization_full_path);
+  }
+
+  private gitlabOrganizationsUrl(projectSfid: string): string {
+    return `${claServiceBaseUrl(SERVICE)}/v4/project/${encodeURIComponent(projectSfid)}/gitlab/organizations`;
   }
 
   private async findGithubOrganization(req: Request, projectSfid: string, organizationName: string, operation: string): Promise<ProjectGithubOrganization> {

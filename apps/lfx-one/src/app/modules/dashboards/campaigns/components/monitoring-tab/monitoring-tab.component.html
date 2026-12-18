@@ -92,24 +92,27 @@
   -->
   <div role="status" aria-live="polite" class="sr-only" data-testid="monitoring-ad-panel-live">{{ adPanelAnnouncement() }}</div>
 
+  <!-- The read window, for every platform's panel: each platform's read sends selectedDays() (#7412). -->
+  <div class="flex items-center gap-2" data-testid="monitoring-date-range">
+    @for (days of dateRangeOptions; track days) {
+      <button
+        type="button"
+        (click)="setDateRange(days)"
+        [attr.aria-pressed]="selectedDays() === days"
+        [class]="
+          selectedDays() === days
+            ? 'rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white'
+            : 'rounded-md bg-gray-100 px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-200'
+        "
+        [attr.data-testid]="'monitoring-range-' + days">
+        {{ days }}d
+      </button>
+    }
+  </div>
+
   @if (selectedPlatform() === 'google') {
     <!-- Controls -->
-    <div class="flex items-center justify-between">
-      <div class="flex items-center gap-2" data-testid="monitoring-date-range">
-        @for (days of dateRangeOptions; track days) {
-          <button
-            type="button"
-            (click)="setDateRange(days)"
-            [class]="
-              selectedDays() === days
-                ? 'rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white'
-                : 'rounded-md bg-gray-100 px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-200'
-            "
-            [attr.data-testid]="'monitoring-range-' + days">
-            {{ days }}d
-          </button>
-        }
-      </div>
+    <div class="flex items-center justify-end">
       <div class="flex items-center gap-3">
         @if (pulledAt()) {
           <span class="text-xs text-gray-400" data-testid="monitoring-pulled-at">Last pulled: {{ pulledAt() }}</span>
@@ -933,12 +936,12 @@
 
   <!-- An ad platform's KPI strip and campaign table (LinkedIn, Reddit, Meta, Microsoft Ads, X), from its
        precomputed AccountMonitorPanelView: "Couldn't read" rows are dashed, "Unknown" pacing and "Not
-       measured" conversions are grey. LinkedIn adds its creatives column; every panel given an
+       measured" conversions are grey. LinkedIn adds its creatives, leads and cost-per-lead columns and Leads tile; every panel given an
        `actPlatform` adds the row actions. -->
   <ng-template #accountPanel let-view let-panel="panel" let-note="note" let-actPlatform="actPlatform">
     @if (view.kpis; as kpis) {
       <!-- KPI Strip -->
-      <div class="grid grid-cols-2 gap-4 md:grid-cols-5" [attr.data-testid]="panel + '-kpi-strip'">
+      <div [class]="'grid grid-cols-2 gap-4 ' + (kpis.leads ? 'md:grid-cols-3 xl:grid-cols-6' : 'md:grid-cols-5')" [attr.data-testid]="panel + '-kpi-strip'">
         <div class="rounded-lg border border-gray-200 bg-white p-4">
           <p class="text-xs font-medium text-gray-500">Impressions</p>
           <p class="text-lg font-semibold text-gray-900">{{ kpis.impressions }}</p>
@@ -959,6 +962,17 @@
           <p class="text-xs font-medium text-gray-500">Conversions</p>
           <p [class]="'text-lg font-semibold ' + kpis.conversions.className" [attr.data-testid]="panel + '-kpi-conversions'">{{ kpis.conversions.text }}</p>
         </div>
+        @if (kpis.leads; as leads) {
+          <!-- LinkedIn only (#7397): summed from the listed rows that reported leads, and says so; "Not measured" when none did, never 0. -->
+          <div class="flex flex-col gap-0.5 rounded-lg border border-gray-200 bg-white p-4">
+            <p class="text-xs font-medium text-gray-500">Leads</p>
+            <p [class]="'text-lg font-semibold ' + leads.leads.className" [attr.data-testid]="panel + '-kpi-leads'">{{ leads.leads.text }}</p>
+            @if (leads.costPerLead) {
+              <p class="text-xs text-gray-500" [attr.data-testid]="panel + '-kpi-cost-per-lead'">{{ leads.costPerLead }}</p>
+            }
+            <p class="text-xs text-gray-600" [attr.data-testid]="panel + '-kpi-leads-coverage'">{{ leads.coverage }}</p>
+          </div>
+        }
       </div>
       @if (note) {
         <p class="text-xs text-gray-500" [attr.data-testid]="panel + '-totals-note'">{{ note }}</p>
@@ -984,9 +998,15 @@
                 <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Impr.</th>
                 <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Clicks</th>
                 <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">CTR</th>
+                <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">CPC<span class="sr-only"> (cost per click)</span></th>
+                <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">
+                  CPM<span class="sr-only"> (cost per 1,000 impressions)</span>
+                </th>
                 <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Conv.</th>
                 @if (panel === 'linkedin') {
                   <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Creatives</th>
+                  <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Leads</th>
+                  <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Cost / lead</th>
                 }
                 @if (actPlatform) {
                   <th scope="col" class="px-4 py-3 text-xs font-medium text-gray-500"><span class="sr-only">Actions</span></th>
@@ -1031,12 +1051,22 @@
                   <td [class]="'px-4 py-3 text-right text-xs ' + row.impressions.className">{{ row.impressions.text }}</td>
                   <td [class]="'px-4 py-3 text-right text-xs ' + row.clicks.className">{{ row.clicks.text }}</td>
                   <td [class]="'px-4 py-3 text-right text-xs ' + row.ctr.className">{{ row.ctr.text }}</td>
+                  <td [class]="'px-4 py-3 text-right text-xs ' + row.cpc.className" [attr.data-testid]="panel + '-campaign-cpc'">{{ row.cpc.text }}</td>
+                  <td [class]="'px-4 py-3 text-right text-xs ' + row.cpm.className" [attr.data-testid]="panel + '-campaign-cpm'">{{ row.cpm.text }}</td>
                   <td [class]="'px-4 py-3 text-right text-xs ' + row.conversions.className" [attr.data-testid]="panel + '-campaign-conversions'">
                     {{ row.conversions.text }}
                   </td>
                   @if (row.creatives; as creatives) {
                     <td [class]="'px-4 py-3 text-right text-xs ' + creatives.className" [attr.data-testid]="panel + '-campaign-creatives'">
                       {{ creatives.text }}
+                    </td>
+                  }
+                  @if (row.leads; as leads) {
+                    <td [class]="'px-4 py-3 text-right text-xs ' + leads.className" [attr.data-testid]="panel + '-campaign-leads'">{{ leads.text }}</td>
+                  }
+                  @if (row.costPerLead; as costPerLead) {
+                    <td [class]="'px-4 py-3 text-right text-xs ' + costPerLead.className" [attr.data-testid]="panel + '-campaign-cost-per-lead'">
+                      {{ costPerLead.text }}
                     </td>
                   }
                   @if (actPlatform) {

@@ -707,7 +707,7 @@ describe.each(['linkedin', 'reddit', 'meta'] as const)('MonitoringTabComponent �
     };
   }
 
-  function render(campaigns: Record<string, unknown>[], totalsOver: Record<string, unknown> = {}): void {
+  function render(campaigns: Record<string, unknown>[], totalsOver: Record<string, unknown> = {}, dataOver: Record<string, unknown> = {}): void {
     fixture.detectChanges();
     const instance = fixture.componentInstance as unknown as {
       selectedPlatform: { set(v: string): void };
@@ -723,6 +723,7 @@ describe.each(['linkedin', 'reddit', 'meta'] as const)('MonitoringTabComponent �
       campaigns,
       accountTotals: { spend: 412.5, impressions: 52000, clicks: 610, conversions: 14, campaignCount: campaigns.length, ...totalsOver },
       actionItems: [],
+      ...dataOver,
     };
     const target = { linkedin: instance.linkedInData, reddit: instance.redditData, meta: instance.metaData }[platform];
     target.set(data);
@@ -751,6 +752,41 @@ describe.each(['linkedin', 'reddit', 'meta'] as const)('MonitoringTabComponent �
   it.runIf(platform === 'linkedin')('shows the creative count as "Not read" when campaign-service did not read creatives', () => {
     render([campaign({ creativesMeasured: false })]);
     expect(text('linkedin-campaign-creatives')).toBe('Not read');
+  });
+
+  it.runIf(platform === 'linkedin')('shows the creative count campaign-service read, and leads with cost per lead in the row and the tile (#7397)', () => {
+    render([
+      campaign({ creativesMeasured: true, creativeCount: 0, leads: 5, spend: 100 }),
+      campaign({ campaignId: '2', creativesMeasured: false, spend: 300 }),
+    ]);
+
+    expect(text('linkedin-campaign-creatives')).toBe('0');
+    const leads = [...fixture.nativeElement.querySelectorAll('[data-testid="linkedin-campaign-leads"]')].map((n: Element) => n.textContent?.trim());
+    expect(leads).toEqual(['5', 'Not measured']);
+    expect(text('linkedin-campaign-cost-per-lead')).toBe('$20');
+    expect(text('linkedin-kpi-leads')).toBe('5');
+    expect(text('linkedin-kpi-cost-per-lead')).toBe('$20 per lead');
+    expect(text('linkedin-kpi-leads-coverage')).toBe('1 of the 2 campaigns listed reported leads');
+  });
+
+  it.runIf(platform === 'linkedin')("prints a connected account's cost per lead in its named currency, cents kept (#7397)", () => {
+    (fixture.componentInstance as unknown as { linkedInAmountsInAccountCurrency: { set(v: boolean): void } }).linkedInAmountsInAccountCurrency.set(true);
+    render([campaign({ leads: 33 })], {}, { currency: 'EUR' });
+
+    expect(text('linkedin-campaign-cost-per-lead')).toBe('€12.50');
+    expect(text('linkedin-kpi-cost-per-lead')).toBe('€12.50 per lead');
+  });
+
+  it.runIf(platform === 'linkedin')('shows no Leads tile when no campaign is listed beside account totals (#7397)', () => {
+    render([], { spend: 500, impressions: 1000 });
+    expect(el('linkedin-kpi-spend')).not.toBeNull();
+    expect(el('linkedin-kpi-leads')).toBeNull();
+  });
+
+  it.runIf(platform !== 'linkedin')('has no Leads column or tile', () => {
+    render([campaign({ leads: 5 })]);
+    expect(el(`${platform}-campaign-leads`)).toBeNull();
+    expect(el(`${platform}-kpi-leads`)).toBeNull();
   });
 
   it.runIf(platform === 'linkedin')('keeps the legacy (flag-off) creative count', () => {
@@ -1604,6 +1640,17 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(text('meta-kpi-spend')).toBe('$100.00');
       expect(el('meta-currency-note')).toBeNull();
     });
+
+    it.each([
+      ['legacy dollars', { viaCampaignService: false, platforms: {} }, ['$1.11', '$11.11']],
+      ["a connection's unnamed currency", allConnected, ['—', '—']],
+    ] as const)('prints CPC and CPM for %s (#7412)', async (_case, connections, expected) => {
+      await setup(connections);
+      service['getMetaMonitorData'].mockReturnValue(of(euroAccount));
+      select('meta');
+
+      expect([text('meta-campaign-cpc'), text('meta-campaign-cpm')]).toEqual(expected);
+    });
   });
 
   describe('Microsoft Ads (report-backed)', () => {
@@ -1913,6 +1960,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(text('microsoft-campaign-row-0')).not.toContain('$');
       expect(text('microsoft-campaign-row-0')).toContain('100.00');
       expect(text('microsoft-currency-note')).toBe("Spend and budgets are in the ad account's own currency.");
+      expect([text('microsoft-campaign-cpc'), text('microsoft-campaign-cpm')]).toEqual(['—', '—']);
     });
 
     it('prints spend and budgets in the currency campaign-service names, and drops the note', async () => {
@@ -1923,6 +1971,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(text('microsoft-kpi-strip')).toContain('€412.50');
       expect(text('microsoft-campaign-row-0')).toContain('€100.00');
       expect(text('microsoft-kpi-strip')).not.toContain('$');
+      expect([text('microsoft-campaign-cpc'), text('microsoft-campaign-cpm')]).toEqual(['€0.68', '€7.93']);
       expect(el('microsoft-currency-note')).toBeNull();
     });
 
@@ -1954,6 +2003,22 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
   });
 
   describe('date-range change', () => {
+    it('shows the range buttons on a non-Google panel and re-reads that panel with the picked window (#7412)', async () => {
+      await setup(allConnected);
+      service['getMetaMonitorData'].mockReturnValue(of({ campaigns: [], accountTotals: null, actionItems: [] }));
+      select('meta');
+      expect(el('meta-loading')).toBeNull();
+
+      service['getMetaMonitorData'].mockReturnValue(new Subject<unknown>());
+      (el('monitoring-range-7') as HTMLButtonElement).click();
+      fixture.detectChanges();
+
+      expect(service['getMetaMonitorData'].mock.lastCall?.[2]).toBe(7);
+      expect(el('monitoring-range-7')?.getAttribute('aria-pressed')).toBe('true');
+      // The old window's figures are not left under the new button while its read is in flight.
+      expect(el('meta-loading')).not.toBeNull();
+    });
+
     it.each([
       ['hubspot', 'getHubSpotMonitorData', 'hubspot-email-table', 'hubspot-loading'],
       ['microsoft', 'getMicrosoftMonitorData', 'microsoft-campaign-table', 'microsoft-loading'],
@@ -2170,11 +2235,12 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
     const systemAccount: MonitorConnectionAccount = { state: 'system_account', accountId: null, label: null, fallbackFrom: 'no_connection' };
     const refused = (): HttpErrorResponse => new HttpErrorResponse({ status: 404, error: { error: 'refused', upstreamCode: 'system_account_refused' } });
 
+    // CPC/CPM follow the panel's spend: Reddit's system-account spend is in `$`, LinkedIn's and Meta's carry no symbol.
     it.each([
-      ['linkedin', 'getLinkedInMonitorData', 'LinkedIn Ads', '512345678'],
-      ['reddit', 'getRedditMonitorData', 'Reddit Ads', 't2_lfsystem'],
-      ['meta', 'getMetaMonitorData', 'Meta Ads', 'act_100000000000001'],
-    ])('reads the %s panel with no account and names the account campaign-service read', async (platform, method, label, accountId) => {
+      ['linkedin', 'getLinkedInMonitorData', 'LinkedIn Ads', '512345678', ['—', '—']],
+      ['reddit', 'getRedditMonitorData', 'Reddit Ads', 't2_lfsystem', ['$2.00', '$100.00']],
+      ['meta', 'getMetaMonitorData', 'Meta Ads', 'act_100000000000001', ['—', '—']],
+    ])('reads the %s panel with no account and names the account campaign-service read', async (platform, method, label, accountId, rates) => {
       await setup({ ...allConnected, platforms: { ...allConnected.platforms, [platform]: systemAccount } });
       service[method].mockReturnValue(of(systemPanel([row], accountId, label)));
       select(platform);
@@ -2186,6 +2252,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(text(`${platform}-system-account-note`)).toBe(
         `Read from ${label} account ${accountId} through the LF system account. This project has no ${label} account bound of its own, so only the campaigns created for it are shown.`
       );
+      expect([text(`${platform}-campaign-cpc`), text(`${platform}-campaign-cpm`)]).toEqual(rates);
     });
 
     it.each([
@@ -2512,6 +2579,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(text('linkedin-campaign-row-0')).not.toContain('$');
       expect(text('linkedin-currency-note')).toBe('The ad account did not report its currency, so amounts are shown without a currency symbol.');
       expect(text('linkedin-currency-note')).not.toContain('own currency');
+      expect([text('linkedin-campaign-cpc'), text('linkedin-campaign-cpm')]).toEqual(['—', '—']);
       const linkedInRow = text('linkedin-campaign-row-0');
       expect(linkedInRow).toContain('KubeCon NA 2026');
       expect(linkedInRow).toContain('NA | KubeCon NA 2026 | Awareness');
@@ -2522,6 +2590,8 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       select('reddit');
       expect(text('reddit-kpi-spend')).toBe('$412.50');
       expect(text('reddit-kpi-ctr')).toBe('1.2%');
+      // A connection's Reddit amounts are in its billing currency: unnamed, the rates are dashes.
+      expect([text('reddit-campaign-cpc'), text('reddit-campaign-cpm')]).toEqual(['—', '—']);
       expect(el('reddit-campaign-creatives')).toBeNull();
     });
 
@@ -2562,6 +2632,8 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       select('linkedin');
 
       expect(text('linkedin-kpi-spend')).toBe('€413');
+      // Spend is in whole units, but CPC and CPM keep their cents.
+      expect([text('linkedin-campaign-cpc'), text('linkedin-campaign-cpm')]).toEqual(['€0.68', '€7.93']);
       expect(text('linkedin-campaign-row-0')).toContain('€1,000');
       expect(text('linkedin-campaign-row-0')).not.toContain('$');
       expect(el('linkedin-currency-note')).toBeNull();
@@ -2569,6 +2641,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       select('reddit');
       expect(text('reddit-kpi-spend')).toBe('€412.50');
       expect(text('reddit-campaign-row-0')).toContain('€1,000.00');
+      expect([text('reddit-campaign-cpc'), text('reddit-campaign-cpm')]).toEqual(['€0.68', '€7.93']);
     });
 
     /** The legacy (flag-off) LinkedIn panel reads the allowlisted USD accounts: whole dollars, no note. */
@@ -2606,6 +2679,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       select('linkedin');
 
       expect(text('linkedin-kpi-spend')).toBe('$413');
+      expect([text('linkedin-campaign-cpc'), text('linkedin-campaign-cpm')]).toEqual(['$0.68', '$7.93']);
       expect(text('linkedin-campaign-row-0')).toContain('$1,000');
       expect(el('linkedin-currency-note')).toBeNull();
     });

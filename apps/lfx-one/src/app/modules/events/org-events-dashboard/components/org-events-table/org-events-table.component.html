@@ -142,24 +142,30 @@
       </td>
 
       <!-- Event Speakers: Accepted / Submitted -->
-      <td [attr.data-testid]="'org-event-speakers-' + event.rowKey">
-        @if ((event.orgSpeakerAcceptedCount > 0 || event.orgSpeakerSubmittedCount > 0) && !employeeView()) {
+      <td [attr.data-testid]="'org-event-speakers-' + event.rowKey" [attr.title]="event.orgSpeakerSubmittedCount === null ? notMeasuredTooltip : null">
+        @if ((event.orgSpeakerAcceptedCount > 0 || (event.orgSpeakerSubmittedCount ?? 0) > 0) && !employeeView()) {
           <button
             type="button"
             class="text-sm text-gray-900 whitespace-nowrap hover:underline focus-visible:underline focus-visible:outline-none"
             (click)="speakersClick.emit(event)">
-            {{ event.orgSpeakerAcceptedCount }} / {{ event.orgSpeakerSubmittedCount }}
+            {{ event.orgSpeakerAcceptedCount }} / {{ event.orgSpeakerSubmittedCount ?? notMeasuredDash }}
           </button>
         } @else if (employeeView()) {
-          <span class="text-sm text-gray-900 whitespace-nowrap">{{ event.orgSpeakerAcceptedCount }} / {{ event.orgSpeakerSubmittedCount }}</span>
+          <span class="text-sm text-gray-900 whitespace-nowrap"
+            >{{ event.orgSpeakerAcceptedCount }} / {{ event.orgSpeakerSubmittedCount ?? notMeasuredDash }}</span
+          >
         } @else {
-          <span class="text-sm text-gray-400 whitespace-nowrap">0 / 0</span>
+          <span class="text-sm text-gray-400 whitespace-nowrap">0 / {{ event.orgSpeakerSubmittedCount ?? notMeasuredDash }}</span>
         }
       </td>
 
       <!-- Event Sponsor -->
       <td [attr.data-testid]="'org-event-sponsor-' + event.rowKey">
-        <span class="text-sm text-gray-700">{{ event.isOrgSponsor ? 'Yes' : 'No' }}</span>
+        @if (event.isOrgSponsor === null) {
+          <span class="text-sm text-gray-400" [title]="notMeasuredTooltip" [attr.aria-label]="notMeasuredTooltip">{{ notMeasuredLabel }}</span>
+        } @else {
+          <span class="text-sm text-gray-700">{{ event.isOrgSponsor ? 'Yes' : 'No' }}</span>
+        }
       </td>
 
       <!-- Action -->

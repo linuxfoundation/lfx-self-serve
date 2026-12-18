@@ -1,0 +1,71 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import type { MetaPublisherBlockListsResult } from '@lfx-one/shared/interfaces';
+import { emptyMetaCreateControlsDraft } from '@lfx-one/shared/utils';
+import { CampaignService } from '@services/campaign.service';
+import { Observable, of } from 'rxjs';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { MetaCreateControlsComponent } from './meta-create-controls.component';
+
+const LISTS: MetaPublisherBlockListsResult = { accountId: 'act_1', blockLists: [{ id: '7', name: 'Gambling' }], blockListCount: 1 };
+
+// The rules (what is sent, what holds Create, the block list labels) are tested in
+// campaign-meta-create-controls.utils.spec.ts; this spec only checks the wiring: each input reaches the model, and the
+// block lists are read only while brand safety shows.
+describe('MetaCreateControlsComponent', () => {
+  let fixture: ComponentFixture<MetaCreateControlsComponent>;
+  let getMetaPublisherBlockLists: ReturnType<typeof vi.fn<(slug: string) => Observable<MetaPublisherBlockListsResult>>>;
+
+  const query = (testId: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
+  const emit = (testId: string, event: string, value: unknown): void => {
+    fixture.debugElement.query(By.css(`[data-testid="${testId}"]`)).triggerEventHandler(event, value);
+    fixture.detectChanges();
+  };
+
+  function render(shown: { spendCap: boolean; brandSafety: boolean; advantageCreative: boolean }): void {
+    fixture.componentRef.setInput('projectSlug', 'tlf');
+    fixture.componentRef.setInput('shown', shown);
+    fixture.componentRef.setInput('controls', emptyMetaCreateControlsDraft());
+    fixture.detectChanges();
+  }
+
+  beforeEach(async () => {
+    getMetaPublisherBlockLists = vi.fn(() => of(LISTS));
+    await TestBed.configureTestingModule({
+      imports: [MetaCreateControlsComponent],
+      providers: [{ provide: CampaignService, useValue: { getMetaPublisherBlockLists } }],
+    }).compileComponents();
+    fixture = TestBed.createComponent(MetaCreateControlsComponent);
+  });
+
+  it('puts the spend cap, a level, a block list and Advantage+ on the model', () => {
+    render({ spendCap: true, brandSafety: true, advantageCreative: true });
+
+    expect(getMetaPublisherBlockLists).toHaveBeenCalledWith('tlf');
+    emit('meta-create-controls-spend-cap', 'valueChange', '500');
+    emit('meta-create-controls-level-FEED', 'valueChange', 'STRICT');
+    emit('meta-create-controls-block-lists', 'valuesChange', ['7']);
+    emit('meta-create-controls-advantage-toggle', 'checkedChange', true);
+    expect(fixture.componentInstance.controls()).toEqual({
+      spendCap: '500',
+      contentFilterLevels: { FEED: 'STRICT' },
+      excludedPublisherListIds: ['7'],
+      advantageCreative: true,
+    });
+    emit('meta-create-controls-level-FEED', 'valueChange', '');
+    expect(fixture.componentInstance.controls().contentFilterLevels).toEqual({});
+  });
+
+  it('reads no block lists and shows only the spend cap while brand safety is hidden', () => {
+    render({ spendCap: true, brandSafety: false, advantageCreative: false });
+
+    expect(getMetaPublisherBlockLists).not.toHaveBeenCalled();
+    expect(query('meta-create-controls-spend-cap')).not.toBeNull();
+    expect(query('meta-create-controls-brand-safety')).toBeNull();
+    expect(query('meta-create-controls-advantage')).toBeNull();
+  });
+});

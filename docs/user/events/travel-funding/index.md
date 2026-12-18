@@ -4,7 +4,7 @@ description: Request travel funding to attend a Linux Foundation event that is a
 audience: [all]
 product_area: Events
 tags: [events, travel-funding, travel-fund, attendance, reimbursement]
-last_updated: 2026-12-14
+last_updated: 2026-12-17
 intercom_collection: Events
 ---
 
@@ -166,9 +166,9 @@ Yes - Full Event Attendance is required in order to be reimbursed. If our onsite
 
 A link to `/events?tab=travel-funding&event=<event id>` opens the Travel Funding tab and starts an application for that event. If the event isn't accepting travel fund applications, the dialog stays on **Choose an Event** and a notification says **Event not found**, asking you to choose an event from the list instead.
 
-## Can't start an application?
+## Can't submit an application?
 
-If **New Funding Application** is disabled and a message says _Your account is missing the required Salesforce ID. Please contact support._, select **Contact Support** in the message. LFX support needs to fix your account before you can apply.
+**New Funding Application** is always available. If submitting your application shows _Your account is missing the required Salesforce ID. Please contact support._, select **Contact Support** in the message. LFX support needs to fix your account before your application can go through.
 
 ## Questions
 

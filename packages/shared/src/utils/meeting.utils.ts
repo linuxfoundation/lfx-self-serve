@@ -22,7 +22,7 @@ import {
 import { lfxColors } from '../constants/colors.constants';
 import { CommitteeMemberVotingStatus, MeetingType, RecurrenceType } from '../enums';
 import { PollStatus } from '../enums/poll.enum';
-import { isSameOccurrenceId, selectApplicableRsvp } from './rsvp-calculator.util';
+import { filterStaleRsvps, isSameOccurrenceId, selectApplicableRsvp, selectPreviousRsvp } from './rsvp-calculator.util';
 import type {
   BatchRegistrantOperationResponse,
   BuildMeetingOccurrenceRouteOptions,
@@ -1274,6 +1274,52 @@ export function getApplicableMeetingRsvp(meeting: Meeting | null | undefined): M
     return meeting.my_rsvp.scope === 'all' ? meeting.my_rsvp : null;
   }
   return selectApplicableRsvp(occurrenceId, [meeting.my_rsvp]);
+}
+
+/**
+ * The SEQUENCE of the newest invite that asked guests to answer again, if any reset recorded one.
+ * @description An answer the viewer has just saved answers the latest invite, so a save that came back
+ * without its own SEQUENCE can be treated as made at this one instead of being judged against the reset.
+ */
+export function getLatestResetSequence(meeting: Pick<Meeting, 'response_resets'>): number | undefined {
+  const sequences = (meeting.response_resets ?? [])
+    .map((reset) => reset.ics_sequence)
+    .filter((sequence): sequence is number => typeof sequence === 'number' && sequence > 0);
+  return sequences.length > 0 ? Math.max(...sequences) : undefined;
+}
+
+/**
+ * The occurrence an answer is checked against for staleness after a schedule change. A recurring meeting uses the
+ * occurrence {@link resolveRsvpOccurrenceId} resolves (none for a series view, which is never judged stale). A
+ * non-recurring meeting has exactly one occurrence, which starts at the meeting start, so answers to it are checked
+ * against that date even though no occurrence id is ever named.
+ *
+ * Use it for staleness checks only: answer selection still takes {@link resolveRsvpOccurrenceId}, because a one-off
+ * meeting's answers are stored without an occurrence id.
+ */
+export function resolveRsvpFreshnessOccurrenceId(
+  meeting: Meeting,
+  options?: { occurrence?: MeetingOccurrence | null; occurrenceId?: string | null }
+): string | undefined {
+  const resolved = resolveRsvpOccurrenceId(meeting, options);
+  if (resolved || meeting.recurrence) return resolved;
+  const startMs = Date.parse(meeting.start_time);
+  return Number.isFinite(startMs) ? String(startMs) : undefined;
+}
+
+/**
+ * {@link selectApplicableRsvp} over a meeting's answers, ignoring the ones a schedule change has made stale for the
+ * occurrence. Takes the meeting so a one-off meeting is judged against its own start (see
+ * {@link resolveRsvpFreshnessOccurrenceId}).
+ */
+export function selectMeetingRsvp(meeting: Meeting, occurrenceId: string | null | undefined, rsvps: MeetingRsvp[]): MeetingRsvp | null {
+  const fresh = filterStaleRsvps(rsvps, occurrenceId || resolveRsvpFreshnessOccurrenceId(meeting), meeting.response_resets);
+  return selectApplicableRsvp(occurrenceId, fresh);
+}
+
+/** {@link selectPreviousRsvp} for a meeting: the answer a schedule change made stale for the occurrence, if any. */
+export function selectMeetingPreviousRsvp(meeting: Meeting, occurrenceId: string | null | undefined, rsvps: MeetingRsvp[]): MeetingRsvp | null {
+  return selectPreviousRsvp(occurrenceId || resolveRsvpFreshnessOccurrenceId(meeting), rsvps, meeting.response_resets);
 }
 
 /**

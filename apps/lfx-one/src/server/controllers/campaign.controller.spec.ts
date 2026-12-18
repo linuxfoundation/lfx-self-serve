@@ -50,6 +50,8 @@ import {
   NEWSLETTER_BRIEF_UNCONFIRMED_MESSAGE,
   META_LEAD_FORMS_ACCESS_UNAVAILABLE_CODE,
   META_LEAD_FORMS_RESTRICTED_CODE,
+  META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_CODE,
+  META_PUBLISHER_BLOCK_LISTS_RESTRICTED_CODE,
   REDDIT_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE,
   REDDIT_CUSTOM_AUDIENCES_RESTRICTED_CODE,
   CAMPAIGN_TWITTER_WEB_EVENT_TAG_ENV,
@@ -1446,6 +1448,8 @@ describe('CampaignController.createCampaign cutover', () => {
         // three silently unscheduled.
         startDate: '2026-04-01',
         endDate: '2026-04-30',
+        // Display's single ad group is named by the Targeting choice, Prospecting by default (#7400).
+        ...(channel === 'display' ? { displayAdGroupName: 'Prospecting' } : {}),
       });
     }
   );
@@ -3028,6 +3032,64 @@ describe('CampaignController.createCampaign cutover', () => {
 
       expect(await sendWith({ leadFormId: '1234567890123456' })).toBeNull();
       expect(refusal()).toMatchObject({ code: META_LEAD_FORMS_ACCESS_UNAVAILABLE_CODE });
+    });
+  });
+
+  /**
+   * The Meta spend cap, brand safety and Advantage+ creative (#7418), wiring only: the rules are table-tested in
+   * campaign-meta-create-controls.utils.spec.ts. Refused while off (never dropped), block lists answered on
+   * `global_marketing_ops`, and the checked fields forwarded compacted.
+   */
+  describe('meta create controls', () => {
+    async function sendWith(extra: Record<string, unknown>): Promise<Record<string, unknown> | null> {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+      const metaConfig = {
+        budgetUsd: 250,
+        lifetimeBudget: false,
+        startDate: '2026-01-01',
+        endDate: '2026-02-01',
+        geoTargets: ['US'],
+        variants: [{ primaryText: 'p', headline: 'h' }],
+        objective: 'traffic',
+        ...extra,
+      };
+      await controller.createCampaign(buildReq({ platforms: ['meta-ads'], metaConfig }, { project: 'tlf', brief_id: 'b-1' }), res, next);
+      return createCampaigns.mock.calls.length > 0 ? (envelopeFor(createCampaigns)['metaConfig'] as Record<string, unknown>) : null;
+    }
+
+    beforeEach(() => {
+      isServerFeatureEnabled.mockImplementation(() => true);
+    });
+
+    it('refuses a spend cap with a 400 while it is off, creating nothing', async () => {
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaSpendCap);
+
+      expect(await sendWith({ spendCap: 500 })).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.spendCap');
+    });
+
+    it('forwards the checked controls compacted, asking global_marketing_ops only for block lists', async () => {
+      expect(await sendWith({ spendCap: 500, advantageCreative: false, brandSafety: { contentFilterLevels: ['feed_strict'] } })).toMatchObject({
+        spendCap: 500,
+        brandSafety: { contentFilterLevels: ['FEED_STRICT'] },
+      });
+      expect(envelopeFor(createCampaigns)['metaConfig']).not.toHaveProperty('advantageCreative');
+      expect(personaDetectionService.checkProjectGlobalMarketingOpsStrict).not.toHaveBeenCalled();
+    });
+
+    it('refuses block lists from a caller without global_marketing_ops with the coded 403, creating nothing', async () => {
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValueOnce(false);
+
+      expect(await sendWith({ brandSafety: { excludedPublisherListIds: ['7'] } })).toBeNull();
+      expect(vi.mocked(next).mock.calls[0]?.[0]).toMatchObject({ code: META_PUBLISHER_BLOCK_LISTS_RESTRICTED_CODE });
+    });
+
+    it('answers block lists with the coded 503 when the access check cannot be made, creating nothing', async () => {
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockRejectedValueOnce(new Error('access check unavailable'));
+
+      expect(await sendWith({ brandSafety: { excludedPublisherListIds: ['7'] } })).toBeNull();
+      expect(vi.mocked(next).mock.calls[0]?.[0]).toMatchObject({ code: META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_CODE });
     });
   });
 
@@ -4949,6 +5011,7 @@ describe('CampaignController.createCampaign cutover', () => {
       callExtensions: [{ countryCode: 'US', phoneNumber: '+1 415 555 0100' }],
       promotions: [{ promotionTarget: 'Conference passes', discountPercent: 25 }],
       prices: [{ type: 'EVENTS', offerings: [{ header: 'Standard', description: 'Two days', amount: 499, currencyCode: 'USD' }] }],
+      leadForms: [{ businessName: 'Example Foundation', fields: ['EMAIL'] }],
       biddingStrategy: 'MAXIMIZE_CONVERSIONS',
       cpcBid: 2.5,
       targetCpa: 40,
@@ -4970,6 +5033,8 @@ describe('CampaignController.createCampaign cutover', () => {
       negativeKeywords: [{ text: 'free tickets', matchType: 'Exact' }],
       sharedNegativeKeywordLists: ['customers/1234567890/sharedSets/11223344'],
       searchPartners: true,
+      displayOptimizedTargeting: true,
+      performanceMaxFinalUrlExpansion: true,
       excludedPlacements: ['spam.example'],
       displayAdGroups: [{ name: 'Retargeting', creative: { headlines: ['Join us this spring'] } }],
       searchAssets: { businessName: 'Example Foundation' },
@@ -4996,6 +5061,17 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(error.field).toBe(field);
       expect(error.message).toContain(`Google ${label} cannot be applied`);
       expect(error.message).toContain(`omit ${field}`);
+    });
+
+    // Pinned by name, because the table above is derived from the list and so cannot notice an entry missing from it.
+    it('refuses a Search lead form while the cutover is dark rather than creating the campaign without it (#7420)', async () => {
+      isServerFeatureEnabled.mockReturnValue(false);
+      legacyServes();
+
+      await controller.createCampaign(buildReq(googleBody({ leadForms: NON_EMPTY['leadForms'] }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+      expect(legacyCreate).not.toHaveBeenCalled();
+      expect(refusalFrom().field).toBe('leadForms');
     });
 
     // The table above sends each field on the default channel; this pins the request an operator actually
@@ -5186,11 +5262,31 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(refusalFrom().field).toBe(field);
     });
 
+    it.each(['displayOptimizedTargeting', 'performanceMaxFinalUrlExpansion'])(
+      'refuses %s true by name while the cutover is dark, so the legacy creator cannot drop it (#7421)',
+      async (field) => {
+        isServerFeatureEnabled.mockReturnValue(false);
+        legacyServes();
+
+        await controller.createCampaign(buildReq(googleBody({ [field]: true }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+        expect(legacyCreate).not.toHaveBeenCalled();
+        expect(refusalFrom().field).toBe(field);
+      }
+    );
+
     it('still serves searchPartners false on the legacy road, which asks for Google Search alone (#4991)', async () => {
       isServerFeatureEnabled.mockReturnValue(false);
       legacyServes();
 
-      await controller.createCampaign(buildReq(googleBody({ searchPartners: false }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+      await controller.createCampaign(
+        buildReq(googleBody({ searchPartners: false, displayOptimizedTargeting: false, performanceMaxFinalUrlExpansion: false }), {
+          project: 'tlf',
+          brief_id: 'b-1',
+        }),
+        res,
+        next
+      );
 
       expect(next).not.toHaveBeenCalled();
       expect(legacyCreate).toHaveBeenCalledTimes(1);
@@ -6829,6 +6925,24 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(fields).not.toContain('searchPartners');
     });
 
+    it('sends Display optimized targeting only when true on Display, and refuses it off Display (#7421)', async () => {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000007421', error: null });
+      await controller.createCampaign(
+        buildReq(googleBody({ campaignTypes: ['display'], displayOptimizedTargeting: true, performanceMaxFinalUrlExpansion: false }), {
+          project: 'tlf',
+          brief_id: 'b-1',
+        }),
+        res,
+        next
+      );
+      const config = (createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>)['googleAdsConfig'];
+      expect(config['displayOptimizedTargeting']).toBe(true);
+      expect(config).not.toHaveProperty('performanceMaxFinalUrlExpansion');
+
+      await controller.createCampaign(buildReq(googleBody({ displayOptimizedTargeting: true }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+      expect(refusalFrom()).toMatchObject({ field: 'displayOptimizedTargeting', message: expect.stringContaining('only on Display campaigns') });
+    });
+
     it.each([
       ['an over-wide headline among the first 15 kept', [...Array.from({ length: 14 }, (_, i) => `H${i}`), '日'.repeat(16)], true],
       ['an over-wide headline after 15 are kept', [...Array.from({ length: 15 }, (_, i) => `H${i}`), '日'.repeat(16)], false],
@@ -7383,6 +7497,26 @@ describe('CampaignController.createCampaign cutover', () => {
       await create({ googleTargeting: 'retargeting', demandGenAdGroups: [{ name: 'EU', creative: IMAGE }] });
       expect(next).not.toHaveBeenCalled();
       expect(config()).not.toHaveProperty('demandGenAdGroupName');
+    });
+  });
+
+  describe('Display ad group named by Targeting (#7400)', () => {
+    const AD = { headlines: ['Join us'] };
+    const create = async (fields: Record<string, unknown>): Promise<void> => {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000007400', error: null });
+      await controller.createCampaign(buildReq(googleBody({ campaignTypes: ['display'], ...fields } as never), { project: 'tlf', brief_id: 'b-1' }), res, next);
+    };
+    const config = (): Record<string, unknown> => envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>;
+
+    it("sends the Targeting label as the single ad group's name, and none beside named ad groups", async () => {
+      await create({ displayCreative: AD, googleTargeting: 'retargeting' });
+      expect(next).not.toHaveBeenCalled();
+      expect(config()['displayAdGroupName']).toBe('Retargeting');
+      createCampaigns.mockClear();
+
+      await create({ googleTargeting: 'retargeting', displayAdGroups: [{ name: 'EU', creative: AD }] });
+      expect(next).not.toHaveBeenCalled();
+      expect(config()).not.toHaveProperty('displayAdGroupName');
     });
   });
 
@@ -8223,6 +8357,28 @@ describe('CampaignController.createCampaign cutover', () => {
 
       expect(createCampaigns).not.toHaveBeenCalled();
       expect(refusalFrom()).toMatchObject({ statusCode: 400, field: 'callToActionText', message: expect.stringContaining('does not accept') });
+    });
+
+    // #7376, #7377: campaign-service refuses a repeated headline or a malformed or repeated pasted image URL only after
+    // Create; the BFF names it first through the shared judge the Implement tab holds Create on.
+    it.each([
+      [
+        'a Display headline repeated in another case',
+        { campaignTypes: ['display'], displayCreative: { headlines: ['Join us', 'JOIN US'] } },
+        'displayCreative.headlines',
+        'Display ad: Headline 2 repeats an earlier one',
+      ],
+      [
+        'a Performance Max image URL that is not https',
+        { campaignTypes: ['performance-max'], performanceMaxCreative: { marketingImages: ['http://cdn.example.org/a.png'] } },
+        'performanceMaxCreative.marketingImages',
+        'Performance Max asset group: Entry 1 in',
+      ],
+    ])('refuses %s by name, creating nothing', async (_label, overrides, field, cause) => {
+      await controller.createCampaign(buildReq(googleBody(overrides), { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({ statusCode: 400, field, message: expect.stringContaining(cause) });
     });
 
     it('sends a listed Demand Gen image call to action unchanged', async () => {
@@ -10451,6 +10607,36 @@ describe('CampaignController.createCampaign cutover', () => {
     offerings: [priceRow('Standard'), priceRow('Student'), priceRow('Virtual')],
     ...overrides,
   });
+  const leadForm = (overrides: Record<string, unknown> = {}) => ({
+    businessName: 'Linux Foundation',
+    headline: 'Join the event',
+    description: 'Get the schedule and updates.',
+    callToActionType: 'SIGN_UP',
+    callToActionDescription: 'Get event updates',
+    privacyPolicyUrl: 'https://events.example.org/privacy',
+    fields: ['FULL_NAME', 'EMAIL'],
+    ...overrides,
+  });
+
+  it('dispatches a Search lead form under leadForms, trimmed, its blank optionals omitted and its privacy URL untagged (#7420)', async () => {
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-0000000000b4', error: null });
+
+    await controller.createCampaign(
+      buildReq(
+        googleBody({ leadForms: [leadForm({ headline: ' Join the event ', fields: [' EMAIL '], postSubmitHeadline: '', desiredIntent: 'HIGH_INTENT' })] }),
+        {
+          project: 'tlf',
+          brief_id: 'b-1',
+        }
+      ),
+      res,
+      next
+    );
+
+    expect(next).not.toHaveBeenCalled();
+    const config = envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>;
+    expect(config['leadForms']).toEqual([leadForm({ fields: ['EMAIL'], desiredIntent: 'HIGH_INTENT' })]);
+  });
 
   it("dispatches all three lists under campaign-service's own keys, normalised the way upstream normalises them", async () => {
     createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-0000000000b1', error: null });
@@ -10559,6 +10745,7 @@ describe('CampaignController.createCampaign cutover', () => {
     ['callExtensions', 20, (i: number) => call(`+1 415 555 01${String(i).padStart(2, '0')}`), 'call extensions'],
     ['promotions', 20, (i: number) => promotion(`Pass ${i}`), 'promotions'],
     ['prices', 10, () => priceTable(), 'price extensions'],
+    ['leadForms', 1, () => leadForm(), 'lead forms'],
   ])('dispatches %s at the cap and refuses one more on the RAW count, before any entry is read', async (field, max, make, noun) => {
     createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-0000000000b3', error: null });
     const atCap = Array.from({ length: max }, (_, i) => (make as (i: number) => unknown)(i));
@@ -10579,6 +10766,7 @@ describe('CampaignController.createCampaign cutover', () => {
     ['callExtensions', [call()], 'call extensions'],
     ['promotions', [promotion()], 'promotions'],
     ['prices', [priceTable()], 'price extensions'],
+    ['leadForms', [leadForm()], 'lead forms'],
   ])('refuses %s on a non-Search channel by name, because upstream refuses the whole create there', async (field, list, noun) => {
     await controller.createCampaign(buildReq(googleBody({ campaignTypes: ['demand-gen'], [field]: list }), { project: 'tlf', brief_id: 'b-1' }), res, next);
 
@@ -10593,6 +10781,7 @@ describe('CampaignController.createCampaign cutover', () => {
     ['a promotion discount sent as text, which the Go decode refuses', { promotions: [promotion('Passes', { discountPercent: '25' })] }, 'promotions'],
     ['a price table whose rows are not a list', { prices: [priceTable({ offerings: priceRow('A') })] }, 'prices'],
     ['a price row amount sent as text', { prices: [priceTable({ offerings: [priceRow('A', { amount: '499' }), priceRow('B'), priceRow('C')] })] }, 'prices'],
+    ['lead form questions that are not text', { leadForms: [leadForm({ fields: [1] })] }, 'leadForms'],
   ])('refuses %s by shape rather than coercing it', async (_label, overrides, field) => {
     await controller.createCampaign(buildReq(googleBody(overrides), { project: 'tlf', brief_id: 'b-1' }), res, next);
 
@@ -10619,6 +10808,7 @@ describe('CampaignController.createCampaign cutover', () => {
     ],
     ['a two-row price table', { prices: [priceTable({ offerings: [priceRow('A'), priceRow('B')] })] }, 'prices', 'price extension 1: It has 2 rows'],
     ['a price table with no language', { prices: [priceTable({ languageCode: '  ' })] }, 'prices', 'no language code'],
+    ['a lead form with no privacy policy', { leadForms: [leadForm({ privacyPolicyUrl: ' ' })] }, 'leadForms', 'lead form 1: Enter the privacy policy URL'],
   ])('names %s instead of letting Google refuse it opaquely', async (_label, overrides, field, expected) => {
     await controller.createCampaign(buildReq(googleBody(overrides), { project: 'tlf', brief_id: 'b-1' }), res, next);
 

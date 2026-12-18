@@ -3,6 +3,7 @@
 
 import {
   ALLOWED_FILE_TYPES,
+  COMMITTEE_INVITE_ACCOUNT_RECONCILE_MAX_ITEMS,
   DOCUMENT_DELETE_TYPES,
   COMMITTEE_DOCUMENT_NAME_MAX_LENGTH,
   DOCUMENT_UPDATE_TYPES,
@@ -12,6 +13,7 @@ import { MeetingVisibility } from '@lfx-one/shared/enums';
 import {
   AcceptCommitteeInviteRequest,
   CommitteeCreateData,
+  CommitteeInviteAccountReconcileResponse,
   CommitteeMemberAccountLookupResponse,
   CommitteeOrganizationReference,
   CommitteeUpdateData,
@@ -616,6 +618,65 @@ export class CommitteeController {
       logger.success(req, 'lookup_committee_member_account', startTime, { committee_id: id, found: result !== null });
 
       const response: CommitteeMemberAccountLookupResponse = { result };
+      res.json(response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /committees/:id/invites/account-reconcile
+   *
+   * After a direct add, revokes this group's pending invites that belong to the same LF account as an added
+   * member under another verified email (#7277). Only the group's writers may call it, and the body is
+   * validated before `assertCommitteeWrite`. The response is counts only, never an email or username, and
+   * the emails are never logged.
+   */
+  public async reconcileCommitteeInviteAccounts(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { id } = req.params;
+    const startTime = logger.startOperation(req, 'reconcile_committee_invite_accounts', { committee_id: id });
+
+    try {
+      const fail = (field: string, message: string): void =>
+        next(
+          ServiceValidationError.forField(field, message, {
+            operation: 'reconcile_committee_invite_accounts',
+            service: 'committee_controller',
+            path: req.path,
+          })
+        );
+
+      if (!id || !isUuid(id)) {
+        fail('id', 'Committee ID must be a valid UUID');
+        return;
+      }
+
+      const memberEmails = this.parseReconcileList(req.body?.member_emails, isEmailShape);
+      if (!memberEmails) {
+        fail('member_emails', `member_emails must list 1 to ${COMMITTEE_INVITE_ACCOUNT_RECONCILE_MAX_ITEMS} full email addresses`);
+        return;
+      }
+
+      const inviteUids = this.parseReconcileList(req.body?.invite_uids, isUuid);
+      if (!inviteUids) {
+        fail('invite_uids', `invite_uids must list 1 to ${COMMITTEE_INVITE_ACCOUNT_RECONCILE_MAX_ITEMS} invite UUIDs`);
+        return;
+      }
+
+      await assertCommitteeWrite(req, id, 'reconcile_committee_invite_accounts');
+
+      const { revoked, unresolved, failed } = await this.committeeService.reconcileAccountInvites(req, id, memberEmails, inviteUids);
+
+      logger.success(req, 'reconcile_committee_invite_accounts', startTime, {
+        committee_id: id,
+        member_count: memberEmails.length,
+        invite_count: inviteUids.length,
+        revoked,
+        unresolved,
+        failed,
+      });
+
+      const response: CommitteeInviteAccountReconcileResponse = { revoked, unresolved, failed };
       res.json(response);
     } catch (error) {
       next(error);
@@ -1883,5 +1944,16 @@ export class CommitteeController {
     } catch (error) {
       next(error);
     }
+  }
+
+  /**
+   * A reconcile body list (#7277): an array of 1 to `COMMITTEE_INVITE_ACCOUNT_RECONCILE_MAX_ITEMS` strings that
+   * each pass `isValid`, or `null` for anything else.
+   */
+  private parseReconcileList(value: unknown, isValid: (entry: string) => boolean): string[] | null {
+    if (!Array.isArray(value) || value.length === 0 || value.length > COMMITTEE_INVITE_ACCOUNT_RECONCILE_MAX_ITEMS) {
+      return null;
+    }
+    return value.every((entry) => typeof entry === 'string' && isValid(entry)) ? (value as string[]) : null;
   }
 }

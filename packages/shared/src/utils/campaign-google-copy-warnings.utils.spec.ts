@@ -3,8 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { GoogleCopyWarningInput } from '../interfaces/campaign.interface';
-import { googleCopyWarnings } from './campaign-google-copy-warnings.utils';
+import { GoogleCopyWarningInput, GoogleDisplayCopyWarningAd } from '../interfaces/campaign.interface';
+import { googleCopyWarnings, googleDisplayCopyWarnings } from './campaign-google-copy-warnings.utils';
 
 const SEARCH_WIDTHS = { headline: 30, description: 90, path: 15 };
 
@@ -124,6 +124,16 @@ describe('googleCopyWarnings', () => {
     expect(warning?.message).toBe(`"${line}" uses a short form ("${clipped}"). Spell it out.`);
   });
 
+  it('reads a word capitalized only because a sentence starts there as an ordinary word', () => {
+    const warnings = googleCopyWarnings({
+      eventName: 'KubeCon',
+      headlines: ['Hands-On Workshops Daily'],
+      descriptions: ['Join us in Paris.  Workshops daily with the maintainers.'],
+      widths: SEARCH_WIDTHS,
+    });
+    expect(warnings.map((warning) => warning.rule)).toContain('restates-headline');
+  });
+
   it('leaves audience-standard short forms and a spelled-out month alone', () => {
     expect(rules(strongWith({ headlines: ['AI, MCP and API Sessions', 'North America, October 22'], descriptions: [] }))).not.toContain('clipped');
   });
@@ -178,5 +188,109 @@ describe('googleCopyWarnings', () => {
 
   it('reads nothing from empty or non-text lines', () => {
     expect(googleCopyWarnings({ eventName: '', headlines: ['', '  ', 3], descriptions: [null], widths: SEARCH_WIDTHS })).toEqual([]);
+  });
+});
+
+describe('googleDisplayCopyWarnings (#7399)', () => {
+  const WIDTHS = { headline: 30, longHeadline: 90, description: 90 };
+  const FULL_LONG = 'Join the engineers building agentic AI and MCP systems at AGNTCon in San Francisco';
+  const AD = {
+    headlines: ['Register for AGNTCon 2027', 'Hands-On MCP Workshops Await'],
+    longHeadline: FULL_LONG,
+    descriptions: ['Learn to build, secure and scale AI agents in production from the teams who ship them.'],
+  };
+  const MAX_COUNTS = { headline: 5, description: 5 };
+  const judge = (ads: GoogleDisplayCopyWarningAd[]) =>
+    googleDisplayCopyWarnings({ eventName: 'AGNTCon + MCPCon North America 2027', ads, widths: WIDTHS, maxCounts: MAX_COUNTS });
+
+  it('leaves a well-written ad alone', () => {
+    expect(judge([{ creative: AD }])).toEqual([]);
+  });
+
+  it.each([
+    ['a clipped long headline', { longHeadline: 'Join the engineers building agentic AI and MCP systems at AGNTCon NA in San Francisco' }, 'clipped'],
+    [
+      'a job promise in the long headline',
+      { longHeadline: 'Get hired by the teams building agentic AI and MCP systems at AGNTCon San Francisco' },
+      'job-promise',
+    ],
+    ['a short long headline', { longHeadline: 'Join us at AGNTCon' }, 'under-cap'],
+    ['near-duplicate headlines', { headlines: ['Register for AGNTCon 2027', 'Register for MCPCon 2027'] }, 'near-duplicate'],
+    [
+      'a description that repeats a headline',
+      { descriptions: ['Hands-on workshops await you, with maintainers on hand to answer questions all day long.'] },
+      'restates-headline',
+    ],
+  ])('flags %s', (_label, change, rule) => {
+    expect(judge([{ creative: { ...AD, ...change } }]).map((warning) => warning.rule)).toContain(rule);
+  });
+
+  it('judges a long headline for length only when its width is given', () => {
+    const rules = (widths: GoogleCopyWarningInput['widths']): string[] =>
+      googleCopyWarnings({ eventName: '', headlines: [], descriptions: [], longHeadlines: ['Join us'], widths }).map((warning) => warning.rule);
+    expect(rules({ headline: 30, description: 90 })).toEqual([]);
+    expect(rules({ headline: 30, description: 90, longHeadline: 90 })).toEqual(['under-cap']);
+  });
+
+  it('names the long headline limit only when the ad has one', () => {
+    const message = (longHeadline: unknown): string | undefined =>
+      judge([{ creative: { ...AD, longHeadline, descriptions: ['Short line.'] } }]).find((warning) => warning.rule === 'under-cap')?.message;
+    expect(message('Join us')).toContain('long headlines under 80 of 90');
+    expect(message(undefined)).not.toContain('long headlines');
+  });
+
+  it('asks for distinct alternatives, since a display ad tries its headlines in one slot', () => {
+    const message = judge([{ creative: { ...AD, headlines: ['Register for AGNTCon 2027', 'Register for MCPCon 2027'] } }]).find(
+      (warning) => warning.rule === 'near-duplicate'
+    )?.message;
+    expect(message).toContain('tries them as alternatives');
+    expect(message).not.toContain('side by side');
+  });
+
+  it('flags a description that repeats only the long headline', () => {
+    const description = 'Meet the engineers building agentic systems, then stay for the evening reception.';
+    expect(judge([{ creative: { ...AD, descriptions: [description] } }]).map((warning) => warning.message)).toContain(
+      `Description "${description}" repeats the long headline "${FULL_LONG}". Give it a different reason to register.`
+    );
+  });
+
+  it('skips a list over its count but still judges the rest of the ad', () => {
+    const headlines = Array.from({ length: 6 }, (_, i) => `Register for AGNTCon 2027 day ${i}`);
+    const rules = judge([{ creative: { ...AD, headlines, longHeadline: 'Get hired' } }]).map((warning) => warning.rule);
+    expect(rules).not.toContain('near-duplicate');
+    expect(rules).toContain('job-promise');
+    const descriptions = Array.from({ length: 6 }, () => 'Hands-on workshops await you, with maintainers on hand to answer questions.');
+    expect(judge([{ creative: { ...AD, descriptions } }]).map((warning) => warning.rule)).not.toContain('restates-headline');
+  });
+
+  it('skips a line over its width, leaving it to the field validation', () => {
+    const tooWide = `Get hired ${'and grow '.repeat(20)}`;
+    const rules = (change: Record<string, unknown>): string[] => judge([{ creative: { ...AD, ...change } }]).map((warning) => warning.rule);
+    expect(rules({ longHeadline: tooWide })).not.toContain('job-promise');
+    expect(rules({ descriptions: [tooWide] })).not.toContain('job-promise');
+    expect(rules({ headlines: ['Register for AGNTCon 2027', tooWide] })).not.toContain('job-promise');
+    expect(rules({ longHeadline: 'Get hired by the teams building agentic AI and MCP systems at AGNTCon San Francisco' })).toContain('job-promise');
+  });
+
+  it("judges each named ad group's ad, its warnings led by its position and name", () => {
+    const warnings = judge([
+      { groupName: 'Prospecting', creative: AD },
+      { groupName: ' ', creative: { ...AD, longHeadline: 'Join us at AGNTCon' } },
+      { groupName: 'EU', creative: { ...AD, headlines: ['Get hired'] } },
+    ]);
+    expect(warnings.map((warning) => warning.message.split(': ')[0])).toEqual(['Ad group 2', 'Ad group 3 (EU)', 'Ad group 3 (EU)']);
+  });
+
+  it("reads an ad that is not an object as no copy, and leaves a course's ads alone", () => {
+    expect(judge([{ creative: null }, { creative: ['x'] }, { groupName: 'A', creative: 'x' }])).toEqual([]);
+    expect(
+      googleDisplayCopyWarnings({
+        programType: 'education',
+        eventName: '',
+        ads: [{ creative: { ...AD, longHeadline: 'Short' } }],
+        widths: WIDTHS,
+        maxCounts: MAX_COUNTS,
+      })
+    ).toEqual([]);
   });
 });

@@ -189,6 +189,9 @@ export const ADOPT_PLATFORM_CAMPAIGN_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
  */
 export const META_AD_SET_ID_PATTERN = /^[1-9][0-9]{0,31}$/;
 
+/** A Meta ad id: the same shape (`toggle-meta-ad-status` `ad_id`), interpolated into the upstream path too. */
+export const META_AD_ID_PATTERN = META_AD_SET_ID_PATTERN;
+
 /** The ad-set statuses `toggle-meta-ad-set-status` accepts, in Meta's own vocabulary. */
 export const META_AD_SET_STATUSES: ReadonlySet<MetaAdSetStatus> = new Set<MetaAdSetStatus>(['ACTIVE', 'PAUSED']);
 
@@ -260,6 +263,35 @@ export const META_AD_SET_STATUS_UNCONFIRMED_OUTCOME: CampaignLeverUnconfirmedOut
   message: META_AD_SET_STATUS_OUTCOME_UNCONFIRMED,
   marker: /\bunconfirmed\b|\bstatus was changed\b/i,
 };
+
+/**
+ * The `code` the BFF answers when ONE AD's status change (`toggle-meta-ad-status`) may or may not
+ * have reached Meta. The per-ad lever answers with the ad-set lever's words ("unconfirmed", "the
+ * ad's status was changed on Meta, but ..."), so it is classified with the same marker.
+ */
+export const META_AD_STATUS_UNCONFIRMED_CODE = 'META_AD_STATUS_UNCONFIRMED';
+
+/** What the BFF says alongside `META_AD_STATUS_UNCONFIRMED_CODE`. */
+export const META_AD_STATUS_OUTCOME_UNCONFIRMED =
+  'The ad status change could not be confirmed and may or may not have been applied. Reload the ads to verify before retrying.';
+
+/** How the BFF classifies a failed per-ad status change: the ad-set lever's marker, the ad's words. */
+export const META_AD_STATUS_UNCONFIRMED_OUTCOME: CampaignLeverUnconfirmedOutcome = {
+  code: META_AD_STATUS_UNCONFIRMED_CODE,
+  message: META_AD_STATUS_OUTCOME_UNCONFIRMED,
+  marker: META_AD_SET_STATUS_UNCONFIRMED_OUTCOME.marker,
+};
+
+/**
+ * The `code` the BFF answers when an ad's status change is CONFIRMED on Meta but campaign-service
+ * could not confirm its deliberate-pause record (its answered 503 says it "could not be confirmed",
+ * matched by `META_AD_SET_PAUSE_RECORD_UNCONFIRMED_MARKER`).
+ */
+export const META_AD_PAUSE_RECORD_UNCONFIRMED_CODE = 'META_AD_PAUSE_RECORD_UNCONFIRMED';
+
+/** What the BFF says alongside `META_AD_PAUSE_RECORD_UNCONFIRMED_CODE`. */
+export const META_AD_PAUSE_RECORD_OUTCOME_UNCONFIRMED =
+  "The ad's status on Meta is as requested, but whether the campaign's deliberate-pause record was updated could not be confirmed. Reload the ads and check Deliberately paused before resuming the campaign.";
 
 /** How the BFF classifies a failed keyword removal: the unconfirmed arm says "are unconfirmed", the definite one "could not be removed". */
 export const KEYWORD_TARGETING_REMOVAL_UNCONFIRMED_OUTCOME: CampaignLeverUnconfirmedOutcome = {
@@ -377,14 +409,6 @@ export const CAMPAIGN_EMAIL_CHANNEL_PLATFORM = 'hubspot';
 export const CAMPAIGN_EMAIL_CHANNEL_LABEL = 'HubSpot email';
 
 /**
- * Platforms whose metrics read reports cost in USD whatever the ad account bills in: LinkedIn, whose
- * Ad Analytics `costInUsd` campaign-service converts to micros. Every other platform reports the ad
- * account's own currency (Google Ads, Meta, Microsoft, Reddit's "microcurrency", X's
- * `billed_charge_local_micro`), which the read does not name.
- */
-export const CAMPAIGN_USD_COST_PLATFORMS: ReadonlySet<string> = new Set(['linkedin-ads']);
-
-/**
  * What the live Conversions counter says when campaign-service reports no total
  * (lfx-v2-campaign-service#175). `unavailable` names the platform, see
  * `CAMPAIGN_CONVERSIONS_PLATFORM_NAMES`.
@@ -401,9 +425,21 @@ export const CAMPAIGN_CONVERSIONS_STATUS_REASONS = {
  */
 export const CAMPAIGN_CONVERSIONS_PLATFORM_NAMES: Readonly<Record<string, string>> = CAMPAIGN_PLATFORM_SHORT_NAMES;
 
-/** The live cost counter's label, by what the platform's read reports cost in. */
+/**
+ * What a LinkedIn amount is labelled with when its read names no currency (#7397): the amount may be
+ * the account's own currency or, from a campaign-service before #825, USD, so the label claims neither.
+ */
+export const LINKEDIN_UNNAMED_CURRENCY = 'currency not reported';
+/** The live Cost label for a LinkedIn amount whose currency the read did not name. */
+export const LINKEDIN_UNNAMED_COST_LABEL = `Cost (${LINKEDIN_UNNAMED_CURRENCY})`;
+/** How many LinkedIn settings reads the Optimize tab's bid-currency cache keeps in flight at once (#7397). */
+export const LINKEDIN_BID_CURRENCY_READ_CONCURRENCY = 3;
+
+/**
+ * The live cost counter's label when the read names no currency. LinkedIn's names its own
+ * (`linkedInLiveCostLabel`); every other platform reports the ad account's currency unnamed.
+ */
 export const CAMPAIGN_LIVE_COST_LABELS = {
-  usd: 'Cost (USD)',
   account: 'Cost (ad account currency)',
 } as const;
 
@@ -899,6 +935,26 @@ export const META_AD_UNLISTED_NOTE = 'Not listed by Meta (deleted, archived, or 
 
 /** The creative cell when neither the creative's name nor its id is reported. */
 export const META_AD_CREATIVE_NOT_REPORTED = 'Creative not reported';
+
+/**
+ * What the panel says when an ad's change may or may not have reached Meta. Never retried here. It
+ * does not claim the re-read landed: the Ads section may still be loading, have failed, or be collapsed.
+ */
+export const META_AD_UNCONFIRMED_MESSAGE =
+  "The ad status change may or may not have been applied — reload to verify. The ads are re-read below: expand the ad set and check the ad's status and Deliberately paused there (Retry if the read fails) before trying again.";
+
+/** What the panel says for a 412 on an ad's change: nothing was changed. */
+export const META_AD_CONFLICT_MESSAGE =
+  'This campaign changed since it was loaded, and nothing was changed. The ads are re-read below; refresh the campaign list before trying again.';
+
+/** What the panel says for a refusal of an ad's change whose response carried no readable message. */
+export const META_AD_FAILURE_FALLBACK = "The ad's status could not be changed.";
+
+/** Why a paused ad outside the ad set created here offers no Resume: campaign-service activates only that ad set's ads. */
+export const META_AD_RESUME_ELSEWHERE_REASON = 'Only ads of the ad set created here can be resumed here; resume this one in Meta Ads Manager.';
+
+/** Why an ad offers no action (deleted, archived, unreported, or no longer listed by Meta). */
+export const META_AD_NO_ACTION_REASON = 'This ad cannot be paused or resumed.';
 
 // --- Keyword targeting panel (Reddit and X) ----------------------------------
 

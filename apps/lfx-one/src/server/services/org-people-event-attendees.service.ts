@@ -39,6 +39,7 @@ import {
 } from '@lfx-one/shared/utils';
 
 import { toIsoDate } from '../helpers/date-format.helper';
+import { displayText } from '../helpers/display-text.helper';
 import { distinctFoundationOptions, orgEventsAttendeePredicate, orgEventsRangeWindow, orgEventsSpeakerPredicate } from '../helpers/org-events-filters.helper';
 import { orgPeopleContactColumn, orgPeopleKeyColumn, orgPeopleQueryOptions, orgPeopleTable } from '../helpers/org-people-source.helper';
 import { SnowflakeService } from './snowflake.service';
@@ -223,12 +224,6 @@ export class OrgPeopleEventAttendeesService {
 
     return { detailRows: detail.rows, foundationRows: foundations.rows, eventRows: events.rows };
   }
-}
-
-/** A name or title for display: trimmed, `null` when empty or when it holds an address — no email reaches the client, whatever the warehouse sent. */
-function displayText(value: string | null): string | null {
-  const text = value?.trim();
-  return text && !text.includes('@') ? text : null;
 }
 
 /**

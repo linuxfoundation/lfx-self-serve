@@ -15,11 +15,8 @@ import type {
   AccessCheckRequest,
   B2bOrgIndexedDoc,
   CdpCompanyAddressableRow,
-  CdpCompanyCachedContributionRow,
   CdpCompanyCachedProfile,
-  CdpCompanyContributionsRow,
   CdpCompanyErrorCode,
-  CdpCompanyEventsRow,
   CdpCompanyGroupsRow,
   CdpCompanyMeetingsRow,
   CdpCompanyPage,
@@ -32,7 +29,6 @@ import type {
   CdpDataSectionKey,
   CdpCompanyServiceResult,
   CdpOverviewCompany,
-  CdpCompanyTrainingRow,
   QueryServiceResponse,
 } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
@@ -52,7 +48,7 @@ import { buildCdpCompanyCacheKey, buildCdpProjectUidCacheKey, valkeyService } fr
  * `requireCdpAudience`, so each cache entry here is read and filled only for a caller in the audience.
  *
  * The cache holds unfiltered warehouse rows per CDP id (`cdp-company:v1:<id>:<section>`), shared across callers;
- * the per-caller `project#viewer` filter on Contributions and the top project runs after the cache and is never stored.
+ * the per-caller `project#viewer` filter on the top project runs after the cache and is never stored.
  * Each read is resolved per request, never from search results. A missing table answers 503
  * `SECTION_COULD_NOT_LOAD`, so the app degrades until the warehouse tables are built in production.
  */
@@ -202,27 +198,6 @@ export class CdpCompanyService {
           lastActiveMonth: profile.lastActiveMonth,
         });
       }
-      case 'contributions':
-        return this.readContributions(req, cdpId);
-      case 'events': {
-        const rows = await this.cachedRows<CdpCompanyEventsRow>(
-          cdpId,
-          'events',
-          'CDP_COMPANY_EVENTS',
-          'event_name, event_date, attendees',
-          'ORDER BY event_date DESC NULLS LAST, event_name'
-        );
-        return okSection({
-          rows: rows.map((row) => ({ eventName: row.EVENT_NAME?.trim() ?? '', eventDate: toIsoDate(row.EVENT_DATE), attendees: Number(row.ATTENDEES ?? 0) })),
-        });
-      }
-      case 'training': {
-        const [row] = await this.cachedRows<CdpCompanyTrainingRow>(cdpId, 'training', 'CDP_COMPANY_TRAINING', 'enrollments, certifications', 'LIMIT 1');
-        return okSection({
-          ...(row?.ENROLLMENTS != null ? { enrollments: Number(row.ENROLLMENTS) } : {}),
-          ...(row?.CERTIFICATIONS != null ? { certifications: Number(row.CERTIFICATIONS) } : {}),
-        });
-      }
       case 'meetings': {
         const rows = await this.cachedRows<CdpCompanyMeetingsRow>(
           cdpId,
@@ -258,65 +233,6 @@ export class CdpCompanyService {
       default:
         return notFound();
     }
-  }
-
-  /**
-   * Contributions rows for LF projects the caller passes `project#viewer` on, checked in one strict batch per
-   * request after the shared cache. An authorizer failure answers 503 `SECTION_COULD_NOT_VERIFY`; the project slug
-   * never reaches the wire.
-   */
-  private async readContributions(req: Request, cdpId: string): Promise<CdpCompanyServiceResult<CdpCompanySectionPayload>> {
-    const rows = await valkeyService.withCache<CdpCompanyCachedContributionRow[]>(
-      buildCdpCompanyCacheKey(cdpId, 'contributions'),
-      VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
-      async () => {
-        const raw = await this.readTable<CdpCompanyContributionsRow>(
-          'CDP_COMPANY_CONTRIBUTIONS',
-          'project_slug, project_name, repository_path, source, contributors, code_activities, commits, last_activity_date',
-          cdpId,
-          'ORDER BY code_activities DESC, project_name, repository_path'
-        );
-        return raw.flatMap((row) =>
-          row.PROJECT_SLUG
-            ? [
-                {
-                  projectSlug: row.PROJECT_SLUG,
-                  projectName: row.PROJECT_NAME?.trim() || row.PROJECT_SLUG,
-                  repositoryPath: row.REPOSITORY_PATH?.trim() || null,
-                  source: row.SOURCE?.trim() || null,
-                  contributors: Number(row.CONTRIBUTORS ?? 0),
-                  codeActivities: Number(row.CODE_ACTIVITIES ?? 0),
-                  commits: Number(row.COMMITS ?? 0),
-                  lastActivityDate: toIsoDate(row.LAST_ACTIVITY_DATE),
-                },
-              ]
-            : []
-        );
-      },
-      (value) => Array.isArray(value)
-    );
-
-    let viewable: Set<string>;
-    try {
-      viewable = await this.viewableProjectSlugs(req, [...new Set(rows.map((row) => row.projectSlug))]);
-    } catch (error) {
-      logger.warning(req, 'get_cdp_company_section', 'Contributions viewer check failed; CDP Contributions cannot be verified', { err: error });
-      return refused(503, CDP_COMPANY_ERROR_CODES.SECTION_COULD_NOT_VERIFY, 'could_not_verify');
-    }
-
-    return okSection({
-      rows: rows
-        .filter((row) => viewable.has(row.projectSlug))
-        .map(({ projectName, repositoryPath, source, contributors, codeActivities, commits, lastActivityDate }) => ({
-          projectName,
-          repositoryPath,
-          source,
-          contributors,
-          codeActivities,
-          commits,
-          lastActivityDate,
-        })),
-    });
   }
 
   /**

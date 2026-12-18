@@ -36,6 +36,7 @@ import type {
   RedditMonitorResponse,
   ReportBackedMonitorResponse,
 } from '@lfx-one/shared/interfaces';
+import { linkedInMonitorCount } from '@lfx-one/shared/utils/campaign-linkedin-monitor.utils';
 
 import { googleCampaignActionItem, withGoogleDisapprovedAdsActionItems } from '@lfx-one/shared/utils/campaign-google-monitor.utils';
 
@@ -150,9 +151,11 @@ export function toMetaMonitorResponse(payload: CampaignServiceAccountMonitor, ac
  *   campaign at 90.4% across the band the label already reports.
  * - `eventName` is derived from the campaign name exactly as the legacy engine derived it (the
  *   second ` | ` segment, else the whole name), because the panel shows it as the row title.
- * - `creatives` is always EMPTY: campaign-service does not read LinkedIn creative analytics. Each row
- *   therefore carries `creativesMeasured: false`, so the panel shows the count as not read rather than
- *   0, and the legacy HIGH "no ad creatives" item is never produced.
+ * - `creatives` is always EMPTY: campaign-service does not read per-creative analytics. It does read the
+ *   creative COUNT (`creative_count`, lfx-v2-campaign-service#825), for an active campaign where the
+ *   deployment enables it. `creativesMeasured` says whether it did: absent upstream is "Not read", never
+ *   0; a present 0 is a measured zero (campaign-service raises the "No ad creatives" item for it).
+ * - `leads` (#825) is passed on only when LinkedIn reported it, so an unreported count is not a 0.
  */
 export function toLinkedInMonitorResponse(payload: CampaignServiceAccountMonitor, accountLabel: string, pulledAt: string): LinkedInMonitorResponse {
   const body = toLegacyMonitorBody(payload);
@@ -165,12 +168,16 @@ export function toLinkedInMonitorResponse(payload: CampaignServiceAccountMonitor
     campaigns: body.campaigns.map((campaign, i) => {
       const row = rows[i];
       const pacingTrusted = !row.pacing_unknown && !row.fetch_failed;
+      const creativeCount = linkedInMonitorCount(row.creative_count);
+      const leads = linkedInMonitorCount(row.leads);
       return {
         ...campaign,
         eventName: campaign.campaignName.split(' | ')[1] ?? campaign.campaignName,
         pacingPct: pacingTrusted ? row.pacing_pct : 0,
         creatives: [],
-        creativesMeasured: false,
+        creativesMeasured: creativeCount !== undefined,
+        ...(creativeCount === undefined ? {} : { creativeCount }),
+        ...(leads === undefined ? {} : { leads }),
       };
     }),
   };

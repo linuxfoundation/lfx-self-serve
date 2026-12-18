@@ -137,7 +137,7 @@ describe('toMetaMonitorResponse / toRedditMonitorResponse', () => {
 });
 
 describe('toLinkedInMonitorResponse', () => {
-  it('keeps pacing unrounded, derives eventName as the legacy engine did, and reports no creatives', () => {
+  it('keeps pacing unrounded, derives eventName as the legacy engine did, and marks an unread creative count as not read', () => {
     const result = toLinkedInMonitorResponse(
       payload({
         campaigns: [
@@ -155,9 +155,26 @@ describe('toLinkedInMonitorResponse', () => {
     expect(result.campaigns[2].pacingLabel).toBeUndefined();
     expect(result.campaigns.map((c) => c.eventName)).toEqual(['KubeCon NA 2026', 'Brand awareness', 'OSS EU']);
     expect(result.campaigns.every((c) => c.creatives.length === 0)).toBe(true);
-    expect(result.campaigns.every((c) => c.creativesMeasured === false)).toBe(true);
+    // No creative_count upstream: not read, never 0.
+    expect(result.campaigns.every((c) => c.creativesMeasured === false && c.creativeCount === undefined)).toBe(true);
     expect(result.campaigns[0].pacingLabel).toBe('constrained');
     expect(result.accountTotals.campaignCount).toBe(1);
+  });
+
+  it('passes on a read creative count and reported leads, a present 0 included, and drops malformed ones (#7397)', () => {
+    const result = toLinkedInMonitorResponse(
+      payload({
+        campaigns: [row({ creative_count: 3, leads: 14 }), row({ creative_count: 0, leads: 0 }), row({ creative_count: -1, leads: 2.5 })],
+      }),
+      'LF LinkedIn',
+      PULLED_AT
+    );
+
+    expect(result.campaigns.map((c) => [c.creativesMeasured, c.creativeCount, c.leads])).toEqual([
+      [true, 3, 14],
+      [true, 0, 0],
+      [false, undefined, undefined],
+    ]);
   });
 
   it("keeps upstream's action-item order, which ranks MED between HIGH and LOW (#3018)", () => {

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { GoogleBriefEventFacts, GoogleDemandGenVideoSeedSource } from '../interfaces/campaign.interface';
+import { googleBriefBusinessNames } from './campaign-google-business-name.utils';
 import { googleDemandGenVideoCallToAction } from './campaign-google-demand-gen-video-cta.utils';
 import { googleDisplayLongHeadlineFallbacks, googleImageAdHeadlineSource, googlePerformanceMaxLongHeadlineSource } from './campaign-google-brief-check.utils';
 
@@ -19,7 +20,7 @@ export { googleDemandGenVideoCallToAction };
  *   display ad builds from the event ({@link googleDisplayLongHeadlineFallbacks}), because the video ad needs one. Those
  *   are added only when the brief has headlines, long headlines or descriptions of its own;
  * - descriptions: Demand Gen, then Search;
- * - the Demand Gen business name, and its call to action when the video ad's list has it
+ * - the business names to try ({@link googleBriefBusinessNames}: Demand Gen's, then the Search block's), and the call to action when the video ad's list has it
  *   ({@link googleDemandGenVideoCallToAction}), both only beside such copy.
  */
 export function googleDemandGenVideoSeedSource(
@@ -45,7 +46,7 @@ export function googleDemandGenVideoSeedSource(
     headlines,
     longHeadlines: hasCopy ? [...longHeadlines, ...googleDisplayLongHeadlineFallbacks(event)] : [],
     descriptions,
-    businessName: hasCopy ? demandGen?.['business_name'] : undefined,
+    businessNames: hasCopy ? googleBriefBusinessNames(demandGen, search) : [],
     callToAction: hasCopy ? googleDemandGenVideoCallToAction(demandGen?.['call_to_action']) : '',
   };
 }

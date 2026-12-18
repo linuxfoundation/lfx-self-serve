@@ -4,7 +4,12 @@
 import { DatePipe, DecimalPipe, PercentPipe } from '@angular/common';
 import { Component, computed, inject, input, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
-import { PLATFORM_AUDIENCE_DEFAULT_WINDOWS, PLATFORM_AUDIENCE_NOT_MEASURED_LABEL, PLATFORM_AUDIENCE_WINDOW_OPTIONS } from '@lfx-one/shared/constants';
+import {
+  LINKEDIN_UNNAMED_CURRENCY,
+  PLATFORM_AUDIENCE_DEFAULT_WINDOWS,
+  PLATFORM_AUDIENCE_NOT_MEASURED_LABEL,
+  PLATFORM_AUDIENCE_WINDOW_OPTIONS,
+} from '@lfx-one/shared/constants';
 import type {
   CampaignServicePlatformAudienceMap,
   PlatformAudienceErrorKind,
@@ -12,7 +17,7 @@ import type {
   PlatformAudienceView,
   PlatformAudienceWindowOption,
 } from '@lfx-one/shared/interfaces';
-import { toPlatformAudienceView } from '@lfx-one/shared/utils';
+import { linkedInSpendUnit, toPlatformAudienceView } from '@lfx-one/shared/utils';
 import { ButtonComponent } from '@components/button/button.component';
 import { CampaignService } from '@services/campaign.service';
 import { platformAudienceErrorKind, platformAudienceErrorMessage } from '@shared/utils/campaign-audience-error.utils';
@@ -64,8 +69,18 @@ export class PlatformAudienceComponent {
   });
   /** Retrying cannot help a read the environment has switched off. */
   protected readonly canRetry: Signal<boolean> = computed(() => this.errorKind() !== 'not-enabled');
-  /** The spend column's unit: the read's currency, or the ad account's own when the read does not say. */
-  protected readonly spendUnit: Signal<string> = computed(() => this.view()?.currency ?? 'acct. currency');
+  /**
+   * The spend column's unit: the read's currency. When the read does not say, LinkedIn's is "currency
+   * not reported" (an older campaign-service sends unnamed USD, #7397); other platforms' is the ad account's own.
+   */
+  protected readonly spendUnit: Signal<string> = computed(() =>
+    this.platform() === 'linkedin-ads' ? linkedInSpendUnit(this.view()?.currency) : (this.view()?.currency ?? 'acct. currency')
+  );
+  /** The table caption's spend sentence, worded for an unnamed LinkedIn currency too. */
+  protected readonly spendCaption: Signal<string> = computed(() => {
+    const unit = this.spendUnit();
+    return unit === LINKEDIN_UNNAMED_CURRENCY ? 'The spend currency was not reported' : `Spend is in ${unit}`;
+  });
 
   public constructor() {
     this.initLoad();

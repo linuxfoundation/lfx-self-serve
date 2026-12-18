@@ -1,0 +1,506 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_PERMISSION_CHECKS, PROJECT_GITLAB_GROUP_COPY } from '@lfx-one/shared/constants';
+import type { ProjectClaAccess, ProjectClaPermissions, ProjectGitlabGroup } from '@lfx-one/shared/interfaces';
+import { ProjectEasyclaService } from '@services/project-easycla.service';
+import { UserService } from '@services/user.service';
+import { DialogService } from 'primeng/dynamicdialog';
+import { NEVER, of, Subject, throwError } from 'rxjs';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { ProjectGitlabInstallDialogComponent } from '../project-gitlab-install-dialog/project-gitlab-install-dialog.component';
+import { ProjectGitlabGroupsComponent } from './project-gitlab-groups.component';
+
+const PROJECT_UID = '00000000-0000-4000-8000-000000000001';
+const INSTALL_URL = 'https://gitlab.com/oauth/authorize?client_id=synthetic&state=synthetic-state';
+
+@Component({ selector: 'lfx-project-gitlab-groups-state', template: '' })
+class GitlabGroupsStateComponent extends ProjectGitlabGroupsComponent {}
+
+function access(permissions: Partial<ProjectClaPermissions>): ProjectClaAccess {
+  const none = Object.fromEntries(Object.keys(PROJECT_CLA_PERMISSION_CHECKS).map((key) => [key, false])) as ProjectClaPermissions;
+  return { projectUid: PROJECT_UID, permissions: { ...none, ...permissions }, isLfStaff: false };
+}
+
+function group(overrides: Partial<ProjectGitlabGroup> = {}): ProjectGitlabGroup {
+  const fullPath = overrides.fullPath ?? 'synthetic-group';
+  return {
+    groupId: 101,
+    fullPath,
+    url: `https://gitlab.com/${fullPath}`,
+    installed: true,
+    connectionStatus: 'connected',
+    autoEnabled: false,
+    branchProtectionEnabled: false,
+    repositoryCount: 3,
+    ownedByProject: true,
+    installUrl: INSTALL_URL,
+    ...overrides,
+  };
+}
+
+const PENDING = group({ fullPath: 'pending-group/sub', installed: false, connectionStatus: 'no_connection', repositoryCount: 0 });
+const UNREADABLE = group({ fullPath: 'unreadable-group', connectionStatus: 'connection_failure', repositoryCount: 0 });
+const NEW_GROUP = group({ fullPath: 'new-group/team', installed: false, connectionStatus: 'no_connection', repositoryCount: 0 });
+
+describe('ProjectGitlabGroupsComponent (#6712)', () => {
+  const impersonating = signal(false);
+  let getAccess: ReturnType<typeof vi.fn>;
+  let listGitlabGroups: ReturnType<typeof vi.fn>;
+  let addGitlabGroup: ReturnType<typeof vi.fn>;
+  let open: ReturnType<typeof vi.fn>;
+  let dialogClosed: Subject<unknown>;
+  let dialogDestroyed: Subject<null>;
+  let closeDialog: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    impersonating.set(false);
+    dialogClosed = new Subject<unknown>();
+    dialogDestroyed = new Subject<null>();
+    getAccess = vi.fn(() => of(access({ gitlabOrganizationsView: true, gitlabOrganizationsCreate: true })));
+    listGitlabGroups = vi.fn(() => of({ projectUid: PROJECT_UID, groups: [group(), PENDING] }));
+    addGitlabGroup = vi.fn(() => of(NEW_GROUP));
+    closeDialog = vi.fn();
+    open = vi.fn(() => ({ onClose: dialogClosed, onDestroy: dialogDestroyed, close: closeDialog }));
+
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: ProjectEasyclaService, useValue: { getAccess, listGitlabGroups, addGitlabGroup } },
+        { provide: UserService, useValue: { impersonating } },
+        { provide: DialogService, useValue: { open } },
+      ],
+    });
+  });
+
+  describe('state', () => {
+    const mount = (): GitlabGroupsStateComponent => {
+      const fixture = TestBed.createComponent(GitlabGroupsStateComponent);
+      fixture.componentRef.setInput('projectUid', PROJECT_UID);
+      fixture.componentRef.setInput('projectName', 'Synthetic Project');
+      fixture.detectChanges();
+      return fixture.componentInstance;
+    };
+
+    const connectWith = (component: GitlabGroupsStateComponent, url: string): void => {
+      component['addForm'].controls.groupUrl.setValue(url);
+      component['connect']();
+    };
+
+    it('lists the groups with their project counts, and offers Connect to a caller ACS allows to create them', () => {
+      const component = mount();
+
+      expect(listGitlabGroups).toHaveBeenCalledWith(PROJECT_UID);
+      expect(component['rows']().map((row) => [row.fullPath, row.repositoryLabel])).toEqual([
+        ['synthetic-group', '3 projects'],
+        ['pending-group/sub', '0 projects'],
+      ]);
+      expect(component['canAdd']()).toBe(true);
+    });
+
+    it('gives each group a row state from its connection status', () => {
+      listGitlabGroups.mockReturnValue(
+        of({
+          projectUid: PROJECT_UID,
+          groups: [group({ fullPath: 'connected-group' }), group({ fullPath: 'partial-group', connectionStatus: 'partial_connection' }), UNREADABLE, PENDING],
+        })
+      );
+
+      const rows = mount()['rows']();
+
+      expect(rows.map((row) => [row.fullPath, row.rowState])).toEqual([
+        ['connected-group', 'installed'],
+        ['partial-group', 'installed'],
+        ['unreadable-group', 'unreadable'],
+        ['pending-group/sub', 'not-installed'],
+      ]);
+    });
+
+    it('names each Install button with its visible label first, then the group', () => {
+      expect(mount()['rows']()[1].installLabel).toBe(`${PROJECT_GITLAB_GROUP_COPY.install} for gitlab.com/pending-group/sub`);
+    });
+
+    it('says "1 project" for one', () => {
+      listGitlabGroups.mockReturnValue(of({ projectUid: PROJECT_UID, groups: [group({ repositoryCount: 1 })] }));
+      expect(mount()['rows']()[0].repositoryLabel).toBe('1 project');
+    });
+
+    it('does not ask EasyCLA for the list when ACS does not allow viewing GitLab groups', () => {
+      getAccess.mockReturnValue(of(access({ gitlabOrganizationsCreate: true, githubOrganizationsView: true })));
+
+      const component = mount();
+
+      expect(component['state']()).toEqual({ kind: 'no-access' });
+      expect(listGitlabGroups).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['ACS does not allow creating', () => getAccess.mockReturnValue(of(access({ gitlabOrganizationsView: true, githubOrganizationsCreate: true })))],
+      ['the caller is impersonating', () => impersonating.set(true)],
+    ])('offers no Connect when %s', (_case, arrange) => {
+      arrange();
+      expect(mount()['canAdd']()).toBe(false);
+    });
+
+    it('reads a failed list as unavailable, and reads again on retry', () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      listGitlabGroups.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 502 })));
+      const component = mount();
+      expect(component['state']()).toEqual({ kind: 'unavailable' });
+
+      component['retry']();
+      TestBed.tick();
+
+      expect(component['state']().kind).toBe('ready');
+    });
+
+    it('reads a list EasyCLA refuses as no access, with no retry', () => {
+      listGitlabGroups.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 403 })));
+
+      expect(mount()['state']()).toEqual({ kind: 'no-access' });
+    });
+
+    it.each([
+      ['a bare path', 'synthetic-group', PROJECT_GITLAB_GROUP_COPY.invalidUrl],
+      ['another host', 'https://example.org/synthetic-group', PROJECT_GITLAB_GROUP_COPY.invalidUrl],
+      ['an empty value', '   ', PROJECT_GITLAB_GROUP_COPY.invalidUrl],
+      ['a group already listed, in any case, with a trailing slash', 'https://gitlab.com/Pending-Group/Sub/', PROJECT_GITLAB_GROUP_COPY.duplicate],
+    ])('refuses %s without asking EasyCLA', (_case, url, error) => {
+      const component = mount();
+
+      connectWith(component, url);
+
+      expect(component['addError']()).toBe(error);
+      expect(addGitlabGroup).not.toHaveBeenCalled();
+    });
+
+    it('asks EasyCLA about a group another project owns, so its own answer explains the conflict', () => {
+      listGitlabGroups.mockReturnValue(
+        of({ projectUid: PROJECT_UID, groups: [group({ fullPath: 'sibling-group', ownedByProject: false, installUrl: null })] })
+      );
+      addGitlabGroup.mockReturnValue(NEVER);
+      const component = mount();
+
+      connectWith(component, 'https://gitlab.com/sibling-group');
+
+      expect(component['addError']()).toBe('');
+      expect(addGitlabGroup).toHaveBeenCalledWith(PROJECT_UID, 'https://gitlab.com/sibling-group');
+    });
+
+    it('sends nothing while impersonating, even when the form is submitted', () => {
+      impersonating.set(true);
+      const component = mount();
+
+      connectWith(component, 'https://gitlab.com/new-group/team');
+
+      expect(addGitlabGroup).not.toHaveBeenCalled();
+    });
+
+    it('connects the trimmed URL, then opens the install step with the group’s authorization link', () => {
+      const component = mount();
+
+      connectWith(component, '  https://gitlab.com/new-group/team ');
+
+      expect(addGitlabGroup).toHaveBeenCalledWith(PROJECT_UID, 'https://gitlab.com/new-group/team');
+      expect(open).toHaveBeenCalledWith(
+        ProjectGitlabInstallDialogComponent,
+        expect.objectContaining({
+          header: PROJECT_GITLAB_GROUP_COPY.dialogTitle,
+          data: { fullPath: 'new-group/team', projectName: 'Synthetic Project', installUrl: INSTALL_URL },
+        })
+      );
+      expect(component['addForm'].controls.groupUrl.value).toBe('');
+      expect(component['addError']()).toBe('');
+    });
+
+    it('closes an open install dialog when the tab is torn down, and not one already dismissed', () => {
+      const fixture = TestBed.createComponent(GitlabGroupsStateComponent);
+      fixture.componentRef.setInput('projectUid', PROJECT_UID);
+      fixture.componentRef.setInput('projectName', 'Synthetic Project');
+      fixture.detectChanges();
+      connectWith(fixture.componentInstance, 'https://gitlab.com/new-group/team');
+
+      fixture.destroy();
+
+      expect(closeDialog).toHaveBeenCalledTimes(1);
+
+      closeDialog.mockClear();
+      const reopened = TestBed.createComponent(GitlabGroupsStateComponent);
+      reopened.componentRef.setInput('projectUid', PROJECT_UID);
+      reopened.componentRef.setInput('projectName', 'Synthetic Project');
+      reopened.detectChanges();
+      connectWith(reopened.componentInstance, 'https://gitlab.com/new-group/team');
+      dialogDestroyed.next(null);
+
+      reopened.destroy();
+
+      expect(closeDialog).not.toHaveBeenCalled();
+    });
+
+    it('keeps tracking the newest install dialog when an earlier one is destroyed late', () => {
+      const dialogs = [0, 1].map(() => ({ onClose: new Subject<unknown>(), onDestroy: new Subject<null>(), close: vi.fn() }));
+      open.mockImplementationOnce(() => dialogs[0]).mockImplementationOnce(() => dialogs[1]);
+      const fixture = TestBed.createComponent(GitlabGroupsStateComponent);
+      fixture.componentRef.setInput('projectUid', PROJECT_UID);
+      fixture.componentRef.setInput('projectName', 'Synthetic Project');
+      fixture.detectChanges();
+      const component = fixture.componentInstance;
+
+      component['openInstall'](NEW_GROUP);
+      component['openInstall'](NEW_GROUP);
+      expect(dialogs[0].close).toHaveBeenCalledTimes(1);
+
+      dialogs[0].onDestroy.next(null);
+      fixture.destroy();
+
+      expect(dialogs[1].close).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows PCC’s copy when the group is already in another project, and opens no install step', () => {
+      addGitlabGroup.mockReturnValue(
+        throwError(
+          () =>
+            new HttpErrorResponse({
+              status: 409,
+              error: {
+                code: PROJECT_CLA_ERROR_CODES.rejected,
+                error: 'unable to add or update the GitLab Group/Organization - already taken by another project',
+              },
+            })
+        )
+      );
+      const component = mount();
+
+      connectWith(component, 'https://gitlab.com/new-group/team');
+
+      expect(component['addError']()).toBe('GitLab group already exists in another project');
+      expect(open).not.toHaveBeenCalled();
+      expect(component['adding']()).toBe(false);
+    });
+
+    it('opens the install step when a timed-out connect did add the group', () => {
+      addGitlabGroup.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 504 })));
+      const component = mount();
+      listGitlabGroups.mockReturnValue(of({ projectUid: PROJECT_UID, groups: [group(), PENDING, NEW_GROUP] }));
+
+      connectWith(component, 'https://gitlab.com/New-Group/Team');
+
+      expect(open).toHaveBeenCalledWith(
+        ProjectGitlabInstallDialogComponent,
+        expect.objectContaining({ data: expect.objectContaining({ fullPath: 'new-group/team', installUrl: INSTALL_URL }) })
+      );
+      expect(component['addError']()).toBe('');
+      expect(component['adding']()).toBe(false);
+    });
+
+    it.each([
+      ['timed out', 504, PROJECT_GITLAB_GROUP_COPY.stillConnecting],
+      ['failed', 502, PROJECT_GITLAB_GROUP_COPY.addFailed],
+    ])('says so when a connect that %s did not add the group, and refreshes the list', (_case, status, error) => {
+      addGitlabGroup.mockReturnValue(throwError(() => new HttpErrorResponse({ status })));
+      const component = mount();
+
+      connectWith(component, 'https://gitlab.com/new-group/team');
+      TestBed.tick();
+
+      expect(component['addError']()).toBe(error);
+      expect(open).not.toHaveBeenCalled();
+      expect(component['adding']()).toBe(false);
+      expect(listGitlabGroups).toHaveBeenCalledTimes(3);
+      expect(component['connectingPath']()).toBe(status === 504 ? 'new-group/team' : null);
+    });
+
+    it('does not take another project’s group with the same path as this connect succeeding', () => {
+      addGitlabGroup.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 504 })));
+      const component = mount();
+      listGitlabGroups.mockReturnValue(
+        of({ projectUid: PROJECT_UID, groups: [group({ fullPath: 'new-group/team', ownedByProject: false, installUrl: null })] })
+      );
+
+      connectWith(component, 'https://gitlab.com/new-group/team');
+
+      expect(open).not.toHaveBeenCalled();
+      expect(component['addError']()).toBe(PROJECT_GITLAB_GROUP_COPY.stillConnecting);
+    });
+
+    it('keeps the list and Check again on screen when the lookup after a timeout fails', () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      addGitlabGroup.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 504 })));
+      const component = mount();
+      listGitlabGroups.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 502 })));
+
+      connectWith(component, 'https://gitlab.com/new-group/team');
+      TestBed.tick();
+
+      expect(listGitlabGroups).toHaveBeenCalledTimes(2);
+      expect(component['state']().kind).toBe('ready');
+      expect(component['connectingPath']()).toBe('new-group/team');
+    });
+
+    it('checks again for a timed-out group, and opens the install step once EasyCLA has added it', () => {
+      addGitlabGroup.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 504 })));
+      const component = mount();
+      connectWith(component, 'https://gitlab.com/new-group/team');
+      TestBed.tick();
+      expect(open).not.toHaveBeenCalled();
+
+      listGitlabGroups.mockReturnValue(of({ projectUid: PROJECT_UID, groups: [group(), PENDING, NEW_GROUP] }));
+      component['checkAgain']();
+
+      expect(open).toHaveBeenCalledWith(
+        ProjectGitlabInstallDialogComponent,
+        expect.objectContaining({ data: expect.objectContaining({ fullPath: 'new-group/team' }) })
+      );
+      expect(component['connectingPath']()).toBeNull();
+      expect(component['addError']()).toBe('');
+    });
+
+    it('keeps saying the group is still connecting when checking again finds nothing yet', () => {
+      addGitlabGroup.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 504 })));
+      const component = mount();
+      connectWith(component, 'https://gitlab.com/new-group/team');
+      TestBed.tick();
+
+      component['checkAgain']();
+      TestBed.tick();
+
+      expect(open).not.toHaveBeenCalled();
+      expect(component['addError']()).toBe(PROJECT_GITLAB_GROUP_COPY.stillConnecting);
+      expect(component['connectingPath']()).toBe('new-group/team');
+      expect(component['adding']()).toBe(false);
+    });
+
+    it('reloads the list once when the install step is destroyed, however it was dismissed, since GitLab sends no callback', () => {
+      const component = mount();
+      component['openInstall'](PENDING);
+      expect(listGitlabGroups).toHaveBeenCalledTimes(1);
+
+      dialogClosed.next(undefined);
+      TestBed.tick();
+      expect(listGitlabGroups).toHaveBeenCalledTimes(1);
+
+      dialogDestroyed.next(null);
+      dialogDestroyed.next(null);
+      TestBed.tick();
+
+      expect(listGitlabGroups).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps the current rows while the list reloads after the install step, and shows loading only on the first load', () => {
+      const component = mount();
+      component['openInstall'](PENDING);
+      listGitlabGroups.mockReturnValue(NEVER);
+
+      dialogDestroyed.next(null);
+      TestBed.tick();
+
+      expect(listGitlabGroups).toHaveBeenCalledTimes(2);
+      expect(component['state']().kind).toBe('ready');
+      expect(component['rows']().map((row) => row.fullPath)).toEqual(['synthetic-group', 'pending-group/sub']);
+    });
+  });
+
+  describe('render', () => {
+    const render = async () => {
+      const fixture = TestBed.createComponent(ProjectGitlabGroupsComponent);
+      fixture.componentRef.setInput('projectUid', PROJECT_UID);
+      fixture.componentRef.setInput('projectName', 'Synthetic Project');
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const host = fixture.nativeElement as HTMLElement;
+      const query = (id: string): HTMLElement | null => host.querySelector(`[data-testid="${id}"]`);
+      return { fixture, host, query };
+    };
+
+    it('shows each group, with its project count or that it is not connected', async () => {
+      const { host, query } = await render();
+
+      const text = (id: string): string | undefined => query(id)?.textContent?.trim();
+      expect(host.querySelectorAll('[data-testid^="project-gitlab-group-row-"]')).toHaveLength(2);
+      expect(text('project-gitlab-group-name-synthetic-group')).toBe('gitlab.com/synthetic-group');
+      expect(text('project-gitlab-group-projects-synthetic-group')).toBe('3 projects');
+      expect(query('project-gitlab-group-install-synthetic-group')).toBeNull();
+      expect(text('project-gitlab-group-name-pending-group/sub')).toBe('gitlab.com/pending-group/sub');
+      expect(query('project-gitlab-group-projects-pending-group/sub')).toBeNull();
+      expect(text('project-gitlab-group-not-connected-pending-group/sub')).toContain(PROJECT_GITLAB_GROUP_COPY.notConnected);
+      expect(text('project-gitlab-group-install-pending-group/sub')).toContain(PROJECT_GITLAB_GROUP_COPY.install);
+    });
+
+    it('shows a connection failure as unreadable, with Install and no project count', async () => {
+      listGitlabGroups.mockReturnValue(of({ projectUid: PROJECT_UID, groups: [UNREADABLE] }));
+
+      const { query } = await render();
+
+      expect(query('project-gitlab-group-unreadable-unreadable-group')?.textContent?.trim()).toBe(PROJECT_GITLAB_GROUP_COPY.unreadable);
+      expect(query('project-gitlab-group-projects-unreadable-group')).toBeNull();
+      expect(query('project-gitlab-group-install-unreadable-group')?.textContent).toContain(PROJECT_GITLAB_GROUP_COPY.install);
+    });
+
+    it('offers no Install for a group this project does not own, and says it is not managed here', async () => {
+      const sibling = group({ fullPath: 'sibling-group', installed: false, connectionStatus: 'no_connection', ownedByProject: false, installUrl: null });
+      listGitlabGroups.mockReturnValue(of({ projectUid: PROJECT_UID, groups: [sibling] }));
+
+      const { query } = await render();
+
+      expect(query('project-gitlab-group-install-sibling-group')).toBeNull();
+      expect(query('project-gitlab-group-other-project-sibling-group')?.textContent?.trim()).toBe(PROJECT_GITLAB_GROUP_COPY.otherProject);
+    });
+
+    it('announces loading while the list is on its way', async () => {
+      getAccess.mockReturnValue(NEVER);
+
+      const { query } = await render();
+
+      const loading = query('project-gitlab-groups-loading');
+      expect(loading?.getAttribute('role')).toBe('status');
+      expect(loading?.textContent).toContain(PROJECT_GITLAB_GROUP_COPY.loading);
+    });
+
+    it('says when no group has been added', async () => {
+      listGitlabGroups.mockReturnValue(of({ projectUid: PROJECT_UID, groups: [] }));
+
+      const { query } = await render();
+
+      expect(query('project-gitlab-groups-empty')?.textContent?.trim()).toBe(PROJECT_GITLAB_GROUP_COPY.empty);
+    });
+
+    it('renders no Connect form and no Install button while impersonating', async () => {
+      impersonating.set(true);
+
+      const { query } = await render();
+
+      expect(query('project-gitlab-groups-add')).toBeNull();
+      expect(query('project-gitlab-group-install-pending-group/sub')).toBeNull();
+      expect(query('project-gitlab-groups-list')).not.toBeNull();
+    });
+
+    it('shows the connect error beside the URL field', async () => {
+      const { fixture, query } = await render();
+      const input = query('project-gitlab-groups-url')?.querySelector('input') as HTMLInputElement;
+      input.value = 'gitlab.com/synthetic-group';
+      input.dispatchEvent(new Event('input'));
+
+      (query('project-gitlab-groups-add') as HTMLFormElement).dispatchEvent(new Event('submit'));
+      fixture.detectChanges();
+
+      expect(query('project-gitlab-groups-add-error')?.textContent?.trim()).toBe(PROJECT_GITLAB_GROUP_COPY.invalidUrl);
+      expect(input.getAttribute('aria-invalid')).toBe('true');
+      expect(input.getAttribute('aria-describedby')).toBe('project-gitlab-groups-url-error');
+    });
+
+    it('opens the install step from a group that is not connected', async () => {
+      const { query } = await render();
+
+      (query('project-gitlab-group-install-pending-group/sub')?.querySelector('button') as HTMLButtonElement).click();
+
+      expect(open).toHaveBeenCalledWith(
+        ProjectGitlabInstallDialogComponent,
+        expect.objectContaining({ data: expect.objectContaining({ fullPath: 'pending-group/sub' }) })
+      );
+    });
+  });
+});

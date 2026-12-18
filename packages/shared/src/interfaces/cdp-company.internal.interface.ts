@@ -24,7 +24,7 @@ export interface CdpOverviewCompany {
 }
 
 /** A CDP page served by an account endpoint the CDP key resolver answers for a CDP id; its view is logged as this section. */
-export type CdpAccountPageKey = Extract<CdpSectionKey, 'overview' | 'projects' | 'people'>;
+export type CdpAccountPageKey = Extract<CdpSectionKey, 'overview' | 'projects' | 'people' | 'contributions' | 'events' | 'training'>;
 
 /** The `outcome` of one `cdp_company_view` log event. */
 export type CdpViewOutcome = 'ok' | 'redirect' | 'low_activity' | 'not_found' | 'could_not_verify' | 'could_not_load' | 'error';
@@ -82,30 +82,11 @@ export interface CdpProjectsRow extends OrgLensProjectRowColumns {
   IS_LF_PROJECT: boolean | null;
 }
 
-/** One `CDP_COMPANY_CONTRIBUTIONS` row. Counts and labels only: no member id. */
-export interface CdpCompanyContributionsRow {
-  PROJECT_ID: string | null;
-  PROJECT_SLUG: string | null;
-  PROJECT_NAME: string | null;
-  REPOSITORY_PATH: string | null;
-  SOURCE: string | null;
-  CONTRIBUTORS: number | null;
-  CODE_ACTIVITIES: number | null;
-  COMMITS: number | null;
-  LAST_ACTIVITY_DATE: string | Date | null;
-}
-
-/** One `CDP_COMPANY_EVENTS` row. */
-export interface CdpCompanyEventsRow {
-  EVENT_NAME: string | null;
-  EVENT_DATE: string | Date | null;
-  ATTENDEES: number | null;
-}
-
-/** One `CDP_COMPANY_TRAINING` row. */
-export interface CdpCompanyTrainingRow {
-  ENROLLMENTS: number | null;
-  CERTIFICATIONS: number | null;
+/** One project slug a CDP company's code rows name (`CDP_CODE_ACTIVITY_DAILY`), for the caller's project check on Code Contributions. */
+export interface CdpContributionsProjectRow {
+  PROJECT_SLUG: string;
+  /** TRUE when the CDP Projects page lists the project outside the LF on every row; only then can it skip `project#viewer`. */
+  IS_OUTSIDE_LF: boolean | null;
 }
 
 /** One `CDP_COMPANY_MEETINGS` row. */
@@ -144,18 +125,6 @@ export interface CdpCompanyCachedProfile {
   /** Exactly 1 contributor in the last 730 days, published by the warehouse: served like a searchable company. */
   isSmallGroup: boolean;
   hasActivity730d: boolean;
-}
-
-/** One cached contributions row: unfiltered, with the slug the per-caller viewer check needs. */
-export interface CdpCompanyCachedContributionRow {
-  projectSlug: string;
-  projectName: string;
-  repositoryPath: string | null;
-  source: string | null;
-  contributors: number;
-  codeActivities: number;
-  commits: number;
-  lastActivityDate: string | null;
 }
 
 /** One `CDP_OVERVIEW_FOUNDATION_COVERAGE` row. */

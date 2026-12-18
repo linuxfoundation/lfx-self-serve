@@ -415,6 +415,53 @@ describe('ImplementationTabComponent google call, promotion and price extensions
     expect(c['googlePromotions']()).toHaveLength(1);
     expect(c['googlePrices']()).toHaveLength(1);
   });
+
+  // The lead form (#7420): its rules are table rows in campaign-google-lead-form.utils.spec.ts and the
+  // editor's own wiring is its spec; these cover the tab's part — the gate, the hold, the payload, the draft.
+  const leadForm = {
+    businessName: 'Linux Foundation',
+    headline: ' Join the event ',
+    description: 'Get the schedule and updates.',
+    callToActionType: 'SIGN_UP',
+    callToActionDescription: 'Get event updates',
+    privacyPolicyUrl: 'https://events.example.org/privacy',
+    fields: ['FULL_NAME', 'EMAIL'],
+    postSubmitHeadline: '',
+  };
+
+  it('renders the Search lead form editor and the withheld notice once the channel leaves Search', () => {
+    const c = seedChannel(fixture, { includeSearch: true });
+    fixture.detectChanges();
+    expect(find('implementation-google-lead-form-add')).not.toBeNull();
+
+    c['onGoogleLeadFormChange'](leadForm);
+    c['campaignForm'].patchValue({ includeSearch: false, includeDemandGen: true });
+    fixture.detectChanges();
+
+    expect(find('implementation-google-lead-form')).toBeNull();
+    expect(find('implementation-google-lead-form-withheld')?.textContent).toContain('Demand Gen campaigns do not take lead forms');
+  });
+
+  it('holds Create on a refused lead form, sends a valid one normalised, and keeps it in the draft', STATE_ONLY, () => {
+    const c = seedChannel(fixture, { includeSearch: true });
+    let emitted: CampaignImplementationDraft | undefined;
+    fixture.componentRef.instance.draftChange.subscribe((d: CampaignImplementationDraft) => (emitted = d));
+
+    c['onGoogleLeadFormChange']({ ...leadForm, privacyPolicyUrl: '' });
+    expect(c['createBlockedReason']()).toBe('Google Ads: fix the Search lead form.');
+
+    c['onGoogleLeadFormChange'](leadForm);
+    expect(c['googleLeadFormError']()).toBeNull();
+    // The blank thank-you headline is omitted and the headline trimmed, as upstream reads them.
+    const sent: Record<string, unknown> = { ...leadForm, headline: 'Join the event' };
+    delete sent['postSubmitHeadline'];
+    expect(c['googleAssetExtensionsPayload']()).toEqual({ leadForms: [sent] });
+    expect(emitted?.googleLeadForm).toEqual(leadForm);
+
+    c['googleLeadForm'].set(null);
+    restoreGoogleDraft(fixture, c, { googleLeadForm: emitted?.googleLeadForm });
+    expect(c['googleLeadForm']()).toEqual(leadForm);
+  });
 });
 
 /**

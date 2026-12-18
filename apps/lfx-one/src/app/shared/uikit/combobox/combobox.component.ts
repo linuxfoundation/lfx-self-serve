@@ -21,8 +21,9 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { ControlValueAccessor, NgControl } from '@angular/forms';
+import { filter } from 'rxjs';
 import { UiInputSize, UiOption } from '@lfx-one/shared/interfaces';
 
 import { UiErrorComponent } from '../error/error.component';
@@ -157,6 +158,10 @@ export class UiComboboxComponent extends UiOptionHost implements ControlValueAcc
   protected readonly iconClasses: Signal<string> = this.initIconClasses();
   protected readonly chevronClasses: Signal<string> = this.initChevronClasses();
 
+  // The first row to highlight in a list that opened with none to pick and has had nothing typed, or null.
+  private readonly lateFirstRow: Signal<UiOption | null> = computed(() =>
+    this.open() && this.query() === null && this.activeItem() === null ? this.firstPickable() : null
+  );
   private readonly keyManager = this.initKeyManager();
   private onChange: ((value: string | null) => void) | null = null;
   private onTouched: (() => void) | null = null;
@@ -167,6 +172,14 @@ export class UiComboboxComponent extends UiOptionHost implements ControlValueAcc
     this.keyManager.change.pipe(takeUntilDestroyed()).subscribe((index) => {
       this.activeItem.set(this.navigable()[index] ?? null);
     });
+    // Rows projected after the list opened with none to pick (a page that renders them lazily, or loads them late) get the
+    // highlight opening gives, so Enter picks one; once text is typed, the typing rules own the highlight.
+    toObservable(this.lateFirstRow)
+      .pipe(
+        filter((option): option is UiOption => option !== null),
+        takeUntilDestroyed()
+      )
+      .subscribe((option) => this.highlightOnOpen(option));
     // After the panel renders, keep the highlighted row visible.
     afterRenderEffect(() => this.revealActive());
   }
@@ -403,6 +416,11 @@ export class UiComboboxComponent extends UiOptionHost implements ControlValueAcc
     this.activeItem.set(chosen && this.navigable().includes(chosen) ? chosen : this.firstPickable());
     this.syncKeyManager();
     this.openChange.emit(true);
+  }
+
+  private highlightOnOpen(option: UiOption): void {
+    this.activeItem.set(option);
+    this.syncKeyManager();
   }
 
   private firstPickable(): UiOption | null {

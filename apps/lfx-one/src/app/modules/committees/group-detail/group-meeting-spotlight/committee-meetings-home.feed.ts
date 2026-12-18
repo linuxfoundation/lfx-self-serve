@@ -3,7 +3,15 @@
 
 import { computed, inject, Injectable, InjectionToken, Signal, signal } from '@angular/core';
 import { LATEST_PAST_MEETINGS_FETCH_SIZE, LATEST_PAST_MEETINGS_RETURN_LIMIT } from '@lfx-one/shared/constants';
-import { Committee, Meeting, MeetingProjectQueryOptions, MeetingRollupFilterOptions, MeetingsHomePastPage, PastMeeting } from '@lfx-one/shared/interfaces';
+import {
+  Committee,
+  Meeting,
+  MeetingProjectQueryOptions,
+  MeetingRollupFilterOptions,
+  MeetingsHomePastFilters,
+  MeetingsHomePastPage,
+  PastMeeting,
+} from '@lfx-one/shared/interfaces';
 import { MeetingService } from '@services/meeting.service';
 import { UserService } from '@services/user.service';
 import { map, Observable, of, startWith, switchMap } from 'rxjs';
@@ -16,7 +24,7 @@ export const MEETINGS_HOME_COMMITTEE = new InjectionToken<Signal<Committee>>('ME
 /**
  * One group's meetings, for the Next and Last meeting cards on its page.
  * @description Reads the group's project with the roll-up group filter, so rows carry the same RSVP, artifact and
- * attendance fields as the meetings home. There is no past list, so {@link past} stays empty.
+ * attendance fields as the meetings home. {@link past} stays empty unless a subclass turns on {@link pagedPast}.
  */
 @Injectable()
 export class CommitteeMeetingsHomeFeed extends MeetingsHomeFeed {
@@ -27,7 +35,7 @@ export class CommitteeMeetingsHomeFeed extends MeetingsHomeFeed {
   public readonly key: Signal<string> = computed(() => `${this.userService.meetingFeedIdentity()}\0${this.committee().uid}`);
   public readonly scope = 'project';
   public readonly showsProject: Signal<boolean> = signal(false);
-  public readonly pagedPast = false;
+  public readonly pagedPast: boolean = false;
   public readonly upcomingRefresh$: Observable<void> = this.userService.meetingsRefresh$;
   public readonly pastRefresh$: Observable<void> = this.userService.pastMeetingsRefresh$;
 
@@ -38,8 +46,13 @@ export class CommitteeMeetingsHomeFeed extends MeetingsHomeFeed {
     );
   }
 
-  public past(): Observable<MeetingsHomePastPage> {
-    return of({ meetings: [] });
+  /** Paged past meetings for a list that pages them; the Activity cards have none. */
+  public past(search: string, filters: MeetingsHomePastFilters, pageToken?: string): Observable<MeetingsHomePastPage> {
+    if (!this.pagedPast) return of({ meetings: [] });
+    const clauses = filters.meetingType ? [`meeting_type:${filters.meetingType}`] : [];
+    return this.meetingService
+      .getProjectPastMeetingsForHome(this.committee().project_uid, search, pageToken, undefined, this.scopeOptions(), clauses)
+      .pipe(map((page) => ({ ...page, meetings: endedPastMeetings(page.meetings) })));
   }
 
   /** The group's few most recent ended meetings, newest first. */
