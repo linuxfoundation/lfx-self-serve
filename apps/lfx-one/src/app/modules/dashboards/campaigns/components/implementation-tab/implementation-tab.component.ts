@@ -5972,7 +5972,7 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleBiddingChannel: Signal<GoogleCampaignChannel | null> = this.initGoogleBiddingChannel();
   protected readonly googleCalloutsAvailable: Signal<boolean> = this.initGoogleCalloutsAvailable();
   /**
-   * Whether the campaign this form will dispatch takes call extensions, promotions and prices: Search
+   * Whether the campaign this form will dispatch takes call extensions, promotions, prices and the lead form: Search
    * alone (`GOOGLE_CHANNELS_WITH_AD_EXTENSIONS`). Narrower than {@link googleCalloutsAvailable}, because
    * upstream's `validateAssetPlan` refuses these three on Performance Max, where it takes callouts and
    * snippets. Their sections render on it and {@link googleAssetExtensionsPayload} sends on it.
@@ -7488,13 +7488,13 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
-  /** The Text Ads editor's list as edited (#5764 row 19). A removed ad's upload in flight, if any, is cancelled. */
   /** An edit in the Search lead form editor (#7420), kept in the draft. */
   protected onGoogleLeadFormChange(form: CampaignGoogleLeadForm | null): void {
     this.googleLeadForm.set(form);
     this.emitDraft();
   }
 
+  /** The Text Ads editor's list as edited (#5764 row 19). A removed ad's upload in flight, if any, is cancelled. */
   protected onLinkedInTextAdsChange(textAds: LinkedInTextAdDraft[]): void {
     const slotKey = this.linkedInImageUploadVariantKey();
     const removedHolder = this.linkedInTextAds().some((ad) => ad.key === slotKey) && !textAds.some((ad) => ad.key === slotKey);
@@ -11938,7 +11938,7 @@ export class ImplementationTabComponent implements OnInit {
       this.googlePrices.set(this.copyGooglePrices(draft.googlePrices));
     }
     if (draft.googleLeadForm !== undefined) {
-      this.googleLeadForm.set(draft.googleLeadForm ? { ...draft.googleLeadForm, fields: [...draft.googleLeadForm.fields] } : null);
+      this.googleLeadForm.set(this.copyGoogleLeadForm(draft.googleLeadForm));
     }
     // The bidding controls, each on the same present-only rule. One `if` per field rather than a
     // single patch, because a draft saved before this section shipped carries some of these and
@@ -12627,7 +12627,7 @@ export class ImplementationTabComponent implements OnInit {
       googleCallExtensions: this.googleCallExtensions().map((c) => ({ ...c })),
       googlePromotions: this.googlePromotions().map((p) => ({ ...p })),
       googlePrices: this.copyGooglePrices(this.googlePrices()),
-      googleLeadForm: this.googleLeadForm(),
+      googleLeadForm: this.copyGoogleLeadForm(this.googleLeadForm()),
       // The bidding plan as TYPED, not as resolved: the raw strategy the operator picked, not the
       // channel default standing in for it, and the raw text of each number. A draft gives back
       // the form that was left, and resolving here would make a reopened draft claim a choice
@@ -14973,7 +14973,7 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * Why the ad extensions (callouts, sitelinks, structured snippets, calls, promotions and prices) and
+   * Why the ad extensions (callouts, sitelinks, structured snippets, calls, promotions, prices and the lead form) and
    * the Performance Max search themes on this brief are being withheld for want of a capability answer.
    * Search themes ride the same gate ({@link googleSearchThemesAvailable} reads `googleBiddingChannel`),
    * so a restored list is counted here like the extensions, never dropped unannounced.
@@ -16027,8 +16027,8 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * The call, promotion and price extensions as the request carries them, each key omitted when its
-   * list is empty.
+   * The call, promotion and price extensions and the lead form (#7420) as the request carries them, each
+   * key omitted when its list is empty.
    *
    * Withholding and omit-when-empty are {@link googleCalloutsPayload}'s; the gate is
    * {@link googleAssetExtensionsAvailable}, Search alone. Every entry is COPIED, and a price table's rows with it — the rows are an array inside the entry, as a
@@ -16165,6 +16165,11 @@ export class ImplementationTabComponent implements OnInit {
     if (promotion.ordersOverAmount !== undefined) parts.push(`orders over ${promotion.ordersOverAmount} ${promotion.currencyCode ?? ''}`.trim());
     if (promotion.occasion) parts.push(promotion.occasion);
     return parts.join(' · ');
+  }
+
+  /** The lead form copied with its question list, so the draft never shares an array with the tab. */
+  private copyGoogleLeadForm(form: CampaignGoogleLeadForm | null): CampaignGoogleLeadForm | null {
+    return form ? { ...form, fields: [...form.fields] } : null;
   }
 
   /** Price tables copied with their rows, so no list shares a row array with another. */

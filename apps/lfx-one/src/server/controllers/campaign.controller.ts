@@ -2713,12 +2713,12 @@ export class CampaignController {
         }
       }
 
-      // Call extensions, promotions and prices, after the snippets and in that order, as
-      // `validateAssetPlan` runs `validateCallExtensions`, `validatePromotionExtensions` and
-      // `validatePriceExtensions` after `validateStructuredSnippets`. Each list takes the same four
-      // steps the three above do — JSON decode, a channel fence (here Search only), the raw-slice cap, then each
+      // Call extensions, promotions, prices and the lead form, after the snippets and in that order, as
+      // `validateAssetPlan` runs `validateCallExtensions`, `validatePromotionExtensions`,
+      // `validatePriceExtensions` and `validateLeadFormExtensions` after `validateStructuredSnippets`. Each
+      // list takes the same four steps the three above do — JSON decode, a channel fence (here Search only), the raw-slice cap, then each
       // entry in upstream's own order, first bad one wins — so they share one walk rather than
-      // three copies of it. The per-entry rules live in `campaign-google-assets.utils`, the one copy
+      // four copies of it. The per-entry rules live in `campaign-google-assets.utils` and `campaign-google-lead-form.utils`, the one copy
       // the Implementation tab's add guard also judges by.
       if (cutoverOn && platforms.includes('google-ads')) {
         const assetRefusal =
@@ -9886,12 +9886,12 @@ export class CampaignController {
   }
 
   /**
-   * The Search campaign's call, promotion and price extensions, spread-ready, each key omitted when
-   * its list is empty — the absent-key route {@link googleCallouts} takes.
+   * The Search campaign's call, promotion and price extensions and its lead form (#7420), spread-ready,
+   * each key omitted when its list is empty — the absent-key route {@link googleCallouts} takes.
    *
    * Search only (`GOOGLE_CHANNELS_WITH_AD_EXTENSIONS`; upstream refuses them on Performance Max):
-   * `createCampaign` refuses all three on any other channel by name, and every per-entry refusal, before this is dispatched. The keys are
-   * campaign-service's own (`googleAdsConfig.callExtensions`, `.promotions`, `.prices`), so nothing
+   * `createCampaign` refuses all four on any other channel by name, and every per-entry refusal, before this is dispatched. The keys are
+   * campaign-service's own (`googleAdsConfig.callExtensions`, `.promotions`, `.prices`, `.leadForms`), so nothing
    * is renamed on the way through.
    */
   private googleAssetExtensions(body: CampaignCreateRequest): {
@@ -10279,7 +10279,8 @@ export class CampaignController {
           // a duplicate-heavy paste is a valid three-value snippet at any raw length, and the 100
           // above would refuse it. The only other names upstream decodes as a LIST are
           // `additionalSearchAds`' `headlines` and `descriptions` (#4991), each a `[]string` that one
-          // ad caps at 15 and 4, so the 100 above refuses nothing upstream accepts. Every other name
+          // ad caps at 15 and 4, and `leadForms`' `fields` (#7420), a `[]string` upstream bounds at 64, so the
+          // 100 above refuses nothing upstream accepts. Every other name
           // decodes as a plain `string`, so an array under one of them is a body upstream refuses
           // outright — no over-refusal to relax, and raising its ceiling would only widen what this
           // walk admits. See MAX_GOOGLE_CREATIVE_NESTED_LIST_ENTRIES.
