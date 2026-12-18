@@ -3,7 +3,7 @@
 
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { LATEST_PAST_MEETINGS_FETCH_SIZE } from '@lfx-one/shared/constants';
+import { LATEST_PAST_MEETINGS_FETCH_SIZE, MEETINGS_HOME_NO_PAST_FILTERS } from '@lfx-one/shared/constants';
 import { Committee, PastMeeting } from '@lfx-one/shared/interfaces';
 import { MeetingService } from '@services/meeting.service';
 import { UserService } from '@services/user.service';
@@ -73,7 +73,7 @@ describe('CommitteeMeetingsHomeFeed', () => {
   });
 
   it('has no past list and no filter options', async () => {
-    expect(await firstValueFrom(feed.past())).toEqual({ meetings: [] });
+    expect(await firstValueFrom(feed.past('', MEETINGS_HOME_NO_PAST_FILTERS))).toEqual({ meetings: [] });
     expect(await firstValueFrom(feed.filterOptions())).toEqual({ projects: [], groups: [], complete: false });
   });
 });

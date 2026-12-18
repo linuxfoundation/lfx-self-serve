@@ -8,9 +8,9 @@ import { Component, computed, inject, input, output } from '@angular/core';
 import { TableComponent } from '@components/table/table.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
-import { ORG_EVENTS_PAGE_COPY, ORG_EVENTS_ROLL_UP_PAGE_COPY } from '@lfx-one/shared/constants';
+import { ORG_EVENTS_NOT_MEASURED_LABEL, ORG_EVENTS_NOT_MEASURED_TOOLTIP, ORG_EVENTS_PAGE_COPY, ORG_EVENTS_ROLL_UP_PAGE_COPY } from '@lfx-one/shared/constants';
 import { resolveRegisterTarget } from '@lfx-one/shared/utils';
-import type { OrgEvent, OrgEventRowVm, OrgEventsResponse, PageChangeEvent, SortChangeEvent } from '@lfx-one/shared/interfaces';
+import type { OrgEvent, OrgEventRowVm, OrgEventsPageCopy, OrgEventsResponse, PageChangeEvent, SortChangeEvent } from '@lfx-one/shared/interfaces';
 
 @Component({
   selector: 'lfx-org-events-table',
@@ -20,6 +20,10 @@ import type { OrgEvent, OrgEventRowVm, OrgEventsResponse, PageChangeEvent, SortC
 export class OrgEventsTableComponent {
   // All employee view: the registered/attended and speaker numbers are plain text; no attendee or speaker panel opens.
   protected readonly employeeView = inject(OrgLensViewModeService).isEmployeeView;
+  // A figure the company is not measured on (a CDP company's submitted talks and sponsorship): stated, never a 0 or a "No".
+  protected readonly notMeasuredLabel = ORG_EVENTS_NOT_MEASURED_LABEL;
+  protected readonly notMeasuredTooltip = ORG_EVENTS_NOT_MEASURED_TOOLTIP;
+  protected readonly notMeasuredDash = '—';
 
   public readonly eventsResponse = input.required<OrgEventsResponse>();
   public readonly loading = input<boolean>(false);
@@ -29,6 +33,8 @@ export class OrgEventsTableComponent {
   // Past tab (LFXV2-1900) drops the Action column; upcoming keeps it.
   public readonly showAction = input<boolean>(true);
   public readonly rollUp = input<boolean>(false);
+  // The page's own copy (a CDP company's), when it is not the single-company or roll-up one.
+  public readonly pageCopy = input<OrgEventsPageCopy | null>(null);
   // What the Event Attendees number counts and who it is credited to (the shared caption phrases), as the column's tooltip.
   public readonly attendeesCaption = input<string>('');
   public readonly emptyStateTitle = input<string>('No upcoming events');
@@ -43,7 +49,7 @@ export class OrgEventsTableComponent {
 
   protected readonly rppOptions = computed<number[] | undefined>(() => (this.eventsResponse().total > 10 ? [10, 25, 50] : undefined));
 
-  protected readonly copy = computed(() => (this.rollUp() ? ORG_EVENTS_ROLL_UP_PAGE_COPY : ORG_EVENTS_PAGE_COPY));
+  protected readonly copy = computed(() => this.pageCopy() ?? (this.rollUp() ? ORG_EVENTS_ROLL_UP_PAGE_COPY : ORG_EVENTS_PAGE_COPY));
 
   protected readonly columnCount = computed<number>(() => 7 + (this.showAction() ? 1 : 0) + (this.rollUp() ? 1 : 0));
 

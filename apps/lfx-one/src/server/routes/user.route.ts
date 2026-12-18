@@ -30,7 +30,4 @@ router.get('/past-meetings', (req, res, next) => userController.getUserPastMeeti
 // GET /api/user/latest-past-meetings - Get up to 5 most-recent past meetings (truly past, fast-path)
 router.get('/latest-past-meetings', (req, res, next) => userController.getUserLatestPastMeetings(req, res, next));
 
-// GET /api/user/salesforce-id - Proxy test for the API Gateway token
-router.get('/salesforce-id', (req, res, next) => userController.getSalesforceId(req, res, next));
-
 export default router;

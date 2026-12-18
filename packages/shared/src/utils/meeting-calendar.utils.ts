@@ -147,14 +147,17 @@ export function resolveRecurrenceExpansionStart(meeting: {
 
 /**
  * Returns the occurrences to render for an internal/authenticated calendar row: the server-provided list
- * when available, or dates expanded from the recurrence rule when the query service omitted them
+ * (plus any upcoming cancelled ids it omits, see {@link appendMissingCancelledOccurrences}) when available, or dates expanded from the recurrence rule when the query service omitted them
  * (LFXV2-2054) — the same fallback {@link resolvePublicMeetingOccurrences} applies on the public calendar.
  * Without it, a recurring series with an empty `occurrences` array falls through to the single-event
  * branch below and silently drops every occurrence but one. Past-meeting rows are never expanded — they
  * represent a single archived date.
  */
 function resolveMeetingOccurrences(meeting: Meeting | PastMeeting): MeetingOccurrence[] {
-  if (meeting.occurrences?.length) return meeting.occurrences;
+  if (meeting.occurrences?.length) {
+    if (isPastMeetingCalendarRow(meeting)) return meeting.occurrences;
+    return appendMissingCancelledOccurrences(meeting.occurrences, meeting.cancelled_occurrences, meeting.duration);
+  }
   if (isPastMeetingCalendarRow(meeting)) return [];
   if (!meeting.recurrence) return [];
   return expandRecurrenceDates(
@@ -556,8 +559,8 @@ function getCalendarProjectPrefix(meeting: Pick<Meeting, 'project_uid' | 'projec
 }
 
 /**
- * Returns the occurrences to render for a public calendar meeting: the server-provided list when available,
- * or dates expanded from the recurrence rule when the query service omitted them. Past-meeting rows
+ * Returns the occurrences to render for a public calendar meeting: the server-provided list (plus any upcoming cancelled
+ * ids it omits, see {@link appendMissingCancelledOccurrences}) when available, or dates expanded from the recurrence rule when the query service omitted them. Past-meeting rows
  * (which carry `meeting_and_occurrence_id`) are never expanded — they represent a single archived date.
  *
  * Expansion works from {@link resolveRecurrenceExpansionStart} (the next occurrence when usable, else the series `start_time`),
@@ -567,7 +570,10 @@ function getCalendarProjectPrefix(meeting: Pick<Meeting, 'project_uid' | 'projec
  * cancelled date never also renders as a live event at the drifted time.
  */
 function resolvePublicMeetingOccurrences(meeting: PublicCalendarMeeting, now = new Date()): MeetingOccurrenceSummary[] {
-  if (meeting.occurrences?.length) return meeting.occurrences;
+  if (meeting.occurrences?.length) {
+    if (meeting.meeting_and_occurrence_id) return meeting.occurrences;
+    return appendMissingCancelledOccurrences(meeting.occurrences, meeting.cancelled_occurrences, meeting.duration, now);
+  }
   if (meeting.meeting_and_occurrence_id) return [];
   if (!meeting.recurrence) return [];
 
@@ -591,15 +597,40 @@ function resolvePublicMeetingOccurrences(meeting: PublicCalendarMeeting, now = n
 
   // A cancelled id is emitted when upcoming, or when it replaces an expanded date dropped from its day. The second case
   // keeps a series whose last date was cancelled non-empty, so callers do not fall back to the live series start.
-  const cancelled = cancelledDates
-    .filter((date) => date >= now || droppedDays.has(dayOf(date)))
-    .map((date) => ({
-      occurrence_id: String(Math.floor(date.getTime() / 1000)),
-      start_time: date.toISOString(),
-      duration: meeting.duration,
-      status: 'cancel',
-    }));
+  const cancelled = cancelledDates.filter((date) => date >= now || droppedDays.has(dayOf(date))).map((date) => toCancelledOccurrence(date, meeting.duration));
   return [...kept, ...cancelled].sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
+}
+
+/**
+ * Adds an upcoming cancelled occurrence to a server-provided list that omits it, so it renders as a cancelled event.
+ *
+ * The indexed `occurrences` list is not guaranteed to carry cancelled dates: a series can list only the dates from its
+ * next live occurrence on, leaving its cancelled ids in `cancelled_occurrences` alone. Cancelled ids are drawn only when
+ * they are in the list, so such a date would otherwise vanish from the calendar. An id already in the list (or already
+ * at the same instant) is left as it is, and past cancelled ids are not added.
+ */
+function appendMissingCancelledOccurrences<T extends MeetingOccurrenceSummary>(
+  occurrences: T[],
+  cancelledOccurrences: string[] | undefined,
+  duration: number,
+  now = new Date()
+): Array<T | MeetingOccurrenceSummary> {
+  const knownIds = new Set(occurrences.map((occ) => occ.occurrence_id));
+  const knownStarts = new Set(occurrences.map((occ) => Date.parse(occ.start_time)));
+  const missing = parseCancelledOccurrenceDates(cancelledOccurrences)
+    .filter((date) => {
+      if (date < now || knownIds.has(String(Math.floor(date.getTime() / 1000))) || knownStarts.has(date.getTime())) return false;
+      knownStarts.add(date.getTime());
+      return true;
+    })
+    .map((date) => toCancelledOccurrence(date, duration));
+  if (!missing.length) return occurrences;
+  return [...occurrences, ...missing].sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
+}
+
+/** A cancelled occurrence at `date`, with the Zoom-convention id (Unix seconds) the series' `cancelled_occurrences` use. */
+function toCancelledOccurrence(date: Date, duration: number): MeetingOccurrenceSummary {
+  return { occurrence_id: String(Math.floor(date.getTime() / 1000)), start_time: date.toISOString(), duration, status: 'cancel' };
 }
 
 /** Cancelled occurrence ids (Unix seconds, the Zoom convention) as valid dates; unparseable ids are skipped. */

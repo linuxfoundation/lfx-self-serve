@@ -7,11 +7,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Request } from 'express';
 
-const { gatewayFetch, isImpersonating, getProjectSfidByUid, isLfStaff } = vi.hoisted(() => ({
+const { gatewayFetch, isImpersonating, getProjectSfidByUid, isLfStaff, canConnectGitlabGroups, gitlabGroupPermissions } = vi.hoisted(() => ({
   gatewayFetch: vi.fn(),
   isImpersonating: vi.fn(),
   getProjectSfidByUid: vi.fn(),
   isLfStaff: vi.fn(),
+  canConnectGitlabGroups: vi.fn(),
+  gitlabGroupPermissions: vi.fn(),
 }));
 
 vi.mock('../helpers/gateway-fetch.helper', () => ({ gatewayFetch }));
@@ -25,13 +27,15 @@ vi.mock('./project.service', () => ({
 vi.mock('./project-cla-access.service', () => ({
   ProjectClaAccessService: class {
     public isLfStaff = isLfStaff;
+    public canConnectGitlabGroups = canConnectGitlabGroups;
+    public gitlabGroupPermissions = gitlabGroupPermissions;
   },
 }));
 vi.mock('./logger.service', () => ({
   logger: { info: vi.fn(), warning: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
-import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_ERROR_MESSAGES } from '@lfx-one/shared/constants';
+import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_ERROR_MESSAGES, PROJECT_GITLAB_GROUP_COPY } from '@lfx-one/shared/constants';
 
 import { MicroserviceError } from '../errors';
 import type { EasyClaGroupSummary } from '../types/cla.types';
@@ -79,6 +83,8 @@ describe('ProjectClaService', () => {
     isImpersonating.mockReturnValue(false);
     getProjectSfidByUid.mockResolvedValue(PROJECT_SFID);
     isLfStaff.mockResolvedValue(false);
+    canConnectGitlabGroups.mockResolvedValue(true);
+    gitlabGroupPermissions.mockResolvedValue({ view: true, create: true });
     service = new ProjectClaService();
   });
 
@@ -647,6 +653,300 @@ describe('ProjectClaService', () => {
 
         await expect(service.disassociateGithubOrganization(req(), PROJECT_SFID, 'unknown-org')).rejects.toMatchObject({ statusCode: 404 });
         expect(gatewayFetch).toHaveBeenCalledTimes(1);
+      });
+    });
+  });
+
+  describe('GitLab groups (#6712)', () => {
+    const INSTALL_URL = 'https://gitlab.com/oauth/authorize?client_id=synthetic&response_type=code&state=synthetic-state';
+    const GROUPS_URL = `https://gw.example.org/cla-service/v4/project/${PROJECT_SFID}/gitlab/organizations`;
+
+    describe('listGitlabGroups', () => {
+      it('asks EasyCLA for the project’s groups with the user token and maps them', async () => {
+        gatewayFetch.mockResolvedValue({
+          list: [
+            {
+              project_sfid: PROJECT_SFID,
+              organization_full_path: 'synthetic-group/sub',
+              organization_external_id: 101,
+              connection_status: 'connected',
+              auto_enabled: true,
+              branch_protection_enabled: true,
+              installation_url: INSTALL_URL,
+              repositories: [{ repository_name: 'one' }, { repository_name: 'two' }],
+            },
+            { organization_full_path: 'pending-group', connection_status: 'no_connection' },
+          ],
+        });
+
+        const groups = await service.listGitlabGroups(req(), PROJECT_SFID);
+
+        const [, url, options] = gatewayFetch.mock.calls[0];
+        expect(url).toBe(GROUPS_URL);
+        expect(options.method).toBeUndefined();
+        expect(options.bearerToken).toBeUndefined();
+        expect(options.bypassCache).toBe(true);
+        expect(gitlabGroupPermissions).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID);
+        expect(groups).toEqual([
+          {
+            groupId: 101,
+            fullPath: 'synthetic-group/sub',
+            url: 'https://gitlab.com/synthetic-group/sub',
+            installed: true,
+            connectionStatus: 'connected',
+            autoEnabled: true,
+            branchProtectionEnabled: true,
+            repositoryCount: 2,
+            ownedByProject: true,
+            installUrl: INSTALL_URL,
+          },
+          {
+            groupId: 0,
+            fullPath: 'pending-group',
+            url: 'https://gitlab.com/pending-group',
+            installed: false,
+            connectionStatus: 'no_connection',
+            autoEnabled: false,
+            branchProtectionEnabled: false,
+            repositoryCount: 0,
+            ownedByProject: false,
+            installUrl: null,
+          },
+        ]);
+      });
+
+      it('answers 403 EASYCLA_FORBIDDEN, without asking EasyCLA, when ACS does not let the caller view GitLab groups', async () => {
+        gitlabGroupPermissions.mockResolvedValue({ view: false, create: true });
+
+        await expect(service.listGitlabGroups(req(), PROJECT_SFID)).rejects.toMatchObject({ statusCode: 403, code: PROJECT_CLA_ERROR_CODES.forbidden });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      });
+
+      it('answers unavailable, not forbidden, when ACS cannot be read', async () => {
+        gitlabGroupPermissions.mockRejectedValue(
+          new MicroserviceError('down', 502, PROJECT_CLA_ERROR_CODES.unavailable, { clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable })
+        );
+
+        await expect(service.listGitlabGroups(req(), PROJECT_SFID)).rejects.toMatchObject({ statusCode: 502, code: PROJECT_CLA_ERROR_CODES.unavailable });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      });
+
+      it('withholds the install link from a caller ACS does not let connect groups', async () => {
+        gitlabGroupPermissions.mockResolvedValue({ view: true, create: false });
+        gatewayFetch.mockResolvedValue({ list: [{ project_sfid: PROJECT_SFID, organization_full_path: 'synthetic-group', installation_url: INSTALL_URL }] });
+
+        const [group] = await service.listGitlabGroups(req(), PROJECT_SFID);
+
+        expect(group.installUrl).toBeNull();
+      });
+
+      it.each([
+        ['another project in the foundation', 'a0000000000sibling'],
+        ['no owning project', undefined],
+      ])('withholds the install link from a group owned by %s', async (_case, projectSfid) => {
+        gatewayFetch.mockResolvedValue({ list: [{ project_sfid: projectSfid, organization_full_path: 'synthetic-group', installation_url: INSTALL_URL }] });
+
+        const [group] = await service.listGitlabGroups(req(), PROJECT_SFID);
+
+        expect(group.installUrl).toBeNull();
+        expect(group.ownedByProject).toBe(false);
+      });
+
+      it('checks the impersonated user’s permissions and reads as them, but never sends the install link, while impersonating', async () => {
+        isImpersonating.mockReturnValue(true);
+        gatewayFetch.mockResolvedValue({ list: [{ project_sfid: PROJECT_SFID, organization_full_path: 'synthetic-group', installation_url: INSTALL_URL }] });
+
+        const [group] = await service.listGitlabGroups(req(), PROJECT_SFID);
+
+        expect(gitlabGroupPermissions).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID);
+        expect(gatewayFetch.mock.calls[0][2].bearerToken).toBe('v2-token');
+        expect(group.installUrl).toBeNull();
+      });
+
+      it.each([
+        ['another host', 'https://example.org/oauth/authorize?state=synthetic'],
+        ['plain http', 'http://gitlab.com/oauth/authorize?state=synthetic'],
+        ['another GitLab page', 'https://gitlab.com/synthetic-group'],
+      ])('drops an install link on %s', async (_case, installationUrl) => {
+        gatewayFetch.mockResolvedValue({
+          list: [{ project_sfid: PROJECT_SFID, organization_full_path: 'synthetic-group', installation_url: installationUrl }],
+        });
+
+        const [group] = await service.listGitlabGroups(req(), PROJECT_SFID);
+
+        expect(group.installUrl).toBeNull();
+      });
+
+      it.each([
+        ['connection_failure', true],
+        ['partial_connection', true],
+        ['no_connection', false],
+        [undefined, false],
+        ['unexpected', false],
+      ])('reads connection status %j as installed: %s', async (status, installed) => {
+        gatewayFetch.mockResolvedValue({ list: [{ organization_full_path: 'synthetic-group', connection_status: status }] });
+
+        const [group] = await service.listGitlabGroups(req(), PROJECT_SFID);
+
+        expect(group.installed).toBe(installed);
+      });
+
+      it.each([
+        ['an empty answer', null],
+        ['an envelope with no list', {}],
+        ['a null list', { list: null }],
+      ])('treats %s as no groups', async (_case, answer) => {
+        gatewayFetch.mockResolvedValue(answer);
+        await expect(service.listGitlabGroups(req(), PROJECT_SFID)).resolves.toEqual([]);
+      });
+
+      it('skips a group EasyCLA holds by ID with no full path, and keeps the rest', async () => {
+        gatewayFetch.mockResolvedValue({
+          list: [
+            { organization_external_id: 202, connection_status: 'connected' },
+            { organization_full_path: '', connection_status: 'connected' },
+            { project_sfid: PROJECT_SFID, organization_full_path: 'synthetic-group' },
+          ],
+        });
+
+        const groups = await service.listGitlabGroups(req(), PROJECT_SFID);
+
+        expect(groups.map((group) => group.fullPath)).toEqual(['synthetic-group']);
+      });
+
+      it.each([
+        ['a list that is not an array', { list: {} }],
+        ['a full path that is not a string', { list: [{ organization_full_path: 42 }] }],
+        ['a group that is not an object', { list: ['synthetic-group'] }],
+        ['repositories that are not an array', { list: [{ organization_full_path: 'synthetic-group', repositories: {} }] }],
+        ['a repository that is not an object', { list: [{ organization_full_path: 'synthetic-group', repositories: ['one'] }] }],
+      ])('answers 502 EASYCLA_UNAVAILABLE for %s', async (_case, answer) => {
+        gatewayFetch.mockResolvedValue(answer);
+        await expect(service.listGitlabGroups(req(), PROJECT_SFID)).rejects.toMatchObject({ statusCode: 502, code: PROJECT_CLA_ERROR_CODES.unavailable });
+      });
+
+      it('maps an EasyCLA 403 to EASYCLA_FORBIDDEN', async () => {
+        gatewayFetch.mockRejectedValue(upstreamError(403));
+        await expect(service.listGitlabGroups(req(), PROJECT_SFID)).rejects.toMatchObject({ statusCode: 403, code: PROJECT_CLA_ERROR_CODES.forbidden });
+      });
+    });
+
+    describe('addGitlabGroup', () => {
+      const posts = (): unknown[][] => gatewayFetch.mock.calls.filter(([, , options]) => options.method === 'POST');
+
+      it('posts the full path with auto-enable and branch protection off, as PCC does, and answers that group', async () => {
+        gatewayFetch.mockResolvedValueOnce({ list: [] }).mockResolvedValueOnce({
+          list: [
+            { project_sfid: PROJECT_SFID, organization_full_path: 'other-group', connection_status: 'connected' },
+            { project_sfid: PROJECT_SFID, organization_full_path: 'Synthetic-Group/Sub', connection_status: 'no_connection', installation_url: INSTALL_URL },
+          ],
+        });
+
+        const group = await service.addGitlabGroup(req(), PROJECT_SFID, 'synthetic-group/sub');
+
+        expect(canConnectGitlabGroups).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID);
+        expect(posts()).toHaveLength(1);
+        const [, url, options] = posts()[0] as [unknown, string, Record<string, unknown>];
+        expect(url).toBe(GROUPS_URL);
+        expect(options['body']).toEqual({ organization_full_path: 'synthetic-group/sub', auto_enabled: false, branch_protection_enabled: false });
+        expect(options['bearerToken']).toBeUndefined();
+        expect(group).toMatchObject({ fullPath: 'Synthetic-Group/Sub', installed: false, installUrl: INSTALL_URL });
+      });
+
+      it('answers 403 EASYCLA_FORBIDDEN, without contacting EasyCLA, when ACS does not let the caller connect groups', async () => {
+        canConnectGitlabGroups.mockResolvedValue(false);
+        gatewayFetch.mockRejectedValue(upstreamError(504));
+
+        await expect(service.addGitlabGroup(req(), PROJECT_SFID, 'synthetic-group')).rejects.toMatchObject({
+          statusCode: 403,
+          code: PROJECT_CLA_ERROR_CODES.forbidden,
+        });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      });
+
+      it('answers a timed-out read before any write as 502, so the lens does not wait for a connect that never started', async () => {
+        gatewayFetch.mockRejectedValue(upstreamError(504));
+
+        await expect(service.addGitlabGroup(req(), PROJECT_SFID, 'synthetic-group')).rejects.toMatchObject({
+          statusCode: 502,
+          code: PROJECT_CLA_ERROR_CODES.unavailable,
+        });
+        expect(posts()).toHaveLength(0);
+      });
+
+      it('answers a group the project already has without posting, so its settings stay as they are', async () => {
+        gatewayFetch.mockResolvedValue({
+          list: [
+            {
+              project_sfid: PROJECT_SFID,
+              organization_full_path: 'Synthetic-Group',
+              auto_enabled: true,
+              branch_protection_enabled: true,
+              installation_url: INSTALL_URL,
+            },
+          ],
+        });
+
+        const group = await service.addGitlabGroup(req(), PROJECT_SFID, 'synthetic-group');
+
+        expect(posts()).toHaveLength(0);
+        expect(group).toMatchObject({ fullPath: 'Synthetic-Group', autoEnabled: true, branchProtectionEnabled: true, installUrl: INSTALL_URL });
+      });
+
+      it('still posts when only another project in the foundation has the group, and answers 502 if the project still does not have it', async () => {
+        const sibling = { project_sfid: 'a0000000000sibling', organization_full_path: 'synthetic-group', installation_url: INSTALL_URL };
+        gatewayFetch.mockResolvedValueOnce({ list: [sibling] }).mockResolvedValueOnce({ list: [sibling] });
+
+        await expect(service.addGitlabGroup(req(), PROJECT_SFID, 'synthetic-group')).rejects.toMatchObject({
+          statusCode: 502,
+          code: PROJECT_CLA_ERROR_CODES.unavailable,
+        });
+        expect(posts()).toHaveLength(1);
+      });
+
+      it('answers 502 when EasyCLA’s answer does not hold the group', async () => {
+        gatewayFetch.mockResolvedValueOnce({ list: [] }).mockResolvedValueOnce({ list: [{ organization_full_path: 'other-group' }] });
+
+        await expect(service.addGitlabGroup(req(), PROJECT_SFID, 'synthetic-group')).rejects.toMatchObject({
+          statusCode: 502,
+          code: PROJECT_CLA_ERROR_CODES.unavailable,
+        });
+      });
+
+      it('relays a 409 conflict as fixed copy, never EasyCLA’s text naming the owning project', async () => {
+        gatewayFetch
+          .mockResolvedValueOnce({ list: [] })
+          .mockRejectedValueOnce(
+            upstreamError(
+              409,
+              '{"code":"409","message":"unable to add or update the GitLab Group/Organization - already taken by another project: Synthetic Sibling (a0000000000sibling)"}'
+            )
+          );
+
+        await expect(service.addGitlabGroup(req(), PROJECT_SFID, 'synthetic-group')).rejects.toMatchObject({
+          statusCode: 409,
+          code: PROJECT_CLA_ERROR_CODES.rejected,
+          clientMessage: 'GitLab group already exists in another project',
+        });
+      });
+
+      it('relays any other rejection as the fixed fallback copy', async () => {
+        gatewayFetch.mockResolvedValueOnce({ list: [] }).mockRejectedValueOnce(upstreamError(400, '{"code":"400","message":"synthetic upstream detail"}'));
+
+        await expect(service.addGitlabGroup(req(), PROJECT_SFID, 'synthetic-group')).rejects.toMatchObject({
+          statusCode: 400,
+          code: PROJECT_CLA_ERROR_CODES.rejected,
+          clientMessage: PROJECT_GITLAB_GROUP_COPY.rejectedFallback,
+        });
+      });
+
+      it('keeps a gateway timeout as 504, so the lens can look for the group', async () => {
+        gatewayFetch.mockResolvedValueOnce({ list: [] }).mockRejectedValueOnce(upstreamError(504));
+
+        await expect(service.addGitlabGroup(req(), PROJECT_SFID, 'synthetic-group')).rejects.toMatchObject({
+          statusCode: 504,
+          code: PROJECT_CLA_ERROR_CODES.unavailable,
+        });
       });
     });
   });

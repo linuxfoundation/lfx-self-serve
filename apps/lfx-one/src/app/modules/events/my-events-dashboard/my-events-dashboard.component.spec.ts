@@ -1,16 +1,28 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, signal } from '@angular/core';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { Component, NO_ERRORS_SCHEMA, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ActivatedRoute, convertToParamMap, NavigationExtras, ParamMap, Params, Router } from '@angular/router';
 import { UserService } from '@app/shared/services/user.service';
-import { TRAVEL_FUND_PENDING_APPLICATION_KEY, TRAVEL_FUND_PENDING_APPLICATION_TTL_MS } from '@lfx-one/shared/constants';
+import {
+  MY_EVENTS_SALESFORCE_ERROR_TOAST_KEY,
+  MY_EVENTS_SALESFORCE_ID_MISSING_MESSAGE,
+  TRAVEL_FUND_PENDING_APPLICATION_KEY,
+  TRAVEL_FUND_PENDING_APPLICATION_TTL_MS,
+} from '@lfx-one/shared/constants';
 import { TravelFundAboutMe, TravelFundPendingApplication, TravelFundRestoredApplication } from '@lfx-one/shared/interfaces';
-import { MessageService } from 'primeng/api';
+import { IntercomService } from '@services/intercom.service';
+import { MessageService, ToastMessageOptions } from 'primeng/api';
 import { BehaviorSubject } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { EventsTopBarComponent } from '../components/events-top-bar/events-top-bar.component';
+import { EventsListComponent } from './components/events-list/events-list.component';
+import { RecommendedEventsCardComponent } from './components/recommended-events-card/recommended-events-card.component';
 import { MyEventsDashboardComponent } from './my-events-dashboard.component';
 
 const OWNER = 'auth0|applicant';
@@ -67,8 +79,10 @@ async function land(query: Params, application: TravelFundPendingApplication | n
         },
       },
       { provide: Router, useValue: { navigate } },
-      { provide: UserService, useValue: { user: signal({ sub: OWNER }), apiGatewayUserId: signal('sfid-1'), impersonating: signal(false) } },
+      { provide: UserService, useValue: { user: signal({ sub: OWNER }), impersonating: signal(false) } },
       { provide: MessageService, useValue: { add: vi.fn() } },
+      provideHttpClient(),
+      provideHttpClientTesting(),
     ],
   }).compileComponents();
 
@@ -125,5 +139,75 @@ describe('MyEventsDashboardComponent — reopening a travel fund application aft
 
     expect(page.opened).toHaveLength(0);
     expect(navigate).not.toHaveBeenCalled();
+  });
+});
+
+describe('MyEventsDashboardComponent — requests need no Salesforce ID lookup (#6983)', () => {
+  afterEach(() => {
+    TestBed.inject(HttpTestingController).verify();
+    sessionStorage.clear();
+  });
+
+  it.each(['visa-letters', 'travel-funding'])('opens a %s deep link at once, without asking for a Salesforce ID', async (tab) => {
+    const { page, current } = await land({ tab, event: 'evt-9' }, null);
+
+    // The Salesforce ID is resolved only on the server, on submit, so nothing gates the dialog.
+    TestBed.inject(HttpTestingController).expectNone('/api/user/salesforce-id');
+    expect(page.opened).toEqual([undefined]);
+    expect(current()).toEqual({ tab });
+  });
+});
+
+describe('MyEventsDashboardComponent — Salesforce ID toast (#6983)', () => {
+  // The message both request dialogs raise when submit returns 422 SALESFORCE_ID_NOT_FOUND.
+  const missingSalesforceId: ToastMessageOptions = {
+    key: MY_EVENTS_SALESFORCE_ERROR_TOAST_KEY,
+    severity: 'error',
+    summary: 'Error',
+    detail: MY_EVENTS_SALESFORCE_ID_MISSING_MESSAGE,
+    data: { showSupport: true },
+    closable: true,
+    sticky: true,
+  };
+
+  it('keeps one sticky Contact Support toast across repeated submits, and shows it again once closed', async () => {
+    const params = new BehaviorSubject<ParamMap>(convertToParamMap({}));
+    TestBed.configureTestingModule({
+      imports: [MyEventsDashboardComponent],
+      providers: [
+        { provide: ActivatedRoute, useValue: { queryParamMap: params, snapshot: { queryParamMap: params.value } } },
+        { provide: Router, useValue: { navigate: vi.fn(() => Promise.resolve(true)) } },
+        { provide: UserService, useValue: { user: signal({ sub: OWNER }), impersonating: signal(false) } },
+        { provide: IntercomService, useValue: {} },
+        MessageService,
+        provideNoopAnimations(),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+      ],
+    });
+    // Full render for the toast's DOM; the data-loading children are out of scope here.
+    TestBed.overrideComponent(MyEventsDashboardComponent, {
+      remove: { imports: [EventsListComponent, RecommendedEventsCardComponent, EventsTopBarComponent] },
+      add: { schemas: [NO_ERRORS_SCHEMA] },
+    });
+
+    const fixture = TestBed.createComponent(MyEventsDashboardComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const root = fixture.nativeElement as HTMLElement;
+    const supportButtons = () => root.querySelectorAll('[data-testid="my-events-salesforce-error-contact-support"]');
+    const messageService = TestBed.inject(MessageService);
+
+    messageService.add(missingSalesforceId);
+    messageService.add(missingSalesforceId);
+    fixture.detectChanges();
+    expect(supportButtons()).toHaveLength(1);
+
+    messageService.clear(MY_EVENTS_SALESFORCE_ERROR_TOAST_KEY);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    messageService.add(missingSalesforceId);
+    fixture.detectChanges();
+    expect(supportButtons()).toHaveLength(1);
   });
 });

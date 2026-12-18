@@ -32,12 +32,12 @@ describe('ImplementationTabComponent reddit budget gate', () => {
     return (fixture.componentInstance as unknown as { canSubmit(): boolean }).canSubmit();
   }
 
-  /** The rendered geo chips, by their own text — see the note in the ordering spec. */
+  /** The rendered country chips, by the code each carries (#7423: `lfx-reddit-geo-targets` shows them by name) — see the note in the ordering spec. */
   function geoChipTexts(): string[] {
     const section = fixture.nativeElement.querySelector('[data-testid="implementation-reddit-section"]');
-    const label = [...(section?.querySelectorAll('label') ?? [])].find((l: Element) => l.textContent?.includes('Geo Targets'));
-    const block = label?.parentElement;
-    return [...(block?.querySelectorAll('span') ?? [])].map((el: Element) => (el.textContent ?? '').trim());
+    return [...(section?.querySelectorAll('[data-testid^="reddit-geo-targets-"]') ?? [])]
+      .map((el: Element) => /^reddit-geo-targets-([A-Z]{2})$/.exec(el.getAttribute('data-testid') ?? '')?.[1])
+      .filter((code): code is string => code !== undefined);
   }
 
   function setup(budget: number): void {
@@ -247,8 +247,8 @@ describe('ImplementationTabComponent reddit budget gate', () => {
     // submit() falls back to [countryCode] when the brief recommends no geos, so a preview
     // reading the raw signal would render nothing for a request that targets Germany — the
     // section would hide the very targeting it exists to surface.
-    const section = fixture.nativeElement.querySelector('[data-testid="implementation-reddit-section"]');
-    expect(section?.textContent).toContain('DE');
+    // The chips show the country's name (#7423), so read the code each carries.
+    expect(geoChipTexts()).toEqual(['DE']);
   });
 
   it('blocks submit when the country code is cleared and the brief recommends no geos', () => {

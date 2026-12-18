@@ -67,9 +67,9 @@ describe('buildVoteListOutcome (#6221)', () => {
     it.each([
       ['Yes wins a Yes/No vote', majority(50), results([countQuestion({ Yes: 11, No: 1 })], 13, 15, 1), 'passed', '11 Yes · 1 No · 1 abstain'],
       ['No wins a Yes/No vote', majority(50), results([countQuestion({ Yes: 2, No: 8 })]), 'did_not_pass', '8 No · 2 Yes'],
-      ['Yes and No tie', majority(50), results([countQuestion({ Yes: 5, No: 5 })]), 'did_not_pass', '5 Yes · 5 No'],
-      ['the quorum is missed', majority(80), results([countQuestion({ Yes: 3, No: 0 })], 3, 10), 'did_not_pass', '3 Yes'],
-      ['the threshold is missed', majority(null, 67), results([countQuestion({ Yes: 6, No: 4 })]), 'did_not_pass', '6 Yes · 4 No'],
+      ['Yes and No tie', majority(50), results([countQuestion({ Yes: 5, No: 5 })]), 'did_not_pass', 'Tied: Yes and No · 5 Yes · 5 No'],
+      ['the quorum is missed', majority(80), results([countQuestion({ Yes: 3, No: 0 })], 3, 10), 'did_not_pass', 'No winner · 3 Yes'],
+      ['the threshold is missed', majority(null, 67), results([countQuestion({ Yes: 6, No: 4 })]), 'did_not_pass', 'No winner · 6 Yes · 4 No'],
       ['Yes wins with padded, mixed-case choices', majority(), results([countQuestion({ ' yes ': 4, NO: 1 })]), 'passed', '4  yes  · 1 NO'],
       ['no option gets a vote', majority(), results([countQuestion({ Yes: 0, No: 0 })], 2, 10, 2), 'did_not_pass', '2 abstain'],
     ])('reads %s', (_case, vote, payload, tag, tally) => {

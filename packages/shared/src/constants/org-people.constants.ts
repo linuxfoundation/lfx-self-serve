@@ -61,9 +61,13 @@ export const PEOPLE_ACCOUNT_ONLY_TAB_IDS: ReadonlySet<PeopleTabId> = new Set<Peo
 /** Why an account-only People tab is unavailable on a CDP company's page (under the shared "Not available for CDP companies"). */
 export const PEOPLE_CDP_UNAVAILABLE_SUBTITLE = 'This company has no company account, so there are no key contacts or Company Lens Access to show.';
 
-/** The Trainees tab's stats request on a CDP company: the people-list view of its training, not its Overview tile. */
+/**
+ * The view a CDP company's training request comes from: the People → Trainees tab (`people`) or the Training &
+ * Certification page (`training`). Either reads the people-list view of its training, not its Overview tile.
+ */
 export const ORG_TRAINING_PEOPLE_VIEW_QUERY_PARAM = 'view';
 export const ORG_TRAINING_PEOPLE_VIEW = 'people';
+export const ORG_TRAINING_PAGE_VIEW = 'training';
 
 /** Derived from PEOPLE_TABS; used to validate `?tab=` query-param input. */
 export const VALID_PEOPLE_TAB_IDS: ReadonlySet<PeopleTabId> = new Set(PEOPLE_TABS.map((t) => t.id));
@@ -438,6 +442,7 @@ export const CDP_PEOPLE_RELATIONS: Readonly<Record<OrgPeopleRelation, string>> =
   ORG_MAINTAINER_ROLES: 'CDP_MAINTAINER_ROLES',
   ORG_PEOPLE_COMMITTEE_MEMBERSHIP: 'CDP_PEOPLE_COMMITTEE_MEMBERSHIP',
   ORG_PEOPLE_EVENTS: 'CDP_PEOPLE_EVENTS',
+  ORG_EVENTS: 'CDP_EVENTS',
   ORG_EVENT_PARTICIPATION: 'CDP_EVENT_PARTICIPATION',
   ORG_EVENT_PARTICIPATION_SUMMARY: 'CDP_EVENT_PARTICIPATION_SUMMARY',
   ORG_PEOPLE_TRAINING: 'CDP_PEOPLE_TRAINING',

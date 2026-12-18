@@ -280,6 +280,8 @@ export function metaCreateRefusal(input: MetaCreateRefusalInput): string | null 
     input.deviceOsError ??
     input.adOptionsBlock ??
     input.adOptionsError ??
-    input.leadFormError;
+    input.leadFormError ??
+    input.createControlsError ??
+    null;
   return message === null ? null : `Meta Ads: ${message}`;
 }

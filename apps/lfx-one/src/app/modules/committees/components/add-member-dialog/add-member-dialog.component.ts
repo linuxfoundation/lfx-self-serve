@@ -12,13 +12,19 @@ import { InputTextComponent } from '@components/input-text/input-text.component'
 import { OrganizationSearchComponent } from '@components/organization-search/organization-search.component';
 import { SelectComponent } from '@components/select/select.component';
 import { TextareaComponent } from '@components/textarea/textarea.component';
-import { COMMITTEE_INVITE_CONCURRENCY, MEMBER_FORM_VOTING_STATUSES, MEMBER_ROLES } from '@lfx-one/shared/constants';
+import {
+  COMMITTEE_INVITE_ACCOUNT_RECONCILE_MAX_ITEMS,
+  COMMITTEE_INVITE_CONCURRENCY,
+  MEMBER_FORM_VOTING_STATUSES,
+  MEMBER_ROLES,
+} from '@lfx-one/shared/constants';
 import { CommitteeMemberRole, CommitteeMemberVotingStatus } from '@lfx-one/shared/enums';
 import {
   AddMemberDialogMode,
   CategorizedCommitteeEmails,
   Committee,
   CommitteeInvite,
+  CommitteeInviteAccountReconcileResponse,
   CommitteeInviteResult,
   CommitteeMember,
   CommitteeOrganizationReference,
@@ -517,11 +523,13 @@ export class AddMemberDialogComponent {
           );
         }, COMMITTEE_INVITE_CONCURRENCY),
         toArray(),
+        switchMap((results) => this.reconcileAccountInvites(committeeId, results).pipe(map((reconcile) => ({ results, reconcile })))),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe((results) => {
+      .subscribe(({ results, reconcile }) => {
         this.submitting.set(false);
         this.summarizeDirectAdd(results);
+        this.warnIncompleteAccountReconcile(reconcile);
         const succeeded = results.filter((r) => r.success).length;
         if (succeeded > 0) {
           // Close with the count of successfully added members so the caller's poller can
@@ -585,6 +593,42 @@ export class AddMemberDialogComponent {
     }
 
     this.warnInviteCleanupFailures(cleanupFailed);
+  }
+
+  /**
+   * After a direct add, revokes pending invites sent to another verified email of an added member's LF
+   * account (#7277). Sends only the emails that were added and the pending invites whose email matched none
+   * of them (same-email invites of added members are already handled above). An invite to an email whose add
+   * failed is still sent, so it is revoked when another email in the batch added the same LF account. Emits `undefined` when there
+   * is nothing to check (no call is made), `null` when the check could not run or finish (over the per-list
+   * cap, an error or the time budget), and otherwise the server's counts.
+   */
+  private reconcileAccountInvites(committeeId: string, results: DirectAddResult[]): Observable<CommitteeInviteAccountReconcileResponse | null | undefined> {
+    const memberEmails = results.filter((result) => result.success).map((result) => result.email);
+    const added = new Set(memberEmails.map((email) => email.trim().toLowerCase()));
+    const inviteUids = [...this.pendingInviteUidByEmail].filter(([email]) => !added.has(email)).map(([, uid]) => uid);
+
+    if (memberEmails.length === 0 || inviteUids.length === 0) {
+      return of(undefined);
+    }
+    if (memberEmails.length > COMMITTEE_INVITE_ACCOUNT_RECONCILE_MAX_ITEMS || inviteUids.length > COMMITTEE_INVITE_ACCOUNT_RECONCILE_MAX_ITEMS) {
+      return of(null);
+    }
+    return this.committeeService.reconcileAccountInvites(committeeId, { member_emails: memberEmails, invite_uids: inviteUids });
+  }
+
+  /** Warns, without naming any address, when the account invite check could not cover every pending invite (#7277). */
+  private warnIncompleteAccountReconcile(reconcile: CommitteeInviteAccountReconcileResponse | null | undefined): void {
+    if (reconcile === undefined || (reconcile !== null && reconcile.unresolved === 0 && reconcile.failed === 0)) {
+      return;
+    }
+
+    this.messageService.add({
+      severity: 'warn',
+      summary: 'Invitation Check Incomplete',
+      detail: "Added the members, but couldn't check every pending invitation for the same LF accounts. Review the Pending tab.",
+      life: 8000,
+    });
   }
 
   private warnInviteCleanupFailures(cleanupFailed: DirectAddResult[]): void {

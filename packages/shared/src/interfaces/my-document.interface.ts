@@ -196,3 +196,36 @@ export interface MyDocumentTableRow extends MyDocumentItem {
   /** Null when the row has no named source to open, or the table is already on that group's page. */
   sourceLink: DocumentSourceLink | null;
 }
+
+/** What a document row's main action does: open a folder, open a URL, download, or preview a summary. */
+export type DocumentPrimaryActionKind = 'folder' | 'open' | 'download' | 'preview';
+
+/** The first item of a document row's "…" menu. */
+export interface DocumentPrimaryAction {
+  kind: DocumentPrimaryActionKind;
+  label: string;
+  icon: string;
+  /** True for a summary with no text to preview yet. */
+  disabled: boolean;
+}
+
+/** Row of the redesigned group Documents table, precomputed for the template. */
+export interface GroupDocumentRow extends Record<string, unknown> {
+  id: string;
+  doc: MyDocumentItem;
+  icon: string;
+  iconClass: string;
+  /** A link's URL or a folder's item count; empty for none. */
+  detail: string;
+  sourceLink: DocumentSourceLink | null;
+  /** Source tag; null for folders. */
+  sourceLabel: string | null;
+  /** Recording, transcript or summary, shown beside the "Meeting" source; null otherwise. */
+  kindLabel: string | null;
+  sharedBy: string;
+  primary: DocumentPrimaryAction | null;
+  /** Rename and Delete are offered. */
+  manageable: boolean;
+  /** "Move to…" is offered. */
+  movable: boolean;
+}

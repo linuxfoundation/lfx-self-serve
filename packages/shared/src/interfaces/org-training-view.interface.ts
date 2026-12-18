@@ -30,6 +30,9 @@ export interface OrgTrainingViewState extends OrgTrainingFilters {
 /** Query of the one stats call: range plus the five filters. */
 export type OrgTrainingStatsQuery = Pick<OrgTrainingViewState, 'range'> & OrgTrainingFilters;
 
+/** The page a CDP company's training read comes from: People → Trainees (`people`) or Training & Certification (`training`). */
+export type OrgTrainingCdpView = 'people' | 'training';
+
 /**
  * Learner and enrollment numbers for one range and filter set, over person-course pairs of the org's people list.
  * Courses taken = certifications + trainingsCompleted + coursesInProgress. `asOf` is an ISO-8601 UTC timestamp
