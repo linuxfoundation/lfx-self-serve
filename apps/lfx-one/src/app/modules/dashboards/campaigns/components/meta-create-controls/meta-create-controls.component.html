@@ -1,0 +1,78 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-4" data-testid="meta-create-controls">
+  @if (shown().spendCap) {
+    <lfx-ui-input
+      class="md:w-64"
+      label="Campaign spend cap (optional)"
+      size="small"
+      inputmode="decimal"
+      placeholder="e.g. 5000"
+      hint="The most the campaign may ever spend, in the ad account's currency. Meta's minimum is 100 USD."
+      [value]="controls().spendCap"
+      (valueChange)="onSpendCap($event)"
+      data-testid="meta-create-controls-spend-cap" />
+  }
+
+  @if (shown().brandSafety) {
+    <fieldset class="flex flex-col gap-2" data-testid="meta-create-controls-brand-safety">
+      <legend class="text-xs font-medium text-gray-700">Brand safety (optional)</legend>
+      <p class="text-xs text-gray-500">How strictly Meta filters the content your ads appear next to, per placement group. Not set keeps Meta's default.</p>
+      <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+        @for (tier of tiers; track tier.tier) {
+          <lfx-ui-select
+            [label]="tier.label"
+            size="small"
+            [hint]="tier.hint"
+            [value]="controls().contentFilterLevels[tier.tier] ?? ''"
+            (valueChange)="onLevel(tier.tier, $event)"
+            [attr.data-testid]="'meta-create-controls-level-' + tier.tier">
+            <lfx-ui-option value="" label="Not set" />
+            @for (level of levels; track level.level) {
+              <lfx-ui-option [value]="level.level" [label]="level.label" />
+            }
+          </lfx-ui-select>
+        }
+      </div>
+      @switch (blockListView().mode) {
+        @case ('loading') {
+          <p class="text-xs text-gray-500" data-testid="meta-create-controls-block-lists-loading">{{ blockListsLoading }}</p>
+        }
+        @case ('select') {
+          <lfx-ui-multi-select
+            label="Exclude block lists"
+            size="small"
+            [values]="controls().excludedPublisherListIds"
+            (valuesChange)="onBlockLists($event)"
+            data-testid="meta-create-controls-block-lists">
+            @for (choice of blockListView().choices; track choice.value) {
+              <lfx-ui-option [value]="choice.value" [label]="choice.label" />
+            }
+          </lfx-ui-multi-select>
+        }
+      }
+      @if (blockListView().note; as note) {
+        <p class="text-xs text-gray-500" data-testid="meta-create-controls-block-lists-note">{{ note }}</p>
+      }
+    </fieldset>
+  }
+
+  @if (shown().advantageCreative) {
+    <div class="flex flex-col gap-1" data-testid="meta-create-controls-advantage">
+      <lfx-ui-toggle
+        label="Let Meta enhance the creative (Advantage+ creative)"
+        [checked]="controls().advantageCreative"
+        (checkedChange)="onAdvantageCreative($event)"
+        data-testid="meta-create-controls-advantage-toggle" />
+      <p class="text-xs text-gray-500">
+        Off by default, so the ads run exactly as written. On lets Meta touch up images, vary the text and adapt the ad to each placement. Multi-advertiser ads
+        stay off either way. Set when the ads are created; it can't be changed later.
+      </p>
+    </div>
+  }
+
+  @if (error(); as message) {
+    <p role="alert" class="text-xs text-red-600" data-testid="meta-create-controls-error">{{ message }}</p>
+  }
+</div>

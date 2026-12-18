@@ -481,6 +481,8 @@ import type {
   MetaDetailedTargetingEnabled,
   MetaDetailedTargetingPicks,
   MetaDeliveryDraft,
+  MetaCreateCapabilities,
+  MetaCreateControlsDraft,
   MetaDeviceOsDraft,
   MetaAdOptionKey,
   MetaAdOptions,
@@ -766,6 +768,10 @@ import {
   metaDetailedTargetingPicksSendable,
   metaDetailedTargetingRefusal,
   emptyMetaDeliveryDraft,
+  emptyMetaCreateControlsDraft,
+  metaCreateControlsDraftRefusal,
+  metaCreateControlsForCreate,
+  metaCreateControlsShown,
   metaAdScheduleRefusal,
   metaDeliveryApplicable,
   metaDeliveryBlock,
@@ -917,6 +923,8 @@ import { MetaDeliveryOptionsComponent } from '../meta-delivery-options/meta-deli
 import { MetaDeviceOsOptionsComponent } from '../meta-device-os-options/meta-device-os-options.component';
 import { MetaDetailedTargetingComponent } from '../meta-detailed-targeting/meta-detailed-targeting.component';
 import { MetaLeadFormPickerComponent } from '../meta-lead-form-picker/meta-lead-form-picker.component';
+import { MetaCreateControlsComponent } from '../meta-create-controls/meta-create-controls.component';
+import { MetaPixelPickerComponent } from '../meta-pixel-picker/meta-pixel-picker.component';
 import { MetaCarouselEditorComponent } from '../meta-carousel-editor/meta-carousel-editor.component';
 import { CampaignGoogleDemographicsPanelComponent } from '../campaign-google-demographics-panel/campaign-google-demographics-panel.component';
 import { CampaignGoogleExclusionsPanelComponent } from '../campaign-google-exclusions-panel/campaign-google-exclusions-panel.component';
@@ -1030,6 +1038,8 @@ let linkedInVariantKeySequence = 0;
     MetaDeliveryOptionsComponent,
     MetaDeviceOsOptionsComponent,
     MetaLeadFormPickerComponent,
+    MetaCreateControlsComponent,
+    MetaPixelPickerComponent,
     MetaCarouselEditorComponent,
     CampaignGoogleDemographicsPanelComponent,
     CampaignGoogleExclusionsPanelComponent,
@@ -1765,6 +1775,13 @@ export class ImplementationTabComponent implements OnInit {
   public readonly metaAdScheduleEnabled = input<boolean | null>(null);
   /** The same for the Meta frequency cap — `CampaignListResult.metaFrequencyCapEnabled`. */
   public readonly metaFrequencyCapEnabled = input<boolean | null>(null);
+  /**
+   * The Meta pixel list, spend cap, brand safety and Advantage+ creative capabilities (#7418), read together from
+   * `CampaignListResult` (`metaCreateCapabilities`). Deployment-wide; each `null` while unanswered, which hides it.
+   */
+  public readonly metaCreateCapabilities = input<MetaCreateCapabilities>({ pixelList: null, spendCap: null, brandSafety: null, advantageCreative: null });
+  /** Whether the pixel is a pick from the ad account's pixels (#7418, brief E6) rather than the typed box: an explicit yes. */
+  protected readonly metaPixelListAvailable = computed<boolean>(() => this.metaCreateCapabilities().pixelList === true);
   /** The schedule is offered on its explicit yes and a lifetime budget, which Meta needs for one. */
   protected readonly metaAdScheduleShown = computed<boolean>(() => this.metaAdScheduleEnabled() === true && this.metaLifetimeBudget());
   /** The cap is offered on its explicit yes and the awareness objective, the only one Meta takes it on. */
@@ -2436,6 +2453,18 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly metaAdOptions = signal<MetaAdOptions>({});
   /** The Meta Instant Form picked or typed in `lfx-meta-lead-form-picker` (#5940); blank is none. Sent only under `leads`. */
   protected readonly metaLeadFormId = signal('');
+  /**
+   * The Meta spend cap, brand safety and Advantage+ creative as edited in `lfx-meta-create-controls` (#7418). Not kept in
+   * the draft: a reload starts them empty, which sends nothing.
+   */
+  protected readonly metaCreateControls = signal<MetaCreateControlsDraft>(emptyMetaCreateControlsDraft());
+  /** Which of those controls show: each on its explicit yes, or while it still holds a value, so it can be cleared. */
+  protected readonly metaCreateControlsShown = computed(() => metaCreateControlsShown(this.metaCreateControls(), this.metaCreateCapabilities()));
+  protected readonly metaCreateControlsAnyShown = computed<boolean>(() => Object.values(this.metaCreateControlsShown()).some(Boolean));
+  /** Why those controls hold Create, or `null`: one this deployment does not send, or a value campaign-service refuses. */
+  protected readonly metaCreateControlsError = computed<string | null>(() =>
+    metaCreateControlsDraftRefusal(this.metaCreateControls(), this.metaCreateCapabilities())
+  );
   /** Why the picker's held form cannot be sent once the Page's forms are read (#6107), or `null`; set by the picker. */
   protected readonly metaLeadFormHeldRefusal = signal<string | null>(null);
   /**
@@ -5671,6 +5700,7 @@ export class ImplementationTabComponent implements OnInit {
           adOptionsBlock: this.metaAdOptionsBlock()?.message ?? null,
           adOptionsError: this.metaAdOptionsError(),
           leadFormError: this.metaLeadFormError(),
+          createControlsError: this.metaCreateControlsError(),
           // A carousel chosen but not offered is held, never sent (#6331); while chosen, its cards replace the variant check.
           carouselUnavailable: metaCarouselUnavailable(this.metaFormat(), this.metaCarouselOfferedState()),
           // The variants' videos (#6332), checked on the variants and lead form the request would carry.
@@ -8180,8 +8210,17 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   protected onMetaPixelIdInput(event: Event): void {
-    this.metaPixelId.set((event.target as HTMLInputElement).value);
+    this.onMetaPixelIdChange((event.target as HTMLInputElement).value);
+  }
+
+  /** The pixel as picked or typed in `lfx-meta-pixel-picker` (#7418), or typed in the box it replaces. */
+  protected onMetaPixelIdChange(pixelId: string): void {
+    this.metaPixelId.set(pixelId);
     this.emitDraft();
+  }
+
+  protected onMetaCreateControlsChange(controls: MetaCreateControlsDraft): void {
+    this.metaCreateControls.set(controls);
   }
 
   protected removeMetaGeoTarget(index: number): void {
@@ -9850,6 +9889,8 @@ export class ImplementationTabComponent implements OnInit {
               ...this.metaDeliveryRequested(),
               // Only under `leads` for a caller who may send one; `canSubmit` has already refused a missing or bad form (#5940).
               ...(this.metaLeadFormRequested() ? { leadFormId: this.metaLeadFormId().trim() } : {}),
+              // The spend cap, brand safety and Advantage+ creative this deployment sends (#7418); any other holds Create.
+              ...metaCreateControlsForCreate(this.metaCreateControls(), this.metaCreateCapabilities()),
               project: this.briefData()?.eventDetails?.themes?.[0] || undefined,
               ...this.biddingField('meta-ads'),
             },
@@ -13130,6 +13171,7 @@ export class ImplementationTabComponent implements OnInit {
     this.metaDeviceOs.set(emptyMetaDeviceOsDraft());
     this.metaAdOptions.set({});
     this.metaLeadFormId.set('');
+    this.metaCreateControls.set(emptyMetaCreateControlsDraft());
     this.metaBudgetUsd.set(DEFAULT_META_BUDGET_USD);
     this.metaLifetimeBudget.set(false);
     this.metaImageUrl.set('');

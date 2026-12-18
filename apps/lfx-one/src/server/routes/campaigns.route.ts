@@ -32,6 +32,8 @@ import {
   requireLinkedInConversionsAccess,
   requireLinkedInLeadFormsAccess,
   requireMetaLeadFormsAccess,
+  requireMetaPixelsAccess,
+  requireMetaPublisherBlockListsAccess,
   requireRedditCustomAudiencesAccess,
   requireRedditPixelsAccess,
 } from '../middleware/require-marketing-access.middleware';
@@ -155,6 +157,12 @@ router.get('/reddit/pixels', requireRedditPixelsAccess, (req, res, next) => camp
 // only to `global_marketing_ops` on the project, as campaign-service answers. 404 while Meta lead forms are off.
 // Ahead of `router.use(requireCampaignManager)` for the same reason as the lists above.
 router.get('/meta/lead-forms', requireMetaLeadFormsAccess, (req, res, next) => campaignController.getMetaLeadForms(req, res, next));
+// The pixels and the Publisher Block Lists of the Meta ad account a create uses (#7418): the account is shared by every
+// foundation, so each is answered only on `global_marketing_ops`, checked in the controller like the lead form read.
+router.get('/meta/pixels', requireMetaPixelsAccess, (req, res, next) => campaignController.getMetaPixels(req, res, next));
+router.get('/meta/publisher-block-lists', requireMetaPublisherBlockListsAccess, (req, res, next) =>
+  campaignController.getMetaPublisherBlockLists(req, res, next)
+);
 
 // The ad segments on the LinkedIn ad account a create uses, for the Implement tab's targeting editor (#5764 rows 8–11).
 // The ad account is shared, so the list names every foundation's audiences: answered only to `global_marketing_ops` on

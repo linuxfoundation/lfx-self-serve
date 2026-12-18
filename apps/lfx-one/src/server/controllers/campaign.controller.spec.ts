@@ -50,6 +50,7 @@ import {
   NEWSLETTER_BRIEF_UNCONFIRMED_MESSAGE,
   META_LEAD_FORMS_ACCESS_UNAVAILABLE_CODE,
   META_LEAD_FORMS_RESTRICTED_CODE,
+  META_PUBLISHER_BLOCK_LISTS_RESTRICTED_CODE,
   REDDIT_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE,
   REDDIT_CUSTOM_AUDIENCES_RESTRICTED_CODE,
   CAMPAIGN_TWITTER_WEB_EVENT_TAG_ENV,
@@ -3028,6 +3029,57 @@ describe('CampaignController.createCampaign cutover', () => {
 
       expect(await sendWith({ leadFormId: '1234567890123456' })).toBeNull();
       expect(refusal()).toMatchObject({ code: META_LEAD_FORMS_ACCESS_UNAVAILABLE_CODE });
+    });
+  });
+
+  /**
+   * The Meta spend cap, brand safety and Advantage+ creative (#7418), wiring only: the rules are table-tested in
+   * campaign-meta-create-controls.utils.spec.ts. Refused while off (never dropped), block lists answered on
+   * `global_marketing_ops`, and the checked fields forwarded compacted.
+   */
+  describe('meta create controls', () => {
+    async function sendWith(extra: Record<string, unknown>): Promise<Record<string, unknown> | null> {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+      const metaConfig = {
+        budgetUsd: 250,
+        lifetimeBudget: false,
+        startDate: '2026-01-01',
+        endDate: '2026-02-01',
+        geoTargets: ['US'],
+        variants: [{ primaryText: 'p', headline: 'h' }],
+        objective: 'traffic',
+        ...extra,
+      };
+      await controller.createCampaign(buildReq({ platforms: ['meta-ads'], metaConfig }, { project: 'tlf', brief_id: 'b-1' }), res, next);
+      return createCampaigns.mock.calls.length > 0 ? (envelopeFor(createCampaigns)['metaConfig'] as Record<string, unknown>) : null;
+    }
+
+    beforeEach(() => {
+      isServerFeatureEnabled.mockImplementation(() => true);
+    });
+
+    it('refuses a spend cap with a 400 while it is off, creating nothing', async () => {
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaSpendCap);
+
+      expect(await sendWith({ spendCap: 500 })).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.spendCap');
+    });
+
+    it('forwards the checked controls compacted, asking global_marketing_ops only for block lists', async () => {
+      expect(await sendWith({ spendCap: 500, advantageCreative: false, brandSafety: { contentFilterLevels: ['feed_strict'] } })).toMatchObject({
+        spendCap: 500,
+        brandSafety: { contentFilterLevels: ['FEED_STRICT'] },
+      });
+      expect(envelopeFor(createCampaigns)['metaConfig']).not.toHaveProperty('advantageCreative');
+      expect(personaDetectionService.checkProjectGlobalMarketingOpsStrict).not.toHaveBeenCalled();
+    });
+
+    it('refuses block lists from a caller without global_marketing_ops with the coded 403, creating nothing', async () => {
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValueOnce(false);
+
+      expect(await sendWith({ brandSafety: { excludedPublisherListIds: ['7'] } })).toBeNull();
+      expect(vi.mocked(next).mock.calls[0]?.[0]).toMatchObject({ code: META_PUBLISHER_BLOCK_LISTS_RESTRICTED_CODE });
     });
   });
 

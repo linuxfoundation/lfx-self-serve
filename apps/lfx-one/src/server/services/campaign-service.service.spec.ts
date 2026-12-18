@@ -5050,6 +5050,10 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaAdScheduleEnabled: false,
       metaFrequencyCapEnabled: false,
       metaCarouselEnabled: false,
+      metaPixelListEnabled: false,
+      metaSpendCapEnabled: false,
+      metaBrandSafetyEnabled: false,
+      metaAdvantageCreativeEnabled: false,
       metaVideoEnabled: false,
       googleAudienceSegmentsEnabled: false,
       googleGeoSearchEnabled: false,
@@ -5327,6 +5331,34 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       const result = await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1');
 
       expect([result.metaAdScheduleEnabled, result.metaFrequencyCapEnabled, result.metaCarouselEnabled]).toEqual([expected, expected, expected]);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
+  it.each([
+    [{ cutover: true, own: true }, true],
+    [{ cutover: true, own: false }, false],
+    [{ cutover: false, own: true }, false],
+  ])('reports the meta pixel list, spend cap, brand safety and advantage+ capabilities only with the cutover and their flag (%o)', async (flags, expected) => {
+    const own = [
+      ServerFeatureFlag.CampaignServiceMetaPixelList,
+      ServerFeatureFlag.CampaignServiceMetaSpendCap,
+      ServerFeatureFlag.CampaignServiceMetaBrandSafety,
+      ServerFeatureFlag.CampaignServiceMetaAdvantageCreative,
+    ];
+    isServerFeatureEnabled.mockImplementation((flag: unknown) => (own.includes(flag as ServerFeatureFlag) ? flags.own : flags.cutover));
+    proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+
+    try {
+      const result = await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1');
+
+      expect([result.metaPixelListEnabled, result.metaSpendCapEnabled, result.metaBrandSafetyEnabled, result.metaAdvantageCreativeEnabled]).toEqual([
+        expected,
+        expected,
+        expected,
+        expected,
+      ]);
     } finally {
       isServerFeatureEnabled.mockImplementation(() => false);
     }
@@ -6108,6 +6140,10 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaAdScheduleEnabled: false,
       metaFrequencyCapEnabled: false,
       metaCarouselEnabled: false,
+      metaPixelListEnabled: false,
+      metaSpendCapEnabled: false,
+      metaBrandSafetyEnabled: false,
+      metaAdvantageCreativeEnabled: false,
       metaVideoEnabled: false,
       googleAudienceSegmentsEnabled: false,
       googleGeoSearchEnabled: false,

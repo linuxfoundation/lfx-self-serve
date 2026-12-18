@@ -72,6 +72,9 @@ import type {
   LinkedInTargetingStaticFacet,
   LinkedInTargetingProfile,
   MetaAdOptionField,
+  MetaBrandSafetyLevel,
+  MetaBrandSafetyTierView,
+  MetaCreateControlKey,
   MetaAdSchedule,
   MetaAdScheduleDayOption,
   MetaAudienceGender,
@@ -1634,7 +1637,9 @@ export const DEFAULT_META_AUDIENCE_TARGETING: Readonly<MetaAudienceTargetingDraf
  * The Meta call to action, conversion event and optimization goal (#5934), as campaign-service v1.0.38
  * accepts them in `metaConfig` (`docs/api-catalog.md`, MetaConfig; linuxfoundation/lfx-v2-campaign-service#550).
  * Each list starts with campaign-service's default. With a lead form (`leadFormId`, #5940) only
- * `META_LEAD_FORM_CALL_TO_ACTIONS` may be sent.
+ * `META_LEAD_FORM_CALL_TO_ACTIONS` may be sent. GET_OFFER, GET_DETAILS and FIND_OUT_MORE joined the call-to-action
+ * list in campaign-service v1.0.69 (lfx-v2-campaign-service#844, #7418); campaign-service takes them on every
+ * objective except a lead form create.
  */
 export const META_CALL_TO_ACTIONS = [
   'LEARN_MORE',
@@ -1646,6 +1651,9 @@ export const META_CALL_TO_ACTIONS = [
   'DOWNLOAD',
   'WATCH_MORE',
   'CONTACT_US',
+  'GET_OFFER',
+  'GET_DETAILS',
+  'FIND_OUT_MORE',
 ] as const;
 export const META_CONVERSION_EVENTS = ['PURCHASE', 'COMPLETE_REGISTRATION', 'LEAD', 'SUBMIT_APPLICATION', 'SUBSCRIBE'] as const;
 
@@ -1681,6 +1689,77 @@ export const META_LEAD_FORM_PICKER_LOADING = "Loading the Page's lead forms…";
 /** Why a held lead form (restored, or kept after its status changed) holds Create once the Page's forms show it is not ACTIVE (#6107). */
 export const META_LEAD_FORM_INACTIVE_REFUSAL = 'This lead form is no longer active on the Facebook Page. Choose another one.';
 export const META_LEAD_FORM_PICKER_EMPTY = 'This Facebook Page has no lead forms. Create one in Meta Ads Manager, then reload.';
+
+/**
+ * The Meta pixel picker (#7418, brief E6): campaign-service's `GET /projects/{project_id}/meta-ads/pixels`
+ * (lfx-v2-campaign-service#846), served as `GET /api/campaigns/meta/pixels`, fills `metaConfig.pixelId`. The ad account
+ * is shared by every foundation, so the read is answered only on `global_marketing_ops`; anyone else types the id.
+ */
+export const META_PIXEL_PICKER_LOADING = "Loading the Meta ad account's pixels…";
+export const META_PIXEL_PICKER_REASONS = {
+  restricted: "Only the LF marketing team can list the Meta ad account's pixels. Enter the Pixel ID from Meta Events Manager instead.",
+  failed: "Couldn't load the Meta ad account's pixels. Enter the Pixel ID from Meta Events Manager instead.",
+  empty: 'The Meta ad account has no pixels to pick from. Enter the Pixel ID from Meta Events Manager instead.',
+} as const;
+export const META_PIXELS_RESTRICTED_CODE = 'META_PIXELS_RESTRICTED';
+export const META_PIXELS_RESTRICTED_MESSAGE =
+  "The Meta ad account's pixels can only be listed by the LF marketing team, because every foundation shares one ad account.";
+export const META_PIXELS_ACCESS_UNAVAILABLE_CODE = 'META_PIXELS_ACCESS_UNAVAILABLE';
+export const META_PIXELS_ACCESS_UNAVAILABLE_MESSAGE = 'Your access to the Meta pixel list could not be verified. Try again in a few minutes.';
+export const META_PIXELS_ACCESS_ERRORS = {
+  restricted: { code: META_PIXELS_RESTRICTED_CODE, message: META_PIXELS_RESTRICTED_MESSAGE },
+  unavailable: { code: META_PIXELS_ACCESS_UNAVAILABLE_CODE, message: META_PIXELS_ACCESS_UNAVAILABLE_MESSAGE },
+} as const;
+
+/**
+ * The Meta campaign spend cap (#7418, brief E7): `metaConfig.spendCap`, in whole units of the ad account's currency like
+ * the budget (lfx-v2-campaign-service#848). campaign-service sends it as Meta's `spend_cap` in minor units, refuses one
+ * finer than a cent, and refuses Meta's "remove the cap" value, 922337203685478 minor units, or more.
+ */
+export const META_SPEND_CAP_MAX_MINOR_UNITS = 922337203685478;
+/** Meta's published minimum spend cap on a USD account; campaign-service refuses less on one before anything is created. */
+export const META_SPEND_CAP_MIN_USD = 100;
+
+/** The Meta ad set's brand-safety tiers (#7418, brief E7), one content filter level each, in the order the tab shows them. */
+export const META_BRAND_SAFETY_TIERS: readonly MetaBrandSafetyTierView[] = [
+  { tier: 'FEED', label: 'Feeds', hint: 'Facebook and Instagram feeds.' },
+  { tier: 'FACEBOOK', label: 'In-content', hint: 'Facebook in-stream video and Reels ads.' },
+  { tier: 'AN', label: 'Audience Network', hint: 'Apps and sites outside Meta.' },
+];
+/** The content filter levels Meta offers on every tier, from the widest inventory to the narrowest. */
+export const META_BRAND_SAFETY_LEVELS: readonly { level: MetaBrandSafetyLevel; label: string }[] = [
+  { level: 'RELAXED', label: 'Expanded' },
+  { level: 'STANDARD', label: 'Moderate' },
+  { level: 'STRICT', label: 'Limited' },
+];
+/** At most this many Publisher Block List ids: a business owns at most 200 block lists (campaign-service `MaxExcludedPublisherLists`). */
+export const META_MAX_EXCLUDED_PUBLISHER_LISTS = 200;
+/** The keys of `metaConfig.brandSafety`, spelled exactly; any other key is refused. */
+export const META_BRAND_SAFETY_KEYS = ['contentFilterLevels', 'excludedPublisherListIds'] as const;
+export const META_PUBLISHER_BLOCK_LISTS_LOADING = "Loading the Meta ad account's block lists…";
+export const META_PUBLISHER_BLOCK_LISTS_REASONS = {
+  restricted: 'Only the LF marketing team can choose block lists, because every foundation shares one Meta ad account.',
+  failed: "Couldn't load the Meta ad account's block lists. Reload the page to try again.",
+  empty: 'The Meta ad account has no block lists. Make one in Meta Business Settings, then reload.',
+} as const;
+export const META_PUBLISHER_BLOCK_LISTS_RESTRICTED_CODE = 'META_PUBLISHER_BLOCK_LISTS_RESTRICTED';
+export const META_PUBLISHER_BLOCK_LISTS_RESTRICTED_MESSAGE = META_PUBLISHER_BLOCK_LISTS_REASONS.restricted;
+export const META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_CODE = 'META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE';
+export const META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_MESSAGE = 'Your access to the Meta block lists could not be verified. Try again in a few minutes.';
+export const META_PUBLISHER_BLOCK_LISTS_ACCESS_ERRORS = {
+  restricted: { code: META_PUBLISHER_BLOCK_LISTS_RESTRICTED_CODE, message: META_PUBLISHER_BLOCK_LISTS_RESTRICTED_MESSAGE },
+  unavailable: { code: META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_CODE, message: META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_MESSAGE },
+} as const;
+
+/**
+ * What the create route says when a Meta create carries one of the #7418 controls this deployment does not send. The
+ * form never sends one in that state, so it comes from a tab opened while it was on: reload, then create again.
+ */
+export const META_CREATE_CONTROL_OFF_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
+  spendCap: 'A Meta spend cap is not available on this deployment. Reload the page, then create again without one.',
+  brandSafety: 'Meta brand safety is not available on this deployment. Reload the page, then create again without it.',
+  advantageCreative: 'Meta Advantage+ creative is not available on this deployment. Reload the page, then create again with it off.',
+};
 
 /**
  * The countries for which Meta requires the EU Digital Services Act disclosures

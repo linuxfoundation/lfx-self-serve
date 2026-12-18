@@ -4225,6 +4225,8 @@ export interface MetaCreateRefusalInput {
   adOptionsBlock: string | null;
   adOptionsError: string | null;
   leadFormError: string | null;
+  /** Why the spend cap, brand safety or Advantage+ creative cannot be sent (#7418), or `null`/absent when clear. */
+  createControlsError?: string | null;
   /** A carousel is chosen but this deployment no longer offers it (#6331). */
   carouselUnavailable?: boolean;
   /** Why the variants' videos hold Create (#6332), `null` when clear; read only while no carousel is chosen. */
@@ -4343,6 +4345,23 @@ export interface MetaCampaignCreateRequest {
    * 400 while the capability is off, and with a 403 for a caller without `global_marketing_ops`.
    */
   leadFormId?: string;
+  /**
+   * The campaign's spend cap (#7418, brief E7; campaign-service v1.0.69, #848), in whole units of the ad account's currency
+   * like the budget. Sent ONLY when `CampaignListResult.metaSpendCapEnabled` is an explicit yes; the create route refuses
+   * it with a 400 otherwise.
+   */
+  spendCap?: number;
+  /**
+   * The ad set's brand-safety content filter levels and excluded Publisher Block Lists (#7418, brief E7). Same gate, on
+   * `metaBrandSafetyEnabled`; block lists also need `global_marketing_ops` on the project (403 without it).
+   */
+  brandSafety?: MetaBrandSafety;
+  /**
+   * Advantage+ creative (#7418, brief E8; campaign-service #844): `true` opts every creative's Advantage+ features in. Absent
+   * opts them out, which is what the tab sends unless the operator turns it on. Create only. Same gate, on
+   * `metaAdvantageCreativeEnabled`.
+   */
+  advantageCreative?: boolean;
 }
 
 /** The three optional Meta ad choices of #5934, each a `metaConfig` key of its own. */
@@ -5370,6 +5389,98 @@ export interface MetaLeadFormDraft {
   manualBidding: boolean;
   /** The chosen call to action; absent or blank is "Not set". */
   callToAction?: string;
+}
+
+/** The Meta create controls of #7418 (brief E7 and E8), each a `metaConfig` key of its own. */
+export type MetaCreateControlKey = 'spendCap' | 'brandSafety' | 'advantageCreative';
+/** Whether this deployment sends each #7418 control: `CampaignListResult.metaSpendCapEnabled` and its two siblings. `null` is unanswered. */
+export type MetaCreateControlsEnabled = Record<MetaCreateControlKey, boolean | null>;
+/** Every Meta create capability #7418 adds, read together from `CampaignListResult`: the three controls and the pixel list. */
+export interface MetaCreateCapabilities extends MetaCreateControlsEnabled {
+  pixelList: boolean | null;
+}
+/** A Meta brand-safety tier: in-content (Facebook in-stream and Reels), Audience Network, or feeds. */
+export type MetaBrandSafetyTier = 'FACEBOOK' | 'AN' | 'FEED';
+/** A Meta content filter level: Expanded, Moderate or Limited inventory. */
+export type MetaBrandSafetyLevel = 'RELAXED' | 'STANDARD' | 'STRICT';
+/** One brand-safety tier as the Implement tab shows it. */
+export interface MetaBrandSafetyTierView {
+  tier: MetaBrandSafetyTier;
+  label: string;
+  hint: string;
+}
+/** `metaConfig.brandSafety` as campaign-service takes it (#848): `<TIER>_<LEVEL>` values, at most one per tier, and block list ids. */
+export interface MetaBrandSafety {
+  contentFilterLevels?: string[];
+  excludedPublisherListIds?: string[];
+}
+/** The #7418 fields a Meta create sends: only the ones set, each only on its explicit yes. */
+export type MetaCreateControls = Pick<MetaCampaignCreateRequest, MetaCreateControlKey>;
+/** The #7418 controls as the Implement tab holds them. Every value starts empty, which sends nothing. */
+export interface MetaCreateControlsDraft {
+  /** The spend cap as typed; blank is none. */
+  spendCap: string;
+  /** The content filter level picked on each tier; an absent tier is "Not set". */
+  contentFilterLevels: Partial<Record<MetaBrandSafetyTier, MetaBrandSafetyLevel>>;
+  /** The Publisher Block List ids picked, in the order picked. */
+  excludedPublisherListIds: string[];
+  /** Advantage+ creative: off (opted out) unless turned on. */
+  advantageCreative: boolean;
+}
+
+/** One pixel of the Meta ad account (#7418, brief E6), camel-cased from campaign-service's `meta-pixel`. */
+export interface MetaPixelOption {
+  id: string;
+  /** The name in Events Manager; may be empty. Not an identifier. */
+  name: string;
+  /** When the pixel last fired, in UTC; absent for a pixel that never fired. */
+  lastFiredTime?: string;
+}
+/** The Meta pixel read (`GET /api/campaigns/meta/pixels`): the ad account, its pixels and how many. */
+export interface MetaPixelsResult {
+  accountId: string;
+  pixels: MetaPixelOption[];
+  pixelCount: number;
+}
+/** Where the Meta pixel picker stands; `unavailable` carries why the typed box is offered instead. */
+export interface MetaPixelPickerState {
+  status: 'idle' | 'loading' | 'loaded' | 'unavailable';
+  pixels: MetaPixelOption[];
+  reason: string | null;
+}
+/** What the Meta pixel picker shows: a select over the read list, or the typed-id box with why. */
+export interface MetaPixelPickerView {
+  mode: 'loading' | 'select' | 'text';
+  choices: { value: string; label: string }[];
+  /** A held id the list does not hold (typed earlier, or restored), kept as its own option so it stays visible. */
+  heldIdUnlisted: boolean;
+  /** The line under the control, or `null`. */
+  note: string | null;
+}
+
+/** One Publisher Block List of the Meta ad account (#7418, brief E7). */
+export interface MetaPublisherBlockListOption {
+  id: string;
+  /** The block list's name; may be empty. Not an identifier. */
+  name: string;
+}
+/** The Meta block list read (`GET /api/campaigns/meta/publisher-block-lists`). */
+export interface MetaPublisherBlockListsResult {
+  accountId: string;
+  blockLists: MetaPublisherBlockListOption[];
+  blockListCount: number;
+}
+/** Where the Meta block list picker stands; `unavailable` carries why. */
+export interface MetaPublisherBlockListPickerState {
+  status: 'idle' | 'loading' | 'loaded' | 'unavailable';
+  blockLists: MetaPublisherBlockListOption[];
+  reason: string | null;
+}
+/** What the block list picker shows: a multi-select over the read list (held ids it lacks kept as their own options), or why not. */
+export interface MetaPublisherBlockListPickerView {
+  mode: 'loading' | 'select' | 'note';
+  choices: { value: string; label: string }[];
+  note: string | null;
 }
 
 /** Where the Meta custom-audience picker stands; `unavailable` carries the sentence the typed boxes are offered with. */
@@ -8807,6 +8918,20 @@ export interface CampaignServiceMetaLeadForms {
   form_count: number;
 }
 
+/** campaign-service `GET /projects/{project_id}/meta-ads/pixels` (`global_marketing_ops`; lfx-v2-campaign-service#846). */
+export interface CampaignServiceMetaPixels {
+  account_id: string;
+  pixels: { id: string; name: string; last_fired_time?: string }[];
+  pixel_count: number;
+}
+
+/** campaign-service `GET /projects/{project_id}/meta-ads/publisher-block-lists` (`global_marketing_ops`; 400 while brand safety is off; #848). */
+export interface CampaignServiceMetaPublisherBlockLists {
+  account_id: string;
+  block_lists: { id: string; name: string }[];
+  block_list_count: number;
+}
+
 /**
  * One element of campaign-service's shared negative keyword list read (`google-ads-shared-negative-keyword-list`,
  * linuxfoundation/lfx-v2-campaign-service#715). `member_count` is absent when Google sent none.
@@ -10852,6 +10977,16 @@ export interface CampaignListResult {
    * check cannot be made. Optional, so a BFF that predates it reads as unanswered.
    */
   metaLeadFormsEnabled?: boolean | null;
+  /**
+   * Whether a Meta create may carry `metaConfig.spendCap`, `brandSafety` and `advantageCreative` (#7418): `cutoverOwnsCreate()`
+   * AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_SPEND_CAP`, `..._META_BRAND_SAFETY` and `..._META_ADVANTAGE_CREATIVE`, one each.
+   * Deployment-wide. Optional, so a BFF that predates them reads as unanswered.
+   */
+  metaSpendCapEnabled?: boolean;
+  /** Whether the Implement tab offers the Meta pixel picker (#7418): `cutoverOwnsCreate()` AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_PIXEL_LIST`. */
+  metaPixelListEnabled?: boolean;
+  metaBrandSafetyEnabled?: boolean;
+  metaAdvantageCreativeEnabled?: boolean;
   /**
    * Whether THIS caller may send Google audience segments (`audienceSegments` or
    * `campaignAudienceSegments`) on a create.

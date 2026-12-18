@@ -1,0 +1,287 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { describe, expect, it } from 'vitest';
+
+import {
+  META_CALL_TO_ACTIONS,
+  META_CREATE_CONTROL_OFF_MESSAGES,
+  META_LEAD_FORM_CALL_TO_ACTIONS,
+  META_PUBLISHER_BLOCK_LISTS_REASONS,
+} from '../constants/campaign.constants';
+import type {
+  MetaConfigRefusal,
+  MetaCreateControls,
+  MetaCreateControlsDraft,
+  MetaCreateControlsEnabled,
+  MetaPublisherBlockListPickerState,
+  MetaPublisherBlockListPickerView,
+} from '../interfaces/campaign.interface';
+import { metaConfigKeyVariant } from './campaign-meta-ad-options.utils';
+import {
+  compactMetaCreateControls,
+  emptyMetaCreateControlsDraft,
+  metaCreateCapabilities,
+  metaCreateControlsDraftRefusal,
+  metaCreateControlsForCreate,
+  metaCreateControlsNameBlockLists,
+  metaCreateControlsRefusal,
+  metaCreateControlsShown,
+  metaPublisherBlockListPickerReason,
+  metaPublisherBlockListPickerView,
+  metaPublisherBlockListsFromPayload,
+} from './campaign-meta-create-controls.utils';
+
+const ON = { spendCap: true, brandSafety: true, advantageCreative: true };
+const OFF = { spendCap: false, brandSafety: false, advantageCreative: false };
+const ALL_YES: MetaCreateControlsEnabled = { spendCap: true, brandSafety: true, advantageCreative: true };
+const ALL_UNANSWERED: MetaCreateControlsEnabled = { spendCap: null, brandSafety: null, advantageCreative: null };
+
+function draft(patch: Partial<MetaCreateControlsDraft>): MetaCreateControlsDraft {
+  return { ...emptyMetaCreateControlsDraft(), ...patch };
+}
+
+describe('Meta call to action list (#7418, brief E9)', () => {
+  it('offers the three buttons campaign-service v1.0.69 added, and keeps them off the lead form list it refuses them on', () => {
+    expect(META_CALL_TO_ACTIONS).toEqual(expect.arrayContaining(['GET_OFFER', 'GET_DETAILS', 'FIND_OUT_MORE']));
+    expect(META_CALL_TO_ACTIONS).not.toContain('REGISTER_NOW');
+    expect(META_LEAD_FORM_CALL_TO_ACTIONS).toEqual(['LEARN_MORE', 'SIGN_UP', 'APPLY_NOW', 'SUBSCRIBE', 'DOWNLOAD']);
+  });
+});
+
+describe('metaCreateControlsRefusal', () => {
+  it.each<[string, unknown, Record<keyof typeof ON, boolean>, MetaConfigRefusal | null]>([
+    ['no metaConfig', undefined, OFF, null],
+    ['nothing set, every control off', { objective: 'traffic' }, OFF, null],
+    ['null controls while off', { spendCap: null, brandSafety: null, advantageCreative: null }, OFF, null],
+    ['Advantage+ off while its flag is off (the default)', { advantageCreative: false }, OFF, null],
+    ['a spend cap while off', { spendCap: 500 }, OFF, { field: 'metaConfig.spendCap', message: META_CREATE_CONTROL_OFF_MESSAGES.spendCap }],
+    ['an empty brand safety while off', { brandSafety: {} }, OFF, { field: 'metaConfig.brandSafety', message: META_CREATE_CONTROL_OFF_MESSAGES.brandSafety }],
+    [
+      'Advantage+ on while off',
+      { advantageCreative: true },
+      OFF,
+      { field: 'metaConfig.advantageCreative', message: META_CREATE_CONTROL_OFF_MESSAGES.advantageCreative },
+    ],
+    ['a whole spend cap', { spendCap: 500 }, ON, null],
+    ['a spend cap in cents', { spendCap: 100.25 }, ON, null],
+    ['a zero spend cap', { spendCap: 0 }, ON, { field: 'metaConfig.spendCap', message: 'The spend cap must be an amount above 0.' }],
+    ['a text spend cap', { spendCap: '500' }, ON, { field: 'metaConfig.spendCap', message: 'The spend cap must be an amount above 0.' }],
+    ['a NaN spend cap', { spendCap: Number.NaN }, ON, { field: 'metaConfig.spendCap', message: 'The spend cap must be an amount above 0.' }],
+    ['a spend cap finer than a cent', { spendCap: 150.555 }, ON, { field: 'metaConfig.spendCap', message: "The spend cap can't be finer than a cent." }],
+    ['a spend cap under Meta minimum', { spendCap: 99.99 }, ON, { field: 'metaConfig.spendCap', message: "Meta's smallest spend cap is 100 USD." }],
+    [
+      "a spend cap at Meta's remove-the-cap value",
+      { spendCap: 9223372036854.78 },
+      ON,
+      { field: 'metaConfig.spendCap', message: 'The spend cap is too large.' },
+    ],
+    ['levels and block lists', { brandSafety: { contentFilterLevels: ['feed_strict', 'AN_RELAXED'], excludedPublisherListIds: [' 123 '] } }, ON, null],
+    ['the same level twice', { brandSafety: { contentFilterLevels: ['FEED_STRICT', 'feed_strict'] } }, ON, null],
+    ['brand safety as a list', { brandSafety: [] }, ON, { field: 'metaConfig.brandSafety', message: 'Brand safety must be an object.' }],
+    [
+      'a differently spelled brand-safety key',
+      { brandSafety: { ContentFilterLevels: ['FEED_STRICT'] } },
+      ON,
+      { field: 'metaConfig.brandSafety.ContentFilterLevels', message: 'Send only contentFilterLevels and excludedPublisherListIds, spelled exactly.' },
+    ],
+    [
+      'an unknown level',
+      { brandSafety: { contentFilterLevels: ['FEED_LOOSE'] } },
+      ON,
+      { field: 'metaConfig.brandSafety.contentFilterLevels', message: 'Use FEED_, FACEBOOK_ or AN_ with RELAXED, STANDARD or STRICT.' },
+    ],
+    [
+      'two levels on one tier',
+      { brandSafety: { contentFilterLevels: ['FEED_STRICT', 'FEED_RELAXED'] } },
+      ON,
+      { field: 'metaConfig.brandSafety.contentFilterLevels', message: 'Pick one content filter level per placement group.' },
+    ],
+    [
+      'levels that are not a list',
+      { brandSafety: { contentFilterLevels: 'FEED_STRICT' } },
+      ON,
+      { field: 'metaConfig.brandSafety.contentFilterLevels', message: 'Content filter levels must be a list.' },
+    ],
+    [
+      'a non-numeric block list id',
+      { brandSafety: { excludedPublisherListIds: ['12a'] } },
+      ON,
+      { field: 'metaConfig.brandSafety.excludedPublisherListIds', message: 'Each block list id must be a number.' },
+    ],
+    [
+      'more than 200 block lists',
+      { brandSafety: { excludedPublisherListIds: Array.from({ length: 201 }, (_, i) => `${i + 1}`) } },
+      ON,
+      { field: 'metaConfig.brandSafety.excludedPublisherListIds', message: 'Exclude at most 200 block lists.' },
+    ],
+    ['Advantage+ as text', { advantageCreative: 'yes' }, ON, { field: 'metaConfig.advantageCreative', message: 'Advantage+ creative must be on or off.' }],
+  ])('%s', (_name, raw, enabled, expected) => {
+    expect(metaCreateControlsRefusal(raw, enabled)).toEqual(expected);
+  });
+
+  it('refuses a differently cased top-level key before any of these rules', () => {
+    expect(metaConfigKeyVariant({ SpendCap: 500 })).toBe('metaConfig.spendCap');
+    expect(metaConfigKeyVariant({ brandsafety: {} })).toBe('metaConfig.brandSafety');
+    expect(metaConfigKeyVariant({ AdvantageCreative: true })).toBe('metaConfig.advantageCreative');
+  });
+});
+
+describe('compactMetaCreateControls', () => {
+  it.each<[string, unknown, MetaCreateControls]>([
+    ['nothing', {}, {}],
+    ['Advantage+ off, the default', { advantageCreative: false }, {}],
+    ['an empty brand safety', { brandSafety: { contentFilterLevels: [], excludedPublisherListIds: [] } }, {}],
+    [
+      'every control, levels upper-cased, ids trimmed, repeats dropped',
+      {
+        spendCap: 500,
+        advantageCreative: true,
+        brandSafety: { contentFilterLevels: ['feed_strict', 'FEED_STRICT'], excludedPublisherListIds: [' 1 ', '1', '2'] },
+      },
+      { spendCap: 500, advantageCreative: true, brandSafety: { contentFilterLevels: ['FEED_STRICT'], excludedPublisherListIds: ['1', '2'] } },
+    ],
+  ])('%s', (_name, raw, expected) => {
+    expect(compactMetaCreateControls(raw)).toEqual(expected);
+  });
+
+  it.each<[unknown, boolean]>([
+    [{}, false],
+    [{ brandSafety: { excludedPublisherListIds: [] } }, false],
+    [{ brandSafety: { contentFilterLevels: ['FEED_STRICT'] } }, false],
+    [{ brandSafety: { excludedPublisherListIds: ['1'] } }, true],
+  ])('names block lists in %j: %s', (raw, expected) => {
+    expect(metaCreateControlsNameBlockLists(raw)).toBe(expected);
+  });
+});
+
+describe('the Implement tab draft', () => {
+  const full = draft({ spendCap: ' 500 ', contentFilterLevels: { AN: 'RELAXED', FEED: 'STRICT' }, excludedPublisherListIds: ['7'], advantageCreative: true });
+
+  it.each<[string, MetaCreateControlsDraft, MetaCreateControlsEnabled, MetaCreateControls]>([
+    ['an empty draft sends nothing', emptyMetaCreateControlsDraft(), ALL_YES, {}],
+    [
+      'a full draft, every control on, levels in tier order',
+      full,
+      ALL_YES,
+      { spendCap: 500, brandSafety: { contentFilterLevels: ['FEED_STRICT', 'AN_RELAXED'], excludedPublisherListIds: ['7'] }, advantageCreative: true },
+    ],
+    ['a full draft, nothing answered yet', full, ALL_UNANSWERED, {}],
+    ['only the control answered yes', full, { spendCap: true, brandSafety: false, advantageCreative: null }, { spendCap: 500 }],
+  ])('%s', (_name, d, enabled, expected) => {
+    expect(metaCreateControlsForCreate(d, enabled)).toEqual(expected);
+  });
+
+  it.each<[string, MetaCreateControlsDraft, MetaCreateControlsEnabled, string | null]>([
+    ['an empty draft, nothing answered', emptyMetaCreateControlsDraft(), ALL_UNANSWERED, null],
+    ['a full draft, every control on', full, ALL_YES, null],
+    ['a held spend cap no longer sent, so never dropped', draft({ spendCap: '500' }), ALL_UNANSWERED, META_CREATE_CONTROL_OFF_MESSAGES.spendCap],
+    [
+      'a held level no longer sent',
+      draft({ contentFilterLevels: { FEED: 'STRICT' } }),
+      { ...ALL_YES, brandSafety: false },
+      META_CREATE_CONTROL_OFF_MESSAGES.brandSafety,
+    ],
+    [
+      'Advantage+ on, no longer sent',
+      draft({ advantageCreative: true }),
+      { ...ALL_YES, advantageCreative: null },
+      META_CREATE_CONTROL_OFF_MESSAGES.advantageCreative,
+    ],
+    ['a typed cap that is not a number', draft({ spendCap: '5k' }), ALL_YES, 'The spend cap must be an amount above 0.'],
+    ['a typed cap under the minimum', draft({ spendCap: '50' }), ALL_YES, "Meta's smallest spend cap is 100 USD."],
+  ])('%s', (_name, d, enabled, expected) => {
+    expect(metaCreateControlsDraftRefusal(d, enabled)).toBe(expected);
+  });
+
+  it.each<[string, MetaCreateControlsDraft, MetaCreateControlsEnabled, Record<string, boolean>]>([
+    ['nothing answered, nothing held', emptyMetaCreateControlsDraft(), ALL_UNANSWERED, { spendCap: false, brandSafety: false, advantageCreative: false }],
+    ['each on its yes', emptyMetaCreateControlsDraft(), ALL_YES, { spendCap: true, brandSafety: true, advantageCreative: true }],
+    ['a held value stays shown so it can be cleared', full, ALL_UNANSWERED, { spendCap: true, brandSafety: true, advantageCreative: true }],
+  ])('shows %s', (_name, d, enabled, expected) => {
+    expect(metaCreateControlsShown(d, enabled)).toEqual(expected);
+  });
+
+  it('reads the capabilities from a list read, unanswered when absent', () => {
+    expect(metaCreateCapabilities(null)).toEqual({ pixelList: null, spendCap: null, brandSafety: null, advantageCreative: null });
+    expect(metaCreateCapabilities({ metaPixelListEnabled: true, metaSpendCapEnabled: false, metaBrandSafetyEnabled: true })).toEqual({
+      pixelList: true,
+      spendCap: false,
+      brandSafety: true,
+      advantageCreative: null,
+    });
+  });
+});
+
+describe('the block list read and picker', () => {
+  it.each<[string, unknown, unknown]>([
+    ['an unreadable answer', { account_id: 'act_1' }, null],
+    [
+      'lists camel-cased, a bad or repeated id dropped',
+      {
+        account_id: 'act_1',
+        block_lists: [{ id: '1', name: 'Gambling' }, { id: '1', name: 'Repeat' }, { id: 'x', name: 'Bad' }, { id: '2' }],
+        block_list_count: 4,
+      },
+      {
+        accountId: 'act_1',
+        blockLists: [
+          { id: '1', name: 'Gambling' },
+          { id: '2', name: '' },
+        ],
+        blockListCount: 2,
+      },
+    ],
+  ])('reads %s', (_name, payload, expected) => {
+    expect(metaPublisherBlockListsFromPayload(payload)).toEqual(expected);
+  });
+
+  it.each<[number, string]>([
+    [403, META_PUBLISHER_BLOCK_LISTS_REASONS.restricted],
+    [503, META_PUBLISHER_BLOCK_LISTS_REASONS.failed],
+  ])('says why for a %i', (status, reason) => {
+    expect(metaPublisherBlockListPickerReason(status)).toBe(reason);
+  });
+
+  const loaded = (blockLists: MetaPublisherBlockListPickerState['blockLists']): MetaPublisherBlockListPickerState => ({
+    status: 'loaded',
+    blockLists,
+    reason: null,
+  });
+
+  it.each<[string, MetaPublisherBlockListPickerState, string[], MetaPublisherBlockListPickerView]>([
+    ['loading', { status: 'loading', blockLists: [], reason: null }, [], { mode: 'loading', choices: [], note: null }],
+    ['an empty account', loaded([]), [], { mode: 'note', choices: [], note: META_PUBLISHER_BLOCK_LISTS_REASONS.empty }],
+    [
+      'a failed read with nothing held',
+      { status: 'unavailable', blockLists: [], reason: META_PUBLISHER_BLOCK_LISTS_REASONS.restricted },
+      [],
+      { mode: 'note', choices: [], note: META_PUBLISHER_BLOCK_LISTS_REASONS.restricted },
+    ],
+    [
+      'a failed read still shows held ids so they can be cleared',
+      { status: 'unavailable', blockLists: [], reason: META_PUBLISHER_BLOCK_LISTS_REASONS.failed },
+      ['9'],
+      { mode: 'select', choices: [{ value: '9', label: 'Block list 9 (not listed)' }], note: META_PUBLISHER_BLOCK_LISTS_REASONS.failed },
+    ],
+    [
+      'named and unnamed lists, and a held id the list lacks',
+      loaded([
+        { id: '1', name: 'Gambling' },
+        { id: '2', name: '' },
+      ]),
+      ['1', '9'],
+      {
+        mode: 'select',
+        choices: [
+          { value: '1', label: 'Gambling (1)' },
+          { value: '2', label: '2' },
+          { value: '9', label: 'Block list 9 (not listed)' },
+        ],
+        note: null,
+      },
+    ],
+  ])('shows %s', (_name, state, held, expected) => {
+    expect(metaPublisherBlockListPickerView(state, held)).toEqual(expected);
+  });
+});

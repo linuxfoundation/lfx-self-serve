@@ -810,6 +810,29 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaLeadForms = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_LEAD_FORMS',
 
   /**
+   * Open the Meta pixel read (`GET /api/campaigns/meta/pixels`, 404 while off) and offer the Implement tab's pixel picker
+   * in place of the typed Pixel ID box (#7418, Meta brief E6). Answered only on `global_marketing_ops`; anyone else, and
+   * any failed read, still types the id. REQUIRES campaign-service v1.0.69 DEPLOYED (`list-meta-pixels`, unflagged
+   * upstream). A read only: `metaConfig.pixelId` is sent as before, so flipping it back strands nothing.
+   */
+  CampaignServiceMetaPixelList = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_PIXEL_LIST',
+
+  /**
+   * The Meta campaign spend cap, ad set brand safety and Advantage+ creative on the Implement tab (#7418, Meta brief E7
+   * and E8), sent as `metaConfig.spendCap`, `brandSafety` and `advantageCreative`, one flag each. The brand-safety flag
+   * also opens the block list read (`GET /api/campaigns/meta/publisher-block-lists`).
+   *
+   * CAPABILITY flags of the Bidding kind: each REQUIRES campaign-service v1.0.69 DEPLOYED with its own
+   * `META_SPEND_CAP_ENABLED`, `META_BRAND_SAFETY_ENABLED` or `META_ADVANTAGE_CREATIVE_ENABLED` on, since campaign-service
+   * refuses the field (and the block list read) with a 400 otherwise, and is only meaningful while the create cutover
+   * is on (`cutoverOwnsCreate`). Off (the default), the control is hidden and the create route refuses the field with a
+   * 400, never dropping it. A request field and a read only, so flipping one back strands nothing.
+   */
+  CampaignServiceMetaSpendCap = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_SPEND_CAP',
+  CampaignServiceMetaBrandSafety = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_BRAND_SAFETY',
+  CampaignServiceMetaAdvantageCreative = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_ADVANTAGE_CREATIVE',
+
+  /**
    * Meta detailed targeting (#5904 row 4): accept `metaConfig.targeting.interests`, `behaviors` with
    * `workPositions`, and `locales` on create, one flag each. The targeting search
    * (`GET /api/campaigns/meta/targeting-search`) answers each kind only while that kind's flag is on:
