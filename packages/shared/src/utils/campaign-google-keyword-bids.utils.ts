@@ -1,7 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { GOOGLE_ADS_BIDDING_BOUNDS, GOOGLE_BIDDING_DEFAULT_BY_CHANNEL, googleAdsTrimSpace, googleAdsWellFormed } from '../constants/campaign.constants';
+import {
+  GOOGLE_ADS_BIDDING_BOUNDS,
+  GOOGLE_ADS_DECIMAL_NUMBER_PATTERN,
+  GOOGLE_BIDDING_DEFAULT_BY_CHANNEL,
+  googleAdsTrimSpace,
+  googleAdsWellFormed,
+} from '../constants/campaign.constants';
 import type { CampaignCreateKeyword, CampaignKeyword } from '../interfaces/campaign.interface';
 import { googleEffectiveBiddingStrategy } from './campaign-google-criteria.utils';
 import { googleAdGroupNameKey } from './campaign-google-demand-gen-ad-groups.utils';
@@ -41,10 +47,14 @@ export function googleKeywordBidRows<T extends Pick<CampaignKeyword, 'term' | 'm
   });
 }
 
-/** One typed bid as a number, or `undefined` when it is blank, 0 (unset upstream) or not a number. */
+/**
+ * One typed bid as a number, or `undefined` when it is blank, 0 (unset upstream) or not a plain decimal.
+ * The text is checked against {@link GOOGLE_ADS_DECIMAL_NUMBER_PATTERN} before `Number()`, which would
+ * also read `0x10`, `0b11` and `1e2` as bids the operator never typed.
+ */
 export function googleKeywordBidAmount(raw: string | undefined): number | undefined {
   const text = (raw ?? '').trim();
-  if (text === '') return undefined;
+  if (!GOOGLE_ADS_DECIMAL_NUMBER_PATTERN.test(text)) return undefined;
   const value = Number(text);
   return Number.isFinite(value) && value !== 0 ? value : undefined;
 }
@@ -61,7 +71,7 @@ export function googleKeywordBidsInputError(
   for (const keyword of googleKeywordBidRows(keywords)) {
     const text = (bids[googleKeywordBidKey(keyword.term, keyword.matchType)] ?? '').trim();
     if (text === '') continue;
-    const value = Number(text);
+    const value = GOOGLE_ADS_DECIMAL_NUMBER_PATTERN.test(text) ? Number(text) : Number.NaN;
     const term = googleAdsTrimSpace(keyword.term);
     if (!Number.isFinite(value)) return `The bid for "${term}" must be a number.`;
     if (value !== 0 && (value < min || value > max)) return `The bid for "${term}" must be between ${min} and ${max}.`;

@@ -7040,12 +7040,32 @@ describe('CampaignController.createCampaign cutover', () => {
       ],
       ['a description pin naming no line', { descriptionPins: [{ text: 'nope', pinnedField: 'DESCRIPTION_1' }] }, 'descriptionPins', 'names no description'],
       ['pins off Search', { campaignTypes: ['display'], headlinePins: [{ text: 'H1', pinnedField: 'HEADLINE_1' }] }, 'headlinePins', 'only on Search'],
+      ['pins that are not a list', { headlinePins: { text: 'H1', pinnedField: 'HEADLINE_1' } }, 'headlinePins', 'must be a list'],
     ])('refuses %s by name before dispatch', async (_name, overrides, field, message) => {
       await controller.createCampaign(buildReq(googleBody(overrides), query), res, next);
 
       expect(createCampaigns).not.toHaveBeenCalled();
       expect(refusalFrom().field).toBe(field);
       expect(refusalFrom().message).toContain(message);
+    });
+
+    it('judges keyword bids on the strategy forwarded upstream, a U+FEFF-padded Manual CPC included', async () => {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000000884', error: null });
+
+      await controller.createCampaign(
+        buildReq(
+          googleBody({
+            biddingStrategy: '\ufeffmanual-cpc',
+            keywords: [{ term: 'kubernetes', matchType: 'Exact', intentLevel: 'High', notes: '', cpcBid: 2 }],
+          }),
+          query
+        ),
+        res,
+        next
+      );
+
+      expect(next).not.toHaveBeenCalled();
+      expect((sentConfig()['keywords'] as Record<string, unknown>[])[0]['cpcBid']).toBe(2);
     });
   });
 

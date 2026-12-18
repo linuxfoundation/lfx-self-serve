@@ -23,6 +23,8 @@ describe('googleRsaPinsRefusal', () => {
   const h = ['A', 'B', 'C', 'D'];
   it.each<[string, 'headline' | 'description', unknown, unknown, string | null]>([
     ['no pins', 'headline', h, [], null],
+    ['absent or null pins', 'headline', h, null, null],
+    ['pins that are not a list', 'headline', h, pin('A', 'HEADLINE_1'), 'The headline pins must be a list of {text, pinnedField}.'],
     ['one pin', 'headline', h, [pin('A', 'HEADLINE_1')], null],
     ['field case-insensitive', 'headline', h, [pin('A', 'headline_2')], null],
     ['blank text', 'headline', h, [pin(' ', 'HEADLINE_1')], 'A headline pin names no headline; pin a line that has text.'],

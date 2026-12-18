@@ -44,12 +44,16 @@ export function googleRsaPinsPayload(lines: readonly string[], pins: readonly st
 
 /**
  * Why campaign-service would refuse these pins on an ad with these lines, or `null`. `lines` are the
- * ad's headlines (or descriptions) as sent; `pins` the wire list. In upstream's order: a pin with no text,
+ * ad's headlines (or descriptions) as sent; `pins` the wire list, absent or `null` meaning none and any
+ * other value that is not a list refused, since the BFF would drop it. Then in upstream's order: a pin with no text,
  * a field of the wrong kind, a pin naming no line, one line pinned to two positions, then Google's fill
  * rule: every position must be fillable by a line pinned to it or by a distinct unpinned line.
  */
 export function googleRsaPinsRefusal(kind: GoogleRsaPinKind, lines: unknown, pins: unknown): string | null {
-  if (!Array.isArray(pins) || pins.length === 0) return null;
+  // Absent and null are unset; any other value that is not a list would be dropped on the way out, so it is named.
+  if (pins === undefined || pins === null) return null;
+  if (!Array.isArray(pins)) return `The ${kind} pins must be a list of {text, pinnedField}.`;
+  if (pins.length === 0) return null;
   const fields = googleRsaPinFields(kind);
   const max = kind === 'headline' ? GOOGLE_ADS_MAX_SEARCH_HEADLINES : GOOGLE_ADS_MAX_SEARCH_DESCRIPTIONS;
   const min = kind === 'headline' ? GOOGLE_SEARCH_AD_MIN_LINES.headlines : GOOGLE_SEARCH_AD_MIN_LINES.descriptions;

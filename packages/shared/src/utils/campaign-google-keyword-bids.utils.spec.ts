@@ -42,6 +42,9 @@ describe('googleKeywordBidsInputError', () => {
     ['0.01', null],
     ['100000', null],
     ['abc', 'The bid for "kubecon" must be a number.'],
+    ['0x10', 'The bid for "kubecon" must be a number.'],
+    ['1e2', 'The bid for "kubecon" must be a number.'],
+    ['0b11', 'The bid for "kubecon" must be a number.'],
     ['0.001', 'The bid for "kubecon" must be between 0.01 and 100000.'],
     ['100000.01', 'The bid for "kubecon" must be between 0.01 and 100000.'],
     ['-1', 'The bid for "kubecon" must be between 0.01 and 100000.'],
@@ -58,6 +61,7 @@ describe('googleKeywordsWithBids', () => {
     expect(out[0]).toEqual({ ...a, cpcBid: 1.5 });
     expect(out[1]).toBe(b);
     expect(JSON.stringify(googleKeywordsWithBids([a, b], {}))).toBe(JSON.stringify([a, b]));
+    expect(googleKeywordsWithBids([a], { [googleKeywordBidKey('kubecon', 'Exact')]: '1e2' })[0]).toBe(a);
   });
 });
 

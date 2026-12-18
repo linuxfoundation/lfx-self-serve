@@ -9403,7 +9403,8 @@ export class CampaignController {
       matchType: typeof k?.['matchType'] === 'string' ? k['matchType'] : '',
       cpcBid: k?.['cpcBid'],
     }));
-    const keywordBidsRefusal = googleKeywordBidsRefusal(wireKeywords, raw['biddingStrategy']);
+    // Judged on the strategy `googleBidding` forwards, as upstream receives it, not on the raw body.
+    const keywordBidsRefusal = googleKeywordBidsRefusal(wireKeywords, this.googleBidding(body)['biddingStrategy']);
     if (keywordBidsRefusal) return { field: 'keywords', message: keywordBidsRefusal };
     return null;
   }
