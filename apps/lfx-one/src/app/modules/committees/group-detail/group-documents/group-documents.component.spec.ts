@@ -165,6 +165,17 @@ describe('GroupDocumentsComponent', () => {
       expect(state.searchQuery()).toBe('');
     });
 
+    it('drops a query still in the debounce when a folder opens', async () => {
+      const state = await render(true, STATE_ONLY);
+      state.onSearch('zzz');
+
+      state.run(row(state, 'committee_folder:folder-1')!);
+      await new Promise((resolve) => setTimeout(resolve, 350));
+
+      expect(state.searchQuery()).toBe('');
+      expect(state.rows().map((r) => r.id)).toEqual(['committee_file:file-1']);
+    });
+
     it('keeps a folder with documents in it, as v1 did', async () => {
       const state = await render(true, STATE_ONLY);
 

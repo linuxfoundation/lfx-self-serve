@@ -149,7 +149,7 @@ export class GroupDocumentsComponent extends CommitteeDocumentsComponent {
   }
 
   protected openFolder(doc: MyDocumentItem): void {
-    this.searchText.set('');
+    this.clearSearchNow();
     this.onFolderOpen(doc);
   }
 

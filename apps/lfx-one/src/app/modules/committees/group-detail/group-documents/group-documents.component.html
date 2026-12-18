@@ -125,7 +125,7 @@
     </ng-template>
     <ng-template lfxUiTableCell="date" let-row>
       @let item = row | groupDocumentRow;
-      <span class="whitespace-nowrap text-gray-700">{{ item.doc.date | date: 'MMM d, y' : 'UTC' }}</span>
+      <span class="whitespace-nowrap text-gray-700">{{ item.doc.date | date: 'MMM d, y' }}</span>
     </ng-template>
     <ng-template lfxUiTableCell="actions" let-row>
       @let item = row | groupDocumentRow;
