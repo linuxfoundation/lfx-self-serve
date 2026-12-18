@@ -1184,7 +1184,7 @@ describe('MeetingJoinComponent', () => {
       expect(component.meeting()?.id).toBe(MEETING_ID);
     });
 
-    it('dedupes the five past-meeting fan-out fetches on a same-resource re-emission, but still lets a materials refresh force the attachments fetch', async () => {
+    it('dedupes the four past-meeting fan-out fetches on a same-resource re-emission, but still lets a materials refresh force the attachments fetch', async () => {
       const PAST_COMPOSITE_ID = '1-1700000000000';
       paramMap$.next(convertToParamMap({ id: PAST_COMPOSITE_ID }));
       getPublicPastMeeting.mockReturnValue(of({ meeting: buildMeeting(), project: buildProject(), full_access: true }));
@@ -1195,8 +1195,9 @@ describe('MeetingJoinComponent', () => {
       expect(getPastMeetingSummary).toHaveBeenCalledWith(MEETING_ID);
       expect(getPastMeetingRecording).toHaveBeenCalledTimes(1);
       expect(getPastMeetingAttachments).toHaveBeenCalledTimes(1);
-      expect(getPastMeetingParticipants).toHaveBeenCalledTimes(1);
       expect(getPastMeetingTranscript).toHaveBeenCalledTimes(1);
+      // The attendance stats read the response's counts, never the participant list (#6979).
+      expect(getPastMeetingParticipants).not.toHaveBeenCalled();
 
       // Re-trigger `meeting$` for the SAME resource — `map` in `initializeMeeting()` builds a new
       // object on every emission, so this reproduces the "meeting re-emits a new object for the
@@ -1208,7 +1209,6 @@ describe('MeetingJoinComponent', () => {
       expect(getPastMeetingSummary).toHaveBeenCalledTimes(1);
       expect(getPastMeetingRecording).toHaveBeenCalledTimes(1);
       expect(getPastMeetingAttachments).toHaveBeenCalledTimes(1);
-      expect(getPastMeetingParticipants).toHaveBeenCalledTimes(1);
       expect(getPastMeetingTranscript).toHaveBeenCalledTimes(1);
 
       // A materials change still forces a refetch of attachments specifically, via the dedicated
@@ -1218,12 +1218,12 @@ describe('MeetingJoinComponent', () => {
       await TestBed.inject(ApplicationRef).whenStable();
 
       expect(getPastMeetingAttachments).toHaveBeenCalledTimes(2);
-      // The other four fan-out streams are gated on a one-shot `of(null)` trigger, so they must be
+      // The other three fan-out streams are gated on a one-shot `of(null)` trigger, so they must be
       // unaffected by the attachments-specific refresh subject.
       expect(getPastMeetingSummary).toHaveBeenCalledTimes(1);
       expect(getPastMeetingRecording).toHaveBeenCalledTimes(1);
-      expect(getPastMeetingParticipants).toHaveBeenCalledTimes(1);
       expect(getPastMeetingTranscript).toHaveBeenCalledTimes(1);
+      expect(getPastMeetingParticipants).not.toHaveBeenCalled();
     });
 
     it("does not keep the previous occurrence's recording while the next one's lookup is still waiting", async () => {
@@ -1282,6 +1282,21 @@ describe('MeetingJoinComponent', () => {
       expect(summary?.textContent).toContain('6');
       expect(summary?.textContent).toContain('2');
       expect(summary?.textContent).toContain('75%');
+    });
+
+    // The server leaves the counts out only when it could not count; the page shows no stats rather than load the list (#6979).
+    it('shows no attendance block and loads no participants when the response has no counts', async () => {
+      paramMap$.next(convertToParamMap({ id: '1-1700000000000' }));
+      getPublicPastMeeting.mockReturnValue(of({ meeting: buildMeeting(), project: buildProject(), full_access: true }));
+
+      await TestBed.compileComponents();
+      const fixture = TestBed.createComponent(MeetingJoinComponent);
+      await TestBed.inject(ApplicationRef).whenStable();
+      fixture.detectChanges();
+
+      expect(getPastMeetingParticipants).not.toHaveBeenCalled();
+      expect((fixture.componentInstance as unknown as { hasAttendanceData: () => boolean }).hasAttendanceData()).toBe(false);
+      expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="attendance-summary"]')).toBeNull();
     });
 
     it('names the hosts from the past meeting response before the participant list loads', async () => {

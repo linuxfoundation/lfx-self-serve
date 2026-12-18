@@ -73,7 +73,6 @@ import {
   PastMeetingArtifactDeletedResult,
   PastMeetingArtifactKind,
   PastMeetingAttachment,
-  PastMeetingParticipant,
   PastMeetingRecording,
   PastMeetingSummary,
   PastMeetingSummaryStatusBadge,
@@ -536,31 +535,19 @@ export class MeetingJoinComponent implements OnInit {
   // The roster the child component holds is now the base count — this pad is purely optimistic,
   // covering the window between an add and the query-service refetch catching up.
   public additionalRegistrantsCount = computed(() => this.optimisticAdditional());
-  // Past meeting participants (fetched from API for attendance stats)
-  protected pastMeetingParticipants: Signal<PastMeetingParticipant[]>;
-  // Host source for the organizer chip: registrants for upcoming, participants for past (the
-  // upcoming registrants signal is empty on past join pages), so the chip and the participants
-  // drawer resolve organizers from the same people.
-  // Before the guest list loads, the meeting response's host rows stand in for it (#6978), on past pages too.
+  // Host source for the organizer chip: registrants for upcoming, the past response's participant
+  // hosts for past (the upcoming registrants signal is empty on past join pages).
+  // Before the guest list loads, the meeting response's host rows stand in for it (#6978).
   protected organizerChipHosts = computed<MeetingHostCandidate[]>(() => {
-    if (this.isPastMeeting()) {
-      const participants = this.pastMeetingParticipants();
-      return participants.length ? participants : (this.meeting()?.roster_hosts ?? []);
-    }
+    if (this.isPastMeeting()) return this.meeting()?.roster_hosts ?? [];
     return this.rosterLoaded() ? this.registrants() : (this.meeting()?.roster_hosts ?? []);
   });
-  // Past meeting attendance stats: derived from the participants when the viewer gets them, else
-  // the server's counts — the participants endpoint hides the rows from viewers not on them.
-  protected participantCount = computed(() => this.pastMeetingParticipants().length || (this.meeting()?.participant_count ?? 0));
-  protected attendedCount = computed(() => {
-    const participants = this.pastMeetingParticipants();
-    return participants.length ? participants.filter((p) => p.is_attended).length : (this.meeting()?.attended_count ?? 0);
-  });
+  // Past meeting attendance stats come only from the server's counts, never from loading the list (#6979).
+  // Missing counts mean the server could not count, so the stats stay hidden rather than show 0.
+  protected participantCount = computed(() => this.meeting()?.participant_count ?? 0);
+  protected attendedCount = computed(() => this.meeting()?.attended_count ?? 0);
   protected absentCount = computed(() => this.participantCount() - this.attendedCount());
-  protected invitedCount = computed(() => {
-    const participants = this.pastMeetingParticipants();
-    return participants.length ? participants.filter((p) => p.is_invited).length : (this.meeting()?.individual_registrants_count ?? 0);
-  });
+  protected invitedCount = computed(() => this.meeting()?.individual_registrants_count ?? 0);
   protected attendancePercentage = computed(() => {
     const total = this.participantCount();
     const attended = this.attendedCount();
@@ -689,7 +676,6 @@ export class MeetingJoinComponent implements OnInit {
     this.primaryRecordingUrl = this.initializePrimaryRecordingUrl();
     this.pastMeetingTranscript = this.initializePastMeetingTranscript();
     this.transcriptUrl = computed(() => getPastMeetingTranscriptUrl(this.pastMeetingTranscript()));
-    this.pastMeetingParticipants = this.initializePastMeetingParticipants();
 
     // Initialize invited/registration signals
     this.isInvited = this.initializeIsInvited();
@@ -1965,21 +1951,6 @@ export class MeetingJoinComponent implements OnInit {
             }),
             catchError(() => of([] as PastMeetingAttachment[]))
           );
-        })
-      ),
-      { initialValue: [] }
-    );
-  }
-
-  private initializePastMeetingParticipants(): Signal<PastMeetingParticipant[]> {
-    return toSignal(
-      this.pastMeetingResourceKey$(of(null)).pipe(
-        switchMap(({ hasAccess, id }) => {
-          if (!hasAccess || !id || !this.authenticated()) return of([] as PastMeetingParticipant[]);
-          // The response's counts and host rows stand in for the list, so it loads only when they are missing (#6978).
-          // The guest drawer loads its own list when opened.
-          if (this.meeting()?.participant_count !== undefined) return of([] as PastMeetingParticipant[]);
-          return this.meetingService.getPastMeetingParticipants(id).pipe(catchError(() => of([] as PastMeetingParticipant[])));
         })
       ),
       { initialValue: [] }
