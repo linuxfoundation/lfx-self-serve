@@ -238,6 +238,12 @@ export interface CampaignServiceMetaAd {
   clicks: number;
   cost_micros: number;
   ctr: number;
+  /**
+   * true when this is an ad of the campaign's recorded ad set and campaign-service holds a
+   * DELIBERATE pause of it (made through `toggle-meta-ad-status`): resuming the campaign then leaves
+   * it PAUSED. campaign-service's record, not Meta's. Read three-valued: absent is unknown.
+   */
+  deliberately_paused?: boolean;
 }
 
 /** `meta-ads`: the ads under ONE ad set of a Meta campaign, read live. Strictly read-only upstream. */
@@ -282,6 +288,16 @@ export interface MetaAdSetStatusParams extends MetaAdSetStatusRequest {
   projectSlug: string;
   campaignId: string;
   adSetId: string;
+}
+
+/** The pause or resume of ONE ad (`toggle-meta-ad-status`): the ad-set lever's params plus the ad. */
+export interface MetaAdStatusParams extends MetaAdSetStatusParams {
+  adId: string;
+}
+
+/** The outcome of `toggle-meta-ad-status` (`meta-ad-status-change`). */
+export interface CampaignServiceMetaAdStatusChange extends CampaignServiceMetaAdSetStatusChange {
+  ad_id?: string;
 }
 
 /**
@@ -703,6 +719,8 @@ export interface MetaAdSetToggleRequest {
   adSetName: string;
   status: MetaAdSetStatus;
   kind: MetaAdSetActionKind;
+  /** Set when the change is to ONE ad of the ad set (`toggle-meta-ad-status`), not the ad set. */
+  ad?: { id: string; name: string };
 }
 
 /**
@@ -724,6 +742,8 @@ export interface CampaignValidatorHold {
 export interface MetaAdSetPendingChange {
   adSetId: string;
   kind: MetaAdSetActionKind;
+  /** The ad whose change is in flight, when it is a per-ad change. */
+  adId?: string;
 }
 
 /**
@@ -756,6 +776,8 @@ export interface MetaAdSetToggleOutcome {
   adSetId: string;
   adSetName: string;
   requestedStatus: MetaAdSetStatus;
+  /** The ad the change was to, when it was a per-ad change. */
+  adId?: string;
 }
 
 /** One ad set as the panel renders it. */
@@ -816,6 +838,22 @@ export interface MetaAdDisplayRow {
   ctr: number | null;
   /** Whole units of the read's currency (`cost_micros / 1e6`). */
   spend: number | null;
+  /** The action offered (Pause or Resume), or `null` when none can be sent from here. */
+  action: MetaAdSetStatus | null;
+  /** The button's visible word. */
+  actionLabel: string;
+  /** Why no action is offered, or `''`. */
+  noActionReason: string;
+  /** The re-send that records or clears a deliberate pause without changing Meta (see `MetaAdSetDisplayRow.recordAction`). */
+  recordAction: MetaAdSetStatus | null;
+  /** The second action's visible words, or `''`. */
+  recordActionLabel: string;
+  /** Why `action` cannot be sent while the CAMPAIGN is in its current state, or `''`. */
+  actionBlockedReason: string;
+  /** Why `recordAction` cannot be sent while the campaign is in its current state, or `''`. */
+  recordActionBlockedReason: string;
+  /** campaign-service's record of a deliberate pause: only an explicit `true` shows it. */
+  deliberatelyPaused: boolean;
 }
 
 /**

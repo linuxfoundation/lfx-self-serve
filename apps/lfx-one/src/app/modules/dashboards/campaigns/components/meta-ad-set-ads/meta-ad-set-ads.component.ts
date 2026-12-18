@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { DatePipe, DecimalPipe, PercentPipe } from '@angular/common';
-import { afterNextRender, Component, computed, DestroyRef, inject, input, Signal, signal } from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, inject, input, output, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import {
   CAMPAIGN_METRICS_WINDOW_LABELS,
@@ -11,16 +11,27 @@ import {
   META_ADS_READ_FAILED_MESSAGE,
   META_ADS_TRUNCATED_NOTE,
 } from '@lfx-one/shared/constants';
-import type { CampaignServiceMetaAds, MetaAdDisplayRow } from '@lfx-one/shared/interfaces';
-import { toMetaAdDisplayRow } from '@lfx-one/shared/utils';
+import type {
+  CampaignServiceMetaAds,
+  MetaAdDisplayRow,
+  MetaAdSetActionKind,
+  MetaAdSetCampaignEligibility,
+  MetaAdSetPendingChange,
+  MetaAdSetStatus,
+} from '@lfx-one/shared/interfaces';
+import { metaAdSetCampaignEligibility, toMetaAdDisplayRow } from '@lfx-one/shared/utils';
+import { TagComponent } from '@components/tag/tag.component';
 import { ButtonComponent } from '@components/button/button.component';
 import { CampaignService } from '@services/campaign.service';
 import { extractErrorMessage } from '@shared/utils/http-error.utils';
 import { catchError, EMPTY, map, of, switchMap } from 'rxjs';
 
 /**
- * The ads under ONE Meta ad set, inside the Optimize tab's ad-set panel. STRICTLY READ-ONLY: it
- * shows each ad's name, status, creative and delivery, and offers no per-ad lever.
+ * The ads under ONE Meta ad set, inside the Optimize tab's ad-set panel: each ad's name, status,
+ * creative and delivery, with a Pause/Resume per ad (`toMetaAdDisplayRow` decides which).
+ *
+ * It only ASKS for a change (`toggleAd`); the panel forwards it to the Optimize tab, which sends it
+ * with the campaign row's validator, exactly as for an ad set, and bumps `reloadToken` afterwards.
  *
  * The panel mounts it only when its ad set is expanded, so the read (`GET
  * /api/campaigns/:id/meta-ad-sets/:adSetId/ads`) is lazy: one per expansion, then one per bump of
@@ -28,7 +39,7 @@ import { catchError, EMPTY, map, of, switchMap } from 'rxjs';
  */
 @Component({
   selector: 'lfx-meta-ad-set-ads',
-  imports: [ButtonComponent, DatePipe, DecimalPipe, PercentPipe],
+  imports: [ButtonComponent, DatePipe, DecimalPipe, PercentPipe, TagComponent],
   templateUrl: './meta-ad-set-ads.component.html',
   styleUrl: './meta-ad-set-ads.component.scss',
 })
@@ -42,6 +53,16 @@ export class MetaAdSetAdsComponent {
   public readonly adSetName = input.required<string>();
   /** Bumped by the panel to re-read, as it re-reads the ad sets. */
   public readonly reloadToken = input(0);
+  /** Whether this ad set is the one this service created: only its ads can be resumed here. */
+  public readonly adSetRecorded = input(false);
+  /** Which directions the campaign's state allows. Defaults to refusing both (fails closed). */
+  public readonly eligibility = input<MetaAdSetCampaignEligibility>(metaAdSetCampaignEligibility(undefined));
+  /** The change in flight on this campaign, if any, so only the running button shows a spinner. */
+  public readonly pending = input<MetaAdSetPendingChange | null>(null);
+  /** Whether no action may be pressed right now (the panel's lock). */
+  public readonly locked = input(true);
+
+  public readonly toggleAd = output<{ ad: { id: string; name: string }; status: MetaAdSetStatus; kind: MetaAdSetActionKind }>();
 
   protected readonly truncatedNote = META_ADS_TRUNCATED_NOTE;
   protected readonly unlistedNote = META_AD_UNLISTED_NOTE;
@@ -66,6 +87,18 @@ export class MetaAdSetAdsComponent {
       destroyRef.onDestroy(() => clearTimeout(handle));
     });
     this.initLoad();
+  }
+
+  protected toggle(row: MetaAdDisplayRow): void {
+    if (!this.locked() && row.action !== null && row.actionBlockedReason === '') {
+      this.toggleAd.emit({ ad: { id: row.id, name: row.name }, status: row.action, kind: 'toggle' });
+    }
+  }
+
+  protected recordAction(row: MetaAdDisplayRow): void {
+    if (!this.locked() && row.recordAction !== null && row.recordActionBlockedReason === '') {
+      this.toggleAd.emit({ ad: { id: row.id, name: row.name }, status: row.recordAction, kind: 'record' });
+    }
   }
 
   protected retry(): void {
@@ -124,7 +157,9 @@ export class MetaAdSetAdsComponent {
   private initRows(): Signal<MetaAdDisplayRow[]> {
     return computed(() => {
       const ads = this.data()?.ads;
-      return Array.isArray(ads) ? ads.map(toMetaAdDisplayRow) : [];
+      const recorded = this.adSetRecorded();
+      const eligibility = this.eligibility();
+      return Array.isArray(ads) ? ads.map((ad) => toMetaAdDisplayRow(ad, recorded, eligibility)) : [];
     });
   }
 }
