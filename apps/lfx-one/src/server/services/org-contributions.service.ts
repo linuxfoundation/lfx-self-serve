@@ -31,15 +31,17 @@ import type {
   OrgContributionsKpis,
   OrgContributionsQuery,
   OrgContributionsResponse,
+  CdpContributionsProjectRow,
   OrgLensOrgScope,
   OrgLensRollUpScope,
   OrgLensRowOrganization,
   OrgLensTimeRange,
   OrgRollUpSetOrg,
+  OrgPeopleSource,
   OrgScopeFilter,
   SnowflakeQueryOptions,
 } from '@lfx-one/shared/interfaces';
-import { orgLensTimeRangeDays, parseGithubUsername } from '@lfx-one/shared/utils';
+import { isObjectRowArray, orgLensTimeRangeDays, parseGithubUsername } from '@lfx-one/shared/utils';
 import { createHash } from 'crypto';
 import type { Request } from 'express';
 
@@ -56,12 +58,19 @@ import {
   resolveOrgScope,
 } from '../helpers/org-scope.helper';
 import { orgTeamMembersPredicate, orgTeamMembersQueryOptions, readWithOrgTeamMembersFallback } from '../helpers/org-team-members.helper';
+import { resolveLfxOnePlatinumSchema } from '../helpers/snowflake-schema.helper';
 import { logger } from './logger.service';
 import { SnowflakeService } from './snowflake.service';
 import { withOrgCache } from './valkey.service';
 
 const PLATINUM_TABLE = 'ANALYTICS.PLATINUM_LFX_ONE.ORG_CODE_CONTRIBUTIONS';
 const CODE_ACTIVITY_TABLE = 'ANALYTICS.PLATINUM_LFX_ONE.ORG_CODE_ACTIVITY_DAILY';
+/**
+ * A CDP company's counterparts (lfx-self-serve#6612): the same columns keyed by `cdp_id`. The commit table names the
+ * committer (People name and key, no email or photo); the code-activity table holds no person-level column.
+ */
+const CDP_COMMIT_TABLE = 'CDP_CODE_CONTRIBUTIONS';
+const CDP_CODE_ACTIVITY_TABLE = 'CDP_CODE_ACTIVITY_DAILY';
 
 /**
  * Code Contributions page data access (LFXV2-1894). Commits (metric `commits`, and the Commits feed under either
@@ -74,7 +83,8 @@ const CODE_ACTIVITY_TABLE = 'ANALYTICS.PLATINUM_LFX_ONE.ORG_CODE_ACTIVITY_DAILY'
 export class OrgContributionsService {
   private readonly snowflakeService: SnowflakeService;
 
-  public constructor() {
+  /** `source` picks whose tables every read uses: an account's, or a CDP company's (lfx-self-serve#6612). */
+  public constructor(private readonly source: OrgPeopleSource = 'account') {
     this.snowflakeService = SnowflakeService.getInstance();
   }
 
@@ -125,7 +135,7 @@ export class OrgContributionsService {
       accountId,
       `contributions:v5:${employeeView ? 'ev:' : ''}${contributionsSignature(query)}`,
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
-      () => this.readContributionsRaw([{ scope: query.orgScope, accounts: [accountId] }], query, employeeView, [accountId]),
+      () => this.readContributionsRaw([{ scope: query.orgScope, accounts: [accountId] }], query, employeeView ? 'none' : 'all', [accountId]),
       isContributionsRaw,
       isStorable
     );
@@ -143,7 +153,7 @@ export class OrgContributionsService {
       scope.rollUpKey,
       `contributions-family:v1:${contributionsSignature(query)}:family:${orgLensAccountSetSignature(accounts)}:insights:${orgLensAccountSetSignature(insightsAccounts)}`,
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
-      () => this.readContributionsRaw(groups, query, false, accounts),
+      () => this.readContributionsRaw(groups, query, 'all', accounts),
       isContributionsRaw,
       isStorable
     );
@@ -155,27 +165,99 @@ export class OrgContributionsService {
     };
   }
 
+  /**
+   * A CDP company's Code Contributions (lfx-self-serve#6612): the account reads over its CDP tables, limited to the rows
+   * of `allowedSlugs` (the projects the caller may see; none reads nothing). The Commits feed names the committer (the
+   * CDP commit table holds the People name and key, no email or photo); the employee options are never run, so the page
+   * offers no employee filter. Every read keeps only the listed projects,
+   * so a project the tables gained after the caller's check never shows. The company is one crowd.dev organization whose
+   * tables hold only the activity LFX Insights counts, CDP team members left out, so the organization scope is `all` and
+   * the team-member filter `include`: neither has anything to narrow.
+   */
+  public async getCdpContributions(cdpId: string, requested: OrgContributionsQuery, allowedSlugs: readonly string[]): Promise<OrgContributionsResponse> {
+    const query: OrgContributionsQuery = { ...requested, orgScope: 'all', teamMembers: 'include' };
+    const allowed = [...new Set(allowedSlugs)].sort();
+    const raw = await withOrgCache(
+      cdpId,
+      `cdp-contributions:v4:${contributionsSignature(query)}:${createHash('sha256').update(JSON.stringify(allowed), 'utf8').digest('hex')}`,
+      VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
+      () => this.readContributionsRaw([{ scope: 'all', accounts: [cdpId] }], query, 'commits', [cdpId], allowed),
+      isContributionsRaw,
+      isStorable
+    );
+    return toResponse(cdpId, query, raw, null);
+  }
+
+  /**
+   * Every non-blank project slug a CDP company's code rows name, and whether the CDP Projects page lists it outside the
+   * LF on every row (an unclassified row counts as not outside, so a mixed slug needs `project#viewer`); one entry per company.
+   */
+  public getCdpProjectSlugs(cdpId: string): Promise<CdpContributionsProjectRow[]> {
+    return withOrgCache(
+      cdpId,
+      'cdp-contributions-projects:v2',
+      VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
+      async () => {
+        const sql = `
+          SELECT project_slug AS PROJECT_SLUG, BOOLAND_AGG(COALESCE(is_outside_lf, FALSE)) AS IS_OUTSIDE_LF
+          FROM ${resolveLfxOnePlatinumSchema()}.${CDP_CODE_ACTIVITY_TABLE}
+          WHERE cdp_id = ? AND NULLIF(TRIM(project_slug), '') IS NOT NULL
+          GROUP BY project_slug
+        `;
+        return (await this.snowflakeService.execute<CdpContributionsProjectRow>(sql, [cdpId], { expectMissingObject: CDP_CODE_ACTIVITY_TABLE })).rows;
+      },
+      isObjectRowArray
+    );
+  }
+
+  /** The commit relation every read uses: the account table, or a CDP company's with its `cdp_id` read as `account_id`. */
+  private commitTable(): string {
+    return this.source === 'account' ? PLATINUM_TABLE : cdpRelation(CDP_COMMIT_TABLE);
+  }
+
+  /** The code-activity relation every read uses, like {@link commitTable}. */
+  private codeTable(): string {
+    return this.source === 'account' ? CODE_ACTIVITY_TABLE : cdpRelation(CDP_CODE_ACTIVITY_TABLE);
+  }
+
+  /**
+   * An account reads every project. A CDP company reads only `allowedSlugs`; its tables may not be built yet, and a missing
+   * one is expected, so it never counts toward the shared breaker.
+   */
+  private scopeContext(allowedSlugs: readonly string[] | undefined): ScopeContext {
+    return this.source === 'account'
+      ? NO_SCOPE_CONTEXT
+      : { allowedSlugs: allowedSlugs ?? [], expectMissingObject: [CDP_COMMIT_TABLE, CDP_CODE_ACTIVITY_TABLE] };
+  }
+
   private async readContributionsRaw(
     groups: readonly ContributionsScopeGroup[],
     query: OrgContributionsQuery,
-    employeeView: boolean,
-    companyOrder: readonly string[]
+    personReads: ContributionsPersonReads,
+    companyOrder: readonly string[],
+    allowedSlugs?: readonly string[]
   ): Promise<ContributionsRaw> {
     const read = await readWithOrgTeamMembersFallback(query.teamMembers, 'get_org_lens_contributions', (teamMembers) =>
-      this.fetchContributionsRaw(groups, { ...query, teamMembers }, employeeView, companyOrder)
+      this.fetchContributionsRaw(groups, { ...query, teamMembers }, personReads, companyOrder, allowedSlugs)
     );
     return read.teamMembersUnavailable ? { ...read.value, teamMembersUnavailable: true as const } : read.value;
   }
 
-  /** `employeeView` (epic #5845): the person-level reads (the Commits feed, the Employee filter options) are never run, so no name or avatar is read, cached or sent. */
+  /**
+   * `personReads` decides which person-level reads run: `all` (the Commits feed and the Employee filter options), `commits`
+   * (the feed only, for a CDP company) or `none` (the all employee view, epic #5845). A read that does not run reads,
+   * caches and sends no name or avatar.
+   */
   private async fetchContributionsRaw(
     groups: readonly ContributionsScopeGroup[],
     query: OrgContributionsQuery,
-    employeeView: boolean,
-    companyOrder: readonly string[]
+    personReads: ContributionsPersonReads,
+    companyOrder: readonly string[],
+    allowedSlugs: readonly string[] | undefined
   ): Promise<ContributionsRaw> {
-    const commitScope = buildCommitScopeFilters(query);
-    const codeScope = query.metric === 'code' ? buildCodeScopeFilters(query) : null;
+    const context = this.scopeContext(allowedSlugs);
+    const commitScope = buildCommitScopeFilters(query, context);
+    const codeScope = query.metric === 'code' ? buildCodeScopeFilters(query, context) : null;
     const repoSearch = buildRepoSearchFilter(query.search);
     const commitSearch = buildCommitSearchFilter(query.search);
     const repoPagination = viewAwarePagination(query, 'repositories');
@@ -187,12 +269,12 @@ export class OrgContributionsService {
         ? this.fetchCodeRepositories(groups, codeScope, repoSearch, query, repoPagination, companyOrder)
         : this.fetchRepositories(groups, commitScope, repoSearch, query, repoPagination, companyOrder),
       // The Commits feed lists commits under either metric.
-      employeeView
+      personReads === 'none'
         ? Promise.resolve({ rows: [] as ContributionsCommitRow[] })
         : this.fetchCommits(groups, commitScope, commitSearch, query, commitPagination, companyOrder),
-      this.fetchFoundationOptionRows(groups, codeScope ?? buildCodeScopeFilters(query)),
+      this.fetchFoundationOptionRows(groups, codeScope ?? buildCodeScopeFilters(query, context)),
       codeScope ? this.fetchCodeProjectOptionRows(groups, codeScope) : this.fetchProjectOptionRows(groups, commitScope),
-      this.fetchEmployeeOptions(groups, commitScope, codeScope, employeeView),
+      this.fetchEmployeeOptions(groups, commitScope, codeScope, personReads === 'all'),
     ]);
 
     return {
@@ -206,20 +288,20 @@ export class OrgContributionsService {
     };
   }
 
-  /** The Employee filter lists named people: skipped entirely in the all employee view. */
+  /** The Employee filter lists named people: skipped entirely in the all employee view and for a CDP company. */
   private async fetchEmployeeOptions(
     groups: readonly ContributionsScopeGroup[],
     commitScope: ScopeFilters,
     codeScope: ScopeFilters | null,
-    employeeView: boolean
+    enabled: boolean
   ): Promise<{ rows: ContributionsEmployeeOptionRow[] }> {
-    if (employeeView) return { rows: [] };
+    if (!enabled) return { rows: [] };
     return codeScope ? this.fetchCodeEmployeeOptionRows(groups, codeScope) : this.fetchEmployeeOptionRows(groups, commitScope);
   }
 
   /** Repositories and projects add up each company's own count; a commit counts once across the family. */
   private async fetchKpis(groups: readonly ContributionsScopeGroup[], scope: ScopeFilters, kpiSearch: SearchFilter): Promise<{ rows: ContributionsKpiRow[] }> {
-    const served = servedRows(PLATINUM_TABLE, groups, () => 'account_id, commit_id, repository_url, project_key', allFilters(scope, kpiSearch));
+    const served = servedRows(this.commitTable(), groups, () => 'account_id, commit_id, repository_url, project_key', allFilters(scope, kpiSearch));
     const sql = `
       WITH served AS (
         ${served.sql}
@@ -246,7 +328,7 @@ export class OrgContributionsService {
     kpiSearch: SearchFilter
   ): Promise<{ rows: ContributionsKpiRow[] }> {
     const served = servedRows(
-      CODE_ACTIVITY_TABLE,
+      this.codeTable(),
       groups,
       (orgScope) => `account_id, repository_url, project_key, ${scopedColumn(orgScope, 'code_activities')}`,
       allFilters(scope, kpiSearch)
@@ -283,7 +365,7 @@ export class OrgContributionsService {
     // built the inclusive one is read, and the payload is flagged and never stored.
     const read = (firstCommitColumn: string) => {
       const served = servedRows(
-        PLATINUM_TABLE,
+        this.commitTable(),
         groups,
         (orgScope) =>
           `account_id, repository_url, repository_path, project_id, project_name, project_slug, project_logo, source, commit_id, activity_ts, ${orgScopeColumn(orgScope, firstCommitColumn)} AS first_commit_ts`,
@@ -303,6 +385,7 @@ export class OrgContributionsService {
         }
         const { sql, binds } = read(ORG_REPO_FIRST_NON_TEAM_COMMIT_COLUMN);
         return this.snowflakeService.execute<ContributionsRepoRow>(sql, binds, {
+          ...scope.queryOptions,
           expectInvalidIdentifier: [ORG_CDP_TEAM_MEMBER_COLUMN, ...nonTeamFirstCommitColumns],
         });
       },
@@ -323,7 +406,7 @@ export class OrgContributionsService {
     const firstContributionColumn =
       query.teamMembers === 'exclude' ? ORG_REPO_FIRST_NON_TEAM_CODE_CONTRIBUTION_COLUMN : ORG_REPO_FIRST_CODE_CONTRIBUTION_COLUMN;
     const served = servedRows(
-      CODE_ACTIVITY_TABLE,
+      this.codeTable(),
       groups,
       (orgScope) =>
         `account_id, repository_url, repository_path, project_id, project_name, project_slug, project_logo, source, activity_date, ${scopedColumn(orgScope, 'code_activities')}, ${orgScopeColumn(orgScope, firstContributionColumn)} AS first_commit_ts`,
@@ -348,7 +431,7 @@ export class OrgContributionsService {
     const columns =
       'account_id, commit_id, member_id, person_key, project_name, member_display_name, member_logo, github_username, source, activity_ts, commit_message, commit_url';
 
-    const served = servedRows(PLATINUM_TABLE, groups, () => columns, allFilters(scope, commitSearch));
+    const served = servedRows(this.commitTable(), groups, () => columns, allFilters(scope, commitSearch));
     // One row per commit and company: a commit credited to two companies of a family is listed for each.
     const sql = `
       WITH served AS (
@@ -390,12 +473,12 @@ export class OrgContributionsService {
     codeScope: ScopeFilters
   ): Promise<{ rows: ContributionsFoundationOptionRow[] }> {
     const served = servedRows(
-      CODE_ACTIVITY_TABLE,
+      this.codeTable(),
       groups,
       () => 'foundation_id, foundation_name',
       (orgScope) => ({
-        predicate: `${codeScope.datePredicate} ${codeScope.scopePredicate(orgScope)} AND foundation_id IS NOT NULL AND foundation_name IS NOT NULL`,
-        binds: [],
+        predicate: `${codeScope.datePredicate} ${codeScope.scopePredicate(orgScope)} ${codeScope.accessPredicate} AND foundation_id IS NOT NULL AND foundation_name IS NOT NULL`,
+        binds: [...codeScope.accessBinds],
       })
     );
     const sql = `
@@ -417,7 +500,12 @@ export class OrgContributionsService {
    * foundation, so the page lists the picked foundation's projects and drops picks outside it.
    */
   private async fetchProjectOptionRows(groups: readonly ContributionsScopeGroup[], scope: ScopeFilters): Promise<{ rows: ContributionsProjectOptionRow[] }> {
-    const served = servedRows(PLATINUM_TABLE, groups, () => 'project_id, project_slug, project_name, foundation_id, commit_id', optionFilters(scope, false));
+    const served = servedRows(
+      this.commitTable(),
+      groups,
+      () => 'project_id, project_slug, project_name, foundation_id, commit_id',
+      optionFilters(scope, false)
+    );
     return this.snowflakeService.execute<ContributionsProjectOptionRow>(
       projectOptionsSql(served, 'COUNT(DISTINCT commit_id)'),
       served.binds,
@@ -430,7 +518,7 @@ export class OrgContributionsService {
     scope: ScopeFilters
   ): Promise<{ rows: ContributionsProjectOptionRow[] }> {
     const served = servedRows(
-      CODE_ACTIVITY_TABLE,
+      this.codeTable(),
       groups,
       (orgScope) => `project_id, project_slug, project_name, foundation_id, ${scopedColumn(orgScope, 'code_activities')}`,
       optionFilters(scope, false)
@@ -439,7 +527,7 @@ export class OrgContributionsService {
   }
 
   private async fetchEmployeeOptionRows(groups: readonly ContributionsScopeGroup[], scope: ScopeFilters): Promise<{ rows: ContributionsEmployeeOptionRow[] }> {
-    const served = servedRows(PLATINUM_TABLE, groups, () => 'member_id, member_display_name, commit_id', optionFilters(scope, true));
+    const served = servedRows(this.commitTable(), groups, () => 'member_id, member_display_name, commit_id', optionFilters(scope, true));
     return this.snowflakeService.execute<ContributionsEmployeeOptionRow>(
       employeeOptionsSql(served, 'COUNT(DISTINCT commit_id)'),
       served.binds,
@@ -453,7 +541,7 @@ export class OrgContributionsService {
     scope: ScopeFilters
   ): Promise<{ rows: ContributionsEmployeeOptionRow[] }> {
     const served = servedRows(
-      CODE_ACTIVITY_TABLE,
+      this.codeTable(),
       groups,
       (orgScope) => `member_id, member_display_name, ${scopedColumn(orgScope, 'code_activities')}`,
       optionFilters(scope, true)
@@ -461,6 +549,9 @@ export class OrgContributionsService {
     return this.snowflakeService.execute<ContributionsEmployeeOptionRow>(employeeOptionsSql(served, 'SUM(code_activities)'), served.binds, scope.queryOptions);
   }
 }
+
+/** Which person-level reads a contributions read runs: see `fetchContributionsRaw`. */
+type ContributionsPersonReads = 'all' | 'commits' | 'none';
 
 interface ScopeFilters {
   datePredicate: string;
@@ -473,8 +564,20 @@ interface ScopeFilters {
   employeePredicate: string;
   /** Foundation, project and employee binds, in the order their predicates appear. */
   binds: string[];
+  /** Leaves out the projects the caller may not see (a CDP company's), else empty; applied to every read, before the other filters. */
+  accessPredicate: string;
+  accessBinds: string[];
   /** Snowflake options of every read: under Exclude team members, a missing flag column is expected (lfx-self-serve#4685). */
   queryOptions: SnowflakeQueryOptions | undefined;
+}
+
+/**
+ * Who the reads are for: `allowedSlugs`, when set, are the only projects a read keeps (none keeps nothing, and a row
+ * without a project slug is never kept), and the tables a read may find not built yet.
+ */
+interface ScopeContext {
+  allowedSlugs?: readonly string[];
+  expectMissingObject?: string[];
 }
 
 interface SearchFilter {
@@ -488,6 +591,13 @@ interface ViewAwarePagination {
 }
 
 const NO_SEARCH: SearchFilter = { predicate: '', binds: [] };
+
+const NO_SCOPE_CONTEXT: ScopeContext = {};
+
+/** A CDP company's table under the account key name every query reads; the schema is resolved per read. */
+function cdpRelation(table: string): string {
+  return `(SELECT t.cdp_id AS account_id, t.* FROM ${resolveLfxOnePlatinumSchema()}.${table} t)`;
+}
 
 /** An account is in exactly one scope group, so the UNION ALL reads no row twice. */
 function servedRows(
@@ -525,11 +635,12 @@ function allFilters(scope: ScopeFilters, search: SearchFilter): (orgScope: OrgSc
   return (orgScope) => ({
     predicate: `${scope.datePredicate}
           ${scope.scopePredicate(orgScope)}
+          ${scope.accessPredicate}
           ${scope.foundationPredicate}
           ${scope.projectPredicate}
           ${scope.employeePredicate}
           ${search.predicate}`,
-    binds: [...scope.binds, ...search.binds],
+    binds: [...scope.accessBinds, ...scope.binds, ...search.binds],
   });
 }
 
@@ -539,9 +650,10 @@ function optionFilters(scope: ScopeFilters, withFoundation: boolean): (orgScope:
   return (orgScope) => ({
     predicate: `${scope.datePredicate}
           ${scope.scopePredicate(orgScope)}
+          ${scope.accessPredicate}
           ${withFoundation ? scope.foundationPredicate : ''}
           AND ${keyColumn} IS NOT NULL`,
-    binds: withFoundation ? [...scope.foundationBinds] : [],
+    binds: [...scope.accessBinds, ...(withFoundation ? scope.foundationBinds : [])],
   });
 }
 
@@ -640,8 +752,8 @@ function viewAwarePagination(query: OrgContributionsQuery, tab: ContributionsVie
  * Filters over `ORG_CODE_CONTRIBUTIONS` (one row per authored commit SHA). Under `insights` only commits flagged
  * `is_insights_scope` are read, and "merged" is the Insights scope's own flag.
  */
-function buildCommitScopeFilters(query: OrgContributionsQuery): ScopeFilters {
-  return buildScopeFilters(query, dateRangePredicate(query.dateRange), (orgScope) => {
+function buildCommitScopeFilters(query: OrgContributionsQuery, context: ScopeContext = NO_SCOPE_CONTEXT): ScopeFilters {
+  return buildScopeFilters(query, context, dateRangePredicate(query.dateRange), (orgScope) => {
     const mergedPredicate = query.commitScope === 'merged' ? `AND ${orgScopeColumn(orgScope, 'is_merged')} = TRUE` : '';
     return `${orgProjectScopePredicate(query.projectScope)} ${mergedPredicate} ${orgScopeFlagPredicate(orgScope)}`;
   });
@@ -651,16 +763,24 @@ function buildCommitScopeFilters(query: OrgContributionsQuery): ScopeFilters {
  * Filters over `ORG_CODE_ACTIVITY_DAILY`, which carries the same project, foundation and member columns; commit scope has
  * no meaning for code activity. Under `insights` only rows with Insights-scoped code are read.
  */
-function buildCodeScopeFilters(query: OrgContributionsQuery): ScopeFilters {
+function buildCodeScopeFilters(query: OrgContributionsQuery, context: ScopeContext = NO_SCOPE_CONTEXT): ScopeFilters {
   return buildScopeFilters(
     query,
+    context,
     activityDatePredicate(query.dateRange),
     (orgScope) => `${orgProjectScopePredicate(query.projectScope)} ${orgScopeRowPredicate(orgScope, 'insights_code_activities')}`
   );
 }
 
 /** Every read applies `scopePredicate`, so the team-members exclusion rides along with the project (and commit) scope. */
-function buildScopeFilters(query: OrgContributionsQuery, datePredicate: string, baseScopePredicate: (orgScope: OrgScopeFilter) => string): ScopeFilters {
+function buildScopeFilters(
+  query: OrgContributionsQuery,
+  context: ScopeContext,
+  datePredicate: string,
+  baseScopePredicate: (orgScope: OrgScopeFilter) => string
+): ScopeFilters {
+  const accessBinds = [...(context.allowedSlugs ?? [])];
+  const teamMembersOptions = orgTeamMembersQueryOptions(query.teamMembers);
   const foundationBinds: string[] = query.foundation ? [query.foundation] : [];
   const foundationPredicate = query.foundation ? 'AND foundation_id = ?' : '';
   const binds: string[] = [...foundationBinds];
@@ -674,8 +794,18 @@ function buildScopeFilters(query: OrgContributionsQuery, datePredicate: string, 
     projectPredicate,
     employeePredicate,
     binds,
-    queryOptions: orgTeamMembersQueryOptions(query.teamMembers),
+    accessPredicate: projectAccessPredicate(context.allowedSlugs),
+    accessBinds,
+    queryOptions: context.expectMissingObject ? { ...teamMembersOptions, expectMissingObject: context.expectMissingObject } : teamMembersOptions,
   };
+}
+
+/** No predicate without an allowlist; with one, only its projects, and nothing for an empty one. */
+function projectAccessPredicate(allowedSlugs: readonly string[] | undefined): string {
+  if (!allowedSlugs) {
+    return '';
+  }
+  return allowedSlugs.length ? `AND project_slug IN (${allowedSlugs.map(() => '?').join(', ')})` : 'AND FALSE';
 }
 
 function buildKpiSearchFilter(query: OrgContributionsQuery): SearchFilter {

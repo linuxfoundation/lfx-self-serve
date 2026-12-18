@@ -20,6 +20,7 @@ vi.mock('./valkey.service', () => ({ withOrgCache: vi.fn(), withOrgCompactCache:
 vi.mock('./logger.service', () => ({ logger: { debug: vi.fn() } }));
 
 import { SYNTHETIC_ORG_ACCOUNT_ID } from '../../../e2e/fixtures/mock-data/synthetic-org.mock';
+import { buildOrgTrainingPairsCte } from '../helpers/org-training-pairs.sql';
 import { countOrgTraineePairs, mostRecentOrgTraineePair } from '../../../../../packages/shared/src/utils/org-trainee-pairs.utils';
 import { matchesOrgTrainingFilters } from '../../../../../packages/shared/src/utils/org-training-view-state.utils';
 import { OrgLensTrainingService } from './org-lens-training.service';
@@ -40,6 +41,8 @@ const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as { Data
 
 const ACCOUNT = SYNTHETIC_ORG_ACCOUNT_ID;
 const OTHER_ACCOUNT = 'other-account';
+/** A pair's last activity, deliberately in a different month from the build time (`DBT_RUN_AT`, 2026-11-25) so reading the wrong column shows. */
+const PAIR_ACTIVITY = '2026-10-05 09:00:00';
 
 function toSqlite(sql: string): string {
   return sql
@@ -152,13 +155,12 @@ beforeEach(() => {
     CREATE TABLE ORG_PEOPLE_TRAINING_PAIRS (
       TIME_RANGE TEXT, ACCOUNT_ID TEXT, PERSON_KEY TEXT, COURSE_KEY TEXT, PAIR_KEY TEXT, IS_ON_PEOPLE_LIST INTEGER, IS_CERTIFIED INTEGER,
       TRAINING_TAB TEXT, COURSE_NAME TEXT, COURSE_LEVEL TEXT, COURSE_FORMAT TEXT, PROJECT_ID TEXT, PROJECT_NAME TEXT,
-      FOUNDATION_ID TEXT, FOUNDATION_NAME TEXT, DBT_RUN_AT TEXT,
-      ACTIVITY_TS TEXT GENERATED ALWAYS AS (DBT_RUN_AT) VIRTUAL
+      FOUNDATION_ID TEXT, FOUNDATION_NAME TEXT, DBT_RUN_AT TEXT, LAST_ACTIVITY_TS TEXT
     );
     CREATE TABLE ORG_TRAINING_ROSTER_MEMBERS (ACCOUNT_ID TEXT, ROSTER_MEMBERS INTEGER, AS_OF_TS TEXT);
     CREATE TABLE ORG_PEOPLE_ALL_RANGES (ACCOUNT_ID TEXT, TIME_RANGE TEXT, PROJECT_SCOPE TEXT, IS_FORMER INTEGER, PERSON_KEY TEXT, NAME TEXT, TITLE TEXT);
   `);
-  const insert = database.prepare('INSERT INTO ORG_PEOPLE_TRAINING_PAIRS VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  const insert = database.prepare('INSERT INTO ORG_PEOPLE_TRAINING_PAIRS VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
   for (const p of PAIRS) {
     insert.run(
       p.range,
@@ -176,7 +178,8 @@ beforeEach(() => {
       p.projectId && `Project ${p.projectId}`,
       p.foundationId,
       p.foundationId && `Foundation ${p.foundationId}`,
-      '2026-11-25 04:15:00'
+      '2026-11-25 04:15:00',
+      PAIR_ACTIVITY
     );
   }
   const person = database.prepare('INSERT INTO ORG_PEOPLE_ALL_RANGES VALUES (?, ?, ?, ?, ?, ?, ?)');
@@ -197,6 +200,15 @@ afterEach(() => {
 });
 
 describe('Training reads run against SQLite over warehouse-resolved pairs', () => {
+  it("exposes the pair's last activity, not the build time, as ACTIVITY_TS", () => {
+    const { cte, binds } = buildOrgTrainingPairsCte(ACCOUNT, query({}));
+
+    const rows = database.prepare(toSqlite(`WITH ${cte} SELECT ACTIVITY_TS FROM f`)).all(...binds) as { ACTIVITY_TS: string }[];
+
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((row) => row.ACTIVITY_TS === PAIR_ACTIVITY)).toBe(true);
+  });
+
   it.each<[string, OrgTrainingStatsQuery, number, number, number, number, number, number, number]>([
     ['all time, no filter', query({}), 6, 2, 2, 2, 3, 2, 2],
     ['30 days: only the pairs the model lists for that range', query({ range: '30d' }), 2, 1, 0, 1, 2, 1, 1],
@@ -270,7 +282,7 @@ describe('Training reads run against SQLite over warehouse-resolved pairs', () =
 
   it('offers the options of the range and accepts a value a pair carries only in a narrower range', async () => {
     database
-      .prepare('INSERT INTO ORG_PEOPLE_TRAINING_PAIRS VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .prepare('INSERT INTO ORG_PEOPLE_TRAINING_PAIRS VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(
         '30d',
         ACCOUNT,
@@ -287,7 +299,8 @@ describe('Training reads run against SQLite over warehouse-resolved pairs', () =
         'Project proj-a',
         'f-a',
         'Foundation f-a',
-        '2026-11-25 04:15:00'
+        '2026-11-25 04:15:00',
+        PAIR_ACTIVITY
       );
 
     const recent = await service.getFilterOptions(ACCOUNT, '30d', 'auditor-entitlement');
@@ -316,7 +329,7 @@ describe('Training reads run against SQLite over warehouse-resolved pairs', () =
       ).total,
     });
     const before = await read();
-    const insert = database.prepare('INSERT INTO ORG_PEOPLE_TRAINING_PAIRS VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+    const insert = database.prepare('INSERT INTO ORG_PEOPLE_TRAINING_PAIRS VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
     insert.run(
       'all',
       ACCOUNT,
@@ -333,7 +346,8 @@ describe('Training reads run against SQLite over warehouse-resolved pairs', () =
       'Project proj-b',
       'f-a',
       'Foundation f-a',
-      '2026-11-25 04:15:00'
+      '2026-11-25 04:15:00',
+      PAIR_ACTIVITY
     );
     insert.run(
       'all',
@@ -351,7 +365,8 @@ describe('Training reads run against SQLite over warehouse-resolved pairs', () =
       'Project proj-a',
       'f-a',
       'Foundation f-a',
-      '2026-11-25 04:15:00'
+      '2026-11-25 04:15:00',
+      PAIR_ACTIVITY
     );
 
     expect(await read()).toEqual(before);
@@ -397,7 +412,7 @@ describe('a family roll-up over two accounts that share a person', () => {
   // p3's Kubernetes Security pair: enrolled at ACCOUNT (the base fixture), certified at OTHER_ACCOUNT.
   const certifyP3AtOtherAccount = () =>
     database
-      .prepare('INSERT INTO ORG_PEOPLE_TRAINING_PAIRS VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .prepare('INSERT INTO ORG_PEOPLE_TRAINING_PAIRS VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(
         'all',
         OTHER_ACCOUNT,
@@ -414,7 +429,8 @@ describe('a family roll-up over two accounts that share a person', () => {
         'Project proj-b',
         'f-a',
         'Foundation f-a',
-        '2026-11-25 04:15:00'
+        '2026-11-25 04:15:00',
+        PAIR_ACTIVITY
       );
 
   beforeEach(() => {
@@ -587,7 +603,6 @@ describe('People › Trainees over the same pairs as the stats', () => {
   beforeEach(() => {
     database.exec(`
       ALTER TABLE ORG_PEOPLE_TRAINING_PAIRS ADD COLUMN PRODUCT_TYPE TEXT;
-      ALTER TABLE ORG_PEOPLE_TRAINING_PAIRS ADD COLUMN LAST_ACTIVITY_TS TEXT;
       ALTER TABLE ORG_PEOPLE_ALL_RANGES ADD COLUMN LFID TEXT;
       ALTER TABLE ORG_PEOPLE_ALL_RANGES ADD COLUMN CDP_MEMBER_ID TEXT;
       ALTER TABLE ORG_PEOPLE_ALL_RANGES ADD COLUMN EMAIL TEXT;
