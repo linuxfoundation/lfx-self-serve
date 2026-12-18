@@ -1187,7 +1187,8 @@ export class VotesTableComponent {
     return {
       ...vote,
       endedEarlyTooltip,
-      groupName: vote.committee_name?.trim() || null,
+      // The rows' meta line drops the group it is listed under; the v1 Group column keeps it.
+      groupName: this.rowsChrome() && !!groupUid && groupUid === viewedCommitteeUid ? null : vote.committee_name?.trim() || null,
       groupCommands: showGroupLink ? (getEntityCommands('groups', groupUid, vote.is_foundation) ?? ['/groups', groupUid]) : null,
       groupQueryParams: vote.project_slug ? { project: vote.project_slug } : null,
       participation: computeVoteRowParticipation(vote, this.voteService.isAwaitingInvitationCount(vote.uid)),

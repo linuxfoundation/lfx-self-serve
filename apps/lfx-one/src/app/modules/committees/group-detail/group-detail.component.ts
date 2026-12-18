@@ -54,10 +54,10 @@ import { CommitteeMeetingsComponent } from '../components/committee-meetings/com
 import { CommitteeOverviewComponent } from '../components/committee-overview/committee-overview.component';
 import { CommitteeSettingsTabComponent } from '../components/committee-settings-tab/committee-settings-tab.component';
 import { CommitteeSurveysComponent } from '../components/committee-surveys/committee-surveys.component';
-import { CommitteeVotesComponent } from '../components/committee-votes/committee-votes.component';
 import { GroupSettingsDrawerComponent } from '../groups-redesign/components/group-settings-drawer/group-settings-drawer.component';
 import { GroupMeetingSpotlightComponent } from './group-meeting-spotlight/group-meeting-spotlight.component';
 import { GroupMembersComponent } from './group-members/group-members.component';
+import { GroupVotesComponent } from './group-votes/group-votes.component';
 import { GroupRecentActivityComponent } from './group-recent-activity/group-recent-activity.component';
 import { GroupDetailInfoComponent } from '../components/group-detail-info/group-detail-info.component';
 import { openEditChairsDialog, saveCommitteeChairs } from '../utils/committee-chairs.util';
@@ -93,10 +93,10 @@ import { waitForMemberCount } from '../utils/committee-member-poll.util';
     CommitteeDocumentsComponent,
     CommitteeMeetingsComponent,
     GroupMembersComponent,
+    GroupVotesComponent,
     CommitteeOverviewComponent,
     CommitteeSettingsTabComponent,
     CommitteeSurveysComponent,
-    CommitteeVotesComponent,
     GroupMeetingSpotlightComponent,
     GroupRecentActivityComponent,
     GroupDetailInfoComponent,

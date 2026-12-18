@@ -1,0 +1,111 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
+<lfx-group-list-toolbar
+  viewLabel="Votes view"
+  searchPlaceholder="Search votes..."
+  [views]="views()"
+  [view]="view()"
+  (viewChange)="onView($event)"
+  [(search)]="search"
+  [filters]="filtersPanel"
+  [filterCount]="filterChips().length"
+  [chips]="filterChips()"
+  (chipRemoved)="removeFilter($event)"
+  (filtersReset)="resetFilters()">
+  <ng-container toolbarActions>
+    @if (canEdit()) {
+      <lfx-ui-button
+        variant="secondary-accent"
+        icon="fa-light fa-plus"
+        iconOnly
+        ariaLabel="Create Vote"
+        lfxUiTooltip="Create Vote"
+        ariaHaspopup="menu"
+        [ariaExpanded]="createMenu.isOpen()"
+        [loading]="creating()"
+        (click)="createMenu.toggle($event)"
+        data-testid="group-votes-create" />
+    }
+  </ng-container>
+</lfx-group-list-toolbar>
+
+@if (showSkeleton()) {
+  <div class="flex flex-col rounded-[12px] border border-gray-200" role="status" aria-busy="true" data-testid="group-votes-skeleton">
+    <span class="sr-only">Loading votes</span>
+    @for (row of skeletonRows; track row) {
+      <div class="flex items-center gap-[24px] border-t border-gray-100 px-[20px] py-[14px] first:border-t-0" aria-hidden="true">
+        <div class="flex min-w-0 flex-1 flex-col gap-[8px]">
+          <lfx-ui-skeleton width="55%" height="12px" />
+          <lfx-ui-skeleton width="35%" height="8px" />
+        </div>
+        <lfx-ui-skeleton shape="pill" width="60px" height="28px" />
+      </div>
+    }
+  </div>
+} @else if (votes().length === 0) {
+  <lfx-ui-empty-state
+    icon="fa-light fa-check-to-slot"
+    heading="No votes yet"
+    description="Votes for this group will appear here."
+    data-testid="group-votes-empty" />
+} @else if (shownCount() === 0) {
+  @if (search().trim() || pollType()) {
+    <lfx-ui-empty-state
+      icon="fa-light fa-filter"
+      heading="No votes match these filters"
+      description="Try another search or type, or clear the filters."
+      data-testid="group-votes-no-matches">
+      <lfx-ui-button empty-state-action variant="secondary" (click)="clearAll()" data-testid="group-votes-clear-filters">Clear filters</lfx-ui-button>
+    </lfx-ui-empty-state>
+  } @else {
+    <lfx-ui-empty-state
+      icon="fa-light fa-check-to-slot"
+      [heading]="'No ' + (view() === 'disabled' ? 'draft' : view()) + ' votes'"
+      description="Select All to see votes with other statuses."
+      data-testid="group-votes-empty-view" />
+  }
+}
+
+<!-- Hidden, not removed, so the table's confirmed extend and close overlays survive the shell states. -->
+<div [hidden]="showSkeleton() || shownCount() === 0" data-dd-privacy="mask">
+  <lfx-votes-table
+    chrome="rows"
+    [externalFilters]="filters()"
+    [statusTab]="view()"
+    [votes]="votes()"
+    [hasPMOAccess]="canEdit()"
+    [showParticipationProgress]="true"
+    [showDraftTab]="canEdit()"
+    [loading]="votesLoading() && votes().length === 0"
+    [totalRecords]="votes().length"
+    [editQueryParamsFallback]="editVoteQueryParams()"
+    [canCancelVotes]="true"
+    (viewResults)="viewVoteResults($event)"
+    (viewVote)="viewVote($event)"
+    (refresh)="refreshVotes()"
+    (voteExtended)="onVoteExtended($event)"
+    (voteClosed)="onVoteClosed($event)"
+    data-testid="group-votes-table" />
+</div>
+
+<!-- Rendered once outside the toolbar: the panel teleports to body. -->
+<lfx-vote-create-menu #createMenu (methodSelected)="onCreateVote($event)" />
+
+<ng-template #filtersPanel>
+  <div class="pb-[8px] pl-[10px] pr-[4px] pt-[6px]">
+    <lfx-ui-select label="Type" size="small" [value]="pollType() ?? ''" (valueChange)="onPollType($event)" data-testid="group-votes-filter-type">
+      @for (option of typeOptions; track option.value) {
+        <lfx-ui-option [value]="option.value ?? ''" [label]="option.label" />
+      }
+    </lfx-ui-select>
+  </div>
+  <div class="pb-[8px] pl-[10px] pr-[4px] pt-[6px]">
+    <lfx-ui-select label="Sort" size="small" [value]="sort()" (valueChange)="onSort($event)" data-testid="group-votes-filter-sort">
+      @for (option of sortOptions; track option.value) {
+        <lfx-ui-option [value]="option.value" [label]="option.label" />
+      }
+    </lfx-ui-select>
+  </div>
+</ng-template>
