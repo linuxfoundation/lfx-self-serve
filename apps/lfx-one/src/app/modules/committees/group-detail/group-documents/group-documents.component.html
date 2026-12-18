@@ -1,0 +1,196 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
+<lfx-group-list-toolbar
+  viewLabel="Documents view"
+  searchPlaceholder="Search documents..."
+  [views]="views()"
+  [view]="sourceTab()"
+  (viewChange)="onView($event)"
+  [search]="searchText()"
+  (searchChange)="onSearch($event)">
+  <ng-container toolbarActions>
+    @if (canEdit()) {
+      <lfx-ui-button
+        variant="secondary"
+        icon="fa-light fa-arrow-up-from-line"
+        iconOnly
+        ariaLabel="Upload Files"
+        lfxUiTooltip="Upload Files"
+        (click)="openUploadFileDialog()"
+        data-testid="group-documents-upload" />
+      <lfx-ui-button
+        variant="secondary"
+        icon="fa-light fa-folder-plus"
+        iconOnly
+        ariaLabel="New Folder"
+        lfxUiTooltip="New Folder"
+        (click)="openNewFolderDialog()"
+        data-testid="group-documents-new-folder" />
+      <lfx-ui-button
+        variant="secondary-accent"
+        icon="fa-light fa-link"
+        iconOnly
+        ariaLabel="Add Link"
+        lfxUiTooltip="Add Link"
+        (click)="openAddLinkDialog()"
+        data-testid="group-documents-add-link" />
+    }
+  </ng-container>
+</lfx-group-list-toolbar>
+
+@if (!searchQuery().trim() && currentFolder(); as folder) {
+  <nav class="-ml-[8px] flex items-center gap-[8px] text-[14px]" aria-label="Breadcrumb" data-testid="group-documents-breadcrumb">
+    <lfx-ui-button variant="tertiary-accent" size="small" (click)="onBreadcrumbHome()" data-testid="group-documents-breadcrumb-home">
+      <i class="fa-solid fa-folder-open mr-[6px] text-amber-500" aria-hidden="true"></i>Documents
+    </lfx-ui-button>
+    <i class="fa-light fa-chevron-right text-[11px] text-gray-300" aria-hidden="true"></i>
+    <span class="font-medium text-gray-900" aria-current="page" data-testid="group-documents-breadcrumb-current">{{ folder.name }}</span>
+  </nav>
+}
+
+@if (isLoading()) {
+  <div class="flex flex-col gap-[12px] py-[8px]" aria-busy="true" data-testid="group-documents-loading">
+    @for (_ of [1, 2, 3, 4]; track $index) {
+      <lfx-ui-skeleton height="40px" />
+    }
+  </div>
+} @else if (!rows().length) {
+  @if (isFiltered()) {
+    <lfx-ui-empty-state
+      icon="fa-light fa-eyes"
+      heading="No results found"
+      description="Try changing your search or view to see all documents."
+      data-testid="group-documents-no-results">
+      <lfx-ui-button empty-state-action variant="secondary" icon="fa-light fa-arrow-rotate-left" (click)="clearAll()" data-testid="group-documents-clear"
+        >Reset Filters</lfx-ui-button
+      >
+    </lfx-ui-empty-state>
+  } @else {
+    <lfx-ui-empty-state
+      icon="fa-light fa-folder-open"
+      [heading]="currentFolder() ? 'This folder is empty' : 'No documents found for this group'"
+      description="Links, files, meeting materials and mailing list attachments shared with this group appear here."
+      data-testid="group-documents-empty" />
+  }
+} @else {
+  <!-- data-dd-privacy="mask": rows name the people who shared each document. -->
+  <lfx-ui-table
+    class="[&_table]:min-w-[720px]"
+    label="Documents"
+    rowKey="id"
+    interactive
+    data-dd-privacy="mask"
+    [columns]="columns"
+    [rows]="pageRows()"
+    (rowActivate)="onRowActivate($event)"
+    data-testid="group-documents-table">
+    <ng-template lfxUiTableCell="name" let-row>
+      @let item = row | groupDocumentRow;
+      @let name = item.doc | documentDisplayName;
+      <span class="relative flex min-w-0 flex-col gap-[3px] pl-[30px]">
+        <i [class]="item.icon + ' ' + item.iconClass" class="absolute left-0 top-[2px] w-[20px] text-center text-[16px]" aria-hidden="true"></i>
+        <span class="font-semibold leading-[1.4] text-gray-900" data-testid="group-documents-name">{{ name }}</span>
+        @if (item.detail) {
+          <span class="truncate text-[12px] text-gray-500" [attr.title]="item.detail">{{ item.detail }}</span>
+        }
+      </span>
+    </ng-template>
+    <ng-template lfxUiTableCell="origin" let-row>
+      @let item = row | groupDocumentRow;
+      @if (item.sourceLink; as link) {
+        <a [routerLink]="link.commands" class="text-gray-700 hover:text-blue-600 hover:underline" data-testid="group-documents-origin-link">{{
+          item.doc.groupOrMeetingName
+        }}</a>
+      } @else {
+        <span class="text-gray-700">{{ item.doc.groupOrMeetingName || '—' }}</span>
+      }
+    </ng-template>
+    <ng-template lfxUiTableCell="source" let-row>
+      @let item = row | groupDocumentRow;
+      <span class="flex items-center gap-[6px] whitespace-nowrap">
+        @if (item.sourceLabel) {
+          <lfx-ui-badge data-testid="group-documents-source">{{ item.sourceLabel }}</lfx-ui-badge>
+        }
+        @if (item.kindLabel) {
+          <lfx-ui-badge variant="outline" data-testid="group-documents-kind">{{ item.kindLabel }}</lfx-ui-badge>
+        }
+      </span>
+    </ng-template>
+    <ng-template lfxUiTableCell="sharedBy" let-row>
+      @let item = row | groupDocumentRow;
+      <span class="text-gray-700">{{ item.sharedBy }}</span>
+    </ng-template>
+    <ng-template lfxUiTableCell="date" let-row>
+      @let item = row | groupDocumentRow;
+      <span class="whitespace-nowrap text-gray-700">{{ item.doc.date | date: 'MMM d, y' : 'UTC' }}</span>
+    </ng-template>
+    <ng-template lfxUiTableCell="actions" let-row>
+      @let item = row | groupDocumentRow;
+      @if (item.primary || item.manageable) {
+        <lfx-ui-button
+          variant="tertiary"
+          size="small"
+          icon="fa-light fa-ellipsis"
+          iconOnly
+          menuAlign="end"
+          [ariaLabel]="'More actions for ' + item.doc.name"
+          [menu]="rowMenu"
+          data-dd-action-name="Open document actions"
+          data-testid="group-documents-row-menu" />
+        <ng-template #rowMenu>
+          <lfx-ui-menu data-dd-privacy="mask" [ariaLabel]="'Actions for ' + item.doc.name">
+            @if (item.primary; as action) {
+              <lfx-ui-menu-item
+                [icon]="action.icon"
+                [disabled]="action.disabled"
+                [disabledReason]="action.disabled ? 'Summary not available' : ''"
+                (triggered)="run(item)"
+                data-testid="group-documents-menu-primary"
+                >{{ action.label }}</lfx-ui-menu-item
+              >
+            }
+            @if (item.manageable) {
+              @if (item.primary) {
+                <lfx-ui-menu-separator />
+              }
+              <lfx-ui-menu-item icon="fa-light fa-pen" (triggered)="onDocumentRename(item.doc)" data-testid="group-documents-menu-rename"
+                >Rename</lfx-ui-menu-item
+              >
+              @if (item.movable) {
+                <lfx-ui-menu-item icon="fa-light fa-folder-arrow-down" (triggered)="onDocumentMove(item.doc)" data-testid="group-documents-menu-move"
+                  >Move to…</lfx-ui-menu-item
+                >
+              }
+              <lfx-ui-menu-item variant="danger" icon="fa-light fa-trash" (triggered)="askDelete(item.doc)" data-testid="group-documents-menu-delete"
+                >Delete</lfx-ui-menu-item
+              >
+            }
+          </lfx-ui-menu>
+        </ng-template>
+      }
+    </ng-template>
+  </lfx-ui-table>
+  @if (rows().length > pageSize) {
+    <lfx-ui-pagination [pageSize]="pageSize" [total]="rows().length" [(page)]="page" data-testid="group-documents-pagination" />
+  }
+}
+
+<ng-template #deleteDialog let-ref="dialogRef">
+  @if (deleting(); as doc) {
+    <lfx-ui-modal size="sm" closable data-dd-privacy="mask" [heading]="'Delete ' + (doc.manageableType ?? '' | titlecase)" data-testid="group-documents-delete">
+      <p [id]="ref.id + '-subtitle'" class="text-[14px] leading-[1.6] text-gray-700" data-testid="group-documents-delete-message">
+        @if (doc.source === 'mailing_list') {
+          Remove "{{ doc.name }}" from LFX? It stays on the Groups.io message, and this can't be undone.
+        } @else {
+          Delete "{{ doc.name }}"? This can't be undone.
+        }
+      </p>
+      <ng-container modalActions>
+        <lfx-ui-button data-autofocus variant="secondary" (click)="closeDialog()" data-testid="group-documents-delete-cancel">Cancel</lfx-ui-button>
+        <lfx-ui-button variant="danger" icon="fa-light fa-trash" (click)="confirmDelete()" data-testid="group-documents-delete-confirm">Delete</lfx-ui-button>
+      </ng-container>
+    </lfx-ui-modal>
+  }
+</ng-template>

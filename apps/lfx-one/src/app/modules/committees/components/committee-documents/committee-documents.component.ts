@@ -88,7 +88,7 @@ export class CommitteeDocumentsComponent {
   protected readonly currentFolderUid = signal<string | null>(null);
 
   // === Static Options ===
-  private readonly baseSourceTabOptions: FilterPillOption[] = [
+  protected readonly baseSourceTabOptions: FilterPillOption[] = [
     { id: 'all', label: 'All' },
     { id: 'link', label: 'Links' },
     { id: 'file', label: 'Files' },
@@ -109,6 +109,8 @@ export class CommitteeDocumentsComponent {
   protected readonly relatedDocuments: Signal<MyDocumentItem[]> = this.initDisplayedRelatedDocuments();
   protected readonly documents: Signal<MyDocumentItem[]> = this.initDocuments();
   private readonly flattenedDocuments: Signal<MyDocumentItem[]> = this.initFlattenedDocuments();
+  /** Documents per source pill ('all' included) for the current folder and search; null while loading. */
+  protected readonly sourceCounts: Signal<ReadonlyMap<string, number> | null> = this.initSourceCounts();
   protected readonly sourceTabOptions: Signal<FilterPillOption[]> = this.initSourceTabOptions();
   protected readonly filteredDocuments: Signal<MyDocumentItem[]> = this.initFilteredDocuments();
   protected readonly folderOptions: Signal<{ label: string; value: string }[]> = this.initFolderOptions();
@@ -360,23 +362,32 @@ export class CommitteeDocumentsComponent {
     });
   }
 
-  private initSourceTabOptions(): Signal<FilterPillOption[]> {
+  private initSourceCounts(): Signal<ReadonlyMap<string, number> | null> {
     return computed(() => {
-      // Don't show counts while either list is still loading; zero counts keep the plain label.
-      if (this.isLoading()) return this.baseSourceTabOptions;
+      // Don't count while either list is still loading.
+      if (this.isLoading()) return null;
       const query = this.searchQuery().toLowerCase().trim();
       // At the root the counts cover every document in the group, including those inside folders,
       // since choosing a pill lists them flat; inside a folder they cover that folder's contents.
       // Folders are structural navigation, not content, so they are not counted.
       const base = this.currentFolderUid() ? this.documents() : this.flattenedDocuments();
       const rows = base.filter((doc) => !doc.isFolder && this.matchesSearch(doc, query));
-      const counts = new Map<string, number>();
+      const counts = new Map<string, number>([['all', rows.length]]);
       for (const doc of rows) {
         const bucket = this.sourceBucket(doc);
         counts.set(bucket, (counts.get(bucket) ?? 0) + 1);
       }
+      return counts;
+    });
+  }
+
+  private initSourceTabOptions(): Signal<FilterPillOption[]> {
+    return computed(() => {
+      const counts = this.sourceCounts();
+      if (!counts) return this.baseSourceTabOptions;
+      // Zero counts keep the plain label.
       return this.baseSourceTabOptions.map((option) => {
-        const count = option.id === 'all' ? rows.length : (counts.get(option.id) ?? 0);
+        const count = counts.get(option.id) ?? 0;
         return count > 0 ? { ...option, label: `${option.label} (${count})` } : option;
       });
     });

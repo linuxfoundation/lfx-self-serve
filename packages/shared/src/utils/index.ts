@@ -7,6 +7,7 @@ export * from './chunk-load.utils';
 export * from './color.utils';
 export * from './date-time.utils';
 export * from './docs.utils';
+export * from './document-action.utils';
 export * from './document-kind.utils';
 export * from './document-source-link.utils';
 export * from './document-sort.utils';
