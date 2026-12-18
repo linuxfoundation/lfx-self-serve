@@ -10,7 +10,7 @@ import { TagComponent } from '@components/tag/tag.component';
 import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
 import { ORG_EVENTS_NOT_MEASURED_LABEL, ORG_EVENTS_NOT_MEASURED_TOOLTIP, ORG_EVENTS_PAGE_COPY, ORG_EVENTS_ROLL_UP_PAGE_COPY } from '@lfx-one/shared/constants';
 import { resolveRegisterTarget } from '@lfx-one/shared/utils';
-import type { OrgEvent, OrgEventRowVm, OrgEventsResponse, PageChangeEvent, SortChangeEvent } from '@lfx-one/shared/interfaces';
+import type { OrgEvent, OrgEventRowVm, OrgEventsPageCopy, OrgEventsResponse, PageChangeEvent, SortChangeEvent } from '@lfx-one/shared/interfaces';
 
 @Component({
   selector: 'lfx-org-events-table',
@@ -33,6 +33,8 @@ export class OrgEventsTableComponent {
   // Past tab (LFXV2-1900) drops the Action column; upcoming keeps it.
   public readonly showAction = input<boolean>(true);
   public readonly rollUp = input<boolean>(false);
+  // The page's own copy (a CDP company's), when it is not the single-company or roll-up one.
+  public readonly pageCopy = input<OrgEventsPageCopy | null>(null);
   // What the Event Attendees number counts and who it is credited to (the shared caption phrases), as the column's tooltip.
   public readonly attendeesCaption = input<string>('');
   public readonly emptyStateTitle = input<string>('No upcoming events');
@@ -47,7 +49,7 @@ export class OrgEventsTableComponent {
 
   protected readonly rppOptions = computed<number[] | undefined>(() => (this.eventsResponse().total > 10 ? [10, 25, 50] : undefined));
 
-  protected readonly copy = computed(() => (this.rollUp() ? ORG_EVENTS_ROLL_UP_PAGE_COPY : ORG_EVENTS_PAGE_COPY));
+  protected readonly copy = computed(() => this.pageCopy() ?? (this.rollUp() ? ORG_EVENTS_ROLL_UP_PAGE_COPY : ORG_EVENTS_PAGE_COPY));
 
   protected readonly columnCount = computed<number>(() => 7 + (this.showAction() ? 1 : 0) + (this.rollUp() ? 1 : 0));
 

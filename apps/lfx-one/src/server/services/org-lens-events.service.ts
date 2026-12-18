@@ -47,7 +47,7 @@ import {
   orgEventsRangeWindow,
   orgEventsSpeakerPredicate,
 } from '../helpers/org-events-filters.helper';
-import { orgPeopleKeyColumn, orgPeopleQueryOptions, orgPeopleTable } from '../helpers/org-people-source.helper';
+import { orgPeopleContactColumn, orgPeopleKeyColumn, orgPeopleQueryOptions, orgPeopleTable } from '../helpers/org-people-source.helper';
 import { isImpersonating } from '../utils/auth-helper';
 
 import { logger } from './logger.service';
@@ -243,7 +243,7 @@ export class OrgLensEventsService {
 
       // Everyone the option counts, searched or not: one cache entry per event and option, and the search below narrows only what is shown.
       const sql = `
-        SELECT PARTICIPANT_REF, DISPLAY_NAME, JOB_TITLE
+        SELECT PARTICIPANT_REF, DISPLAY_NAME, ${orgPeopleContactColumn(this.source, 'JOB_TITLE')}
         FROM ${this.table('ORG_EVENT_PARTICIPATION')}
         WHERE ${this.keyColumn()} = ?
           AND EVENT_ID = ?
@@ -548,7 +548,7 @@ export class OrgLensEventsService {
 
     logger.debug(req, 'get_event_speakers', 'Fetched CDP event speakers', { accepted: rows.length, event_id: eventId });
 
-    return { eventId, eventName: rows[0]?.EVENT_NAME ?? '', acceptedCount: rows.length, submittedCount: null, data };
+    return { eventId, eventName: rows[0]?.EVENT_NAME ?? '', acceptedCount: shown.length, submittedCount: null, data };
   }
 
   /** The source's twin of an account table: the account relation itself, or its CDP table. */

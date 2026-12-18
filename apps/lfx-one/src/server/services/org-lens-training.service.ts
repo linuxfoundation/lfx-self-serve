@@ -11,6 +11,7 @@ import {
   MAX_ORG_TRAINING_GROUP_EMPLOYEES,
   ORG_TRAINING_FILTER_KEYS,
   ORG_TRAINING_GROUP_NONE_LABELS,
+  ORG_TRAINING_NEUTRAL_LEARNER_LABEL,
   VALKEY_CACHE,
 } from '@lfx-one/shared/constants';
 import type {
@@ -823,7 +824,11 @@ export class OrgLensTrainingService {
     return {
       label: countResult.rows[0]?.GROUP_LABEL ?? '',
       total: countResult.rows[0]?.TOTAL ?? 0,
-      data: namesResult.rows.map((row) => ({ contactId: row.CONTACT_ID, name: row.NAME ?? row.CONTACT_ID, jobTitle: row.JOB_TITLE ?? null })),
+      data: namesResult.rows.map((row) => ({
+        contactId: row.CONTACT_ID,
+        name: row.NAME ?? (people === 'account' ? row.CONTACT_ID : ORG_TRAINING_NEUTRAL_LEARNER_LABEL),
+        jobTitle: row.JOB_TITLE ?? null,
+      })),
     };
   }
 }

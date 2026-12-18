@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, inject, signal, Signal, WritableSignal } from '@angular/core';
+import { Component, computed, effect, inject, signal, Signal, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -27,6 +27,7 @@ import {
   ORG_EVENTS_COMPANY_QUERY_PARAM,
   ORG_EVENTS_EMPLOYEE_MATCH_CAPTION_PHRASE,
   ORG_EVENTS_FOUNDATION_QUERY_PARAM,
+  ORG_EVENTS_CDP_PAGE_COPY,
   ORG_EVENTS_PAGE_COPY,
   ORG_EVENTS_PARTICIPATION_CAPTION_PHRASE,
   ORG_EVENTS_PARTICIPATION_LABEL,
@@ -181,7 +182,10 @@ export class OrgEventsDashboardComponent {
     const status = this.selectedStatus();
     return status && this.isCdp() && ORG_EVENTS_CDP_UNMEASURED_STATUS_VALUES.has(status) ? null : status;
   });
-  public readonly pageCopy: Signal<OrgEventsPageCopy> = computed(() => (this.isRollUp() ? ORG_EVENTS_ROLL_UP_PAGE_COPY : ORG_EVENTS_PAGE_COPY));
+  public readonly pageCopy: Signal<OrgEventsPageCopy> = computed(() => {
+    if (this.isCdp()) return ORG_EVENTS_CDP_PAGE_COPY;
+    return this.isRollUp() ? ORG_EVENTS_ROLL_UP_PAGE_COPY : ORG_EVENTS_PAGE_COPY;
+  });
   // Spec 053 / #2961 — the page-level state replacing the page (`could-not-load`, `staff-check-failed`,
   // `contractor-no-grant`, `no-organization`), or null when the page renders.
   // A CDP company's page is decided by the CDP shell, so no account page state applies to it.
@@ -313,6 +317,12 @@ export class OrgEventsDashboardComponent {
     syncOrgEventsScopeWithUrl(this.filterForm.controls.scope, this.route, this.router);
     syncOrgEventsCompanyWithUrl(this.filterForm.controls.company, this.route, this.router);
     syncOrgEventsStatusWithUrl(this.selectedStatus, this.route, this.router);
+
+    // A status a CDP company is not measured on (opened from a shared address) is dropped, so the select, the URL and the filters agree.
+    effect(() => {
+      const status = this.selectedStatus();
+      if (status && this.isCdp() && ORG_EVENTS_CDP_UNMEASURED_STATUS_VALUES.has(status)) this.selectedStatus.set(null);
+    });
 
     // Count is disabled on the Upcoming tab (it always counts registrations); the picked value is kept for the Past tab.
     toObservable(this.isPastTab)

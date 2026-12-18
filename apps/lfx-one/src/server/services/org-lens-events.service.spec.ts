@@ -1049,7 +1049,8 @@ describe('OrgLensEventsService for a CDP company (lfx-self-serve#6613)', () => {
       EVENT_NAME: 'Community Summit',
       PARTICIPANT_REF: ref,
       DISPLAY_NAME: name,
-      JOB_TITLE: null,
+      // A populated warehouse title must still never reach the panel.
+      JOB_TITLE: 'Principal Engineer',
       IS_COUNTED_REGISTERED_VERIFIED: flags.speaker ? 0 : 1,
       IS_COUNTED_ATTENDED_VERIFIED: flags.attended ? 1 : 0,
       IS_COUNTED_ALL_VERIFIED: flags.speaker ? 0 : 1,
@@ -1099,7 +1100,7 @@ describe('OrgLensEventsService for a CDP company (lfx-self-serve#6613)', () => {
     expect(speakers).toMatchObject({ eventName: 'Community Summit', acceptedCount: 1, submittedCount: null });
     expect(speakers.data).toEqual([{ contactId: '0', name: 'Joan Clarke', jobTitle: null, status: 'ACCEPTED' }]);
     expect(searched.data).toEqual([]);
-    expect(searched.acceptedCount).toBe(1);
+    expect(searched.acceptedCount).toBe(0);
   });
 
   it('never reads an account table, and binds one value per placeholder', async () => {

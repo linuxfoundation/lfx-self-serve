@@ -151,7 +151,9 @@
             {{ event.orgSpeakerAcceptedCount }} / {{ event.orgSpeakerSubmittedCount ?? notMeasuredDash }}
           </button>
         } @else if (employeeView()) {
-          <span class="text-sm text-gray-900 whitespace-nowrap">{{ event.orgSpeakerAcceptedCount }} / {{ event.orgSpeakerSubmittedCount }}</span>
+          <span class="text-sm text-gray-900 whitespace-nowrap"
+            >{{ event.orgSpeakerAcceptedCount }} / {{ event.orgSpeakerSubmittedCount ?? notMeasuredDash }}</span
+          >
         } @else {
           <span class="text-sm text-gray-400 whitespace-nowrap">0 / {{ event.orgSpeakerSubmittedCount ?? notMeasuredDash }}</span>
         }

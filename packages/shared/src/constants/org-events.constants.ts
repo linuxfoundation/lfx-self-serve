@@ -55,6 +55,15 @@ export const ORG_EVENTS_PAGE_COPY: OrgEventsPageCopy = {
   loadError: "Something went wrong reading your company's events.",
 };
 
+/** The copy of another company's page: LF staff reading a CDP company, never "your company". */
+export const ORG_EVENTS_CDP_PAGE_COPY: OrgEventsPageCopy = {
+  description: "This company's event footprint across LF events.",
+  upcomingEmpty: 'No upcoming events were found for this company.',
+  pastEmpty: 'No past events were found for this company.',
+  attendeesOwner: 'Company',
+  loadError: "Something went wrong reading this company's events.",
+};
+
 export const ORG_EVENTS_ROLL_UP_PAGE_COPY: OrgEventsPageCopy = {
   description: "Your companies' event footprint across LF events.",
   upcomingEmpty: 'No upcoming events were found for your companies.',
