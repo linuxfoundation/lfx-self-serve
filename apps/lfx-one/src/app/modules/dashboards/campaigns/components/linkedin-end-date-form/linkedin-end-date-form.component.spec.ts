@@ -42,6 +42,12 @@ describe('LinkedInEndDateFormComponent', () => {
     enterAndSubmit('2020-01-01');
     expect(submitted).not.toHaveBeenCalled();
     expect(q('optimization-campaign-li-end-date-error-c-1')!.textContent).toContain(LINKEDIN_SCHEDULE_UPDATE_PAST_MESSAGE);
+
+    // The same past date, as the retry of an unconfirmed change the parent kept, goes through for campaign-service to repair.
+    fixture.componentRef.setInput('retryEndDate', '2020-01-01');
+    fixture.detectChanges();
+    enterAndSubmit('2020-01-01');
+    expect(submitted).toHaveBeenCalledWith({ endDate: '2020-01-01' });
   });
 
   it("shows the parent's failed outcome and blocks a save while blocked", () => {

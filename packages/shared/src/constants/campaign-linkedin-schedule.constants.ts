@@ -35,9 +35,12 @@ export const LINKEDIN_SCHEDULE_UPDATE_UNPROVISIONED_REASON = 'This campaign has 
 /** Why a LinkedIn row cannot change its end date: campaign-service refuses an adopted campaign's schedule. */
 export const LINKEDIN_SCHEDULE_UPDATE_ADOPTED_REASON = 'This campaign was adopted, so its end date is changed in LinkedIn Campaign Manager.';
 
-/** What an end-date change refused with 412 tells the operator. Nothing was changed. */
+/**
+ * What an end-date change answered with 412 tells the operator. Usually nothing was changed, but campaign-service also
+ * answers 412 when its row write loses a version race AFTER LinkedIn took the new end, so the operator verifies first.
+ */
 export const LINKEDIN_SCHEDULE_UPDATE_CONFLICT_MESSAGE =
-  'Someone else changed this campaign while you were viewing it, so the end date was not changed. Refresh the campaign list, then make the change again.';
+  'Someone else changed this campaign while you were viewing it, so this end date change was not confirmed. Refresh the campaign list and verify the end date in LinkedIn Campaign Manager before changing it again.';
 
 /** Why the end-date panel cannot submit while a 412 has proved the row's validator stale. */
 export const LINKEDIN_SCHEDULE_UPDATE_BLOCKED_STALE_REASON =
@@ -46,13 +49,13 @@ export const LINKEDIN_SCHEDULE_UPDATE_BLOCKED_STALE_REASON =
 /** Why the end-date panel cannot submit while another change of the row is in flight. */
 export const LINKEDIN_SCHEDULE_UPDATE_BLOCKED_BUSY_REASON = 'Another change to this campaign is still in progress. Change the end date once it finishes.';
 
-/** The BFF's wording for an end-date change nobody answered: it may already be live on LinkedIn. */
 /** Why a LinkedIn row's end-date panel refuses a save once the row no longer offers the change (the flag went off). */
 export const LINKEDIN_SCHEDULE_UPDATE_NOT_OFFERED_MESSAGE = 'Changing the end date is not available for this campaign right now.';
 
 /** The advice every unconfirmed end-date outcome ends with, so the toast carries it when the panel is gone. */
 export const LINKEDIN_SCHEDULE_UPDATE_VERIFY_ADVICE = 'Verify the end date in LinkedIn Campaign Manager before retrying.';
 
+/** The BFF's wording for an end-date change nobody answered: it may already be live on LinkedIn. */
 export const LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED =
   'The end date change could not be confirmed and may already have been applied. Verify the end date in LinkedIn Campaign Manager before retrying.';
 

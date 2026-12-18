@@ -375,6 +375,12 @@ export class OptimizationTabComponent implements OnInit {
   protected readonly linkedInSchedulePending = signal<Record<string, boolean>>({});
   /** The last non-success end-date outcome per row; cleared when a new change is dispatched. */
   protected readonly linkedInScheduleOutcome = signal<Partial<Record<string, LinkedInScheduleUpdateOutcome>>>({});
+  /**
+   * The end date of the row's last UNCONFIRMED change, kept here rather than in the panel so it survives a close and
+   * reopen: re-sending it is a retry, which the panel lets through even once the date has passed (campaign-service then
+   * records the end LinkedIn already holds without writing).
+   */
+  protected readonly linkedInScheduleRetryDate = signal<Partial<Record<string, string>>>({});
 
   /**
    * LinkedIn targeting-change state, per campaign id (#7404): the bid editor's sibling write on the same row, sharing
@@ -1998,6 +2004,7 @@ export class OptimizationTabComponent implements OnInit {
             return;
           }
           this.linkedInSchedulePending.update((p) => this.omitKeys(p, [id]));
+          this.linkedInScheduleRetryDate.update((r) => this.omitKeys(r, [id]));
           // A save can land after a tab switch destroyed this view; there is then no disclosure to focus.
           if (!this.destroyRef.destroyed) {
             this.returnFocusToDisclosure(`campaign-li-end-date-edit-${id}`, `campaign-li-end-date-panel-${id}`);
@@ -2024,6 +2031,11 @@ export class OptimizationTabComponent implements OnInit {
           }
           this.linkedInSchedulePending.update((p) => this.omitKeys(p, [id]));
           this.linkedInScheduleOutcome.update((o) => ({ ...o, [id]: outcome }));
+          // Kept through later refusals (a busy 409 during campaign-service's cooldown, a 412): only a success or a
+          // context switch settles it.
+          if (outcome.state === 'unconfirmed') {
+            this.linkedInScheduleRetryDate.update((r) => ({ ...r, [id]: change.endDate }));
+          }
           if (outcome.state === 'conflict') {
             this.conflictedCampaignIds.update((ids) => {
               const next = new Set(ids);
@@ -3067,6 +3079,7 @@ export class OptimizationTabComponent implements OnInit {
         this.linkedInScheduleEditorOpen.set({});
         this.linkedInSchedulePending.set({});
         this.linkedInScheduleOutcome.set({});
+        this.linkedInScheduleRetryDate.set({});
         this.linkedInTargetingPending.set({});
         this.linkedInTargetingOutcome.set({});
         this.confirmedLinkedInTargeting.set({});

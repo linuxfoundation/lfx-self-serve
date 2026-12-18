@@ -4092,6 +4092,27 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
 
     expect(q('optimization-campaign-li-end-date-outcome-c-1')!.textContent!.trim()).toBe(LINKEDIN_SCHEDULE_UPDATE_CS_DISABLED_MESSAGE);
 
+    // A definite refusal leaves nothing to retry.
+    expect(
+      (fixture.debugElement.query(By.directive(LinkedInEndDateFormComponent)).componentInstance as LinkedInEndDateFormComponent).retryEndDate()
+    ).toBeNull();
+
+    // An unconfirmed change keeps its date with the row, so the reopened panel can still retry it once it has passed.
+    updateCampaignSchedule.mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 500, error: { error: 'Internal server error', code: 'INTERNAL_ERROR' } }))
+    );
+    (fixture.debugElement.query(By.directive(LinkedInEndDateFormComponent)).componentInstance as LinkedInEndDateFormComponent).submitEndDate.emit({
+      endDate: '2099-03-30',
+    });
+    fixture.detectChanges();
+    (q('optimization-campaign-li-end-date-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    (q('optimization-campaign-li-end-date-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect((fixture.debugElement.query(By.directive(LinkedInEndDateFormComponent)).componentInstance as LinkedInEndDateFormComponent).retryEndDate()).toBe(
+      '2099-03-30'
+    );
+
     // The flag going off takes the open panel with its button, rather than leaving a Save that does nothing.
     fixture.componentRef.setInput('linkedInScheduleUpdateEnabled', false);
     fixture.detectChanges();

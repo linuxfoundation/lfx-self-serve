@@ -664,6 +664,7 @@
                   [pending]="!!linkedInSchedulePending()[row.campaign.id]"
                   [blockedReason]="row.linkedInScheduleBlockedReason"
                   [outcome]="linkedInScheduleOutcome()[row.campaign.id] ?? null"
+                  [retryEndDate]="linkedInScheduleRetryDate()[row.campaign.id] ?? null"
                   (submitEndDate)="changeLinkedInSchedule(row, $event)"
                   (cancelEdit)="cancelLinkedInScheduleEditor(row.campaign.id)" />
               }
