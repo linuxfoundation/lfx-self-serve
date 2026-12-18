@@ -275,13 +275,14 @@ describe('ImplementationTabComponent google creative sections', () => {
     const headlines = c['campaignForm'].controls.displayCreative.controls.headlines;
     const spec = GOOGLE_CREATIVE_FIELD_SPECS.display[0];
 
-    headlines.setValue(Array.from({ length: spec.max }, () => 'a'.repeat(spec.width)).join('\n'));
+    // Distinct lines: a repeat is refused on its own (#7376).
+    headlines.setValue(Array.from({ length: spec.max }, (_, i) => String(i).padEnd(spec.width, 'a')).join('\n'));
     expect(headlines.valid).toBe(true);
 
     headlines.setValue('a'.repeat(spec.width + 1));
     expect(headlines.errors?.['creativeListWidth']).toEqual({ label: spec.label, width: spec.width });
 
-    headlines.setValue(Array.from({ length: spec.max + 1 }, () => 'ok').join('\n'));
+    headlines.setValue(Array.from({ length: spec.max + 1 }, (_, i) => `ok ${i}`).join('\n'));
     expect(headlines.errors?.['creativeListMax']).toEqual({ label: spec.label, max: spec.max, actual: spec.max + 1 });
   });
 
@@ -479,7 +480,7 @@ describe('ImplementationTabComponent google creative sections', () => {
     const c = seedChannel(fixture, { includeDisplay: true });
     const spec = GOOGLE_CREATIVE_FIELD_SPECS.display[0];
     const headlines = c['campaignForm'].controls.displayCreative.controls.headlines;
-    headlines.setValue(Array.from({ length: spec.max + 1 }, () => 'ok').join('\n'));
+    headlines.setValue(Array.from({ length: spec.max + 1 }, (_, i) => `ok ${i}`).join('\n'));
 
     expect(c['creativeFieldErrors']()[`displayCreative.${spec.control}`]).toBeUndefined();
 

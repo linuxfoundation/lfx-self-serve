@@ -19,8 +19,9 @@ tags:
     speakers,
     roll-up,
     company-family,
+    cdp,
   ]
-last_updated: 2026-12-17
+last_updated: 2026-12-18
 intercom_collection: Company
 ---
 
@@ -70,6 +71,16 @@ Selecting an event's attendee count or speaker count opens a panel that names th
 When a panel has no one to show, it says **No attendees found for this event.** or **No speakers found for this event.** A search that matches no one says **No attendees match your search.** or **No speakers match your search.** If a panel fails to load, it says **Could not load attendees. Close this panel and open it again to retry.** or **Could not load speakers. Close this panel and open it again to retry.**
 
 The filters are kept in the page address (`?range=`, `?foundation=`, `?participation=`, `?eventScope=`, `?status=`), left out while they are at their defaults, and carried when you switch between the Upcoming and Past tabs. **Clear filters** returns all of them, and the search and status, to their defaults.
+
+### What does the Events page show for a CDP company?
+
+LF staff can open the Events page of a [CDP company](../cdp-companies/), a company seen in open source activity that has no company account, at `/company/<CDP id>/events`. It is the same page, with a few differences:
+
+- It lists the events of the Linux Foundation foundations shown on the company's **Overview**, upcoming ones included, and every event the company's people registered for, attended or spoke at.
+- People are matched to the company by their work email address only, so a count of 0 can still miss someone who registered with another address.
+- Speakers are accepted speakers only. **Event Speakers** reads _accepted / —_, and the speaker panel's line says only how many were accepted.
+- **Event Sponsor** reads **Not available**, and the status filter offers neither **Speaker Submitted** nor **Event Sponsor**: no company account records them.
+- The panels show names without job titles.
 
 ### What does the Events page show for a company family?
 

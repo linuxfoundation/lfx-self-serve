@@ -129,6 +129,9 @@
 <div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-google-prices-withheld-live">
   {{ googlePricesWithheldWarning() }}
 </div>
+<div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-google-lead-form-withheld-live">
+  {{ googleLeadFormWithheldWarning() }}
+</div>
 <!-- Audience segments withheld after a channel switch, announced on the same terms as the extensions above. -->
 <div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-google-audience-segments-withheld-live">
   {{ googleAudienceSegmentsWithheldWarning() }}
@@ -2065,6 +2068,11 @@
           <i class="fa-light fa-triangle-exclamation mr-1.5" aria-hidden="true"></i>{{ warning }}
         </p>
       }
+      @if (googleLeadFormWithheldWarning(); as warning) {
+        <p class="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800" data-testid="implementation-google-lead-form-withheld">
+          <i class="fa-light fa-triangle-exclamation mr-1.5" aria-hidden="true"></i>{{ warning }}
+        </p>
+      }
 
       <!--
         Google Ads: callout extensions.
@@ -2938,6 +2946,12 @@
             </div>
           </div>
         </details>
+
+        <!--
+          Google Ads: the Search lead form (#7420), on the same Search-only gate. One per campaign; the editor's
+          rules are the shared judge the BFF refuses by. The background image is a known campaign-service gap.
+        -->
+        <lfx-campaign-google-lead-form-editor [leadForm]="googleLeadForm()" (leadFormChange)="onGoogleLeadFormChange($event)" />
       }
 
       <!--
@@ -5150,7 +5164,15 @@
               objective seed decides and the conversion event is sent (#6976), where a pixel entered
               here switches it to conversions.
             -->
-            @if (metaPixelShown()) {
+            <!-- A pick from the ad account's pixels where the pixel list is on (#7418); the typed box otherwise, and as its fallback. -->
+            @if (metaPixelShown() && metaPixelListAvailable()) {
+              <lfx-meta-pixel-picker
+                [projectSlug]="activeFoundationSlug()"
+                [valid]="metaPixelValid()"
+                [pixelId]="metaPixelId()"
+                (pixelIdChange)="onMetaPixelIdChange($event)"
+                data-testid="implementation-meta-pixel-picker" />
+            } @else if (metaPixelShown()) {
               <div class="flex flex-col gap-1">
                 <label class="text-xs font-medium text-gray-700" for="meta-pixel-id">Meta Pixel ID</label>
                 <input
@@ -5634,6 +5656,29 @@
                   data-testid="implementation-meta-ad-options-clear" />
               }
             </div>
+          }
+
+          <!-- Spend cap, brand safety and Advantage+ creative (#7418), each on its explicit yes (LFX_CUTOVER_CAMPAIGN_SERVICE_META_*). -->
+          @if (metaCreateControlsAnyShown()) {
+            <lfx-meta-create-controls
+              class="mb-4 block"
+              [projectSlug]="activeFoundationSlug()"
+              [shown]="metaCreateControlsShown()"
+              [error]="metaCreateControlsError()"
+              [controls]="metaCreateControls()"
+              (controlsChange)="onMetaCreateControlsChange($event)"
+              data-testid="implementation-meta-create-controls" />
+            @if (metaCreateControlsRetry()) {
+              <div class="-mt-2 mb-4">
+                <lfx-button
+                  label="Retry"
+                  size="small"
+                  severity="secondary"
+                  [outlined]="true"
+                  (onClick)="retryCreateCapabilities.emit()"
+                  data-testid="implementation-meta-create-controls-retry" />
+              </div>
+            }
           }
 
           <!-- Bidding (#3299): offered only when this deployment can honour it; see `biddingAvailable`. -->

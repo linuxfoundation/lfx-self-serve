@@ -13,6 +13,7 @@ import {
   ORG_EVENTS_ROLL_UP_EXCLUDED_NOTICE,
   ORG_EVENTS_ROLL_UP_INCOMPLETE_NOTICE,
   ORG_TRAINING_COMPANY_QUERY_PARAM,
+  ORG_TRAINING_PAGE_VIEW,
   ORG_TRAINING_PAGE_DESCRIPTION,
   ORG_TRAINING_ROLL_UP_PAGE_DESCRIPTION,
   ORG_TRAINING_TABS,
@@ -29,7 +30,7 @@ import type {
 } from '@lfx-one/shared/interfaces';
 import { orgTrainingFiltersSignature, orgTrainingStatsQuery, orgTrainingTableNote, parseOrgTrainingViewState } from '@lfx-one/shared/utils';
 import { SkeletonModule } from 'primeng/skeleton';
-import { catchError, debounceTime, distinctUntilChanged, finalize, map, of, skip, switchMap } from 'rxjs';
+import { catchError, debounceTime, distinctUntilChanged, finalize, map, Observable, of, skip, switchMap } from 'rxjs';
 
 import { CardComponent } from '@components/card/card.component';
 import { CardTabsBarComponent } from '@components/card-tabs-bar/card-tabs-bar.component';
@@ -45,6 +46,7 @@ import { AccountContextService } from '@shared/services/account-context.service'
 import { OrgLensEmptyStateService } from '@shared/services/org-lens-empty-state.service';
 import { OrgLensTrainingService } from '@shared/services/org-lens-training.service';
 import { OrgLensViewModeService } from '@shared/services/org-lens-view-mode.service';
+import { OrgOverviewCompanyService } from '@shared/services/org-overview-company.service';
 import { OrgRoleGrantsService } from '@shared/services/org-role-grants.service';
 import { runWhenRouterIdle } from '@shared/utils/router-idle.util';
 
@@ -75,6 +77,8 @@ export class OrgTrainingComponent {
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   private readonly accountContext = inject(AccountContextService);
+  // The company on screen: the selected account, or a CDP company (`/company/{CDP id}/training`, lfx-self-serve#6614).
+  private readonly lensCompany = inject(OrgOverviewCompanyService);
   private readonly trainingService = inject(OrgLensTrainingService);
   private readonly orgRoleGrantsService = inject(OrgRoleGrantsService);
   protected readonly emptyState = inject(OrgLensEmptyStateService);
@@ -103,16 +107,20 @@ export class OrgTrainingComponent {
   private readonly servedOrganizations = signal<{ orgUid: string; organizations: readonly OrgLensRowOrganization[] } | null>(null);
 
   // ─── Computed / toSignal ───────────────────────────────────────────────────
-  // Page-level state (e.g. `contractor-no-grant`, `could-not-load`) replacing the page, or null when it renders.
-  protected readonly pageState = this.emptyState.pageState;
+  /** A CDP company (lfx-self-serve#6614): LF staff only, one organization with no role grants and no LF Education roster. */
+  protected readonly isCdp = this.lensCompany.isCdp;
+  // Page-level state (e.g. `contractor-no-grant`, `could-not-load`) replacing the page, or null when it renders. A CDP
+  // company's page is decided by the CDP shell, so no account page state applies to it.
+  protected readonly pageState = computed(() => (this.isCdp() ? null : this.emptyState.pageState()));
+  protected readonly settled = computed(() => this.isCdp() || this.emptyState.settled());
   protected readonly correlationId = this.orgRoleGrantsService.correlationId;
   /** The all employee view has no People page, so the learners-not-on-the-people-list tile (and its endpoint) is gone there. */
   protected readonly statsExcludeKeys = computed<OrgTrainingStatKey[]>(() => (this.viewMode.isEmployeeView() ? ['learnersOutsidePeopleList'] : []));
 
-  protected readonly companyName = computed(() => this.accountContext.selectedAccount()?.accountName ?? '');
-  protected readonly orgUid = computed(() => this.accountContext.selectedAccount()?.uid ?? '');
+  protected readonly companyName = computed(() => this.lensCompany.company().name ?? '');
+  protected readonly orgUid = computed(() => this.lensCompany.company().lensKey);
   private readonly queryParamMap = toSignal(this.route.queryParamMap, { initialValue: this.route.snapshot.queryParamMap });
-  protected readonly isRollUp = this.accountContext.isRollUp;
+  protected readonly isRollUp = computed(() => !this.isCdp() && this.accountContext.isRollUp());
   protected readonly description = computed(() => (this.isRollUp() ? ORG_TRAINING_ROLL_UP_PAGE_DESCRIPTION : ORG_TRAINING_PAGE_DESCRIPTION));
   private readonly organizations = computed<readonly OrgLensRowOrganization[] | null>(() => {
     const served = this.servedOrganizations();
@@ -219,11 +227,17 @@ export class OrgTrainingComponent {
     });
   }
 
+  // A CDP company names this page's view, so its stats are the people-list ones, not its Overview tile's.
+  private readStats(orgUid: string, query: OrgTrainingStatsQuery, company: string): Observable<OrgTrainingStats> {
+    if (this.isCdp()) return this.trainingService.getTrainingStats(orgUid, query, '', ORG_TRAINING_PAGE_VIEW);
+    return company ? this.trainingService.getTrainingStats(orgUid, query, company) : this.trainingService.getTrainingStats(orgUid, query);
+  }
+
   // ─── Private Initializers ──────────────────────────────────────────────────
   private initTrainingStats(): Signal<{ company: string; stats: OrgTrainingStats } | null> {
     const request$ = toObservable(
       computed(() => ({
-        orgUid: this.accountContext.selectedAccount()?.uid ?? null,
+        orgUid: this.orgUid() || null,
         // An unchecked pick reads every organization first: that response names the roll-up's organizations to check it against.
         company: this.company() ?? '',
         query: this.statsQuery(),
@@ -246,8 +260,7 @@ export class OrgTrainingComponent {
           this.statsLoading.set(true);
           this.statsError.set(false);
 
-          const stats$ = company ? this.trainingService.getTrainingStats(orgUid, query, company) : this.trainingService.getTrainingStats(orgUid, query);
-          return stats$.pipe(
+          return this.readStats(orgUid, query, company).pipe(
             map((stats) => {
               if (!stats) return null;
               if (stats.organizations) this.servedOrganizations.set({ orgUid, organizations: stats.organizations });
