@@ -254,4 +254,39 @@ describe('ImplementationTabComponent google bidding', () => {
     expect(c['googleBiddingStrategy']()).toBe(GOOGLE_BIDDING_DEFAULT_BY_CHANNEL.search);
     expect(c['googleBiddingPayload']().biddingStrategy).toBeUndefined();
   });
+
+  it('sends a keyword bid only under Manual CPC on Search (G8)', STATE_ONLY, () => {
+    const c = seedChannel(fixture, { includeSearch: true });
+    c['briefKeywords'].set([{ term: 'kubernetes', matchType: 'Exact', intentLevel: 'High', notes: '' }]);
+    c['campaignForm'].controls.googleBiddingStrategy.setValue('manual-cpc');
+    c['googleKeywordBids'].set({ [c['googleKeywordBidKeyOf'](c['briefKeywords']()[0])]: '1.25' });
+
+    expect(c['googleKeywordBidsAvailable']()).toBe(true);
+    expect(c['buildCreateRequest'](['google-ads']).keywords[0].cpcBid).toBe(1.25);
+
+    c['campaignForm'].controls.googleBiddingStrategy.setValue('maximize-clicks');
+    expect(c['googleKeywordBidsAvailable']()).toBe(false);
+    expect(c['buildCreateRequest'](['google-ads']).keywords[0]).not.toHaveProperty('cpcBid');
+  });
+
+  it('sends the pins picked beside the first ad, keeps them on their lines, and holds Create on an unfillable set (G11)', STATE_ONLY, () => {
+    const c = seedChannel(fixture, { includeSearch: true });
+    expect(c['googleSearchAdsPayload']()).not.toHaveProperty('headlinePins');
+    c['replaceCopyArray'](c['headlinesArray'], ['A', 'B', 'C'], 30, true);
+    const pick = (i: number, value: string) => c['onGoogleHeadlinePinChange'](i, { target: { value } } as unknown as Event);
+    pick(1, 'HEADLINE_1');
+    pick(2, 'HEADLINE_2');
+    c['removeHeadline'](0);
+
+    expect(c['googleSearchAdsPayload']().headlinePins).toEqual([
+      { text: 'B', pinnedField: 'HEADLINE_1' },
+      { text: 'C', pinnedField: 'HEADLINE_2' },
+    ]);
+
+    c['addHeadline']();
+    pick(2, 'HEADLINE_1');
+    c['headlinesArray'].at(2).setValue('D');
+    expect(c['googleHeadlinePinsError']()).toContain('Google fills every position');
+    expect(c['canSubmit']()).toBe(false);
+  });
 });

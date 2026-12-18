@@ -87,6 +87,8 @@ import {
   googleSearchAdCopyWidthRefusal,
   googleSearchAdPathsRefusal,
 } from '@lfx-one/shared/utils/campaign-google-search-ads.utils';
+import { googleKeywordBidsRefusal } from '@lfx-one/shared/utils/campaign-google-keyword-bids.utils';
+import { googleRsaPinsRefusal } from '@lfx-one/shared/utils/campaign-google-rsa-pins.utils';
 import {
   GOOGLE_CREATIVE_WIRE_FIELDS,
   GOOGLE_DEMAND_GEN_VIDEO_WIRE_FIELDS,
@@ -211,6 +213,7 @@ import type {
   GoogleAdsGeoTargetSuggestion,
   GoogleAdsRadiusUnit,
   GoogleCampaignChannel,
+  GoogleRsaTextPin,
   GoogleCreativeImageRef,
   GoogleCreativeWireFields,
   GoogleDisplayAudienceLists,
@@ -9074,7 +9077,12 @@ export class CampaignController {
     // and the operator would see only the generic failure.
     const searchKeywords = (body.keywords ?? [])
       .filter((k) => typeof k?.term === 'string' && k.term.trim() !== '')
-      .map((k) => ({ text: k.term, matchType: k.matchType.toUpperCase() }));
+      // A keyword's own bid (G8, lfx-v2-campaign-service#872) only when one is set, so a create without
+      // bids carries the keywords it always did. `createCampaign` names every bid refusal first.
+      .map((k) => {
+        const cpcBid = this.googleBidAmount(k.cpcBid);
+        return cpcBid === undefined ? { text: k.term, matchType: k.matchType.toUpperCase() } : { text: k.term, matchType: k.matchType.toUpperCase(), cpcBid };
+      });
 
     return {
       budget,
@@ -9088,6 +9096,9 @@ export class CampaignController {
       ...this.googleBidding(body),
       headlines: body.headlines ?? [],
       descriptions: body.descriptions ?? [],
+      // The first ad's pins (G11), here only while the campaign-level copy is the ad: with further
+      // ads every group brings its own `ads`, and the pins ride on the first of them instead.
+      ...(Array.isArray(body.additionalSearchAds) && body.additionalSearchAds.length > 0 ? {} : this.googleRsaPins(body)),
       // Still sent with the ad groups below: a group's own list replaces it upstream, so it only
       // matters when the campaign is one ad group.
       keywords: searchKeywords,
@@ -9149,6 +9160,8 @@ export class CampaignController {
       ['additionalSearchAds', 'more than one responsive search ad', 'Remove the extra ads'],
       ['negativeKeywords', 'negative keywords at create', 'Clear the negative keywords'],
       ['searchPartners', 'Search partners', 'Untick Search partners'],
+      ['headlinePins', 'pinned headlines', 'Unpin the headlines'],
+      ['descriptionPins', 'pinned descriptions', 'Unpin the descriptions'],
     ] as const;
     if (!onSearch) {
       const offSearch = fields.find(([field]) => asked(raw[field]));
@@ -9176,6 +9189,19 @@ export class CampaignController {
     if (adsRefusal) return { field: 'additionalSearchAds', message: adsRefusal };
     const negativesRefusal = googleCreateNegativeKeywordsRefusal(raw['negativeKeywords']);
     if (negativesRefusal) return { field: 'negativeKeywords', message: negativesRefusal };
+    // The first ad's pins (G11), on the lines it sends, and each keyword's own bid (G8) under the plan's strategy.
+    const headlinePinsRefusal = googleRsaPinsRefusal('headline', raw['headlines'], raw['headlinePins']);
+    if (headlinePinsRefusal) return { field: 'headlinePins', message: headlinePinsRefusal };
+    const descriptionPinsRefusal = googleRsaPinsRefusal('description', raw['descriptions'], raw['descriptionPins']);
+    if (descriptionPinsRefusal) return { field: 'descriptionPins', message: descriptionPinsRefusal };
+    const keywords = Array.isArray(raw['keywords']) ? (raw['keywords'] as Record<string, unknown>[]) : [];
+    const wireKeywords = keywords.map((k) => ({
+      text: k?.['term'],
+      matchType: typeof k?.['matchType'] === 'string' ? k['matchType'] : '',
+      cpcBid: k?.['cpcBid'],
+    }));
+    const keywordBidsRefusal = googleKeywordBidsRefusal(wireKeywords, raw['biddingStrategy']);
+    if (keywordBidsRefusal) return { field: 'keywords', message: keywordBidsRefusal };
     return null;
   }
 
@@ -9472,7 +9498,7 @@ export class CampaignController {
         ? {}
         : {
             ads: [
-              ad(body.headlines, body.descriptions, body.path1, body.path2),
+              { ...ad(body.headlines, body.descriptions, body.path1, body.path2), ...this.googleRsaPins(body) },
               ...extra.map((entry) => ad(entry?.headlines, entry?.descriptions, entry?.path1, entry?.path2)),
             ],
           };
@@ -9484,6 +9510,23 @@ export class CampaignController {
             { name: GOOGLE_SEARCH_TOPICS_AD_GROUP_NAME, keywords: groups.topics, ...ads },
           ];
     return out;
+  }
+
+  /**
+   * The first responsive search ad's pins (G11, lfx-v2-campaign-service#872), spread-ready: each list
+   * only when it has an entry, trimmed, so a create with no pins is the request it was before.
+   * `createCampaign` names every pin refusal first (`googleRsaPinsRefusal`).
+   */
+  private googleRsaPins(body: CampaignCreateRequest): { headlinePins?: GoogleRsaTextPin[]; descriptionPins?: GoogleRsaTextPin[] } {
+    const clean = (list: unknown): GoogleRsaTextPin[] =>
+      Array.isArray(list)
+        ? list
+            .filter((p): p is GoogleRsaTextPin => typeof p?.text === 'string' && typeof p?.pinnedField === 'string')
+            .map((p) => ({ text: googleAdsTrimSpace(p.text), pinnedField: p.pinnedField.trim().toUpperCase() }))
+        : [];
+    const headlinePins = clean(body.headlinePins);
+    const descriptionPins = clean(body.descriptionPins);
+    return { ...(headlinePins.length > 0 ? { headlinePins } : {}), ...(descriptionPins.length > 0 ? { descriptionPins } : {}) };
   }
 
   /**

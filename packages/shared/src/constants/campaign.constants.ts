@@ -3330,6 +3330,23 @@ export const GOOGLE_ADS_MAX_SEARCH_HEADLINES = 15;
 export const GOOGLE_ADS_MAX_SEARCH_DESCRIPTIONS = 4;
 
 /**
+ * The positions a responsive search ad line can be pinned to (G11, lfx-v2-campaign-service#872), as
+ * `AdTextAsset.pinnedField` takes them (`ad_pins.go`). Google's other served-field values are
+ * output-only and refused on a create, so they are not offered.
+ */
+export const GOOGLE_RSA_HEADLINE_PIN_FIELDS = ['HEADLINE_1', 'HEADLINE_2', 'HEADLINE_3'] as const;
+export const GOOGLE_RSA_DESCRIPTION_PIN_FIELDS = ['DESCRIPTION_1', 'DESCRIPTION_2'] as const;
+
+/** What the pin picker calls each position. */
+export const GOOGLE_RSA_PIN_FIELD_LABELS = {
+  HEADLINE_1: 'Position 1',
+  HEADLINE_2: 'Position 2',
+  HEADLINE_3: 'Position 3',
+  DESCRIPTION_1: 'Position 1',
+  DESCRIPTION_2: 'Position 2',
+} as const;
+
+/**
  * Most display width each responsive search ad display path takes (`ad_copy.go`'s
  * `maxSearchAdPathWeight`), counted as Google counts it: CJK and full-width characters count double
  * (see `googleAdsTextWeight`).

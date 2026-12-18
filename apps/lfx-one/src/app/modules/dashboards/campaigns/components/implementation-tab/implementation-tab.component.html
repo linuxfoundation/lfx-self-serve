@@ -2992,6 +2992,45 @@
             </div>
           }
 
+          <!-- Each Search keyword's own max CPC (G8), Manual CPC only: Google never bids it under another strategy. -->
+          @if (googleKeywordBidsAvailable()) {
+            <div class="flex flex-col gap-2" data-testid="implementation-google-keyword-bids">
+              <span class="block text-xs font-medium text-gray-700">Keyword bids (account currency)</span>
+              <table class="w-full text-left text-xs">
+                <thead>
+                  <tr class="text-gray-500">
+                    <th scope="col" class="py-1 font-medium">Keyword</th>
+                    <th scope="col" class="py-1 font-medium">Match type</th>
+                    <th scope="col" class="w-32 py-1 font-medium">Max CPC bid</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (keyword of googleKeywordBidRows(); track googleKeywordBidKeyOf(keyword)) {
+                    <tr class="border-t border-gray-100">
+                      <td class="py-1 pr-2 text-gray-900">{{ keyword.term }}</td>
+                      <td class="py-1 pr-2 text-gray-600">{{ keyword.matchType }}</td>
+                      <td class="py-1">
+                        <input
+                          type="text"
+                          inputmode="decimal"
+                          [value]="googleKeywordBidOf(keyword)"
+                          (input)="onGoogleKeywordBidInput(googleKeywordBidKeyOf(keyword), $event)"
+                          placeholder="Ad group bid"
+                          [attr.aria-label]="'Max CPC bid for ' + keyword.term"
+                          class="w-full rounded-md border border-gray-300 px-2 py-1 text-xs"
+                          [attr.data-testid]="'implementation-google-keyword-bid-' + $index" />
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+              <span class="text-xs text-gray-400">Leave a keyword blank to bid its ad group's bid.</span>
+              @if (googleKeywordBidsError(); as error) {
+                <p role="alert" class="text-xs text-red-600" data-testid="implementation-google-keyword-bids-error">{{ error }}</p>
+              }
+            </div>
+          }
+
           @if (googleTakesTargetCpa()) {
             <div class="flex flex-col gap-2">
               <label class="block text-xs font-medium text-gray-700" for="google-target-cpa">Target CPA (account currency)</label>
@@ -3122,6 +3161,19 @@
                   class="flex-1 rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                   [attr.data-testid]="'implementation-headline-' + i" />
                 <span class="text-xs text-gray-400">{{ control.value?.length || 0 }}/{{ charLimits.searchHeadline }}</span>
+                <!-- Pin this line to one position of the ad (G11); Search on the campaign-service road only. -->
+                @if (googleSearchAdsAvailable()) {
+                  <select
+                    (change)="onGoogleHeadlinePinChange(i, $event)"
+                    [attr.aria-label]="'Pin headline ' + (i + 1)"
+                    class="rounded-md border border-gray-300 px-2 py-1 text-xs"
+                    [attr.data-testid]="'implementation-headline-pin-' + i">
+                    <option value="" [selected]="!googleHeadlinePins()[i]">Any position</option>
+                    @for (field of googleHeadlinePinFields; track field) {
+                      <option [value]="field" [selected]="googleHeadlinePins()[i] === field">{{ googlePinFieldLabels[field] }}</option>
+                    }
+                  </select>
+                }
                 @if (headlinesArray.length > 1) {
                   <button type="button" (click)="removeHeadline(i)" class="text-gray-400 hover:text-red-500" [attr.aria-label]="'Remove headline ' + (i + 1)">
                     <i class="fa-light fa-xmark" aria-hidden="true"></i>
@@ -3132,6 +3184,9 @@
           </div>
           @if (googleFirstAdHeadlinesError(); as message) {
             <p id="implementation-headlines-width-error" class="mt-2 text-xs text-red-600" data-testid="implementation-headlines-width-error">{{ message }}</p>
+          }
+          @if (googleHeadlinePinsError(); as message) {
+            <p role="alert" class="mt-2 text-xs text-red-600" data-testid="implementation-headline-pins-error">{{ message }}</p>
           }
         </div>
 
@@ -3162,6 +3217,18 @@
                   class="flex-1 resize-none rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                   [attr.data-testid]="'implementation-description-' + i"></textarea>
                 <span class="text-xs text-gray-400">{{ control.value?.length || 0 }}/{{ charLimits.searchDescription }}</span>
+                @if (googleSearchAdsAvailable()) {
+                  <select
+                    (change)="onGoogleDescriptionPinChange(i, $event)"
+                    [attr.aria-label]="'Pin description ' + (i + 1)"
+                    class="rounded-md border border-gray-300 px-2 py-1 text-xs"
+                    [attr.data-testid]="'implementation-description-pin-' + i">
+                    <option value="" [selected]="!googleDescriptionPins()[i]">Any position</option>
+                    @for (field of googleDescriptionPinFields; track field) {
+                      <option [value]="field" [selected]="googleDescriptionPins()[i] === field">{{ googlePinFieldLabels[field] }}</option>
+                    }
+                  </select>
+                }
                 @if (descriptionsArray.length > 1) {
                   <button
                     type="button"
@@ -3178,6 +3245,9 @@
             <p id="implementation-descriptions-width-error" class="mt-2 text-xs text-red-600" data-testid="implementation-descriptions-width-error">
               {{ message }}
             </p>
+          }
+          @if (googleDescriptionPinsError(); as message) {
+            <p role="alert" class="mt-2 text-xs text-red-600" data-testid="implementation-description-pins-error">{{ message }}</p>
           }
           @if (googleSearchCopyWarnings().length > 0) {
             <ng-container *ngTemplateOutlet="googleCopyWarningsTemplate; context: { $implicit: googleSearchCopyWarnings(), id: 'search' }" />
