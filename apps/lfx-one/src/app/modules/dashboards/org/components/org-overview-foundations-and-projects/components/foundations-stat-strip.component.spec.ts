@@ -65,6 +65,26 @@ describe('FoundationsStatStripComponent', () => {
     expect(governance.textContent).toContain(status === 'loading' ? 'Loading' : 'Not available');
     expect(governance.textContent).not.toMatch(/\d/);
     expect(governance.hasAttribute('aria-haspopup')).toBe(false);
-    expect(!!governance.querySelector('button')).toBe(status === 'error');
+    expect(governance.textContent?.includes('Retry')).toBe(status === 'error');
+  });
+
+  it('keeps focus through retry without sending repeat requests or counts to click telemetry', () => {
+    const retries: void[] = [];
+    fixture.componentInstance.governanceRetry.subscribe(() => retries.push(undefined));
+    fixture.componentRef.setInput('governance', { status: 'error' });
+    fixture.detectChanges();
+    const button = tile('governance');
+    button.focus();
+    button.click();
+    fixture.componentRef.setInput('governance', { status: 'loading' });
+    fixture.detectChanges();
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    button.click();
+    expect(retries).toHaveLength(1);
+    fixture.componentRef.setInput('governance', { status: 'ready', counts: { boardMembers: 2, committeeMembers: 4, total: 6 } });
+    fixture.detectChanges();
+    expect(document.activeElement).toBe(tile('governance'));
+    expect(button.getAttribute('data-dd-action-name')).toBe('Governance Roles');
+    expect(button.getAttribute('aria-haspopup')).toBe('dialog');
   });
 });

@@ -524,10 +524,14 @@ export class OrgLensPeopleController {
   }
 
   public async getGovernanceRoles(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_org_governance_roles';
+    const startTime = logger.startOperation(req, operation);
     try {
       const orgUid = req.params['orgUid'];
-      assertOrgUid(orgUid, 'get_org_governance_roles');
-      res.json(await this.governance.getGovernanceRoles(req, orgUid));
+      assertOrgUid(orgUid, operation);
+      const counts = await this.governance.getGovernanceRoles(req, orgUid);
+      logger.success(req, operation, startTime);
+      res.json(counts);
     } catch (error) {
       next(error);
     }

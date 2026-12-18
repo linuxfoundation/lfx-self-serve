@@ -16,6 +16,7 @@ import type { OrgLensFoundationsStatStrip, OrgLensGovernanceRolesState, OrgLensS
 })
 export class FoundationsStatStripComponent {
   public readonly strip = input.required<OrgLensFoundationsStatStrip>();
+  public readonly governanceOnly = input(false);
   /** False when the member-foundations count is not known (a company with no linked account): the tile shows the default "0" with the "Not available" tag. */
   public readonly membershipAvailable = input<boolean>(true);
 
@@ -47,6 +48,11 @@ export class FoundationsStatStripComponent {
   protected readonly foundationsDetail = computed<string>(() => this.initFoundationsDetail());
   protected readonly projectsDetail = computed<string>(() => this.initProjectsDetail());
   protected readonly meetingsDetail = computed<string>(() => this.initMeetingsDetail());
+
+  protected activate(tile: OrgLensStatTile): void {
+    if (tile.openable) this.tileOpen.emit(tile.kind);
+    else if (tile.kind === 'governance' && this.governance().status === 'error') this.governanceRetry.emit();
+  }
 
   private initFoundationsDetail(): string {
     const breakdown = this.strip().foundations.breakdown;
@@ -130,7 +136,8 @@ export class FoundationsStatStripComponent {
         openable: open.meetings,
       },
     ];
-    return tiles.map((tile) => ({ ...tile, ariaLabel: this.tileAriaLabel(tile) }));
+    const visible = this.governanceOnly() ? tiles.filter((tile) => tile.kind === 'governance') : tiles;
+    return visible.map((tile) => ({ ...tile, ariaLabel: this.tileAriaLabel(tile) }));
   }
 
   private tileAriaLabel(tile: Omit<OrgLensStatTile, 'ariaLabel'>): string {

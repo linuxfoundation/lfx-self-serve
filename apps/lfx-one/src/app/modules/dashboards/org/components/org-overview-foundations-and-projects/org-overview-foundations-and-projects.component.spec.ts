@@ -466,6 +466,17 @@ describe('OrgOverviewFoundationsAndProjectsComponent Governance Roles', () => {
     expect(tile(fixture).querySelector('button')).toBeNull();
   });
 
+  it('shows the governance count even if foundations fail', () => {
+    const fixture = renderSection();
+    governance('alpha').flush(counts);
+    fixture.detectChanges();
+    expect(tile(fixture).textContent).toContain('Board members (1)');
+    foundations('alpha').flush({}, { status: 503, statusText: 'Unavailable' });
+    fixture.detectChanges();
+    expect(tile(fixture).textContent).toContain('Board members (1)');
+    expect(fixture.nativeElement.querySelector('[data-testid$="tile-projects"]')).toBeNull();
+  });
+
   it('discards settled and in-flight counts when switching companies', () => {
     const fixture = renderSection();
     foundations('alpha').flush(ORG_LENS_FOUNDATIONS_EMPTY_RESPONSE);
@@ -502,7 +513,7 @@ describe('OrgOverviewFoundationsAndProjectsComponent Governance Roles', () => {
     fixture.detectChanges();
     expect(pending.cancelled).toBe(true);
     expect(tile(fixture).textContent).toContain('Not available');
-    tile(fixture).querySelector('button')!.click();
+    tile(fixture).click();
     fixture.detectChanges();
     governance('solo').flush(counts);
     fixture.detectChanges();

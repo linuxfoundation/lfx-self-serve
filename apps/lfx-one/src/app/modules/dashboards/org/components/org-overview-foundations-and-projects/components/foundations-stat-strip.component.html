@@ -37,31 +37,26 @@
     @if (tile.kind === 'governance') {
       <div class="mt-1 text-[11px] leading-snug text-gray-600" data-testid="org-overview-governance-note">{{ governanceNote }}</div>
       @if (governance().status === 'error') {
-        <button
-          type="button"
-          class="mt-1 self-start rounded text-xs font-medium text-blue-700 underline focus-visible:ring-2 focus-visible:ring-blue-500"
-          aria-label="Retry loading governance roles"
-          (click)="governanceRetry.emit()"
-          data-testid="org-overview-governance-retry">
-          Retry
-        </button>
+        <span class="mt-1 self-start text-xs font-medium text-blue-700 underline" data-testid="org-overview-governance-retry">Retry</span>
       }
     }
   </div>
 </ng-template>
 
 <div class="bg-white border border-gray-200 rounded-lg overflow-hidden" data-testid="org-overview-foundations-and-projects-stat-strip">
-  <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4">
+  <div class="grid grid-cols-1" [class]="governanceOnly() ? '' : 'md:grid-cols-2 xl:grid-cols-4'">
     @for (tile of tiles(); track tile.kind) {
-      @if (tile.openable) {
+      @if (tile.openable || (tile.kind === 'governance' && (governance().status === 'error' || governance().status === 'loading'))) {
         <button
           type="button"
           class="flex items-center gap-3 p-4 border-gray-200 text-left hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 focus-visible:outline-none"
           [class]="tile.borderClass"
-          aria-haspopup="dialog"
-          [attr.aria-label]="tile.ariaLabel"
+          [attr.aria-haspopup]="tile.openable ? 'dialog' : null"
+          [attr.aria-disabled]="!tile.openable && governance().status === 'loading' ? 'true' : null"
+          [attr.aria-label]="tile.openable ? tile.ariaLabel : governance().status === 'error' ? 'Retry loading governance roles' : 'Loading governance roles'"
           [attr.data-dd-privacy]="tile.kind === 'governance' ? 'mask' : null"
-          (click)="tileOpen.emit(tile.kind)"
+          [attr.data-dd-action-name]="tile.kind === 'governance' ? 'Governance Roles' : null"
+          (click)="activate(tile)"
           [attr.data-testid]="'org-overview-foundations-and-projects-stat-strip-tile-' + tile.kind">
           <ng-container *ngTemplateOutlet="tileBody; context: { $implicit: tile }" />
         </button>

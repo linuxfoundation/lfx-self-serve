@@ -24,7 +24,6 @@ import { OrgLensKeyContactsController } from '../controllers/org-lens-key-contac
 import { OrgLensMeetingsController } from '../controllers/org-lens-meetings.controller';
 import { OrgLensMembershipsController } from '../controllers/org-lens-memberships.controller';
 import { OrgLensPeopleController } from '../controllers/org-lens-people.controller';
-import { logger } from '../services/logger.service';
 import { OrgLensProjectDetailController } from '../controllers/org-lens-project-detail.controller';
 import { OrgLensProjectsController } from '../controllers/org-lens-projects.controller';
 import { OrgLensRoiController } from '../controllers/org-lens-roi.controller';
@@ -150,16 +149,6 @@ function buildOrgsRouter(): Router {
   // Cover both gates, including refusals before either controller runs.
   router.use('/:orgUid/lens/governance-roles', (req, res, next) => {
     res.setHeader('Cache-Control', 'private, no-store');
-    const startedAt = Date.now();
-    res.once('close', () => {
-      const metadata = { status: res.statusCode, total_duration_ms: Date.now() - startedAt };
-      if (!res.writableFinished) {
-        logger.warning(req, 'get_org_governance_roles', 'Governance request disconnected', metadata);
-        return;
-      }
-      if (res.statusCode >= 400) logger.warning(req, 'get_org_governance_roles', 'Governance counts unavailable', metadata);
-      else logger.info(req, 'get_org_governance_roles', 'Governance counts loaded', metadata);
-    });
     next();
   });
   router.get(
