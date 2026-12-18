@@ -10127,6 +10127,12 @@ export interface CampaignRow {
   keywordTargetingUnavailableReason: string;
   /** The row's platform when it is offered keyword targeting; `null` otherwise. */
   keywordTargetingPlatform: KeywordTargetingPlatform | null;
+  /** Whether the row shows the LinkedIn targeting control at all (#7404): LinkedIn campaigns, while this deployment sends custom targeting. */
+  linkedInTargetingOffered: boolean;
+  /** Why that control is disabled (`linkedInTargetingUpdateUnavailableReason`) — set when offered but not available, empty otherwise. */
+  linkedInTargetingUnavailableReason: string;
+  /** Why an open targeting panel cannot submit RIGHT NOW (stale validator, another write in flight), or `''`. */
+  linkedInTargetingBlockedReason: string;
 }
 
 /** The bid the Optimize tab's bid editor submits, or that a change confirmed. */
@@ -11772,6 +11778,61 @@ export interface CampaignBidUpdateResult {
   etag?: string;
   /** The row's status, which a bid change leaves exactly as found. */
   serviceStatus: string;
+}
+
+// ---------------------------------------------------------------------------
+// LinkedIn targeting change on Optimize (#7404)
+// ---------------------------------------------------------------------------
+
+/**
+ * What the Optimize tab's LinkedIn targeting panel edits (#7404): the create-time editor's draft and the locations. The
+ * whole audience, never a delta, because campaign-service's `update-campaign-targeting` replaces LinkedIn's
+ * targetingCriteria wholesale.
+ */
+export interface LinkedInTargetingUpdateChange {
+  draft: LinkedInTargetingDraft;
+  geoTargets: LinkedInGeoTarget[];
+}
+
+/** `PATCH /api/campaigns/:campaignId/targeting?project=` body. */
+export interface LinkedInTargetingUpdateRequest {
+  /** Parent brief of the campaign being changed. */
+  briefId: string;
+  /** The campaign row's current ETag, sent as `If-Match`. A missing one is a 428 upstream and a stale one a 412. */
+  etag: string;
+  /** The complete targeting, in `linkedInConfig.targeting`'s shape. */
+  targeting: LinkedInTargeting;
+  /** The complete locations: 1 to 100 `urn:li:geo:<id>` URNs. */
+  geoTargets: string[];
+}
+
+/** Everything needed to address and authorize one targeting change, as the browser and server clients take it. */
+export interface LinkedInTargetingUpdateParams {
+  projectSlug: string;
+  briefId: string;
+  campaignId: string;
+  targeting: LinkedInTargeting;
+  geoTargets: string[];
+  /** The etag read WITH the campaign, not one cached from an earlier render. */
+  etag: string;
+}
+
+/** The BFF's answer to a confirmed targeting change. */
+export interface LinkedInTargetingUpdateResult {
+  campaignId: string;
+  /** The row's NEW ETag. The caller's own validator went stale when this write committed. */
+  etag?: string;
+  /** The row's status, which a targeting change leaves exactly as found. */
+  serviceStatus: string;
+}
+
+/** The last non-success targeting change of a row, classified like a bid change. */
+export type LinkedInTargetingUpdateOutcome = CampaignBudgetOutcome;
+
+/** A targeting change this session CONFIRMED for a row, with the row version the write returned (`null` when unreadable). */
+export interface LinkedInTargetingUpdateConfirmed {
+  change: LinkedInTargetingUpdateChange;
+  version: number | null;
 }
 
 // ---------------------------------------------------------------------------

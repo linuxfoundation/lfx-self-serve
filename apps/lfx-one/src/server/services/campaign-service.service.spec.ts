@@ -37,6 +37,7 @@ vi.mock('./logger.service', () => ({ logger }));
 
 import {
   CAMPAIGN_BID_OUTCOME_UNCONFIRMED,
+  LINKEDIN_TARGETING_UPDATE_OUTCOME_UNCONFIRMED,
   CAMPAIGN_BUDGET_OUTCOME_UNCONFIRMED,
   CAMPAIGN_CREATE_STALE_BRIEF_MESSAGE,
   CAMPAIGN_NEGATIVE_KEYWORDS_OUTCOME_UNCONFIRMED,
@@ -4474,6 +4475,43 @@ describe('CampaignServiceClient.updateCampaignBudget', () => {
 
     expect(error.statusCode).toBe(403);
     expect(error.toResponse()['error']).toBe('Forbidden');
+  });
+});
+
+/** The targeting write follows the bid write's wire pattern, with its own unconfirmed message. */
+describe('CampaignServiceClient.updateCampaignTargeting (#7404)', () => {
+  const targeting = { include: [{ skills: ['urn:li:skill:17'] }] };
+  const args = { projectSlug: 'tlf', briefId: 'b-1', campaignId: 'c-1', targeting, geoTargets: ['urn:li:geo:103644278'], etag: '"3"' };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('PATCHes the targeting path with the targeting and geo_targets as the BODY and the etag as If-Match, and returns the fresh ETag', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse({ id: 'c-1', status: 'active', version: 4, etag: 'stale' }, { etag: '"4"' }));
+
+    const result = await new CampaignServiceClient().updateCampaignTargeting(req, args);
+
+    const call = proxyRequestWithResponse.mock.calls[0];
+    expect(call[2]).toBe('/projects/tlf/briefs/b-1/campaigns/c-1/targeting');
+    expect(call[3]).toBe('PATCH');
+    expect(call[4]).toBeUndefined();
+    expect(call[5]).toEqual({ targeting, geo_targets: ['urn:li:geo:103644278'] });
+    expect(call[6]).toEqual({ 'If-Match': '"3"' });
+    expect(result.etag).toBe('"4"');
+  });
+
+  it('reports a transport failure as an unconfirmed TARGETING change', async () => {
+    proxyRequestWithResponse.mockRejectedValueOnce(
+      new MicroserviceError('The request could not be completed. Please try again.', 503, 'NETWORK_ERROR', {
+        originalError: new Error('socket hang up'),
+        transportFailure: true,
+      })
+    );
+
+    const caught = (await new CampaignServiceClient().updateCampaignTargeting(req, args).catch((e: unknown) => e)) as MicroserviceError;
+
+    expect(caught.toResponse()['error']).toBe(LINKEDIN_TARGETING_UPDATE_OUTCOME_UNCONFIRMED);
   });
 });
 

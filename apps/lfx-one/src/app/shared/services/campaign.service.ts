@@ -111,6 +111,9 @@ import {
   LinkedInLeadFormsResult,
   LinkedInTargetingSearchFacet,
   LinkedInTargetingSearchResult,
+  LinkedInTargetingUpdateParams,
+  LinkedInTargetingUpdateRequest,
+  LinkedInTargetingUpdateResult,
   GoogleAdsAudienceReadType,
   GoogleAdsAudiencesResult,
   GoogleAdsSharedNegativeKeywordListsResult,
@@ -1201,6 +1204,19 @@ export class CampaignService {
     const { projectSlug, briefId, campaignId, bid, bidType, etag } = params;
     const body: CampaignBidUpdateRequest = { briefId, etag, bid, bidType };
     return this.http.patch<CampaignBidUpdateResult>(`/api/campaigns/${encodeURIComponent(campaignId)}/bid`, body, {
+      params: new HttpParams().set('project', projectSlug),
+    });
+  }
+
+  /**
+   * Replace a live LinkedIn campaign's whole targeting and locations (#7404). The bid change's sibling on the same row
+   * and validator: the row's etag goes upstream as `If-Match`, and the response carries the row's NEW etag. Errors
+   * propagate unhandled so the caller can tell a refusal from a 412 and from an outcome nobody could confirm.
+   */
+  public updateCampaignTargeting(params: LinkedInTargetingUpdateParams): Observable<LinkedInTargetingUpdateResult> {
+    const { projectSlug, briefId, campaignId, targeting, geoTargets, etag } = params;
+    const body: LinkedInTargetingUpdateRequest = { briefId, etag, targeting, geoTargets };
+    return this.http.patch<LinkedInTargetingUpdateResult>(`/api/campaigns/${encodeURIComponent(campaignId)}/targeting`, body, {
       params: new HttpParams().set('project', projectSlug),
     });
   }

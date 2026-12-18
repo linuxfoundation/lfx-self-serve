@@ -3,6 +3,7 @@
 
 import {
   CAMPAIGN_BID_OUTCOME_UNCONFIRMED,
+  LINKEDIN_TARGETING_UPDATE_OUTCOME_UNCONFIRMED,
   CAMPAIGN_TWITTER_WEB_EVENT_TAG_ENV,
   CAMPAIGN_BUDGET_OUTCOME_UNCONFIRMED,
   CAMPAIGN_CREATE_STALE_BRIEF_MESSAGE,
@@ -87,6 +88,7 @@ import type {
   CampaignBriefMergeRequest,
   CampaignBriefOutput,
   CampaignBidUpdateParams,
+  LinkedInTargetingUpdateParams,
   CampaignBriefPersistResult,
   CampaignBudgetUpdateParams,
   CampaignDeliveryType,
@@ -3091,6 +3093,46 @@ export class CampaignServiceClient {
       return { ...response.data, etag: readEtag(response) ?? response.data.etag };
     } catch (error) {
       throw asUnconfirmedWriteFailure(error, 'update_campaign_bid', CAMPAIGN_BID_OUTCOME_UNCONFIRMED);
+    }
+  }
+
+  /**
+   * Replace a LinkedIn campaign's whole audience targeting and locations (`update-campaign-targeting`, cs#666, #7404).
+   *
+   * The bid change's sibling, with the same wire facts: campaign-service writes LinkedIn first and records the change
+   * only once LinkedIn confirms, `If-Match` is required (428 missing, 412 stale) and the fresh ETag comes off the
+   * response header. The project goes upstream as its slug, which campaign-service's segment-role check is keyed by.
+   * Upstream owns every refusal (another platform, its own flag off, an adopted or unprovisioned campaign, LinkedIn's
+   * refusal of the targeting, 403 for segments without `global_marketing_ops`) and its message passes through
+   * untouched. A failure nobody answered is rewritten as `LINKEDIN_TARGETING_UPDATE_OUTCOME_UNCONFIRMED`.
+   */
+  public async updateCampaignTargeting(req: Request, params: LinkedInTargetingUpdateParams): Promise<CampaignServiceCampaign> {
+    const path =
+      `/projects/${encodePathSegment(params.projectSlug)}` +
+      `/briefs/${encodePathSegment(params.briefId)}` +
+      `/campaigns/${encodePathSegment(params.campaignId)}/targeting`;
+
+    logger.debug(req, 'update_campaign_targeting', 'Sending targeting change to campaign-service', {
+      campaign_id: params.campaignId,
+      brief_id: params.briefId,
+      clause_count: params.targeting.include.length,
+      geo_target_count: params.geoTargets.length,
+    });
+
+    try {
+      const response = await this.microserviceProxy.proxyRequestWithResponse<CampaignServiceCampaign>(
+        req,
+        'LFX_V2_CAMPAIGN_SERVICE',
+        path,
+        'PATCH',
+        // `query` is the FIFTH argument and `data` the SIXTH, as for the budget change.
+        undefined,
+        { targeting: params.targeting, geo_targets: params.geoTargets },
+        { 'If-Match': params.etag }
+      );
+      return { ...response.data, etag: readEtag(response) ?? response.data.etag };
+    } catch (error) {
+      throw asUnconfirmedWriteFailure(error, 'update_campaign_targeting', LINKEDIN_TARGETING_UPDATE_OUTCOME_UNCONFIRMED);
     }
   }
 

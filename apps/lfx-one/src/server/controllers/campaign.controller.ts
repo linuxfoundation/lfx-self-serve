@@ -46,6 +46,7 @@ import {
 import { linkedInConfigNamesLeadGenForm, linkedInLeadForms, linkedInLeadGenRefusal } from '@lfx-one/shared/utils/campaign-linkedin-lead-gen.utils';
 import { linkedInConfigNamesConversions, linkedInConversionRules, linkedInObjectiveRefusal } from '@lfx-one/shared/utils/campaign-linkedin-objective.utils';
 import { linkedInTargetingNamesSegments, linkedInTargetingRefusal } from '@lfx-one/shared/utils/campaign-linkedin-targeting.utils';
+import { linkedInTargetingUpdateGeoUrns, linkedInTargetingUpdateRefusal } from '@lfx-one/shared/utils/campaign-linkedin-targeting-update.utils';
 import { redditCreateConfigRefusal } from '@lfx-one/shared/utils/campaign-reddit-create.utils';
 import { redditPixelsFromPayload } from '@lfx-one/shared/utils/campaign-reddit-pixels.utils';
 import {
@@ -165,6 +166,9 @@ import type {
   CampaignBidType,
   CampaignBidUpdateRequest,
   CampaignBidUpdateResult,
+  LinkedInTargeting,
+  LinkedInTargetingUpdateRequest,
+  LinkedInTargetingUpdateResult,
   CampaignBriefApproveResult,
   CampaignBriefLoadResult,
   CampaignBriefOutput,
@@ -7108,6 +7112,80 @@ export class CampaignController {
         serviceStatus: campaign.status,
       };
       logger.success(req, 'campaign_bid_update', startTime, { campaignId, bidType, platform: result.platform });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Replace a live LinkedIn campaign's whole targeting and locations through campaign-service's
+   * `update-campaign-targeting` (cs#666), for the Optimize tab (#7404).
+   *
+   * The bid change's sibling: addressed by the campaign-service UUID, `?project=` the slug, `briefId` and `etag` in the
+   * body. 404 while this deployment cannot send custom LinkedIn targeting (`canSetLinkedInTargeting`), as the editor's
+   * facet search is, so the panel never offers a value a write would refuse. The targeting is held to the create's own
+   * rules plus the update's (`linkedInTargetingUpdateRefusal`) before a round trip, and ad segments need
+   * `global_marketing_ops` on the project, checked here first as the create checks them (campaign-service checks again).
+   * Everything that depends on the campaign (LinkedIn only, provisioned, not adopted, its ad account) is decided
+   * upstream, and its status and message reach the caller unchanged.
+   */
+  public async updateCampaignTargeting(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_targeting_update';
+    if (!canSetLinkedInTargeting()) {
+      next(this.monitorDisabledError(operation));
+      return;
+    }
+    const context = { operation, service: 'campaign_controller', path: req.path };
+    const campaignId = req.params['campaignId'];
+    if (!campaignId || !isCampaignServiceJobId(campaignId)) {
+      next(ServiceValidationError.forField('campaignId', 'campaignId must be a campaign UUID', context));
+      return;
+    }
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      next(ServiceValidationError.forField('body', 'request body must be a JSON object', context));
+      return;
+    }
+    const body = req.body as Partial<Record<keyof LinkedInTargetingUpdateRequest, unknown>>;
+    const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
+    const briefId = typeof body.briefId === 'string' ? body.briefId.trim() : '';
+    const etag = typeof body.etag === 'string' ? body.etag.trim() : '';
+    if (!projectSlug) {
+      next(ServiceValidationError.forField('project', 'project is required', context));
+      return;
+    }
+    if (!briefId) {
+      next(ServiceValidationError.forField('briefId', 'briefId is required to change a campaign targeting', context));
+      return;
+    }
+    if (!etag) {
+      next(ServiceValidationError.forField('etag', 'etag is required so a concurrent edit cannot be overwritten', context));
+      return;
+    }
+    // Same reason as the budget change: an etag fetch cannot send as a header would surface as an UNCONFIRMED write
+    // although nothing left the BFF.
+    if (!CAMPAIGN_ETAG_HEADER_PATTERN.test(etag)) {
+      next(ServiceValidationError.forField('etag', 'etag must be a valid HTTP header value', context));
+      return;
+    }
+    const refusal = linkedInTargetingUpdateRefusal({ targeting: body.targeting, geoTargets: body.geoTargets });
+    if (refusal !== null) {
+      next(ServiceValidationError.forField(refusal.field, refusal.message, context));
+      return;
+    }
+    const targeting = body.targeting as LinkedInTargeting;
+    const geoTargets = linkedInTargetingUpdateGeoUrns(body.geoTargets as string[]);
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, clauseCount: targeting.include.length, geoTargetCount: geoTargets.length });
+    try {
+      // An ad segment is an audience on the ad account every foundation shares: named only by a caller holding
+      // `global_marketing_ops` on the project, as campaign-service requires (403), and never on a check that failed (503).
+      if (linkedInTargetingNamesSegments({ targeting })) {
+        await this.requireLinkedInAudienceAccess(req, projectSlug, operation, 'the LinkedIn audience segments');
+      }
+      const campaign = await this.campaignServiceClient.updateCampaignTargeting(req, { projectSlug, briefId, campaignId, targeting, geoTargets, etag });
+      const result: LinkedInTargetingUpdateResult = { campaignId, etag: campaign.etag, serviceStatus: campaign.status };
+      logger.success(req, operation, startTime, { campaignId });
       res.json(result);
     } catch (error) {
       next(error);

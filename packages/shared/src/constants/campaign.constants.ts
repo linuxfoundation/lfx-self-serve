@@ -4709,6 +4709,62 @@ export const CAMPAIGN_BID_FAILURE_FALLBACK = 'The bid could not be changed.';
  */
 export const CAMPAIGN_BID_DEFINITE_FAILURE_MARKER = 'was not modified';
 
+// ---------------------------------------------------------------------------
+// LinkedIn targeting change on Optimize (#7404, campaign-service `update-campaign-targeting`, cs#666)
+// ---------------------------------------------------------------------------
+
+/** The platform whose targeting the Optimize tab can replace after launch. */
+export const LINKEDIN_TARGETING_UPDATE_PLATFORM = 'linkedin-ads';
+
+/**
+ * A location `update-campaign-targeting` takes: `urn:li:geo:<id>`, the id without a leading zero and at most 19 digits,
+ * campaign-service's own pattern for `geo_targets` (stricter than `LINKEDIN_GEO_URN_PATTERN`, which a create uses).
+ */
+export const LINKEDIN_TARGETING_UPDATE_GEO_URN_PATTERN = /^urn:li:geo:[1-9][0-9]{0,18}$/;
+
+/** How many distinct locations a targeting change may send: campaign-service's `geo_targets` takes 1 to 100. */
+export const LINKEDIN_TARGETING_UPDATE_MAX_GEO_TARGETS = 100;
+
+/** The facet campaign-service adds as its own include clause when no clause names one (the create's `en_US` locale). */
+export const LINKEDIN_TARGETING_UPDATE_LOCALE_FACET = 'interfaceLocales';
+
+/** What the Optimize panel says before anything is sent: the change replaces the whole targeting. */
+export const LINKEDIN_TARGETING_UPDATE_NOTE =
+  'This replaces the whole audience of the campaign on LinkedIn: every clause, exclusion and location below. Anything not listed here stops being targeted. Status, budget and bid are not changed.';
+
+/** Why a LinkedIn row cannot change its targeting: it does not exist on LinkedIn yet. */
+export const LINKEDIN_TARGETING_UPDATE_UNPROVISIONED_REASON = 'This campaign has not been created on LinkedIn, so its targeting cannot be changed.';
+
+/** Why a LinkedIn row cannot change its targeting: campaign-service adopted it, and refuses to change an adopted campaign's targeting. */
+export const LINKEDIN_TARGETING_UPDATE_ADOPTED_REASON = 'This campaign was adopted, so its targeting is changed in LinkedIn Campaign Manager.';
+
+/** What a targeting change refused with 412 tells the operator. Nothing was changed. */
+export const LINKEDIN_TARGETING_UPDATE_CONFLICT_MESSAGE =
+  'Someone else changed this campaign while you were viewing it, so the targeting was not changed. Refresh the campaign list, then make the change again.';
+
+/** Why the targeting panel cannot submit while a 412 has proved the row's validator stale. */
+export const LINKEDIN_TARGETING_UPDATE_BLOCKED_STALE_REASON =
+  'This campaign changed since the list was read. Refresh the campaign list before changing its targeting.';
+
+/** Why the targeting panel cannot submit while another change of the row is in flight. */
+export const LINKEDIN_TARGETING_UPDATE_BLOCKED_BUSY_REASON = 'Another change to this campaign is still in progress. Change the targeting once it finishes.';
+/** An open panel that started from this session's saved targeting, after a newer write on the row was seen. */
+export const LINKEDIN_TARGETING_UPDATE_BLOCKED_PREFILL_STALE_REASON =
+  'This campaign changed since you opened the panel, so the targeting shown may be out of date. Close the panel and open it again to start over.';
+
+/** The BFF's wording for a targeting change nobody answered: it may already be live on LinkedIn. */
+export const LINKEDIN_TARGETING_UPDATE_OUTCOME_UNCONFIRMED =
+  'The targeting change could not be confirmed and may already have been applied. Verify the targeting in LinkedIn Campaign Manager before retrying.';
+
+/** Shown for a targeting refusal whose response carried no readable message. */
+export const LINKEDIN_TARGETING_UPDATE_FAILURE_FALLBACK = 'The targeting could not be changed.';
+/**
+ * Why the Optimize panel offers no ad segments. campaign-service writes on the account the campaign was created on, and
+ * the campaign list does not say which one that is, so the project's default account's segments could be the wrong ones.
+ */
+export const LINKEDIN_TARGETING_UPDATE_SEGMENTS_WITHHELD =
+  'Ad segments are not offered here, because the campaign may be on another ad account. Add segments in LinkedIn Campaign Manager.';
+
 /** The platforms a negative keyword can be added on (`add-negative-keywords`). */
 export const NEGATIVE_KEYWORD_CAMPAIGN_PLATFORMS: ReadonlySet<string> = new Set<NegativeKeywordCampaignPlatform>([
   'google-ads',
