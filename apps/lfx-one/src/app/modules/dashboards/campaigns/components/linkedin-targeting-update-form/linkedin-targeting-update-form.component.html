@@ -110,7 +110,7 @@
       label="Save targeting"
       size="small"
       [ariaLabel]="'Save targeting for ' + campaignName()"
-      [disabled]="pending() || blockedReason() !== ''"
+      [disabled]="pending() || effectiveBlockedReason() !== ''"
       [loading]="pending()"
       (onClick)="submit()"
       [attr.data-testid]="'optimization-campaign-li-targeting-submit-' + campaignId()" />

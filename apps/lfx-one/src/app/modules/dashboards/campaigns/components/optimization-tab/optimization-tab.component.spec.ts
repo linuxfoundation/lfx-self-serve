@@ -4037,19 +4037,19 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
     openForm().submitTargeting.emit(change);
     fixture.detectChanges();
 
-    const reopened = openForm();
-    expect(reopened.initial()).toEqual(change);
-    expect(reopened.blockedReason()).toBe('');
+    const blocked = (): string | null => q('optimization-campaign-li-targeting-blocked-c-1')?.textContent?.trim() ?? null;
+    expect(openForm().initial()).toEqual(change);
+    expect(blocked()).toBeNull();
 
     // Someone else writes the row while the prefilled panel is open: Save would send the old audience under v5.
     render([doc({ platform: 'linkedin-ads', version: 5, etag: '"5"' })]);
-    expect(reopened.blockedReason()).toBe(LINKEDIN_TARGETING_UPDATE_BLOCKED_PREFILL_STALE_REASON);
+    expect(blocked()).toBe(LINKEDIN_TARGETING_UPDATE_BLOCKED_PREFILL_STALE_REASON);
 
-    (q('optimization-campaign-li-targeting-edit-c-1') as HTMLButtonElement).click();
-    fixture.detectChanges();
-    const fresh = openForm();
-    expect(fresh.initial()).toBeNull();
-    expect(fresh.blockedReason()).toBe('');
+    // A refresh that unmounts the panel remounts it empty, and an empty panel is not stale.
+    render(null);
+    render([doc({ platform: 'linkedin-ads', version: 5, etag: '"5"' })]);
+    expect(fixture.debugElement.query(By.directive(LinkedInTargetingUpdateFormComponent)).componentInstance.initial()).toBeNull();
+    expect(blocked()).toBeNull();
   });
 
   it('drops a targeting 412 message once a refresh shows the row moved on', () => {

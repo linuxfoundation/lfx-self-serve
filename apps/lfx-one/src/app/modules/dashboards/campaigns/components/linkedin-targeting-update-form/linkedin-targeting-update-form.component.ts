@@ -10,6 +10,7 @@ import { ButtonComponent } from '@components/button/button.component';
 import {
   LINKEDIN_GEO_SEARCH_BOUNDS,
   LINKEDIN_GEO_SEARCH_DEBOUNCE_MS,
+  LINKEDIN_TARGETING_UPDATE_BLOCKED_PREFILL_STALE_REASON,
   LINKEDIN_TARGETING_UPDATE_NOTE,
   LINKEDIN_TARGETING_UPDATE_OUTCOME_UNCONFIRMED,
   LINKEDIN_TARGETING_UPDATE_SEGMENTS_WITHHELD,
@@ -79,11 +80,21 @@ export class LinkedInTargetingUpdateFormComponent implements OnInit {
   protected readonly geoSearchQuery = signal('', { equal: () => false });
   /** Whether Save was pressed, so the refusal is shown only once the operator tried. */
   protected readonly attempted = signal(false);
+  /** Whether THIS mount started from `initial` (set once in `ngOnInit`); a remount after a refresh decides afresh. */
+  private readonly startedFromInitial = signal(false);
   /** The ad account is the one the project's connection resolves to, which campaign-service requires the campaign to be on. */
   protected readonly segmentsOwner = computed(() => linkedInSegmentsOwnerKey(this.projectSlug(), null));
   protected readonly refusal = computed(() => linkedInTargetingUpdateChangeRefusal({ draft: this.draft(), geoTargets: this.geoTargets() }));
+  /**
+   * The parent's blocked reason, else a stale start: this panel opened on the session's saved targeting and the parent has
+   * since withdrawn it (a newer write on the row was seen), so Save would send the old audience under the fresh ETag.
+   */
+  protected readonly effectiveBlockedReason = computed(() => {
+    if (this.blockedReason() !== '') return this.blockedReason();
+    return this.startedFromInitial() && this.initial() === null ? LINKEDIN_TARGETING_UPDATE_BLOCKED_PREFILL_STALE_REASON : '';
+  });
   /** The blocked reason, unless a `conflict` outcome already says the same thing. */
-  protected readonly visibleBlockedReason = computed(() => (this.outcome()?.state === 'conflict' ? '' : this.blockedReason()));
+  protected readonly visibleBlockedReason = computed(() => (this.outcome()?.state === 'conflict' ? '' : this.effectiveBlockedReason()));
   protected readonly ids = computed(() => {
     const id = this.campaignId();
     return {
@@ -107,6 +118,7 @@ export class LinkedInTargetingUpdateFormComponent implements OnInit {
     // Inputs are not readable in a field initializer; the panel is created fresh on each opening.
     const initial = this.initial();
     if (initial !== null) {
+      this.startedFromInitial.set(true);
       this.draft.set(initial.draft);
       this.geoTargets.set(initial.geoTargets);
     }
@@ -140,7 +152,7 @@ export class LinkedInTargetingUpdateFormComponent implements OnInit {
   }
 
   protected submit(): void {
-    if (this.pending() || this.blockedReason() !== '') return;
+    if (this.pending() || this.effectiveBlockedReason() !== '') return;
     this.attempted.set(true);
     if (this.refusal() !== null) return;
     this.submitTargeting.emit({ draft: this.draft(), geoTargets: this.geoTargets() });

@@ -7,7 +7,6 @@ import {
   CAMPAIGN_UNAVAILABLE_REASONS,
   LINKEDIN_TARGETING_UPDATE_ADOPTED_REASON,
   LINKEDIN_TARGETING_UPDATE_BLOCKED_BUSY_REASON,
-  LINKEDIN_TARGETING_UPDATE_BLOCKED_PREFILL_STALE_REASON,
   LINKEDIN_TARGETING_UPDATE_BLOCKED_STALE_REASON,
   LINKEDIN_TARGETING_UPDATE_UNPROVISIONED_REASON,
 } from '../constants/campaign.constants';
@@ -122,14 +121,12 @@ describe('linkedInTargetingUpdateUnavailableReason', () => {
 });
 
 describe('linkedInTargetingUpdateBlockedReason', () => {
-  it.each<[boolean, boolean, boolean, string]>([
-    [false, false, false, ''],
-    [true, true, true, LINKEDIN_TARGETING_UPDATE_BLOCKED_STALE_REASON],
-    [false, true, true, LINKEDIN_TARGETING_UPDATE_BLOCKED_PREFILL_STALE_REASON],
-    [false, false, true, LINKEDIN_TARGETING_UPDATE_BLOCKED_PREFILL_STALE_REASON],
-    [false, true, false, LINKEDIN_TARGETING_UPDATE_BLOCKED_BUSY_REASON],
-  ])('conflicted %s, busy %s, prefill stale %s', (conflicted, busy, prefillStale, expected) => {
-    expect(linkedInTargetingUpdateBlockedReason(conflicted, busy, prefillStale)).toBe(expected);
+  it.each<[boolean, boolean, string]>([
+    [false, false, ''],
+    [true, true, LINKEDIN_TARGETING_UPDATE_BLOCKED_STALE_REASON],
+    [false, true, LINKEDIN_TARGETING_UPDATE_BLOCKED_BUSY_REASON],
+  ])('conflicted %s, busy %s', (conflicted, busy, expected) => {
+    expect(linkedInTargetingUpdateBlockedReason(conflicted, busy)).toBe(expected);
   });
 });
 

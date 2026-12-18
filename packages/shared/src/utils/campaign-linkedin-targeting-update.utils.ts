@@ -8,7 +8,6 @@ import {
   LINKEDIN_TARGETING_LIMITS,
   LINKEDIN_TARGETING_UPDATE_ADOPTED_REASON,
   LINKEDIN_TARGETING_UPDATE_BLOCKED_BUSY_REASON,
-  LINKEDIN_TARGETING_UPDATE_BLOCKED_PREFILL_STALE_REASON,
   LINKEDIN_TARGETING_UPDATE_BLOCKED_STALE_REASON,
   LINKEDIN_TARGETING_UPDATE_GEO_URN_PATTERN,
   LINKEDIN_TARGETING_UPDATE_LOCALE_FACET,
@@ -113,14 +112,9 @@ export function linkedInTargetingUpdateUnavailableReason(campaign: Pick<Campaign
   return '';
 }
 
-/**
- * Why an available targeting panel cannot submit right now, or `''`. Stale validator first, then a stale prefill: a panel
- * that opened on this session's saved targeting after a newer write on the row was seen (`linkedInTargetingUpdatePrefill`
- * no longer returns it), whose Save would send the old audience under the fresh ETag.
- */
-export function linkedInTargetingUpdateBlockedReason(conflicted: boolean, otherWritePending: boolean, prefillStale = false): string {
+/** Why an available targeting panel cannot submit right now, or `''`. Stale validator first. */
+export function linkedInTargetingUpdateBlockedReason(conflicted: boolean, otherWritePending: boolean): string {
   if (conflicted) return LINKEDIN_TARGETING_UPDATE_BLOCKED_STALE_REASON;
-  if (prefillStale) return LINKEDIN_TARGETING_UPDATE_BLOCKED_PREFILL_STALE_REASON;
   if (otherWritePending) return LINKEDIN_TARGETING_UPDATE_BLOCKED_BUSY_REASON;
   return '';
 }
