@@ -1,30 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { LF_FOUNDATION_ROOT_SLUG } from '../constants/persona.constants';
+import { GOOGLE_BUSINESS_NAME_EVENT_FOUNDATIONS, GOOGLE_BUSINESS_NAME_FOUNDATION_SHORT_NAMES } from '../constants/campaign.constants';
 import { googleAdsTextWeight } from './campaign-google-search-ads.utils';
-
-/**
- * The short name a Google ad's business name falls back to, by the foundation's slug (#7401). A foundation missing here
- * has no fallback, and a name too wide for the field is then left empty for the operator to fill in.
- */
-const GOOGLE_BUSINESS_NAME_FOUNDATION_SHORT_NAMES: Readonly<Record<string, string>> = {
-  aaif: 'AAIF',
-  cncf: 'CNCF',
-  openssf: 'OpenSSF',
-  pytorch: 'PyTorch',
-  [LF_FOUNDATION_ROOT_SLUG]: 'Linux Foundation',
-};
-
-/**
- * Words in an event's name that say which foundation presents it, whatever foundation the brief was planned under: a
- * KubeCon planned under the Linux Foundation is still CNCF's.
- */
-const GOOGLE_BUSINESS_NAME_EVENT_FOUNDATIONS: readonly { pattern: RegExp; slug: string }[] = [
-  { pattern: /\b(?:kubecon|cloudnativecon|cncf)\b/i, slug: 'cncf' },
-  { pattern: /\bpytorch\b/i, slug: 'pytorch' },
-  { pattern: /\bopenssf\b/i, slug: 'openssf' },
-];
 
 /**
  * The short name of the foundation presenting an event (#7401), such as `CNCF` for a KubeCon: read from the event's

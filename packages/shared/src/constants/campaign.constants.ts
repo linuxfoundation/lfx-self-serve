@@ -112,6 +112,7 @@ import type {
   RedditObjectiveParams,
   RedditVideoGoal,
   SelectableMetaObjective,
+  GoogleBusinessNameEventFoundation,
   GoogleHeadlineJob,
   GoogleCampaignChannel,
   GoogleLegacyAdvice,
@@ -119,6 +120,7 @@ import type {
 } from '../interfaces/campaign.interface';
 import { lfxColors } from './colors.constants';
 import { COUNTRIES } from './countries.constants';
+import { LF_FOUNDATION_ROOT_SLUG } from './persona.constants';
 
 /** Tab definitions for the Campaigns page tab navigation. */
 export const CAMPAIGN_TABS: readonly CampaignTabOption[] = [
@@ -8485,6 +8487,30 @@ export const GOOGLE_COPY_PROJECT_EVENT_NAMES: readonly string[] = [
  * project's event ({@link GOOGLE_COPY_PROJECT_EVENT_NAMES}).
  */
 export const GOOGLE_COPY_LINUX_FOUNDATION_EVENT_NAMES: readonly string[] = ['Open Source Summit', 'LF Member Summit', 'Open Nexus'];
+
+/**
+ * The short name a Google ad's business name falls back to when the brief's is too wide, by the foundation's slug
+ * (#7401). A foundation missing here has no fallback, and a name too wide for the field is then left empty for the
+ * operator to fill in.
+ */
+export const GOOGLE_BUSINESS_NAME_FOUNDATION_SHORT_NAMES: Readonly<Record<string, string>> = {
+  aaif: 'AAIF',
+  cncf: 'CNCF',
+  openssf: 'OpenSSF',
+  pytorch: 'PyTorch',
+  [LF_FOUNDATION_ROOT_SLUG]: 'Linux Foundation',
+};
+
+/**
+ * Words in an event's name that say which foundation presents it, by that foundation's slug in
+ * {@link GOOGLE_BUSINESS_NAME_FOUNDATION_SHORT_NAMES} (#7401), whatever foundation the brief was planned under: a KubeCon
+ * planned under the Linux Foundation is still CNCF's.
+ */
+export const GOOGLE_BUSINESS_NAME_EVENT_FOUNDATIONS: readonly GoogleBusinessNameEventFoundation[] = [
+  { pattern: /\b(?:kubecon|cloudnativecon|cncf)\b/i, slug: 'cncf' },
+  { pattern: /\bpytorch\b/i, slug: 'pytorch' },
+  { pattern: /\bopenssf\b/i, slug: 'openssf' },
+];
 
 /**
  * The comparison shapes that mark a generated EVENT keyword as competitor intent (#5383): "KubeCon
