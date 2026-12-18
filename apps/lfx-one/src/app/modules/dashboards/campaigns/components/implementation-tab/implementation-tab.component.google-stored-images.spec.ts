@@ -658,4 +658,50 @@ describe('ImplementationTabComponent google stored images', () => {
       expect(off.c['googleSuggestionTargets']()).toEqual([]);
     });
   });
+  /** Named Display ad groups (#7402): each group's image slots take the single ad's picker, and the copy starts a group from it. */
+  describe('named Display ad groups', () => {
+    const GROUP_SLOT = 'displayAdGroups[0].logoImages';
+    const splitInto = (c: Record<string, any>, count: number): void => {
+      c['campaignForm'].controls.displayAdGroupsSplit.setValue(true);
+      c['onDisplayAdGroupsSplitChange']();
+      for (let i = 1; i < count; i++) c['addDisplayAdGroup']();
+    };
+
+    it('renders the picker on each group image slot and the copy action once the single ad holds something', async () => {
+      const { f, c } = await mount(true);
+      splitInto(c, 1);
+      f.detectChanges();
+      expect(q(f, 'implementation-display-ad-group-copy-single-0')).toBeNull();
+      c['onGoogleImagePick'](SLOT, WIDE_LOGO);
+      f.detectChanges();
+
+      expect(q(f, `google-image-library-${GROUP_SLOT}`)).not.toBeNull();
+      expect(q(f, 'implementation-display-ad-group-copy-single-0')).not.toBeNull();
+    });
+
+    it('sends a group pick as { imageAssetId } in that group, and copies the single ad in', STATE_ONLY, async () => {
+      const { c, latest } = await mount(true);
+      splitInto(c, 2);
+      c['onGoogleImagePick']('displayAdGroups[1].logoImages', WIDE_LOGO);
+      expect(c['googleDisplayAdGroupsPayload']().displayAdGroups[1].creative.logoImages).toEqual([{ imageAssetId: WIDE_LOGO }]);
+      expect(latest()?.googleImageAssets?.['displayAdGroups[1].logoImages']).toEqual([{ id: WIDE_LOGO, name: '', briefId: BRIEF_ID }]);
+
+      c['campaignForm'].controls.displayCreative.controls.headlines.setValue('Join us');
+      c['onGoogleImagePick']('displayCreative.squareLogoImages', SQUARE_LOGO);
+      c['copyDisplaySingleAdIntoGroup'](0);
+      const group = c['googleDisplayAdGroupsPayload']().displayAdGroups[0].creative;
+      expect(group.headlines).toEqual(['Join us']);
+      expect(group.squareLogoImages).toEqual([{ imageAssetId: SQUARE_LOGO }]);
+    });
+
+    it("moves a later group's images down when an earlier group is removed", STATE_ONLY, async () => {
+      const { c } = await mount(true);
+      splitInto(c, 2);
+      c['onGoogleImagePick'](GROUP_SLOT, SQUARE_LOGO);
+      c['onGoogleImagePick']('displayAdGroups[1].logoImages', WIDE_LOGO);
+      c['removeDisplayAdGroup'](0);
+
+      expect(c['googleHeldImages']()).toEqual({ [GROUP_SLOT]: [{ id: WIDE_LOGO, name: '', briefId: BRIEF_ID }] });
+    });
+  });
 });

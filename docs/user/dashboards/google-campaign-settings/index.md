@@ -469,7 +469,8 @@ A Display campaign can be split into named ad groups, such as Retargeting and Pr
 For each ad group:
 
 - **Name**: required. Google Ads names the ad group by this name, such as "Retargeting". Together with the event name and " - Display Network | ", it can be up to 255 characters. Each ad group needs a different name, and names that differ only in capitals count as the same.
-- **The ad**: the same fields and rules as the campaign's single Display ad. Paste image links; the brief's image library is not offered for ad groups.
+- **The ad**: the same fields and rules as the campaign's single Display ad. Each image field takes pasted image links and, where the brief's image library is available, the same picker as the single ad: pick a stored image that fits the field, or upload one. Removing an ad group takes its images with it; the stored images stay in the brief's library.
+- **Copy the single ad into this group**: shown once the campaign's single Display ad holds text or an image. It replaces the ad group's ad with a copy of the single ad, its text and its images, so you can start each ad group from it, including images placed by **Use suggested images**. The ad group's name and audiences stay as they were.
 
 Every ad group needs a complete ad. Until every ad group has a name and a complete ad, a message under the ad groups explains what to fix and **Create Campaign** stays unavailable. The same happens if you remove every ad group while the checkbox is ticked: add one, or untick the checkbox.
 

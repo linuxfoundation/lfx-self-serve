@@ -78,3 +78,70 @@ export function googleDisplayAdGroupsRefusal(
   }
   return null;
 }
+
+/**
+ * Stored images in named Display ad groups (#7402). A Google image slot is keyed `<head>.<control>`; the
+ * single Display ad's head is its request key, `displayCreative`, and named group `i`'s is
+ * `displayAdGroups[i]`, the group's path on the wire. Keys stay two-part, so the slot code that reads
+ * `<head>.<control>` reads a group's slot unchanged; only the head maps back to the catalogue group.
+ */
+const DISPLAY_SINGLE_SLOT_HEAD = 'displayCreative';
+const DISPLAY_AD_GROUP_SLOT_HEAD = /^displayAdGroups\[(0|[1-9]\d*)\]$/;
+
+/** Named Display ad group `index`'s slot head: `displayAdGroups[<index>]`. */
+export function googleDisplayAdGroupSlotHead(index: number): string {
+  return `displayAdGroups[${index}]`;
+}
+
+/** The named Display ad group a slot head names, or `null` for any other head. */
+export function googleDisplayAdGroupSlotIndex(head: string): number | null {
+  const match = DISPLAY_AD_GROUP_SLOT_HEAD.exec(head);
+  return match ? Number(match[1]) : null;
+}
+
+/** The catalogue creative group whose fields a slot head's slots take: `displayCreative` for a named Display ad group, else the head itself. */
+export function googleSlotCreativeGroupName(head: string): string {
+  return googleDisplayAdGroupSlotIndex(head) === null ? head : DISPLAY_SINGLE_SLOT_HEAD;
+}
+
+/**
+ * `slotKey` once named Display ad group `removed` is gone: `null` for one of that group's slots, the key
+ * one position down for a later group's, and any other key as it was.
+ */
+export function googleDisplayAdGroupSlotAfterRemoved(slotKey: string, removed: number): string | null {
+  const dot = slotKey.indexOf('.');
+  const head = dot === -1 ? slotKey : slotKey.slice(0, dot);
+  const index = googleDisplayAdGroupSlotIndex(head);
+  if (index === null || index < removed) return slotKey;
+  if (index === removed) return null;
+  return `${googleDisplayAdGroupSlotHead(index - 1)}${slotKey.slice(head.length)}`;
+}
+
+/** The held images with named Display ad group `removed`'s slots dropped and each later group's moved down with it. */
+export function googleHeldImagesAfterDisplayAdGroupRemoved<T>(held: Record<string, T[]>, removed: number): Record<string, T[]> {
+  const out: Record<string, T[]> = {};
+  for (const [slotKey, images] of Object.entries(held)) {
+    const moved = googleDisplayAdGroupSlotAfterRemoved(slotKey, removed);
+    if (moved !== null) out[moved] = images;
+  }
+  return out;
+}
+
+/**
+ * The held images once the single Display ad is copied into named group `index` ("Copy the single ad into
+ * this group"): the group's slots hold exactly what the single ad's do, each image a copy, and every other
+ * slot is untouched. A group slot whose single-ad counterpart holds nothing is emptied, as the copy
+ * replaces the group's ad.
+ */
+export function googleHeldImagesCopiedToDisplayAdGroup<T extends object>(held: Record<string, T[]>, index: number): Record<string, T[]> {
+  const head = googleDisplayAdGroupSlotHead(index);
+  const out: Record<string, T[]> = {};
+  for (const [slotKey, images] of Object.entries(held)) {
+    if (!slotKey.startsWith(`${head}.`)) out[slotKey] = images;
+  }
+  for (const [slotKey, images] of Object.entries(held)) {
+    if (!slotKey.startsWith(`${DISPLAY_SINGLE_SLOT_HEAD}.`) || images.length === 0) continue;
+    out[`${head}${slotKey.slice(DISPLAY_SINGLE_SLOT_HEAD.length)}`] = images.map((image) => ({ ...image }));
+  }
+  return out;
+}

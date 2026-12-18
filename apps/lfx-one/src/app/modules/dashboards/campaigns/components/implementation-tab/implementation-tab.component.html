@@ -3475,6 +3475,18 @@
                       [inputId]="'display-ad-group-' + i + '-name'"
                       [attr.data-testid]="'implementation-display-ad-group-name-' + i" />
                   </div>
+                  <!-- Starts the group from the single Display ad (#7402): its text and stored images replace the group's ad. -->
+                  @if (displaySingleAdCopyable()) {
+                    <div>
+                      <lfx-button
+                        label="Copy the single ad into this group"
+                        size="small"
+                        severity="secondary"
+                        [text]="true"
+                        (onClick)="copyDisplaySingleAdIntoGroup(i)"
+                        [attr.data-testid]="'implementation-display-ad-group-copy-single-' + i" />
+                    </div>
+                  }
                   <div class="flex flex-col gap-4" formGroupName="creative">
                     @for (field of displayAdGroupFields; track field.control) {
                       @let fieldId = 'display-ad-group-' + i + '-' + field.control;
@@ -3512,6 +3524,16 @@
                         <span class="text-xs text-gray-400">{{ field.guidance }}</span>
                         @if (fieldError) {
                           <span class="text-xs text-red-600" [id]="fieldId + '-error'">{{ fieldError }}</span>
+                        }
+                        <!-- The group's stored images (#7402), the single ad's picker on the group's own slot. -->
+                        @if (googleImageSlots()[displayAdGroupSlotHeads()[i] + '.' + field.control]; as slot) {
+                          <lfx-google-creative-image-library
+                            [slot]="slot"
+                            [accept]="creativeAssetAccept"
+                            (pick)="onGoogleImagePick(slot.key, $event)"
+                            (remove)="onGoogleImageRemove(slot.key, $event)"
+                            (upload)="onGoogleImageUpload(slot.key, $event)"
+                            (cancelUpload)="onGoogleImageUploadCancel()" />
                         }
                       </div>
                     }
