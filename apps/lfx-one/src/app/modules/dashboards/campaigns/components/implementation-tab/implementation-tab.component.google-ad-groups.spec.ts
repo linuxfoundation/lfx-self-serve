@@ -163,31 +163,6 @@ describe('ImplementationTabComponent demand gen video ad', () => {
     expect(c['canSubmit']()).toBe(true);
   });
 
-  // #7387: the video ad's judge counts logos first ("exactly one logo"), so a touched logo field over its
-  // cap says the count, not the image ad's repeat sentence.
-  it('keeps the video logo count error ahead of the repeat rule', STATE_ONLY, () => {
-    const c = seedChannel(fixture, { includeDemandGen: true });
-    c['campaignForm'].controls.demandGenAdFormat.setValue('video');
-    fixture.detectChanges();
-    const logos = c['campaignForm'].controls.demandGenVideoCreative.controls.logoImages;
-    logos.setValue('https://cdn.example.org/l.png\nhttps://cdn.example.org/l.png');
-    logos.markAsTouched();
-
-    expect(c['creativeFieldErrors']()['demandGenVideoCreative.logoImages']).toBe('At most 1 entries — 2 given.');
-  });
-
-  // #7387: the video ad's judge walks the lines, width then repeat, so a repeat before the first long
-  // line is what it names, and the field says it too, untouched.
-  it('names a video headline repeat that comes before a long line, as the video judge does', STATE_ONLY, () => {
-    const c = seedChannel(fixture, { includeDemandGen: true });
-    c['campaignForm'].controls.demandGenAdFormat.setValue('video');
-    fixture.detectChanges();
-    c['campaignForm'].controls.demandGenVideoCreative.patchValue({ ...VIDEO_COMPLETE, headlines: `Join us\nJOIN US\n${'h'.repeat(41)}` });
-
-    expect(c['googleCreativeError']()).toContain('headline 2 repeats an earlier one');
-    expect(c['creativeFieldErrors']()['demandGenVideoCreative.headlines']).toContain('Headline 2 repeats an earlier one');
-  });
-
   it('blocks nothing for a wholly empty video ad, the shell campaign-service accepts', STATE_ONLY, () => {
     const c = seedChannel(fixture, { includeDemandGen: true });
     c['campaignForm'].controls.demandGenAdFormat.setValue('video');

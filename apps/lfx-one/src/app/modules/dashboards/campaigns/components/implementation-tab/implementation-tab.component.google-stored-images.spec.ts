@@ -607,6 +607,54 @@ describe('ImplementationTabComponent google stored images', () => {
       expect(c['googleCreativeError']()).toContain('repeats an earlier image');
     });
 
+    /**
+     * #7387: the Demand Gen video ad's field says exactly what its judge says, for the same inputs — the
+     * logo slot counted over pasted URLs and stored images together, and copy lines normalised as the
+     * judge normalises them (Go's trim drops a lone U+0085; a lone surrogate decodes to U+FFFD).
+     */
+    describe('the video ad field agrees with the video judge', () => {
+      const VIDEO = {
+        youtubeVideoIds: 'dQw4w9WgXcQ',
+        headlines: 'Join us in Salt Lake City',
+        longHeadlines: 'Four days of cloud native talks and labs',
+        descriptions: 'Register today',
+        businessName: 'Acme',
+        callToAction: 'SIGN_UP',
+        logoImages: 'https://cdn.example.org/logo.png',
+      };
+      it.each<[string, Partial<typeof VIDEO>, number, 'logoImages' | 'headlines' | 'youtubeVideoIds', string | null]>([
+        ['two pasted logos', { logoImages: 'https://cdn.example.org/a.png\nhttps://cdn.example.org/b.png' }, 0, 'logoImages', '2 are set'],
+        ['a stored logo beside a malformed pasted URL', { logoImages: 'http://cdn.example.org/a.png' }, 1, 'logoImages', '2 are set'],
+        ['a malformed pasted logo', { logoImages: 'http://cdn.example.org/a.png' }, 0, 'logoImages', 'well-formed https image URL'],
+        ['one stored logo and nothing pasted', { logoImages: '' }, 1, 'logoImages', null],
+        ['a repeat before a long line', { headlines: `Join us\nJOIN US\n${'h'.repeat(41)}` }, 0, 'headlines', 'headline 2 repeats'],
+        ['a long line before a repeat', { headlines: `${'h'.repeat(41)}\nJoin us\nJOIN US` }, 0, 'headlines', 'headline 1 is longer'],
+        ['a repeat past a line Go trims to nothing', { headlines: 'Join us\n\u0085\nJOIN US' }, 0, 'headlines', 'headline 2 repeats'],
+        ['two lines one lone surrogate apart', { headlines: 'Register\ud800\nRegister\ud801' }, 0, 'headlines', 'headline 2 repeats'],
+        ['more headlines than the ad takes', { headlines: 'a\nb\nc\nd\ne\nf' }, 0, 'headlines', 'at most 5 headlines'],
+        ['five headlines and a line Go trims to nothing', { headlines: 'a\nb\nc\nd\ne\n\u0085' }, 0, 'headlines', null],
+        ['a 40-wide headline with a trailing U+0085', { headlines: `${'h'.repeat(40)}\u0085` }, 0, 'headlines', null],
+        ['one logo and a line Go trims to nothing', { logoImages: 'https://cdn.example.org/a.png\n\u0085' }, 0, 'logoImages', null],
+        ['a repeated YouTube id', { youtubeVideoIds: 'dQw4w9WgXcQ\ndQw4w9WgXcQ' }, 0, 'youtubeVideoIds', 'YouTube video 2'],
+      ])('%s', STATE_ONLY, async (_name, patch, held, control, cause) => {
+        const { f, c } = await mount(true);
+        c['campaignForm'].patchValue({ includeDisplay: false, includeDemandGen: true, demandGenAdFormat: 'video' });
+        f.detectChanges();
+        c['campaignForm'].controls.demandGenVideoCreative.patchValue({ ...VIDEO, ...patch });
+        c['googleHeldImages'].update((current: Record<string, unknown[]>) => ({
+          ...current,
+          'demandGenVideoCreative.logoImages': Array.from({ length: held }, () => ({ id: SQUARE_LOGO, name: '', briefId: BRIEF_ID })),
+        }));
+
+        const judge = c['googleCreativeError']();
+        expect(c['creativeFieldErrors']()[`demandGenVideoCreative.${control}`] ?? null).toBe(judge);
+        if (cause === null) {
+          expect(judge).toBeNull();
+          expect(c['campaignForm'].controls.demandGenVideoCreative.controls[control].valid).toBe(true);
+        } else expect(judge).toContain(cause);
+      });
+    });
+
     /** Pasted URLs fill a slot whatever the library answers; held images count only where the request would send them. */
     it('counts pasted URLs with the library off, and ignores held images it would not send', STATE_ONLY, async () => {
       const { c } = await mount(false);

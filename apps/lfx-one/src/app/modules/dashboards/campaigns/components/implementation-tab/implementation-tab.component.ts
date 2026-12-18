@@ -535,7 +535,6 @@ import {
   googleCreativeImageRequirement,
   googleCreativeListEntriesProblem,
   googleCreativeOptionMessage,
-  googleCreativeTextRepeatIndex,
   googleDemandGenAdGroupsRefusal,
   googleDemandGenAdsRefusal,
   googleDemandGenAudiencesRefusal,
@@ -544,6 +543,7 @@ import {
   googleDemandGenDemographicsRefusal,
   googleDemandGenSingleAdGroupName,
   googleDemandGenVideoCreativeRefusal,
+  googleDemandGenVideoListProblem,
   googleDemographicValuesAsOffered,
   googleDeviceAdjustmentNotSentSentence,
   googleDeviceBidModifierRefusal,
@@ -14253,18 +14253,29 @@ export class ImplementationTabComponent implements OnInit {
       const payload = this.googleCreativePayload();
       for (const section of this.googleCreativeSections()) {
         for (const field of section.fields) {
-          // An image ad's slot rule on its assembled entries (pasted URLs and held images together) goes
-          // first, as Create names it first (#7387): the textarea's own count error sees only the pasted
-          // lines. The Demand Gen video ad keeps its count first, as its own judge does.
-          const message =
-            field.image !== undefined && section.format === 'image'
-              ? (this.creativeListRuleError(section, field, payload) ?? this.creativeFieldError(section.groupName, field))
-              : (this.creativeFieldError(section.groupName, field) ?? this.creativeListRuleError(section, field, payload));
+          const message = this.creativeSectionFieldError(section, field, payload);
           if (message !== null) errors[`${section.groupName}.${field.control}`] = message;
         }
       }
       return errors;
     });
+  }
+
+  /** One field's line in {@link initCreativeFieldErrors}: its format's own judge on the assembled entries first, as Create names it. */
+  private creativeSectionFieldError(
+    section: GoogleCreativeSection,
+    field: GoogleCreativeFieldSpec,
+    payload: Record<string, Record<string, string | GoogleCreativeImageRef[]>>
+  ): string | null {
+    // The Demand Gen video ad: its judge's sentence for this field (googleDemandGenVideoListProblem, over
+    // pasted URLs and held images together), so the field says what the video judge says.
+    if (section.format === 'video') {
+      return googleDemandGenVideoListProblem(field.control, payload[section.groupName]?.[field.control]) ?? this.creativeFieldError(section.groupName, field);
+    }
+    // An image ad's image slot: the shared slot rule on the assembled entries goes first; the textarea's
+    // own errors see only the pasted lines.
+    if (field.image !== undefined) return this.creativeListRuleError(section, field, payload) ?? this.creativeFieldError(section.groupName, field);
+    return this.creativeFieldError(section.groupName, field) ?? this.creativeListRuleError(section, field, payload);
   }
 
   /**
@@ -14282,11 +14293,8 @@ export class ImplementationTabComponent implements OnInit {
   ): string | null {
     // An image slot judged on its assembled entries, pasted URLs and held stored images together (#7387):
     // the control validator sees only the textarea, and a restored draft can hold one image twice.
-    // Not on the Demand Gen video ad: its one-logo slot is judged by count first
-    // (googleDemandGenVideoCreativeRefusal), so a logo held twice is "2 are set", never a repeat.
-    if (field.image !== undefined && section.format === 'image') {
-      return googleCreativeListEntriesProblem(field, this.asArray(payload[section.groupName]?.[field.control]));
-    }
+    // The image ad's slot rule; the Demand Gen video ad never reaches here (creativeSectionFieldError).
+    if (field.image !== undefined) return googleCreativeListEntriesProblem(field, this.asArray(payload[section.groupName]?.[field.control]));
     if (section.channel !== 'performance-max' || field.control !== 'descriptions') return null;
     return googlePerformanceMaxShortDescriptionMissing(payload[section.groupName]?.['descriptions']) ? GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_REFUSAL : null;
   }
@@ -16382,22 +16390,28 @@ export class ImplementationTabComponent implements OnInit {
    * Plus the shared entries rule (#7376, #7377): a repeated line, or a malformed or repeated pasted
    * image URL. The order is the one the format's judge reports, so the field says what Create names.
    * On an image ad the entries rule comes first, as {@link googleCreativeEntriesHold} names it ahead of
-   * everything. The Demand Gen video ad's judge (`googleDemandGenVideoCreativeRefusal`) counts first,
-   * then walks the lines, each line's width before its repeat, and the first bad line wins.
+   * everything. On the Demand Gen video ad the field takes its judge's own sentence
+   * (`googleDemandGenVideoListProblem`: the count, then each line's width before its repeat, on the
+   * judge's normalised lines), so the two cannot order or count differently.
    */
   private creativeListBounds(field: GoogleCreativeFieldSpec, format: GoogleDemandGenAdFormat): ValidatorFn {
     return (control: AbstractControl): ValidationErrors | null => {
       const lines = this.splitCreativeLines(control.value as string);
+      // The video ad: its judge's own sentence for the field, on the lines it normalises the same way.
+      // Nothing else: the raw lines keep what Go's trim drops (a lone U+0085), so a raw count or width
+      // here could refuse an ad the judge and the BFF accept.
+      if (format === 'video') {
+        const video = googleDemandGenVideoListProblem(field.control, lines);
+        return video === null ? null : { creativeListEntry: { message: video } };
+      }
       const problem = googleCreativeListEntriesProblem(field, lines);
-      const entry = problem === null ? null : { creativeListEntry: { message: problem } };
-      if (entry !== null && format === 'image') return entry;
+      if (problem !== null) return { creativeListEntry: { message: problem } };
       if (field.max !== undefined && lines.length > field.max) {
         return { creativeListMax: { label: field.label, max: field.max, actual: lines.length } };
       }
-      const wide = field.width === undefined ? -1 : lines.findIndex((line) => googleCreativeFieldWidth(field.control, line) > (field.width as number));
-      // The video ad: a repeat on an earlier line than the first over-wide one is what its judge names.
-      if (entry !== null && (wide === -1 || googleCreativeTextRepeatIndex(lines) < wide)) return entry;
-      if (wide !== -1) return { creativeListWidth: { label: field.label, width: field.width } };
+      if (field.width !== undefined && lines.some((line) => googleCreativeFieldWidth(field.control, line) > (field.width as number))) {
+        return { creativeListWidth: { label: field.label, width: field.width } };
+      }
       return null;
     };
   }

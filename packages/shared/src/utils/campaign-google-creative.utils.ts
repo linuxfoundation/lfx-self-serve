@@ -343,9 +343,10 @@ export function googleCreativeImageUrlUsable(url: string): boolean {
  * ({@link googleAdsDecodedText}); blanks under that trim (including a lone U+0085) and other shapes
  * dropped, as the BFF's `googleStringList` / `googleImageRefList` drop them before the wire (upstream
  * would refuse a blank, never drop it); stored-asset ids canonicalised.
- * The one normalisation the Implement tab's lines and the BFF's raw body both go through.
+ * The one normalisation the Implement tab's lines and the BFF's raw body both go through, the Demand
+ * Gen video ad's logo slot included.
  */
-function googleCreativeRawEntries(value: unknown): GoogleCreativeImageRef[] {
+export function googleCreativeRawEntries(value: unknown): GoogleCreativeImageRef[] {
   if (!Array.isArray(value)) return [];
   const entries: GoogleCreativeImageRef[] = [];
   for (const entry of value) {
