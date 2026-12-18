@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { Component, Type } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { DOCUMENT_FOLDER_NOT_EMPTY_MESSAGE } from '@lfx-one/shared/constants';
@@ -16,6 +17,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GroupDocumentsComponent } from './group-documents.component';
 
+/** Same logic with no template, for tests that only read signals. */
+@Component({ selector: 'lfx-group-documents-state', template: '' })
+class GroupDocumentsStateComponent extends GroupDocumentsComponent {}
+
+/** Reaches the protected view state the template binds to. */
+type DocumentsState = GroupDocumentsComponent & {
+  rows: () => GroupDocumentRow[];
+  page: { (): number; set: (page: number) => void };
+  run: (row: GroupDocumentRow) => void;
+  askDelete: (doc: MyDocumentItem) => void;
+  onView: (view: string) => void;
+  onSearch: (text: string) => void;
+};
+
 const committeeDocument = (overrides: Partial<CommitteeDocument>): CommitteeDocument => ({
   uid: 'doc-1',
   type: 'link',
@@ -25,76 +40,126 @@ const committeeDocument = (overrides: Partial<CommitteeDocument>): CommitteeDocu
   ...overrides,
 });
 
+const related = (overrides: Partial<MyDocumentItem>): MyDocumentItem => ({
+  id: 'past_meeting_recording:r-1',
+  name: 'Weekly sync',
+  source: 'recording',
+  foundationName: '',
+  groupOrMeetingName: 'Weekly sync',
+  groupOrMeetingUid: 'occ-1',
+  pastMeetingId: 'occ-1',
+  date: '2026-09-01',
+  url: 'https://example.com/recording',
+  ...overrides,
+});
+
 describe('GroupDocumentsComponent', () => {
+  const STATE_ONLY = GroupDocumentsStateComponent;
   let fixture: ComponentFixture<GroupDocumentsComponent>;
+  let groupDocuments: CommitteeDocument[];
+  let relatedDocuments: MyDocumentItem[];
   let deleteCommitteeDocument: Mock;
   let messageService: { add: Mock };
 
-  const recording: MyDocumentItem = {
-    id: 'past_meeting_recording:r-1',
-    name: 'Weekly sync',
-    source: 'recording',
-    foundationName: '',
-    groupOrMeetingName: 'Weekly sync',
-    groupOrMeetingUid: 'occ-1',
-    pastMeetingId: 'occ-1',
-    date: '2026-09-01',
-    url: 'https://example.com/recording',
-  };
-
-  async function render(canEdit = true): Promise<void> {
+  async function render(canEdit = true, component: Type<GroupDocumentsComponent> = GroupDocumentsComponent): Promise<DocumentsState> {
     await TestBed.configureTestingModule({
-      imports: [GroupDocumentsComponent],
+      imports: [component],
       providers: [
         provideRouter([]),
-        {
-          provide: CommitteeService,
-          useValue: {
-            getCommitteeDocuments: vi.fn(() =>
-              of([
-                committeeDocument({ uid: 'link-1', type: 'link', name: 'Roadmap', url: 'https://example.com' }),
-                committeeDocument({ uid: 'folder-1', type: 'folder', name: 'Archive' }),
-                committeeDocument({ uid: 'folder-2', type: 'folder', name: 'Empty' }),
-                committeeDocument({ uid: 'file-1', type: 'file', name: 'Minutes.pdf', parent_uid: 'folder-1' }),
-              ])
-            ),
-            deleteCommitteeDocument,
-          },
-        },
-        { provide: DocumentService, useValue: { getMyDocuments: vi.fn(() => of([recording])) } },
+        { provide: CommitteeService, useValue: { getCommitteeDocuments: vi.fn(() => of(groupDocuments)), deleteCommitteeDocument } },
+        { provide: DocumentService, useValue: { getMyDocuments: vi.fn(() => of(relatedDocuments)) } },
         { provide: MailingListService, useValue: { deleteArtifact: vi.fn() } },
         { provide: MessageService, useValue: messageService },
       ],
     })
-      .overrideComponent(GroupDocumentsComponent, { set: { providers: [{ provide: DialogService, useValue: { open: vi.fn() } }] } })
+      .overrideComponent(component, { set: { providers: [{ provide: DialogService, useValue: { open: vi.fn() } }] } })
       .compileComponents();
 
-    fixture = TestBed.createComponent(GroupDocumentsComponent);
+    fixture = TestBed.createComponent(component);
     fixture.componentRef.setInput('committee', { uid: 'group-1', name: 'Technical Steering Committee' } as Committee);
     fixture.componentRef.setInput('canEdit', canEdit);
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
+    return fixture.componentInstance as DocumentsState;
   }
 
   const q = (id: string): HTMLElement[] => Array.from(fixture.nativeElement.querySelectorAll(`[data-testid="${id}"]`));
-  const rows = (): GroupDocumentRow[] => fixture.componentInstance['rows']();
-  const row = (id: string): GroupDocumentRow => rows().find((r) => r.id === id)!;
+  const row = (state: DocumentsState, id: string): GroupDocumentRow | undefined => state.rows().find((r) => r.id === id);
 
   beforeEach(() => {
+    groupDocuments = [
+      committeeDocument({ uid: 'link-1', type: 'link', name: 'Roadmap', url: 'https://example.com' }),
+      committeeDocument({ uid: 'folder-1', type: 'folder', name: 'Archive' }),
+      committeeDocument({ uid: 'folder-2', type: 'folder', name: 'Empty' }),
+      committeeDocument({ uid: 'file-1', type: 'file', name: 'Minutes.pdf', parent_uid: 'folder-1' }),
+    ];
+    relatedDocuments = [related({})];
     deleteCommitteeDocument = vi.fn(() => of(undefined));
     messageService = { add: vi.fn() };
   });
 
   afterEach(() => document.querySelectorAll('.cdk-overlay-container').forEach((el) => (el.innerHTML = '')));
 
-  it('shows folders without a source tag and meeting artifacts as "Meeting" with their kind', async () => {
-    await render();
+  describe('state', () => {
+    it('shows folders without a source tag and meeting artifacts as "Meeting" with their kind', async () => {
+      const state = await render(true, STATE_ONLY);
 
-    expect(row('committee_folder:folder-1')).toMatchObject({ sourceLabel: null, detail: '1 item', primary: { label: 'Open folder' } });
-    expect(row('committee_link:link-1')).toMatchObject({ sourceLabel: 'Link', kindLabel: null, detail: 'https://example.com', manageable: true });
-    expect(row(recording.id)).toMatchObject({ sourceLabel: 'Meeting', kindLabel: 'Recording', manageable: false, primary: { label: 'Play recording' } });
-    expect(q('group-documents-kind').map((el) => el.textContent?.trim())).toEqual(['Recording']);
+      expect(row(state, 'committee_folder:folder-1')).toMatchObject({ sourceLabel: null, detail: '1 item', primary: { label: 'Open folder' } });
+      expect(row(state, 'committee_link:link-1')).toMatchObject({ sourceLabel: 'Link', kindLabel: null, detail: 'https://example.com' });
+      expect(row(state, 'past_meeting_recording:r-1')).toMatchObject({
+        sourceLabel: 'Meeting',
+        kindLabel: 'Recording',
+        detail: '',
+        primary: { label: 'Play recording' },
+      });
+    });
+
+    it.each([
+      [true, true, 'committee_link:link-1', true, true],
+      [true, true, 'committee_folder:folder-1', true, false],
+      [true, false, 'committee_link:link-1', true, false],
+      [false, true, 'committee_link:link-1', false, false],
+      [false, true, 'groupsio_artifact:a-1', true, false],
+      [false, true, 'groupsio_artifact:a-2', false, false],
+      [true, true, 'past_meeting_recording:r-1', false, false],
+    ])('canEdit %s, folders %s: %s is manageable %s and movable %s', async (canEdit, hasFolders, id, manageable, movable) => {
+      if (!hasFolders) groupDocuments = groupDocuments.filter((doc) => doc.type !== 'folder');
+      relatedDocuments = [
+        related({}),
+        related({ id: 'groupsio_artifact:a-1', source: 'mailing_list', documentKind: 'link', mailingListUid: 'list-1', mailingListWritable: true }),
+        related({ id: 'groupsio_artifact:a-2', source: 'mailing_list', documentKind: 'link', mailingListUid: 'list-1', mailingListWritable: false }),
+      ];
+      const state = await render(canEdit, STATE_ONLY);
+
+      expect(row(state, id)).toMatchObject({ manageable, movable });
+    });
+
+    it('opens a folder from its row', async () => {
+      const state = await render(true, STATE_ONLY);
+
+      state.run(row(state, 'committee_folder:folder-1')!);
+
+      expect(state.rows().map((r) => r.id)).toEqual(['committee_file:file-1']);
+    });
+
+    it('goes back to the first page when the view changes', async () => {
+      const state = await render(true, STATE_ONLY);
+      state.page.set(2);
+
+      state.onView('link');
+
+      expect(state.page()).toBe(0);
+    });
+
+    it('keeps a folder with documents in it, as v1 did', async () => {
+      const state = await render(true, STATE_ONLY);
+
+      state.askDelete(row(state, 'committee_folder:folder-1')!.doc);
+
+      expect(messageService.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', detail: DOCUMENT_FOLDER_NOT_EMPTY_MESSAGE }));
+      expect(deleteCommitteeDocument).not.toHaveBeenCalled();
+    });
   });
 
   it('gives writers the upload, folder and link actions and viewers none', async () => {
@@ -102,36 +167,36 @@ describe('GroupDocumentsComponent', () => {
     expect(q('group-documents-upload')).toHaveLength(1);
     expect(q('group-documents-new-folder')).toHaveLength(1);
     expect(q('group-documents-add-link')).toHaveLength(1);
+    expect(q('group-documents-kind').map((el) => el.textContent?.trim())).toEqual(['Recording']);
 
     TestBed.resetTestingModule();
     await render(false);
     expect(q('group-documents-upload')).toHaveLength(0);
-    expect(row('committee_link:link-1').manageable).toBe(false);
   });
 
-  it('opens a folder from its row and shows the breadcrumb back to the root', async () => {
-    await render();
+  it('shows the breadcrumb inside a folder and the empty state for an empty one', async () => {
+    const state = await render();
 
-    fixture.componentInstance['run'](row('committee_folder:folder-1'));
+    state.run(row(state, 'committee_folder:folder-2')!);
     fixture.detectChanges();
 
-    expect(rows().map((r) => r.id)).toEqual(['committee_file:file-1']);
-    expect(q('group-documents-breadcrumb-current')[0].textContent?.trim()).toBe('Archive');
+    expect(q('group-documents-breadcrumb-current')[0].textContent?.trim()).toBe('Empty');
+    expect(q('group-documents-empty')[0].textContent).toContain('This folder is empty');
   });
 
-  it('keeps a folder with documents in it, as v1 did', async () => {
-    await render();
+  it('offers to reset when a view has no documents', async () => {
+    const state = await render();
 
-    fixture.componentInstance['askDelete'](row('committee_folder:folder-1').doc);
+    state.onView('mailing_list');
+    fixture.detectChanges();
 
-    expect(messageService.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', detail: DOCUMENT_FOLDER_NOT_EMPTY_MESSAGE }));
-    expect(document.querySelector('[data-testid="group-documents-delete"]')).toBeNull();
+    expect(q('group-documents-no-results')).toHaveLength(1);
   });
 
   it('deletes an empty folder after confirmation', async () => {
-    await render();
+    const state = await render();
 
-    fixture.componentInstance['askDelete'](row('committee_folder:folder-2').doc);
+    state.askDelete(row(state, 'committee_folder:folder-2')!.doc);
     fixture.detectChanges();
     expect(document.querySelector('[data-testid="group-documents-delete-message"]')?.textContent).toContain('Delete "Empty"?');
 

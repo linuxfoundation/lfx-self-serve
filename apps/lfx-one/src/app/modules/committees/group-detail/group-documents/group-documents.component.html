@@ -93,7 +93,7 @@
         <i [class]="item.icon + ' ' + item.iconClass" class="absolute left-0 top-[2px] w-[20px] text-center text-[16px]" aria-hidden="true"></i>
         <span class="font-semibold leading-[1.4] text-gray-900" data-testid="group-documents-name">{{ name }}</span>
         @if (item.detail) {
-          <span class="truncate text-[12px] text-gray-500" [attr.title]="item.detail">{{ item.detail }}</span>
+          <span class="break-all text-[12px] text-gray-500">{{ item.detail }}</span>
         }
       </span>
     </ng-template>

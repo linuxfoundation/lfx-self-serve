@@ -3,7 +3,7 @@
 
 import { DialogRef } from '@angular/cdk/dialog';
 import { DatePipe, TitleCasePipe } from '@angular/common';
-import { Component, computed, DestroyRef, inject, linkedSignal, Pipe, PipeTransform, Signal, signal, TemplateRef, viewChild } from '@angular/core';
+import { Component, computed, DestroyRef, inject, linkedSignal, Signal, signal, TemplateRef, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { DocumentDisplayNamePipe } from '@app/shared/pipes/document-display-name.pipe';
@@ -39,14 +39,7 @@ import { distinctUntilChanged, map, skip } from 'rxjs';
 
 import { CommitteeDocumentsComponent } from '../../components/committee-documents/committee-documents.component';
 import { GroupListToolbarComponent } from '../group-list-toolbar/group-list-toolbar.component';
-
-/** Types a uikit table cell's row back to the Documents row it was built from. */
-@Pipe({ name: 'groupDocumentRow' })
-export class GroupDocumentRowPipe implements PipeTransform {
-  public transform(row: Record<string, unknown>): GroupDocumentRow {
-    return row as GroupDocumentRow;
-  }
-}
+import { GroupDocumentRowPipe } from './group-document-row.pipe';
 
 /**
  * Documents tab of the redesigned group page: the v1 documents logic with the list toolbar, a uikit table and row menus.
@@ -121,7 +114,7 @@ export class GroupDocumentsComponent extends CommitteeDocumentsComponent {
 
   public constructor() {
     super();
-    // Folder, view and dialogs belong to the group they were opened for.
+    // Folder, view, search and the delete confirm belong to the group they were opened for.
     toObservable(this.committee)
       .pipe(
         map((committee) => committee?.uid),

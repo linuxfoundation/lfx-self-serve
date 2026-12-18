@@ -14,7 +14,7 @@ import { getDocumentSourceLink } from '@lfx-one/shared/utils';
 import { DocumentDisplayNamePipe } from '@app/shared/pipes/document-display-name.pipe';
 import { DocumentKindTagPipe } from '@app/shared/pipes/document-kind-tag.pipe';
 import { MyDocumentSourceTagPipe } from '@app/shared/pipes/my-document-source-tag.pipe';
-import { downloadDocument, openDocumentUrl, previewDocumentSummary } from '@app/shared/utils/document-actions.util';
+import { downloadDocument as downloadDocumentFile, openDocumentUrl, previewDocumentSummary } from '@app/shared/utils/document-actions.util';
 import { ConfirmationService, MenuItem, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogService } from 'primeng/dynamicdialog';
@@ -126,7 +126,7 @@ export class DocumentsTableComponent {
   }
 
   protected downloadDocument(doc: MyDocumentItem): void {
-    downloadDocument(doc);
+    downloadDocumentFile(doc);
   }
 
   private initRows(): Signal<MyDocumentTableRow[]> {
