@@ -4478,11 +4478,7 @@ describe('CampaignServiceClient.updateCampaignBudget', () => {
   });
 });
 
-/**
- * The bid write is the budget write's sibling: the same wire facts, the same split between
- * upstream's own answers (passed through) and unanswered failures (rewritten as unconfirmed),
- * and its OWN unconfirmed message, so an operator is told to verify the bid, not the budget.
- */
+/** The targeting write follows the bid write's wire pattern, with its own unconfirmed message. */
 describe('CampaignServiceClient.updateCampaignTargeting (#7404)', () => {
   const targeting = { include: [{ skills: ['urn:li:skill:17'] }] };
   const args = { projectSlug: 'tlf', briefId: 'b-1', campaignId: 'c-1', targeting, geoTargets: ['urn:li:geo:103644278'], etag: '"3"' };
@@ -4519,6 +4515,11 @@ describe('CampaignServiceClient.updateCampaignTargeting (#7404)', () => {
   });
 });
 
+/**
+ * The bid write is the budget write's sibling: the same wire facts, the same split between
+ * upstream's own answers (passed through) and unanswered failures (rewritten as unconfirmed),
+ * and its OWN unconfirmed message, so an operator is told to verify the bid, not the budget.
+ */
 describe('CampaignServiceClient.updateCampaignBid', () => {
   const args = { projectSlug: 'tlf', briefId: 'b-1', campaignId: 'c-1', bid: 2.75, bidType: 'cpc' as const, etag: '"3"' };
 

@@ -119,6 +119,9 @@ import {
   TOGGLEABLE_CAMPAIGN_PLATFORMS,
   campaignResumeAdoptedReason,
   campaignToggleAction,
+  LINKEDIN_TARGETING_UPDATE_CONFLICT_MESSAGE,
+  LINKEDIN_TARGETING_UPDATE_FAILURE_FALLBACK,
+  LINKEDIN_TARGETING_UPDATE_PLATFORM,
   normalizeCampaignStatus,
 } from '@lfx-one/shared/constants';
 import {
@@ -132,6 +135,9 @@ import {
   isGoogleDisplayTableCampaign,
   keywordActionKey,
   keywordIdentityKey,
+  linkedInTargetingUpdateBlockedReason,
+  linkedInTargetingUpdatePayload,
+  linkedInTargetingUpdateUnavailableReason,
   metaAdSetCampaignEligibility,
   metaAdSetDirectionAllowed,
   monitorAccountPickerOptions,
@@ -141,16 +147,6 @@ import { AdsCurrencyPipe, AdsPctPipe, EventLabelPipe, PacingClassPipe, PriorityC
 import { metaAdSetFailureOutcome, metaAdSetWriteLeftValidatorKnown } from '@shared/utils/campaign-ad-set-error.utils';
 import { campaignBidFailureOutcome } from '@shared/utils/campaign-bid-error.utils';
 import { linkedInTargetingUpdateFailureOutcome } from '@shared/utils/campaign-linkedin-targeting-update-error.utils';
-import {
-  linkedInTargetingUpdateBlockedReason,
-  linkedInTargetingUpdatePayload,
-  linkedInTargetingUpdateUnavailableReason,
-} from '@lfx-one/shared/utils/campaign-linkedin-targeting-update.utils';
-import {
-  LINKEDIN_TARGETING_UPDATE_CONFLICT_MESSAGE,
-  LINKEDIN_TARGETING_UPDATE_FAILURE_FALLBACK,
-  LINKEDIN_TARGETING_UPDATE_PLATFORM,
-} from '@lfx-one/shared/constants';
 import { campaignBudgetFailureOutcome } from '@shared/utils/campaign-budget-error.utils';
 import { isDailyOnlyBudgetPlatform, readCampaignBudgetPacing } from '@shared/utils/campaign-budget-pacing.utils';
 import { classifyCampaignWriteFailure, isCampaignResumeRefusal } from '@shared/utils/campaign-write-error.utils';
@@ -1870,11 +1866,6 @@ export class OptimizationTabComponent implements OnInit {
       });
   }
 
-  /** Whether any write on the row is in flight: one write per row at a time, so each sends the freshest validator. */
-  private rowWriteInFlight(id: string): boolean {
-    return !!(this.togglePending()[id] || this.budgetPending()[id] || this.bidPending()[id] || this.adSetPending()[id] || this.linkedInTargetingPending()[id]);
-  }
-
   /** A pause/remove asked for on a Microsoft keyword row: the Google path, sent with `platform: 'microsoft-ads'`. */
   protected onMicrosoftKeywordAction(request: MicrosoftKeywordActionRequest): void {
     this.executeKeywordAction(request.keyword, request.action, 'microsoft-ads');
@@ -2291,6 +2282,11 @@ export class OptimizationTabComponent implements OnInit {
    * Matched case-insensitively on the WORD, not a full sentence, so a wording tweak upstream
    * cannot silently re-collapse the states.
    */
+
+  /** Whether any write on the row is in flight: one write per row at a time, so each sends the freshest validator. */
+  private rowWriteInFlight(id: string): boolean {
+    return !!(this.togglePending()[id] || this.budgetPending()[id] || this.bidPending()[id] || this.adSetPending()[id] || this.linkedInTargetingPending()[id]);
+  }
 
   /**
    * Build the stored outcome, classifying it ONCE at the point of storage.
@@ -2895,6 +2891,10 @@ export class OptimizationTabComponent implements OnInit {
         this.bidPending.set({});
         this.bidOutcome.set({});
         this.confirmedBid.set({});
+        this.linkedInTargetingEditorOpen.set({});
+        this.linkedInTargetingPending.set({});
+        this.linkedInTargetingOutcome.set({});
+        this.confirmedLinkedInTargeting.set({});
         // Negative-keyword requests are keyed by (project, brief, campaign) in the root service, and
         // the campaigns page (which stays mounted across tabs) scopes them; see `setScope`.
         this.negativesEditorOpen.set({});
@@ -3181,6 +3181,8 @@ export class OptimizationTabComponent implements OnInit {
     this.bidOutcome.update((outcomes) => this.omitKeys(outcomes, bidConflictOutcomes));
     const adSetConflictOutcomes = clearable.filter((id) => this.adSetOutcome()[id]?.state === 'conflict');
     this.adSetOutcome.update((outcomes) => this.omitKeys(outcomes, adSetConflictOutcomes));
+    const targetingConflictOutcomes = clearable.filter((id) => this.linkedInTargetingOutcome()[id]?.state === 'conflict');
+    this.linkedInTargetingOutcome.update((outcomes) => this.omitKeys(outcomes, targetingConflictOutcomes));
   }
 
   /** Opens one row's budget editor for a finding (leaving it open if it already is) and focuses it. */

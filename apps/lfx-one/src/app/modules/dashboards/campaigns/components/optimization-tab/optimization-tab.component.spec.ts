@@ -22,6 +22,7 @@ import {
   CAMPAIGN_RESUME_REFUSED_CODE,
   CAMPAIGN_TOGGLE_FAILURE_MESSAGES,
   CAMPAIGN_TOGGLE_UNCONFIRMED_MESSAGES,
+  LINKEDIN_TARGETING_UPDATE_CONFLICT_MESSAGE,
   META_AD_SET_BLOCKED_STALE_REASON,
   META_AD_SET_CONFLICT_MESSAGE,
   META_AD_SET_DELIBERATE_PAUSE_ADVICE,
@@ -4017,6 +4018,51 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
     expect(q('optimization-campaign-li-targeting-form-c-1')).toBeNull();
     changeBid(2);
     expect(updateCampaignBid).toHaveBeenLastCalledWith(expect.objectContaining({ etag: '"4"' }));
+  });
+
+  it('drops a targeting 412 message once a refresh shows the row moved on', () => {
+    updateCampaignTargeting.mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 412, error: { error: 'etag mismatch', code: 'PRECONDITION_FAILED' } }))
+    );
+    fixture.componentRef.setInput('linkedInTargetingEnabled', true);
+    render([doc({ platform: 'linkedin-ads' })]);
+    (q('optimization-campaign-li-targeting-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    (
+      fixture.debugElement.query(By.directive(LinkedInTargetingUpdateFormComponent)).componentInstance as LinkedInTargetingUpdateFormComponent
+    ).submitTargeting.emit({
+      draft: { clauses: [{ skills: [{ urn: 'urn:li:skill:17', name: 'Kubernetes' }] }], exclude: {}, segmentsAccountId: null },
+      geoTargets: [{ urn: 'urn:li:geo:103644278', label: 'United States' }],
+    });
+    fixture.detectChanges();
+    expect(q('optimization-campaign-li-targeting-error-c-1')!.textContent!.trim()).toBe(LINKEDIN_TARGETING_UPDATE_CONFLICT_MESSAGE);
+
+    render([doc({ platform: 'linkedin-ads', version: 4, etag: '"4"' })]);
+
+    expect(q('optimization-campaign-li-targeting-error-c-1')).toBeNull();
+  });
+
+  it('frees the row when the brief changes while a targeting change is in flight', () => {
+    updateCampaignTargeting.mockReturnValue(new Subject());
+    fixture.componentRef.setInput('linkedInTargetingEnabled', true);
+    render([doc({ platform: 'linkedin-ads' })]);
+    (q('optimization-campaign-li-targeting-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    (
+      fixture.debugElement.query(By.directive(LinkedInTargetingUpdateFormComponent)).componentInstance as LinkedInTargetingUpdateFormComponent
+    ).submitTargeting.emit({
+      draft: { clauses: [{ skills: [{ urn: 'urn:li:skill:17', name: 'Kubernetes' }] }], exclude: {}, segmentsAccountId: null },
+      geoTargets: [{ urn: 'urn:li:geo:103644278', label: 'United States' }],
+    });
+    fixture.detectChanges();
+    expect((q('optimization-campaign-li-targeting-edit-c-1') as HTMLButtonElement).disabled).toBe(true);
+
+    fixture.componentRef.setInput('briefId', 'b-2');
+    fixture.detectChanges();
+    fixture.componentRef.setInput('briefId', 'b-1');
+    fixture.detectChanges();
+
+    expect((q('optimization-campaign-li-targeting-edit-c-1') as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('sends the bid with the brief, the row etag and the cpc bid type, then uses the FRESH etag for the next write', () => {

@@ -3,6 +3,7 @@
 
 import { Component, computed, inject, input, OnInit, output, Signal, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { HttpErrorResponse } from '@angular/common/http';
 import { FormBuilder } from '@angular/forms';
 import { AutocompleteComponent } from '@components/autocomplete/autocomplete.component';
 import { ButtonComponent } from '@components/button/button.component';
@@ -20,9 +21,14 @@ import type {
   LinkedInTargetingUpdateChange,
   LinkedInTargetingUpdateOutcome,
 } from '@lfx-one/shared/interfaces';
-import { linkedInGeoSearchOptions, linkedInGeoSearchQueryRefusal, linkedInGeoSearchQueryText } from '@lfx-one/shared/utils/campaign-linkedin-geo.utils';
-import { linkedInSegmentsOwnerKey } from '@lfx-one/shared/utils/campaign-linkedin-targeting-form.utils';
-import { emptyLinkedInTargetingUpdateChange, linkedInTargetingUpdateChangeRefusal } from '@lfx-one/shared/utils/campaign-linkedin-targeting-update.utils';
+import {
+  emptyLinkedInTargetingUpdateChange,
+  linkedInGeoSearchOptions,
+  linkedInGeoSearchQueryRefusal,
+  linkedInGeoSearchQueryText,
+  linkedInSegmentsOwnerKey,
+  linkedInTargetingUpdateChangeRefusal,
+} from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
 import { AutoCompleteCompleteEvent, AutoCompleteSelectEvent } from 'primeng/autocomplete';
 import { catchError, map, of, startWith, switchMap, timer } from 'rxjs';
@@ -60,16 +66,19 @@ export class LinkedInTargetingUpdateFormComponent implements OnInit {
   public readonly submitTargeting = output<LinkedInTargetingUpdateChange>();
   public readonly cancelEdit = output<void>();
 
+  protected readonly geoSearchForm = this.fb.group({ location: this.fb.control<LinkedInGeoSearchOption | string | null>(null) });
+
   protected readonly note = LINKEDIN_TARGETING_UPDATE_NOTE;
   protected readonly unconfirmedFallback = LINKEDIN_TARGETING_UPDATE_OUTCOME_UNCONFIRMED;
   protected readonly geoSearchMinLength = LINKEDIN_GEO_SEARCH_BOUNDS.minQueryLength;
 
   protected readonly draft = signal<LinkedInTargetingDraft>(emptyLinkedInTargetingUpdateChange().draft);
   protected readonly geoTargets = signal<LinkedInGeoTarget[]>([]);
-  /** The ad account is the one the project's connection resolves to, which campaign-service requires the campaign to be on. */
-  protected readonly segmentsOwner = computed(() => linkedInSegmentsOwnerKey(this.projectSlug(), null));
+  protected readonly geoSearchQuery = signal('', { equal: () => false });
   /** Whether Save was pressed, so the refusal is shown only once the operator tried. */
   protected readonly attempted = signal(false);
+  /** The ad account is the one the project's connection resolves to, which campaign-service requires the campaign to be on. */
+  protected readonly segmentsOwner = computed(() => linkedInSegmentsOwnerKey(this.projectSlug(), null));
   protected readonly refusal = computed(() => linkedInTargetingUpdateChangeRefusal({ draft: this.draft(), geoTargets: this.geoTargets() }));
   /** The blocked reason, unless a `conflict` outcome already says the same thing. */
   protected readonly visibleBlockedReason = computed(() => (this.outcome()?.state === 'conflict' ? '' : this.blockedReason()));
@@ -82,8 +91,6 @@ export class LinkedInTargetingUpdateFormComponent implements OnInit {
     };
   });
 
-  protected readonly geoSearchForm = this.fb.group({ location: this.fb.control<LinkedInGeoSearchOption | string | null>(null) });
-  protected readonly geoSearchQuery = signal('', { equal: () => false });
   private readonly geoSearchState: Signal<LinkedInGeoSearchState> = this.initGeoSearchState();
   protected readonly geoSearchOptions = computed(() => linkedInGeoSearchOptions(this.geoSearchState().locations, this.geoTargets()));
   protected readonly geoSearchFailed = computed(() => this.geoSearchState().failed);
@@ -148,7 +155,10 @@ export class LinkedInTargetingUpdateFormComponent implements OnInit {
             switchMap(() =>
               this.campaignService.searchLinkedInGeoTargets(projectSlug, query).pipe(
                 map((result): LinkedInGeoSearchState => ({ locations: result.locations, failed: false, pending: false })),
-                catchError(() => of<LinkedInGeoSearchState>({ locations: [], failed: true, pending: false }))
+                catchError((err: unknown) => {
+                  console.error('LinkedIn location search failed:', err instanceof HttpErrorResponse ? err.status : err);
+                  return of<LinkedInGeoSearchState>({ locations: [], failed: true, pending: false });
+                })
               )
             ),
             startWith<LinkedInGeoSearchState>({ locations: [], failed: false, pending: true })
