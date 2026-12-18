@@ -47,7 +47,11 @@ function ordinaryWords(text: string): Set<string> {
   for (const found of text.matchAll(WORD)) {
     const word = found[0];
     if (!/\p{L}/u.test(word)) continue;
-    const sentenceStart = /(?:^|[.!?:]\s*)$/u.test(text.slice(0, found.index).trimEnd());
+    // The last non-space character before the word, found by walking back rather than re-slicing the text, so a long
+    // pasted line stays linear.
+    let before = found.index - 1;
+    while (before >= 0 && /\s/u.test(text[before])) before--;
+    const sentenceStart = before < 0 || '.!?:'.includes(text[before]);
     const rest = sentenceStart ? word.slice(1) : word;
     if (rest !== rest.toLowerCase()) continue;
     const lower = word.toLowerCase();
@@ -224,22 +228,26 @@ export function googleCopyWarnings(input: GoogleCopyWarningInput): GoogleCopyWar
  * The reviewer's warnings on a Display campaign's copy (#7399): each responsive display ad judged by
  * {@link googleCopyWarnings} on its headlines, its long headline and its descriptions, at the widths the caller's
  * catalogue gives, with its headlines read as alternatives for one slot. A headlines or descriptions list over
- * `maxCounts` is not judged, since Create refuses it. `ads` is what Create would send: the single Display ad, or each
- * named ad group's ad while the campaign is split. A named group's warnings start with its position and name, so two groups' copy can be told
- * apart; the single ad's do not. An ad that is not an object has no copy and no warnings. Pure, like the rules.
+ * `maxCounts` is not judged, and neither is a line over its width, since Create refuses both and a pasted paragraph
+ * would only slow the checker. `ads` is what Create would send: the single Display ad, or each named ad group's ad
+ * while the campaign is split. A named group's warnings start with its position and name, so two groups' copy can be
+ * told apart; the single ad's do not. An ad that is not an object has no copy and no warnings. Pure, like the rules.
  */
 export function googleDisplayCopyWarnings(input: GoogleDisplayCopyWarningInput): GoogleCopyWarning[] {
   return input.ads.flatMap((ad, index) => {
     const creative: Record<string, unknown> =
       ad.creative !== null && typeof ad.creative === 'object' && !Array.isArray(ad.creative) ? (ad.creative as Record<string, unknown>) : {};
-    // A list over its count is refused at Create already; judging it would only multiply pair warnings, so it is skipped.
-    const list = (value: unknown, max: number): readonly unknown[] => (Array.isArray(value) && value.length <= max ? value : []);
+    // Create refuses a list over its count and a line over its width already. Judging them would only multiply pair
+    // warnings or rescan a pasted paragraph, so they are skipped and the field validation reports them.
+    const fits = (width: number) => (line: unknown) => typeof line !== 'string' || googleAdsTextWeight(line.trim()) <= width;
+    const list = (value: unknown, max: number, width: number): readonly unknown[] =>
+      Array.isArray(value) && value.length <= max ? value.filter(fits(width)) : [];
     const warnings = googleCopyWarnings({
       programType: input.programType,
       eventName: input.eventName,
-      headlines: list(creative['headlines'], input.maxCounts.headline),
-      longHeadlines: [creative['longHeadline']],
-      descriptions: list(creative['descriptions'], input.maxCounts.description),
+      headlines: list(creative['headlines'], input.maxCounts.headline, input.widths.headline),
+      longHeadlines: [creative['longHeadline']].filter(fits(input.widths.longHeadline)),
+      descriptions: list(creative['descriptions'], input.maxCounts.description, input.widths.description),
       headlinesAlternate: true,
       widths: input.widths,
     });

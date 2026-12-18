@@ -124,6 +124,16 @@ describe('googleCopyWarnings', () => {
     expect(warning?.message).toBe(`"${line}" uses a short form ("${clipped}"). Spell it out.`);
   });
 
+  it('reads a word capitalized only because a sentence starts there as an ordinary word', () => {
+    const warnings = googleCopyWarnings({
+      eventName: 'KubeCon',
+      headlines: ['Hands-On Workshops Daily'],
+      descriptions: ['Join us in Paris.  Workshops daily with the maintainers.'],
+      widths: SEARCH_WIDTHS,
+    });
+    expect(warnings.map((warning) => warning.rule)).toContain('restates-headline');
+  });
+
   it('leaves audience-standard short forms and a spelled-out month alone', () => {
     expect(rules(strongWith({ headlines: ['AI, MCP and API Sessions', 'North America, October 22'], descriptions: [] }))).not.toContain('clipped');
   });
@@ -251,6 +261,15 @@ describe('googleDisplayCopyWarnings (#7399)', () => {
     expect(rules).toContain('job-promise');
     const descriptions = Array.from({ length: 6 }, () => 'Hands-on workshops await you, with maintainers on hand to answer questions.');
     expect(judge([{ creative: { ...AD, descriptions } }]).map((warning) => warning.rule)).not.toContain('restates-headline');
+  });
+
+  it('skips a line over its width, leaving it to the field validation', () => {
+    const tooWide = `Get hired ${'and grow '.repeat(20)}`;
+    const rules = (change: Record<string, unknown>): string[] => judge([{ creative: { ...AD, ...change } }]).map((warning) => warning.rule);
+    expect(rules({ longHeadline: tooWide })).not.toContain('job-promise');
+    expect(rules({ descriptions: [tooWide] })).not.toContain('job-promise');
+    expect(rules({ headlines: ['Register for AGNTCon 2027', tooWide] })).not.toContain('job-promise');
+    expect(rules({ longHeadline: 'Get hired by the teams building agentic AI and MCP systems at AGNTCon San Francisco' })).toContain('job-promise');
   });
 
   it("judges each named ad group's ad, its warnings led by its position and name", () => {
