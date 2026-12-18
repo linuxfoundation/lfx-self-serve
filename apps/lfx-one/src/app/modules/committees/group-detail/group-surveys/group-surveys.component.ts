@@ -5,7 +5,8 @@ import { DatePipe } from '@angular/common';
 import { DialogRef } from '@angular/cdk/dialog';
 import { Component, computed, DestroyRef, inject, input, linkedSignal, model, output, signal, Signal, TemplateRef, viewChild } from '@angular/core';
 import { Router } from '@angular/router';
-import { GROUP_SURVEY_STATUS_TONE, GROUP_SURVEY_VIEWS, GROUP_SURVEYS_PAGE_SIZE, SURVEY_STATUS_LABELS, SURVEY_TYPE_LABELS, SurveyStatus } from '@lfx-one/shared';
+import { GROUP_SURVEY_STATUS_TONE, GROUP_SURVEY_VIEWS, GROUP_SURVEYS_PAGE_SIZE, SURVEY_STATUS_LABELS, SURVEY_TYPE_LABELS } from '@lfx-one/shared/constants';
+import { SurveyStatus } from '@lfx-one/shared/enums';
 import {
   GroupListFilterChip,
   GroupListToolbarView,
