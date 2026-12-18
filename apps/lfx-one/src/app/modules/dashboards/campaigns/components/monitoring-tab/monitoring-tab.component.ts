@@ -185,6 +185,8 @@ export class MonitoringTabComponent implements OnInit {
   protected readonly redditData = signal<RedditMonitorResponse | null>(null);
   protected readonly redditError = signal<string | null>(null);
   protected readonly redditCampaigns = computed(() => this.redditData()?.campaigns ?? []);
+  /** Whether the Reddit figures on screen came from campaign-service (the connection's account), whose amounts are in its billing currency. */
+  private readonly redditAmountsInAccountCurrency = signal(false);
   protected readonly redditTotalsNote = computed(() => this.totalsCoverageNote(this.redditCampaigns()));
   protected readonly redditEmptyMessage = computed(
     () => this.redditData()?.systemAccountRead?.emptyMessage ?? 'No active Reddit campaigns found for this account.'
@@ -948,12 +950,14 @@ export class MonitoringTabComponent implements OnInit {
     this.setMetricsDisabled('reddit', false);
     this.setRestricted('reddit', false);
     this.togglePlatform(this.systemAccountRefusedPlatforms, 'reddit', false);
+    const accountSource = this.monitorAccountSource();
     this.redditSub = this.campaignService
-      .getRedditMonitorData(this.activeFoundationSlug(), accountKey || null, this.selectedDays(), this.monitorAccountSource(), true)
+      .getRedditMonitorData(this.activeFoundationSlug(), accountKey || null, this.selectedDays(), accountSource, true)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (data) => {
           this.setMetricsDisabled('reddit', false);
+          this.redditAmountsInAccountCurrency.set(accountSource === 'connection');
           this.redditData.set(data);
           this.redditLoading.set(false);
         },
@@ -1206,7 +1210,9 @@ export class MonitoringTabComponent implements OnInit {
       // In the account's currency when campaign-service names it (only its path can); otherwise the
       // `$` the panel has always shown.
       const currency = this.namedCurrencyFormat(data.currency) ?? this.standardFormats.currency;
-      return this.buildAccountPanelView(data.campaigns, data.accountTotals, { ...this.standardFormats, currency, statusBadges: true, rate: currency });
+      // A connection's amounts are in its billing currency: with none named, its CPC/CPM are dashes.
+      const rate = this.redditAmountsInAccountCurrency() ? this.namedCurrencyFormat(data.currency) : currency;
+      return this.buildAccountPanelView(data.campaigns, data.accountTotals, { ...this.standardFormats, currency, statusBadges: true, rate });
     });
   }
 

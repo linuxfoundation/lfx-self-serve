@@ -2534,6 +2534,8 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       select('reddit');
       expect(text('reddit-kpi-spend')).toBe('$412.50');
       expect(text('reddit-kpi-ctr')).toBe('1.2%');
+      // A connection's Reddit amounts are in its billing currency: unnamed, the rates are dashes.
+      expect([text('reddit-campaign-cpc'), text('reddit-campaign-cpm')]).toEqual(['—', '—']);
       expect(el('reddit-campaign-creatives')).toBeNull();
     });
 
@@ -2583,6 +2585,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       select('reddit');
       expect(text('reddit-kpi-spend')).toBe('€412.50');
       expect(text('reddit-campaign-row-0')).toContain('€1,000.00');
+      expect([text('reddit-campaign-cpc'), text('reddit-campaign-cpm')]).toEqual(['€0.68', '€7.93']);
     });
 
     /** The legacy (flag-off) LinkedIn panel reads the allowlisted USD accounts: whole dollars, no note. */
