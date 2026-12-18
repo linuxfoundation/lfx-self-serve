@@ -278,7 +278,8 @@ export class ApiClientService {
     const requestInit: RequestInit = {
       method,
       headers,
-      signal: AbortSignal.timeout(timeoutMs),
+      // A caller's signal (a client disconnect) aborts alongside the timeout, never instead of it.
+      signal: options?.signal ? AbortSignal.any([AbortSignal.timeout(timeoutMs), options.signal]) : AbortSignal.timeout(timeoutMs),
     };
 
     if (data && (method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE')) {

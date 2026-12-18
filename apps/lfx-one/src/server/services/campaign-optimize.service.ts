@@ -203,11 +203,17 @@ export class CampaignOptimizeService {
 
   /**
    * The campaign's current configuration on its platform, compared field by field with what the
-   * row recorded. A pure read upstream: nothing is written to the platform or the row.
+   * row recorded. A pure read upstream: nothing is written to the platform or the row. `signal`
+   * aborts it when the browser that asked has gone (#7397), so it stops holding a platform read.
    */
-  public async getCampaignSettings(req: Request, ref: CampaignServiceCampaignTarget): Promise<CampaignServiceSettingsReadback> {
+  public async getCampaignSettings(req: Request, ref: CampaignServiceCampaignTarget, signal?: AbortSignal): Promise<CampaignServiceSettingsReadback> {
     logger.debug(req, 'get_campaign_settings', 'Reading campaign settings from campaign-service', { campaign_id: ref.campaignId });
-    return this.microserviceProxy.proxyRequest<CampaignServiceSettingsReadback>(req, 'LFX_V2_CAMPAIGN_SERVICE', `${campaignPath(ref)}/settings`, 'GET');
+    const path = `${campaignPath(ref)}/settings`;
+    return signal
+      ? this.microserviceProxy.proxyRequest<CampaignServiceSettingsReadback>(req, 'LFX_V2_CAMPAIGN_SERVICE', path, 'GET', undefined, undefined, undefined, {
+          signal,
+        })
+      : this.microserviceProxy.proxyRequest<CampaignServiceSettingsReadback>(req, 'LFX_V2_CAMPAIGN_SERVICE', path, 'GET');
   }
 
   /** A Meta campaign's ad sets with their delivery over `window`, read live. */

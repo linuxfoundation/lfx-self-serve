@@ -263,6 +263,17 @@ describe('CampaignOptimizeService per-campaign reads', () => {
     expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/a%2Fb/briefs/c%20d/campaigns/e%3Ff/settings', 'GET');
   });
 
+  it("passes the caller's disconnect signal to the upstream settings read", async () => {
+    proxyRequest.mockResolvedValueOnce({ campaign_id: 'c-1', fields: [] });
+    const signal = new AbortController().signal;
+
+    await new CampaignOptimizeService().getCampaignSettings(req, ref, signal);
+
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', expect.stringMatching(/\/settings$/), 'GET', undefined, undefined, undefined, {
+      signal,
+    });
+  });
+
   it('GETs the Meta ad sets with the window as a QUERY parameter', async () => {
     proxyRequest.mockResolvedValueOnce({ campaign_id: 'c-1', ad_sets: [], ad_set_count: 0 });
 
