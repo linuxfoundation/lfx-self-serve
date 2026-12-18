@@ -832,3 +832,23 @@ export interface EasyClaProjectGitlabOrganization {
 export interface EasyClaProjectGitlabOrganizationList {
   list?: EasyClaProjectGitlabOrganization[] | null;
 }
+
+/** One repository of a Gerrit instance (`/v4/cla-group/{claGroupID}/project/{projectSFID}/gerrits`). */
+export interface EasyClaGerritRepository {
+  name?: string;
+  claEnabled?: boolean;
+}
+
+/** A Gerrit instance of a CLA Group (`/v4/cla-group/{claGroupID}/project/{projectSFID}/gerrits`). */
+export interface EasyClaGerrit {
+  gerritId?: string;
+  gerritName?: string;
+  gerritUrl?: string;
+  projectSFID?: string;
+  projectId?: string;
+  'gerrit-repo-list'?: { repos?: EasyClaGerritRepository[] | null } | null;
+}
+
+export interface EasyClaGerritList {
+  list?: EasyClaGerrit[] | null;
+}

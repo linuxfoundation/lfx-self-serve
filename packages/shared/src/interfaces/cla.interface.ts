@@ -1673,6 +1673,34 @@ export interface ProjectGitlabInstallInstructionsInput {
   installUrl: string | null;
 }
 
+export interface ProjectGerritRepository {
+  name: string;
+  claEnabled: boolean;
+}
+
+export interface ProjectGerritInstance {
+  gerritId: string;
+  name: string;
+  url: string;
+  ownedByProject: boolean;
+  repositories: ProjectGerritRepository[];
+}
+
+export interface ProjectGerritInstanceList {
+  projectUid: string;
+  claGroupId: string;
+  instances: ProjectGerritInstance[];
+}
+
+export interface ProjectGerritInstancesReadyState {
+  kind: 'ready';
+  instances: ProjectGerritInstance[];
+  canCreate: boolean;
+  canRemove: boolean;
+}
+
+export type ProjectGerritInstancesState = { kind: 'loading' } | { kind: 'no-access' } | { kind: 'unavailable' } | ProjectGerritInstancesReadyState;
+
 export type ProjectClaPermissionKey =
   | 'claGroupView'
   | 'claGroupCreate'
