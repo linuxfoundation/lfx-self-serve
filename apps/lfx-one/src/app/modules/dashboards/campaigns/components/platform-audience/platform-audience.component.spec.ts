@@ -160,6 +160,7 @@ describe('PlatformAudienceComponent', () => {
       of({
         window: 'last_30_days',
         bucket_count: 1,
+        account_currency: 'EUR',
         approximate: true,
         buckets: [{ dimension: 'seniority', value: 'urn:li:seniority:5', impressions: 300, clicks: 3, cost_micros: 1, ctr: 0.01 }],
       })
@@ -173,7 +174,8 @@ describe('PlatformAudienceComponent', () => {
     for (const cell of cells) {
       expect(cell.textContent).toContain('≈');
     }
-    expect(text()).toContain('Spend (USD)');
+    // LinkedIn spend is in the account currency the read names (#7397), no longer a fixed USD.
+    expect(text()).toContain('Spend (EUR)');
     // The seniority URN is shown by its LinkedIn name (#7383).
     expect(q('platform-audience-row-seniority-0')!.textContent).toContain('Manager');
     expect(text()).not.toContain('urn:li:seniority:5');

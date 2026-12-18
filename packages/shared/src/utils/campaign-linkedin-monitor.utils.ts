@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { ACCOUNT_MONITOR_CURRENCY_PATTERN } from '../constants/campaign.constants';
-import { CAMPAIGN_LIVE_COST_LABELS, CAMPAIGN_SETTINGS_BID_CURRENCY_FIELD } from '../constants/campaign-optimize.constants';
+import { CAMPAIGN_SETTINGS_BID_CURRENCY_FIELD, LINKEDIN_UNNAMED_COST_LABEL } from '../constants/campaign-optimize.constants';
 import type { LinkedInLeadsRow, LinkedInLeadsSummary, LinkedInLeadsTotals } from '../interfaces/campaign.interface';
 import type { CampaignServiceSettingsReadback } from '../interfaces/campaign-optimize.interface';
 
@@ -24,13 +24,13 @@ export function linkedInCurrencyCode(value: unknown): string | null {
 
 /**
  * The live Cost counter's label for a LinkedIn campaign: the currency the metrics read names
- * (`campaign-metrics.currency`, the ad account's own), or the neutral account-currency label when it
- * names none. Not USD by default: since #825 LinkedIn's cost is `costInLocalCurrency`, so an unnamed
- * currency is the account's, whatever it is.
+ * (`campaign-metrics.currency`, the ad account's own), or "currency not reported" when it names none.
+ * An unnamed currency claims nothing: a campaign-service before #825 sends `costInUsd` with no
+ * currency, so neither USD nor "ad account currency" would be true of every unnamed amount.
  */
 export function linkedInLiveCostLabel(currency: unknown): string {
   const code = linkedInCurrencyCode(currency);
-  return code === null ? CAMPAIGN_LIVE_COST_LABELS.account : `Cost (${code})`;
+  return code === null ? LINKEDIN_UNNAMED_COST_LABEL : `Cost (${code})`;
 }
 
 /**
@@ -57,35 +57,42 @@ export function linkedInBidCurrencyWanted(campaign: { platform?: unknown; platfo
   );
 }
 
-/** One row's leads and cost per lead. A row that could not be read has neither. */
+/**
+ * One row's leads and cost per lead. A row marked failed (its budget or another read failed) keeps a
+ * lead count campaign-service still returned, but gets no cost per lead, because its spend is not
+ * trusted (lfx-v2-campaign-service#825).
+ */
 export function linkedInRowLeads(row: LinkedInLeadsRow): LinkedInLeadsSummary {
-  const leads = row.fetchFailed ? undefined : linkedInMonitorCount(row.leads);
+  const leads = linkedInMonitorCount(row.leads);
   if (leads === undefined) {
     return { leads: null, costPerLead: null };
   }
-  return { leads, costPerLead: leads > 0 ? row.spend / leads : null };
+  return { leads, costPerLead: !row.fetchFailed && leads > 0 ? row.spend / leads : null };
 }
 
 /**
  * The Leads tile: leads summed over the rows that reported them, and cost per lead as the spend of
  * THOSE rows over that sum. Never the account's total spend, which also covers rows that reported no
- * leads (and, on an account-wide read, campaigns that are not listed). `leads` is `null` when no row
- * reported the metric.
+ * leads (and, on an account-wide read, campaigns that are not listed). A failed row's leads count, but
+ * then the tile names no cost per lead, since that row's spend is not trusted. `leads` is `null` when
+ * no row reported the metric.
  */
 export function linkedInLeadsTotals(rows: readonly LinkedInLeadsRow[]): LinkedInLeadsTotals {
   let leads = 0;
   let spend = 0;
   let reportedCount = 0;
+  let failedContributes = false;
   for (const row of rows) {
     const summary = linkedInRowLeads(row);
     if (summary.leads !== null) {
       leads += summary.leads;
       spend += row.spend;
       reportedCount++;
+      failedContributes ||= row.fetchFailed === true && summary.leads > 0;
     }
   }
   if (reportedCount === 0) {
     return { leads: null, costPerLead: null, reportedCount, rowCount: rows.length };
   }
-  return { leads, costPerLead: leads > 0 ? spend / leads : null, reportedCount, rowCount: rows.length };
+  return { leads, costPerLead: leads > 0 && !failedContributes ? spend / leads : null, reportedCount, rowCount: rows.length };
 }

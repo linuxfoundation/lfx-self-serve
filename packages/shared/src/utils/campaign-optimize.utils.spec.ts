@@ -333,7 +333,7 @@ describe('buildCampaignLiveCounters', () => {
     );
     expect(buildCampaignLiveCounters(base, 'meta-ads')).toEqual(expect.objectContaining({ isEmail: false, cost: '0.00' }));
     expect(buildCampaignLiveCounters({ ...base, currency: 'EUR' }, 'linkedin-ads').costLabel).toBe('Cost (EUR)');
-    expect(buildCampaignLiveCounters(base, 'linkedin-ads').costLabel).toBe('Cost (ad account currency)');
+    expect(buildCampaignLiveCounters(base, 'linkedin-ads').costLabel).toBe('Cost (currency not reported)');
     expect(buildCampaignLiveCounters(base, 'twitter-ads').costLabel).toBe('Cost (ad account currency)');
   });
 });

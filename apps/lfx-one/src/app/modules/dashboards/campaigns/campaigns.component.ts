@@ -164,6 +164,7 @@ import { EmailBodyPreviewComponent } from '@components/email-body-preview/email-
 import { InputTextComponent } from '@components/input-text/input-text.component';
 import { RichEditorComponent } from '@components/rich-editor/rich-editor.component';
 import { CampaignKeywordTargetingService } from '@services/campaign-keyword-targeting.service';
+import { CampaignLinkedInBidCurrencyService } from '@services/campaign-linkedin-bid-currency.service';
 import { CampaignNegativeKeywordsService } from '@services/campaign-negative-keywords.service';
 import { CampaignRemovedKeywordsService } from '@services/campaign-removed-keywords.service';
 import { CampaignService } from '@services/campaign.service';
@@ -335,6 +336,7 @@ export class CampaignsComponent {
   // stays mounted across tabs, is what scopes its settled results (see `setScope`).
   private readonly negativeKeywordsService = inject(CampaignNegativeKeywordsService);
   private readonly keywordTargetingService = inject(CampaignKeywordTargetingService);
+  private readonly linkedInBidCurrencyService = inject(CampaignLinkedInBidCurrencyService);
   // Same scoping for the keywords a confirmed REMOVE deleted (see `CampaignRemovedKeywordsService`).
   private readonly removedKeywordsService = inject(CampaignRemovedKeywordsService);
   /** Dual-gated with `ServerFeatureFlag.MarketingOpsFga` — see LFXV2-2235/LFXV2-2236. */
@@ -3852,7 +3854,7 @@ export class CampaignsComponent {
     // whenever another tab is open, and a switch made there would otherwise never clear anything.
     // The brief id goes empty while a Proceed save runs (and stays empty after a failed one); the
     // service treats an empty brief as the same project's, so that is never read as a brief switch.
-    // Removed keywords are project-level, so they are scoped by the project alone.
+    // Removed keywords and LinkedIn bid currencies are project-level, so they are scoped by the project alone.
     toObservable(computed(() => `${this.activeFoundationSlug()}\u0000${this.briefPersistence().briefId ?? ''}`))
       .pipe(takeUntilDestroyed())
       .subscribe((scope) => {
@@ -3860,6 +3862,7 @@ export class CampaignsComponent {
         this.negativeKeywordsService.setScope(projectSlug, briefId);
         this.keywordTargetingService.setScope(projectSlug, briefId);
         this.removedKeywordsService.setScope(projectSlug);
+        this.linkedInBidCurrencyService.setScope(projectSlug);
       });
     this.destroyRef.onDestroy(() => {
       // Leaving the page abandons a series being written or staged: the loops re-check the
@@ -3873,6 +3876,7 @@ export class CampaignsComponent {
       this.negativeKeywordsService.releaseScope();
       this.keywordTargetingService.releaseScope();
       this.removedKeywordsService.releaseScope();
+      this.linkedInBidCurrencyService.releaseScope();
     });
 
     // Discard the persistence state when the selected foundation changes — see

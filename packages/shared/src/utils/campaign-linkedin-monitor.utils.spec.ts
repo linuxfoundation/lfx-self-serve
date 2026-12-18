@@ -44,8 +44,8 @@ describe('linkedInLiveCostLabel', () => {
   it.each([
     ['EUR', 'Cost (EUR)'],
     ['USD', 'Cost (USD)'],
-    [undefined, 'Cost (ad account currency)'],
-    ['eur', 'Cost (ad account currency)'],
+    [undefined, 'Cost (currency not reported)'],
+    ['eur', 'Cost (currency not reported)'],
   ])('labels %s as %s', (currency, expected) => {
     expect(linkedInLiveCostLabel(currency)).toBe(expected);
   });
@@ -92,7 +92,8 @@ describe('linkedInRowLeads', () => {
     ['reported leads', { spend: 120, leads: 4 }, { leads: 4, costPerLead: 30 }],
     ['a measured 0, with no cost per lead', { spend: 120, leads: 0 }, { leads: 0, costPerLead: null }],
     ['unreported leads, never 0', { spend: 120 }, { leads: null, costPerLead: null }],
-    ['a row that could not be read', { spend: 0, leads: 4, fetchFailed: true }, { leads: null, costPerLead: null }],
+    ['a failed row: its leads, but no cost per lead', { spend: 0, leads: 4, fetchFailed: true }, { leads: 4, costPerLead: null }],
+    ['a failed row with no leads reported', { spend: 0, fetchFailed: true }, { leads: null, costPerLead: null }],
   ])('reads %s', (_name, row, expected) => {
     expect(linkedInRowLeads(row)).toEqual(expected);
   });
@@ -109,10 +110,24 @@ describe('linkedInLeadsTotals', () => {
   });
 
   it('is unreported, not 0, when no row reported leads', () => {
-    expect(linkedInLeadsTotals([{ spend: 100 }, { spend: 0, leads: 2, fetchFailed: true }])).toEqual({
+    expect(linkedInLeadsTotals([{ spend: 100 }, { spend: 0, fetchFailed: true }])).toEqual({
       leads: null,
       costPerLead: null,
       reportedCount: 0,
+      rowCount: 2,
+    });
+  });
+
+  it("counts a failed row's leads but then names no cost per lead", () => {
+    expect(
+      linkedInLeadsTotals([
+        { spend: 100, leads: 4 },
+        { spend: 0, leads: 2, fetchFailed: true },
+      ])
+    ).toEqual({
+      leads: 6,
+      costPerLead: null,
+      reportedCount: 2,
       rowCount: 2,
     });
   });

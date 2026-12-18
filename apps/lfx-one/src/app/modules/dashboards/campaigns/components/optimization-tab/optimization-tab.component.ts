@@ -122,7 +122,6 @@ import {
 import {
   campaignActionItemLever,
   campaignBiddingSummary,
-  linkedInBidCurrencyFromSettings,
   linkedInBidCurrencyWanted,
   campaignMonitorActionItemManagedElsewhere,
   campaignMonitorManagedElsewhere,
@@ -144,6 +143,7 @@ import { campaignBudgetFailureOutcome } from '@shared/utils/campaign-budget-erro
 import { isDailyOnlyBudgetPlatform, readCampaignBudgetPacing } from '@shared/utils/campaign-budget-pacing.utils';
 import { classifyCampaignWriteFailure, isCampaignResumeRefusal } from '@shared/utils/campaign-write-error.utils';
 import { extractErrorMessage } from '@shared/utils/http-error.utils';
+import { CampaignLinkedInBidCurrencyService } from '@services/campaign-linkedin-bid-currency.service';
 import { CampaignKeywordTargetingService } from '@services/campaign-keyword-targeting.service';
 import { CampaignNegativeKeywordsService } from '@services/campaign-negative-keywords.service';
 import { CampaignRemovedKeywordsService } from '@services/campaign-removed-keywords.service';
@@ -196,6 +196,7 @@ export class OptimizationTabComponent implements OnInit {
   private readonly messageService = inject(MessageService);
   private readonly negativeKeywordsService = inject(CampaignNegativeKeywordsService);
   private readonly keywordTargetingService = inject(CampaignKeywordTargetingService);
+  private readonly linkedInBidCurrencyService = inject(CampaignLinkedInBidCurrencyService);
   // Both serve the finding levers' focus hand-off: `afterNextRender` needs an injector outside the
   // constructor, and the editor it focuses is rendered by this template a tick after it opens.
   private readonly injector = inject(Injector);
@@ -316,16 +317,6 @@ export class OptimizationTabComponent implements OnInit {
    * offered a form whose every submit is a 409.
    */
   protected readonly budgetPacing = signal<Partial<Record<string, CampaignBudgetPacingRead>>>({});
-
-  /**
-   * The currency each LinkedIn row bids in (#7397), per campaign id: its live `unit_cost_currency`,
-   * read once per session for a row with a bid to label, so the recorded-bidding line names the
-   * campaign's own currency. `null` when the readback reported none or failed: the line then says
-   * "in the ad account currency", never USD by default.
-   */
-  protected readonly linkedInBidCurrency = signal<Partial<Record<string, string | null>>>({});
-  /** The LinkedIn rows whose bid currency has been asked for in this (project, brief). */
-  private linkedInBidCurrencyAsked = new Set<string>();
 
   /**
    * Bid-change state, per campaign id: the budget editor's sibling write on the same row, sharing
@@ -2738,8 +2729,6 @@ export class OptimizationTabComponent implements OnInit {
         this.budgetOutcome.set({});
         this.confirmedBudget.set({});
         this.budgetPacing.set({});
-        this.linkedInBidCurrency.set({});
-        this.linkedInBidCurrencyAsked = new Set<string>();
         this.bidEditorOpen.set({});
         this.bidPending.set({});
         this.bidOutcome.set({});
@@ -3128,9 +3117,14 @@ export class OptimizationTabComponent implements OnInit {
    */
   private biddingSummaryFor(campaign: CampaignIndexDoc, confirmedBidAmount: number | null): string {
     if (confirmedBidAmount !== null) {
-      return campaignBiddingSummary(campaign.platform, 'manual', confirmedBidAmount, this.linkedInBidCurrency()[campaign.id]);
+      return campaignBiddingSummary(campaign.platform, 'manual', confirmedBidAmount, this.linkedInBidCurrencyService.currencies()[campaign.id]);
     }
-    return campaignBiddingSummary(campaign.platform, campaign.bidding_strategy, campaign.max_cpc_bid, this.linkedInBidCurrency()[campaign.id]);
+    return campaignBiddingSummary(
+      campaign.platform,
+      campaign.bidding_strategy,
+      campaign.max_cpc_bid,
+      this.linkedInBidCurrencyService.currencies()[campaign.id]
+    );
   }
 
   /**
@@ -3240,7 +3234,7 @@ export class OptimizationTabComponent implements OnInit {
 
   /**
    * Reads the bid currency of every delivered LinkedIn row that records a bid (#7397). A bridge from
-   * the input, not an `effect`, per frontend-checklist §5; each row is read once per (project, brief).
+   * the input, not an `effect`, per frontend-checklist §5; each campaign is read once while the page stays on its project.
    */
   private initLinkedInBidCurrencyReads(): void {
     toObservable(this.briefCampaigns)
@@ -3256,31 +3250,17 @@ export class OptimizationTabComponent implements OnInit {
 
   /**
    * One LinkedIn row's bid currency, from its live settings readback: a pure read, once per session.
-   * A failure is `null`, the neutral label, and is not retried until the (project, brief) changes.
+   * A failure is `null`, the label that claims no currency, and is not retried until the (project, brief) changes.
+   */
+  /**
+   * The bid currency of one LinkedIn row (#7397), read once per campaign through the page-scoped
+   * cache, so a return to this tab does not repeat the live LinkedIn reads. `null` (readback named
+   * none or failed) makes the line claim no currency ("currency not read"), never USD by default.
    */
   private readLinkedInBidCurrency(campaign: CampaignIndexDoc): void {
-    const id = campaign.id;
-    if (campaign.platform !== 'linkedin-ads' || this.linkedInBidCurrencyAsked.has(id)) {
-      return;
+    if (campaign.platform === 'linkedin-ads') {
+      this.linkedInBidCurrencyService.read(this.projectSlug(), this.briefId(), campaign.id);
     }
-    this.linkedInBidCurrencyAsked.add(id);
-    const askedIn = this.contextGeneration;
-    this.campaignService
-      .getCampaignSettings(this.projectSlug(), this.briefId(), id)
-      .pipe(
-        take(1),
-        map((readback) => linkedInBidCurrencyFromSettings(readback)),
-        catchError((error: unknown) => {
-          console.error('Failed to read the LinkedIn bid currency for the Optimize tab:', { campaignId: id, error });
-          return of(null);
-        }),
-        takeUntilDestroyed(this.destroyRef)
-      )
-      .subscribe((currency) => {
-        if (askedIn === this.contextGeneration) {
-          this.linkedInBidCurrency.update((c) => ({ ...c, [id]: currency }));
-        }
-      });
   }
 
   /** Why a Meta row's ad-set panel cannot be opened, or `''`. Only asked for offered rows. */

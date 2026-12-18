@@ -181,8 +181,8 @@ describe('campaignBiddingSummary', () => {
 
   it.each([
     ['LinkedIn in the currency it read', 'linkedin-ads', 'EUR', 'Bidding: manual · max CPC bid 2.5 EUR'],
-    ['LinkedIn with no currency read, never USD by default', 'linkedin-ads', undefined, 'Bidding: manual · max CPC bid 2.5 in the ad account currency'],
-    ['LinkedIn with a malformed currency', 'linkedin-ads', 'eur', 'Bidding: manual · max CPC bid 2.5 in the ad account currency'],
+    ['LinkedIn with no currency read, claiming none', 'linkedin-ads', undefined, 'Bidding: manual · max CPC bid 2.5 (currency not read)'],
+    ['LinkedIn with a malformed currency', 'linkedin-ads', 'eur', 'Bidding: manual · max CPC bid 2.5 (currency not read)'],
     ['another platform, whatever currency is passed', 'reddit-ads', 'EUR', 'Bidding: manual · max CPC bid 2.5 in the ad account currency'],
   ])('names a manual bid on %s', (_name, platform, currency, expected) => {
     expect(campaignBiddingSummary(platform, 'manual', 2.5, currency)).toBe(expected);

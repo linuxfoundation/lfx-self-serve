@@ -1207,9 +1207,6 @@ export class MonitoringTabComponent implements OnInit {
    */
   private linkedInLeadCells(camp: LinkedInCampaignMetrics, perLead: (n: number) => string): Pick<AccountMonitorCampaignRowView, 'leads' | 'costPerLead'> {
     const dash: MonitorCellView = { text: '—', className: 'text-gray-500' };
-    if (camp.fetchFailed) {
-      return { leads: dash, costPerLead: dash };
-    }
     const { leads, costPerLead } = linkedInRowLeads(camp);
     return {
       leads: leads === null ? { text: 'Not measured', className: 'text-gray-500' } : { text: this.formatNumber(leads), className: 'text-gray-700' },
