@@ -401,4 +401,21 @@ describe('CampaignLiveMetricsComponent (#3299)', () => {
     expect(q('optimization-campaign-live-conversion-value-c-1')).toBeNull();
     expect(q('optimization-campaign-live-roas-c-1')).toBeNull();
   });
+
+  /** #7470: Reddit's extra counters render from the helper's list; a field campaign-service left out shows nothing. */
+  it('shows the Reddit counters campaign-service sent, and none it left out', () => {
+    fixture.componentRef.setInput('platform', 'reddit-ads');
+    fixture.componentRef.setInput('briefRow', {
+      campaign_id: 'c-1',
+      platform: 'reddit-ads',
+      status: 'ok',
+      metrics: { ...METRICS, conversions_status: 'reported', conversions: 4, reach: 41_000, frequency: 2.5 },
+    } as BriefMetricsRow);
+    fixture.detectChanges();
+
+    expect(text('optimization-campaign-live-cpa-c-1')).toBe('321.14');
+    expect(text('optimization-campaign-live-reach-c-1')).toBe('41,000');
+    expect(text('optimization-campaign-live-frequency-c-1')).toBe('2.50');
+    expect(q('optimization-campaign-live-videoStarted-c-1')).toBeNull();
+  });
 });

@@ -12546,8 +12546,10 @@ export interface CampaignServiceCampaignMetrics {
    * attribution, so 0.4 of a conversion is a real value. Do not round it, and in particular do
    * not treat a value below 1 as zero.
    *
-   * ABSENT means "not measured here", which is NOT a measured 0. Meta, X, Reddit and the email
-   * channel never report a campaign-level conversion count, and Microsoft omits it whenever the
+   * ABSENT means "not measured here", which is NOT a measured 0. X and the email channel never
+   * report a campaign-level conversion count; Meta and Reddit report one only for a conversions
+   * campaign campaign-service created, while their deployment flag is on (lfx-v2-campaign-service
+   * #550, #860); and Microsoft omits it whenever the
    * ConversionsQualified column is missing or any row's cell is blank — that column is only
    * populated for accounts wired for Universal Event Tracking, and a partial column summed as
    * though it were complete would understate the campaign. So a consumer must not render an
@@ -12582,6 +12584,31 @@ export interface CampaignServiceCampaignMetrics {
    * LinkedIn when the account's currency could not be read; absence says nothing about the currency.
    */
   currency?: string;
+  /*
+   * Reddit Ads only (lfx-v2-campaign-service#871, while REDDIT_EXTENDED_METRICS_ENABLED is on). Every
+   * one is OPTIONAL and ABSENT when not measured, never a measured 0. `reach` and `frequency` are
+   * present only when Reddit's report was a single row for the window (unique users do not add up
+   * across rows); `frequency` is Reddit's own figure, never impressions over reach. The rest are sums
+   * over the report rows, absent when any row lacked the value.
+   */
+  /** Unique users who saw the ad over the window (REACH). */
+  reach?: number;
+  /** Average times each user saw the ad over the window (FREQUENCY), as Reddit reports it. */
+  frequency?: number;
+  /** Engaged clicks, such as RSVPs (ENGAGED_CLICK). */
+  engaged_clicks?: number;
+  /** Times the video began playing (VIDEO_STARTED). */
+  video_started?: number;
+  /** Times at least 3 seconds of the video played (VIDEO_WATCHED_3_SECONDS). */
+  video_watched_3_seconds?: number;
+  /** Times at least 25% of the video played. */
+  video_watched_25_percent?: number;
+  /** Times at least 50% of the video played. */
+  video_watched_50_percent?: number;
+  /** Times at least 75% of the video played. */
+  video_watched_75_percent?: number;
+  /** Times the whole video was watched. */
+  video_watched_100_percent?: number;
   email?: CampaignServiceEmailMetrics;
 }
 

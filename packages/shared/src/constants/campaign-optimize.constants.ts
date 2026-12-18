@@ -449,6 +449,23 @@ export const CAMPAIGN_LIVE_COST_LABELS = {
  */
 export const CAMPAIGN_LIVE_CONVERSION_VALUE_LABEL = 'Conv. value (ad account currency)';
 
+/**
+ * Labels for Reddit's extra live counters (#7470), in display order. CPA is cost over reported
+ * conversions, in the same unnamed ad account currency as the cost counter, so its label says so.
+ */
+export const REDDIT_LIVE_COUNTER_LABELS = {
+  cpa: 'CPA (ad account currency)',
+  reach: 'Reach',
+  frequency: 'Frequency',
+  engagedClicks: 'Engaged clicks',
+  videoStarted: 'Video starts',
+  videoWatched3Seconds: 'Watched 3s',
+  videoWatched25Percent: 'Watched 25%',
+  videoWatched50Percent: 'Watched 50%',
+  videoWatched75Percent: 'Watched 75%',
+  videoWatched100Percent: 'Watched 100%',
+} as const;
+
 /** The window a row's live counters cover, in words, keyed by campaign-service's `window`. */
 export const CAMPAIGN_LIVE_METRICS_WINDOW_PHRASES: Readonly<Record<CampaignMetricsWindow, string>> = {
   today: 'today',
