@@ -1073,11 +1073,13 @@ describe('MeetingService.getMeetingRegistrants', () => {
     });
 
     it('rejects for a strict caller instead of treating stale answers as current', async () => {
-      await expect(service.getMeetingRegistrants(req, 'meeting-1', true, undefined, true)).rejects.toThrow('meeting read unavailable');
+      await expect(service.getMeetingRegistrants(req, 'meeting-1', true, undefined, false, undefined, undefined, false, true)).rejects.toThrow(
+        'meeting read unavailable'
+      );
     });
 
-    it('keeps the answers visible for a tolerant display read', async () => {
-      const result = await service.getMeetingRegistrants(req, 'meeting-1', true);
+    it('keeps the answers visible for a display read, even one that needs the complete roster', async () => {
+      const result = await service.getMeetingRegistrants(req, 'meeting-1', true, undefined, true);
 
       expect(result[0].rsvp?.id).toBe('rsvp-1');
     });

@@ -902,6 +902,8 @@ export class MeetingService {
    *   (e.g. enforcing a size cap) rather than the true total. The returned array's length is a
    *   lower bound, not an exact count, once it exceeds `maxResults`.
    * @param allDatesOnly - Without a resolved occurrence, select only series-wide (`all`) RSVPs before choosing the newest
+   * @param strictResets - If true, throw when the meeting's response resets cannot be read, instead of treating every
+   *   answer as current. For callers that act on the answers (recipient selection), not ones that display them.
    */
   public async getMeetingRegistrants(
     req: Request,
@@ -911,7 +913,8 @@ export class MeetingService {
     failOnPartial: boolean = false,
     maxResults?: number,
     options?: ApiRequestOptions,
-    allDatesOnly: boolean = false
+    allDatesOnly: boolean = false,
+    strictResets: boolean = false
   ): Promise<MeetingRegistrant[]> {
     // Registrant records carry `parent_refs: ['meeting:<uid>']` but no indexed tags — use `parent`
     // to query parent_refs, matching the working pattern in getMeetingRsvps.
@@ -970,7 +973,7 @@ export class MeetingService {
         return null;
       }),
       // A series view with no date is never judged; every other lookup is, including a one-off meeting's single date.
-      occurrenceId || !allDatesOnly ? this.getMeetingResponseResets(req, meetingUid, failOnPartial) : Promise.resolve(NO_RESPONSE_RESETS),
+      occurrenceId || !allDatesOnly ? this.getMeetingResponseResets(req, meetingUid, strictResets) : Promise.resolve(NO_RESPONSE_RESETS),
     ]);
 
     if (rsvps === null) {
