@@ -7282,6 +7282,9 @@ export const GOOGLE_CUTOVER_ONLY_CREATE_FIELDS = [
   { field: 'sharedNegativeKeywordLists', label: 'shared negative keyword lists' },
   // `false` asks for nothing (Google Search only), like an empty list: see `unservedGoogleCriteriaField`.
   { field: 'searchPartners', label: 'Search partners' },
+  // Display optimized targeting and Performance Max final URL expansion (#7421, cs#843): `false` asks for nothing.
+  { field: 'displayOptimizedTargeting', label: 'optimized targeting' },
+  { field: 'performanceMaxFinalUrlExpansion', label: 'final URL expansion' },
   // Display placement exclusions (#462), judged in `validateDisplayTargeting`.
   { field: 'excludedPlacements', label: 'placement exclusions' },
   // The bidding plan and the per-channel creative (#3568), judged by what the cutover's own
@@ -8403,6 +8406,21 @@ export const GOOGLE_TYPED_IMAGE_PROBE_TIMEOUT_MS = 10_000;
  * upload cap: an image the library accepts for Reddit or Meta can still be too large for Google.
  */
 export const GOOGLE_CREATIVE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+
+/**
+ * The ratios an upload may be cropped to (#7459): Google's three photo shapes, 1.91:1, 1:1 and 4:5,
+ * as campaign-service states them (`demandGenImageSlots`, `performanceMaxImageSlots`,
+ * `displayImageSlots`). The 9:16 portrait and 4:1 logo slots take only an image made for them, so
+ * no crop is offered into those.
+ */
+export const GOOGLE_CROPPABLE_RATIOS: readonly (readonly [number, number])[] = [
+  [191, 100],
+  [1, 1],
+  [4, 5],
+];
+
+/** The longest side of a Google crop preview (#7459), in canvas pixels: enough to judge what the crop keeps. */
+export const GOOGLE_CREATIVE_CROP_PREVIEW_EDGE = 160;
 
 /**
  * The "at least one of" rules a channel's creative carries, which no per-field bound can state.

@@ -1,6 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { EventEmitter } from 'node:events';
+
 import type { NextFunction, Request, Response } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -76,7 +78,8 @@ function buildReq(parts: { params?: Record<string, string>; query?: Record<strin
 }
 
 function buildRes(): Response {
-  return { json: vi.fn(), status: vi.fn().mockReturnThis() } as unknown as Response;
+  // An emitter, so a test can play the browser disconnecting (`close` before the response ended).
+  return Object.assign(new EventEmitter(), { json: vi.fn(), status: vi.fn().mockReturnThis(), writableEnded: false }) as unknown as Response;
 }
 
 /** The single error passed to `next`, asserted to be a validation error on `field`. */
@@ -304,8 +307,51 @@ describe('CampaignOptimizeController per-campaign reads', () => {
 
     await controller.getCampaignSettings(buildReq({ params: { campaignId: CAMPAIGN }, query: { project: 'tlf', briefId: BRIEF } }), res, next);
 
-    expect(getCampaignSettings).toHaveBeenCalledWith(expect.anything(), { projectSlug: 'tlf', briefId: BRIEF, campaignId: CAMPAIGN });
+    expect(getCampaignSettings).toHaveBeenCalledWith(expect.anything(), { projectSlug: 'tlf', briefId: BRIEF, campaignId: CAMPAIGN }, expect.any(AbortSignal));
     expect(next).not.toHaveBeenCalled();
+  });
+
+  it('aborts the upstream settings read when the browser disconnects', async () => {
+    let upstreamSignal: AbortSignal | undefined;
+    getCampaignSettings.mockImplementation(
+      (_req: unknown, _target: unknown, signal: AbortSignal) =>
+        new Promise((_resolve, reject) => {
+          upstreamSignal = signal;
+          signal.addEventListener('abort', () => reject(new Error('aborted')));
+        })
+    );
+
+    const pending = controller.getCampaignSettings(buildReq({ params: { campaignId: CAMPAIGN }, query: { project: 'tlf', briefId: BRIEF } }), res, next);
+    (res as unknown as EventEmitter).emit('close');
+    await pending;
+
+    expect(upstreamSignal?.aborted).toBe(true);
+    // Nobody is left to answer: no error is handed on for a response that cannot be sent.
+    expect(next).not.toHaveBeenCalled();
+    expect(res.json).not.toHaveBeenCalled();
+  });
+
+  it('starts no upstream settings read when the browser left before dispatch', async () => {
+    Object.assign(res, { destroyed: true });
+
+    await controller.getCampaignSettings(buildReq({ params: { campaignId: CAMPAIGN }, query: { project: 'tlf', briefId: BRIEF } }), res, next);
+
+    expect(getCampaignSettings).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+    expect(res.json).not.toHaveBeenCalled();
+  });
+
+  it('leaves the upstream read alone once the response was sent', async () => {
+    let upstreamSignal: AbortSignal | undefined;
+    getCampaignSettings.mockImplementation(async (_req: unknown, _target: unknown, signal: AbortSignal) => {
+      upstreamSignal = signal;
+      return { platform: 'linkedin-ads', diverged_count: 0, unknown_count: 0 };
+    });
+
+    await controller.getCampaignSettings(buildReq({ params: { campaignId: CAMPAIGN }, query: { project: 'tlf', briefId: BRIEF } }), res, next);
+    (res as unknown as EventEmitter).emit('close');
+
+    expect(upstreamSignal?.aborted).toBe(false);
   });
 
   it.each([

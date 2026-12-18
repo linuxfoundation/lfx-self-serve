@@ -7,7 +7,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { openProjectIcalSubscribeDialog } from '@app/modules/committees/utils/ical-subscribe.util';
 import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
 import { Meeting, MeetingComposerContext, MeetingHomeRow, MeetingOccurrence, MeetingRsvp } from '@lfx-one/shared/interfaces';
-import { getActiveOccurrences, getPastMeetingResourceId, isPastMeetingCalendarRow, isSameOccurrenceId, selectApplicableRsvp } from '@lfx-one/shared/utils';
+import { getActiveOccurrences, getPastMeetingResourceId, isPastMeetingCalendarRow, isSameOccurrenceId, selectMeetingRsvp } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { UserService } from '@services/user.service';
 import { DialogService } from 'primeng/dynamicdialog';
@@ -168,7 +168,8 @@ function initAnsweredRows(row: MeetingHomeRow): Signal<MeetingHomeRow[]> {
             const known = subject === loadedFor ? row.meeting.my_rsvps : undefined;
             if (known) {
               return of(
-                selectApplicableRsvp(
+                selectMeetingRsvp(
+                  row.meeting,
                   row.occurrenceId,
                   known.filter((rsvp) => userService.isMeetingRsvpCurrent(rsvp, row.meeting))
                 )
@@ -183,7 +184,7 @@ function initAnsweredRows(row: MeetingHomeRow): Signal<MeetingHomeRow[]> {
     const answer = saved();
     if (answer === undefined) return [];
     const answers: MeetingRsvp[] = [...(answer ? [answer] : []), ...userService.confirmedMeetingRsvps(row.meeting.id)];
-    return [{ ...row, myRsvp: selectApplicableRsvp(row.occurrenceId, answers) }];
+    return [{ ...row, myRsvp: selectMeetingRsvp(row.meeting, row.occurrenceId, answers) }];
   });
 }
 

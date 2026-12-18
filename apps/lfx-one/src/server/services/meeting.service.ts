@@ -6,6 +6,7 @@ import {
   HTTP_HEADERS,
   IMPORT_REGISTRANTS_MAX,
   MEETING_ROLLUP_QUERY_MAX_PROJECTS,
+  NO_RESPONSE_RESETS,
   QUERY_SERVICE_FILTERS_OR_BATCH_SIZE,
   QUERY_SERVICE_MAX_PAGE_SIZE,
   QUERY_SERVICE_MAX_PAGES,
@@ -44,6 +45,7 @@ import {
   MeetingRollupFilterOptions,
   MeetingRollupFilters,
   MeetingRollupGroupOption,
+  MeetingResponseResets,
   MeetingRsvp,
   PaginatedResponse,
   PastMeeting,
@@ -74,6 +76,8 @@ import {
   mapITXResponseToMeetingRsvp,
   normalizeIndexedMeetingAiSummary,
   normalizeIndexedMeetingInviteResponses,
+  filterStaleRsvps,
+  resolveRsvpFreshnessOccurrenceId,
   selectApplicableRsvp,
   selectPrimaryPastMeetingSummary,
 } from '@lfx-one/shared/utils';
@@ -898,6 +902,8 @@ export class MeetingService {
    *   (e.g. enforcing a size cap) rather than the true total. The returned array's length is a
    *   lower bound, not an exact count, once it exceeds `maxResults`.
    * @param allDatesOnly - Without a resolved occurrence, select only series-wide (`all`) RSVPs before choosing the newest
+   * @param strictResets - If true, throw when the meeting's response resets cannot be read, instead of treating every
+   *   answer as current. For callers that act on the answers (recipient selection), not ones that display them.
    */
   public async getMeetingRegistrants(
     req: Request,
@@ -907,7 +913,8 @@ export class MeetingService {
     failOnPartial: boolean = false,
     maxResults?: number,
     options?: ApiRequestOptions,
-    allDatesOnly: boolean = false
+    allDatesOnly: boolean = false,
+    strictResets: boolean = false
   ): Promise<MeetingRegistrant[]> {
     // Registrant records carry `parent_refs: ['meeting:<uid>']` but no indexed tags — use `parent`
     // to query parent_refs, matching the working pattern in getMeetingRsvps.
@@ -950,7 +957,7 @@ export class MeetingService {
     // `getMeetingRsvps`'s independent fetch: the two walks could otherwise diverge on
     // partial-page failures, attaching RSVPs for registrants that aren't even in the roster being
     // returned (LFXV2-2078).
-    const [registrants, rsvps] = await Promise.all([
+    const [registrants, rsvps, responseResets] = await Promise.all([
       registrantsPromise,
       this.getRawMeetingRsvps(req, meetingUid, options, failOnPartial).catch((error) => {
         // A strict caller asked for a complete result and cannot tell "registrants have no RSVPs"
@@ -965,6 +972,8 @@ export class MeetingService {
         });
         return null;
       }),
+      // A series view with no date is never judged; every other lookup is, including a one-off meeting's single date.
+      occurrenceId || !allDatesOnly ? this.getMeetingResponseResets(req, meetingUid, strictResets) : Promise.resolve(NO_RESPONSE_RESETS),
     ]);
 
     if (rsvps === null) {
@@ -972,7 +981,7 @@ export class MeetingService {
     }
 
     const activeRsvps = filterRsvpsToActiveRegistrants(rsvps, registrants);
-    return attachRsvpsToRegistrants(registrants, activeRsvps, occurrenceId, allDatesOnly);
+    return attachRsvpsToRegistrants(registrants, activeRsvps, occurrenceId, allDatesOnly, responseResets.resets, responseResets.oneOffOccurrenceId);
   }
 
   /**
@@ -2152,11 +2161,14 @@ export class MeetingService {
       // responses are visible.
       // Reads only the RSVPs of these registrant rows (#6978) — they are the caller's active
       // registrations, so no full-roster filter is needed to drop stale answers.
-      const ownRsvps = await this.getMeetingRsvpsForRegistrants(
-        req,
-        meetingUid,
-        registrants.map((r) => r.uid)
-      );
+      const [ownRsvps, responseResets] = await Promise.all([
+        this.getMeetingRsvpsForRegistrants(
+          req,
+          meetingUid,
+          registrants.map((r) => r.uid)
+        ),
+        occurrenceId || !allDatesOnly ? this.getMeetingResponseResets(req, meetingUid) : Promise.resolve(NO_RESPONSE_RESETS),
+      ]);
       const requireAllDates = allDatesOnly && !occurrenceId;
       const userRsvps = ownRsvps.filter((rsvp) => !requireAllDates || rsvp.scope === 'all');
 
@@ -2167,7 +2179,7 @@ export class MeetingService {
       // resolver docs) — replacing the previous strict-equality match which
       // never fired for occurrence-scoped rows and the arbitrary
       // `userRsvps[0]` fallback which surfaced order-dependent wrong answers.
-      return selectApplicableRsvp(occurrenceId, userRsvps);
+      return selectApplicableRsvp(occurrenceId, filterStaleRsvps(userRsvps, occurrenceId ?? responseResets.oneOffOccurrenceId, responseResets.resets));
     } catch (error) {
       logger.warning(req, 'get_meeting_rsvp_for_current_user', 'Failed to fetch user RSVP, returning null', {
         meeting_id: meetingUid,
@@ -3588,5 +3600,24 @@ export class MeetingService {
       this.callerEtag(callerEtag) ||
       this.readEtag((await this.microserviceProxy.proxyRequestWithResponse<unknown>(req, 'LFX_V2_SERVICE', recordPath, 'GET')).headers);
     return etag === undefined ? undefined : { [HTTP_HEADERS.IF_MATCH]: etag };
+  }
+
+  /**
+   * Reads the meeting's `response_resets` (schedule changes that invalidate earlier RSVPs). A failed
+   * lookup yields none, so answers stay visible rather than disappearing on a transient error. A `strict` caller
+   * (one that must not act on a stale roster, such as recipient selection) gets the error instead.
+   */
+  private async getMeetingResponseResets(req: Request, meetingUid: string, strict: boolean = false): Promise<MeetingResponseResets> {
+    try {
+      const meeting = await this.getMeetingById(req, meetingUid, 'v1_meeting', { access: false });
+      return { resets: meeting.response_resets ?? [], oneOffOccurrenceId: meeting.recurrence ? undefined : resolveRsvpFreshnessOccurrenceId(meeting) };
+    } catch (error) {
+      if (strict) throw error;
+      logger.warning(req, 'get_meeting_response_resets', 'Failed to read response resets, treating RSVPs as current', {
+        meeting_id: meetingUid,
+        err: error,
+      });
+      return NO_RESPONSE_RESETS;
+    }
   }
 }

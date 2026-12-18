@@ -84,6 +84,11 @@ export function googleCreativeImageFit(
   return googleCreativeImageDrift(asset, shape) <= GOOGLE_CREATIVE_IMAGE_RATIO_TOLERANCE ? 'fits' : 'misfit';
 }
 
+/** A slot's ratio as an operator reads it: `1.91:1` for upstream's 191:100, and the lowest-terms ratio otherwise. */
+export function googleCreativeImageRatioLabel(shape: GoogleCreativeImageShape): string {
+  return shape.ratioH === 100 ? `${shape.ratioW / 100}:1` : `${shape.ratioW}:${shape.ratioH}`;
+}
+
 /**
  * A Google slot's shape as a sentence, e.g. `1.91:1 (within 1%), at least 600x314 px, up to 5 MB`.
  *
@@ -91,7 +96,7 @@ export function googleCreativeImageFit(
  * catalogue labels use; every other ratio is already in lowest terms.
  */
 export function googleCreativeImageRequirement(shape: GoogleCreativeImageShape): string {
-  const ratio = shape.ratioH === 100 ? `${shape.ratioW / 100}:1` : `${shape.ratioW}:${shape.ratioH}`;
+  const ratio = googleCreativeImageRatioLabel(shape);
   const tolerance = Math.round(GOOGLE_CREATIVE_IMAGE_RATIO_TOLERANCE * 100);
   return `${ratio} (within ${tolerance}%), at least ${shape.minWidth}x${shape.minHeight} px, up to ${GOOGLE_CREATIVE_IMAGE_MAX_BYTES / (1024 * 1024)} MB`;
 }

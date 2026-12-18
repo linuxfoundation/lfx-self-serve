@@ -25,8 +25,9 @@ import { catchError, map, of, startWith, switchMap } from 'rxjs';
  * is written or cached.
  *
  * No window is sent, so campaign-service picks the platform's default (30 days, 7 on X Ads) and the
- * counters say which one they cover. Cost carries no currency symbol; its label says USD on
- * LinkedIn (which reports `costInUsd`) and "ad account currency" elsewhere, where the read names none.
+ * counters say which one they cover. Cost carries no currency symbol; its label names the currency
+ * LinkedIn's read reports (`currency`, the ad account's own), says the currency was not reported where
+ * LinkedIn names none, and says "ad account currency" on every other platform.
  *
  * Which answer is shown: an in-flight own read always (its spinner); then whichever SETTLED last of
  * the row's own read and the brief-wide row. A tab Refresh that lands after a row's Refresh therefore

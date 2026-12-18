@@ -22,11 +22,13 @@ import { RsvpScopeModalComponent } from '@app/modules/meetings/components/rsvp-s
 import { Meeting, MeetingRsvp, MeetingRsvpSubmitError, RsvpResponse, RsvpScope, User } from '@lfx-one/shared/interfaces';
 import {
   formatMeetingOccurrenceLabel,
+  getPreviousRsvpHint,
   isMeetingInviteResponsesEnabled,
   isSameOccurrenceId,
   occurrenceIdToMs,
   resolveRsvpOccurrenceId,
-  selectApplicableRsvp,
+  selectMeetingPreviousRsvp,
+  selectMeetingRsvp,
 } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { MeetingRsvpService } from '@services/meeting-rsvp.service';
@@ -71,6 +73,11 @@ export class RsvpButtonGroupComponent {
    * Non-null resolves the answer locally with no request; null (default) fetches it.
    */
   public knownRsvps: InputSignal<MeetingRsvp[] | null> = input<MeetingRsvp[] | null>(null);
+  /**
+   * False while the answers carried on `meeting` belong to a previous viewer (an in-place subject swap), so the
+   * previous-answer hint is not taken from them. Defaults to true: a feed reloads its meetings when the viewer changes.
+   */
+  public viewerBound: InputSignal<boolean> = input<boolean>(true);
 
   // Outputs
   public readonly rsvpChanged: OutputEmitterRef<MeetingRsvp> = output<MeetingRsvp>();
@@ -97,6 +104,13 @@ export class RsvpButtonGroupComponent {
   public readonly responseLabel: Signal<string | null> = computed(() => {
     const response = this.selectedResponse();
     return response ? this.formatResponse(response) : null;
+  });
+  /** "previously X" for the date shown, from the answers the page already holds; the feed's own value when it holds none. */
+  public readonly previousHint: Signal<string> = computed(() => {
+    if (this.selectedResponse() || !this.viewerBound()) return '';
+    const meeting = this.meeting();
+    if (!meeting.my_rsvps) return getPreviousRsvpHint(meeting.my_previous_rsvp);
+    return getPreviousRsvpHint(selectMeetingPreviousRsvp(meeting, this.resolvedOccurrenceId(), meeting.my_rsvps));
   });
   public readonly responseSaved: Signal<boolean> = computed(() => !!this.confirmedRsvp() && this.currentRsvp() === this.confirmedRsvp());
   public readonly responseScopeLabel: Signal<string | null> = this.initializeResponseScopeLabel();
@@ -246,7 +260,7 @@ export class RsvpButtonGroupComponent {
           if (knownRsvps) {
             // The same selection `/rsvp/me` makes on the server, over answers the parent already has.
             const candidates = allDatesOnly ? knownRsvps.filter((rsvp) => rsvp.scope === 'all') : knownRsvps;
-            return of({ context, occurrenceId, rsvp: selectApplicableRsvp(occurrenceId, candidates) });
+            return of({ context, occurrenceId, rsvp: selectMeetingRsvp(meeting, occurrenceId, candidates) });
           }
           return this.meetingService.getMeetingRsvpForCurrentUser(meeting.id, occurrenceId, allDatesOnly).pipe(
             catchError(() => of(null)),
@@ -294,7 +308,7 @@ export class RsvpButtonGroupComponent {
           ? this.applicableRsvp(fetched.rsvp)
           : null;
       const candidates = [confirmed, ...retained, supplied, fetchedRsvp].filter((rsvp): rsvp is MeetingRsvp => !!rsvp);
-      return selectApplicableRsvp(this.resolvedOccurrenceId(), candidates);
+      return selectMeetingRsvp(this.meeting(), this.resolvedOccurrenceId(), candidates);
     });
   }
 
@@ -306,7 +320,7 @@ export class RsvpButtonGroupComponent {
     if (this.isRecurring() && !this.resolvedOccurrenceId()) {
       return rsvp.scope === 'all' ? rsvp : null;
     }
-    return selectApplicableRsvp(this.resolvedOccurrenceId(), [rsvp]);
+    return selectMeetingRsvp(this.meeting(), this.resolvedOccurrenceId(), [rsvp]);
   }
 
   private rsvpContext(): string {

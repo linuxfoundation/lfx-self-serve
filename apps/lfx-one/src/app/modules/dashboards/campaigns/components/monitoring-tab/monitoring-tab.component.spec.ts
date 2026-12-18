@@ -689,7 +689,7 @@ describe.each(['linkedin', 'reddit', 'meta'] as const)('MonitoringTabComponent â
     };
   }
 
-  function render(campaigns: Record<string, unknown>[], totalsOver: Record<string, unknown> = {}): void {
+  function render(campaigns: Record<string, unknown>[], totalsOver: Record<string, unknown> = {}, dataOver: Record<string, unknown> = {}): void {
     fixture.detectChanges();
     const instance = fixture.componentInstance as unknown as {
       selectedPlatform: { set(v: string): void };
@@ -705,6 +705,7 @@ describe.each(['linkedin', 'reddit', 'meta'] as const)('MonitoringTabComponent â
       campaigns,
       accountTotals: { spend: 412.5, impressions: 52000, clicks: 610, conversions: 14, campaignCount: campaigns.length, ...totalsOver },
       actionItems: [],
+      ...dataOver,
     };
     const target = { linkedin: instance.linkedInData, reddit: instance.redditData, meta: instance.metaData }[platform];
     target.set(data);
@@ -754,6 +755,41 @@ describe.each(['linkedin', 'reddit', 'meta'] as const)('MonitoringTabComponent â
   it.runIf(platform === 'linkedin')('shows the creative count as "Not read" when campaign-service did not read creatives', () => {
     render([campaign({ creativesMeasured: false })]);
     expect(text('linkedin-campaign-creatives')).toBe('Not read');
+  });
+
+  it.runIf(platform === 'linkedin')('shows the creative count campaign-service read, and leads with cost per lead in the row and the tile (#7397)', () => {
+    render([
+      campaign({ creativesMeasured: true, creativeCount: 0, leads: 5, spend: 100 }),
+      campaign({ campaignId: '2', creativesMeasured: false, spend: 300 }),
+    ]);
+
+    expect(text('linkedin-campaign-creatives')).toBe('0');
+    const leads = [...fixture.nativeElement.querySelectorAll('[data-testid="linkedin-campaign-leads"]')].map((n: Element) => n.textContent?.trim());
+    expect(leads).toEqual(['5', 'Not measured']);
+    expect(text('linkedin-campaign-cost-per-lead')).toBe('$20');
+    expect(text('linkedin-kpi-leads')).toBe('5');
+    expect(text('linkedin-kpi-cost-per-lead')).toBe('$20 per lead');
+    expect(text('linkedin-kpi-leads-coverage')).toBe('1 of the 2 campaigns listed reported leads');
+  });
+
+  it.runIf(platform === 'linkedin')("prints a connected account's cost per lead in its named currency, cents kept (#7397)", () => {
+    (fixture.componentInstance as unknown as { linkedInAmountsInAccountCurrency: { set(v: boolean): void } }).linkedInAmountsInAccountCurrency.set(true);
+    render([campaign({ leads: 33 })], {}, { currency: 'EUR' });
+
+    expect(text('linkedin-campaign-cost-per-lead')).toBe('â‚¬12.50');
+    expect(text('linkedin-kpi-cost-per-lead')).toBe('â‚¬12.50 per lead');
+  });
+
+  it.runIf(platform === 'linkedin')('shows no Leads tile when no campaign is listed beside account totals (#7397)', () => {
+    render([], { spend: 500, impressions: 1000 });
+    expect(el('linkedin-kpi-spend')).not.toBeNull();
+    expect(el('linkedin-kpi-leads')).toBeNull();
+  });
+
+  it.runIf(platform !== 'linkedin')('has no Leads column or tile', () => {
+    render([campaign({ leads: 5 })]);
+    expect(el(`${platform}-campaign-leads`)).toBeNull();
+    expect(el(`${platform}-kpi-leads`)).toBeNull();
   });
 
   it.runIf(platform === 'linkedin')('keeps the legacy (flag-off) creative count', () => {

@@ -3,7 +3,21 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { cdpCompanyShellEmptyState } from './cdp-company.util';
+import { cdpCompanyRedirectPage, cdpCompanyShellEmptyState } from './cdp-company.util';
+
+describe('cdpCompanyRedirectPage', () => {
+  it.each([
+    ['projects', 'projects'],
+    ['easycla', 'easycla'],
+    ['roi', 'roi'],
+    ['memberships', 'overview'],
+    ['constructor', 'overview'],
+    ['', 'overview'],
+    [undefined, 'overview'],
+  ])('keeps %j on a merge redirect as %j', (path, expected) => {
+    expect(cdpCompanyRedirectPage(path)).toBe(expected);
+  });
+});
 
 describe('cdpCompanyShellEmptyState', () => {
   it('renders "off by design" in place of a routed page the page does not mark on', () => {
