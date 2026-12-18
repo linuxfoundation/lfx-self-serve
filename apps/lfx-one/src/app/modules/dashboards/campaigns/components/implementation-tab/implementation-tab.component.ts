@@ -11207,6 +11207,10 @@ export class ImplementationTabComponent implements OnInit {
 
   /** `followMetaImageUpload`'s sibling, holding the stored image in `slotKey` once it lands. */
   private followGoogleImageUpload(upload$: Observable<CreativeAssetUploadResult>, briefId: string, fileName: string, slotKey: string): void {
+    // One listener per upload: a same-brief re-seed keeps the running one, and the draft restore then follows it
+    // again. Two listeners would each hold the image, the second in a slot a removed group has since shifted.
+    // Only this tab's listener goes; the shared upload keeps running.
+    this.googleImageUploadSub?.unsubscribe();
     this.googleImageUploadStatus.set('uploading');
     this.googleImageUploadError.set('');
     this.googleImageUploadSlot.set(slotKey);

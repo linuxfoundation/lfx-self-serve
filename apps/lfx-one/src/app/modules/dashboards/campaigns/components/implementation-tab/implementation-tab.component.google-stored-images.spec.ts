@@ -6,7 +6,7 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { CREATIVE_ASSET_WRONG_TYPE_MESSAGE, GOOGLE_ASSET_PLAN_SLOT_CONTROLS, GOOGLE_CREATIVE_FIELD_SPECS } from '@lfx-one/shared/constants';
-import type { CampaignBriefOutput, CampaignImplementationDraft } from '@lfx-one/shared/interfaces';
+import type { CampaignBriefOutput, CampaignImplementationDraft, CreativeAssetUploadResult } from '@lfx-one/shared/interfaces';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { Confirmation, ConfirmationService, MessageService } from 'primeng/api';
@@ -778,6 +778,20 @@ describe('ImplementationTabComponent google stored images', () => {
       expect(c['googleImageUploadSlot']()).toBe('');
       expect(c['googleImageUploadStatus']()).toBe('idle');
       expect(c['googleHeldImages']()[GROUP_SLOT]).toBeUndefined();
+    });
+
+    it('follows a resumed group upload once, so removing an earlier group moves its image rather than duplicating it', STATE_ONLY, async () => {
+      const upload$ = new Subject<CreativeAssetUploadResult>();
+      const { c } = await mount(true);
+      splitInto(c, 2);
+      // The upload as first followed, then followed again by the draft restore after a same-brief re-seed.
+      c['followGoogleImageUpload'](upload$, BRIEF_ID, 'l.png', 'displayAdGroups[1].logoImages');
+      c['followGoogleImageUpload'](upload$, BRIEF_ID, 'l.png', 'displayAdGroups[1].logoImages');
+      c['removeDisplayAdGroup'](0);
+      upload$.next({ id: UPLOADED, mimeType: 'image/png', byteSize: 16, checksum: 'ab', created: true });
+
+      expect(c['googleHeldImages']()['displayAdGroups[0].logoImages']).toEqual([{ id: UPLOADED, name: 'l.png', briefId: BRIEF_ID }]);
+      expect(c['googleHeldImages']()['displayAdGroups[1].logoImages']).toBeUndefined();
     });
 
     it('sends a group pick as { imageAssetId } in that group, and copies the single ad in', STATE_ONLY, async () => {
