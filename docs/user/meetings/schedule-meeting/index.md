@@ -4,7 +4,7 @@ description: How to create a project meeting in LFX Self Serve, from a quick sta
 audience: [all]
 product_area: Meetings
 tags: [meetings, schedule, create, recurring, zoom, recording, ai summary, agenda]
-last_updated: 2026-12-11
+last_updated: 2026-12-17
 intercom_collection: Meetings
 ---
 
@@ -49,7 +49,7 @@ Select **Create meeting** when you're done. If you need guests, recordings, or r
 - **Join restriction** (required):
   - **Anyone with the link**: anyone who has the meeting link can join.
   - **Invited guests only**: only invited guests can join. This makes the meeting **Restricted**.
-- **Organizer**: defaults to the meeting's creator. You can choose someone else, or enter a name and email.
+- **Organizer**: defaults to the meeting's creator. You can choose someone else by searching people in groups you can see, by name, LF username or email, or enter a name and email.
 
 A new meeting starts with nothing chosen for **Visibility** or **Join restriction**. You have to pick one option in each before you can move on with **Next** or save. Choosing the **Board** type picks **Private** and **Invited guests only** for you. Switching away from Board clears both again, so you choose them for the new type. You can still change either setting yourself any time.
 
