@@ -241,6 +241,12 @@ describe('VoteController management reads', () => {
     expect(json).not.toHaveBeenCalled();
   });
 
+  it('parses 21 repeated group keys as an array with the real Express query parser (#6971)', () => {
+    const parse = express().get('query parser fn') as (query: string) => Record<string, unknown>;
+    const groups = Array.from({ length: 21 }, (_, i) => `Synthetic Group ${i}`);
+    expect(parse(groups.map((group) => `group=${encodeURIComponent(group)}`).join('&'))['group']).toEqual(groups);
+  });
+
   it.each([
     { name: undefined, group: undefined, pollType: undefined },
     { name: 'Steering', group: 'Synthetic Board', pollType: undefined },
