@@ -18,8 +18,10 @@ import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { UiNoteComponent } from '@shared/uikit/note/note.component';
 import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
 import { UiTextareaComponent } from '@shared/uikit/textarea/textarea.component';
+import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
 
+import { ToastMessageOptions } from 'primeng/api';
 import { distinctUntilChanged, filter, skip, take } from 'rxjs';
 
 import { GroupPastBriefsComponent } from '../group-past-briefs/group-past-briefs.component';
@@ -56,6 +58,7 @@ import { WeeklyBriefCardComponent } from '../weekly-brief-card/weekly-brief-card
 export class GroupWeeklyBriefComponent extends WeeklyBriefCardComponent {
   private readonly modal = inject(UiModalService);
   private readonly drawer = inject(UiDrawerService);
+  private readonly toast = inject(UiToastService);
   private readonly briefDestroyRef = inject(DestroyRef);
   private readonly editDialog = viewChild.required<TemplateRef<unknown>>('editDialog');
   private readonly shareDialog = viewChild.required<TemplateRef<unknown>>('shareDialog');
@@ -84,10 +87,6 @@ export class GroupWeeklyBriefComponent extends WeeklyBriefCardComponent {
     () => this.emailHint() || (this.shareAccessFailed() ? 'Unable to verify sharing access. Please retry.' : '')
   );
   protected readonly slackHint: Signal<string> = this.initSlackHint();
-  /** Why menu items are disabled, listed under the brief for managers. */
-  protected readonly menuHints: Signal<string[]> = computed(() =>
-    [this.canRegenerate() ? '' : 'Weekly regeneration limit reached', this.emailHint(), this.slackShareEnabled() ? this.slackHint() : ''].filter(Boolean)
-  );
 
   public constructor() {
     super();
@@ -156,6 +155,23 @@ export class GroupWeeklyBriefComponent extends WeeklyBriefCardComponent {
     this.forcingClose = true;
     this.dialogRef?.close();
     this.forcingClose = false;
+  }
+
+  /** The meetings redesign's toast pattern: dark one-liners for success, titled toasts otherwise. */
+  protected override notify({ severity, summary = '', detail }: ToastMessageOptions): void {
+    switch (severity) {
+      case 'success':
+        this.toast.show({ variant: 'dark', message: detail || summary });
+        return;
+      case 'error':
+        this.toast.show({ variant: 'error', position: 'bottom-center', message: summary, description: detail });
+        return;
+      case 'warn':
+        this.toast.show({ variant: 'warning', position: 'bottom-center', message: summary, description: detail });
+        return;
+      default:
+        this.toast.show({ message: summary, description: detail });
+    }
   }
 
   private confirmShare(channel: GroupWeeklyBriefShareRequest['channel']): void {
@@ -246,7 +262,6 @@ export class GroupWeeklyBriefComponent extends WeeklyBriefCardComponent {
           actionVariant: 'secondary',
         };
       }
-      const throttle = this.throttle();
       return {
         ...none,
         key: 'empty',
@@ -257,7 +272,7 @@ export class GroupWeeklyBriefComponent extends WeeklyBriefCardComponent {
         actionLabel: this.canEdit() ? 'Generate Brief' : '',
         actionDisabled: !this.canGenerate(),
         action: 'generate',
-        footnote: this.canEdit() && throttle ? `${throttle.generates_used}/${throttle.generates_limit} generates used this week` : '',
+        footnote: this.canEdit() && !this.canGenerate() ? 'Weekly generate limit reached' : '',
       };
     });
   }
