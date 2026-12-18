@@ -116,6 +116,20 @@ describe('CampaignGoogleSearchAdsPanelComponent', () => {
     expect(ads.at(-1)).toEqual([]);
   });
 
+  it("offers a pin beside each line of a further ad, writes it by line, and drops a removed line's pin (#7469)", () => {
+    render({ additionalAds: [{ ...AD, headlines: ['A', 'B', 'C'] }] });
+    expect(query('implementation-google-search-ad-2-headline-pin-2')).not.toBeNull();
+    expect(query('implementation-google-search-ad-2-description-pin-0')).not.toBeNull();
+    const panel = fixture.componentInstance as unknown as Record<string, (...args: unknown[]) => void>;
+
+    panel['setPin'](0, 'headlines', 2, 'HEADLINE_1');
+    expect(ads.at(-1)?.[0].headlinePinFields).toEqual(['', '', 'HEADLINE_1']);
+
+    render({ additionalAds: ads.at(-1) });
+    panel['removeLine'](0, 'headlines', 0);
+    expect(ads.at(-1)?.[0]).toMatchObject({ headlines: ['B', 'C'], headlinePinFields: ['', 'HEADLINE_1'] });
+  });
+
   it('stops offering another headline at fifteen', () => {
     render({ additionalAds: [{ ...AD, headlines: Array.from({ length: 15 }, (_, i) => `H${i}`) }] });
 

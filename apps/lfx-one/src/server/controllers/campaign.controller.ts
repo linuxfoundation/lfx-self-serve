@@ -90,7 +90,7 @@ import {
   googleSearchAdPathsRefusal,
 } from '@lfx-one/shared/utils/campaign-google-search-ads.utils';
 import { googleKeywordBidsRefusal } from '@lfx-one/shared/utils/campaign-google-keyword-bids.utils';
-import { googleRsaPinsRefusal } from '@lfx-one/shared/utils/campaign-google-rsa-pins.utils';
+import { googleAdditionalSearchAdsPinsRefusal, googleRsaPinsRefusal } from '@lfx-one/shared/utils/campaign-google-rsa-pins.utils';
 import {
   GOOGLE_CREATIVE_WIRE_FIELDS,
   GOOGLE_DEMAND_GEN_VIDEO_WIRE_FIELDS,
@@ -230,6 +230,7 @@ import type {
   GoogleAdsRadiusUnit,
   GoogleCampaignChannel,
   GoogleRsaTextPin,
+  CampaignSearchAdRequest,
   GoogleCreativeImageRef,
   GoogleCreativeWireFields,
   GoogleDisplayAudienceLists,
@@ -9407,6 +9408,9 @@ export class CampaignController {
     if (descriptionRefusal) return { field: 'descriptions', message: descriptionRefusal };
     const adsRefusal = googleAdditionalSearchAdsRefusal(raw['additionalSearchAds']);
     if (adsRefusal) return { field: 'additionalSearchAds', message: adsRefusal };
+    // The further ads' own pins (#7469), each judged on that ad's lines.
+    const adsPinsRefusal = googleAdditionalSearchAdsPinsRefusal(raw['additionalSearchAds']);
+    if (adsPinsRefusal) return { field: 'additionalSearchAds', message: adsPinsRefusal };
     const negativesRefusal = googleCreateNegativeKeywordsRefusal(raw['negativeKeywords']);
     if (negativesRefusal) return { field: 'negativeKeywords', message: negativesRefusal };
     // The first ad's pins (G11), on the lines it sends, and each keyword's own bid (G8) under the plan's strategy.
@@ -9720,7 +9724,8 @@ export class CampaignController {
         : {
             ads: [
               { ...ad(body.headlines, body.descriptions, body.path1, body.path2), ...this.googleRsaPins(body) },
-              ...extra.map((entry) => ad(entry?.headlines, entry?.descriptions, entry?.path1, entry?.path2)),
+              // Each further ad with its own pins (#7469); an ad never inherits the first ad's.
+              ...extra.map((entry) => ({ ...ad(entry?.headlines, entry?.descriptions, entry?.path1, entry?.path2), ...this.googleRsaPins(entry) })),
             ],
           };
     out['adGroups'] =
@@ -9734,19 +9739,23 @@ export class CampaignController {
   }
 
   /**
-   * The first responsive search ad's pins (G11, lfx-v2-campaign-service#872), spread-ready: each list
-   * only when it has an entry, trimmed, so a create with no pins is the request it was before.
-   * `createCampaign` names every pin refusal first (`googleRsaPinsRefusal`).
+   * One responsive search ad's pins (G11, lfx-v2-campaign-service#872) — the first ad's on the body, or a
+   * further ad's on its entry (#7469) — spread-ready: each list only when it has an entry, trimmed, so a
+   * create with no pins is the request it was before. `createCampaign` names every pin refusal first
+   * (`googleRsaPinsRefusal`, `googleAdditionalSearchAdsPinsRefusal`).
    */
-  private googleRsaPins(body: CampaignCreateRequest): { headlinePins?: GoogleRsaTextPin[]; descriptionPins?: GoogleRsaTextPin[] } {
+  private googleRsaPins(source: Pick<CampaignSearchAdRequest, 'headlinePins' | 'descriptionPins'> | null | undefined): {
+    headlinePins?: GoogleRsaTextPin[];
+    descriptionPins?: GoogleRsaTextPin[];
+  } {
     const clean = (list: unknown): GoogleRsaTextPin[] =>
       Array.isArray(list)
         ? list
             .filter((p): p is GoogleRsaTextPin => typeof p?.text === 'string' && typeof p?.pinnedField === 'string')
             .map((p) => ({ text: googleAdsTrimSpace(p.text), pinnedField: p.pinnedField.trim().toUpperCase() }))
         : [];
-    const headlinePins = clean(body.headlinePins);
-    const descriptionPins = clean(body.descriptionPins);
+    const headlinePins = clean(source?.headlinePins);
+    const descriptionPins = clean(source?.descriptionPins);
     return { ...(headlinePins.length > 0 ? { headlinePins } : {}), ...(descriptionPins.length > 0 ? { descriptionPins } : {}) };
   }
 

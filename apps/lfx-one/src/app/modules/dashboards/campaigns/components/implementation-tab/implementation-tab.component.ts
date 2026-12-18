@@ -920,7 +920,12 @@ import {
   googleKeywordBidsInputError,
   googleKeywordsWithBids,
 } from '@lfx-one/shared/utils/campaign-google-keyword-bids.utils';
-import { googleRsaPinsPayload, googleRsaPinsRefusal } from '@lfx-one/shared/utils/campaign-google-rsa-pins.utils';
+import {
+  googleAdditionalSearchAdRequest,
+  googleAdditionalSearchAdsPinsRefusal,
+  googleRsaPinsPayload,
+  googleRsaPinsRefusal,
+} from '@lfx-one/shared/utils/campaign-google-rsa-pins.utils';
 import { googleDemandGenVideoSeedSource } from '@lfx-one/shared/utils/campaign-google-demand-gen-video-seed.utils';
 import { googleBriefBusinessNames } from '@lfx-one/shared/utils/campaign-google-business-name.utils';
 import { campaignAbandonEtag } from '@lfx-one/shared/utils/campaign-abandon.utils';
@@ -2652,7 +2657,8 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleSearchKeywordsError: Signal<string | null> = this.initGoogleSearchKeywordsError();
   /**
    * Each Search keyword's own max CPC as typed (G8, lfx-v2-campaign-service#872), keyed by
-   * `googleKeywordBidKey`; blank is unset. Cleared when a brief seeds new keywords.
+   * `googleKeywordBidKey`; blank is unset. Cleared when a brief seeds new keywords, then restored from the
+   * Implement draft (#7469).
    */
   protected readonly googleKeywordBids = signal<Record<string, string>>({});
   /** The keyword rows the bid column lists: one per keyword campaign-service would create. */
@@ -2667,7 +2673,8 @@ export class ImplementationTabComponent implements OnInit {
   });
   /**
    * The pin chosen beside each first-ad headline and description (G11), parallel to the form arrays by
-   * index, `''` for none. Cleared whenever the arrays are rebuilt from a brief or a draft.
+   * index, `''` for none. Cleared whenever the arrays are rebuilt from a brief or a draft; `applyDraft` then
+   * restores the draft's own pins over its lines (#7469).
    */
   protected readonly googleHeadlinePins = signal<string[]>([]);
   protected readonly googleDescriptionPins = signal<string[]>([]);
@@ -7258,18 +7265,22 @@ export class ImplementationTabComponent implements OnInit {
   protected onGoogleHeadlinePinChange(index: number, event: Event): void {
     const value = (event.target as HTMLSelectElement).value;
     this.googleHeadlinePins.update((pins) => Array.from({ length: Math.max(pins.length, index + 1) }, (_, i) => (i === index ? value : (pins[i] ?? ''))));
+    // Not on `campaignForm`, so its `valueChanges` never carries the pin into the draft (#7469).
+    this.emitDraft();
   }
 
   /** The pin picked beside description `index` (G11); `''` unpins it. */
   protected onGoogleDescriptionPinChange(index: number, event: Event): void {
     const value = (event.target as HTMLSelectElement).value;
     this.googleDescriptionPins.update((pins) => Array.from({ length: Math.max(pins.length, index + 1) }, (_, i) => (i === index ? value : (pins[i] ?? ''))));
+    this.emitDraft();
   }
 
   /** The bid typed beside one keyword row (G8), held under the keyword's key; blank unsets it. */
   protected onGoogleKeywordBidInput(key: string, event: Event): void {
     const value = (event.target as HTMLInputElement).value;
     this.googleKeywordBids.update((bids) => ({ ...bids, [key]: value }));
+    this.emitDraft();
   }
 
   // The three handlers below write to `campaignForm` rather than to a signal (LFXV2-3230). That
@@ -12207,6 +12218,12 @@ export class ImplementationTabComponent implements OnInit {
     if (draft.googleAdditionalSearchAds !== undefined) {
       this.googleAdditionalSearchAds.set(draft.googleAdditionalSearchAds.map((ad) => this.copySearchAd(ad)));
     }
+    // The first ad's pins (#7469), after `replaceCopyArray` above rebuilt the lines and cleared them, so each
+    // lands on the line it was chosen for. The keyword bids after `populateFromBrief` cleared them; each is
+    // keyed by its keyword, so a bid for a keyword the brief no longer has is held, not sent.
+    if (draft.googleHeadlinePins !== undefined) this.googleHeadlinePins.set([...draft.googleHeadlinePins]);
+    if (draft.googleDescriptionPins !== undefined) this.googleDescriptionPins.set([...draft.googleDescriptionPins]);
+    if (draft.googleKeywordBids !== undefined) this.googleKeywordBids.set({ ...draft.googleKeywordBids });
     if (draft.googleSearchPartners !== undefined) this.googleSearchPartners.set(draft.googleSearchPartners === true);
     if (draft.googleDisplayOptimizedTargeting !== undefined) this.googleDisplayOptimizedTargeting.set(draft.googleDisplayOptimizedTargeting === true);
     if (draft.googlePerformanceMaxFinalUrlExpansion !== undefined) {
@@ -12944,6 +12961,10 @@ export class ImplementationTabComponent implements OnInit {
       googleSearchPath1: this.googleSearchPath1(),
       googleSearchPath2: this.googleSearchPath2(),
       googleAdditionalSearchAds: this.googleAdditionalSearchAds().map((ad) => this.copySearchAd(ad)),
+      // The first ad's pins, by line, and each keyword's own bid, by keyword (#7469), so a tab switch keeps them.
+      googleHeadlinePins: [...this.googleHeadlinePins()],
+      googleDescriptionPins: [...this.googleDescriptionPins()],
+      googleKeywordBids: { ...this.googleKeywordBids() },
       googleSearchPartners: this.googleSearchPartners(),
       googleDisplayOptimizedTargeting: this.googleDisplayOptimizedTargeting(),
       googlePerformanceMaxFinalUrlExpansion: this.googlePerformanceMaxFinalUrlExpansion(),
@@ -14886,8 +14907,13 @@ export class ImplementationTabComponent implements OnInit {
     return computed(() => (this.googleSearchAdsAvailable() ? googleSearchAdPathsRefusal(this.googleSearchPath1(), this.googleSearchPath2()) : null));
   }
 
+  /** The further ads' refusal, then their pins' (#7469) judged on the entries the request sends, as the BFF judges them. */
   private initGoogleAdditionalSearchAdsError(): Signal<string | null> {
-    return computed(() => (this.googleSearchAdsAvailable() ? googleAdditionalSearchAdsRefusal(this.googleAdditionalSearchAds()) : null));
+    return computed(() => {
+      if (!this.googleSearchAdsAvailable()) return null;
+      const ads = this.googleAdditionalSearchAds();
+      return googleAdditionalSearchAdsRefusal(ads) ?? googleAdditionalSearchAdsPinsRefusal(ads.map((ad) => googleAdditionalSearchAdRequest(ad)));
+    });
   }
 
   /**
@@ -16336,7 +16362,8 @@ export class ImplementationTabComponent implements OnInit {
     if (this.googleSearchPath1().trim() !== '') payload.path1 = this.googleSearchPath1();
     if (this.googleSearchPath2().trim() !== '') payload.path2 = this.googleSearchPath2();
     const ads = this.googleAdditionalSearchAds();
-    if (ads.length > 0) payload.additionalSearchAds = ads.map((ad) => this.copySearchAd(ad));
+    // Each further ad with its own pins (#7469), when a line of it is pinned.
+    if (ads.length > 0) payload.additionalSearchAds = ads.map((ad) => googleAdditionalSearchAdRequest(ad));
     // Only `true`: absent means Google Search only upstream, as every create before the toggle.
     if (this.googleSearchPartners()) payload.searchPartners = true;
     const negatives = googleCreateNegativeKeywords(this.googleNegativeKeywordsText(), this.googleNegativeKeywordMatchType());
@@ -16359,7 +16386,15 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   private copySearchAd(ad: CampaignSearchAd): CampaignSearchAd {
-    return { headlines: [...ad.headlines], descriptions: [...ad.descriptions], path1: ad.path1 ?? '', path2: ad.path2 ?? '' };
+    return {
+      headlines: [...ad.headlines],
+      descriptions: [...ad.descriptions],
+      path1: ad.path1 ?? '',
+      path2: ad.path2 ?? '',
+      // Each line's pin (#7469), copied with its lines; absent stays absent, as on a draft saved before pins.
+      ...(ad.headlinePinFields ? { headlinePinFields: [...ad.headlinePinFields] } : {}),
+      ...(ad.descriptionPinFields ? { descriptionPinFields: [...ad.descriptionPinFields] } : {}),
+    };
   }
 
   /** Whether the dispatched Google channel (`googleBiddingChannel`, null off the campaign-service road) is in `channels`. */

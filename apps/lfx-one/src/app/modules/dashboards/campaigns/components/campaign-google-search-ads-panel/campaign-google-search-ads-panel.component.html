@@ -62,7 +62,7 @@
     <legend class="float-left mb-1 text-xs font-medium text-gray-700">More ads ({{ additionalAds().length + 1 }}/{{ maxAds }})</legend>
     <p id="google-search-ads-hint" class="text-xs text-gray-500">
       The headlines and descriptions above are ad 1. Add up to {{ maxAds - 1 }} more responsive search ads to the same ad group, each with its own copy, so
-      Google can show the one that works best.
+      Google can show the one that works best. A pin fixes a line to one position of its own ad.
     </p>
     @for (ad of additionalAds(); track $index; let i = $index) {
       <fieldset class="flex flex-col gap-3 rounded-md border border-gray-200 p-4" [attr.data-testid]="'implementation-google-search-ad-' + (i + 2)">
@@ -78,6 +78,19 @@
                 [value]="headline"
                 (valueChange)="setLine(i, 'headlines', h, $event)"
                 [attr.data-testid]="'implementation-google-search-ad-' + (i + 2) + '-headline-' + h" />
+              <!-- Pin this line to one position of this ad (G11, #7469), judged on this ad's own lines. -->
+              <lfx-ui-select
+                class="w-36"
+                size="small"
+                [ariaLabel]="'Pin ad ' + (i + 2) + ' headline ' + (h + 1)"
+                [value]="ad.headlinePinFields?.[h] || ''"
+                (valueChange)="setPin(i, 'headlines', h, $event)"
+                [attr.data-testid]="'implementation-google-search-ad-' + (i + 2) + '-headline-pin-' + h">
+                <lfx-ui-option value="" label="Any position" />
+                @for (pinField of headlinePinFields; track pinField) {
+                  <lfx-ui-option [value]="pinField" [label]="pinFieldLabels[pinField]" />
+                }
+              </lfx-ui-select>
               @if (ad.headlines.length > 1) {
                 <button
                   type="button"
@@ -115,6 +128,18 @@
                 [value]="description"
                 (valueChange)="setLine(i, 'descriptions', d, $event)"
                 [attr.data-testid]="'implementation-google-search-ad-' + (i + 2) + '-description-' + d" />
+              <lfx-ui-select
+                class="w-36"
+                size="small"
+                [ariaLabel]="'Pin ad ' + (i + 2) + ' description ' + (d + 1)"
+                [value]="ad.descriptionPinFields?.[d] || ''"
+                (valueChange)="setPin(i, 'descriptions', d, $event)"
+                [attr.data-testid]="'implementation-google-search-ad-' + (i + 2) + '-description-pin-' + d">
+                <lfx-ui-option value="" label="Any position" />
+                @for (pinField of descriptionPinFields; track pinField) {
+                  <lfx-ui-option [value]="pinField" [label]="pinFieldLabels[pinField]" />
+                }
+              </lfx-ui-select>
               @if (ad.descriptions.length > 1) {
                 <button
                   type="button"
