@@ -2262,7 +2262,12 @@ export class CampaignProxyService {
             structured,
             eventDetails ? googleBriefEventFacts(eventDetails) : undefined,
             body.programType,
-            googleFoundationBusinessName(eventDetails?.['name'], foundationSlug)
+            // The event's name as the HubSpot lookup above reads it: a refinement, or a failed extraction, has no
+            // extracted name, and the URL's slug still says KubeCon where the project slug may only say tlf.
+            googleFoundationBusinessName(
+              (eventDetails?.['name'] as string) || extractEventNameFromUrl(pageUrl || body.url) || extractEventNameFromUrl(body.url),
+              foundationSlug
+            )
           );
           // An event's countries stay in its region (#6861, B4); a course's stay global, as its LinkedIn strategy's do.
           // Without the event's details (this route's own refine mode skips extraction) the host is unknown, and the

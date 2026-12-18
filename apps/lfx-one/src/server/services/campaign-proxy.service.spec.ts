@@ -1482,11 +1482,13 @@ describe('CampaignProxyService Google extensions', () => {
           refineFeedback: 'more technical',
           previousCopy: { google_search: { headlines: ['KubeCon EU 2026'] } },
         },
-        new AbortController().signal
+        new AbortController().signal,
+        'tlf'
       ) as AsyncGenerator<{ type: string; data: unknown }>
     );
 
-    expect(events.find((e) => e.type === 'copy_structured')?.data).toEqual({ google_search: { headlines: ['KubeCon EU 2026'] } });
+    // No extraction on this path, so the business name's foundation comes from the URL's KubeCon, not the tlf project (#7401).
+    expect(events.find((e) => e.type === 'copy_structured')?.data).toEqual({ google_search: { headlines: ['KubeCon EU 2026'], business_name: 'CNCF' } });
   });
 
   it('keeps a Search-only brief Search-only on the refine endpoint', async () => {
