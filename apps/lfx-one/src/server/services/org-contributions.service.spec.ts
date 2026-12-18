@@ -19,6 +19,7 @@ vi.mock('@lfx-one/shared/utils', async () => ({
   ...(await import('../../../../../packages/shared/src/utils/org-team-members.utils')),
   ...(await import('../../../../../packages/shared/src/utils/github-url.utils')),
   ...(await import('../../../../../packages/shared/src/utils/org-scope.utils')),
+  ...(await import('../../../../../packages/shared/src/utils/object.utils')),
 }));
 vi.mock('./snowflake.service', () => ({ SnowflakeService: { getInstance: () => ({ execute }) } }));
 vi.mock('./valkey.service', () => ({ withOrgCache }));
@@ -844,5 +845,86 @@ describe('OrgContributionsService — family roll-up reads', () => {
     execute.mockRejectedValue(new Error('Warehouse timeout'));
 
     await expect(service.getFamilyContributions(req, familyOf([ACCOUNT, SIBLING]), query())).rejects.toThrow('Warehouse timeout');
+  });
+});
+
+describe('OrgContributionsService — CDP company (lfx-self-serve#6612)', () => {
+  const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+
+  it('reads the CDP tables by cdp_id with the Commits feed but no employee options, keeping only the allowed projects in every read', async () => {
+    const cdp = new OrgContributionsService('cdp');
+    await cdp.getCdpContributions(CDP_ID, query({ metric: 'code' }), ['envoy', 'envoy', 'cilium']);
+
+    expect(feedCall().sql).toContain('CDP_CODE_CONTRIBUTIONS');
+    expect(() => employeeOptionCall()).toThrow();
+    for (const call of calls()) {
+      expect(call.sql).toMatch(/CDP_CODE_(ACTIVITY_DAILY|CONTRIBUTIONS)/);
+      expect(call.sql).toContain('t.cdp_id AS account_id');
+      expect(call.sql).not.toContain(CODE_TABLE);
+      // An allowlist, so a project the tables gained after the caller's check is never read.
+      expect(call.sql).toContain('AND project_slug IN (?, ?)');
+      expect(call.sql).not.toContain('NOT IN');
+      expect(call.binds).toEqual(expect.arrayContaining([CDP_ID, 'cilium', 'envoy']));
+    }
+    expect(resolveOrgScope).not.toHaveBeenCalled();
+  });
+
+  it('applies no team-member filter: the CDP tables already leave team members out', async () => {
+    const cdp = new OrgContributionsService('cdp');
+    await cdp.getCdpContributions(CDP_ID, query({ metric: 'code', teamMembers: 'exclude' }), ['envoy']);
+
+    for (const call of calls()) {
+      expect(call.sql).not.toContain('is_cdp_team_member');
+      expect(call.sql).not.toMatch(/first_non_team/i);
+    }
+  });
+
+  it('lists only non-blank slugs, counting an unclassified row as not outside the LF', async () => {
+    const cdp = new OrgContributionsService('cdp');
+    await cdp.getCdpProjectSlugs(CDP_ID);
+
+    const [{ sql, binds }] = calls();
+    expect(sql).toContain('BOOLAND_AGG(COALESCE(is_outside_lf, FALSE))');
+    expect(sql).toContain("NULLIF(TRIM(project_slug), '') IS NOT NULL");
+    expect(binds).toEqual([CDP_ID]);
+  });
+
+  it('reads nothing for an empty allowlist', async () => {
+    const cdp = new OrgContributionsService('cdp');
+    await cdp.getCdpContributions(CDP_ID, query({ metric: 'code' }), []);
+
+    expect(calls().length).toBeGreaterThan(0);
+    for (const call of calls()) {
+      expect(call.sql).toContain('AND FALSE');
+      expect(call.sql).not.toMatch(/project_slug (NOT )?IN/);
+    }
+  });
+
+  it('keeps the account reads free of any project allowlist', async () => {
+    await service.getContributions(ACCOUNT, query({ metric: 'code' }));
+
+    for (const call of calls()) {
+      expect(call.sql).not.toMatch(/project_slug (NOT )?IN|AND FALSE/);
+    }
+  });
+
+  it('reads the CDP commits table under the commits metric', async () => {
+    const cdp = new OrgContributionsService('cdp');
+    await cdp.getCdpContributions(CDP_ID, query({ metric: 'commits' }), []);
+
+    expect(kpiCall().sql).toContain('CDP_CODE_CONTRIBUTIONS');
+    expect(repoCall().sql).toContain('CDP_CODE_CONTRIBUTIONS');
+    expect(kpiCall().sql).not.toContain(`PLATINUM_LFX_ONE.${COMMITS_TABLE}`);
+  });
+
+  it('keys the cache by the allowed projects, whatever their order', async () => {
+    const cdp = new OrgContributionsService('cdp');
+    await cdp.getCdpContributions(CDP_ID, query(), ['b', 'a']);
+    await cdp.getCdpContributions(CDP_ID, query(), ['a', 'b']);
+    await cdp.getCdpContributions(CDP_ID, query(), ['a']);
+
+    const keys = withOrgCache.mock.calls.map(([, key]) => key as string);
+    expect(keys[0]).toBe(keys[1]);
+    expect(keys[2]).not.toBe(keys[0]);
   });
 });
