@@ -11,7 +11,6 @@ import {
   MAX_ORG_TRAINING_GROUP_EMPLOYEES,
   ORG_TRAINING_FILTER_KEYS,
   ORG_TRAINING_GROUP_NONE_LABELS,
-  ORG_TRAINING_NEUTRAL_LEARNER_LABEL,
   VALKEY_CACHE,
 } from '@lfx-one/shared/constants';
 import type {
@@ -46,6 +45,7 @@ import type { Request } from 'express';
 
 import { ServiceValidationError } from '../errors';
 import { toIsoTimestamp } from '../helpers/date-format.helper';
+import { orgTrainingGroupEmployee } from '../helpers/org-training-group-employee.helper';
 import { orgPeopleKeyColumn, orgPeopleQueryOptions, orgPeopleTable } from '../helpers/org-people-source.helper';
 import {
   buildOrgTrainingPairsCte,
@@ -824,11 +824,7 @@ export class OrgLensTrainingService {
     return {
       label: countResult.rows[0]?.GROUP_LABEL ?? '',
       total: countResult.rows[0]?.TOTAL ?? 0,
-      data: namesResult.rows.map((row) => ({
-        contactId: row.CONTACT_ID,
-        name: row.NAME ?? (people === 'account' ? row.CONTACT_ID : ORG_TRAINING_NEUTRAL_LEARNER_LABEL),
-        jobTitle: row.JOB_TITLE ?? null,
-      })),
+      data: namesResult.rows.map((row, index) => orgTrainingGroupEmployee(people, row, index)),
     };
   }
 }
