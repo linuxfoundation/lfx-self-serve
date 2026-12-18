@@ -75,13 +75,14 @@
       data-testid="group-documents-empty" />
   }
 } @else {
-  <!-- data-dd-privacy="mask": rows name the people who shared each document. -->
+  <!-- data-dd-privacy="mask": rows name the people who shared each document; RUM names actions from text regardless. -->
   <lfx-ui-table
     class="[&_table]:min-w-[720px]"
     label="Documents"
     rowKey="id"
     interactive
     data-dd-privacy="mask"
+    data-dd-action-name="Open document row"
     [columns]="columns"
     [rows]="pageRows()"
     (rowActivate)="onRowActivate($event)"
@@ -128,6 +129,7 @@
     </ng-template>
     <ng-template lfxUiTableCell="actions" let-row>
       @let item = row | groupDocumentRow;
+      @let name = item.doc | documentDisplayName;
       @if (item.primary || item.manageable) {
         <lfx-ui-button
           variant="tertiary"
@@ -135,12 +137,12 @@
           icon="fa-light fa-ellipsis"
           iconOnly
           menuAlign="end"
-          [ariaLabel]="'More actions for ' + item.doc.name"
+          [ariaLabel]="'More actions for ' + name"
           [menu]="rowMenu"
           data-dd-action-name="Open document actions"
           data-testid="group-documents-row-menu" />
         <ng-template #rowMenu>
-          <lfx-ui-menu data-dd-privacy="mask" [ariaLabel]="'Actions for ' + item.doc.name">
+          <lfx-ui-menu data-dd-privacy="mask" [ariaLabel]="'Actions for ' + name">
             @if (item.primary; as action) {
               <lfx-ui-menu-item
                 [icon]="action.icon"

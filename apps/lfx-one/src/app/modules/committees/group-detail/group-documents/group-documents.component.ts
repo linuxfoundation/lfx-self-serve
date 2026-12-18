@@ -125,7 +125,7 @@ export class GroupDocumentsComponent extends CommitteeDocumentsComponent {
       .subscribe(() => {
         this.closeDialog();
         this.currentFolderUid.set(null);
-        this.onSearch('');
+        this.clearSearchNow();
         this.sourceTab.set('all');
       });
     inject(DestroyRef).onDestroy(() => this.closeDialog());
@@ -138,6 +138,13 @@ export class GroupDocumentsComponent extends CommitteeDocumentsComponent {
   protected onSearch(text: string): void {
     this.searchText.set(text);
     this.filterForm.controls.search.setValue(text);
+  }
+
+  /** Clears the search without the debounce, so the next group never filters by the last one's query. */
+  protected clearSearchNow(): void {
+    this.searchText.set('');
+    this.filterForm.controls.search.setValue('', { emitEvent: false });
+    this.clearSearch$.next('');
   }
 
   protected openFolder(doc: MyDocumentItem): void {

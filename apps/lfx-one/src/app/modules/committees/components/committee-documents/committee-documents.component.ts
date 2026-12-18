@@ -68,7 +68,7 @@ export class CommitteeDocumentsComponent {
   // === Subjects ===
   /** Emits immediately when the search box is programmatically cleared (e.g. on folder open),
    *  bypassing the 300 ms debounce so `searchQuery()` resets in the same tick. */
-  private readonly clearSearch$ = new Subject<string>();
+  protected readonly clearSearch$ = new Subject<string>();
 
   // === Writable Signals ===
   protected readonly loading = signal<boolean>(true);

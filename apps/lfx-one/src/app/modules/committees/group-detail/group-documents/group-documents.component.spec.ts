@@ -29,6 +29,7 @@ type DocumentsState = GroupDocumentsComponent & {
   askDelete: (doc: MyDocumentItem) => void;
   onView: (view: string) => void;
   onSearch: (text: string) => void;
+  searchQuery: () => string;
 };
 
 const committeeDocument = (overrides: Partial<CommitteeDocument>): CommitteeDocument => ({
@@ -150,6 +151,18 @@ describe('GroupDocumentsComponent', () => {
       state.onView('link');
 
       expect(state.page()).toBe(0);
+    });
+
+    it('clears the search at once when another group loads', async () => {
+      const state = await render(true, STATE_ONLY);
+      state.onSearch('roadmap');
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      expect(state.rows().map((r) => r.id)).toEqual(['committee_link:link-1']);
+
+      fixture.componentRef.setInput('committee', { uid: 'group-2', name: 'Outreach' } as Committee);
+      fixture.detectChanges();
+
+      expect(state.searchQuery()).toBe('');
     });
 
     it('keeps a folder with documents in it, as v1 did', async () => {
