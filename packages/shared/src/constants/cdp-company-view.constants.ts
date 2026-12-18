@@ -8,7 +8,7 @@ import type { CdpSectionKey } from '../interfaces/cdp-company.interface';
 import type {
   CdpCompanyNoAccountPage,
   CdpCompanyNoAccountPageKey,
-  CdpCompanyOffNavItem,
+  CdpCompanyNavItem,
   CdpCompanySectionMeta,
 } from '../interfaces/cdp-company-view.interface';
 
@@ -27,7 +27,7 @@ export const CDP_COMPANY_DEFAULT_SECTION: CdpSectionKey = 'overview';
  */
 export const CDP_COMPANY_ACCOUNT_PAGE_KEYS: readonly CdpSectionKey[] = ['overview', 'projects', 'people', 'contributions', 'events', 'training'];
 
-/** Navigation label, icon and page-header description of every CDP page. */
+/** Navigation label, icon and page-header description of every CDP section (EasyCLA and ROI Metrics: CDP_COMPANY_NO_ACCOUNT_PAGES). */
 export const CDP_COMPANY_SECTION_META: Record<CdpSectionKey, CdpCompanySectionMeta> = {
   overview: {
     key: 'overview',
@@ -96,7 +96,7 @@ export const CDP_COMPANY_OFF_NAV_ITEMS = {
   memberships: { key: 'memberships', label: 'Memberships', icon: 'fa-light fa-folder-bookmark' },
   initiatives: { key: 'initiatives', label: 'Crowdfunding Initiatives', icon: 'fa-light fa-box-dollar' },
   donations: { key: 'donations', label: 'Crowdfunding Donations', icon: 'fa-light fa-hand-holding-heart' },
-} as const satisfies Record<string, CdpCompanyOffNavItem>;
+} as const satisfies Record<string, CdpCompanyNavItem>;
 
 /**
  * Company Lens pages a CDP company opens, linked in their usual navigation place, that can never show anything for it:

@@ -5,13 +5,7 @@ import { isPlatformBrowser } from '@angular/common';
 import { Component, computed, DestroyRef, inject, PLATFORM_ID, signal, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, NavigationEnd, Router, RouterOutlet } from '@angular/router';
-import {
-  CDP_COMPANY_ACCOUNT_PAGE_KEYS,
-  CDP_COMPANY_DEFAULT_SECTION,
-  CDP_COMPANY_ID_PATTERN,
-  CDP_COMPANY_NO_ACCOUNT_PAGES,
-  CDP_COMPANY_ROUTE_PREFIX,
-} from '@lfx-one/shared/constants';
+import { CDP_COMPANY_ACCOUNT_PAGE_KEYS, CDP_COMPANY_ID_PATTERN, CDP_COMPANY_ROUTE_PREFIX } from '@lfx-one/shared/constants';
 import type {
   CdpCompanyPage,
   CdpCompanyRedirectTarget,
@@ -28,7 +22,7 @@ import { CdpCompanyService } from '@services/cdp-company.service';
 import { SkeletonModule } from 'primeng/skeleton';
 import { catchError, combineLatest, filter, map, Observable, of, startWith, switchMap, take, tap } from 'rxjs';
 
-import { cdpCompanyShellEmptyState, classifyCdpPageError, formatCdpCompanyMonth, isCdpSectionKey } from '../cdp-company.util';
+import { cdpCompanyRedirectPage, cdpCompanyShellEmptyState, classifyCdpPageError, formatCdpCompanyMonth, isCdpSectionKey } from '../cdp-company.util';
 
 const LOADING: CdpCompanyShellView = { state: 'loading', page: null };
 const NO_COMPANY: CdpCompanyShellView = { state: 'no-company', page: null };
@@ -177,19 +171,13 @@ export class CdpCompanyShellComponent {
     const segment = normalizeOrgSegment(target);
     let commands: string[] | null = null;
     if (redirect.kind === 'cdp' && CDP_COMPANY_ID_PATTERN.test(target)) {
-      commands = [`/${CDP_COMPANY_ROUTE_PREFIX}`, target, this.currentSection()];
+      commands = [`/${CDP_COMPANY_ROUTE_PREFIX}`, target, cdpCompanyRedirectPage(this.route.snapshot.firstChild?.routeConfig?.path)];
     } else if (redirect.kind === 'b2b' && (isOrgSlugSegment(segment) || isOrgAccountIdSegment(segment))) {
       commands = [`/${CDP_COMPANY_ROUTE_PREFIX}`, segment];
     }
     if (!commands) return of(NO_COMPANY);
     void this.router.navigate(commands, { replaceUrl: true });
     return of(LOADING);
-  }
-
-  /** The section or page on screen, so a merge redirect keeps it. */
-  private currentSection(): string {
-    const section = this.route.snapshot.firstChild?.routeConfig?.path;
-    return isCdpSectionKey(section) || (section !== undefined && Object.hasOwn(CDP_COMPANY_NO_ACCOUNT_PAGES, section)) ? section : CDP_COMPANY_DEFAULT_SECTION;
   }
 
   private settle(cdpId: string, view: CdpCompanyShellView): CdpCompanyShellView {

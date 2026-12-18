@@ -46,8 +46,8 @@ export interface CdpCompanySectionMeta {
   description: string;
 }
 
-/** A Company Lens section a CDP company never offers, greyed in its navigation. */
-export interface CdpCompanyOffNavItem {
+/** Label, icon and route key of one row of a CDP company's navigation. */
+export interface CdpCompanyNavItem {
   key: string;
   label: string;
   icon: string;

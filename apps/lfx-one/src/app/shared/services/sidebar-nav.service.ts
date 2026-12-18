@@ -33,7 +33,7 @@ import {
   SURVEY_LABEL,
   VOTE_LABEL,
 } from '@lfx-one/shared/constants';
-import { CdpCompanyOffNavItem, CdpSectionKey, PersonaApiResponse, SidebarMenuItem } from '@lfx-one/shared/interfaces';
+import { CdpCompanyNavItem, CdpSectionKey, PersonaApiResponse, SidebarMenuItem } from '@lfx-one/shared/interfaces';
 import { isFormationStageGate } from '@lfx-one/shared/utils';
 import { AccountContextService } from '@services/account-context.service';
 import { AnalyticsService } from '@services/analytics.service';
@@ -289,14 +289,14 @@ export class SidebarNavService {
     if (page.state !== 'ok') return [];
     const base = `/${CDP_COMPANY_ROUTE_PREFIX}/${context.cdpId}`;
     const on = new Set(page.sections.filter((section) => section.state === 'on').map((section) => section.key));
-    const off = (item: CdpCompanyOffNavItem): SidebarMenuItem => ({
+    const off = (item: CdpCompanyNavItem): SidebarMenuItem => ({
       label: item.label,
       icon: item.icon,
       disabled: true,
       disabledReason: CDP_COMPANY_OFF_BY_DESIGN_REASON,
       testId: `sidebar-cdp-off-${item.key}`,
     });
-    const link = (item: CdpCompanyOffNavItem): SidebarMenuItem => ({
+    const link = (item: CdpCompanyNavItem): SidebarMenuItem => ({
       label: item.label,
       icon: item.icon,
       routerLink: `${base}/${item.key}`,
