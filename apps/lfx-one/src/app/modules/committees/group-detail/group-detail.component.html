@@ -409,6 +409,21 @@
   }
 </div>
 
+<ng-template #voteMethodsMenu>
+  <lfx-ui-menu ariaLabel="Voting method" data-testid="group-detail-add-vote-menu">
+    @for (method of voteMethods; track method.value) {
+      <lfx-ui-menu-item
+        [icon]="method.icon"
+        [disabled]="!!method.disabled"
+        disabledReason="Coming soon"
+        (triggered)="createVote(method.value)"
+        [attr.data-testid]="'group-detail-add-vote-' + method.value"
+        >{{ voteMethodLabel(method) }}</lfx-ui-menu-item
+      >
+    }
+  </lfx-ui-menu>
+</ng-template>
+
 <ng-template #addMenu>
   <lfx-ui-menu ariaLabel="Add or create" data-testid="group-detail-add-menu">
     @if (canAddMember()) {
@@ -424,7 +439,9 @@
     }
     <lfx-ui-menu-item icon="fa-light fa-calendar-plus" (triggered)="createMeeting()" data-testid="group-detail-add-meeting">Create Meeting</lfx-ui-menu-item>
     @if (committee()?.enable_voting) {
-      <lfx-ui-menu-item icon="fa-light fa-check-to-slot" (triggered)="createVote()" data-testid="group-detail-add-vote">Create Vote</lfx-ui-menu-item>
+      <lfx-ui-menu-item icon="fa-light fa-check-to-slot" [cdkMenuTriggerFor]="voteMethodsMenu" data-testid="group-detail-add-vote"
+        >Create Vote</lfx-ui-menu-item
+      >
     }
     <lfx-ui-menu-item icon="fa-light fa-clipboard-list" (triggered)="createSurvey()" data-testid="group-detail-add-survey">Create Survey</lfx-ui-menu-item>
     <lfx-ui-menu-separator />

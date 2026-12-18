@@ -5,6 +5,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, NavigationStart, Router } from '@angular/router';
 import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
+import { PollType } from '@lfx-one/shared/enums';
 import type { Committee, GroupDetailTypeBadge, Meeting, Survey, UiTabItem } from '@lfx-one/shared/interfaces';
 import { CommitteeJoinApplicationSessionService } from '@services/committee-join-application-session.service';
 import { CommitteeService } from '@services/committee.service';
@@ -40,7 +41,7 @@ interface GroupDetailState {
   deleteName: { set: (value: string) => void };
   delete: () => void;
   createMeeting: () => void;
-  createVote: () => void;
+  createVote: (pollType: PollType) => void;
   createSurvey: () => void;
   addDocument: (mode: 'file' | 'link') => void;
   deleteSurvey: (survey: Survey) => void;
@@ -308,8 +309,10 @@ describe('GroupDetailComponent', () => {
     page.createMeeting();
     expect(composerOpen).toHaveBeenCalledWith({ mode: 'create', committeeUid: 'group-1', projectUid: 'project-1' });
 
-    page.createVote();
-    expect(navigate).toHaveBeenLastCalledWith(['/votes', 'create'], { queryParams: expect.objectContaining({ committee_uid: 'group-1' }) });
+    page.createVote(PollType.MAJORITY);
+    expect(navigate).toHaveBeenLastCalledWith(['/votes', 'create'], {
+      queryParams: expect.objectContaining({ committee_uid: 'group-1', poll_type: PollType.MAJORITY }),
+    });
 
     page.createSurvey();
     expect(navigate).toHaveBeenLastCalledWith(['/surveys', 'create'], { queryParams: expect.objectContaining({ committee_uid: 'group-1' }) });
@@ -329,7 +332,7 @@ describe('GroupDetailComponent', () => {
     probeCommittee.mockReturnValue(fresh);
     const page = create({ writer: true });
 
-    state(page).createVote();
+    state(page).createVote(PollType.GENERIC);
     current = { ...base, uid: 'group-2', writer: true } as Committee;
     paramMap.next(convertToParamMap({ id: 'group-2' }));
     TestBed.tick();
@@ -359,7 +362,7 @@ describe('GroupDetailComponent', () => {
     paramMap.next(convertToParamMap({ id: 'tsc' }));
     const page = create({ writer: true, sso_group_name: 'tsc' });
 
-    state(page).createVote();
+    state(page).createVote(PollType.GENERIC);
     paramMap.next(convertToParamMap({ id: 'group-1' }));
     TestBed.tick();
     fresh.next({ ...base, writer: true });

@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { CdkMenuTrigger } from '@angular/cdk/menu';
 import { type Meta, moduleMetadata, type StoryObj } from '@storybook/angular';
 
 import { UiButtonComponent } from '../button/button.component';
@@ -14,7 +15,9 @@ const meta: Meta<UiMenuComponent> = {
   title: 'Uikit/Menu',
   component: UiMenuComponent,
   subcomponents: { UiMenuItemComponent, UiMenuGroupComponent, UiMenuSeparatorComponent },
-  decorators: [moduleMetadata({ imports: [UiButtonComponent, UiMenuComponent, UiMenuItemComponent, UiMenuGroupComponent, UiMenuSeparatorComponent] })],
+  decorators: [
+    moduleMetadata({ imports: [CdkMenuTrigger, UiButtonComponent, UiMenuComponent, UiMenuItemComponent, UiMenuGroupComponent, UiMenuSeparatorComponent] }),
+  ],
   parameters: { layout: 'padded' },
   args: { ariaLabel: 'Project actions' },
   // Aliased CDK menu item inputs and output; Compodoc cannot see host-directive aliases.
@@ -75,6 +78,26 @@ export const ItemVariants: Story = {
           </lfx-ui-menu-group>
           <lfx-ui-menu-separator />
           <lfx-ui-menu-item variant="danger" icon="fa-light fa-trash-can">Delete Project</lfx-ui-menu-item>
+        </lfx-ui-menu>
+      </ng-template>`,
+  }),
+};
+
+/** A submenu: `cdkMenuTriggerFor` on an item opens another menu beside it, on hover, click or ArrowRight. */
+export const Submenu: Story = {
+  render: () => ({
+    template: `
+      <lfx-ui-button size="large" variant="secondary" trailingIcon="fa-light fa-chevron-down" [menu]="menu">Create</lfx-ui-button>
+      <ng-template #menu>
+        <lfx-ui-menu ariaLabel="Create">
+          <lfx-ui-menu-item icon="fa-light fa-calendar-plus">Meeting</lfx-ui-menu-item>
+          <lfx-ui-menu-item icon="fa-light fa-check-to-slot" [cdkMenuTriggerFor]="methods">Vote</lfx-ui-menu-item>
+        </lfx-ui-menu>
+      </ng-template>
+      <ng-template #methods>
+        <lfx-ui-menu ariaLabel="Voting method">
+          <lfx-ui-menu-item>Plurality vote</lfx-ui-menu-item>
+          <lfx-ui-menu-item>Majority vote</lfx-ui-menu-item>
         </lfx-ui-menu>
       </ng-template>`,
   }),
