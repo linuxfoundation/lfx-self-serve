@@ -144,6 +144,8 @@ const GITLAB_GROUP: ProjectGitlabGroup = {
   ownedByProject: true,
   installUrl: null,
   repositories: [],
+  autoEnabledClaGroupId: '',
+  autoEnabledClaGroupName: '',
 };
 
 const ACCESS: ProjectClaAccess = {

@@ -128,6 +128,30 @@
               }
               @if (row.ownedByProject && row.rowState === 'installed') {
                 <div class="flex w-full flex-col gap-2" [attr.data-testid]="'project-gitlab-group-repos-' + row.fullPath">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <lfx-tag
+                        [value]="row.autoEnableLabel"
+                        [severity]="row.autoEnabled ? 'success' : 'secondary'"
+                        [rounded]="true"
+                        [attr.data-testid]="'project-gitlab-group-auto-enable-' + row.fullPath" />
+                      <lfx-tag
+                        [value]="row.branchProtectionLabel"
+                        [severity]="row.branchProtectionEnabled ? 'success' : 'secondary'"
+                        [rounded]="true"
+                        [attr.data-testid]="'project-gitlab-group-branch-protection-' + row.fullPath" />
+                    </div>
+                    @if (canConfigure()) {
+                      <lfx-button
+                        [label]="copy.additionalSettings"
+                        icon="fa-light fa-gear"
+                        size="small"
+                        severity="secondary"
+                        [outlined]="true"
+                        (onClick)="openSettings(row)"
+                        [attr.data-testid]="'project-gitlab-group-settings-' + row.fullPath" />
+                    }
+                  </div>
                   <p class="text-sm text-gray-500">{{ copy.enforceHint }}</p>
                   @if (row.repositoryRows.length > 0) {
                     <ul class="flex flex-col divide-y divide-gray-100" [attr.aria-label]="copy.repositoriesTitle + ' gitlab.com/' + row.fullPath">
@@ -188,6 +212,19 @@
                   } @else {
                     <p class="text-sm text-gray-500" [attr.data-testid]="'project-gitlab-group-repos-empty-' + row.fullPath">{{ copy.noRepositories }}</p>
                   }
+                </div>
+              }
+              @if (row.ownedByProject && canDisassociate()) {
+                <div class="w-full">
+                  <lfx-button
+                    [label]="copy.disassociate"
+                    icon="fa-light fa-link-slash"
+                    size="small"
+                    severity="danger"
+                    [text]="true"
+                    [disabled]="enforcing()"
+                    (onClick)="disassociate(row)"
+                    [attr.data-testid]="'project-gitlab-group-disassociate-' + row.fullPath" />
                 </div>
               }
             </li>

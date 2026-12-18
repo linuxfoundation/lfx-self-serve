@@ -1579,6 +1579,8 @@ export interface ProjectGithubOrganizationRow extends ProjectGithubOrganization 
   rowState: ProjectGithubOrganizationRowState;
   repositoryLabel: string;
   installLabel: string;
+  autoEnableLabel: string;
+  branchProtectionLabel: string;
   repositoryRows: ProjectGitlabRepositoryRow[];
 }
 
@@ -1620,6 +1622,7 @@ export interface ProjectGithubEnforceAllPlan {
 
 export interface ProjectGithubOrgSettingsDialogData {
   organizationName: string;
+  host?: string;
   config: ProjectGithubOrganizationConfig;
   save: (config: ProjectGithubOrganizationConfig) => Observable<void>;
 }
@@ -1639,6 +1642,8 @@ export interface ProjectGitlabGroup {
   installed: boolean;
   connectionStatus: ProjectGithubConnectionStatus;
   autoEnabled: boolean;
+  autoEnabledClaGroupId: string;
+  autoEnabledClaGroupName: string;
   branchProtectionEnabled: boolean;
   repositoryCount: number;
   ownedByProject: boolean;
@@ -1687,6 +1692,8 @@ export interface ProjectGitlabGroupsReadyState {
   groups: ProjectGitlabGroup[];
   canCreate: boolean;
   canEnforce: boolean;
+  canConfigure: boolean;
+  canDisassociate: boolean;
 }
 
 export type ProjectGitlabGroupsState = { kind: 'loading' } | { kind: 'no-access' } | { kind: 'unavailable' } | ProjectGitlabGroupsReadyState;

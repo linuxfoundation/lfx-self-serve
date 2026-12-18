@@ -1,7 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { GITHUB_CONNECTION_STATUSES, PROJECT_CLA_ERROR_CODES, PROJECT_CLA_ERROR_MESSAGES, SALESFORCE_ID_PATTERN } from '@lfx-one/shared/constants';
+import {
+  GITHUB_CONNECTION_STATUSES,
+  PROJECT_CLA_ERROR_CODES,
+  PROJECT_CLA_ERROR_MESSAGES,
+  PROJECT_GITLAB_GROUP_COPY,
+  SALESFORCE_ID_PATTERN,
+} from '@lfx-one/shared/constants';
 import type {
   ProjectClaGroup,
   ProjectClaGroupDetail,
@@ -186,6 +192,8 @@ export function toProjectGitlabGroup(org: EasyClaProjectGitlabOrganization, proj
     installed: connectionStatus !== 'no_connection',
     connectionStatus,
     autoEnabled: org.auto_enabled ?? false,
+    autoEnabledClaGroupId: ownedByProject ? (org.auto_enable_cla_group_id ?? '') : '',
+    autoEnabledClaGroupName: ownedByProject ? (org.auto_enabled_cla_group_name ?? '') : '',
     branchProtectionEnabled: org.branch_protection_enabled ?? false,
     repositoryCount: (org.repositories ?? []).length,
     ownedByProject,
@@ -511,7 +519,7 @@ export class ProjectClaService {
 
   public async setGitlabRepositoriesEnforced(req: Request, projectSfid: string, claGroupId: string, gitlabIds: string[], enforced: boolean): Promise<void> {
     const operation = enforced ? 'enforce_project_gitlab_repositories' : 'unenforce_project_gitlab_repositories';
-    if (!(await this.projectClaAccessService.canEnforceGitlabRepositories(req, projectSfid))) {
+    if (!(await this.projectClaAccessService.hasGitlabPermission(req, projectSfid, 'gitlabRepositoriesUpdate'))) {
       throw gitlabForbidden(operation, 'Failed to update GitLab repositories: ACS does not allow updating GitLab repositories');
     }
 
@@ -541,13 +549,80 @@ export class ProjectClaService {
     }
     if (ids.length === 0) return;
 
-    try {
-      await gatewayFetch<unknown>(req, `${claServiceBaseUrl(SERVICE)}/v4/project/${encodeURIComponent(projectSfid)}/gitlab/repositories`, {
+    await this.writeGitlab(req, operation, 'Failed to update CLA enforcement on GitLab repositories', `${this.gitlabProjectUrl(projectSfid)}/repositories`, {
+      method: 'PUT',
+      body: enforced ? { cla_group_id: claGroupId, enroll: ids } : { cla_group_id: claGroupId, unenroll: ids },
+    });
+  }
+
+  public async updateGitlabGroupConfig(
+    req: Request,
+    projectSfid: string,
+    claGroupId: string,
+    groupId: number,
+    config: ProjectGithubOrganizationConfig
+  ): Promise<void> {
+    const operation = 'update_project_gitlab_group_config';
+    if (!(await this.projectClaAccessService.hasGitlabPermission(req, projectSfid, 'gitlabOrganizationsConfigure'))) {
+      throw gitlabForbidden(operation, 'Failed to update GitLab group settings: ACS does not allow configuring GitLab groups');
+    }
+    const group = await this.findOwnedGitlabGroup(req, projectSfid, groupId, operation);
+    // Turning auto-enable on is what points it at this CLA Group. Saving other settings keeps the group it already has.
+    const autoEnabledClaGroupId = config.autoEnabled && !group.autoEnabled ? claGroupId : group.autoEnabledClaGroupId || claGroupId;
+    // Settings go through the group's config endpoint: adding the group again would reset them.
+    await this.writeGitlab(req, operation, 'Failed to update GitLab group settings', `${this.gitlabProjectUrl(projectSfid)}/group/${groupId}/config`, {
+      method: 'PUT',
+      body: { auto_enabled: config.autoEnabled, auto_enabled_cla_group_id: autoEnabledClaGroupId, branch_protection_enabled: config.branchProtectionEnabled },
+    });
+  }
+
+  public async disassociateGitlabGroup(req: Request, projectSfid: string, groupId: number): Promise<void> {
+    const operation = 'disassociate_project_gitlab_group';
+    if (!(await this.projectClaAccessService.hasGitlabPermission(req, projectSfid, 'gitlabOrganizationDelete'))) {
+      throw gitlabForbidden(operation, 'Failed to disassociate GitLab group: ACS does not allow removing GitLab groups');
+    }
+    const group = await this.findOwnedGitlabGroup(req, projectSfid, groupId, operation);
+    const block = githubOrgDisassociateBlock(group.repositories, PROJECT_GITLAB_GROUP_COPY.disassociateBlocked);
+    if (block) {
+      throw new MicroserviceError('GitLab group still has enforced repositories', 409, PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories, {
         operation,
         service: SERVICE,
-        method: 'PUT',
-        body: enforced ? { cla_group_id: claGroupId, enroll: ids } : { cla_group_id: claGroupId, unenroll: ids },
-        errorMessage: 'Failed to update CLA enforcement on GitLab repositories',
+        clientMessage: block,
+      });
+    }
+    await this.writeGitlab(
+      req,
+      operation,
+      'Failed to disassociate GitLab group',
+      `${this.gitlabProjectUrl(projectSfid)}/organization?organization_full_path=${encodeURIComponent(group.fullPath)}`,
+      { method: 'DELETE' }
+    );
+  }
+
+  private async findOwnedGitlabGroup(req: Request, projectSfid: string, groupId: number, operation: string): Promise<ProjectGitlabGroup> {
+    const org = (await this.fetchGitlabOrganizations(req, projectSfid, operation)).find(
+      (candidate) => candidate.project_sfid === projectSfid && candidate.organization_external_id === groupId
+    );
+    if (!org) {
+      throw new ResourceNotFoundError('GitLab group in this project', String(groupId), { operation, service: SERVICE, code: PROJECT_CLA_ERROR_CODES.notFound });
+    }
+    return toProjectGitlabGroup(org, projectSfid, false);
+  }
+
+  private async writeGitlab(
+    req: Request,
+    operation: string,
+    errorMessage: string,
+    url: string,
+    request: { method: 'PUT' | 'DELETE'; body?: unknown }
+  ): Promise<void> {
+    try {
+      await gatewayFetch<unknown>(req, url, {
+        operation,
+        service: SERVICE,
+        method: request.method,
+        body: request.body,
+        errorMessage,
         errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
         redactResponseBodyFromLogs: true,
         acceptEmptyBody: true,
@@ -586,8 +661,12 @@ export class ProjectClaService {
     return (upstream?.list ?? []).filter((org) => !!org.organization_full_path);
   }
 
+  private gitlabProjectUrl(projectSfid: string): string {
+    return `${claServiceBaseUrl(SERVICE)}/v4/project/${encodeURIComponent(projectSfid)}/gitlab`;
+  }
+
   private gitlabOrganizationsUrl(projectSfid: string): string {
-    return `${claServiceBaseUrl(SERVICE)}/v4/project/${encodeURIComponent(projectSfid)}/gitlab/organizations`;
+    return `${this.gitlabProjectUrl(projectSfid)}/organizations`;
   }
 
   private async findGithubOrganization(req: Request, projectSfid: string, organizationName: string, operation: string): Promise<ProjectGithubOrganization> {

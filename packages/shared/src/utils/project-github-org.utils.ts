@@ -79,11 +79,12 @@ function canUnenforce(state: ProjectGithubRepositoryRowState, enforced: boolean)
   return state === 'enforced' || (state === 'unreachable' && enforced);
 }
 
-export function githubOrgDisassociateBlock(repositories: Pick<ProjectGithubRepository, 'enforced' | 'ownership'>[]): string {
+export function githubOrgDisassociateBlock(
+  repositories: Pick<ProjectGithubRepository, 'enforced' | 'ownership'>[],
+  blocked: string = PROJECT_GITHUB_REPO_COPY.disassociateBlocked
+): string {
   const enforced = repositories.filter((repository) => repository.enforced);
   if (enforced.length === 0) return '';
   const elsewhere = enforced.some((repository) => repository.ownership === 'other-project');
-  return elsewhere
-    ? `${PROJECT_GITHUB_REPO_COPY.disassociateBlocked} ${PROJECT_GITHUB_REPO_COPY.disassociateBlockedOtherProject}`
-    : PROJECT_GITHUB_REPO_COPY.disassociateBlocked;
+  return elsewhere ? `${blocked} ${PROJECT_GITHUB_REPO_COPY.disassociateBlockedOtherProject}` : blocked;
 }

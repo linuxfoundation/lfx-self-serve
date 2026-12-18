@@ -55,6 +55,22 @@ function gitlabIdsFrom(raw: unknown, operation: string): string[] {
   return ids as string[];
 }
 
+function gitlabGroupIdFrom(raw: unknown, operation: string): number {
+  const id = typeof raw === 'string' && GITHUB_REPOSITORY_ID_PATTERN.test(raw) ? Number(raw) : 0;
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    throw ServiceValidationError.forField('groupId', 'Invalid GitLab group id', { operation });
+  }
+  return id;
+}
+
+function githubConfigFrom(raw: unknown, operation: string): ProjectGithubOrganizationConfig {
+  const body = raw as Partial<ProjectGithubOrganizationConfig> | undefined;
+  if (typeof body?.autoEnabled !== 'boolean' || typeof body.branchProtectionEnabled !== 'boolean') {
+    throw ServiceValidationError.forField('autoEnabled', 'autoEnabled and branchProtectionEnabled must be booleans', { operation });
+  }
+  return { autoEnabled: body.autoEnabled, branchProtectionEnabled: body.branchProtectionEnabled };
+}
+
 function toSnakeConfig(config: ProjectGithubOrganizationConfig): { auto_enabled: boolean; branch_protection_enabled: boolean } {
   return { auto_enabled: config.autoEnabled, branch_protection_enabled: config.branchProtectionEnabled };
 }
@@ -203,6 +219,47 @@ export class ProjectClasController {
         enforced: body.enforced,
         repository_count: gitlabIds.length,
       });
+      res.status(204).end();
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async updateGitlabGroupConfig(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'update_project_gitlab_group_config';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
+      const summary = res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary;
+      const groupId = gitlabGroupIdFrom(req.params['groupId'], operation);
+      const config = githubConfigFrom(req.body, operation);
+
+      await this.projectClaService.updateGitlabGroupConfig(req, projectSfid, summary.cla_group_id ?? '', groupId, config);
+
+      logger.success(req, operation, startTime, {
+        project_uid: req.params['projectUid'],
+        cla_group_id: summary.cla_group_id,
+        group_id: groupId,
+        ...toSnakeConfig(config),
+      });
+      res.status(204).end();
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async disassociateGitlabGroup(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'disassociate_project_gitlab_group';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
+      const groupId = gitlabGroupIdFrom(req.params['groupId'], operation);
+
+      await this.projectClaService.disassociateGitlabGroup(req, projectSfid, groupId);
+
+      logger.success(req, operation, startTime, { project_uid: req.params['projectUid'], group_id: groupId });
       res.status(204).end();
     } catch (error: unknown) {
       next(error);

@@ -33,6 +33,10 @@ router.put('/cla-groups/:claGroupId/github/organizations/:organizationName/confi
 );
 router.get('/gitlab/groups', (req, res, next) => projectClasController.listGitlabGroups(req, res, next));
 router.post('/gitlab/groups', (req, res, next) => projectClasController.addGitlabGroup(req, res, next));
+router.delete('/gitlab/groups/:groupId', (req, res, next) => projectClasController.disassociateGitlabGroup(req, res, next));
+router.put('/cla-groups/:claGroupId/gitlab/groups/:groupId/config', requireProjectClaGroup, (req, res, next) =>
+  projectClasController.updateGitlabGroupConfig(req, res, next)
+);
 router.put('/cla-groups/:claGroupId/gitlab/repositories', requireProjectClaGroup, (req, res, next) =>
   projectClasController.setGitlabRepositoriesEnforced(req, res, next)
 );

@@ -35,6 +35,7 @@ export class ProjectGithubOrgSettingsDialogComponent {
 
   protected readonly copy = PROJECT_GITHUB_REPO_COPY;
   protected readonly organizationName = this.dialogConfig.data?.organizationName ?? '';
+  protected readonly host = this.dialogConfig.data?.host ?? 'github.com';
   private readonly initial: ProjectGithubOrganizationConfig = this.dialogConfig.data?.config ?? { autoEnabled: false, branchProtectionEnabled: false };
 
   protected readonly form = new FormGroup({

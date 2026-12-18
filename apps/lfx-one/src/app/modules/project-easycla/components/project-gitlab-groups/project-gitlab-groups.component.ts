@@ -5,9 +5,23 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup } from '@angular/forms';
-import { PROJECT_GITLAB_GROUP_COPY, PROJECT_GITLAB_GROUPS_LOADING_STATE as LOADING } from '@lfx-one/shared/constants';
-import type { ProjectGitlabGroup, ProjectGitlabGroupRow, ProjectGitlabGroupsState, ProjectGitlabRepositoryRow } from '@lfx-one/shared/interfaces';
-import { githubRepoLockReason, githubRepoRowState, gitlabGroupPathFromUrl, gitlabGroupRowState, isSameGitlabGroupPath } from '@lfx-one/shared/utils';
+import { PROJECT_CLA_ERROR_CODES, PROJECT_GITLAB_GROUP_COPY, PROJECT_GITLAB_GROUPS_LOADING_STATE as LOADING } from '@lfx-one/shared/constants';
+import type {
+  ProjectGithubOrganizationConfig,
+  ProjectGitlabGroup,
+  ProjectGitlabGroupRow,
+  ProjectGitlabGroupsState,
+  ProjectGitlabRepositoryRow,
+} from '@lfx-one/shared/interfaces';
+import {
+  githubOrgDisassociateBlock,
+  githubRepoLockReason,
+  githubRepoRowState,
+  gitlabGroupPathFromUrl,
+  gitlabGroupRowState,
+  isSameClaGroup,
+  isSameGitlabGroupPath,
+} from '@lfx-one/shared/utils';
 import { ButtonComponent } from '@components/button/button.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
 import { TagComponent } from '@components/tag/tag.component';
@@ -17,9 +31,13 @@ import { UserService } from '@services/user.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { catchError, map, Observable, of, startWith, switchMap, take } from 'rxjs';
+import { catchError, filter, map, Observable, of, startWith, switchMap, take } from 'rxjs';
 
 import { gitlabGroupAddErrorCopy } from '../../project-easycla.utils';
+import {
+  ProjectGithubOrgSettingsDialogComponent,
+  projectGithubOrgSettingsDialogConfig,
+} from '../project-github-org-settings-dialog/project-github-org-settings-dialog.component';
 import {
   ProjectGitlabInstallDialogComponent,
   projectGitlabInstallDialogConfig,
@@ -58,6 +76,8 @@ export class ProjectGitlabGroupsComponent {
   protected readonly rows = computed((): ProjectGitlabGroupRow[] => this.initRows());
   protected readonly canAdd = computed((): boolean => this.initCanAdd());
   protected readonly canEnforce = computed((): boolean => this.initCanEnforce());
+  protected readonly canConfigure = computed((): boolean => this.readyAndNotImpersonating((state) => state.canConfigure && this.claGroupId() !== ''));
+  protected readonly canDisassociate = computed((): boolean => this.readyAndNotImpersonating((state) => state.canDisassociate));
   protected readonly enforcing = signal(false);
   private readonly switchRevision = signal(0);
   protected readonly switchVersion = this.switchRevision.asReadonly();
@@ -128,6 +148,54 @@ export class ProjectGitlabGroupsComponent {
     });
   }
 
+  protected openSettings(row: ProjectGitlabGroupRow): void {
+    if (!this.canConfigure()) return;
+    const ref = this.dialogService.open(
+      ProjectGithubOrgSettingsDialogComponent,
+      projectGithubOrgSettingsDialogConfig({
+        organizationName: row.fullPath,
+        host: 'gitlab.com',
+        config: { autoEnabled: row.autoEnabled, branchProtectionEnabled: row.branchProtectionEnabled },
+        save: (config: ProjectGithubOrganizationConfig) =>
+          this.projectEasycla.updateGitlabGroupConfig(this.projectUid(), this.claGroupId(), row.groupId, config),
+      })
+    ) as DynamicDialogRef | null;
+    ref?.onClose
+      .pipe(
+        take(1),
+        filter((saved: unknown) => saved === true),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(() => {
+        this.messageService.add({ severity: 'success', summary: this.copy.additionalSettings, detail: this.copy.settingsSaved });
+        this.retry();
+      });
+  }
+
+  protected disassociate(row: ProjectGitlabGroupRow): void {
+    if (!this.canDisassociate() || this.enforcing()) return;
+    const block = githubOrgDisassociateBlock(row.repositories, this.copy.disassociateBlocked);
+    if (block) {
+      this.confirmationService.confirm({
+        header: this.copy.disassociateTitle,
+        message: block,
+        acceptLabel: this.copy.disassociateOk,
+        acceptButtonStyleClass: 'p-button-sm',
+        rejectVisible: false,
+      });
+      return;
+    }
+    this.confirmationService.confirm({
+      header: this.copy.disassociateTitle,
+      message: `${this.copy.disassociatePrompt} gitlab.com/${row.fullPath} ${this.copy.disassociateFrom} ${this.projectName()}? ${this.copy.disassociateConsequence}`,
+      acceptLabel: this.copy.disassociateTitle,
+      rejectLabel: this.copy.cancel,
+      acceptButtonStyleClass: 'p-button-danger p-button-sm',
+      rejectButtonStyleClass: 'p-button-secondary p-button-sm p-button-outlined',
+      accept: () => this.runDisassociate(row.groupId),
+    });
+  }
+
   protected retry(): void {
     this.reload.update((count) => count + 1);
   }
@@ -192,6 +260,8 @@ export class ProjectGitlabGroupsComponent {
         switchLabel: `${this.copy.enforceFor} ${repository.name}`,
       })),
       installLabel: `${this.copy.install} ${this.copy.installFor} gitlab.com/${group.fullPath}`,
+      autoEnableLabel: this.autoEnableLabel(group),
+      branchProtectionLabel: `${this.copy.branchProtectionChip}: ${group.branchProtectionEnabled ? this.copy.on : this.copy.off}`,
     }));
   }
 
@@ -217,6 +287,43 @@ export class ProjectGitlabGroupsComponent {
           this.retry();
         },
       });
+  }
+
+  private runDisassociate(groupId: number): void {
+    this.enforcing.set(true);
+    this.projectEasycla
+      .disassociateGitlabGroup(this.projectUid(), groupId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.enforcing.set(false);
+          this.messageService.add({ severity: 'success', summary: this.copy.disassociateTitle, detail: this.copy.disassociated });
+          this.retry();
+        },
+        error: (failure: unknown) => {
+          this.enforcing.set(false);
+          const blocked = failure instanceof HttpErrorResponse && failure.error?.code === PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories;
+          this.messageService.add({
+            severity: 'error',
+            summary: this.copy.disassociateTitle,
+            detail: blocked ? this.copy.disassociateBlocked : this.copy.disassociateFailed,
+          });
+          this.retry();
+        },
+      });
+  }
+
+  private readyAndNotImpersonating(check: (state: Extract<ProjectGitlabGroupsState, { kind: 'ready' }>) => boolean): boolean {
+    const state = this.state();
+    return state.kind === 'ready' && check(state) && !this.userService.impersonating();
+  }
+
+  private autoEnableLabel(group: ProjectGitlabGroup): string {
+    if (!group.autoEnabled) return `${this.copy.autoEnableChip}: ${this.copy.off}`;
+    const otherGroup = group.autoEnabledClaGroupId !== '' && !isSameClaGroup(group.autoEnabledClaGroupId, this.claGroupId());
+    return otherGroup && group.autoEnabledClaGroupName
+      ? `${this.copy.autoEnableChip}: ${this.copy.onForGroup} ${group.autoEnabledClaGroupName}`
+      : `${this.copy.autoEnableChip}: ${this.copy.on}`;
   }
 
   private resetSwitches(): void {
@@ -246,6 +353,8 @@ export class ProjectGitlabGroupsComponent {
                     groups: list.groups,
                     canCreate: access.permissions.gitlabOrganizationsCreate === true,
                     canEnforce: access.permissions.gitlabRepositoriesUpdate === true,
+                    canConfigure: access.permissions.gitlabOrganizationsConfigure === true,
+                    canDisassociate: access.permissions.gitlabOrganizationDelete === true,
                   })
                 )
               )
