@@ -258,6 +258,30 @@ describe('MeetingsFiltersComponent', () => {
       expect(await optionLabels('meetings-home-filters-project')).toEqual(['All projects', 'CNCF', 'Envoy', 'Kubernetes']);
     });
 
+    it('adds Project for a project with sub-projects, and leaves it out for one alone', async () => {
+      await render(MEETINGS_HOME_DEFAULT_FILTERS, 'upcoming', ROWS, {
+        projects: [
+          { uid: 'p-1', name: 'Kubernetes', slug: 'k8s' },
+          { uid: 'p-9', name: 'Kubernetes SIG Docs', slug: 'k8s-docs' },
+        ],
+        groups: [],
+        complete: true,
+      });
+      await open();
+      expect(sections()[0]).toBe('meetings-home-filters-project');
+      expect(await optionLabels('meetings-home-filters-project')).toEqual(['All projects', 'Kubernetes', 'Kubernetes SIG Docs', 'OpenSSF']);
+      fixture.destroy();
+      outside.remove();
+
+      await render(MEETINGS_HOME_DEFAULT_FILTERS, 'upcoming', ROWS, {
+        projects: [{ uid: 'p-1', name: 'Kubernetes', slug: 'k8s' }],
+        groups: [],
+        complete: true,
+      });
+      await open();
+      expect(sections()).not.toContain('meetings-home-filters-project');
+    });
+
     it('names group types by category when the group has one', async () => {
       await render(MEETINGS_HOME_DEFAULT_FILTERS, 'upcoming', PROJECT_ROWS, {
         projects: [],

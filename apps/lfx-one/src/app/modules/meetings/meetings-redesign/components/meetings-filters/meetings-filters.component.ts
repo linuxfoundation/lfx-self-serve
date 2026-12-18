@@ -78,7 +78,10 @@ export class MeetingsFiltersComponent implements UiFocusable {
     () => !this.projectScope && this.personaService.hasProjectRole() && this.projectOptions().length > 0
   );
   protected readonly projectMatches: Signal<FilterOption<string>[]> = this.initProjectMatches();
-  protected readonly showScopeProject: Signal<boolean> = computed(() => this.projectScope && this.projectContext.isFoundationContext());
+  /** A foundation, or a project whose tree has sub-projects. */
+  protected readonly showScopeProject: Signal<boolean> = computed(
+    () => this.projectScope && (this.projectContext.isFoundationContext() || this.scopeOptions().projects.length > 1)
+  );
   protected readonly scopeProjectOptions: Signal<FilterOption<string>[]> = this.initScopeProjectOptions();
   protected readonly groupOptions: Signal<FilterOption<string>[]> = this.initGroupOptions();
   protected readonly groupTypeOptions: Signal<FilterOption<string>[]> = this.initGroupTypeOptions();

@@ -15,7 +15,7 @@ import { parseToInt } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
-import { map, Observable, of, startWith, switchMap } from 'rxjs';
+import { map, Observable, of, startWith, switchMap, tap } from 'rxjs';
 
 /**
  * Where the meetings home reads its meetings from: the viewer's own meetings (Me lens) or one project's.
@@ -72,7 +72,7 @@ export class UserMeetingsHomeFeed extends MeetingsHomeFeed {
 }
 
 /**
- * Every meeting of the active project, or of a foundation and its sub-projects, as the viewer can see them.
+ * Every meeting of the active foundation or project and its sub-projects, as the viewer can see them.
  * @description Past meetings are paged; meetings still running are left out of them, as the user feed's server does.
  */
 @Injectable()
@@ -85,7 +85,10 @@ export class ProjectMeetingsHomeFeed extends MeetingsHomeFeed {
     () => `${this.userService.meetingFeedIdentity()}\0${this.projectContext.activeContextUid()}\0${this.projectContext.isFoundationContext()}`
   );
   public readonly scope = 'project';
-  public readonly showsProject: Signal<boolean> = this.projectContext.isFoundationContext;
+  /** Projects in the active tree, from its roll-up filter options; 0 until they load. */
+  private readonly treeSize = signal(0);
+  /** Rows name their project on a foundation, or on a project with sub-projects. */
+  public readonly showsProject: Signal<boolean> = computed(() => this.projectContext.isFoundationContext() || this.treeSize() > 1);
   public readonly pagedPast = true;
   public readonly upcomingRefresh$: Observable<void> = this.userService.meetingsRefresh$;
   public readonly pastRefresh$: Observable<void> = this.userService.pastMeetingsRefresh$;
@@ -108,27 +111,22 @@ export class ProjectMeetingsHomeFeed extends MeetingsHomeFeed {
     return of([]);
   }
 
-  /** Errors yield no options (the service logs them), so the filters fall back to the rows; a project keeps only its own groups. */
+  /** Errors yield no options (the service logs them), so the filters fall back to the rows. */
   public filterOptions(): Observable<MeetingRollupFilterOptions> {
+    this.treeSize.set(0);
     const projectUid = this.projectContext.activeContextUid();
     if (!projectUid) return of({ projects: [], groups: [], complete: false });
-    const foundation = this.projectContext.isFoundationContext();
-    return this.meetingService
-      .getRollupFilterOptions(projectUid)
-      .pipe(map((options) => (foundation ? options : { ...options, groups: options.groups.filter((group) => group.project_uid === projectUid) })));
+    return this.meetingService.getRollupFilterOptions(projectUid).pipe(tap((options) => this.treeSize.set(options.projects.length)));
   }
 
-  /** A foundation lists its sub-projects' meetings too; a project only its own. */
+  /** Foundations and projects alike list their sub-projects' meetings too (#7245). */
   private scopeOptions(): MeetingProjectQueryOptions {
-    return { includeSubProjects: this.projectContext.isFoundationContext() };
+    return { includeSubProjects: true };
   }
 
-  /** Group filters take the roll-up query, which a project's own list then limits to the project itself. */
+  /** The roll-up query, narrowed to the picked project, group and group type. */
   private pastScopeOptions({ projectUid, committeeUid, groupType }: MeetingsHomePastFilters): MeetingProjectQueryOptions {
-    if (this.projectContext.isFoundationContext()) {
-      return { includeSubProjects: true, ...(projectUid && { projectUids: [projectUid] }), committeeUid, groupType };
-    }
-    return committeeUid || groupType ? { includeSubProjects: true, rootOnly: true, committeeUid, groupType } : this.scopeOptions();
+    return { includeSubProjects: true, ...(projectUid && { projectUids: [projectUid] }), committeeUid, groupType };
   }
 
   /** Loads now and again on every refresh, as the user feed's shared streams do. */
