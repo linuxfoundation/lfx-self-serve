@@ -2181,11 +2181,12 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
     const systemAccount: MonitorConnectionAccount = { state: 'system_account', accountId: null, label: null, fallbackFrom: 'no_connection' };
     const refused = (): HttpErrorResponse => new HttpErrorResponse({ status: 404, error: { error: 'refused', upstreamCode: 'system_account_refused' } });
 
+    // CPC/CPM follow the panel's spend: Reddit's system-account spend is in `$`, LinkedIn's and Meta's carry no symbol.
     it.each([
-      ['linkedin', 'getLinkedInMonitorData', 'LinkedIn Ads', '512345678'],
-      ['reddit', 'getRedditMonitorData', 'Reddit Ads', 't2_lfsystem'],
-      ['meta', 'getMetaMonitorData', 'Meta Ads', 'act_100000000000001'],
-    ])('reads the %s panel with no account and names the account campaign-service read', async (platform, method, label, accountId) => {
+      ['linkedin', 'getLinkedInMonitorData', 'LinkedIn Ads', '512345678', ['—', '—']],
+      ['reddit', 'getRedditMonitorData', 'Reddit Ads', 't2_lfsystem', ['$2.00', '$100.00']],
+      ['meta', 'getMetaMonitorData', 'Meta Ads', 'act_100000000000001', ['—', '—']],
+    ])('reads the %s panel with no account and names the account campaign-service read', async (platform, method, label, accountId, rates) => {
       await setup({ ...allConnected, platforms: { ...allConnected.platforms, [platform]: systemAccount } });
       service[method].mockReturnValue(of(systemPanel([row], accountId, label)));
       select(platform);
@@ -2197,6 +2198,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(text(`${platform}-system-account-note`)).toBe(
         `Read from ${label} account ${accountId} through the LF system account. This project has no ${label} account bound of its own, so only the campaigns created for it are shown.`
       );
+      expect([text(`${platform}-campaign-cpc`), text(`${platform}-campaign-cpm`)]).toEqual(rates);
     });
 
     it.each([

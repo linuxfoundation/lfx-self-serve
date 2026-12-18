@@ -185,7 +185,10 @@ export class MonitoringTabComponent implements OnInit {
   protected readonly redditData = signal<RedditMonitorResponse | null>(null);
   protected readonly redditError = signal<string | null>(null);
   protected readonly redditCampaigns = computed(() => this.redditData()?.campaigns ?? []);
-  /** Whether the Reddit figures on screen came from campaign-service (the connection's account), whose amounts are in its billing currency. */
+  /**
+   * Whether the Reddit figures on screen came from the project's own connection, whose amounts are in its
+   * billing currency. Not for a read through the LF system account, whose spend the panel shows in `$`.
+   */
   private readonly redditAmountsInAccountCurrency = signal(false);
   protected readonly redditTotalsNote = computed(() => this.totalsCoverageNote(this.redditCampaigns()));
   protected readonly redditEmptyMessage = computed(
@@ -957,7 +960,7 @@ export class MonitoringTabComponent implements OnInit {
       .subscribe({
         next: (data) => {
           this.setMetricsDisabled('reddit', false);
-          this.redditAmountsInAccountCurrency.set(accountSource === 'connection');
+          this.redditAmountsInAccountCurrency.set(accountSource === 'connection' && !viaSystemAccount);
           this.redditData.set(data);
           this.redditLoading.set(false);
         },
