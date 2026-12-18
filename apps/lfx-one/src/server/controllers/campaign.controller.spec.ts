@@ -5040,6 +5040,9 @@ describe('CampaignController.createCampaign cutover', () => {
       searchAssets: { businessName: 'Example Foundation' },
       // User interests alone, which need no global_marketing_ops (#5262).
       displayAudiences: { userInterests: ['customers/1234567890/userInterests/80001'] },
+      headlinePins: [{ text: 'Register today', pinnedField: 'HEADLINE_1' }],
+      descriptionPins: [{ text: 'Join us.', pinnedField: 'DESCRIPTION_1' }],
+      keywords: [{ term: 'kubernetes', matchType: 'Exact', intentLevel: 'High', notes: '', cpcBid: 1.5 }],
     };
     const CASES = GOOGLE_CUTOVER_ONLY_CREATE_FIELDS.map(({ field, label }) => [field, label] as const);
 
@@ -5260,6 +5263,23 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(createCampaigns).not.toHaveBeenCalled();
       expect(legacyCreate).not.toHaveBeenCalled();
       expect(refusalFrom().field).toBe(field);
+    });
+
+    it('still serves keywords without a bid on the legacy road, which reads keywords (G8)', async () => {
+      isServerFeatureEnabled.mockReturnValue(false);
+      legacyServes();
+
+      await controller.createCampaign(
+        buildReq(googleBody({ keywords: [{ term: 'kubernetes', matchType: 'Exact', intentLevel: 'High', notes: '', cpcBid: 0 }] }), {
+          project: 'tlf',
+          brief_id: 'b-1',
+        }),
+        res,
+        next
+      );
+
+      expect(next).not.toHaveBeenCalled();
+      expect(legacyCreate).toHaveBeenCalledTimes(1);
     });
 
     it.each(['displayOptimizedTargeting', 'performanceMaxFinalUrlExpansion'])(
@@ -6969,6 +6989,123 @@ describe('CampaignController.createCampaign cutover', () => {
 
       expect(createCampaigns).not.toHaveBeenCalled();
       expect(refusalFrom().field).toBe('additionalSearchAds.headlines');
+    });
+  });
+
+  describe('Keyword bids and RSA pins at create (G8, G11)', () => {
+    const query = { project: 'tlf', brief_id: 'b-1' };
+    const sentConfig = (): Record<string, unknown> => envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>;
+    const headlines = ['H1', 'H2', 'H3', 'H4'];
+
+    it('sends the config byte for byte as before when no bid and no pin is set', async () => {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000000881', error: null });
+      await controller.createCampaign(buildReq(googleBody({ biddingStrategy: 'manual-cpc' }), query), res, next);
+      const unset = JSON.stringify(sentConfig());
+
+      createCampaigns.mockClear();
+      await controller.createCampaign(buildReq(googleBody({ biddingStrategy: 'manual-cpc', headlinePins: [], descriptionPins: [] }), query), res, next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(JSON.stringify(sentConfig())).toBe(unset);
+      expect(unset).not.toContain('cpcBid');
+      expect(unset).not.toContain('Pins');
+    });
+
+    it("sends a keyword's own bid under Manual CPC and the first ad's pins at campaign level", async () => {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000000882', error: null });
+
+      await controller.createCampaign(
+        buildReq(
+          googleBody({
+            biddingStrategy: 'manual-cpc',
+            keywords: [
+              { term: 'kubernetes', matchType: 'Exact', intentLevel: 'High', notes: '', cpcBid: 1.5 },
+              { term: 'cloud native', matchType: 'Phrase', intentLevel: 'High', notes: '' },
+            ],
+            headlines,
+            headlinePins: [{ text: ' H1 ', pinnedField: 'HEADLINE_1' }],
+            descriptions: ['D1', 'D2'],
+            descriptionPins: [{ text: 'D2', pinnedField: 'DESCRIPTION_2' }],
+          }),
+          query
+        ),
+        res,
+        next
+      );
+
+      expect(next).not.toHaveBeenCalled();
+      expect(sentConfig()['keywords']).toEqual([
+        { text: 'kubernetes', matchType: 'EXACT', cpcBid: 1.5 },
+        { text: 'cloud native', matchType: 'PHRASE' },
+      ]);
+      expect(sentConfig()['headlinePins']).toEqual([{ text: 'H1', pinnedField: 'HEADLINE_1' }]);
+      expect(sentConfig()['descriptionPins']).toEqual([{ text: 'D2', pinnedField: 'DESCRIPTION_2' }]);
+    });
+
+    it('moves the pins onto the first ad once a second ad is added', async () => {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000000883', error: null });
+
+      await controller.createCampaign(
+        buildReq(
+          googleBody({
+            headlines,
+            headlinePins: [{ text: 'H2', pinnedField: 'HEADLINE_2' }],
+            additionalSearchAds: [{ headlines: ['Register today'], descriptions: ['Join us.'] }],
+          }),
+          query
+        ),
+        res,
+        next
+      );
+
+      expect(next).not.toHaveBeenCalled();
+      expect(sentConfig()).not.toHaveProperty('headlinePins');
+      const ads = (sentConfig()['adGroups'] as Record<string, unknown>[])[0]['ads'] as Record<string, unknown>[];
+      expect(ads[0]['headlinePins']).toEqual([{ text: 'H2', pinnedField: 'HEADLINE_2' }]);
+      expect(ads[1]).not.toHaveProperty('headlinePins');
+    });
+
+    it.each([
+      [
+        'a keyword bid under an automated strategy',
+        { biddingStrategy: 'maximize-clicks', keywords: [{ term: 'kubernetes', matchType: 'Exact', cpcBid: 2 }] },
+        'keywords',
+        'only under Manual CPC',
+      ],
+      [
+        'a pin set Google cannot fill',
+        { headlines: ['A', 'B', 'C'], headlinePins: ['A', 'B', 'C'].map((text) => ({ text, pinnedField: 'HEADLINE_1' })) },
+        'headlinePins',
+        'Google fills every position',
+      ],
+      ['a description pin naming no line', { descriptionPins: [{ text: 'nope', pinnedField: 'DESCRIPTION_1' }] }, 'descriptionPins', 'names no description'],
+      ['pins off Search', { campaignTypes: ['display'], headlinePins: [{ text: 'H1', pinnedField: 'HEADLINE_1' }] }, 'headlinePins', 'only on Search'],
+      ['pins that are not a list', { headlinePins: { text: 'H1', pinnedField: 'HEADLINE_1' } }, 'headlinePins', 'must be a list'],
+    ])('refuses %s by name before dispatch', async (_name, overrides, field, message) => {
+      await controller.createCampaign(buildReq(googleBody(overrides), query), res, next);
+
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom().field).toBe(field);
+      expect(refusalFrom().message).toContain(message);
+    });
+
+    it('judges keyword bids on the strategy forwarded upstream, a U+FEFF-padded Manual CPC included', async () => {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000000884', error: null });
+
+      await controller.createCampaign(
+        buildReq(
+          googleBody({
+            biddingStrategy: '\ufeffmanual-cpc',
+            keywords: [{ term: 'kubernetes', matchType: 'Exact', intentLevel: 'High', notes: '', cpcBid: 2 }],
+          }),
+          query
+        ),
+        res,
+        next
+      );
+
+      expect(next).not.toHaveBeenCalled();
+      expect((sentConfig()['keywords'] as Record<string, unknown>[])[0]['cpcBid']).toBe(2);
     });
   });
 

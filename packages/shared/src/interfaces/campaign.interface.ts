@@ -234,6 +234,18 @@ export interface GoogleChannelBudgetSplit {
  */
 export type GoogleBiddingStrategy = (typeof GOOGLE_BIDDING_STRATEGIES)[number];
 
+/** Which list of a responsive search ad a pin is about. */
+export type GoogleRsaPinKind = 'headline' | 'description';
+
+/**
+ * One pinned responsive search ad line as campaign-service takes it (`headlinePins`/`descriptionPins`,
+ * lfx-v2-campaign-service#872): `text` names the line by its exact text after trimming.
+ */
+export interface GoogleRsaTextPin {
+  text: string;
+  pinnedField: string;
+}
+
 /** Who a brief's Google targeting recommends reaching (#6560): new people, known people, or both. */
 export type GoogleBriefAudienceApproach = (typeof GOOGLE_BRIEF_AUDIENCE_APPROACHES)[number];
 
@@ -1384,6 +1396,15 @@ export interface CampaignKeyword {
   matchType: 'Exact' | 'Phrase' | 'Broad';
   intentLevel: 'High' | 'Medium' | 'Low';
   notes: string;
+}
+
+/**
+ * A Search keyword as the create request carries it: the brief's keyword, plus its own manual max CPC
+ * (G8, lfx-v2-campaign-service#872) when the operator set one under Manual CPC. In whole units of the
+ * ad account's currency; absent bids the ad group's bid.
+ */
+export interface CampaignCreateKeyword extends CampaignKeyword {
+  cpcBid?: number;
 }
 
 /** The sections a combined brief adds to the event's saved brief (`CampaignBriefOutput.mergeAdds`, #7313). */
@@ -7714,9 +7735,15 @@ export interface CampaignCreateRequest {
   searchBudgetPct: number;
   startDate: string;
   endDate: string;
-  keywords: CampaignKeyword[];
+  keywords: CampaignCreateKeyword[];
   headlines: string[];
   descriptions: string[];
+  /**
+   * The first responsive search ad's pinned lines (G11, lfx-v2-campaign-service#872), Search only.
+   * Absent when nothing is pinned, so the request is the one sent before pins existed.
+   */
+  headlinePins?: GoogleRsaTextPin[];
+  descriptionPins?: GoogleRsaTextPin[];
   /**
    * The selected Google channel's creative, one key per channel exactly as `googleAdsConfig` names
    * them upstream. At most one is populated per create, because the BFF emits one config carrying

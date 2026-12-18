@@ -3455,6 +3455,23 @@ export const GOOGLE_ADS_MAX_SEARCH_HEADLINES = 15;
 export const GOOGLE_ADS_MAX_SEARCH_DESCRIPTIONS = 4;
 
 /**
+ * The positions a responsive search ad line can be pinned to (G11, lfx-v2-campaign-service#872), as
+ * `AdTextAsset.pinnedField` takes them (`ad_pins.go`). Google's other served-field values are
+ * output-only and refused on a create, so they are not offered.
+ */
+export const GOOGLE_RSA_HEADLINE_PIN_FIELDS = ['HEADLINE_1', 'HEADLINE_2', 'HEADLINE_3'] as const;
+export const GOOGLE_RSA_DESCRIPTION_PIN_FIELDS = ['DESCRIPTION_1', 'DESCRIPTION_2'] as const;
+
+/** What the pin picker calls each position. */
+export const GOOGLE_RSA_PIN_FIELD_LABELS = {
+  HEADLINE_1: 'Position 1',
+  HEADLINE_2: 'Position 2',
+  HEADLINE_3: 'Position 3',
+  DESCRIPTION_1: 'Position 1',
+  DESCRIPTION_2: 'Position 2',
+} as const;
+
+/**
  * Most display width each responsive search ad display path takes (`ad_copy.go`'s
  * `maxSearchAdPathWeight`), counted as Google counts it: CJK and full-width characters count double
  * (see `googleAdsTextWeight`).
@@ -7285,6 +7302,9 @@ export const GOOGLE_CUTOVER_ONLY_CREATE_FIELDS = [
   { field: 'sharedNegativeKeywordLists', label: 'shared negative keyword lists' },
   // `false` asks for nothing (Google Search only), like an empty list: see `unservedGoogleCriteriaField`.
   { field: 'searchPartners', label: 'Search partners' },
+  // The first ad's pinned headlines and descriptions (G11, linuxfoundation/lfx-v2-campaign-service#872).
+  { field: 'headlinePins', label: 'pinned headlines' },
+  { field: 'descriptionPins', label: 'pinned descriptions' },
   // Display optimized targeting and Performance Max final URL expansion (#7421, cs#843): `false` asks for nothing.
   { field: 'displayOptimizedTargeting', label: 'optimized targeting' },
   { field: 'performanceMaxFinalUrlExpansion', label: 'final URL expansion' },
@@ -7318,6 +7338,9 @@ export const GOOGLE_CUTOVER_ONLY_CREATE_FIELDS = [
   { field: 'searchAssets', label: 'Search images, logo and business name', normalized: true },
   // The Display audiences outside the named groups (#5262), counted when `googleDisplayAudiences` would send a list.
   { field: 'displayAudiences', label: 'Display audiences', normalized: true },
+  // Each keyword's own bid (G8, #872). The legacy creator reads `keywords` but not `cpcBid` in them, so
+  // the list counts only when a keyword carries a bid the cutover would send (`googleBidAmount`).
+  { field: 'keywords', label: 'keyword bids', normalized: true },
 ] as const satisfies readonly { field: keyof CampaignCreateRequest; label: string; normalized?: true }[];
 
 /**

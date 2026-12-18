@@ -101,6 +101,9 @@ import {
   GOOGLE_CAMPAIGN_TARGETINGS,
   CAMPAIGN_STATUSES_NOT_REUSED,
   GOOGLE_ADS_BIDDING_BOUNDS,
+  GOOGLE_RSA_DESCRIPTION_PIN_FIELDS,
+  GOOGLE_RSA_HEADLINE_PIN_FIELDS,
+  GOOGLE_RSA_PIN_FIELD_LABELS,
   GOOGLE_ADS_CONVERSION_ACTION_PATTERN,
   GOOGLE_ADS_DECIMAL_NUMBER_PATTERN,
   GOOGLE_ADS_DEVICE_LABELS,
@@ -384,6 +387,7 @@ import type {
   MetaBudgetFlight,
   GoogleBudgetInputs,
   GoogleCampaignChannel,
+  GoogleRsaPinKind,
   GoogleChannelBudgetSplit,
   GoogleChannelCreateOutcome,
   GoogleConversionActionPickerState,
@@ -910,6 +914,13 @@ import {
 } from '@lfx-one/shared/utils';
 // Deep-imported and kept out of the `utils` barrel on purpose, as #7033 and #7089: two PRs adding to `utils/index.ts`
 // knock each other out of the merge queue.
+import {
+  googleKeywordBidKey,
+  googleKeywordBidRows,
+  googleKeywordBidsInputError,
+  googleKeywordsWithBids,
+} from '@lfx-one/shared/utils/campaign-google-keyword-bids.utils';
+import { googleRsaPinsPayload, googleRsaPinsRefusal } from '@lfx-one/shared/utils/campaign-google-rsa-pins.utils';
 import { googleDemandGenVideoSeedSource } from '@lfx-one/shared/utils/campaign-google-demand-gen-video-seed.utils';
 import { googleBriefBusinessNames } from '@lfx-one/shared/utils/campaign-google-business-name.utils';
 import { campaignAbandonEtag } from '@lfx-one/shared/utils/campaign-abandon.utils';
@@ -2639,6 +2650,30 @@ export class ImplementationTabComponent implements OnInit {
    * keyword the create succeeds and LFX activation then refuses the campaign, so Create waits.
    */
   protected readonly googleSearchKeywordsError: Signal<string | null> = this.initGoogleSearchKeywordsError();
+  /**
+   * Each Search keyword's own max CPC as typed (G8, lfx-v2-campaign-service#872), keyed by
+   * `googleKeywordBidKey`; blank is unset. Cleared when a brief seeds new keywords.
+   */
+  protected readonly googleKeywordBids = signal<Record<string, string>>({});
+  /** The keyword rows the bid column lists: one per keyword campaign-service would create. */
+  protected readonly googleKeywordBidRows = computed(() => googleKeywordBidRows(this.googleSearchKeywords()));
+  /** The bid column's rows as the template binds them: each keyword with its key and its typed bid. */
+  protected readonly googleKeywordBidTableRows = computed(() => {
+    const bids = this.googleKeywordBids();
+    return this.googleKeywordBidRows().map((keyword) => {
+      const key = googleKeywordBidKey(keyword.term, keyword.matchType);
+      return { keyword, key, bid: bids[key] || '' };
+    });
+  });
+  /**
+   * The pin chosen beside each first-ad headline and description (G11), parallel to the form arrays by
+   * index, `''` for none. Cleared whenever the arrays are rebuilt from a brief or a draft.
+   */
+  protected readonly googleHeadlinePins = signal<string[]>([]);
+  protected readonly googleDescriptionPins = signal<string[]>([]);
+  protected readonly googleHeadlinePinFields = GOOGLE_RSA_HEADLINE_PIN_FIELDS;
+  protected readonly googleDescriptionPinFields = GOOGLE_RSA_DESCRIPTION_PIN_FIELDS;
+  protected readonly googlePinFieldLabels = GOOGLE_RSA_PIN_FIELD_LABELS;
   protected readonly briefHsToken = signal<string | null>(null);
   protected readonly selectedPlatforms = signal<CampaignPlatform[]>(['google-ads']);
   /**
@@ -5711,6 +5746,11 @@ export class ImplementationTabComponent implements OnInit {
     // The first ad's copy over Google's display width; the message is under Headlines or Descriptions.
     if (googleSelected && (this.googleFirstAdHeadlinesError() !== null || this.googleFirstAdDescriptionsError() !== null))
       return "Google Ads: the first ad's headlines or descriptions are too wide.";
+    // Pins Google could not serve (G11); the message is under Headlines or Descriptions.
+    if (googleSelected && (this.googleHeadlinePinsError() !== null || this.googleDescriptionPinsError() !== null))
+      return 'Google Ads: fix the headline or description pins.';
+    // A keyword bid out of range (G8); the message is under the keyword bids.
+    if (googleSelected && this.googleKeywordBidsError() !== null) return 'Google Ads: fix the keyword bids.';
     // The LinkedIn section's own rules (#5980): `linkedInCreateRefusal` holds them, in order.
     const linkedInRefusal = linkedInSelected ? this.linkedInCreateRefusalNow() : null;
     if (linkedInRefusal !== null) return linkedInRefusal;
@@ -6298,6 +6338,20 @@ export class ImplementationTabComponent implements OnInit {
    * upstream takes them on.
    */
   protected readonly googleSearchAdsAvailable = computed(() => this.googleChannelIn(GOOGLE_CHANNELS_WITH_SEARCH_ADS));
+  /**
+   * Whether the keyword bid column shows and its bids are sent (G8): Search on the campaign-service road,
+   * under Manual CPC, the one strategy that bids a keyword's own CPC, with keywords to bid.
+   */
+  protected readonly googleKeywordBidsAvailable = computed(
+    () => this.googleSearchAdsAvailable() && this.googleTakesCpcBid() && this.googleKeywordBidRows().length > 0
+  );
+  /** The shared check on the typed keyword bids, or `null`; `canSubmit` blocks on it. */
+  protected readonly googleKeywordBidsError = computed(() =>
+    this.googleKeywordBidsAvailable() ? googleKeywordBidsInputError(this.googleKeywordBidRows(), this.googleKeywordBids()) : null
+  );
+  /** The shared pin refusal on the first ad's headlines or descriptions, or `null`; `canSubmit` blocks on each. */
+  protected readonly googleHeadlinePinsError: Signal<string | null> = this.initGoogleRsaPinsError('headline');
+  protected readonly googleDescriptionPinsError: Signal<string | null> = this.initGoogleRsaPinsError('description');
   /** The shared refusals the BFF would answer the create with, or `null`; `canSubmit` blocks on each. */
   protected readonly googleSearchPathsError: Signal<string | null> = this.initGoogleSearchPathsError();
   protected readonly googleAdditionalSearchAdsError: Signal<string | null> = this.initGoogleAdditionalSearchAdsError();
@@ -7183,7 +7237,10 @@ export class ImplementationTabComponent implements OnInit {
 
   protected removeHeadline(index: number): void {
     const arr = this.campaignForm.controls.headlines as FormArray;
-    if (arr.length > 1) arr.removeAt(index);
+    if (arr.length <= 1) return;
+    // The pins follow their lines, so the line below the removed one keeps its own pin.
+    this.googleHeadlinePins.update((pins) => pins.filter((_, i) => i !== index));
+    arr.removeAt(index);
   }
 
   protected addDescription(): void {
@@ -7192,7 +7249,27 @@ export class ImplementationTabComponent implements OnInit {
 
   protected removeDescription(index: number): void {
     const arr = this.campaignForm.controls.descriptions as FormArray;
-    if (arr.length > 1) arr.removeAt(index);
+    if (arr.length <= 1) return;
+    this.googleDescriptionPins.update((pins) => pins.filter((_, i) => i !== index));
+    arr.removeAt(index);
+  }
+
+  /** The pin picked beside headline `index` (G11); `''` unpins it. */
+  protected onGoogleHeadlinePinChange(index: number, event: Event): void {
+    const value = (event.target as HTMLSelectElement).value;
+    this.googleHeadlinePins.update((pins) => Array.from({ length: Math.max(pins.length, index + 1) }, (_, i) => (i === index ? value : (pins[i] ?? ''))));
+  }
+
+  /** The pin picked beside description `index` (G11); `''` unpins it. */
+  protected onGoogleDescriptionPinChange(index: number, event: Event): void {
+    const value = (event.target as HTMLSelectElement).value;
+    this.googleDescriptionPins.update((pins) => Array.from({ length: Math.max(pins.length, index + 1) }, (_, i) => (i === index ? value : (pins[i] ?? ''))));
+  }
+
+  /** The bid typed beside one keyword row (G8), held under the keyword's key; blank unsets it. */
+  protected onGoogleKeywordBidInput(key: string, event: Event): void {
+    const value = (event.target as HTMLInputElement).value;
+    this.googleKeywordBids.update((bids) => ({ ...bids, [key]: value }));
   }
 
   // The three handlers below write to `campaignForm` rather than to a signal (LFXV2-3230). That
@@ -9905,7 +9982,8 @@ export class ImplementationTabComponent implements OnInit {
       searchBudgetPct: form.searchBudgetPct,
       startDate: form.startDate,
       endDate: form.endDate,
-      keywords: this.googleSearchKeywords(),
+      // Each keyword's own bid (G8) only under Manual CPC on Search; otherwise the keywords as they were.
+      keywords: this.googleKeywordBidsAvailable() ? googleKeywordsWithBids(this.googleSearchKeywords(), this.googleKeywordBids()) : this.googleSearchKeywords(),
       headlines: (form.headlines as string[]).filter((h) => h.trim()),
       descriptions: (form.descriptions as string[]).filter((d) => d.trim()),
       // The SAME derivation the Google section previews, for the reason `metaEffectiveGeoTargets`
@@ -12734,6 +12812,9 @@ export class ImplementationTabComponent implements OnInit {
    * other.
    */
   private replaceCopyArray(target: FormArray, values: string[], maxLength: number, emitEvent: boolean): void {
+    // New lines start unpinned (G11): a pin chosen for the old lines would land on whatever replaced them.
+    if (target === this.headlinesArray) this.googleHeadlinePins.set([]);
+    if (target === this.descriptionsArray) this.googleDescriptionPins.set([]);
     target.clear({ emitEvent: false });
     for (const value of values) {
       // Width bound only, matching the array declaration and the two add handlers. Required-ness
@@ -13320,6 +13401,8 @@ export class ImplementationTabComponent implements OnInit {
 
     // A stored brief can lack the list; every reader maps or filters it (#4848).
     this.briefKeywords.set(Array.isArray(brief.keywords) ? brief.keywords : []);
+    // A new brief's keywords start with no bid of their own (G8).
+    this.googleKeywordBids.set({});
     // The brief's suggested negatives seed the create-time editor (#4991), one per line, filtered to
     // what the shared judge accepts and capped at its count, as the Microsoft seed below is filtered:
     // an untouched create must not open held on a suggestion. A draft's own text restores over this.
@@ -14808,6 +14891,20 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
+   * The first ad's pins judged by the shared rule campaign-service applies (`resolvePins`), on the lines
+   * the request sends. Read through `campaignFormRevision` because the copy controls are not signals.
+   */
+  private initGoogleRsaPinsError(kind: GoogleRsaPinKind): Signal<string | null> {
+    return computed(() => {
+      if (!this.googleSearchAdsAvailable()) return null;
+      void this.campaignFormRevision();
+      const lines = this.googleSentCopyLines(kind === 'headline' ? 'headlines' : 'descriptions');
+      const pins = kind === 'headline' ? this.googleHeadlinePins() : this.googleDescriptionPins();
+      return googleRsaPinsRefusal(kind, lines, googleRsaPinsPayload(lines, pins));
+    });
+  }
+
+  /**
    * The first ad's headlines or descriptions judged for display width, each on its own so the message
    * sits under the section it is about: campaign-service's `callerCopy` refuses an over-wide line on
    * every Search ad, the campaign-level copy included, with one ad or three. Read through
@@ -16244,7 +16341,21 @@ export class ImplementationTabComponent implements OnInit {
     if (this.googleSearchPartners()) payload.searchPartners = true;
     const negatives = googleCreateNegativeKeywords(this.googleNegativeKeywordsText(), this.googleNegativeKeywordMatchType());
     if (negatives.length > 0) payload.negativeKeywords = negatives;
+    // The first ad's pins (G11), each list only when a line is pinned.
+    const headlinePins = googleRsaPinsPayload(this.googleSentCopyLines('headlines'), this.googleHeadlinePins());
+    if (headlinePins.length > 0) payload.headlinePins = headlinePins;
+    const descriptionPins = googleRsaPinsPayload(this.googleSentCopyLines('descriptions'), this.googleDescriptionPins());
+    if (descriptionPins.length > 0) payload.descriptionPins = descriptionPins;
     return payload;
+  }
+
+  /**
+   * The first ad's lines as `buildCreateRequest` sends them, kept at their indexes so each still lines up
+   * with the pin beside it: a line the request drops (blank under `trim`, such as one made only of U+FEFF)
+   * is blanked here, so it is neither pinned nor judged by the pin check.
+   */
+  private googleSentCopyLines(field: 'headlines' | 'descriptions'): string[] {
+    return (this.campaignForm.getRawValue()[field] as string[]).map((line) => (line.trim() === '' ? '' : line));
   }
 
   private copySearchAd(ad: CampaignSearchAd): CampaignSearchAd {
