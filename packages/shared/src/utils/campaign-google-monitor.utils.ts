@@ -340,7 +340,7 @@ export function googleCampaignActionItem(campaign: CampaignMetrics, item: Pick<C
  * Its "limited by Google" item names the reason, but advises on bids and keywords, which is the wrong fix for a
  * disapproved ad. So when disapproval is the campaign's ONLY reason, that item is replaced by this one rather than
  * shown beside it; with other reasons too, both stay.
- * TODO(#7398): move this rule into campaign-service's Google rules so every consumer gets it.
+ * TODO(linuxfoundation/lfx-v2-campaign-service#847): move this rule into campaign-service so every consumer gets it.
  */
 export function withGoogleDisapprovedAdsActionItems(items: readonly CampaignActionItem[], campaigns: readonly CampaignMetrics[]): CampaignActionItem[] {
   const flagged = campaigns.filter(
