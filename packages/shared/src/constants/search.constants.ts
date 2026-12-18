@@ -17,8 +17,11 @@ export const PEOPLE_SEARCH_MEETINGS_HELP = 'Searches people in meetings you can 
 /** Marker on a result row whose record carries an LF username (see `hasLfAccount`). */
 export const PEOPLE_SEARCH_LF_ACCOUNT_LABEL = 'LF Account';
 
-/** Marker on a result row whose record has no LF username: picking it adds an unlinked person. */
-export const PEOPLE_SEARCH_UNLINKED_NOTE = 'Not linked to an LF account. Add them by their account email to link it.';
+/** Marker on a result row whose record has no LF username, for a picker with no add-by-email path. */
+export const PEOPLE_SEARCH_UNLINKED_MARKER = 'Not linked to an LF account.';
+
+/** Marker plus remedy on an unlinked result row, for a picker that can add a person by email. */
+export const PEOPLE_SEARCH_UNLINKED_NOTE = `${PEOPLE_SEARCH_UNLINKED_MARKER} Add them by their account email to link it.`;
 
 /** Lead of the no-results title; `formatPeopleSearchEmptyTitle` appends the quoted query. */
 export const PEOPLE_SEARCH_EMPTY_PREFIX = 'No one you can see matches';
@@ -28,6 +31,9 @@ export const PEOPLE_SEARCH_EMPTY_NO_ACCOUNT_NOTE = "That doesn't mean they have 
 
 /** No-results line for a picker that can add a person by email. */
 export const PEOPLE_SEARCH_EMPTY_ADD_BY_EMAIL = 'You can still add them by their email.';
+
+/** Shown instead of the no-results state while a directory query is too short to search. */
+export const PEOPLE_SEARCH_MIN_QUERY_HINT = 'Type at least 2 characters to search.';
 
 /** No-results line for a picker that can invite a person by email. */
 export const PEOPLE_SEARCH_EMPTY_INVITE_BY_EMAIL = 'You can still invite them by their email.';

@@ -140,6 +140,7 @@
           [placeholder]="organizerPlaceholder"
           [emptyText]="organizerEmptyText"
           [emptyHint]="organizerEmptyHint"
+          [maskEmpty]="true"
           [serverSearch]="true"
           [loading]="organizerLoading()"
           (queryChange)="organizerQuery.set($event)"

@@ -89,6 +89,11 @@ export class UiComboboxComponent extends UiOptionHost implements ControlValueAcc
   public readonly emptyText = input<string>('No matches');
   /** Optional second line under the empty message, such as what to do next. Omitted when blank. */
   public readonly emptyHint = input<string>('');
+  /**
+   * Masks the empty message, its hint and the live region from Session Replay. Opt in when the message echoes typed text
+   * that can be personal data, such as a person's email in a people search.
+   */
+  public readonly maskEmpty = input<boolean, unknown>(false, { transform: booleanAttribute });
   /** `tiny` 24px, `small` 32px, `medium` 40px. Pair it with the `tiny`, `default` or `large` button. */
   public readonly size = input<UiInputSize>('medium');
   /** Disables the field. Forms can also disable it. */

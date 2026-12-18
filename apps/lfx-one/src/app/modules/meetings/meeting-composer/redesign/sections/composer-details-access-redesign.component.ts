@@ -13,7 +13,7 @@ import {
   PEOPLE_SEARCH_EMPTY_PREFIX,
   PEOPLE_SEARCH_GROUPS_HELP,
   PEOPLE_SEARCH_LF_ACCOUNT_LABEL,
-  PEOPLE_SEARCH_UNLINKED_NOTE,
+  PEOPLE_SEARCH_UNLINKED_MARKER,
 } from '@lfx-one/shared/constants';
 import type { PeopleSearchRow } from '@lfx-one/shared/interfaces';
 import { hasLfAccount, rankUserSearchResults } from '@lfx-one/shared/utils';
@@ -70,12 +70,13 @@ export class ComposerDetailsAccessRedesignComponent extends ComposerDetailsAcces
   protected readonly organizerResults: Signal<PeopleSearchRow[]> = this.initOrganizerResults();
   /**
    * Shared people-search copy (#7346). The combobox has no add-by-email path, so its empty state is the title and the
-   * no-account note only; the placeholder comes from the parent section.
+   * no-account note only, and an unlinked row carries the marker without the add-by-email remedy; the placeholder
+   * comes from the parent section.
    */
   protected readonly organizerEmptyText = PEOPLE_SEARCH_EMPTY_PREFIX;
   protected readonly organizerEmptyHint = PEOPLE_SEARCH_EMPTY_NO_ACCOUNT_NOTE;
   protected readonly lfAccountLabel = PEOPLE_SEARCH_LF_ACCOUNT_LABEL;
-  protected readonly unlinkedNote = PEOPLE_SEARCH_UNLINKED_NOTE;
+  protected readonly unlinkedNote = PEOPLE_SEARCH_UNLINKED_MARKER;
 
   protected readonly ownerName = controlValueSignal<string>(this.form, 'ownerName');
   protected readonly ownerEmail = controlValueSignal<string>(this.form, 'ownerEmail');

@@ -192,6 +192,8 @@ describe('ComposerDetailsAccessRedesignComponent', () => {
       expect(search.placeholder).toBe('Search by name, LF username or email…');
       expect(combobox.emptyText()).toBe('No one you can see matches');
       expect(combobox.emptyHint()).toBe("That doesn't mean they have no LF account.");
+      // The empty message echoes the typed query, which can be an email.
+      expect(combobox.maskEmpty()).toBe(true);
       expect(query('composer-organizer-hint')?.textContent?.trim()).toBe(
         'Searches people in groups you can see, by name, LF username or email. Defaults to the meeting creator.'
       );
@@ -206,7 +208,8 @@ describe('ComposerDetailsAccessRedesignComponent', () => {
         document.querySelector(`[data-testid="composer-organizer-option-${marker}-${uid}"]`)?.textContent?.trim();
       expect(option('u-1', 'lf-account')).toBe('LF Account');
       expect(option('u-1', 'unlinked')).toBeUndefined();
-      expect(option('u-2', 'unlinked')).toBe('Not linked to an LF account. Add them by their account email to link it.');
+      // No add-by-email path here, so the row carries the marker without the remedy.
+      expect(option('u-2', 'unlinked')).toBe('Not linked to an LF account.');
       expect(option('u-2', 'lf-account')).toBeUndefined();
     });
 

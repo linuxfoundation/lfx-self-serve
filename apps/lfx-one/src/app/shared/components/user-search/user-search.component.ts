@@ -8,6 +8,7 @@ import {
   PEOPLE_SEARCH_EMPTY_ADD_BY_EMAIL,
   PEOPLE_SEARCH_EMPTY_NO_ACCOUNT_NOTE,
   PEOPLE_SEARCH_LF_ACCOUNT_LABEL,
+  PEOPLE_SEARCH_MIN_QUERY_HINT,
   PEOPLE_SEARCH_UNLINKED_NOTE,
 } from '@lfx-one/shared/constants';
 import { UserSearchManualEntryPlacement, UserSearchOption, UserSearchResult, UserSearchType } from '@lfx-one/shared/interfaces';
@@ -157,12 +158,19 @@ export class UserSearchComponent {
   protected readonly unlinkedNote = PEOPLE_SEARCH_UNLINKED_NOTE;
   protected readonly emptyNoAccountNote = PEOPLE_SEARCH_EMPTY_NO_ACCOUNT_NOTE;
   protected readonly emptyAddByEmail = PEOPLE_SEARCH_EMPTY_ADD_BY_EMAIL;
+  protected readonly minQueryHint = PEOPLE_SEARCH_MIN_QUERY_HINT;
 
   /** The trimmed query the last search ran for, echoed by the shared empty state. */
   protected readonly lastQuery = signal('');
 
   /** The shared empty state's title, e.g. No one you can see matches “jane”. */
   protected readonly emptyTitle: Signal<string> = computed(() => formatPeopleSearchEmptyTitle(this.lastQuery()));
+
+  /**
+   * True while a directory query is under the pipeline's two-character floor: no search ran, so the empty
+   * state asks for more characters rather than claiming no one matches. A local candidate list has no floor.
+   */
+  protected readonly queryTooShort: Signal<boolean> = computed(() => this.candidates() === null && this.lastQuery().length < 2);
 
   /** Characters typed before the dropdown opens. */
   protected readonly searchMinLength: Signal<number> = computed(() => (this.waitForSearchableQuery() && this.candidates() === null ? 2 : 1));

@@ -47,6 +47,7 @@ class ComboboxHostComponent {
   public readonly serverSearch = input<boolean>(false);
   public readonly loading = input<boolean>(false);
   public readonly emptyHint = input<string>('');
+  public readonly maskEmpty = input<boolean>(false);
   public readonly queries: string[] = [];
   public readonly control = new FormControl<string | null>('envoy');
 }
@@ -328,6 +329,27 @@ describe('UiComboboxComponent', () => {
 
     expect(hint()?.textContent?.trim()).toBe('Try a different name.');
     expect((fixture.nativeElement as HTMLElement).querySelector('[role="status"]')?.textContent?.trim()).toBe('No projects match “zzz” Try a different name.');
+  });
+
+  it('masks the empty message, hint and live region from Session Replay when asked', async () => {
+    const privacy = (testId: string): string | null | undefined =>
+      (document.querySelector(`[data-testid="${testId}"]`) as HTMLElement | null)?.getAttribute('data-dd-privacy');
+    await set('emptyHint', 'Try a different name.');
+    await set('maskEmpty', true);
+    await type('zzz');
+
+    expect(privacy('ui-combobox-empty')).toBe('mask');
+    expect(privacy('ui-combobox-empty-hint')).toBe('mask');
+    expect(privacy('ui-combobox-status')).toBe('mask');
+  });
+
+  it('leaves the empty message unmasked by default', async () => {
+    await set('emptyHint', 'Try a different name.');
+    await type('zzz');
+
+    expect(empty()?.hasAttribute('data-dd-privacy')).toBe(false);
+    expect(document.querySelector('[data-testid="ui-combobox-empty-hint"]')?.hasAttribute('data-dd-privacy')).toBe(false);
+    expect(host.querySelector('[data-testid="ui-combobox-status"]')?.hasAttribute('data-dd-privacy')).toBe(false);
   });
 
   it('shows no empty hint by default', async () => {

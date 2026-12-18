@@ -535,6 +535,29 @@ describe('UserSearchComponent', () => {
       expect(empty.querySelector('[data-testid="user-search-test-empty-add"]')?.textContent?.trim()).toBe('You can still add them by their email.');
     });
 
+    it('asks for a second character instead of claiming no match while a directory query is too short', async () => {
+      await render();
+      await typeAndSettle(' a ');
+
+      const empty = renderRoots(queryAutocomplete().emptyTemplate);
+
+      expect(searchUsersMock).not.toHaveBeenCalled();
+      expect(empty.querySelector('[data-testid="user-search-test-empty"]')?.textContent?.trim()).toBe('Type at least 2 characters to search.');
+      expect(empty.textContent).not.toContain('No one you can see matches');
+      expect(empty.querySelector('[data-testid="user-search-test-empty-note"]')).toBeNull();
+      expect(empty.querySelector('[data-testid="user-search-test-empty-add"]')).toBeNull();
+      expect(queryAutocomplete().footerTemplate).toBeTruthy();
+    });
+
+    it('keeps the no-results state for a one-letter local search, which has no floor', async () => {
+      await render({ candidates: [] });
+      await typeAndSettle('a');
+
+      const empty = renderRoots(queryAutocomplete().emptyTemplate);
+
+      expect(empty.querySelector('[data-testid="user-search-test-empty"]')?.textContent?.trim()).toBe('No one you can see matches “a”');
+    });
+
     it('drops the add-by-email line when manual entry is off', async () => {
       await render({ showManualEntry: false });
       await typeAndSettle('zed');
