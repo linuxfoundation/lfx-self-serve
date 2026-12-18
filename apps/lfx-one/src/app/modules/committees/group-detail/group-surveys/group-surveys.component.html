@@ -118,6 +118,8 @@
         [tone]="item.statusTone"
         [lfxUiTooltip]="scheduledTooltip"
         [attr.tabindex]="scheduledTooltip ? 0 : null"
+        [attr.role]="scheduledTooltip ? 'img' : null"
+        [attr.aria-label]="item.survey | scheduledSendAriaLabel"
         data-testid="group-surveys-status"
         >{{ item.statusLabel }}</lfx-ui-badge
       >

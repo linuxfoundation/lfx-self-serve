@@ -3,21 +3,7 @@
 
 import { DatePipe } from '@angular/common';
 import { DialogRef } from '@angular/cdk/dialog';
-import {
-  Component,
-  computed,
-  DestroyRef,
-  inject,
-  input,
-  linkedSignal,
-  output,
-  Pipe,
-  PipeTransform,
-  signal,
-  Signal,
-  TemplateRef,
-  viewChild,
-} from '@angular/core';
+import { Component, computed, DestroyRef, inject, input, linkedSignal, output, signal, Signal, TemplateRef, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { GROUP_SURVEY_STATUS_TONE, GROUP_SURVEY_VIEWS, GROUP_SURVEYS_PAGE_SIZE, SURVEY_STATUS_LABELS, SURVEY_TYPE_LABELS, SurveyStatus } from '@lfx-one/shared';
@@ -32,7 +18,7 @@ import {
 } from '@lfx-one/shared/interfaces';
 import { DueDateLabelColorPipe } from '@pipes/due-date-label-color.pipe';
 import { DueDateLabelPipe } from '@pipes/due-date-label.pipe';
-import { ScheduledSendTooltipPipe } from '@pipes/scheduled-send-tooltip.pipe';
+import { ScheduledSendAriaLabelPipe, ScheduledSendTooltipPipe } from '@pipes/scheduled-send-tooltip.pipe';
 import { SurveyService } from '@services/survey.service';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
@@ -54,14 +40,7 @@ import { finalize } from 'rxjs';
 import { SurveyResultsDrawerComponent } from '../../../surveys/components/survey-results-drawer/survey-results-drawer.component';
 import { SurveysTableComponent } from '../../../surveys/components/surveys-table/surveys-table.component';
 import { GroupListToolbarComponent } from '../group-list-toolbar/group-list-toolbar.component';
-
-/** Types a uikit table cell's row back to the Surveys row it was built from. */
-@Pipe({ name: 'groupSurveyRow' })
-export class GroupSurveyRowPipe implements PipeTransform {
-  public transform(row: Record<string, unknown>): GroupSurveyRow {
-    return row as GroupSurveyRow;
-  }
-}
+import { GroupSurveyRowPipe } from './group-survey-row.pipe';
 
 /**
  * Surveys tab of the redesigned group page: the v1 surveys table logic with the list toolbar and a uikit table.
@@ -73,6 +52,7 @@ export class GroupSurveyRowPipe implements PipeTransform {
     DatePipe,
     DueDateLabelColorPipe,
     DueDateLabelPipe,
+    ScheduledSendAriaLabelPipe,
     ScheduledSendTooltipPipe,
     GroupListToolbarComponent,
     GroupSurveyRowPipe,

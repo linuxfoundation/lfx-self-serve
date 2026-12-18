@@ -12,7 +12,7 @@ import { provideRouter } from '@angular/router';
 import { Survey } from '@lfx-one/shared/interfaces';
 import { SurveyService } from '@services/survey.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GroupSurveysComponent } from './group-surveys.component';
@@ -75,7 +75,7 @@ describe('GroupSurveysComponent', () => {
     surveyService = { deleteSurvey: vi.fn(() => of(undefined)) };
   });
 
-  async function setup(manager: boolean, type: Type<GroupSurveysComponent> = GroupSurveysComponent): Promise<SurveysState> {
+  async function setup(manager: boolean, type: Type<GroupSurveysComponent> = GroupSurveysComponent, surveys: Survey[] = SURVEYS): Promise<SurveysState> {
     TestBed.configureTestingModule({
       imports: [type],
       providers: [
@@ -89,7 +89,7 @@ describe('GroupSurveysComponent', () => {
       ],
     });
     fixture = TestBed.createComponent(type);
-    fixture.componentRef.setInput('surveys', SURVEYS);
+    fixture.componentRef.setInput('surveys', surveys);
     fixture.componentRef.setInput('hasPMOAccess', manager);
     fixture.componentRef.setInput('committeeUid', 'committee-1');
     await fixture.whenStable();
@@ -133,6 +133,35 @@ describe('GroupSurveysComponent', () => {
 
     expect(surveyService.deleteSurvey).toHaveBeenCalledWith('s-draft');
     expect(refreshed).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the list and frees Delete again when the delete fails', async () => {
+    surveyService.deleteSurvey.mockReturnValue(throwError(() => new Error('failed')));
+    const page = await setup(true);
+    const refreshed = vi.fn();
+    page.refresh.subscribe(refreshed);
+
+    page.onDeleteSurvey(SURVEYS[2]);
+    page.confirmDelete();
+    await fixture.whenStable();
+
+    expect(refreshed).not.toHaveBeenCalled();
+    expect(q('group-surveys-delete')[0].querySelector('button')?.disabled).toBe(false);
+  });
+
+  it('tells an empty group, an empty view and a filtered list apart', async () => {
+    const page = await setup(true, GroupSurveysComponent, []);
+    expect(q('group-surveys-empty')).toHaveLength(1);
+
+    fixture.componentRef.setInput('surveys', SURVEYS.slice(0, 2));
+    page.onView('closed');
+    await fixture.whenStable();
+    expect(q('group-surveys-view-empty')[0].textContent).toContain('No closed surveys');
+
+    page.onView('all');
+    page.setType('nps');
+    await fixture.whenStable();
+    expect(q('group-surveys-no-results')).toHaveLength(1);
   });
 
   it('shows members Submitted or Open, Take Survey or Update, and no Draft view or Create button', async () => {
