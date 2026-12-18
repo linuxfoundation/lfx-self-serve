@@ -395,6 +395,18 @@ describe('VoteListRowComponent', () => {
       expect(el('votes-participation-bar-v1')).toBeNull();
     });
 
+    it('keeps a long tally to one truncated line, with the full text on hover and focus', async () => {
+      const line = 'Winner: No, keep the current cadence for the next release cycle · 92% turnout';
+      await render(rowView({ row: ended, outcome: { pendingLabel: null, line } }));
+
+      const span = el('votes-outcome-line-v1')!;
+      expect(span.classList).toContain('truncate');
+      expect(span.classList).toContain('max-w-full');
+      expect(span.getAttribute('tabindex')).toBe('0');
+      expect(span.getAttribute('aria-label')).toBe(line);
+      expect(tooltip('votes-outcome-line-v1')).toBe(line);
+    });
+
     it('shows the gray Results pending pill while results are held', async () => {
       await render(rowView({ row: ended, outcome: { pendingLabel: 'Results pending', line: 'you voted' } }));
 

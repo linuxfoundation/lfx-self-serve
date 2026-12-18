@@ -149,11 +149,11 @@ export const VOTE_LIST_OUTCOME_STATE = {
 } as const;
 
 /**
- * Outcome tag of a closed votes-list row (#6221): Passed or Did not pass for a single-question Majority Yes/No vote; for a
- * single-question Majority vote with other choices, Decided when a choice wins and Did not pass otherwise; Decided for
- * every other method and for multi-question votes, and Results pending while results are held. `GET /api/votes/outcomes`
- * sends only the first three, on `final` entries; the votes-list rows that consume it (#7338) derive Results pending from a
- * `held` entry.
+ * Server verdict classification of a closed vote's list outcome (#6221): Passed or Did not pass for a single-question Majority
+ * Yes/No vote; for a single-question Majority vote with other choices, Decided when a choice wins and Did not pass otherwise;
+ * Decided for every other method and for multi-question votes. `GET /api/votes/outcomes` sends the first three on `final`
+ * entries and keeps them for the API, but the votes-list rows don't render the tag (#7338): they show only the tally, and
+ * derive Results pending from a `held` entry. `PENDING` is never sent; it names that held state for the type.
  */
 export const VOTE_LIST_OUTCOME_TAG = {
   PASSED: 'passed',

@@ -104,7 +104,18 @@
         >
       }
       @if (outcome.line) {
-        <span class="text-[11px] tabular-nums text-gray-500" [attr.data-testid]="'votes-outcome-line-' + row.uid">{{ outcome.line }}</span>
+        <!-- One line at every width (#7338): a winning choice can be a whole sentence, so it truncates with the full text on hover and focus. -->
+        <span
+          class="max-w-full truncate text-[11px] tabular-nums text-gray-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+          [pTooltip]="outcome.line"
+          tooltipPosition="top"
+          tooltipEvent="both"
+          tabindex="0"
+          role="note"
+          [attr.aria-label]="outcome.line"
+          [attr.data-testid]="'votes-outcome-line-' + row.uid"
+          >{{ outcome.line }}</span
+        >
       }
     } @else {
       @if (middle.primary) {

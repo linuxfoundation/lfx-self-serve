@@ -164,7 +164,9 @@ read and gate of `GET /api/votes/:uid/results` (`VoteService.readVoteResults`: w
 directly, everyone else only an ended vote they were invited to and not removed from),
 `VOTE_LIST_OUTCOMES_CONCURRENCY` (5) at a time through `settleInBatches`, and the shared Node-safe
 `buildVoteListOutcome` reduces the payload with the vote detail page's own builders, so comments and
-raw tallies never leave the server. `state` is `final` (tag and tally set), `held` (pseudo-anonymous
+raw tallies never leave the server. The list rows show only `tally`, never `tag` (#7338), so a single-question
+Majority Yes/No tally without a winner leads with "No winner" or "Tied: Yes and No" before its counts
+("No winner · 6 Yes · 4 No"). `state` is `final` (tag and tally set), `held` (pseudo-anonymous
 results still held) or `unavailable` (not ended, refused by the gate, or any other per-vote failure,
 which is logged — 403/404 at DEBUG, the rest at WARN — without failing the batch); `held` and
 `unavailable` carry null tag and tally. Entries follow request order.

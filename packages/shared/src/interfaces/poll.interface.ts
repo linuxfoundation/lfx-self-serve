@@ -482,10 +482,10 @@ export interface VoteListRowActionContext {
 /** State of a closed vote's list outcome (#6221), derived from `VOTE_LIST_OUTCOME_STATE`. */
 export type VoteListOutcomeState = (typeof VOTE_LIST_OUTCOME_STATE)[keyof typeof VOTE_LIST_OUTCOME_STATE];
 
-/** Outcome tag of a closed votes-list row (#6221), derived from `VOTE_LIST_OUTCOME_TAG`. */
+/** Server verdict classification of a closed vote's list outcome (#6221), derived from `VOTE_LIST_OUTCOME_TAG`; the rows don't render it (#7338). */
 export type VoteListOutcomeTag = (typeof VOTE_LIST_OUTCOME_TAG)[keyof typeof VOTE_LIST_OUTCOME_TAG];
 
-/** Tag a `final` entry of `GET /api/votes/outcomes` carries (#6221): every outcome tag but Results pending, which the row derives from `held`. */
+/** Tag a `final` entry of `GET /api/votes/outcomes` carries (#6221): every outcome tag but `pending`; kept for the API, not rendered by the rows (#7338). */
 export type VoteListOutcomeResultTag = Exclude<VoteListOutcomeTag, typeof VOTE_LIST_OUTCOME_TAG.PENDING>;
 
 /**
