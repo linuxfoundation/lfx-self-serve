@@ -6525,7 +6525,54 @@ export interface GoogleCreativeImageSlotView {
   uploading: boolean;
   /** A failed upload into this slot, or `''`. */
   error: string;
+  /** The slot's own shape, which an uploaded file is measured against before it goes up (#7459). */
+  shape: GoogleCreativeImageShape;
+  /**
+   * The slots of this channel that a file which misfits this one may be cropped into (#7459): see
+   * `googleCreativeCropTargets`. Empty when no crop is offered here.
+   */
+  cropTargets: GoogleCreativeCropTarget[];
 }
+
+/** One Google image slot a misfit upload may be cropped into (#7459). `key` is the Implement tab's `<request key>.<control>`. */
+export interface GoogleCreativeCropTarget {
+  key: string;
+  label: string;
+  shape: GoogleCreativeImageShape;
+}
+
+/** A crop rectangle in source pixels, whole numbers, inside the source. */
+export interface GoogleCreativeCropRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** One crop the operator may choose for a misfit upload: the slot it goes into and the centred rectangle kept. */
+export interface GoogleCreativeCropOption {
+  target: GoogleCreativeCropTarget;
+  rect: GoogleCreativeCropRect;
+  /** The target's ratio as an operator reads it, e.g. `1.91:1`. */
+  ratio: string;
+}
+
+/** A crop as the slot offers it: the option, with a small preview of what it keeps as a data URL. */
+export interface GoogleCreativeCropChoice extends GoogleCreativeCropOption {
+  preview: string;
+}
+
+/** A cropped image ready to upload into `slotKey`, which may be another slot of the channel than the one it was chosen in (#7459). */
+export interface GoogleCreativeCropUpload {
+  slotKey: string;
+  file: File;
+}
+
+/**
+ * What to do with a file chosen for a Google image slot, by its pixel size (#7459): upload it as it
+ * is, offer the centred crops that would fit, or refuse it as too small for any of them.
+ */
+export type GoogleCreativeCropPlan = { kind: 'fits' } | { kind: 'crop'; options: GoogleCreativeCropOption[] } | { kind: 'tooSmall'; message: string };
 
 /** The Implement tab's read of the brief's creative-asset library, for the Google image slots. */
 export interface CreativeAssetLibraryState {

@@ -59,7 +59,49 @@
         (onClick)="cancelUpload.emit()"
         [attr.data-testid]="'google-image-library-cancel-' + slot().key" />
     </div>
-  } @else if (slot().canAdd) {
+  } @else if (cropChoices().length > 0) {
+    <!-- A chosen file that misfits this slot, offered as a centred crop into this or another slot of the channel (#7459). -->
+    <fieldset class="flex flex-col gap-2 rounded-md border border-blue-200 bg-white p-3" [attr.data-testid]="'google-image-library-crop-' + slot().key">
+      <legend class="px-1 text-xs font-medium text-gray-800">Crop {{ cropFileName() }} to fit</legend>
+      <p class="text-xs text-gray-600">This image is not a shape Google takes here. Choose a crop: the centre of the image is kept.</p>
+      <div class="flex flex-wrap gap-3">
+        @for (choice of cropChoices(); track choice.target.key) {
+          <div class="flex flex-col items-start gap-1" [attr.data-testid]="'google-image-library-crop-option-' + choice.target.key">
+            <img
+              [src]="choice.preview"
+              [alt]="'Preview of the ' + choice.ratio + ' crop'"
+              class="max-h-40 max-w-40 rounded border border-gray-200"
+              [attr.data-testid]="'google-image-library-crop-preview-' + choice.target.key" />
+            <lfx-radio-button
+              [form]="cropForm"
+              control="target"
+              [name]="'google-crop-' + slot().key"
+              [value]="choice.target.key"
+              [label]="choice.ratio + ' for ' + choice.target.label + ' (' + choice.rect.width + 'x' + choice.rect.height + ' px)'"
+              [inputId]="'google-crop-' + slot().key + '-' + choice.target.key"
+              [attr.data-testid]="'google-image-library-crop-radio-' + choice.target.key" />
+          </div>
+        }
+      </div>
+      <div class="flex items-center gap-2">
+        <lfx-button
+          label="Crop and upload"
+          size="small"
+          [loading]="cropBusy()"
+          [disabled]="cropBusy()"
+          (onClick)="onCropConfirm()"
+          [attr.data-testid]="'google-image-library-crop-confirm-' + slot().key" />
+        <lfx-button
+          label="Cancel"
+          size="small"
+          severity="secondary"
+          [text]="true"
+          [disabled]="cropBusy()"
+          (onClick)="onCropCancel()"
+          [attr.data-testid]="'google-image-library-crop-cancel-' + slot().key" />
+      </div>
+    </fieldset>
+  } @else if (slot().canAdd && !cropBusy()) {
     <lfx-file-upload
       mode="basic"
       [accept]="accept()"
@@ -69,6 +111,12 @@
       chooseIcon="fa-light fa-cloud-arrow-up"
       [dataTest]="'google-image-library-upload-' + slot().key"
       (onSelect)="onFileSelect($event)" />
+  }
+  @if (cropBusy() && cropChoices().length === 0) {
+    <span class="text-xs text-gray-700" [attr.data-testid]="'google-image-library-measuring-' + slot().key">Checking the image size…</span>
+  }
+  @if (cropError()) {
+    <p role="alert" class="text-xs text-red-600" [attr.data-testid]="'google-image-library-crop-error-' + slot().key">{{ cropError() }}</p>
   }
   @if (slot().error) {
     <p role="alert" class="text-xs text-red-600" [attr.data-testid]="'google-image-library-error-' + slot().key">{{ slot().error }}</p>
