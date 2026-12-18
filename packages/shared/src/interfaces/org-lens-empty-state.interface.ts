@@ -3,7 +3,7 @@
 
 /**
  * Names of the Org Lens empty states (`ORG_LENS_EMPTY_STATE_COPY` keys), including `affiliated-no-grant` (#4225) and the
- * CDP company states: `off-by-design`, the two `low-activity-*` variants and `no-company`.
+ * CDP company states: `off-by-design`, `no-company-account`, the two `low-activity-*` variants and `no-company`.
  */
 export type OrgLensEmptyStateName =
   | 'no-organization'
@@ -20,6 +20,7 @@ export type OrgLensEmptyStateName =
   | 'section-could-not-verify'
   | 'roll-up-unavailable'
   | 'off-by-design'
+  | 'no-company-account'
   | 'low-activity-none'
   | 'low-activity-not-enough'
   | 'no-company';
