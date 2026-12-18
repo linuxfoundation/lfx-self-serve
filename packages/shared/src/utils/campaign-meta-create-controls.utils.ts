@@ -6,6 +6,7 @@ import {
   META_BRAND_SAFETY_LEVELS,
   META_BRAND_SAFETY_TIERS,
   META_CREATE_CONTROL_OFF_MESSAGES,
+  META_CREATE_CONTROL_FAILED_MESSAGES,
   META_CREATE_CONTROL_PENDING_MESSAGES,
   META_MAX_EXCLUDED_PUBLISHER_LISTS,
   META_NUMERIC_ID_PATTERN,
@@ -14,6 +15,7 @@ import {
   META_SPEND_CAP_MIN_USD,
 } from '../constants/campaign.constants';
 import type {
+  CampaignCapabilityReadState,
   MetaBrandSafety,
   MetaBrandSafetyLevel,
   MetaBrandSafetyTier,
@@ -38,6 +40,9 @@ import type {
 
 /** Every control, from the record the compiler holds complete, so a new one cannot slip past the present-while-off refusal. */
 const CONTROL_KEYS = Object.keys(META_CREATE_CONTROL_OFF_MESSAGES) as MetaCreateControlKey[];
+
+/** A typed spend cap: digits, then at most two decimals. */
+const SPEND_CAP_TEXT_PATTERN = /^\d+(\.\d{1,2})?$/;
 
 const LEVEL_SHAPE_MESSAGE = `Use ${META_BRAND_SAFETY_TIERS.map((t) => `${t.tier}_`).join(', ')} with ${META_BRAND_SAFETY_LEVELS.map((l) => l.level).join(', ')}.`;
 
@@ -74,10 +79,11 @@ export function emptyMetaCreateControlsDraft(): MetaCreateControlsDraft {
 /** Why a spend cap cannot be sent, or `null`. */
 function spendCapRefusal(value: unknown): string | null {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return 'The spend cap must be an amount above 0.';
-  const minor = value * 100;
+  const minor = Math.round(value * 100);
   // Checked first: a number this large has no exact cents, so the cent check below would misname it.
-  if (Math.round(minor) >= META_SPEND_CAP_MAX_MINOR_UNITS) return 'The spend cap is too large.';
-  if (Math.abs(minor - Math.round(minor)) > 1e-6) return "The spend cap can't be finer than a cent.";
+  if (minor >= META_SPEND_CAP_MAX_MINOR_UNITS) return 'The spend cap is too large.';
+  // An exact round trip, as `isWholeMultiple` in campaign-bidding.utils.ts: campaign-service refuses any finer amount.
+  if (minor / 100 !== value) return "The spend cap can't be finer than a cent.";
   if (value < META_SPEND_CAP_MIN_USD) return `Meta's smallest spend cap is ${META_SPEND_CAP_MIN_USD} USD.`;
   return null;
 }
@@ -180,7 +186,8 @@ export function metaCreateControlsNameBlockLists(raw: unknown): boolean {
 function metaCreateControlsRequested(draft: MetaCreateControlsDraft): MetaCreateControls {
   const out: MetaCreateControls = {};
   const cap = draft.spendCap.trim();
-  if (cap !== '') out.spendCap = Number(cap);
+  // Plain decimal text only: `Number` would read `0x100` as 256 or `1e3` as 1000, a cap the operator never typed.
+  if (cap !== '') out.spendCap = SPEND_CAP_TEXT_PATTERN.test(cap) ? Number(cap) : Number.NaN;
   const levels = META_BRAND_SAFETY_TIERS.flatMap(({ tier }) => {
     const level: MetaBrandSafetyLevel | undefined = draft.contentFilterLevels[tier];
     return level === undefined ? [] : [`${tier}_${level}`];
@@ -209,11 +216,16 @@ export function metaCreateControlsForCreate(draft: MetaCreateControlsDraft, enab
  * Why the draft's spend cap, brand safety or Advantage+ creative holds Create, or `null`: one the page is still checking, one this
  * deployment answered no to (never dropped; clear it), else the create route's own rules ({@link metaCreateControlsRefusal}).
  */
-export function metaCreateControlsDraftRefusal(draft: MetaCreateControlsDraft, enabled: MetaCreateControlsEnabled): string | null {
+export function metaCreateControlsDraftRefusal(
+  draft: MetaCreateControlsDraft,
+  enabled: MetaCreateControlsEnabled,
+  read: CampaignCapabilityReadState = 'pending'
+): string | null {
   const requested = metaCreateControlsRequested(draft);
   for (const key of CONTROL_KEYS) {
     const held = key === 'advantageCreative' ? requested.advantageCreative === true : requested[key] !== undefined;
-    if (held && enabled[key] === null) return META_CREATE_CONTROL_PENDING_MESSAGES[key];
+    if (!held || enabled[key] !== null) continue;
+    return read === 'failed' ? META_CREATE_CONTROL_FAILED_MESSAGES[key] : META_CREATE_CONTROL_PENDING_MESSAGES[key];
   }
   const flags = { spendCap: enabled.spendCap === true, brandSafety: enabled.brandSafety === true, advantageCreative: enabled.advantageCreative === true };
   return metaCreateControlsRefusal(requested, flags)?.message ?? null;
@@ -269,6 +281,7 @@ export function metaPublisherBlockListPickerView(state: MetaPublisherBlockListPi
   for (const id of heldIds) {
     if (!listed.some((list) => list.id === id)) choices.push({ value: id, label: `Block list ${id} (not listed)` });
   }
-  const note = state.status === 'loaded' ? (listed.length === 0 ? META_PUBLISHER_BLOCK_LISTS_REASONS.empty : null) : state.reason;
+  let note = state.reason;
+  if (state.status === 'loaded') note = listed.length === 0 ? META_PUBLISHER_BLOCK_LISTS_REASONS.empty : null;
   return { mode: choices.length > 0 ? 'select' : 'note', choices, note };
 }

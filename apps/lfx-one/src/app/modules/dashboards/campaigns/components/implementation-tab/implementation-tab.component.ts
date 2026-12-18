@@ -2463,8 +2463,13 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly metaCreateControlsAnyShown = computed<boolean>(() => Object.values(this.metaCreateControlsShown()).some(Boolean));
   /** Why those controls hold Create, or `null`: one this deployment does not send, or a value campaign-service refuses. */
   protected readonly metaCreateControlsError = computed<string | null>(() =>
-    metaCreateControlsDraftRefusal(this.metaCreateControls(), this.metaCreateCapabilities())
+    metaCreateControlsDraftRefusal(this.metaCreateControls(), this.metaCreateCapabilities(), this.createCapabilityRead())
   );
+  /**
+   * The brief the controls were entered for. They are not in the draft, so a re-seed of the SAME brief (a save or merge
+   * while Implement stays open) keeps them; another brief's never reach its create (`resetMetaFields`).
+   */
+  private metaCreateControlsBriefId = '';
   /** Why the picker's held form cannot be sent once the Page's forms are read (#6107), or `null`; set by the picker. */
   protected readonly metaLeadFormHeldRefusal = signal<string | null>(null);
   /**
@@ -8220,6 +8225,7 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   protected onMetaCreateControlsChange(controls: MetaCreateControlsDraft): void {
+    this.metaCreateControlsBriefId = this.briefPersistence().briefId ?? '';
     this.metaCreateControls.set(controls);
   }
 
@@ -13171,7 +13177,7 @@ export class ImplementationTabComponent implements OnInit {
     this.metaDeviceOs.set(emptyMetaDeviceOsDraft());
     this.metaAdOptions.set({});
     this.metaLeadFormId.set('');
-    this.metaCreateControls.set(emptyMetaCreateControlsDraft());
+    if (this.metaCreateControlsBriefId !== (this.briefPersistence().briefId ?? '')) this.metaCreateControls.set(emptyMetaCreateControlsDraft());
     this.metaBudgetUsd.set(DEFAULT_META_BUDGET_USD);
     this.metaLifetimeBudget.set(false);
     this.metaImageUrl.set('');

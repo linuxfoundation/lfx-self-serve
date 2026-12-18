@@ -5583,6 +5583,17 @@
               [controls]="metaCreateControls()"
               (controlsChange)="onMetaCreateControlsChange($event)"
               data-testid="implementation-meta-create-controls" />
+            @if (metaCreateControlsError() && createCapabilityRead() === 'failed') {
+              <div class="-mt-2 mb-4">
+                <lfx-button
+                  label="Retry"
+                  size="small"
+                  severity="secondary"
+                  [outlined]="true"
+                  (onClick)="retryCreateCapabilities.emit()"
+                  data-testid="implementation-meta-create-controls-retry" />
+              </div>
+            }
           }
 
           <!-- Bidding (#3299): offered only when this deployment can honour it; see `biddingAvailable`. -->

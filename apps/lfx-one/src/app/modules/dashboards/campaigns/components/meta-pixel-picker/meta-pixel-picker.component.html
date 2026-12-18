@@ -13,6 +13,7 @@
         [value]="heldId()"
         (valueChange)="onPick($event)"
         hint="The pixels on the Meta ad account. Pick the one on the event's registration site."
+        [error]="valid() ? '' : errorText"
         data-testid="meta-pixel-picker-select">
         <lfx-ui-option value="" label="Choose a pixel" />
         @if (view().heldIdUnlisted) {
@@ -30,12 +31,10 @@
         inputmode="numeric"
         placeholder="e.g. 123456789012345"
         [hint]="view().note ?? typedHint"
+        [error]="valid() ? '' : errorText"
         [value]="pixelId()"
         (valueChange)="onType($event)"
         data-testid="meta-pixel-picker-id" />
     }
-  }
-  @if (!valid() && view().mode !== 'loading') {
-    <p role="alert" class="text-xs text-red-600" data-testid="implementation-meta-pixel-error">{{ errorText }}</p>
   }
 </div>

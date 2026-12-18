@@ -6,11 +6,13 @@ import { describe, expect, it } from 'vitest';
 import {
   META_CALL_TO_ACTIONS,
   META_CREATE_CONTROL_OFF_MESSAGES,
+  META_CREATE_CONTROL_FAILED_MESSAGES,
   META_CREATE_CONTROL_PENDING_MESSAGES,
   META_LEAD_FORM_CALL_TO_ACTIONS,
   META_PUBLISHER_BLOCK_LISTS_REASONS,
 } from '../constants/campaign.constants';
 import type {
+  CampaignCapabilityReadState,
   MetaConfigRefusal,
   MetaCreateControls,
   MetaCreateControlsDraft,
@@ -70,6 +72,8 @@ describe('metaCreateControlsRefusal', () => {
     ['a text spend cap', { spendCap: '500' }, ON, { field: 'metaConfig.spendCap', message: 'The spend cap must be an amount above 0.' }],
     ['a NaN spend cap', { spendCap: Number.NaN }, ON, { field: 'metaConfig.spendCap', message: 'The spend cap must be an amount above 0.' }],
     ['a spend cap finer than a cent', { spendCap: 150.555 }, ON, { field: 'metaConfig.spendCap', message: "The spend cap can't be finer than a cent." }],
+    ['a spend cap a hair over a cent', { spendCap: 100.000000001 }, ON, { field: 'metaConfig.spendCap', message: "The spend cap can't be finer than a cent." }],
+    ['a spend cap of 100.3, whole cents despite float error', { spendCap: 100.3 }, ON, null],
     ['a spend cap under Meta minimum', { spendCap: 99.99 }, ON, { field: 'metaConfig.spendCap', message: "Meta's smallest spend cap is 100 USD." }],
     [
       "a spend cap at Meta's remove-the-cap value",
@@ -173,7 +177,7 @@ describe('the Implement tab draft', () => {
     expect(metaCreateControlsForCreate(d, enabled)).toEqual(expected);
   });
 
-  it.each<[string, MetaCreateControlsDraft, MetaCreateControlsEnabled, string | null]>([
+  it.each<[string, MetaCreateControlsDraft, MetaCreateControlsEnabled, string | null, CampaignCapabilityReadState?]>([
     ['an empty draft, nothing answered', emptyMetaCreateControlsDraft(), ALL_UNANSWERED, null],
     ['a full draft, every control on', full, ALL_YES, null],
     ['a held spend cap while the page is still checking', draft({ spendCap: '500' }), ALL_UNANSWERED, META_CREATE_CONTROL_PENDING_MESSAGES.spendCap],
@@ -203,8 +207,13 @@ describe('the Implement tab draft', () => {
     ],
     ['a typed cap that is not a number', draft({ spendCap: '5k' }), ALL_YES, 'The spend cap must be an amount above 0.'],
     ['a typed cap under the minimum', draft({ spendCap: '50' }), ALL_YES, "Meta's smallest spend cap is 100 USD."],
-  ])('%s', (_name, d, enabled, expected) => {
-    expect(metaCreateControlsDraftRefusal(d, enabled)).toBe(expected);
+    ['a hex cap, never read as 256', draft({ spendCap: '0x100' }), ALL_YES, 'The spend cap must be an amount above 0.'],
+    ['an exponent cap, never read as 1000', draft({ spendCap: '1e3' }), ALL_YES, 'The spend cap must be an amount above 0.'],
+    ['a cap with three decimals', draft({ spendCap: '100.001' }), ALL_YES, 'The spend cap must be an amount above 0.'],
+    ['a plain cap with cents', draft({ spendCap: ' 150.25 ' }), ALL_YES, null],
+    ['a held spend cap whose check failed', draft({ spendCap: '500' }), ALL_UNANSWERED, META_CREATE_CONTROL_FAILED_MESSAGES.spendCap, 'failed'],
+  ])('%s', (_name, d, enabled, expected, read) => {
+    expect(metaCreateControlsDraftRefusal(d, enabled, read)).toBe(expected);
   });
 
   it.each<[string, MetaCreateControlsDraft, MetaCreateControlsEnabled, Record<string, boolean>]>([

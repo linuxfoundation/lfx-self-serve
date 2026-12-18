@@ -124,4 +124,20 @@ describe('ImplementationTabComponent meta create controls', () => {
     c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), spendCap: '500' });
     expect(c(f)['createBlockedReason']()).toContain(META_CREATE_CONTROL_OFF_MESSAGES.spendCap);
   });
+
+  it('keeps the controls over a re-seed of the same brief, and clears them for another', STATE_ONLY, async () => {
+    const f = await mount(ALL_ON);
+    const controls = { ...emptyMetaCreateControlsDraft(), spendCap: '500' };
+    c(f)['onMetaCreateControlsChange'](controls);
+    f.componentRef.setInput('briefData', brief());
+    f.detectChanges();
+    await f.whenStable();
+    expect(c(f)['metaCreateControls']()).toEqual(controls);
+
+    f.componentRef.setInput('briefPersistence', { status: 'saved', briefId: 'b-2', message: null, approved: true });
+    f.componentRef.setInput('briefData', brief());
+    f.detectChanges();
+    await f.whenStable();
+    expect(c(f)['metaCreateControls']()).toEqual(emptyMetaCreateControlsDraft());
+  });
 });
