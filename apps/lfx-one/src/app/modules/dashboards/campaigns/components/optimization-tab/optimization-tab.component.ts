@@ -2001,8 +2001,9 @@ export class OptimizationTabComponent implements OnInit {
         next: (result) => {
           this.messageService.add({
             severity: 'success',
-            summary: `End date changed for ${campaignName}`,
-            detail: `LinkedIn now runs the campaign through ${result.endDate} (UTC).`,
+            // Neutral on delivery and on whether LinkedIn was written: a retry may only record an end LinkedIn already held.
+            summary: `End date saved for ${campaignName}`,
+            detail: `The campaign's end date on LinkedIn is ${result.endDate} (UTC).`,
             life: 5000,
           });
           if (dispatchedIn !== this.contextGeneration) {
@@ -2045,6 +2046,12 @@ export class OptimizationTabComponent implements OnInit {
           }
           this.linkedInSchedulePending.update((p) => this.omitKeys(p, [id]));
           this.linkedInScheduleOutcome.update((o) => ({ ...o, [id]: outcome }));
+          // The inert field and disabled buttons can drop focus to the page during the save: put it back on the field,
+          // but only if it is still lost and the panel is still open.
+          const active = this.document.activeElement;
+          if (!this.destroyRef.destroyed && this.linkedInScheduleEditorOpen()[id] && (!active || active === this.document.body)) {
+            this.focusAfterRender(`campaign-li-end-date-${id}`);
+          }
           // The latest attempt that may have reached LinkedIn is the one to retry: an unconfirmed outcome, or a 412,
           // which can also follow a LinkedIn write. Kept through later definite refusals (a busy 409 during
           // campaign-service's cooldown): only a success or a context switch settles it.

@@ -4156,12 +4156,16 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
     render([doc({ platform: 'linkedin-ads' })]);
     (q('optimization-campaign-li-end-date-edit-c-1') as HTMLButtonElement).click();
     fixture.detectChanges();
+    (document.activeElement as HTMLElement | null)?.blur();
     (fixture.debugElement.query(By.directive(LinkedInEndDateFormComponent)).componentInstance as LinkedInEndDateFormComponent).submitEndDate.emit({
       endDate: '2099-03-31',
     });
     fixture.detectChanges();
 
     expect(q('optimization-campaign-li-end-date-outcome-c-1')!.textContent!.trim()).toBe(LINKEDIN_SCHEDULE_UPDATE_CS_DISABLED_MESSAGE);
+
+    // The save's disabled controls dropped focus to the page: the failure hands it back to the field.
+    expect(document.activeElement?.id).toBe('campaign-li-end-date-c-1');
 
     // A definite refusal leaves nothing to retry.
     expect(

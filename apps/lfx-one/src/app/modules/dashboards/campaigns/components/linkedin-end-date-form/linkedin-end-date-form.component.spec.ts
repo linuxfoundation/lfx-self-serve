@@ -43,6 +43,14 @@ describe('LinkedInEndDateFormComponent', () => {
     expect(submitted).not.toHaveBeenCalled();
     expect(q('optimization-campaign-li-end-date-error-c-1')!.textContent).toContain(LINKEDIN_SCHEDULE_UPDATE_PAST_MESSAGE);
 
+    // Picking another date takes the refusal of the old one with it.
+    const input = q('optimization-campaign-li-end-date-input-c-1') as HTMLInputElement;
+    input.value = '2099-04-01';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(q('optimization-campaign-li-end-date-error-c-1')).toBeNull();
+    expect(input.getAttribute('aria-invalid')).toBeNull();
+
     // The same past date, as the retry of an unconfirmed change the parent kept, goes through for campaign-service to repair.
     fixture.componentRef.setInput('retryEndDate', '2020-01-01');
     fixture.detectChanges();
@@ -56,9 +64,12 @@ describe('LinkedInEndDateFormComponent', () => {
 
     // Retry carries the advice to check LinkedIn, unless the shown outcome already gives it.
     expect(q('optimization-campaign-li-end-date-retry-advice-c-1')!.textContent).toContain(LINKEDIN_SCHEDULE_UPDATE_VERIFY_ADVICE);
+    const retryButton = (): HTMLButtonElement => q('optimization-campaign-li-end-date-retry-c-1')!.querySelector('button') as HTMLButtonElement;
+    expect(retryButton().getAttribute('aria-describedby')).toBe('campaign-li-end-date-retry-advice-c-1');
     fixture.componentRef.setInput('outcome', { state: 'unconfirmed', message: `Not confirmed. ${LINKEDIN_SCHEDULE_UPDATE_VERIFY_ADVICE}` });
     fixture.detectChanges();
     expect(q('optimization-campaign-li-end-date-retry-advice-c-1')).toBeNull();
+    expect(retryButton().getAttribute('aria-describedby')).toBe('campaign-li-end-date-outcome-c-1');
   });
 
   it("shows the parent's failed outcome and blocks a save while blocked", () => {

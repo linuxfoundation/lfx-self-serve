@@ -48,6 +48,12 @@ export class LinkedInEndDateFormComponent {
     const shown = this.outcome()?.message ?? '';
     return shown.toLowerCase().includes('verify') ? '' : LINKEDIN_SCHEDULE_UPDATE_VERIFY_ADVICE;
   });
+  /** What Retry's screen-reader description points at: the advice beside it, or the outcome that already gives it. */
+  protected readonly retryDescribedBy = computed(() => {
+    if (this.retryEndDate() === null) return undefined;
+    if (this.retryAdvice() !== '') return this.ids().retryAdvice;
+    return this.outcome() ? this.ids().outcome : undefined;
+  });
   /** The earliest date the picker offers: today in UTC, the day campaign-service counts in. Refreshed on focus, so a panel left open past UTC midnight does not offer yesterday. */
   protected readonly minDate = signal(linkedInScheduleUpdateTodayUtc(new Date()));
   /** The field's refusal, shown once a save was tried. */
@@ -60,6 +66,7 @@ export class LinkedInEndDateFormComponent {
       note: `campaign-li-end-date-note-${id}`,
       error: `campaign-li-end-date-error-${id}`,
       outcome: `campaign-li-end-date-outcome-${id}`,
+      retryAdvice: `campaign-li-end-date-retry-advice-${id}`,
     };
   });
 
@@ -80,6 +87,11 @@ export class LinkedInEndDateFormComponent {
   }
 
   /** Re-send the row's unconfirmed date as is, past or not: campaign-service then records the end LinkedIn holds. */
+  /** A refusal describes the value it refused: once the date changes, it no longer applies. */
+  protected clearFieldError(): void {
+    this.fieldError.set('');
+  }
+
   protected retry(): void {
     const retryDate = this.retryEndDate();
     if (retryDate === null || this.pending() || this.blockedReason() !== '') {

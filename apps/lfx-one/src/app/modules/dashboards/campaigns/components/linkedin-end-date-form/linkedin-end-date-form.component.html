@@ -17,6 +17,7 @@
       formControlName="endDate"
       [min]="minDate()"
       (focus)="refreshMinDate()"
+      (input)="clearFieldError()"
       [attr.aria-describedby]="describedBy()"
       [attr.aria-invalid]="fieldError() !== '' ? 'true' : null"
       [attr.inert]="pending() ? '' : null"
@@ -57,7 +58,9 @@
   }
 
   @if (retryAdvice(); as advice) {
-    <p class="text-xs text-amber-800" [attr.data-testid]="'optimization-campaign-li-end-date-retry-advice-' + campaignId()">{{ advice }}</p>
+    <p class="text-xs text-amber-800" [id]="ids().retryAdvice" [attr.data-testid]="'optimization-campaign-li-end-date-retry-advice-' + campaignId()">
+      {{ advice }}
+    </p>
   }
 
   <div class="flex items-center gap-2">
@@ -76,6 +79,7 @@
         size="small"
         severity="secondary"
         [ariaLabel]="'Retry the unconfirmed end date ' + retryDate + ' for ' + campaignName()"
+        [ariaDescribedBy]="retryDescribedBy()"
         [disabled]="pending() || blockedReason() !== ''"
         (onClick)="retry()"
         [attr.data-testid]="'optimization-campaign-li-end-date-retry-' + campaignId()" />
