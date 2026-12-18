@@ -119,19 +119,21 @@ export class EventRegisterComponent {
   protected readonly singleTicket = computed(() => (this.ticketOptions().length === 1 ? this.ticketOptions()[0] : null));
   /** Everything the question markup reads, built once per form or validation pass instead of calling methods during change detection. */
   protected readonly questionViews = computed(() =>
-    (this.form()?.questions ?? []).map((question, index) => ({
-      question,
-      trackId: `${this.formVersion()}:${question.id}`,
-      index,
-      key: this.qKey(index),
-      label: `${question.text}${question.required ? ' *' : ''}`,
-      choices: question.choices.map((choice, j) => ({ text: choice.text, key: this.choiceKey(index, j) })),
-      link: toSafeHttpsUrl(question.link)?.toString() ?? null,
-      invalid: this.fieldErrors().has(question.id),
-      errorId: `event-register-error-${index}`,
-      errorText: this.fieldMessages()[question.id] ?? (question.required ? 'This question is required.' : 'Please check this answer.'),
-      submitting: this.view() === 'submitting',
-    })).filter((view) => !this.isConsent(view.question))
+    (this.form()?.questions ?? [])
+      .map((question, index) => ({
+        question,
+        trackId: `${this.formVersion()}:${question.id}`,
+        index,
+        key: this.qKey(index),
+        label: `${question.text}${question.required ? ' *' : ''}`,
+        choices: question.choices.map((choice, j) => ({ text: choice.text, key: this.choiceKey(index, j) })),
+        link: toSafeHttpsUrl(question.link)?.toString() ?? null,
+        invalid: this.fieldErrors().has(question.id),
+        errorId: `event-register-error-${index}`,
+        errorText: this.fieldMessages()[question.id] ?? (question.required ? 'This question is required.' : 'Please check this answer.'),
+        submitting: this.view() === 'submitting',
+      }))
+      .filter((view) => !this.isConsent(view.question))
   );
   /** The confirmation box, shown when the form has a required consent, with the https links those consents carry. */
   protected readonly consentView = computed(() => {

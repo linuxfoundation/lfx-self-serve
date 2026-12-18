@@ -468,7 +468,9 @@ describe('EventRegisterComponent', () => {
     });
 
     it('shows no box on a form without a required consent', async () => {
-      const page = await open(baseForm({ questions: [consent('news', 'Newsletter'), { ...consent('topics', 'Topics', true), choices: [{ text: 'A' }, { text: 'B' }] }] }));
+      const page = await open(
+        baseForm({ questions: [consent('news', 'Newsletter'), { ...consent('topics', 'Topics', true), choices: [{ text: 'A' }, { text: 'B' }] }] })
+      );
 
       expect(page.consentView()).toBeNull();
       expect(page.questionViews().map((v) => v.question.id)).toEqual(['news', 'topics']);
