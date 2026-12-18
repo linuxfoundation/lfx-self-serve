@@ -4,7 +4,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, model, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { META_PIXEL_PICKER_LOADING } from '@lfx-one/shared/constants';
+import { META_PIXEL_ID_HINT, META_PIXEL_ID_REQUIRED, META_PIXEL_PICKER_LOADING } from '@lfx-one/shared/constants';
 import type { MetaPixelPickerState, MetaPixelPickerView } from '@lfx-one/shared/interfaces';
 import { metaPixelPickerReason, metaPixelPickerView } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
@@ -35,8 +35,8 @@ export class MetaPixelPickerComponent {
   public readonly pixelId = model.required<string>();
 
   protected readonly loadingText = META_PIXEL_PICKER_LOADING;
-  protected readonly typedHint = 'Find it in Meta Events Manager under Data sources.';
-  protected readonly errorText = 'A numeric Meta Pixel ID is required for the Conversions objective.';
+  protected readonly typedHint = META_PIXEL_ID_HINT;
+  protected readonly errorText = META_PIXEL_ID_REQUIRED;
 
   protected readonly picker: Signal<MetaPixelPickerState> = this.initPicker();
   /** The held id as the select compares it. */

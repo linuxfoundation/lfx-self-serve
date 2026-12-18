@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   META_CALL_TO_ACTIONS,
   META_CREATE_CONTROL_OFF_MESSAGES,
+  META_CREATE_CONTROL_PENDING_MESSAGES,
   META_LEAD_FORM_CALL_TO_ACTIONS,
   META_PUBLISHER_BLOCK_LISTS_REASONS,
 } from '../constants/campaign.constants';
@@ -89,7 +90,7 @@ describe('metaCreateControlsRefusal', () => {
       'an unknown level',
       { brandSafety: { contentFilterLevels: ['FEED_LOOSE'] } },
       ON,
-      { field: 'metaConfig.brandSafety.contentFilterLevels', message: 'Use FEED_, FACEBOOK_ or AN_ with RELAXED, STANDARD or STRICT.' },
+      { field: 'metaConfig.brandSafety.contentFilterLevels', message: 'Use FEED_, FACEBOOK_, AN_ with RELAXED, STANDARD, STRICT.' },
     ],
     [
       'two levels on one tier',
@@ -175,7 +176,13 @@ describe('the Implement tab draft', () => {
   it.each<[string, MetaCreateControlsDraft, MetaCreateControlsEnabled, string | null]>([
     ['an empty draft, nothing answered', emptyMetaCreateControlsDraft(), ALL_UNANSWERED, null],
     ['a full draft, every control on', full, ALL_YES, null],
-    ['a held spend cap no longer sent, so never dropped', draft({ spendCap: '500' }), ALL_UNANSWERED, META_CREATE_CONTROL_OFF_MESSAGES.spendCap],
+    ['a held spend cap while the page is still checking', draft({ spendCap: '500' }), ALL_UNANSWERED, META_CREATE_CONTROL_PENDING_MESSAGES.spendCap],
+    [
+      'a held spend cap the deployment refuses, so never dropped',
+      draft({ spendCap: '500' }),
+      { ...ALL_YES, spendCap: false },
+      META_CREATE_CONTROL_OFF_MESSAGES.spendCap,
+    ],
     [
       'a held level no longer sent',
       draft({ contentFilterLevels: { FEED: 'STRICT' } }),
@@ -183,9 +190,15 @@ describe('the Implement tab draft', () => {
       META_CREATE_CONTROL_OFF_MESSAGES.brandSafety,
     ],
     [
-      'Advantage+ on, no longer sent',
+      'Advantage+ on while the page is still checking',
       draft({ advantageCreative: true }),
       { ...ALL_YES, advantageCreative: null },
+      META_CREATE_CONTROL_PENDING_MESSAGES.advantageCreative,
+    ],
+    [
+      'Advantage+ on, refused',
+      draft({ advantageCreative: true }),
+      { ...ALL_YES, advantageCreative: false },
       META_CREATE_CONTROL_OFF_MESSAGES.advantageCreative,
     ],
     ['a typed cap that is not a number', draft({ spendCap: '5k' }), ALL_YES, 'The spend cap must be an amount above 0.'],

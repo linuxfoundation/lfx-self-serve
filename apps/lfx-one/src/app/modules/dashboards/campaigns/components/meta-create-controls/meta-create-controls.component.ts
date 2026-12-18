@@ -71,10 +71,6 @@ export class MetaCreateControlsComponent {
     this.update({ advantageCreative: on });
   }
 
-  private update(patch: Partial<MetaCreateControlsDraft>): void {
-    this.controls.update((controls) => ({ ...controls, ...patch }));
-  }
-
   /** The ad account's block lists, read while brand safety shows and whenever the project changes. A failure says why. */
   private initBlockListPicker(): Signal<MetaPublisherBlockListPickerState> {
     const state = (status: MetaPublisherBlockListPickerState['status'], reason: string | null = null): MetaPublisherBlockListPickerState => ({
@@ -99,5 +95,9 @@ export class MetaCreateControlsComponent {
       ),
       { initialValue: state('idle') }
     );
+  }
+
+  private update(patch: Partial<MetaCreateControlsDraft>): void {
+    this.controls.update((controls) => ({ ...controls, ...patch }));
   }
 }

@@ -6,6 +6,7 @@ import {
   META_BRAND_SAFETY_LEVELS,
   META_BRAND_SAFETY_TIERS,
   META_CREATE_CONTROL_OFF_MESSAGES,
+  META_CREATE_CONTROL_PENDING_MESSAGES,
   META_MAX_EXCLUDED_PUBLISHER_LISTS,
   META_NUMERIC_ID_PATTERN,
   META_PUBLISHER_BLOCK_LISTS_REASONS,
@@ -35,7 +36,10 @@ import type {
  * create to the same rules, so a bad value is caught before Create rather than by campaign-service.
  */
 
-const CONTROL_KEYS: readonly MetaCreateControlKey[] = ['spendCap', 'brandSafety', 'advantageCreative'];
+/** Every control, from the record the compiler holds complete, so a new one cannot slip past the present-while-off refusal. */
+const CONTROL_KEYS = Object.keys(META_CREATE_CONTROL_OFF_MESSAGES) as MetaCreateControlKey[];
+
+const LEVEL_SHAPE_MESSAGE = `Use ${META_BRAND_SAFETY_TIERS.map((t) => `${t.tier}_`).join(', ')} with ${META_BRAND_SAFETY_LEVELS.map((l) => l.level).join(', ')}.`;
 
 function plainRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
@@ -92,7 +96,7 @@ function brandSafetyRefusal(value: unknown): MetaConfigRefusal | null {
     const tiers = new Map<MetaBrandSafetyTier, string>();
     for (const level of levels as unknown[]) {
       const tier = typeof level === 'string' ? filterLevelTier(level) : null;
-      if (tier === null) return { field: levelsField, message: 'Use FEED_, FACEBOOK_ or AN_ with RELAXED, STANDARD or STRICT.' };
+      if (tier === null) return { field: levelsField, message: LEVEL_SHAPE_MESSAGE };
       const upper = (level as string).trim().toUpperCase();
       const held = tiers.get(tier);
       if (held !== undefined && held !== upper) return { field: levelsField, message: 'Pick one content filter level per placement group.' };
@@ -202,11 +206,15 @@ export function metaCreateControlsForCreate(draft: MetaCreateControlsDraft, enab
 }
 
 /**
- * Why the draft's spend cap, brand safety or Advantage+ creative holds Create, or `null`: one this deployment has not
- * answered yes to (never dropped; clear it), else the create route's own rules ({@link metaCreateControlsRefusal}).
+ * Why the draft's spend cap, brand safety or Advantage+ creative holds Create, or `null`: one the page is still checking, one this
+ * deployment answered no to (never dropped; clear it), else the create route's own rules ({@link metaCreateControlsRefusal}).
  */
 export function metaCreateControlsDraftRefusal(draft: MetaCreateControlsDraft, enabled: MetaCreateControlsEnabled): string | null {
   const requested = metaCreateControlsRequested(draft);
+  for (const key of CONTROL_KEYS) {
+    const held = key === 'advantageCreative' ? requested.advantageCreative === true : requested[key] !== undefined;
+    if (held && enabled[key] === null) return META_CREATE_CONTROL_PENDING_MESSAGES[key];
+  }
   const flags = { spendCap: enabled.spendCap === true, brandSafety: enabled.brandSafety === true, advantageCreative: enabled.advantageCreative === true };
   return metaCreateControlsRefusal(requested, flags)?.message ?? null;
 }

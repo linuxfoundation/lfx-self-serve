@@ -9,7 +9,12 @@ import express from 'express';
 import type { Server } from 'node:http';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { META_PIXELS_RESTRICTED_CODE } from '@lfx-one/shared/constants';
+import {
+  META_PIXELS_ACCESS_UNAVAILABLE_CODE,
+  META_PIXELS_RESTRICTED_CODE,
+  META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_CODE,
+  META_PUBLISHER_BLOCK_LISTS_RESTRICTED_CODE,
+} from '@lfx-one/shared/constants';
 
 /**
  * Router-level wiring for the Meta pixel and block list routes (#7418), as for the lead form route (#5940): each is
@@ -167,5 +172,29 @@ describe('GET /api/campaigns/meta/publisher-block-lists', () => {
     isServerFeatureEnabled.mockImplementation((flag) => flag !== 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_BRAND_SAFETY');
     expect((await getLists()).status).toBe(404);
     expect(svcBlockLists).toHaveBeenCalledTimes(1);
+  });
+});
+
+/** The fail-closed branches both reads share: a refused or unanswerable access check, and an answer that cannot be read. */
+describe.each([
+  ['pixels', 'pixels', () => svcPixels, META_PIXELS_RESTRICTED_CODE, META_PIXELS_ACCESS_UNAVAILABLE_CODE],
+  ['publisher-block-lists', 'block lists', () => svcBlockLists, META_PUBLISHER_BLOCK_LISTS_RESTRICTED_CODE, META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_CODE],
+])('GET /api/campaigns/meta/%s fails closed', (path, _label, svc, restricted, unavailable) => {
+  const get = (): Promise<Response> => fetch(`${baseUrl}/api/campaigns/meta/${path}?project=tlf`);
+
+  it('answers 403 when refused, 503 when the check cannot be made, and 502 on an unreadable answer', async () => {
+    checkProjectGlobalMarketingOpsStrict.mockResolvedValueOnce(false);
+    const refused = await get();
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ code: restricted });
+
+    checkProjectGlobalMarketingOpsStrict.mockRejectedValueOnce(new Error('access check unavailable'));
+    const unchecked = await get();
+    expect(unchecked.status).toBe(503);
+    expect(await unchecked.json()).toMatchObject({ code: unavailable });
+    expect(svc()).not.toHaveBeenCalled();
+
+    svc().mockResolvedValueOnce({ account_id: 'act_1' });
+    expect((await get()).status).toBe(502);
   });
 });

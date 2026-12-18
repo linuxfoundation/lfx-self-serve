@@ -1701,6 +1701,9 @@ export const META_PIXEL_PICKER_REASONS = {
   failed: "Couldn't load the Meta ad account's pixels. Enter the Pixel ID from Meta Events Manager instead.",
   empty: 'The Meta ad account has no pixels to pick from. Enter the Pixel ID from Meta Events Manager instead.',
 } as const;
+/** The typed Pixel ID box's hint, and the line shown under it while a Conversions create holds no numeric ID. */
+export const META_PIXEL_ID_HINT = 'Find it in Meta Events Manager under Data sources.';
+export const META_PIXEL_ID_REQUIRED = 'A numeric Meta Pixel ID is required for the Conversions objective.';
 export const META_PIXELS_RESTRICTED_CODE = 'META_PIXELS_RESTRICTED';
 export const META_PIXELS_RESTRICTED_MESSAGE =
   "The Meta ad account's pixels can only be listed by the LF marketing team, because every foundation shares one ad account.";
@@ -1717,7 +1720,11 @@ export const META_PIXELS_ACCESS_ERRORS = {
  * finer than a cent, and refuses Meta's "remove the cap" value, 922337203685478 minor units, or more.
  */
 export const META_SPEND_CAP_MAX_MINOR_UNITS = 922337203685478;
-/** Meta's published minimum spend cap on a USD account; campaign-service refuses less on one before anything is created. */
+/**
+ * Meta's published minimum spend cap on a USD account; campaign-service refuses less on one before anything is created.
+ * The tab applies it to every cap because its Meta form is in USD throughout (`budgetUsd`): the LF Meta ad account bills
+ * in USD.
+ */
 export const META_SPEND_CAP_MIN_USD = 100;
 
 /** The Meta ad set's brand-safety tiers (#7418, brief E7), one content filter level each, in the order the tab shows them. */
@@ -1756,9 +1763,15 @@ export const META_PUBLISHER_BLOCK_LISTS_ACCESS_ERRORS = {
  * form never sends one in that state, so it comes from a tab opened while it was on: reload, then create again.
  */
 export const META_CREATE_CONTROL_OFF_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
-  spendCap: 'A Meta spend cap is not available on this deployment. Reload the page, then create again without one.',
-  brandSafety: 'Meta brand safety is not available on this deployment. Reload the page, then create again without it.',
-  advantageCreative: 'Meta Advantage+ creative is not available on this deployment. Reload the page, then create again with it off.',
+  spendCap: 'A Meta spend cap is not available on this deployment. Clear it to create the campaign without one.',
+  brandSafety: 'Meta brand safety is not available on this deployment. Clear it to create the campaign without it.',
+  advantageCreative: 'Meta Advantage+ creative is not available on this deployment. Turn it off to create the campaign.',
+};
+/** Held while the page has not yet heard whether the deployment takes a control the draft holds (a re-read or a failed one). */
+export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
+  spendCap: 'Checking whether a Meta spend cap can be sent.',
+  brandSafety: 'Checking whether Meta brand safety can be sent.',
+  advantageCreative: 'Checking whether Meta Advantage+ creative can be sent.',
 };
 
 /**

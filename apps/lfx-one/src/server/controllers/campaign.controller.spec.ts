@@ -50,6 +50,7 @@ import {
   NEWSLETTER_BRIEF_UNCONFIRMED_MESSAGE,
   META_LEAD_FORMS_ACCESS_UNAVAILABLE_CODE,
   META_LEAD_FORMS_RESTRICTED_CODE,
+  META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_CODE,
   META_PUBLISHER_BLOCK_LISTS_RESTRICTED_CODE,
   REDDIT_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE,
   REDDIT_CUSTOM_AUDIENCES_RESTRICTED_CODE,
@@ -3080,6 +3081,13 @@ describe('CampaignController.createCampaign cutover', () => {
 
       expect(await sendWith({ brandSafety: { excludedPublisherListIds: ['7'] } })).toBeNull();
       expect(vi.mocked(next).mock.calls[0]?.[0]).toMatchObject({ code: META_PUBLISHER_BLOCK_LISTS_RESTRICTED_CODE });
+    });
+
+    it('answers block lists with the coded 503 when the access check cannot be made, creating nothing', async () => {
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockRejectedValueOnce(new Error('access check unavailable'));
+
+      expect(await sendWith({ brandSafety: { excludedPublisherListIds: ['7'] } })).toBeNull();
+      expect(vi.mocked(next).mock.calls[0]?.[0]).toMatchObject({ code: META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_CODE });
     });
   });
 
