@@ -1,6 +1,6 @@
 ---
 title: Google campaign settings
-description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display bidding, conversion actions, audience segments, Search partners, display paths, more ads, event and topic keyword ad groups, negative keywords, shared negative keyword lists, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes and audience signals, Search ad images, business logo and business name, ad extensions and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, review the brief's Google targeting, and set the brief's registration URL and HubSpot UTM token.
+description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display bidding, conversion actions, audience segments, Search partners, display paths, keyword bids, pinned headlines and descriptions, more ads, event and topic keyword ad groups, negative keywords, shared negative keyword lists, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes and audience signals, Search ad images, business logo and business name, ad extensions and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, review the brief's Google targeting, and set the brief's registration URL and HubSpot UTM token.
 audience: [executive-director]
 product_area: Dashboards
 tags:
@@ -16,6 +16,8 @@ tags:
     excluded locations,
     placement exclusions,
     display path,
+    keyword bids,
+    pinning,
     responsive search ads,
     negative keywords,
     shared negative keyword lists,
@@ -42,7 +44,7 @@ tags:
     utm,
     targeting,
   ]
-last_updated: 2026-12-17
+last_updated: 2026-12-18
 intercom_collection: Dashboards
 ---
 
@@ -248,6 +250,22 @@ The lists apply to the whole campaign, including any ad group added later, for e
 - The picker appears only for the LF marketing team, because every foundation shares one Google Ads account. For everyone else, or when the lists cannot be read, nothing is shown and the campaign is created without them.
 - Each list shows its name and how many keywords it holds.
 - You can attach up to 20 lists. They are attached when the campaign is created, and only to a Search campaign.
+
+## Keyword bids and pinned lines (Search only)
+
+**Keyword bids.** When the bidding strategy is **Manual CPC**, a **Keyword bids** table appears below **Max CPC Bid**, with one row for each of the brief's Search keywords.
+
+- Type a max CPC bid beside a keyword to bid that amount on it, in the ad account's currency, from 0.01 to 100000. Leave it blank to bid the ad group's bid.
+- The table appears only under Manual CPC, because Google Ads ignores a keyword's own bid under every other strategy. Bids are not sent when you choose another strategy.
+- A keyword listed twice with the same match type, even in different capitals, has one row.
+- Bids are cleared when the brief's keywords are filled in again, and are not kept when you leave the tab.
+
+**Pinned lines.** Beside each headline and description of ad 1, a picker pins the line to a position of the ad. Headlines take **Position 1**, **Position 2** or **Position 3**; descriptions take **Position 1** or **Position 2**. **Any position**, the default, lets Google Ads show the line anywhere.
+
+- Several lines can share a position; Google Ads rotates them.
+- Every position must still be fillable: by a line pinned to it, or by a different line left at **Any position**. For example, pinning all three headlines to Position 1 leaves Positions 2 and 3 empty, so a message appears under the section and **Create Campaign** stays unavailable until you unpin a line or add another.
+- The same text pinned to two positions is refused; keep one pin.
+- Pins are cleared when the copy is filled in again from the brief or a draft, and are not kept when you leave the tab. Lines on ads 2 and 3 under **More ads** can't be pinned here.
 
 ## Images, logo and business name (Search only)
 
