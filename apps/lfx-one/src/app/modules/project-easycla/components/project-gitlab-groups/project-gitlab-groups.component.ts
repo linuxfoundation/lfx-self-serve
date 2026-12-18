@@ -44,10 +44,16 @@ export class ProjectGitlabGroupsComponent {
   protected readonly adding = signal(false);
   protected readonly connectingPath = signal<string | null>(null);
   private readonly reload = signal(0);
+  // The dialog is attached to the document body, so it outlives this tab unless closed here.
+  private installDialog: DynamicDialogRef | null = null;
 
   protected readonly state: Signal<ProjectGitlabGroupsState> = this.initState();
   protected readonly rows = computed((): ProjectGitlabGroupRow[] => this.initRows());
   protected readonly canAdd = computed((): boolean => this.initCanAdd());
+
+  public constructor() {
+    this.destroyRef.onDestroy(() => this.installDialog?.close());
+  }
 
   protected onSubmit(event: Event): void {
     event.preventDefault();
@@ -86,7 +92,11 @@ export class ProjectGitlabGroupsComponent {
       ProjectGitlabInstallDialogComponent,
       projectGitlabInstallDialogConfig({ fullPath: group.fullPath, projectName: this.projectName(), installUrl: group.installUrl })
     ) as DynamicDialogRef | null;
-    ref?.onDestroy.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(() => this.retry());
+    this.installDialog = ref;
+    ref?.onDestroy.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      this.installDialog = null;
+      this.retry();
+    });
   }
 
   protected retry(): void {

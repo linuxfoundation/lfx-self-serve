@@ -55,6 +55,7 @@ describe('ProjectGitlabGroupsComponent (#6712)', () => {
   let open: ReturnType<typeof vi.fn>;
   let dialogClosed: Subject<unknown>;
   let dialogDestroyed: Subject<null>;
+  let closeDialog: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     impersonating.set(false);
@@ -63,7 +64,8 @@ describe('ProjectGitlabGroupsComponent (#6712)', () => {
     getAccess = vi.fn(() => of(access({ gitlabOrganizationsView: true, gitlabOrganizationsCreate: true })));
     listGitlabGroups = vi.fn(() => of({ projectUid: PROJECT_UID, groups: [group(), PENDING] }));
     addGitlabGroup = vi.fn(() => of(NEW_GROUP));
-    open = vi.fn(() => ({ onClose: dialogClosed, onDestroy: dialogDestroyed }));
+    closeDialog = vi.fn();
+    open = vi.fn(() => ({ onClose: dialogClosed, onDestroy: dialogDestroyed, close: closeDialog }));
 
     TestBed.configureTestingModule({
       providers: [
@@ -212,6 +214,30 @@ describe('ProjectGitlabGroupsComponent (#6712)', () => {
       );
       expect(component['addForm'].controls.groupUrl.value).toBe('');
       expect(component['addError']()).toBe('');
+    });
+
+    it('closes an open install dialog when the tab is torn down, and not one already dismissed', () => {
+      const fixture = TestBed.createComponent(GitlabGroupsStateComponent);
+      fixture.componentRef.setInput('projectUid', PROJECT_UID);
+      fixture.componentRef.setInput('projectName', 'Synthetic Project');
+      fixture.detectChanges();
+      connectWith(fixture.componentInstance, 'https://gitlab.com/new-group/team');
+
+      fixture.destroy();
+
+      expect(closeDialog).toHaveBeenCalledTimes(1);
+
+      closeDialog.mockClear();
+      const reopened = TestBed.createComponent(GitlabGroupsStateComponent);
+      reopened.componentRef.setInput('projectUid', PROJECT_UID);
+      reopened.componentRef.setInput('projectName', 'Synthetic Project');
+      reopened.detectChanges();
+      connectWith(reopened.componentInstance, 'https://gitlab.com/new-group/team');
+      dialogDestroyed.next(null);
+
+      reopened.destroy();
+
+      expect(closeDialog).not.toHaveBeenCalled();
     });
 
     it('shows PCC’s copy when the group is already in another project, and opens no install step', () => {
