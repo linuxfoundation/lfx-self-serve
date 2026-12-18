@@ -627,6 +627,7 @@ describe('ImplementationTabComponent google stored images', () => {
         ['a stored logo beside a malformed pasted URL', { logoImages: 'http://cdn.example.org/a.png' }, 1, 'logoImages', '2 are set'],
         ['a malformed pasted logo', { logoImages: 'http://cdn.example.org/a.png' }, 0, 'logoImages', 'well-formed https image URL'],
         ['one stored logo and nothing pasted', { logoImages: '' }, 1, 'logoImages', null],
+        ['one stored logo held twice', { logoImages: '' }, 2, 'logoImages', '2 are set'],
         ['a repeat before a long line', { headlines: `Join us\nJOIN US\n${'h'.repeat(41)}` }, 0, 'headlines', 'headline 2 repeats'],
         ['a long line before a repeat', { headlines: `${'h'.repeat(41)}\nJoin us\nJOIN US` }, 0, 'headlines', 'headline 1 is longer'],
         ['a repeat past a line Go trims to nothing', { headlines: 'Join us\n\u0085\nJOIN US' }, 0, 'headlines', 'headline 2 repeats'],
