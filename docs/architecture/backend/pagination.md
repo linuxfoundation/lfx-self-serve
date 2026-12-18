@@ -114,7 +114,8 @@ The `page_token` from the query service passes through unchanged.
 status-counts. Other keys and a repeated `parent` are rejected. Accepted Group names are trimmed and de-duplicated,
 then `buildVoteGroupFilterClauses` scopes the caller-authorized indexed scan: one name sends `filters`
 (`committee_name:<group>`), several send `filters_or`, the same clauses as a multi-group list.
-The endpoint returns `{ active_votes, closing_soon, as_of, below_quorum_closing_soon }`. No invitation lookup or
+The endpoint returns `{ active_votes, closing_soon, as_of, below_quorum_closing_soon, closing_soon_awaiting_votes,
+open_turnout, next_close_time }`. No invitation lookup or
 project enrichment is needed. Search, status, Voting Type, and pagination never affect these totals; foundation
 scope is the selected foundation's project UID, not an expansion into descendants.
 
@@ -123,11 +124,28 @@ whose `end_time` is less than `VOTE_DEADLINE_SOON_DAYS` (a rolling 72 hours) aft
 included. Each entry is `{ uid, name, end_time, quorum_percentage, votes_needed, not_responded }`, closing soonest first.
 The rule is the shared `isVoteBelowQuorumClosingSoon`, which the redesigned list also uses to turn rows amber, and
 `votes_needed` is the detail page's `computeMajorityQuorumStatus` count. Only votes the caller can manage are listed:
-one batched `addAccessToResources(req, candidates, 'vote')` writer check runs on those candidates alone (none when
-there are no candidates), and a failed check counts as no access. Votes whose index rows lack a valid whole-number
-`quorum_percentage` from 1 to 100 never appear; the redesigned row falls back to plain turnout. Index rows can lack
-the field before voting-service v0.4.0 or until they are reindexed. The next-step banner (#6223) will consume this list;
-the redesigned page does not request the summary yet.
+one batched `addAccessToResources(req, candidates, 'vote')` writer check runs on the candidates of both named lists
+below (none when there are none), and a failed check counts as no access. Votes whose index rows lack a valid
+whole-number `quorum_percentage` from 1 to 100 never appear; the redesigned row falls back to plain turnout. Index
+rows can lack the field before voting-service v0.4.0 or until they are reindexed.
+
+The redesigned list's next-step banner (#6223) reads three more fields, collected by the Node-safe
+`collectVoteSummaryAttention` from the same scan:
+
+- `closing_soon_awaiting_votes` lists open votes of **every** voting type whose `end_time` is after `as_of` and no
+  more than `VOTE_DEADLINE_SOON_DAYS` after it (a passed deadline is excluded, because reminders are rejected then),
+  with known counts against a positive electorate and fewer responses than invited voters. Each entry is
+  `{ uid, name, end_time, end_time_timezone?, responses, invited, not_responded, votes_needed_for_quorum }`, closing
+  soonest first; `votes_needed_for_quorum` is non-null only for a Majority vote with a quorum it has not reached.
+  Its candidates join the below-quorum ones in the single writer check, so it too names only votes the caller manages.
+- `open_turnout` is `{ responses, invited }` summed over every open vote with known counts, and `next_close_time` is
+  the earliest `end_time` after `as_of` among open votes (or `null`). Both are anonymous aggregates over the
+  caller-visible scope, so they are not writer-filtered.
+
+The redesigned page requests the summary only for vote managers in scope (project writers or writers of a group in
+scope, the same rule as the Lowest turnout sort), with its Group selection sent as repeated `group` params; other
+Project and Foundation viewers make no summary request and see no banner. The flag-off page keeps its single-group
+request for every viewer.
 
 `GET /api/votes?closing_soon=true` applies the shared active/deadline predicate to the complete
 normalized set **before** sorting and slicing. This BFF-only flag accepts a single `true` or

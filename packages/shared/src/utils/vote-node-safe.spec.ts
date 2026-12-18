@@ -23,6 +23,7 @@ const NODE_SAFE_FILES = [
   'majority-results.utils.ts',
   'vote-quorum.utils.ts',
   'vote-list-outcome.utils.ts',
+  'vote-next-step.utils.ts',
 ];
 
 describe('Node-safe vote utils', () => {
@@ -31,6 +32,7 @@ describe('Node-safe vote utils', () => {
     const results = await import('./vote-results.utils');
     const quorum = await import('./vote-quorum.utils');
     const listOutcome = await import('./vote-list-outcome.utils');
+    const nextStep = await import('./vote-next-step.utils');
 
     const vote: Vote = {
       uid: 'vote-uid',
@@ -51,6 +53,7 @@ describe('Node-safe vote utils', () => {
         { poll_results: [], comment_results: [], num_recipients: 2, num_votes_cast: 0, poll_end_time: vote.end_time, results_held: true }
       ).state
     ).toBe('held');
+    expect(nextStep.collectVoteSummaryAttention([vote], Date.parse('2026-05-30T00:00:00Z')).closingSoonCandidates).toHaveLength(1);
   });
 
   it.each(NODE_SAFE_FILES)('%s has no @angular or date-fns import', (file) => {

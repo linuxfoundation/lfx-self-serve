@@ -1,0 +1,199 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { VOTE_NEXT_STEP_KIND } from '@lfx-one/shared/constants';
+import { PollStatus } from '@lfx-one/shared/enums';
+import type { Vote, VoteAwaitingVotesSummary, VoteNextStep, VoteNextStepRemindMenuRow } from '@lfx-one/shared/interfaces';
+import type { MenuItem } from 'primeng/api';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { VotesNextStepBannerComponent } from './votes-next-step-banner.component';
+
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+const NOW = Date.parse('2026-06-01T12:00:00Z');
+const at = (offsetMs: number): string => new Date(NOW + offsetMs).toISOString();
+
+const entry = (uid: string, name: string, offsetMs: number, responses: number, invited: number, quorum: number | null = null): VoteAwaitingVotesSummary => ({
+  uid,
+  name,
+  end_time: at(offsetMs),
+  responses,
+  invited,
+  not_responded: invited - responses,
+  votes_needed_for_quorum: quorum,
+});
+
+const closingSoon = (votes: VoteAwaitingVotesSummary[]): VoteNextStep => ({
+  kind: VOTE_NEXT_STEP_KIND.CLOSING_SOON,
+  votes,
+  turnout: votes.reduce((sum, vote) => ({ responses: sum.responses + vote.responses, invited: sum.invited + vote.invited }), { responses: 0, invited: 0 }),
+  notResponded: votes.reduce((sum, vote) => sum + vote.not_responded, 0),
+});
+
+const nextVote: Vote = {
+  uid: 'next',
+  name: 'Approve the operating budget',
+  project_uid: 'synthetic-project',
+  status: PollStatus.ACTIVE,
+  end_time: at(7 * HOUR),
+};
+
+describe('VotesNextStepBannerComponent (#6223)', () => {
+  let fixture: ComponentFixture<VotesNextStepBannerComponent>;
+  let emitted: { startVoting: string[]; remind: string[]; extend: VoteAwaitingVotesSummary[]; retry: number };
+
+  const el = (testId: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
+  const text = (testId: string): string => (el(testId)?.textContent ?? '').replace(/\s+/g, ' ').trim();
+
+  const render = async (step: VoteNextStep): Promise<void> => {
+    fixture.componentRef.setInput('step', step);
+    await fixture.whenStable();
+  };
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({ imports: [VotesNextStepBannerComponent] }).compileComponents();
+    fixture = TestBed.createComponent(VotesNextStepBannerComponent);
+    fixture.componentRef.setInput('nowMs', NOW);
+    fixture.componentRef.setInput('timeZone', 'UTC');
+    emitted = { startVoting: [], remind: [], extend: [], retry: 0 };
+    fixture.componentInstance.startVoting.subscribe((uid) => emitted.startVoting.push(uid));
+    fixture.componentInstance.remind.subscribe((uid) => emitted.remind.push(uid));
+    fixture.componentInstance.extend.subscribe((vote) => emitted.extend.push(vote));
+    fixture.componentInstance.retry.subscribe(() => emitted.retry++);
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it('is a polite live region', async () => {
+    await render({ kind: VOTE_NEXT_STEP_KIND.ME_CAUGHT_UP, openCount: 2 });
+    expect(el('votes-next-step')?.getAttribute('role')).toBe('status');
+    expect(el('votes-next-step')?.getAttribute('aria-live')).toBe('polite');
+  });
+
+  describe('Me lens', () => {
+    it('says how many open votes need a ballot, names the next one, and starts voting on it', async () => {
+      await render({ kind: VOTE_NEXT_STEP_KIND.ME_PENDING, needsVote: 3, openCount: 5, nextVote });
+
+      expect(text('votes-next-step-heading')).toBe('3 of 5 open votes need your vote');
+      expect(text('votes-next-step-detail')).toBe('Next up: Approve the operating budget, closes in 7h');
+      expect(el('votes-next-step-detail')?.querySelector('.font-medium')?.textContent).toBe('Approve the operating budget');
+      expect(el('votes-next-step-ring')?.getAttribute('aria-label')).toBe('Voted on 2 of 5 open votes');
+
+      el('votes-next-step-start-voting')?.click();
+      expect(emitted.startVoting).toEqual(['next']);
+    });
+
+    it('uses the singular for one vote, and offers no Start voting without a vote to name', async () => {
+      await render({ kind: VOTE_NEXT_STEP_KIND.ME_PENDING, needsVote: 1, openCount: 1, nextVote: null });
+
+      expect(text('votes-next-step-heading')).toBe('1 of 1 open vote needs your vote');
+      expect(el('votes-next-step-detail')).toBeNull();
+      expect(el('votes-next-step-start-voting')).toBeNull();
+    });
+
+    it('says the viewer is caught up', async () => {
+      await render({ kind: VOTE_NEXT_STEP_KIND.ME_CAUGHT_UP, openCount: 2 });
+
+      expect(text('votes-next-step-heading')).toBe("You're all caught up");
+      expect(text('votes-next-step-detail')).toBe('Nothing open is waiting for your ballot.');
+      expect(el('votes-next-step')?.getAttribute('data-kind')).toBe(VOTE_NEXT_STEP_KIND.ME_CAUGHT_UP);
+    });
+  });
+
+  describe('closing soon', () => {
+    it.each([
+      [3, ' · 3 more needed for quorum'],
+      [null, ''],
+    ])('names one vote with its missing voters, turnout and quorum need (%s), with Extend and Remind', async (quorum, quorumText) => {
+      const only = entry('budget', 'Approve the 2027 budget', 7 * HOUR, 9, 14, quorum);
+      await render(closingSoon([only]));
+
+      expect(text('votes-next-step-heading')).toBe('Approve the 2027 budget closes in 7h');
+      expect(text('votes-next-step-detail')).toBe(`5 of 14 invited voters haven't voted · 64% turnout${quorumText}`);
+      expect(el('votes-next-step-ring')?.getAttribute('aria-label')).toBe('64% turnout');
+      expect(text('votes-next-step-remind')).toBe('Remind 5 voters');
+
+      el('votes-next-step-remind')?.click();
+      el('votes-next-step-extend')?.click();
+      expect(emitted.remind).toEqual(['budget']);
+      expect(emitted.extend).toEqual([only]);
+    });
+
+    it('names the first two of several votes and asks which one to remind, with no Extend', async () => {
+      const votes = [
+        entry('a', 'Approve the 2027 budget', 7 * HOUR, 9, 14),
+        entry('b', 'Elect the TSC chair', 2 * DAY, 6, 19),
+        entry('c', 'Adopt the code of conduct', 3 * DAY, 2, 8),
+      ];
+      await render(closingSoon(votes));
+
+      expect(text('votes-next-step-heading')).toBe('3 votes close within 3 days and are still missing voters');
+      expect(text('votes-next-step-detail')).toBe("Approve the 2027 budget, Elect the TSC chair and 1 more · 24 voters haven't voted");
+      expect([...(el('votes-next-step-detail')?.querySelectorAll('.font-medium') ?? [])].map((node) => node.textContent)).toEqual([
+        'Approve the 2027 budget',
+        'Elect the TSC chair',
+      ]);
+      expect(el('votes-next-step-extend')).toBeNull();
+
+      const rows = fixture.componentInstance['remindMenuItems']() as (MenuItem & VoteNextStepRemindMenuRow)[];
+      expect(rows.map((row) => [row.label, row.detail, row.testId])).toEqual([
+        ['Approve the 2027 budget', "5 haven't voted · closes in 7h", 'votes-next-step-remind-a'],
+        ['Elect the TSC chair', "13 haven't voted · closes in 2 days", 'votes-next-step-remind-b'],
+        ['Adopt the code of conduct', "6 haven't voted · closes in 3 days", 'votes-next-step-remind-c'],
+      ]);
+      rows[1].command?.({});
+      expect(emitted.remind).toEqual(['b']);
+    });
+
+    it('opens the Remind menu from its trigger and tracks aria-expanded', async () => {
+      await render(closingSoon([entry('a', 'Vote A', HOUR, 1, 4), entry('b', 'Vote B', 2 * HOUR, 1, 4)]));
+      const menu = fixture.componentInstance['remindMenu']()!;
+      const toggle = vi.spyOn(menu, 'toggle').mockImplementation(() => undefined);
+      const trigger = el('votes-next-step-remind')!;
+
+      trigger.click();
+      expect(toggle).toHaveBeenCalledTimes(1);
+      expect(emitted.remind).toEqual([]);
+
+      fixture.componentInstance['onRemindMenuShow']();
+      await fixture.whenStable();
+      expect(trigger.querySelector('button')?.getAttribute('aria-expanded')).toBe('true');
+      fixture.componentInstance['onRemindMenuHide']();
+      await fixture.whenStable();
+      expect(trigger.querySelector('button')?.getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('joins exactly two names with "and"', async () => {
+      await render(closingSoon([entry('a', 'Vote A', HOUR, 1, 4), entry('b', 'Vote B', 2 * HOUR, 1, 4)]));
+      expect(text('votes-next-step-detail')).toBe("Vote A and Vote B · 6 voters haven't voted");
+    });
+  });
+
+  describe('all quiet', () => {
+    it('shows the open count, average turnout and next close, with no buttons', async () => {
+      await render({ kind: VOTE_NEXT_STEP_KIND.ALL_QUIET, openCount: 5, turnout: { responses: 29, invited: 50 }, nextCloseTime: at(5 * DAY) });
+
+      expect(text('votes-next-step-heading')).toBe('No open vote needs attention');
+      expect(text('votes-next-step-detail')).toBe('5 open votes · 58% average turnout · next closes in 5 days');
+      expect(el('votes-next-step-ring')?.getAttribute('aria-label')).toBe('58% average turnout');
+      expect(fixture.nativeElement.querySelector('lfx-ui-button')).toBeNull();
+    });
+
+    it('leaves out turnout and the next close when unknown', async () => {
+      await render({ kind: VOTE_NEXT_STEP_KIND.ALL_QUIET, openCount: 1, turnout: { responses: 0, invited: 0 }, nextCloseTime: null });
+
+      expect(text('votes-next-step-detail')).toBe('1 open vote');
+      expect(el('votes-next-step-ring')).toBeNull();
+    });
+  });
+
+  it('offers a retry when the summary failed', async () => {
+    await render({ kind: VOTE_NEXT_STEP_KIND.SUMMARY_ERROR });
+
+    expect(text('votes-next-step-heading')).toBe("We couldn't load what needs your attention");
+    el('votes-next-step-retry')?.click();
+    expect(emitted.retry).toBe(1);
+  });
+});

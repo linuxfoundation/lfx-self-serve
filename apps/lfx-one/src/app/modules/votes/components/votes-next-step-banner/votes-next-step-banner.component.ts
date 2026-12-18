@@ -1,0 +1,258 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { isPlatformBrowser } from '@angular/common';
+import { Component, computed, inject, input, output, PLATFORM_ID, Signal, signal, viewChild } from '@angular/core';
+import { MenuComponent } from '@components/menu/menu.component';
+import { VOTE_DEADLINE_SOON_DAYS, VOTE_LABEL, VOTE_NEXT_STEP_COPY, VOTE_NEXT_STEP_KIND } from '@lfx-one/shared/constants';
+import { PollStatus } from '@lfx-one/shared/enums';
+import {
+  Vote,
+  VoteAwaitingVotesSummary,
+  VoteClosingSoonNextStep,
+  VoteMePendingNextStep,
+  VoteNextStep,
+  VoteNextStepClosingRow,
+  VoteNextStepRemindMenuRow,
+  VoteNextStepRing,
+  VoteNextStepTextPart,
+} from '@lfx-one/shared/interfaces';
+import { getVoteDeadlineLabel, getVoteTurnoutPercent } from '@lfx-one/shared/utils';
+import { computeParticipationPercent } from '@lfx-one/shared/utils/vote-participation.utils';
+import { UiButtonComponent } from '@shared/uikit/button/button.component';
+import { UiGaugeComponent } from '@shared/uikit/gauge/gauge.component';
+import { MenuItem } from 'primeng/api';
+
+/**
+ * The redesigned votes list's next-step banner (#6223): one state, chosen by the dashboard, above the toolbar.
+ * @description Presentational: it only emits intents. Voters see what still needs their ballot and Start voting; vote managers see
+ * the most urgent next step (votes closing soon and missing voters, else all quiet), or a retry when the summary failed. With several
+ * closing-soon votes, Remind voters opens a menu that asks which vote (mirrors `VoteCreateMenuComponent`).
+ */
+@Component({
+  selector: 'lfx-votes-next-step-banner',
+  imports: [MenuComponent, UiButtonComponent, UiGaugeComponent],
+  templateUrl: './votes-next-step-banner.component.html',
+})
+export class VotesNextStepBannerComponent {
+  private readonly platformId = inject(PLATFORM_ID);
+
+  /** The state to show */
+  public readonly step = input.required<VoteNextStep>();
+  /** Evaluation instant for deadline text, in epoch ms */
+  public readonly nowMs = input<number>(Date.now());
+  /** Viewer time zone for deadline text */
+  public readonly timeZone = input<string>('UTC');
+
+  /** Start voting: the uid of the vote that closes soonest among those needing the viewer's ballot */
+  public readonly startVoting = output<string>();
+  /** Remind voters of one vote, after the manager picked it when several are listed */
+  public readonly remind = output<string>();
+  /** Extend the deadline of the single closing-soon vote */
+  public readonly extend = output<VoteAwaitingVotesSummary>();
+  /** Reload the votes summary */
+  public readonly retry = output<void>();
+
+  protected readonly copy = VOTE_NEXT_STEP_COPY;
+  protected readonly kind = VOTE_NEXT_STEP_KIND;
+
+  /** Whether the Remind menu is showing, for the trigger's `aria-expanded`. */
+  protected readonly remindMenuOpen = signal(false);
+
+  protected readonly mePending: Signal<VoteMePendingNextStep | null> = computed(() => {
+    const step = this.step();
+    return step.kind === VOTE_NEXT_STEP_KIND.ME_PENDING ? step : null;
+  });
+  protected readonly closingSoon: Signal<VoteClosingSoonNextStep | null> = computed(() => {
+    const step = this.step();
+    return step.kind === VOTE_NEXT_STEP_KIND.CLOSING_SOON ? step : null;
+  });
+  protected readonly containerClass: Signal<string> = this.initContainerClass();
+  protected readonly closingRows: Signal<VoteNextStepClosingRow[]> = this.initClosingRows();
+  protected readonly ring: Signal<VoteNextStepRing | null> = this.initRing();
+  protected readonly heading: Signal<string> = this.initHeading();
+  /** The line under the heading, split into runs so vote names can be bold; empty when there is none */
+  protected readonly detailParts: Signal<VoteNextStepTextPart[]> = this.initDetailParts();
+  protected readonly remindMenuItems: Signal<MenuItem[]> = this.initRemindMenuItems();
+  /** "Remind 5 voters" on the single closing-soon vote */
+  protected readonly remindLabel: Signal<string> = computed(() => {
+    const count = this.closingRows()[0]?.not_responded ?? 0;
+    return `Remind ${count} ${count === 1 ? 'voter' : 'voters'}`;
+  });
+
+  /** Smallest gap left between the popup and either viewport edge, in px. */
+  private readonly viewportGutter = 8;
+  private readonly remindMenu = viewChild<MenuComponent>('remindMenu');
+  /** The control the panel is aligned against, captured while its click is still being dispatched. */
+  private remindTrigger: HTMLElement | null = null;
+
+  /** Opens or closes the several-votes Remind menu against the clicked trigger; call it synchronously from the click. */
+  protected toggleRemindMenu(event: Event): void {
+    this.remindTrigger = (event.currentTarget ?? event.target) as HTMLElement | null;
+    this.remindMenu()?.toggle(event);
+  }
+
+  /** Lines the panel's right edge up with the trigger's, next frame so it doesn't race PrimeNG's own `left` (see `VoteCreateMenuComponent.onShow`). */
+  protected onRemindMenuShow(): void {
+    this.remindMenuOpen.set(true);
+    if (!isPlatformBrowser(this.platformId)) return;
+    const trigger = this.remindTrigger;
+    requestAnimationFrame(() => {
+      const panel = this.remindMenu()?.overlayElement() ?? null;
+      if (!trigger || !panel) return;
+      const triggerRect = trigger.getBoundingClientRect();
+      const furthestLeft = document.documentElement.clientWidth - panel.offsetWidth - this.viewportGutter;
+      panel.style.left = `${window.scrollX + Math.max(Math.min(triggerRect.right - panel.offsetWidth, furthestLeft), this.viewportGutter)}px`;
+    });
+  }
+
+  /** Extend for the single closing-soon vote, with the summary entry the extend dialog reads (not the banner's display row). */
+  protected onExtend(): void {
+    const vote = this.closingSoon()?.votes[0];
+    if (vote) this.extend.emit(vote);
+  }
+
+  protected onRemindMenuHide(): void {
+    this.remindMenuOpen.set(false);
+  }
+
+  private initContainerClass(): Signal<string> {
+    return computed(() => {
+      const tones: Record<VoteNextStep['kind'], string> = {
+        [VOTE_NEXT_STEP_KIND.ME_PENDING]: 'border-blue-200 bg-gradient-to-r from-blue-100 via-blue-50 to-white',
+        [VOTE_NEXT_STEP_KIND.CLOSING_SOON]: 'border-amber-200 bg-gradient-to-r from-amber-50 to-white',
+        [VOTE_NEXT_STEP_KIND.ME_CAUGHT_UP]: 'border-emerald-200 bg-gradient-to-r from-emerald-50 to-white',
+        [VOTE_NEXT_STEP_KIND.ALL_QUIET]: 'border-emerald-200 bg-gradient-to-r from-emerald-50 to-white',
+        [VOTE_NEXT_STEP_KIND.SUMMARY_ERROR]: 'border-gray-200 bg-gradient-to-r from-gray-50 to-white',
+      };
+      return tones[this.step().kind];
+    });
+  }
+
+  private initRing(): Signal<VoteNextStepRing | null> {
+    return computed(() => {
+      const step = this.step();
+      switch (step.kind) {
+        case VOTE_NEXT_STEP_KIND.ME_PENDING: {
+          if (step.openCount <= 0) return null;
+          const voted = Math.max(0, step.openCount - step.needsVote);
+          return {
+            value: Math.round((100 * voted) / step.openCount),
+            label: `Voted on ${voted} of ${step.openCount} open ${this.votesWord(step.openCount)}`,
+            tone: 'accent',
+            level: null,
+          };
+        }
+        case VOTE_NEXT_STEP_KIND.ME_CAUGHT_UP:
+          return step.openCount > 0 ? { value: 100, label: `Voted on every open ${this.votesWord(1)}`, tone: 'level', level: 'high' } : null;
+        case VOTE_NEXT_STEP_KIND.CLOSING_SOON: {
+          const percent = this.closingTurnoutPercent(step);
+          return { value: percent, label: `${percent}% turnout`, tone: 'level', level: 'mid' };
+        }
+        case VOTE_NEXT_STEP_KIND.ALL_QUIET: {
+          const percent = getVoteTurnoutPercent(step.turnout);
+          return percent === null ? null : { value: percent, label: `${percent}% average turnout`, tone: 'level', level: 'high' };
+        }
+        default:
+          return null;
+      }
+    });
+  }
+
+  private initHeading(): Signal<string> {
+    return computed(() => {
+      const step = this.step();
+      switch (step.kind) {
+        case VOTE_NEXT_STEP_KIND.ME_PENDING:
+          return `${step.needsVote} of ${step.openCount} open ${this.votesWord(step.openCount)} ${step.needsVote === 1 ? 'needs' : 'need'} your vote`;
+        case VOTE_NEXT_STEP_KIND.ME_CAUGHT_UP:
+          return VOTE_NEXT_STEP_COPY.CAUGHT_UP_HEADING;
+        case VOTE_NEXT_STEP_KIND.CLOSING_SOON: {
+          const rows = this.closingRows();
+          if (rows.length === 1) return `${rows[0].name} ${rows[0].deadline}`;
+          return `${rows.length} ${this.votesWord(rows.length)} close within ${VOTE_DEADLINE_SOON_DAYS} days and ${VOTE_NEXT_STEP_COPY.CLOSING_SOON_MISSING_VOTERS}`;
+        }
+        case VOTE_NEXT_STEP_KIND.ALL_QUIET:
+          return VOTE_NEXT_STEP_COPY.ALL_QUIET_HEADING;
+        default:
+          return VOTE_NEXT_STEP_COPY.SUMMARY_ERROR_HEADING;
+      }
+    });
+  }
+
+  private initDetailParts(): Signal<VoteNextStepTextPart[]> {
+    return computed(() => {
+      const step = this.step();
+      const plain = (text: string): VoteNextStepTextPart => ({ text, strong: false });
+      const strong = (text: string): VoteNextStepTextPart => ({ text, strong: true });
+      switch (step.kind) {
+        case VOTE_NEXT_STEP_KIND.ME_PENDING: {
+          if (!step.nextVote) return [];
+          const deadline = getVoteDeadlineLabel(step.nextVote, this.nowMs(), this.timeZone())?.text.toLowerCase();
+          return [plain(`${VOTE_NEXT_STEP_COPY.NEXT_UP_PREFIX} `), strong(step.nextVote.name), ...(deadline ? [plain(`, ${deadline}`)] : [])];
+        }
+        case VOTE_NEXT_STEP_KIND.ME_CAUGHT_UP:
+          return [plain(VOTE_NEXT_STEP_COPY.CAUGHT_UP_DETAIL)];
+        case VOTE_NEXT_STEP_KIND.CLOSING_SOON:
+          return this.closingDetailParts(step, plain, strong);
+        case VOTE_NEXT_STEP_KIND.ALL_QUIET: {
+          const parts = [`${step.openCount} open ${this.votesWord(step.openCount)}`];
+          const percent = getVoteTurnoutPercent(step.turnout);
+          if (percent !== null) parts.push(`${percent}% average turnout`);
+          if (step.nextCloseTime) parts.push(`next ${this.deadlineText(step.nextCloseTime)}`);
+          return [plain(parts.join(' · '))];
+        }
+        default:
+          return [plain(VOTE_NEXT_STEP_COPY.SUMMARY_ERROR_DETAIL)];
+      }
+    });
+  }
+
+  private initClosingRows(): Signal<VoteNextStepClosingRow[]> {
+    return computed(() => (this.closingSoon()?.votes ?? []).map((vote) => ({ ...vote, deadline: this.deadlineText(vote.end_time) })));
+  }
+
+  private initRemindMenuItems(): Signal<MenuItem[]> {
+    return computed(() =>
+      this.closingRows().map((row): MenuItem & VoteNextStepRemindMenuRow => ({
+        label: row.name,
+        detail: `${row.not_responded} ${VOTE_NEXT_STEP_COPY.NOT_VOTED} · ${row.deadline}`,
+        testId: `votes-next-step-remind-${row.uid}`,
+        command: () => this.remind.emit(row.uid),
+      }))
+    );
+  }
+
+  /** One vote: its missing voters, turnout and quorum need. Several: the first two names, how many more, and the total missing. */
+  private closingDetailParts(
+    step: VoteClosingSoonNextStep,
+    plain: (text: string) => VoteNextStepTextPart,
+    strong: (text: string) => VoteNextStepTextPart
+  ): VoteNextStepTextPart[] {
+    const rows = this.closingRows();
+    const notVoted = VOTE_NEXT_STEP_COPY.NOT_VOTED;
+    if (rows.length === 1) {
+      const [row] = rows;
+      const quorum = row.votes_needed_for_quorum === null ? '' : ` · ${row.votes_needed_for_quorum} more needed for quorum`;
+      return [plain(`${row.not_responded} of ${row.invited} invited voters ${notVoted} · ${this.closingTurnoutPercent(step)}% turnout${quorum}`)];
+    }
+    const missing = plain(` · ${step.notResponded} voters ${notVoted}`);
+    if (rows.length === 2) return [strong(rows[0].name), plain(' and '), strong(rows[1].name), missing];
+    return [strong(rows[0].name), plain(', '), strong(rows[1].name), plain(` and ${rows.length - 2} more`), missing];
+  }
+
+  /** Turnout of the closing-soon votes, rounded like the rows' participation labels. */
+  private closingTurnoutPercent(step: VoteClosingSoonNextStep): number {
+    return step.turnout.invited > 0 ? computeParticipationPercent(step.turnout.responses, step.turnout.invited) : 0;
+  }
+
+  /** An open vote's deadline text in lower case ("closes in 7h"); `getVoteDeadlineLabel` reads only `status` and `end_time`. */
+  private deadlineText(endTime: string): string {
+    const openVote = { end_time: endTime, status: PollStatus.ACTIVE } as Vote;
+    return getVoteDeadlineLabel(openVote, this.nowMs(), this.timeZone())?.text.toLowerCase() ?? '';
+  }
+
+  private votesWord(count: number): string {
+    return (count === 1 ? VOTE_LABEL.singular : VOTE_LABEL.plural).toLowerCase();
+  }
+}

@@ -96,6 +96,10 @@ vi.mock('@lfx-one/shared/utils', async () => {
   const { getVoteQuorumProgress, isVoteBelowQuorumClosingSoon } = await vi.importActual<typeof import('@lfx-one/shared/utils/vote-quorum.utils')>(
     '@lfx-one/shared/utils/vote-quorum.utils'
   );
+  // The real #6223 next-step collector, so the summary's closing-soon list follows the banner's rule.
+  const { collectVoteSummaryAttention, toVoteAwaitingVotesSummary } = await vi.importActual<typeof import('@lfx-one/shared/utils/vote-next-step.utils')>(
+    '@lfx-one/shared/utils/vote-next-step.utils'
+  );
   const { maskIdentifierForLogs } = await vi.importActual<typeof import('@lfx-one/shared/utils/email.utils')>('@lfx-one/shared/utils/email.utils');
   const { escapeHtml } = await vi.importActual<typeof import('@lfx-one/shared/utils/html-utils')>('@lfx-one/shared/utils/html-utils');
   // The real #6221 list-outcome builder, so the outcomes route is tested against the rule the list shows.
@@ -105,6 +109,7 @@ vi.mock('@lfx-one/shared/utils', async () => {
   return {
     buildVoteGroupFilterClauses,
     buildVoteListOutcome,
+    collectVoteSummaryAttention,
     computeIsFoundation,
     compareVotesByRecency,
     sortVotesBySort,
@@ -123,6 +128,7 @@ vi.mock('@lfx-one/shared/utils', async () => {
     partitionVoteSummaryRecipients,
     sortCommentResponsesByRecency: vi.fn((responses: unknown[]) => responses),
     sortCommentResponsesByText,
+    toVoteAwaitingVotesSummary,
   };
 });
 vi.mock('./logger.service', () => ({
@@ -1541,6 +1547,9 @@ describe('VoteService', () => {
           closing_soon: 2,
           as_of: '2026-10-09T12:00:00.000Z',
           below_quorum_closing_soon: [],
+          closing_soon_awaiting_votes: [],
+          open_turnout: { responses: 0, invited: 0 },
+          next_close_time: '2026-10-10T12:00:00Z',
         });
         expect(proxyRequest).toHaveBeenNthCalledWith(2, req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
           parent: `project:${PROJECT_UID}`,
@@ -1602,9 +1611,17 @@ describe('VoteService', () => {
         try {
           const summary = await service.getVotesSummary(req, `project:${PROJECT_UID}`);
 
-          // One writer check, on the below-quorum candidates only.
+          // One writer check, on the union of the below-quorum and closing-soon (#6223) candidates, in drained order.
           expect(addAccessToResources).toHaveBeenCalledTimes(1);
-          expect(addAccessToResources.mock.calls[0][1].map((row) => (row as { uid: string }).uid)).toEqual(['later-risk', 'sooner-risk', 'viewer-risk']);
+          expect(addAccessToResources.mock.calls[0][1].map((row) => (row as { uid: string }).uid)).toEqual([
+            'later-risk',
+            'met',
+            'sooner-risk',
+            'viewer-risk',
+            'no-quorum',
+            'far',
+            'plurality',
+          ]);
           expect((addAccessToResources.mock.calls[0] as unknown[])[2]).toBe('vote');
           expect(summary.below_quorum_closing_soon).toEqual([
             { uid: 'sooner-risk', name: 'Steering Election', end_time: at(HOUR_MS), quorum_percentage: 50, votes_needed: 4, not_responded: 9 },
@@ -1621,13 +1638,65 @@ describe('VoteService', () => {
         try {
           scan([majority('risk', HOUR_MS, 1, 10)]);
           addAccessToResources.mockImplementationOnce(async (_req, resources) => resources.map((row) => ({ ...(row as object), writer: false })));
-          expect((await service.getVotesSummary(req, 'project:synthetic')).below_quorum_closing_soon).toEqual([]);
+          expect(await service.getVotesSummary(req, 'project:synthetic')).toMatchObject({ below_quorum_closing_soon: [], closing_soon_awaiting_votes: [] });
           expect(addAccessToResources).toHaveBeenCalledTimes(1);
 
           addAccessToResources.mockClear();
-          scan([majority('met', HOUR_MS, 9, 10), majority('far', 96 * HOUR_MS, 1, 10)]);
-          expect((await service.getVotesSummary(req, 'project:synthetic')).below_quorum_closing_soon).toEqual([]);
+          scan([majority('all-voted', HOUR_MS, 10, 10), majority('far', 96 * HOUR_MS, 1, 10)]);
+          expect(await service.getVotesSummary(req, 'project:synthetic')).toMatchObject({ below_quorum_closing_soon: [], closing_soon_awaiting_votes: [] });
           expect(addAccessToResources).not.toHaveBeenCalled();
+        } finally {
+          vi.restoreAllMocks();
+        }
+      });
+
+      it('names every voting type closing soon with missing voters, for writers only, with quorum wording only below quorum (#6223)', async () => {
+        vi.spyOn(Date, 'now').mockReturnValue(NOW_MS);
+        scan([
+          majority('ranked', 30 * HOUR_MS, 3, 8, { poll_type: PollType.INSTANT_RUNOFF_VOTE, quorum_percentage: undefined, end_time_timezone: 'Europe/Berlin' }),
+          majority('below', HOUR_MS, 1, 10),
+          majority('met', 2 * HOUR_MS, 6, 10),
+          majority('plurality', 3 * HOUR_MS, 4, 5, { poll_type: PollType.GENERIC, quorum_percentage: undefined }),
+          majority('viewer', 4 * HOUR_MS, 1, 10, { poll_type: PollType.GENERIC }),
+          majority('all-voted', 5 * HOUR_MS, 10, 10),
+          majority('unknown', 6 * HOUR_MS, 1, 10, { total_voting_request_invitations: undefined }),
+          majority('passed', -HOUR_MS, 1, 10),
+          majority('draft', HOUR_MS, 1, 10, { status: PollStatus.DISABLED }),
+        ]);
+        addAccessToResources.mockImplementationOnce(async (_req, resources) =>
+          resources.map((row) => ({ ...(row as object), writer: (row as { uid: string }).uid !== 'viewer' }))
+        );
+        try {
+          const summary = await service.getVotesSummary(req, `project:${PROJECT_UID}`);
+
+          expect(addAccessToResources).toHaveBeenCalledTimes(1);
+          // 'passed' is still a below-quorum candidate (#6781 counts an overdue open vote), but never a closing-soon one.
+          expect(addAccessToResources.mock.calls[0][1].map((row) => (row as { uid: string }).uid)).toEqual([
+            'ranked',
+            'below',
+            'met',
+            'plurality',
+            'viewer',
+            'passed',
+          ]);
+          const entry = (uid: string, offsetMs: number, responses: number, invited: number, needed: number | null) => ({
+            uid,
+            name: 'Steering Election',
+            end_time: at(offsetMs),
+            responses,
+            invited,
+            not_responded: invited - responses,
+            votes_needed_for_quorum: needed,
+          });
+          expect(summary.closing_soon_awaiting_votes).toEqual([
+            entry('below', HOUR_MS, 1, 10, 4),
+            entry('met', 2 * HOUR_MS, 6, 10, null),
+            entry('plurality', 3 * HOUR_MS, 4, 5, null),
+            { ...entry('ranked', 30 * HOUR_MS, 3, 8, null), end_time_timezone: 'Europe/Berlin' },
+          ]);
+          // Turnout counts every open vote with known counts (viewer-only, fully voted and overdue ones included); next close is the earliest future one.
+          expect(summary.open_turnout).toEqual({ responses: 26, invited: 63 });
+          expect(summary.next_close_time).toBe(at(HOUR_MS));
         } finally {
           vi.restoreAllMocks();
         }

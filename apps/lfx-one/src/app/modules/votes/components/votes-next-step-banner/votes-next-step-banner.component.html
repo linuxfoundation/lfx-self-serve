@@ -1,0 +1,104 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- The design's .callout (#6223): exact [Npx] design values (14px root). Below 641px the actions wrap under the text. -->
+<div
+  class="flex flex-col gap-[12px] rounded-[12px] border px-[16px] py-[14px] min-[641px]:flex-row min-[641px]:items-center min-[641px]:gap-[14px]"
+  [class]="containerClass()"
+  role="status"
+  aria-live="polite"
+  [attr.data-kind]="step().kind"
+  data-testid="votes-next-step">
+  <div class="flex min-w-0 flex-1 items-center gap-[14px]">
+    @if (ring(); as ring) {
+      <lfx-ui-gauge
+        [value]="ring.value"
+        [label]="ring.label"
+        [size]="40"
+        [tone]="ring.tone"
+        [level]="ring.level"
+        [showValue]="false"
+        data-testid="votes-next-step-ring" />
+    } @else if (step().kind === kind.SUMMARY_ERROR) {
+      <span class="grid h-[40px] w-[40px] shrink-0 place-items-center rounded-full bg-gray-100 text-gray-600" aria-hidden="true">
+        <i class="fa-light fa-triangle-exclamation"></i>
+      </span>
+    }
+
+    <div class="flex min-w-0 flex-1 flex-col gap-[2px]">
+      <p class="text-[13px] font-semibold text-gray-900" data-testid="votes-next-step-heading">{{ heading() }}</p>
+      @if (detailParts().length) {
+        <!-- Runs sit on one line each so no template whitespace lands between a name and its punctuation. -->
+        <p class="truncate text-[12px] text-gray-600" data-testid="votes-next-step-detail">
+          @for (part of detailParts(); track $index) {
+            <span [class.font-medium]="part.strong" [class.text-gray-900]="part.strong">{{ part.text }}</span>
+          }
+        </p>
+      }
+    </div>
+  </div>
+
+  @switch (step().kind) {
+    @case (kind.ME_PENDING) {
+      @if (mePending()?.nextVote; as nextVote) {
+        <div class="flex flex-wrap items-center gap-[8px]">
+          <lfx-ui-button icon="fa-light fa-check-to-slot" (click)="startVoting.emit(nextVote.uid)" data-testid="votes-next-step-start-voting">{{
+            copy.START_VOTING
+          }}</lfx-ui-button>
+        </div>
+      }
+    }
+    @case (kind.CLOSING_SOON) {
+      <div class="flex flex-wrap items-center gap-[8px]">
+        @if (closingRows().length === 1) {
+          @let only = closingRows()[0];
+          <lfx-ui-button variant="secondary" icon="fa-light fa-clock" (click)="onExtend()" data-testid="votes-next-step-extend">{{
+            copy.EXTEND
+          }}</lfx-ui-button>
+          <lfx-ui-button variant="secondary" icon="fa-light fa-bell" (click)="remind.emit(only.uid)" data-testid="votes-next-step-remind">{{
+            remindLabel()
+          }}</lfx-ui-button>
+        } @else {
+          <lfx-ui-button
+            variant="secondary"
+            icon="fa-light fa-bell"
+            trailingIcon="fa-light fa-chevron-down"
+            ariaHaspopup="menu"
+            [ariaExpanded]="remindMenuOpen()"
+            (click)="toggleRemindMenu($event)"
+            data-testid="votes-next-step-remind"
+            >{{ copy.REMIND_VOTERS }}</lfx-ui-button
+          >
+          <lfx-menu
+            #remindMenu
+            [model]="remindMenuItems()"
+            [popup]="true"
+            appendTo="body"
+            ariaLabel="Choose a vote to remind"
+            (onShow)="onRemindMenuShow()"
+            (onHide)="onRemindMenuHide()"
+            styleClass="mt-1.5 w-[300px] max-w-[calc(100vw-16px)] p-1 [&_.p-menu-list]:gap-0 [&_.p-menu-list]:p-0">
+            <ng-template #item let-item>
+              <!-- A <button> so PrimeNG's Enter handling finds something to click; PrimeNG's wrapper already runs item.command. -->
+              <button
+                type="button"
+                tabindex="-1"
+                class="flex w-full cursor-pointer flex-col gap-[2px] px-[10px] py-[8px] text-left"
+                [attr.data-testid]="item.testId">
+                <span class="text-[12px] font-medium text-gray-900">{{ item.label }}</span>
+                <span class="text-[11px] text-gray-500">{{ item.detail }}</span>
+              </button>
+            </ng-template>
+          </lfx-menu>
+        }
+      </div>
+    }
+    @case (kind.SUMMARY_ERROR) {
+      <div class="flex flex-wrap items-center gap-[8px]">
+        <lfx-ui-button variant="secondary" icon="fa-light fa-arrow-rotate-left" (click)="retry.emit()" data-testid="votes-next-step-retry">{{
+          copy.RETRY
+        }}</lfx-ui-button>
+      </div>
+    }
+  }
+</div>

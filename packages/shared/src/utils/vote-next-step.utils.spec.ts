@@ -1,0 +1,238 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { describe, expect, it } from 'vitest';
+
+import { VOTE_NEXT_STEP_KIND } from '../constants/vote.constants';
+import { PollStatus, PollType, VoteResponseStatus } from '../enums/poll.enum';
+import type { Vote, VoteAwaitingVotesSummary, VoteSummary } from '../interfaces/poll.interface';
+import {
+  buildVoteManagerNextStep,
+  buildVoteMeNextStep,
+  collectVoteSummaryAttention,
+  getVoteTurnoutPercent,
+  toVoteAwaitingVotesSummary,
+} from './vote-next-step.utils';
+import { getVoteQuorumProgress } from './vote-quorum.utils';
+
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+const NOW = Date.parse('2026-06-01T12:00:00Z');
+const at = (offsetMs: number): string => new Date(NOW + offsetMs).toISOString();
+
+function vote(overrides: Partial<Vote> = {}): Vote {
+  return {
+    uid: 'synthetic-vote',
+    name: 'Synthetic vote',
+    project_uid: 'synthetic-project',
+    status: PollStatus.ACTIVE,
+    poll_type: PollType.GENERIC,
+    end_time: at(DAY),
+    num_response_received: 9,
+    total_voting_request_invitations: 14,
+    ...overrides,
+  };
+}
+
+function entry(overrides: Partial<VoteAwaitingVotesSummary> = {}): VoteAwaitingVotesSummary {
+  return { uid: 'a', name: 'Vote A', end_time: at(7 * HOUR), responses: 9, invited: 14, not_responded: 5, votes_needed_for_quorum: null, ...overrides };
+}
+
+function summary(overrides: Partial<VoteSummary> = {}): VoteSummary {
+  return {
+    active_votes: 5,
+    closing_soon: 0,
+    as_of: at(0),
+    below_quorum_closing_soon: [],
+    closing_soon_awaiting_votes: [],
+    open_turnout: { responses: 29, invited: 50 },
+    next_close_time: at(5 * DAY),
+    ...overrides,
+  };
+}
+
+describe('collectVoteSummaryAttention (#6223)', () => {
+  it.each([
+    ['just after now', { end_time: at(1) }, true],
+    ['exactly at the 3-day window', { end_time: at(3 * DAY) }, true],
+    ['just past the 3-day window', { end_time: at(3 * DAY + 1) }, false],
+    ['a deadline already passed', { end_time: at(-HOUR) }, false],
+    ['a deadline exactly now', { end_time: at(0) }, false],
+    ['an unparseable deadline', { end_time: 'not-a-date' }, false],
+    ['every invited voter responded', { num_response_received: 14 }, false],
+    ['unknown responses', { num_response_received: undefined }, false],
+    ['unknown invitations', { total_voting_request_invitations: undefined }, false],
+    ['a zero electorate', { num_response_received: 0, total_voting_request_invitations: 0 }, false],
+    ['a draft', { status: PollStatus.DISABLED }, false],
+    ['a closed vote', { status: PollStatus.ENDED }, false],
+    ['a mixed-case open status', { status: 'Active' as PollStatus }, true],
+    ['a Plurality vote', { poll_type: PollType.GENERIC }, true],
+    ['a ranked vote', { poll_type: PollType.INSTANT_RUNOFF_VOTE }, true],
+    ['a Majority vote without a quorum', { poll_type: PollType.MAJORITY }, true],
+    ['a Majority vote with a quorum', { poll_type: PollType.MAJORITY, quorum_percentage: 50 }, true],
+  ])('closing soon for %s: %s', (_case, overrides: Partial<Vote>, expected) => {
+    expect(collectVoteSummaryAttention([vote(overrides)], NOW).closingSoonCandidates.length).toBe(expected ? 1 : 0);
+  });
+
+  it('sorts candidates soonest first, then by uid', () => {
+    const votes = [vote({ uid: 'c', end_time: at(2 * DAY) }), vote({ uid: 'b', end_time: at(HOUR) }), vote({ uid: 'a', end_time: at(HOUR) })];
+    expect(collectVoteSummaryAttention(votes, NOW).closingSoonCandidates.map((v) => v.uid)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('sums turnout over open votes with known counts and finds the earliest future deadline', () => {
+    const result = collectVoteSummaryAttention(
+      [
+        vote({ uid: 'a', end_time: at(5 * DAY), num_response_received: 3, total_voting_request_invitations: 10 }),
+        vote({ uid: 'b', end_time: at(-HOUR), num_response_received: 2, total_voting_request_invitations: 4 }),
+        vote({ uid: 'c', end_time: at(2 * DAY), num_response_received: undefined }),
+        vote({ uid: 'd', status: PollStatus.ENDED, end_time: at(HOUR), num_response_received: 5, total_voting_request_invitations: 5 }),
+      ],
+      NOW
+    );
+    expect(result.openTurnout).toEqual({ responses: 5, invited: 14 });
+    expect(result.nextCloseTime).toBe(at(2 * DAY));
+  });
+
+  it('has no next close time without an upcoming open deadline', () => {
+    expect(collectVoteSummaryAttention([vote({ end_time: at(-HOUR) })], NOW).nextCloseTime).toBeNull();
+  });
+});
+
+describe('toVoteAwaitingVotesSummary (#6223)', () => {
+  it('maps counts and the deadline time zone', () => {
+    expect(toVoteAwaitingVotesSummary(vote({ end_time_timezone: 'America/New_York' }), NOW)).toEqual({
+      uid: 'synthetic-vote',
+      name: 'Synthetic vote',
+      end_time: at(DAY),
+      end_time_timezone: 'America/New_York',
+      responses: 9,
+      invited: 14,
+      not_responded: 5,
+      votes_needed_for_quorum: null,
+    });
+  });
+
+  it.each([
+    ['a Plurality vote', { poll_type: PollType.GENERIC, quorum_percentage: 50 }, false],
+    ['a ranked vote carrying a quorum', { poll_type: PollType.INSTANT_RUNOFF_VOTE, quorum_percentage: 50 }, false],
+    ['a Majority vote without a quorum', { poll_type: PollType.MAJORITY }, false],
+    ['a Majority vote that met its quorum', { poll_type: PollType.MAJORITY, quorum_percentage: 50, num_response_received: 12 }, false],
+    ['a Majority vote below its quorum', { poll_type: PollType.MAJORITY, quorum_percentage: 90 }, true],
+  ])('quorum wording for %s: %s', (_case, overrides: Partial<Vote>, expected) => {
+    const row = vote(overrides);
+    const needed = toVoteAwaitingVotesSummary(row, NOW)?.votes_needed_for_quorum;
+    expect(needed).toBe(expected ? getVoteQuorumProgress(row, NOW)?.votersNeeded : null);
+    if (expected) expect(needed).toBeGreaterThan(0);
+  });
+
+  it('is null with unknown counts', () => {
+    expect(toVoteAwaitingVotesSummary(vote({ num_response_received: undefined }), NOW)).toBeNull();
+  });
+});
+
+describe('buildVoteManagerNextStep (#6223)', () => {
+  const none = new Map<string, string>();
+
+  it('shows closing soon first, summing turnout and missing voters', () => {
+    const votes = [entry(), entry({ uid: 'b', name: 'Vote B', end_time: at(2 * DAY), responses: 6, invited: 19, not_responded: 13 })];
+    expect(buildVoteManagerNextStep({ summary: summary({ closing_soon_awaiting_votes: votes }), nowMs: NOW, extendedEndTimes: none })).toEqual({
+      kind: VOTE_NEXT_STEP_KIND.CLOSING_SOON,
+      votes,
+      turnout: { responses: 15, invited: 33 },
+      notResponded: 18,
+    });
+  });
+
+  it.each([
+    ['a deadline that has passed since the summary', at(-1)],
+    ['a deadline past the window', at(3 * DAY + 1)],
+  ])('drops %s', (_case, endTime) => {
+    const step = buildVoteManagerNextStep({
+      summary: summary({ closing_soon_awaiting_votes: [entry({ end_time: endTime })] }),
+      nowMs: NOW,
+      extendedEndTimes: none,
+    });
+    expect(step?.kind).toBe(VOTE_NEXT_STEP_KIND.ALL_QUIET);
+  });
+
+  it('drops a vote extended beyond the window before the summary catches up', () => {
+    const step = buildVoteManagerNextStep({
+      summary: summary({ closing_soon_awaiting_votes: [entry(), entry({ uid: 'b', end_time: at(2 * DAY) })] }),
+      nowMs: NOW,
+      extendedEndTimes: new Map([['a', at(10 * DAY)]]),
+    });
+    expect(step?.kind === VOTE_NEXT_STEP_KIND.CLOSING_SOON && step.votes.map((v) => v.uid)).toEqual(['b']);
+  });
+
+  it('re-sorts a vote extended within the window', () => {
+    const step = buildVoteManagerNextStep({
+      summary: summary({ closing_soon_awaiting_votes: [entry(), entry({ uid: 'b', end_time: at(DAY) })] }),
+      nowMs: NOW,
+      extendedEndTimes: new Map([['a', at(2 * DAY)]]),
+    });
+    expect(step?.kind === VOTE_NEXT_STEP_KIND.CLOSING_SOON && step.votes.map((v) => [v.uid, v.end_time])).toEqual([
+      ['b', at(DAY)],
+      ['a', at(2 * DAY)],
+    ]);
+  });
+
+  it('shows all quiet with the open count, turnout and next close time', () => {
+    expect(buildVoteManagerNextStep({ summary: summary(), nowMs: NOW, extendedEndTimes: none })).toEqual({
+      kind: VOTE_NEXT_STEP_KIND.ALL_QUIET,
+      openCount: 5,
+      turnout: { responses: 29, invited: 50 },
+      nextCloseTime: at(5 * DAY),
+    });
+  });
+
+  it.each([
+    ['null', null],
+    ['already passed', at(-HOUR)],
+  ])('leaves out a next close time that is %s', (_case, nextCloseTime) => {
+    const step = buildVoteManagerNextStep({ summary: summary({ next_close_time: nextCloseTime }), nowMs: NOW, extendedEndTimes: none });
+    expect(step?.kind === VOTE_NEXT_STEP_KIND.ALL_QUIET && step.nextCloseTime).toBeNull();
+  });
+
+  it('shows no banner with no open votes', () => {
+    expect(buildVoteManagerNextStep({ summary: summary({ active_votes: 0 }), nowMs: NOW, extendedEndTimes: none })).toBeNull();
+  });
+});
+
+describe('buildVoteMeNextStep (#6223)', () => {
+  const awaiting = (overrides: Partial<Vote> = {}): Vote => vote({ response_status: VoteResponseStatus.AWAITING_RESPONSE, ...overrides });
+  const responded = (overrides: Partial<Vote> = {}): Vote => vote({ response_status: VoteResponseStatus.RESPONDED, ...overrides });
+
+  it('names the needs-vote vote with the earliest parseable deadline', () => {
+    const soonest = awaiting({ uid: 'b', end_time: at(7 * HOUR) });
+    const needsVote = [awaiting({ uid: 'a', end_time: at(2 * DAY) }), awaiting({ uid: 'c', end_time: 'unknown' }), soonest];
+    expect(buildVoteMeNextStep({ needsVote, openVotes: [...needsVote, responded()], openCount: 4 })).toEqual({
+      kind: VOTE_NEXT_STEP_KIND.ME_PENDING,
+      needsVote: 3,
+      openCount: 4,
+      nextVote: soonest,
+    });
+  });
+
+  it('names no vote when no deadline parses', () => {
+    const step = buildVoteMeNextStep({ needsVote: [awaiting({ end_time: '' })], openVotes: [], openCount: 1 });
+    expect(step?.kind === VOTE_NEXT_STEP_KIND.ME_PENDING && step.nextVote).toBeNull();
+  });
+
+  it.each([
+    ['every open vote responded', [responded(), responded({ uid: 'b' })], VOTE_NEXT_STEP_KIND.ME_CAUGHT_UP],
+    ['no open votes', [], VOTE_NEXT_STEP_KIND.ME_CAUGHT_UP],
+    ['an open vote with an unknown response', [responded(), vote({ uid: 'b' })], null],
+  ])('with nothing needing a vote and %s', (_case, openVotes: Vote[], expected) => {
+    expect(buildVoteMeNextStep({ needsVote: [], openVotes, openCount: openVotes.length })?.kind ?? null).toBe(expected);
+  });
+});
+
+describe('getVoteTurnoutPercent (#6223)', () => {
+  it.each([
+    [{ responses: 29, invited: 50 }, 58],
+    [{ responses: 1, invited: 3 }, 33],
+    [{ responses: 0, invited: 0 }, null],
+  ])('%o is %s', (totals, expected) => {
+    expect(getVoteTurnoutPercent(totals)).toBe(expected);
+  });
+});

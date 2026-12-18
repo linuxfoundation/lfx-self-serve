@@ -70,6 +70,34 @@ export const VOTE_DEADLINE_URGENT_HOURS = 24;
 /** An open vote's deadline label turns amber below this many days left (#6220). */
 export const VOTE_DEADLINE_SOON_DAYS = 3;
 
+/**
+ * States of the votes list's next-step banner (#6223). The manager states are ordered: closing soon first, all quiet last
+ * (#7445 inserts drafts and results between them). The Me lens uses the two ME_ states only.
+ */
+export const VOTE_NEXT_STEP_KIND = {
+  ME_PENDING: 'me-pending',
+  ME_CAUGHT_UP: 'me-caught-up',
+  CLOSING_SOON: 'closing-soon',
+  ALL_QUIET: 'all-quiet',
+  SUMMARY_ERROR: 'summary-error',
+} as const;
+
+/** Fixed copy of the votes list's next-step banner (#6223); counts, names and deadlines are filled in by the banner. */
+export const VOTE_NEXT_STEP_COPY = {
+  START_VOTING: 'Start voting',
+  NEXT_UP_PREFIX: 'Next up:',
+  CAUGHT_UP_HEADING: "You're all caught up",
+  CAUGHT_UP_DETAIL: 'Nothing open is waiting for your ballot.',
+  CLOSING_SOON_MISSING_VOTERS: 'are still missing voters',
+  NOT_VOTED: "haven't voted",
+  REMIND_VOTERS: 'Remind voters',
+  EXTEND: 'Extend',
+  ALL_QUIET_HEADING: 'No open vote needs attention',
+  SUMMARY_ERROR_HEADING: "We couldn't load what needs your attention",
+  SUMMARY_ERROR_DETAIL: 'The list below still works.',
+  RETRY: 'Retry',
+} as const;
+
 /** A vote awaiting the viewer's ballot reads as New for this many hours after it was created (#6220). */
 export const VOTE_LIST_NEW_WINDOW_HOURS = 24;
 
