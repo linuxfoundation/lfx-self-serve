@@ -6985,6 +6985,13 @@
             </div>
           }
 
+          <!-- Target cost or cost cap (D11): offered with Automatic bidding while the deployment sends one, and kept shown while one is held. -->
+          @if (redditBidStrategyShown()) {
+            <div class="mb-4">
+              <lfx-reddit-bid-strategy [(draft)]="redditBidStrategy" [refusal]="redditBidStrategyRefusal()" />
+            </div>
+          }
+
           <!-- Ad variants (#6108 row 6): headlines editable while each variant can become its own ad, else the brief's, read-only. -->
           @if (redditAdVariantsAvailable()) {
             <lfx-reddit-ad-variants [variants]="redditAdVariants()" [check]="redditAdVariantsCheck()" (variantsChange)="onRedditAdVariantsChange($event)" />

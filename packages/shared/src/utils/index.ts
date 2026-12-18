@@ -189,6 +189,7 @@ export * from './campaign-reddit-conversion-event.utils';
 export * from './campaign-reddit-custom-audiences.utils';
 export * from './campaign-reddit-targeting-exclusions.utils';
 export * from './campaign-reddit-subcountry-geo.utils';
+export * from './campaign-reddit-bid-strategy.utils';
 export * from './campaign-reddit-ad-variants.utils';
 export * from './campaign-reddit-video.utils';
 export * from './campaign-reddit-delivery.utils';

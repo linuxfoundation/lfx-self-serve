@@ -827,6 +827,16 @@ export function canSetRedditSubCountryGeo(): boolean {
 }
 
 /**
+ * Whether a Reddit create may bid with a target cost or a cost cap (`redditConfig.bidding.strategy` `targetCost` or
+ * `costCap`, D11, campaign-service #883). Needs the bidding capability (`canCreateWithBidding`, which already requires the
+ * campaign-service create path) AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_BID_STRATEGIES`, which follows campaign-service's
+ * own `REDDIT_BID_STRATEGIES_ENABLED`: campaign-service refuses both strategies while that is off.
+ */
+export function canSetRedditBidStrategies(): boolean {
+  return canCreateWithBidding() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditBidStrategies);
+}
+
+/**
  * Whether campaign-service resolves a Reddit create's `subreddits` and `interests` before creating anything (#6108 row 4,
  * campaign-service #573), so the Implement tab may offer them for editing. Needs the campaign-service create path AND
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_RESOLUTION`, which follows campaign-service's own
@@ -1618,6 +1628,7 @@ export class CampaignServiceClient {
         redditConversionEventEnabled: canSetRedditConversionEvent(),
         redditTargetingExclusionsEnabled: canSetRedditTargetingExclusions(),
         redditSubCountryGeoEnabled: canSetRedditSubCountryGeo(),
+        redditBidStrategiesEnabled: canSetRedditBidStrategies(),
         googleGeoTargetTypeEnabled: canSetGoogleGeoTargetType(),
         redditTargetingResolutionEnabled: canResolveRedditTargeting(),
         redditPlacementsEnabled: canSetRedditPlacements(),
@@ -1737,6 +1748,7 @@ export class CampaignServiceClient {
       redditConversionEventEnabled: canSetRedditConversionEvent(),
       redditTargetingExclusionsEnabled: canSetRedditTargetingExclusions(),
       redditSubCountryGeoEnabled: canSetRedditSubCountryGeo(),
+      redditBidStrategiesEnabled: canSetRedditBidStrategies(),
       googleGeoTargetTypeEnabled: canSetGoogleGeoTargetType(),
       redditTargetingResolutionEnabled: canResolveRedditTargeting(),
       redditPlacementsEnabled: canSetRedditPlacements(),

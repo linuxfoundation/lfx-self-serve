@@ -289,6 +289,21 @@ describe('ImplementationTabComponent reddit budget gate', () => {
     expect(geos).not.toContain('US');
   });
 
+  // D11: the rules are table rows in `campaign-reddit-bid-strategy.utils.spec.ts`; this checks the strategy reaches the request and Create.
+  it('sends a held target cost as the Reddit bidding, and holds Create while it is refused', STATE_ONLY, () => {
+    fixture.componentRef.setInput('biddingEnabled', true);
+    fixture.componentRef.setInput('redditBidStrategiesEnabled', true);
+    setup(500);
+    const c = fixture.componentInstance as unknown as Record<string, any>;
+    c['redditBidStrategy'].set({ strategy: 'targetCost', amount: 2.5 });
+    expect(c['buildCreateRequest'](['reddit-ads']).redditConfig.bidding).toEqual({ strategy: 'targetCost', bidAmount: 2.5 });
+    expect(canSubmit()).toBe(true);
+
+    c['redditBidStrategy'].set({ strategy: 'targetCost', amount: null });
+    expect(c['buildCreateRequest'](['reddit-ads']).redditConfig.bidding).toEqual({ strategy: 'automatic' });
+    expect(canSubmit()).toBe(false);
+  });
+
   it('strips an r/ prefix so the preview matches what dispatches', () => {
     setup(500);
     const c = fixture.componentInstance as unknown as { redditSubreddits: { set(v: string[]): void } };

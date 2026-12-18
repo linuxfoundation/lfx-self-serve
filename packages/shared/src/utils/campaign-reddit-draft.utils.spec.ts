@@ -30,6 +30,7 @@ describe('redditDraftFields', () => {
     customAudiences: { customAudienceIds: ['aud_in'], excludedCustomAudienceIds: ['aud_out'] },
     targetingExclusions: { excludedSubreddits: ['politics'], excludedGeoTargets: ['CA'] },
     subCountryGeoTargets: ['US-CA', '662'],
+    bidStrategy: { strategy: 'costCap', amount: 2.5 },
     demographics: { gender: 'FEMALE', languages: ['EN'], schedule: [{ startDay: 1, startHour: 9, endDay: 1, endHour: 17 }] },
     editedTargetingLists: { subreddits: ['kubernetes'], interests: ['technology_v3'] },
     editedKeywords: ['service mesh'],
@@ -61,6 +62,7 @@ describe('redditDraftFields', () => {
       redditExcludedSubreddits: ['politics'],
       redditExcludedGeoTargets: ['CA'],
       redditSubCountryGeoTargets: ['US-CA', '662'],
+      redditBidStrategy: { strategy: 'costCap', amount: 2.5 },
       redditDemographics: { gender: 'FEMALE', languages: ['EN'], schedule: [{ startDay: 1, startHour: 9, endDay: 1, endHour: 17 }] },
       redditEditedSubreddits: ['kubernetes'],
       redditEditedInterests: ['technology_v3'],
@@ -97,6 +99,10 @@ describe('redditDraftFields', () => {
 
   it('leaves the regions, cities and DMAs out until one is added, so an unused draft is unchanged', () => {
     expect(redditDraftFields({ ...state, subCountryGeoTargets: [] })).not.toHaveProperty('redditSubCountryGeoTargets');
+  });
+
+  it('leaves the target cost or cost cap out until one is chosen (D11)', () => {
+    expect(redditDraftFields({ ...state, bidStrategy: { strategy: null, amount: 3 } })).not.toHaveProperty('redditBidStrategy');
   });
 
   it('leaves the gender, languages and schedule out until one is set, so an unused draft is unchanged', () => {
@@ -334,6 +340,7 @@ describe('redditBriefReset', () => {
       targetingExclusions: { excludedSubreddits: [], excludedGeoTargets: [] },
       subCountryGeoTargets: [],
       demographics: { gender: '', languages: [], schedule: [] },
+      bidStrategy: { strategy: null, amount: null },
       delivery: { budgetType: 'lifetime', placements: ['FEED', 'COMMENTS_PAGE'], platforms: ['DESKTOP', 'MOBILE_NATIVE', 'MOBILE_WEB'], expandTargeting: true },
       budgetUsd: DEFAULT_REDDIT_BUDGET_USD,
       variants: [],
