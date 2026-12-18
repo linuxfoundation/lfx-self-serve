@@ -153,15 +153,15 @@ describe('GroupDocumentsComponent', () => {
       expect(state.page()).toBe(0);
     });
 
-    it('clears the search at once when another group loads', async () => {
+    it('clears the search at once when another group loads, even a query still in the debounce', async () => {
       const state = await render(true, STATE_ONLY);
       state.onSearch('roadmap');
-      await new Promise((resolve) => setTimeout(resolve, 350));
-      expect(state.rows().map((r) => r.id)).toEqual(['committee_link:link-1']);
 
       fixture.componentRef.setInput('committee', { uid: 'group-2', name: 'Outreach' } as Committee);
       fixture.detectChanges();
+      expect(state.searchQuery()).toBe('');
 
+      await new Promise((resolve) => setTimeout(resolve, 350));
       expect(state.searchQuery()).toBe('');
     });
 

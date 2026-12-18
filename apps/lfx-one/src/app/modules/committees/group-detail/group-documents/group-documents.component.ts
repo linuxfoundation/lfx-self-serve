@@ -143,7 +143,8 @@ export class GroupDocumentsComponent extends CommitteeDocumentsComponent {
   /** Clears the search without the debounce, so the next group never filters by the last one's query. */
   protected clearSearchNow(): void {
     this.searchText.set('');
-    this.filterForm.controls.search.setValue('', { emitEvent: false });
+    // Emitting replaces any query still in the debounce, so it can't land after the reset.
+    this.filterForm.controls.search.setValue('');
     this.clearSearch$.next('');
   }
 
