@@ -1079,12 +1079,69 @@ describe('cancelled occurrences missing from a non-empty occurrences list', () =
     expect(events.map((e) => e.start)).toEqual(['2027-01-07T16:30:00.000Z', '2027-01-14T16:30:00.000Z']);
   });
 
-  it('does the same for the signed-in calendar', () => {
+  it('adds a repeated cancelled id only once', () => {
     vi.useFakeTimers({ now: new Date('2026-12-17T19:09:00Z'), toFake: ['Date'] });
 
-    const events = meetingToCalendarEvents({ ...thursdays(), project_uid: 'p-1', project_name: 'Podman' } as never);
+    const events = publicMeetingToCalendarEvents(thursdays({ cancelled_occurrences: ['1798129800', '1798129800'] }));
 
-    expect(events.filter((e) => e.extendedProps?.cancelled).map((e) => e.start)).toEqual(['2026-12-24T16:30:00.000Z', '2026-12-31T16:30:00.000Z']);
-    expect(events.filter((e) => !e.extendedProps?.cancelled)).toHaveLength(2);
+    expect(events.filter((e) => e.extendedProps?.cancelled)).toHaveLength(1);
+  });
+
+  it('leaves a past-occurrence row with its single archived date', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-17T19:09:00Z'), toFake: ['Date'] });
+
+    const events = publicMeetingToCalendarEvents(
+      thursdays({ meeting_and_occurrence_id: 'meeting-2-1798129800', occurrences: [occ('2027-01-07T16:30:00.000Z')] })
+    );
+
+    expect(events.map((e) => e.start)).toEqual(['2027-01-07T16:30:00.000Z']);
+  });
+
+  it('keeps the added cancelled dates out of the grid entries', () => {
+    const now = new Date('2026-12-17T19:09:00Z');
+
+    const entries = publicMeetingToCalendarGridEntries(thursdays(), now);
+
+    expect(entries.map((entry) => entry.startTime)).toEqual(['2027-01-07T16:30:00.000Z', '2027-01-14T16:30:00.000Z']);
+  });
+
+  describe('signed-in calendar', () => {
+    const buildMeeting = (overrides: Partial<Meeting> = {}): Meeting => ({
+      id: 'meeting-2',
+      created_at: '',
+      modified_at: '',
+      project_uid: 'p-1',
+      project_name: 'Podman',
+      start_time: '2026-05-07T15:00:00Z',
+      duration: 30,
+      timezone: 'America/New_York',
+      title: 'Office Hours',
+      description: '',
+      recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1, weekly_days: '5' },
+      committees: [],
+      meeting_type: 'Technical',
+      visibility: MeetingVisibility.PUBLIC,
+      restricted: false,
+      recording_enabled: null,
+      transcript_enabled: null,
+      youtube_upload_enabled: null,
+      artifact_visibility: null,
+      cancel_on_committee_removal: null,
+      organizers: [],
+      password: null,
+      invited: false,
+      occurrences: [occ('2027-01-07T16:30:00.000Z'), occ('2027-01-14T16:30:00.000Z')],
+      cancelled_occurrences: ['1798129800', '1798734600'],
+      ...overrides,
+    });
+
+    it('draws the cancelled dates the list omits', () => {
+      vi.useFakeTimers({ now: new Date('2026-12-17T19:09:00Z'), toFake: ['Date'] });
+
+      const events = meetingToCalendarEvents(buildMeeting());
+
+      expect(events.filter((e) => e.extendedProps?.cancelled).map((e) => e.start)).toEqual(['2026-12-24T16:30:00.000Z', '2026-12-31T16:30:00.000Z']);
+      expect(events.filter((e) => !e.extendedProps?.cancelled)).toHaveLength(2);
+    });
   });
 });
