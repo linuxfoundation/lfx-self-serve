@@ -5,7 +5,7 @@ import { DialogRef } from '@angular/cdk/dialog';
 import { CdkMenuTrigger } from '@angular/cdk/menu';
 import { NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { afterNextRender, Component, computed, DestroyRef, effect, ElementRef, inject, Signal, signal, TemplateRef, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Signal, signal, TemplateRef, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, NavigationStart, Router } from '@angular/router';
 import { ToastMessageComponent } from '@components/toast-message/toast-message.component';
@@ -55,7 +55,7 @@ import { RouteLoadingComponent } from '@components/loading/route-loading.compone
 import { UserService } from '@services/user.service';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { ToastModule } from 'primeng/toast';
-import { distinctUntilChanged, filter, finalize, map, skip, Subscription, take } from 'rxjs';
+import { distinctUntilChanged, EMPTY, filter, finalize, map, Observable, skip, Subscription, switchMap, take } from 'rxjs';
 
 import { CommitteeViewComponent } from '../committee-view/committee-view.component';
 import { AddMemberDialogComponent } from '../components/add-member-dialog/add-member-dialog.component';
@@ -211,13 +211,20 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     super();
     afterNextRender(() => this.measure());
     // The header renders once the group loads and changes height with it, so observe whichever element is there.
-    effect((onCleanup) => {
-      const header = this.header()?.nativeElement;
-      if (!header || typeof ResizeObserver === 'undefined') return;
-      const observer = new ResizeObserver(() => this.measure());
-      observer.observe(header);
-      onCleanup(() => observer.disconnect());
-    });
+    toObservable(this.header)
+      .pipe(
+        switchMap((header) =>
+          header && typeof ResizeObserver !== 'undefined'
+            ? new Observable<void>((subscriber) => {
+                const observer = new ResizeObserver(() => subscriber.next());
+                observer.observe(header.nativeElement);
+                return () => observer.disconnect();
+              })
+            : EMPTY
+        ),
+        takeUntilDestroyed(this.pageDestroyRef)
+      )
+      .subscribe(() => this.measure());
     // The page is reused across groups, so a dialog opened for one group closes when another loads.
     toObservable(computed(() => this.committee()?.uid))
       .pipe(distinctUntilChanged(), skip(1), takeUntilDestroyed(this.pageDestroyRef))

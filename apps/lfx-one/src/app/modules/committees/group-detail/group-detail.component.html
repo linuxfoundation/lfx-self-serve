@@ -106,7 +106,7 @@
           <span
             class="pointer-events-none absolute inset-x-0 top-full h-[32px] bg-gradient-to-b from-white via-white/85 to-white/0 transition-opacity duration-200 motion-reduce:transition-none"
             [class.opacity-0]="!scrolled()"
-            [class.mt-[44px]]="dayHeadingStuck()"
+            [class.mt-[44px]]="dayHeadingStuck() && activeTab() === 'meetings'"
             aria-hidden="true"></span>
           <div class="flex flex-wrap items-center justify-between gap-[12px]">
             <lfx-ui-button class="-ml-[8px]" size="small" variant="tertiary" icon="fa-light fa-angle-left" (click)="goBack()" data-testid="group-detail-back">{{
