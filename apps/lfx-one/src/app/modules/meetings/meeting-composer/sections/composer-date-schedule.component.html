@@ -46,11 +46,15 @@
   @if (futureDateTimeError()) {
     <p class="text-sm text-red-600" data-testid="composer-future-date-error">Meeting must be scheduled in the future</p>
   }
+  @if (zoomExpiryHorizonError()) {
+    <p class="text-sm text-red-600" data-testid="composer-zoom-expiry-error">{{ zoomExpiryRefusalMessage }}</p>
+  }
   @if (nonexistentWallTimeError()) {
     <p class="text-sm text-red-600" data-testid="composer-nonexistent-time-error">
       This time doesn't exist in the series timezone on that date (clocks move forward). Pick another time.
     </p>
   }
+  <p class="text-xs text-gray-500" data-testid="composer-zoom-expiry-notice">{{ zoomExpiryNotice }}</p>
 
   <!-- Duration -->
   <div class="flex flex-col gap-1.5">

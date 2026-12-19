@@ -61,11 +61,15 @@
     @if (futureDateTimeError()) {
       <lfx-ui-error size="field" [announce]="false" data-testid="composer-future-date-error">Pick a date and time in the future.</lfx-ui-error>
     }
+    @if (zoomExpiryHorizonError()) {
+      <lfx-ui-error size="field" [announce]="false" data-testid="composer-zoom-expiry-error">{{ zoomExpiryRefusalMessage }}</lfx-ui-error>
+    }
     @if (nonexistentWallTimeError()) {
       <lfx-ui-error size="field" [announce]="false" data-testid="composer-nonexistent-time-error">
         This time doesn't exist in the series timezone on that date (clocks move forward). Pick another time.
       </lfx-ui-error>
     }
+    <p class="text-xs text-gray-500" data-testid="composer-zoom-expiry-notice">{{ zoomExpiryNotice }}</p>
   </div>
 
   <div class="flex flex-col gap-2">

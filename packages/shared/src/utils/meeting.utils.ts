@@ -18,6 +18,7 @@ import {
   RECURRENCE_WEEKLY_ORDINALS,
   SURVEY_COLOR,
   VOTE_COLOR,
+  ZOOM_EXPIRY_REFUSAL_MARKER,
 } from '../constants';
 import { lfxColors } from '../constants/colors.constants';
 import { CommitteeMemberVotingStatus, MeetingType, RecurrenceType } from '../enums';
@@ -1975,4 +1976,12 @@ export function getMeetingSelfRemovalNotes(options: { viaCommittee?: boolean; or
 /** The question of the Resend Your Invitation dialog shown before an invitee resends their own invite, with curly quotes. */
 export function getMeetingOwnResendQuestion(title: string): string {
   return `Resend your invitation to “${title}”? We'll email it to your own address again.`;
+}
+
+/**
+ * Whether an API error message is the meetings API refusing a start beyond Zoom's 12-month expiry (PCC-1739).
+ * @description The API's reason is a sentence, so the shared sentence in `ZOOM_EXPIRY_REFUSAL_MARKER` is what is matched.
+ */
+export function isZoomExpiryRefusal(message: string | null | undefined): boolean {
+  return !!message && message.includes(ZOOM_EXPIRY_REFUSAL_MARKER);
 }
