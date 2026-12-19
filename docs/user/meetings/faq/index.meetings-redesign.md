@@ -26,13 +26,13 @@ It depends on the meeting's access settings.
 
 - **Public meetings** have a meeting page anyone can open, and you can join without an account. You need to sign in to see materials and recordings.
 - **Private meetings** can be joined without an account too. Open the link the organizer shared, because it includes the meeting's password.
-- **Restricted meetings** need you to sign in, and your account has to match someone on the guest list.
+- **Restricted meetings** let in only people on the guest list: sign in with the invited account, or enter the invited email address under **Join as a guest**.
 
 The organizer's name and contact link are only shown to signed-in visitors. See [Join a Meeting](../join-meeting/).
 
 ## Can I protect a meeting with a passcode?
 
-There's no passcode field you type in. **Private** meetings have a password, but it's built into the join link when the organizer copies it, so you don't enter it separately. To control exactly who gets in, choose **Invited guests only** when scheduling. That makes the meeting **Restricted**, so only signed-in guests on the list, organizers, and linked group members can join. If you need access to a restricted meeting, ask the organizer to add you, then sign in.
+There's no passcode field you type in. **Private** meetings have a password, but it's built into the join link when the organizer copies it, so you don't enter it separately. To control exactly who gets in, choose **Invited guests only** when scheduling. That makes the meeting **Restricted**, so only people on the guest list, linked group members included, can join. Organizers are checked against the list too, so they add themselves with **Add myself** if they want to join. If you need access to a restricted meeting, ask the organizer to add you.
 
 ## What is the AI agenda generation feature?
 

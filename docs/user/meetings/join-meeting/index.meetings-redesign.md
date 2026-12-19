@@ -32,7 +32,7 @@ If you see an error about your email address, such as that you aren't on the gue
 
 You don't need an LFX account to join a Public or Private meeting. For a Private meeting, open the link the organizer shared, because it includes the meeting's password. Under **Join as a guest**, fill in your **Full name**, **Email**, and **Company**, then select **Join Meeting**.
 
-A **Restricted** meeting is different. There's no form to get past it: you need to **sign in**, and your account has to match someone on the meeting's guest list. If it doesn't, ask the organizer to add you, then sign in again.
+A **Restricted** meeting lets in only people on its guest list. Under **Join as a guest**, use the email address the organizer invited; any other address gets an error. If you aren't on the list, ask the organizer to add you.
 
 To join with your saved information instead, select **Sign In**.
 
