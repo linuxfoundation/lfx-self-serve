@@ -117,7 +117,10 @@ describe.each([
     impersonating = true;
     const refused = await post(path);
     expect(refused.status).toBe(403);
-    expect(((await refused.json()) as { code?: string }).code).toBe('IMPERSONATION_READ_ONLY');
+    // Both fields: the keyword panels read a refusal as definite only in the BFF's `{ error, code }` envelope.
+    const body = (await refused.json()) as { error?: unknown; code?: unknown };
+    expect(body.code).toBe('IMPERSONATION_READ_ONLY');
+    expect(typeof body.error).toBe('string');
     expect(handlers[handler]).not.toHaveBeenCalled();
 
     impersonating = false;

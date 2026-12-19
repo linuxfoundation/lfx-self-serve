@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { KEYWORD_LEVER_DEFINITE_FAILURE_STATUSES } from '../constants/campaign-optimize.constants';
+import { IMPERSONATION_READ_ONLY_ERROR_CODE } from '../constants/newsletter-member-benefit.constants';
 import {
   MAX_REDDIT_KEYWORD_ADDITIONS,
   REDDIT_KEYWORD_ADD_CONFLICTS,
@@ -160,6 +161,7 @@ export function classifyRedditKeywordAddFailure(status: number, code: string | n
   if (status === 409) return { state: 'failed', message: known?.message ?? REDDIT_KEYWORD_ADD_ERROR_MESSAGES.conflict };
   if (status === 400) return { state: 'failed', message: REDDIT_KEYWORD_ADD_ERROR_MESSAGES.refused };
   if (status === 404) return { state: 'failed', message: REDDIT_KEYWORD_ADD_ERROR_MESSAGES.notFound };
+  if (code === IMPERSONATION_READ_ONLY_ERROR_CODE) return { state: 'failed', message: REDDIT_KEYWORD_ADD_ERROR_MESSAGES.impersonating };
   return { state: 'failed', message: REDDIT_KEYWORD_ADD_ERROR_MESSAGES.forbidden };
 }
 

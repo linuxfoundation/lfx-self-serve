@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   REDDIT_KEYWORD_ADD_CONFLICTS,
+  REDDIT_KEYWORD_ADD_ERROR_MESSAGES,
   REDDIT_KEYWORD_ADD_OUTCOME_UNCONFIRMED,
   REDDIT_KEYWORD_ADD_UNCONFIRMED_CODE,
 } from '../constants/campaign-reddit-keyword-add.constants';
@@ -111,6 +112,10 @@ describe('classifyRedditKeywordAddFailure', () => {
     expect(classifyRedditKeywordAddFailure(409, 'CONFLICT', true).message).toContain('in progress');
     expect(classifyRedditKeywordAddFailure(400, 'BAD_REQUEST', true).message).toContain('not turned on');
     expect(classifyRedditKeywordAddFailure(403, 'FORBIDDEN', true).message).toContain('permission');
+    expect(classifyRedditKeywordAddFailure(403, 'IMPERSONATION_READ_ONLY', true)).toEqual({
+      state: 'failed',
+      message: REDDIT_KEYWORD_ADD_ERROR_MESSAGES.impersonating,
+    });
   });
 });
 

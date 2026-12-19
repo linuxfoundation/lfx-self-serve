@@ -45,10 +45,11 @@ export const REDDIT_KEYWORD_ADD_CONFLICTS: readonly { marker: RegExp; code: stri
 ];
 
 /** A definite failure of the add in fixed words, by status. Nothing was added. */
-export const REDDIT_KEYWORD_ADD_ERROR_MESSAGES: Readonly<Record<'conflict' | 'refused' | 'forbidden' | 'notFound', string>> = {
+export const REDDIT_KEYWORD_ADD_ERROR_MESSAGES: Readonly<Record<'conflict' | 'refused' | 'forbidden' | 'impersonating' | 'notFound', string>> = {
   conflict: 'Another change to this campaign is in progress, or the campaign cannot be changed now. Nothing was added: reload and try again.',
   refused: 'Reddit keyword adds are not turned on for this campaign yet, or the keywords were refused. Nothing was added.',
   forbidden: 'You do not have permission to change this campaign. Nothing was added.',
+  impersonating: 'Keyword changes are unavailable while impersonating another user. Stop impersonating to make this change. Nothing was added.',
   notFound: 'This campaign or its keyword add was not found. Nothing was added.',
 };
 
