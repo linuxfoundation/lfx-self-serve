@@ -31,7 +31,8 @@ export async function resolveSsrFlags(req: Request, user: User | null): Promise<
   const publicCalendar = segments.length === 3 && segments[0] === 'projects' && segments[2] === 'calendar';
   if (segments[0] === 'docs') {
     // Signed-out readers, crawlers and Intercom always get an article's main text.
-    const gate = DOCS_VARIANT_FLAGS.find((entry) => entry.topic === segments[1]?.toLowerCase());
+    const topic = docsTopic(segments[1]);
+    const gate = DOCS_VARIANT_FLAGS.find((entry) => entry.topic === topic);
     return gate && user ? { [gate.serverFlag]: await evaluateForUser(req, user, gate.flag) } : {};
   }
   if (segments[0] === 'profile' || segments[0] === 'account') {
@@ -50,6 +51,15 @@ export async function resolveSsrFlags(req: Request, user: User | null): Promise<
     return { meetingsRedesign: await LaunchDarklyServerService.getInstance().isFlagEnabled(req, MEETINGS_REDESIGN_FLAG, false, ANONYMOUS_FLAG_CONTEXT) };
   }
   return { meetingsRedesign: await evaluateForUser(req, user, MEETINGS_REDESIGN_FLAG) };
+}
+
+/** A docs URL's topic segment as the router reads it: decoded, without matrix params, lower-cased. */
+function docsTopic(segment: string | undefined): string {
+  try {
+    return decodeURIComponent((segment ?? '').split(';')[0]).toLowerCase();
+  } catch {
+    return '';
+  }
 }
 
 /** `/groups/:id`, `/project/groups/:id` or `/foundation/groups/:id`; not the create page. */

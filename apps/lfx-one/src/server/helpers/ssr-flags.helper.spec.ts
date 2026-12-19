@@ -134,6 +134,8 @@ describe('resolveSsrFlags', () => {
     isFlagEnabled.mockClear();
 
     expect(await resolveSsrFlags(request('/docs/Meetings/Dashboard/'), user)).toEqual({ meetingsRedesign: true });
+    expect(await resolveSsrFlags(request('/docs/%6Deetings/dashboard'), user)).toEqual({ meetingsRedesign: true });
+    expect(await resolveSsrFlags(request('/docs/meetings;source=help/dashboard'), user)).toEqual({ meetingsRedesign: true });
     isFlagEnabled.mockClear();
     expect(await resolveSsrFlags(request('/docs/meetings/dashboard'), null)).toEqual({});
     expect(await resolveSsrFlags(request('/docs/votes/faq'), user)).toEqual({});
