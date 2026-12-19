@@ -145,10 +145,14 @@ export function metaAdReviewView(ad: Pick<CampaignServiceMetaAd, 'effective_stat
     .filter((r) => typeof r?.key === 'string' && r.key.trim() !== '')
     .map((r) => {
       const description = typeof r.description === 'string' ? r.description.trim() : '';
-      const scope = r.scope && r.scope !== 'global' ? ` (${adReviewReasonLabel(r.scope)})` : '';
+      const scope = typeof r.scope === 'string' && r.scope !== '' && r.scope !== 'global' ? ` (${adReviewReasonLabel(r.scope)})` : '';
       return `${r.key}${scope}${description ? `: ${description}` : ''}`;
     });
-  const issueLines = (Array.isArray(ad.issues) ? ad.issues : []).map(issueLine).filter((l) => l !== '');
+  // A malformed entry (null, or not an object) is skipped rather than failing the whole ads list.
+  const issueLines = (Array.isArray(ad.issues) ? ad.issues : [])
+    .filter((issue): issue is CampaignServiceMetaDeliveryIssue => typeof issue === 'object' && issue !== null)
+    .map(issueLine)
+    .filter((l) => l !== '');
   const cap = (lines: string[]): string[] => {
     const shown = lines.slice(0, META_AD_ROW_MAX_REASONS);
     return lines.length > shown.length ? [...shown, `and ${lines.length - shown.length} more`] : shown;
@@ -191,7 +195,8 @@ function ranking(name: string, value: unknown): MetaAdRankingView {
     className = META_AD_RANKING_CLASSES.above;
   } else if (value === 'AVERAGE') {
     className = META_AD_RANKING_CLASSES.average;
-  } else if (value.startsWith('BELOW_AVERAGE')) {
+  } else if (value in META_AD_RANKING_LABELS && value.startsWith('BELOW_AVERAGE')) {
+    // Only Meta's known below-average tokens; a new one keeps the neutral grey of an unknown token.
     className = META_AD_RANKING_CLASSES.below;
   }
   return { name, label, className };

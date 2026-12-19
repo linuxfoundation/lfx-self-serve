@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { META_AD_REVIEW_ACTIONS } from '../constants/campaign-meta-ad-review.constants';
 import type { MetaAdReview } from '../interfaces/campaign.interface';
-import type { CampaignServiceMetaAd } from '../interfaces/campaign-optimize.interface';
+import type { CampaignServiceMetaAd, CampaignServiceMetaDeliveryIssue } from '../interfaces/campaign-optimize.interface';
 import {
   metaAdRankings,
   metaAdReviewBadge,
@@ -129,6 +129,15 @@ describe('metaAdReviewView', () => {
     });
   });
 
+  it('skips a malformed issue or a non-string scope instead of throwing', () => {
+    const view = metaAdReviewView({
+      effective_status: 'DISAPPROVED',
+      review_reasons: [{ scope: 7 as unknown as string, key: 'Alcohol' }],
+      issues: [null as unknown as CampaignServiceMetaDeliveryIssue, { error_summary: 'Payment issue' }],
+    });
+    expect(view.reasons).toEqual(['Alcohol', 'Payment issue']);
+  });
+
   it.each([['ACTIVE'], ['PAUSED'], [undefined]])('shows nothing for effective status %s', (status) => {
     expect(metaAdReviewView({ effective_status: status, review_reasons: [{ scope: 'global', key: 'Stale' }] })).toEqual({
       badge: null,
@@ -148,6 +157,12 @@ describe('metaAdRankings', () => {
         { name: 'Engagement', label: 'Below average (bottom 35%)', className: 'text-amber-700' },
         { name: 'Conversion', label: 'New token', className: 'text-gray-500' },
       ],
+    });
+    // An unknown below-average token is shown in words, in grey, not as a known warning.
+    expect(metaAdRankings({ quality_ranking: 'BELOW_AVERAGE_NEW' }).items[0]).toEqual({
+      name: 'Quality',
+      label: 'Below average new',
+      className: 'text-gray-500',
     });
     expect(metaAdRankings({ quality_ranking: 'UNKNOWN' }).items[0]).toEqual({ name: 'Quality', label: 'Not ranked yet', className: 'text-gray-500' });
     expect(metaAdRankings({}).reported).toBe(false);
