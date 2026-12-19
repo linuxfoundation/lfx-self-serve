@@ -300,6 +300,41 @@ describe('people-search URL redaction', () => {
   });
 });
 
+describe('campaign search URL redaction', () => {
+  it.each([
+    [
+      '/api/campaigns/meta/targeting-search?project=tlf&type=interest&query=Kubernetes',
+      '/api/campaigns/meta/targeting-search?project=tlf&type=interest&query=redacted',
+    ],
+    [
+      '/api/campaigns/reddit/targeting-search?project=tlf&type=location&country=US&query=Seattle',
+      '/api/campaigns/reddit/targeting-search?project=tlf&type=location&country=US&query=redacted',
+    ],
+    ['/api/campaigns/google/geo-targets?project=tlf&countryCode=US&q=Seattle', '/api/campaigns/google/geo-targets?project=tlf&countryCode=US&q=redacted'],
+    ['/api/campaigns/linkedin/geo-targets?project=tlf&q=Seattle', '/api/campaigns/linkedin/geo-targets?project=tlf&q=redacted'],
+    [
+      '/api/campaigns/linkedin/targeting-entities?project=tlf&facet=skills&q=Kubernetes',
+      '/api/campaigns/linkedin/targeting-entities?project=tlf&facet=skills&q=redacted',
+    ],
+    ['/api/campaigns/audience-builder/lists/search?project=tlf&q=KubeCon', '/api/campaigns/audience-builder/lists/search?project=tlf&q=redacted'],
+  ])('redacts the search text of %s, keeping other params', (url, expected) => {
+    expect(redactLoggedUrl(url, 'http://localhost')).toBe(expected);
+  });
+
+  it('redacts a campaign search nested in another URL value', () => {
+    const redacted = redactLoggedUrl(nested('/api/campaigns/reddit/targeting-search?project=tlf&query=Seattle', 1), 'http://localhost');
+
+    expect(redacted).not.toContain('Seattle');
+    expect(unwrap(redacted, 1)).toBe('/api/campaigns/reddit/targeting-search?project=tlf&query=redacted');
+  });
+
+  it('leaves q and query on other campaign paths untouched', () => {
+    expect(redactLoggedUrl('/api/campaigns/keywords?project=tlf&q=keep&query=keep', 'http://localhost')).toBe(
+      '/api/campaigns/keywords?project=tlf&q=keep&query=keep'
+    );
+  });
+});
+
 describe('redactWalletPassToken', () => {
   it('redacts the token on the Apple and Google pass routes only', () => {
     expect(redactWalletPassToken('/api/events/test-summit/my-pass/apple?token=SECRET', 'http://localhost')).toBe(

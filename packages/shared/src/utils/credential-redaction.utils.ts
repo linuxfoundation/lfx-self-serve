@@ -233,18 +233,31 @@ function redactWalletPassTokenAt(url: string, base: string | undefined, depth: n
   }
 }
 
-/** Strip search text from people-search URLs without changing the actual request. */
-function redactPeopleSearchUrl(url: string, base: string, depth = 0): string {
+/**
+ * Search routes whose query carries text the user typed, and the params that hold it. People
+ * search takes a name or email. The campaign targeting and list searches take a place, interest,
+ * job title or list name (GH-7500). Their other params (project, facet, type, country) stay.
+ */
+const SEARCH_TEXT_PARAMS: readonly { path: RegExp; params: readonly string[] }[] = [
+  { path: /^\/api\/search\/users\/?$/i, params: ['name', 'tags'] },
+  { path: /^\/api\/campaigns\/(?:meta|reddit)\/targeting-search\/?$/i, params: ['query'] },
+  { path: /^\/api\/campaigns\/(?:google|linkedin)\/geo-targets\/?$/i, params: ['q'] },
+  { path: /^\/api\/campaigns\/linkedin\/targeting-entities\/?$/i, params: ['q'] },
+  { path: /^\/api\/campaigns\/audience-builder\/lists\/search\/?$/i, params: ['q'] },
+];
+
+/** Strip typed search text from people-search and campaign-search URLs without changing the actual request. */
+function redactSearchTextUrl(url: string, base: string, depth = 0): string {
   try {
     const parsed = new URL(url, base);
-    const isPeopleSearch = /^\/api\/search\/users\/?$/i.test(parsed.pathname);
+    const searchParams = SEARCH_TEXT_PARAMS.find((route) => route.path.test(parsed.pathname))?.params ?? [];
     const redacted = redactQueryValues(parsed, (key, value) => {
-      if (isPeopleSearch && (key === 'name' || key === 'tags')) {
+      if (searchParams.includes(key)) {
         return CREDENTIAL_REDACTION_MARKER;
       }
       if (isNestedUrlWithQuery(value)) {
         return changedOrNull(value, (nested) =>
-          depth < CREDENTIAL_REDACTION_MAX_URL_DEPTH ? redactPeopleSearchUrl(nested, parsed.origin, depth + 1) : withoutQuery(nested)
+          depth < CREDENTIAL_REDACTION_MAX_URL_DEPTH ? redactSearchTextUrl(nested, parsed.origin, depth + 1) : withoutQuery(nested)
         );
       }
       return null;
@@ -258,7 +271,7 @@ function redactPeopleSearchUrl(url: string, base: string, depth = 0): string {
   }
 }
 
-/** Returns a URL fit for request logs or browser telemetry, with credentials and people-search terms redacted. */
+/** Returns a URL fit for request logs or browser telemetry, with credentials and typed search text redacted. */
 export function redactLoggedUrl(url: string, base: string): string {
-  return redactPeopleSearchUrl(redactWalletPassToken(redactMeetingPassword(redactInviteToken(url, base), base), base), base);
+  return redactSearchTextUrl(redactWalletPassToken(redactMeetingPassword(redactInviteToken(url, base), base), base), base);
 }
