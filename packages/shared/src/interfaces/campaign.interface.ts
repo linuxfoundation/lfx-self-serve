@@ -11741,6 +11741,12 @@ export interface CampaignListResult {
    */
   redditKeywordAddEnabled?: boolean;
   /**
+   * Whether a Google Search row on the Optimize tab offers **Add keywords** (G28, #7543):
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_KEYWORD_ADD`, which follows campaign-service's own `GOOGLE_ADS_KEYWORD_ADD_ENABLED`
+   * (cs#926). Optional, so a BFF that predates it reads as off.
+   */
+  googleKeywordAddEnabled?: boolean;
+  /**
    * Whether the Microsoft section may offer an image UPLOAD, sent as
    * `MicrosoftCampaignCreateRequest.imageAssetId` and attached as an image ad extension.
    *

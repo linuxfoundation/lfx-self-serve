@@ -5197,6 +5197,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditTargetingUpdateEnabled: false,
       redditEntityStatusEnabled: false,
       redditKeywordAddEnabled: false,
+      googleKeywordAddEnabled: false,
       microsoftAssetUploadEnabled: false,
       // OFF with every flag off: bidding needs the create cutover AND its own flag (#3299).
       biddingEnabled: false,
@@ -6339,6 +6340,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditTargetingUpdateEnabled: false,
       redditEntityStatusEnabled: false,
       redditKeywordAddEnabled: false,
+      googleKeywordAddEnabled: false,
       microsoftAssetUploadEnabled: false,
       // OFF with every flag off: bidding needs the create cutover AND its own flag (#3299).
       biddingEnabled: false,

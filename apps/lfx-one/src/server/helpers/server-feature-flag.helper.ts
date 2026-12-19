@@ -934,6 +934,17 @@ export enum ServerFeatureFlag {
   CampaignServiceRedditKeywordAdd = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_KEYWORD_ADD',
 
   /**
+   * Google keyword add on Optimize (G28, #7543): `POST /api/campaigns/:campaignId/google-keywords/additions`, proxied to
+   * campaign-service's `add-keyword-targeting` with `keyword_entries` (linuxfoundation/lfx-v2-campaign-service#926), and
+   * the **Add keywords** control on Google Search rows of the Optimize tab.
+   *
+   * REQUIRES a campaign-service release carrying #926 DEPLOYED with `GOOGLE_ADS_KEYWORD_ADD_ENABLED` on, since
+   * campaign-service answers every Google add with a 400 otherwise. Off (the default), the route answers 404 and the
+   * control is hidden. A write lever only, so turning it off strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceGoogleKeywordAdd = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_KEYWORD_ADD',
+
+  /**
    * Pausing or resuming ONE Reddit ad group or ad on Optimize (#7524): `GET /api/campaigns/:campaignId/reddit-entities`
    * and `POST /api/campaigns/:campaignId/reddit-{ad-groups|ads}/:entityId/status`, proxied to campaign-service's
    * `list-reddit-entities` (linuxfoundation/lfx-v2-campaign-service#911) and `toggle-reddit-ad-group-status` /

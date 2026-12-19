@@ -1453,6 +1453,15 @@ export function canAddRedditKeywords(): boolean {
 }
 
 /**
+ * Whether a live Google Search row on Optimize offers **Add keywords** (G28, #7543):
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_KEYWORD_ADD`, which follows campaign-service's own `GOOGLE_ADS_KEYWORD_ADD_ENABLED`
+ * (cs#926).
+ */
+export function canAddGoogleKeywords(): boolean {
+  return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleKeywordAdd);
+}
+
+/**
  * Whether a create may select X (`twitter-ads`) and carry a `twitterConfig`.
  *
  * Needs the campaign-service create path to serve the create AND the X-create flag. The cutover
@@ -1834,6 +1843,7 @@ export class CampaignServiceClient {
         redditTargetingUpdateEnabled: canUpdateRedditTargeting(),
         redditEntityStatusEnabled: canChangeRedditEntityStatus(),
         redditKeywordAddEnabled: canAddRedditKeywords(),
+        googleKeywordAddEnabled: canAddGoogleKeywords(),
         microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
         biddingEnabled: canCreateWithBidding(),
         microsoftScheduleEnabled: canCreateMicrosoftSchedule(),
@@ -1972,6 +1982,7 @@ export class CampaignServiceClient {
       redditTargetingUpdateEnabled: canUpdateRedditTargeting(),
       redditEntityStatusEnabled: canChangeRedditEntityStatus(),
       redditKeywordAddEnabled: canAddRedditKeywords(),
+      googleKeywordAddEnabled: canAddGoogleKeywords(),
       microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
       biddingEnabled: canCreateWithBidding(),
       microsoftScheduleEnabled: canCreateMicrosoftSchedule(),

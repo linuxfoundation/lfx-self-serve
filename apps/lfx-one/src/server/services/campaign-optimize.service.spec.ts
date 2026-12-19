@@ -46,6 +46,7 @@ import {
   REDDIT_KEYWORD_ADD_OUTCOME_UNCONFIRMED,
   REDDIT_KEYWORD_ADD_UNCONFIRMED_CODE,
 } from '@lfx-one/shared/constants';
+import { GOOGLE_KEYWORD_ADD_OUTCOME_UNCONFIRMED, GOOGLE_KEYWORD_ADD_UNCONFIRMED_CODE } from '@lfx-one/shared/constants/campaign-google-keyword-add.constants';
 import {
   REDDIT_ENTITIES_READ_FAILURES,
   REDDIT_ENTITY_PAUSE_RECORD_UNCONFIRMED_CODE,
@@ -760,6 +761,74 @@ describe('CampaignOptimizeService.addRedditKeywordTargeting', () => {
     const other = upstreamError(409, 'another change to this ad group is still in progress');
     proxyRequest.mockRejectedValueOnce(other);
     await expect(new CampaignOptimizeService().addRedditKeywordTargeting(req, add)).rejects.toBe(other);
+  });
+});
+
+describe('CampaignOptimizeService.addGoogleKeywords', () => {
+  const add = {
+    ...ref,
+    adGroupId: '77',
+    entries: [
+      { text: 'kubecon', matchType: 'Exact' as const, cpcBid: 2.5 },
+      { text: 'cloud native', matchType: 'Phrase' as const, cpcBid: null },
+    ],
+  };
+
+  beforeEach(() => {
+    proxyRequestWithResponse.mockResolvedValue(apiResponse({ id: 'c-1', platform: 'google-ads' }));
+  });
+
+  it('refuses a campaign on another platform before the write', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse({ id: 'c-1', platform: 'reddit-ads' }));
+
+    await expect(new CampaignOptimizeService().addGoogleKeywords(req, add)).rejects.toBeInstanceOf(ServiceValidationError);
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+
+  it('posts keyword_entries and the ad group, and returns a positional answer', async () => {
+    const answer = {
+      campaign_id: 'c-1',
+      ad_group_id: '77',
+      results: [
+        { keyword: 'kubecon', match_type: 'Exact', outcome: 'APPLIED', criterion_id: '1' },
+        { keyword: 'cloud native', match_type: 'Phrase', outcome: 'FAILED', error_code: 'PAUSED' },
+      ],
+      applied_count: 1,
+    };
+    proxyRequest.mockResolvedValueOnce(answer);
+
+    await expect(new CampaignOptimizeService().addGoogleKeywords(req, add)).resolves.toEqual(answer);
+    expect(proxyRequest).toHaveBeenCalledWith(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      '/projects/tlf/briefs/b-1/campaigns/c-1/keyword-targeting/additions',
+      'POST',
+      undefined,
+      {
+        keyword_entries: [
+          { text: 'kubecon', match_type: 'Exact', cpc_bid: 2.5 },
+          { text: 'cloud native', match_type: 'Phrase' },
+        ],
+        ad_group_id: '77',
+      }
+    );
+  });
+
+  it('refuses an unreadable answer as unconfirmed and words a known 409', async () => {
+    proxyRequest.mockResolvedValueOnce({
+      campaign_id: 'c-1',
+      results: [
+        { keyword: 'kubecon', match_type: 'Phrase', outcome: 'APPLIED' },
+        { keyword: 'cloud native', match_type: 'Phrase', outcome: 'APPLIED' },
+      ],
+      applied_count: 2,
+    });
+    const mismatched = (await new CampaignOptimizeService().addGoogleKeywords(req, add).catch((e: unknown) => e)) as MicroserviceError;
+    expect(mismatched.toResponse()).toMatchObject({ code: GOOGLE_KEYWORD_ADD_UNCONFIRMED_CODE, error: GOOGLE_KEYWORD_ADD_OUTCOME_UNCONFIRMED });
+
+    proxyRequest.mockRejectedValueOnce(upstreamError(409, 'keywords can be added to a Google Ads Search campaign only; nothing was added'));
+    const known = (await new CampaignOptimizeService().addGoogleKeywords(req, add).catch((e: unknown) => e)) as MicroserviceError;
+    expect(known.toResponse()['code']).toBe('GOOGLE_KEYWORD_ADD_NOT_SEARCH');
   });
 });
 

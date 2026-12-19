@@ -1,0 +1,148 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-4" [attr.data-testid]="'google-keyword-add-' + campaignId()">
+  <div class="flex items-center justify-between gap-2">
+    <h6 class="text-sm font-semibold text-gray-900">Add keywords to {{ campaignName() }}</h6>
+    <button
+      type="button"
+      (click)="closePanel.emit()"
+      class="text-gray-500 hover:text-gray-700"
+      aria-label="Close add keywords"
+      [attr.data-testid]="'google-keyword-add-close-' + campaignId()">
+      <i class="fa-light fa-xmark text-sm" aria-hidden="true"></i>
+    </button>
+  </div>
+  <p class="text-xs text-gray-600">
+    Google Search campaigns only. A max CPC bid applies only to a campaign that bids Manual CPC; leave it empty to use the ad group's bid.
+  </p>
+
+  @if (adGroups().length > 1) {
+    <label class="flex flex-col gap-1 text-xs font-medium text-gray-700">
+      Ad group
+      <select
+        [value]="selectedAdGroup()"
+        (change)="onAdGroupChange($event)"
+        class="rounded-md border border-gray-300 px-2 py-1.5 text-xs text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+        [attr.data-testid]="'google-keyword-add-ad-group-' + campaignId()">
+        <option value="">Choose an ad group</option>
+        @for (group of adGroups(); track group.id) {
+          <option [value]="group.id">{{ group.name }}</option>
+        }
+      </select>
+    </label>
+  } @else if (adGroups().length === 1) {
+    <p class="text-xs text-gray-600">Ad group: {{ adGroups()[0].name }}</p>
+  }
+
+  <!-- The Implement tab's keyword rows (text, match type, remove), with G8's per-keyword bid. -->
+  <div class="flex flex-col gap-2">
+    @for (entry of staged(); track $index; let i = $index) {
+      <div class="flex items-center gap-2" [attr.data-testid]="'google-keyword-add-row-' + i">
+        <span class="flex-1 truncate rounded-md bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700">{{ entry.text }}</span>
+        <select
+          [value]="entry.matchType"
+          (change)="onMatchTypeChange(i, $event)"
+          class="rounded-md border border-gray-300 px-2 py-1.5 text-xs text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+          [attr.aria-label]="'Match type for ' + entry.text"
+          [attr.data-testid]="'google-keyword-add-match-' + i">
+          @for (type of matchTypes; track type) {
+            <option [value]="type">{{ type }}</option>
+          }
+        </select>
+        <input
+          type="number"
+          min="0.01"
+          step="0.01"
+          placeholder="Max CPC"
+          [value]="entry.cpcBid ?? ''"
+          (input)="onBidInput(i, $event)"
+          class="w-24 rounded-md border border-gray-300 px-2 py-1.5 text-xs text-gray-900"
+          [attr.aria-label]="'Max CPC bid for ' + entry.text"
+          [attr.data-testid]="'google-keyword-add-bid-' + i" />
+        <button
+          type="button"
+          (click)="removeEntry(i)"
+          class="text-blue-600 hover:text-blue-800"
+          [attr.aria-label]="'Remove ' + entry.text"
+          [attr.data-testid]="'google-keyword-add-remove-' + i">
+          <i class="fa-light fa-xmark text-xs" aria-hidden="true"></i>
+        </button>
+      </div>
+    }
+    @if (staged().length < maxKeywords) {
+      <input
+        type="text"
+        placeholder="+ Add keyword"
+        [value]="draft()"
+        (input)="onDraftInput($event)"
+        (change)="stageDraft()"
+        (keydown.enter)="stageDraft(); $event.preventDefault()"
+        class="rounded-md border border-dashed border-blue-300 bg-white px-3 py-1.5 text-xs text-blue-600 placeholder:text-blue-400"
+        [attr.aria-label]="'Keyword to add to ' + campaignName()"
+        [attr.data-testid]="'google-keyword-add-input-' + campaignId()" />
+    } @else {
+      <span class="text-xs text-gray-400">At most {{ maxKeywords }} keywords at a time.</span>
+    }
+  </div>
+
+  @if (blockedReason(); as reason) {
+    <p class="text-xs text-amber-700" [attr.data-testid]="'google-keyword-add-blocked-' + campaignId()">{{ reason }}</p>
+  }
+  @if (needsAdGroup() && staged().length > 0) {
+    <p class="text-xs text-amber-700" [attr.data-testid]="'google-keyword-add-needs-ad-group-' + campaignId()">Choose the ad group to add to.</p>
+  }
+  @if (heldReason(); as reason) {
+    <p class="text-xs text-amber-700" [attr.data-testid]="'google-keyword-add-held-' + campaignId()">{{ reason }}</p>
+  }
+  @if (notSentReason(); as reason) {
+    <p class="text-xs text-amber-700" role="alert" [attr.data-testid]="'google-keyword-add-not-sent-' + campaignId()">{{ reason }}</p>
+  }
+  @if (batchOutcome(); as outcome) {
+    <p
+      class="text-xs"
+      role="alert"
+      [class.text-amber-800]="outcome.state === 'unconfirmed'"
+      [class.text-red-600]="outcome.state === 'failed'"
+      [attr.data-testid]="'google-keyword-add-outcome-' + campaignId()">
+      {{ outcome.message }}
+    </p>
+  }
+  @if (outcomeRows().length > 0) {
+    <div class="flex flex-col gap-1" [attr.data-testid]="'google-keyword-add-results-' + campaignId()">
+      <p class="text-xs font-medium text-gray-700">{{ outcomeSummary() }}</p>
+      <ol class="flex flex-col gap-1">
+        @for (row of outcomeRows(); track $index) {
+          <li class="flex flex-wrap items-baseline gap-x-2 text-xs">
+            <span class="font-medium text-gray-900">{{ row.keyword }}</span>
+            <span class="text-gray-500">{{ row.matchType }}</span>
+            <span
+              class="font-medium"
+              [class.text-emerald-700]="row.outcome === 'APPLIED' || row.outcome === 'ALREADY_PRESENT'"
+              [class.text-red-600]="row.outcome === 'FAILED'"
+              [class.text-amber-700]="row.outcome === 'UNCONFIRMED'"
+              [attr.data-outcome]="row.outcome"
+              >{{ row.label }}</span
+            >
+            @if (row.detail) {
+              <span class="text-gray-600">{{ row.detail }}</span>
+            }
+          </li>
+        }
+      </ol>
+    </div>
+  }
+
+  <div>
+    <lfx-button
+      label="Add keywords"
+      size="small"
+      severity="secondary"
+      [ariaLabel]="'Add the entered keywords to ' + campaignName()"
+      [disabled]="!canAdd()"
+      [loading]="adding()"
+      (onClick)="confirmAdd()"
+      [attr.data-testid]="'google-keyword-add-submit-' + campaignId()" />
+  </div>
+  <p-confirmDialog [key]="'google-keyword-add-' + campaignId()" />
+</div>

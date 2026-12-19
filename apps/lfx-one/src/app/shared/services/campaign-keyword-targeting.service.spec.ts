@@ -51,7 +51,7 @@ describe('CampaignKeywordTargetingService', () => {
     messageAdd = vi.fn();
     TestBed.configureTestingModule({
       providers: [
-        { provide: CampaignService, useValue: { removeKeywordTargeting, addRedditKeywordTargeting } },
+        { provide: CampaignService, useValue: { removeKeywordTargeting, addRedditKeywordTargeting, addGoogleKeywords: addRedditKeywordTargeting } },
         { provide: MessageService, useValue: { add: messageAdd } },
       ],
     });
@@ -136,6 +136,20 @@ describe('CampaignKeywordTargetingService', () => {
     expect(service.removals()).toEqual({});
   });
   // #7495: the Reddit keyword add shares the removal's one-write-per-campaign hold and settle count.
+  it('sends a Google add once, holds the campaign while it runs, and keeps the outcomes by position', () => {
+    const entries = [{ text: 'kubecon', matchType: 'Exact' as const, cpcBid: null }];
+    service.addGoogle({ projectSlug: 'tlf', briefId: 'b-1', campaignId: 'c-1', campaignName: 'KubeCon EU', adGroupId: '11', entries });
+    service.addGoogle({ projectSlug: 'tlf', briefId: 'b-2', campaignId: 'c-1', campaignName: 'KubeCon EU', entries });
+    expect(addRedditKeywordTargeting).toHaveBeenCalledTimes(1);
+    expect(addRedditKeywordTargeting).toHaveBeenCalledWith('tlf', 'c-1', { briefId: 'b-1', adGroupId: '11', entries });
+
+    additions[0].next({ campaign_id: 'c-1', ad_group_id: '11', applied_count: 1, results: [{ keyword: 'kubecon', match_type: 'Exact', outcome: 'APPLIED' }] });
+    const settled = Object.values(service.googleAdditions())[0];
+    expect(settled.pending).toBe(false);
+    expect(settled.outcomeRows.map((row) => row.label)).toEqual(['Added']);
+    expect(Object.keys(service.pendingWrites())).toEqual([]);
+  });
+
   describe('add', () => {
     const add = { projectSlug: 'tlf', briefId: 'b-1', campaignId: 'c-1', campaignName: 'KubeCon EU', keywords: ['ebpf'] };
 

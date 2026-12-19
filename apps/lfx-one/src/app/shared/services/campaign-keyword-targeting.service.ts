@@ -4,6 +4,9 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { computed, inject, Injectable, Signal, signal, WritableSignal } from '@angular/core';
 import type {
+  GoogleKeywordAddOutcomeRow,
+  GoogleKeywordAddState,
+  GoogleKeywordAddSubmission,
   KeywordTargetingRemovalOutcomeRow,
   KeywordTargetingRemovalState,
   KeywordTargetingRemovalSubmission,
@@ -12,6 +15,11 @@ import type {
   RedditKeywordAddSubmission,
 } from '@lfx-one/shared/interfaces';
 import { classifyRedditKeywordAddFailure, redditKeywordAddOutcomeRows, summarizeRedditKeywordAdd } from '@lfx-one/shared/utils';
+import {
+  classifyGoogleKeywordAddFailure,
+  googleKeywordAddOutcomeRows,
+  summarizeGoogleKeywordAdd,
+} from '@lfx-one/shared/utils/campaign-google-keyword-add.utils';
 import { CampaignService } from '@services/campaign.service';
 import {
   classifyKeywordTargetingRemovalFailure,
@@ -54,6 +62,7 @@ export class CampaignKeywordTargetingService {
 
   private readonly state = signal<Record<string, KeywordTargetingRemovalState>>({});
   private readonly addState = signal<Record<string, RedditKeywordAddState>>({});
+  private readonly googleAddState = signal<Record<string, GoogleKeywordAddState>>({});
   private readonly settled = signal<Record<string, number>>({});
   /** `undefined` until `setScope` is first called (nothing scoped), `null` once released. */
   private activeScope: string | null | undefined = undefined;
@@ -67,9 +76,12 @@ export class CampaignKeywordTargetingService {
   public readonly pendingWrites: Signal<Record<string, true>> = computed(() => ({
     ...pendingKeywordWrites(this.state()),
     ...pendingKeywordWrites(this.addState()),
+    ...pendingKeywordWrites(this.googleAddState()),
   }));
   /** The latest Reddit keyword add per (project, brief, campaign) key. */
   public readonly additions: Signal<Record<string, RedditKeywordAddState>> = this.addState.asReadonly();
+  /** The latest Google keyword add per (project, brief, campaign) key (G28, #7543). */
+  public readonly googleAdditions: Signal<Record<string, GoogleKeywordAddState>> = this.googleAddState.asReadonly();
   /** How many removals and adds of each campaign (by `campaignKeywordWriteKey`) have settled: a change means a revision read is stale. */
   public readonly settledWrites: Signal<Record<string, number>> = this.settled.asReadonly();
 
@@ -164,6 +176,53 @@ export class CampaignKeywordTargetingService {
       });
   }
 
+  /**
+   * Sends one Google keyword add (G28, #7543), unless a keyword write of the campaign is already in flight. Sent once:
+   * never retried, never cancelled. The answer is positional over `entries`.
+   */
+  public addGoogle(submission: GoogleKeywordAddSubmission): void {
+    const { projectSlug, briefId, campaignId, campaignName, adGroupId, entries } = submission;
+    const key = campaignNegativeKeywordsKey(projectSlug, briefId, campaignId);
+    const writeKey = campaignKeywordWriteKey(projectSlug, campaignId);
+    if (this.pendingWrites()[writeKey]) {
+      return;
+    }
+    this.googleAddState.update((all) => ({ ...all, [key]: { pending: true, outcomeRows: [], batchOutcome: null, sent: entries } }));
+    const settle = (entry: GoogleKeywordAddState): void => {
+      if (this.inScope(key)) {
+        this.googleAddState.update((all) => ({ ...all, [key]: entry }));
+      } else {
+        this.dropSettledIn(this.googleAddState, (k) => k === key, true);
+      }
+      this.settled.update((all) => ({ ...all, [writeKey]: (all[writeKey] ?? 0) + 1 }));
+    };
+
+    this.campaignService
+      .addGoogleKeywords(projectSlug, campaignId, { briefId, ...(adGroupId ? { adGroupId } : {}), entries })
+      .pipe(take(1))
+      .subscribe({
+        next: (result) => {
+          const rows = googleKeywordAddOutcomeRows(entries, result);
+          settle({ pending: false, outcomeRows: rows, batchOutcome: null, sent: entries });
+          this.announceOutcome(campaignName, rows, summarizeGoogleKeywordAdd(rows), 'Keywords of');
+        },
+        error: (err: unknown) => {
+          const status = err instanceof HttpErrorResponse ? err.status : 0;
+          const body: unknown = err instanceof HttpErrorResponse ? err.error : undefined;
+          const enveloped = isBffErrorEnvelope(body);
+          const code = enveloped ? (body as { code: string }).code : null;
+          const outcome = classifyGoogleKeywordAddFailure(status, code, enveloped);
+          settle({ pending: false, outcomeRows: [], batchOutcome: outcome, sent: entries });
+          this.messageService.add({
+            severity: outcome.state === 'unconfirmed' ? 'warn' : 'error',
+            summary: outcome.state === 'unconfirmed' ? `Keyword add not confirmed for ${campaignName}` : `Keywords not added to ${campaignName}`,
+            detail: outcome.message,
+            sticky: true,
+          });
+        },
+      });
+  }
+
   public setScope(projectSlug: string, briefId: string): void {
     const scope = campaignNegativeKeywordsKey(projectSlug, briefId, '');
     if (scope === this.activeScope) {
@@ -213,6 +272,7 @@ export class CampaignKeywordTargetingService {
   private dropSettled(matches: (key: string) => boolean, includePending = false): void {
     this.dropSettledIn(this.state, matches, includePending);
     this.dropSettledIn(this.addState, matches, includePending);
+    this.dropSettledIn(this.googleAddState, matches, includePending);
   }
 
   private dropSettledIn<T extends { pending: boolean }>(
@@ -232,6 +292,15 @@ export class CampaignKeywordTargetingService {
   }
 
   private announceAdd(campaignName: string, rows: RedditKeywordAddOutcomeRow[]): void {
+    this.announceOutcome(campaignName, rows, summarizeRedditKeywordAdd(rows), 'Keyword targeting of');
+  }
+
+  private announceOutcome(
+    campaignName: string,
+    rows: readonly (RedditKeywordAddOutcomeRow | GoogleKeywordAddOutcomeRow)[],
+    detail: string,
+    prefix: string
+  ): void {
     const unconfirmed = rows.some((row) => row.outcome === 'UNCONFIRMED');
     const failed = rows.some((row) => row.outcome === 'FAILED');
     let severity: 'success' | 'warn' | 'error' = 'success';
@@ -242,8 +311,8 @@ export class CampaignKeywordTargetingService {
     }
     this.messageService.add({
       severity,
-      summary: `Keyword targeting of ${campaignName}`,
-      detail: summarizeRedditKeywordAdd(rows),
+      summary: `${prefix} ${campaignName}`,
+      detail,
       ...(unconfirmed || failed ? { sticky: true } : { life: 5000 }),
     });
   }

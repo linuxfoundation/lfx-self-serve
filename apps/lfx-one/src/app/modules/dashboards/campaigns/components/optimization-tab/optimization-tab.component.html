@@ -591,6 +591,21 @@
                       Negative keywords
                     </button>
                   }
+                  <!-- Google Search rows only (G28): add keywords to one of the campaign's ad groups. -->
+                  @if (googleKeywordAddOffered(row)) {
+                    <button
+                      type="button"
+                      (click)="toggleGoogleKeywordAdd(row)"
+                      [disabled]="!row.negativeKeywordsAvailable"
+                      [attr.aria-expanded]="row.negativeKeywordsAvailable ? !!googleKeywordAddOpen()[row.campaign.id] : null"
+                      [attr.aria-controls]="googleKeywordAddOpen()[row.campaign.id] ? 'campaign-google-keyword-add-' + row.campaign.id : null"
+                      [attr.aria-describedby]="row.negativeKeywordsAvailable ? null : 'campaign-negatives-unavailable-' + row.campaign.id"
+                      [attr.aria-label]="'Add keywords to ' + row.campaign.campaign_name"
+                      class="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                      [attr.data-testid]="'optimization-campaign-google-keyword-add-' + row.campaign.id">
+                      Add keywords
+                    </button>
+                  }
                   <!-- Meta rows only: the campaign's ad sets, each with its own pause/resume. -->
                   @if (row.adSetsOffered) {
                     <button
@@ -768,6 +783,16 @@
                   [platform]="negativesPlatform"
                   [suggestedKeywords]="suggestedNegativeKeywords()"
                   (cancelEdit)="closeNegativesEditor(row.campaign.id)" />
+              }
+              @if (googleKeywordAddOpen()[row.campaign.id]) {
+                <lfx-google-keyword-add
+                  [id]="'campaign-google-keyword-add-' + row.campaign.id"
+                  [projectSlug]="projectSlug()"
+                  [briefId]="briefId()"
+                  [campaignId]="row.campaign.id"
+                  [campaignName]="row.campaign.campaign_name"
+                  [adGroups]="googleKeywordAddAdGroupsByCampaign()[row.campaign.platform_campaign_id ?? ''] ?? []"
+                  (closePanel)="closeGoogleKeywordAdd(row.campaign.id)" />
               }
               @if (targetingPanelOpen()[row.campaign.id] && row.keywordTargetingPlatform; as targetingPlatform) {
                 <lfx-campaign-keyword-targeting-panel

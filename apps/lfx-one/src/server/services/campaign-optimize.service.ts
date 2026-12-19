@@ -33,6 +33,11 @@ import {
   META_AD_SET_STATUS_UNCONFIRMED_OUTCOME,
   META_AD_STATUS_UNCONFIRMED_OUTCOME,
 } from '@lfx-one/shared/constants';
+import {
+  GOOGLE_KEYWORD_ADD_OUTCOME_UNCONFIRMED,
+  GOOGLE_KEYWORD_ADD_UNCONFIRMED_CODE,
+  GOOGLE_KEYWORD_ADD_UNCONFIRMED_OUTCOME,
+} from '@lfx-one/shared/constants/campaign-google-keyword-add.constants';
 import type {
   CampaignAdoptableBrief,
   CampaignServiceRedditEntities,
@@ -51,6 +56,7 @@ import type {
   CampaignServiceKeywordTargeting,
   CampaignServiceKeywordTargetingRemovalResult,
   CampaignServiceKeywordTargetingAdditions,
+  GoogleKeywordAddEntry,
   CampaignServiceKeywordTargetingRemovals,
   CampaignServiceMetaAds,
   CampaignServiceMetaAdSets,
@@ -75,6 +81,11 @@ import {
 } from '@lfx-one/shared/constants/campaign-reddit-entity-status.constants';
 import { withAdoptedMarker } from '@lfx-one/shared/utils/campaign-optimize.utils';
 import { redditEntityStatusPathSegment } from '@lfx-one/shared/utils/campaign-reddit-entity-status.utils';
+import {
+  googleKeywordAddAnswerReadable,
+  googleKeywordAddConflictFor,
+  googleKeywordAdditionInput,
+} from '@lfx-one/shared/utils/campaign-google-keyword-add.utils';
 import { redditKeywordAddAnswerReadable, redditKeywordAddConflictFor } from '@lfx-one/shared/utils/campaign-reddit-keyword-add.utils';
 import type { Request } from 'express';
 
@@ -536,6 +547,67 @@ export class CampaignOptimizeService {
         service: 'campaign_optimize_service',
         path,
         clientMessage: REDDIT_KEYWORD_ADD_OUTCOME_UNCONFIRMED,
+      });
+    }
+    return response;
+  }
+
+  /**
+   * Add keywords to an ad group of a live Google Ads Search campaign (G28, #7543; campaign-service `add-keyword-targeting`
+   * with `keyword_entries`, cs#926). The entries arrive already normalized (`readGoogleKeywordAddBody`), so
+   * campaign-service answers exactly these, in this order. The campaign row is read first and a campaign on any other
+   * platform is refused (400), so this Google flag never opens the X or Reddit add.
+   *
+   * No `If-Match`: upstream persists nothing for this lever. A failure nobody answered, or an answered 503 that says the
+   * additions are unconfirmed, becomes `GOOGLE_KEYWORD_ADD_UNCONFIRMED_CODE`. An answered 409 with one of
+   * campaign-service's known sentences gets its own code (`googleKeywordAddConflictFor`). An answer that cannot be read
+   * positionally is refused as unconfirmed, because keywords may have been added and nothing in such a body says which.
+   */
+  public async addGoogleKeywords(
+    req: Request,
+    params: CampaignServiceCampaignTarget & { adGroupId?: string; entries: GoogleKeywordAddEntry[] }
+  ): Promise<CampaignServiceKeywordTargetingAdditions> {
+    const operation = 'add_google_keywords';
+    const path = `${campaignPath(params)}/keyword-targeting/additions`;
+    const campaign = await this.getCampaign(req, params);
+    if (campaign.platform !== 'google-ads') {
+      throw ServiceValidationError.forField('campaignId', 'Keywords can be added here only to a Google Ads campaign.', {
+        operation,
+        service: 'campaign_optimize_service',
+        path,
+      });
+    }
+    logger.debug(req, operation, 'Sending Google keyword additions to campaign-service', { campaign_id: params.campaignId, count: params.entries.length });
+
+    let response: CampaignServiceKeywordTargetingAdditions;
+    try {
+      response = await this.microserviceProxy.proxyRequest<CampaignServiceKeywordTargetingAdditions>(req, 'LFX_V2_CAMPAIGN_SERVICE', path, 'POST', undefined, {
+        keyword_entries: params.entries.map(googleKeywordAdditionInput),
+        ...(params.adGroupId ? { ad_group_id: params.adGroupId } : {}),
+      });
+    } catch (error) {
+      const failure = asLeverFailure(error, operation, GOOGLE_KEYWORD_ADD_UNCONFIRMED_OUTCOME);
+      if (failure === error && error instanceof MicroserviceError && error.statusCode === 409 && upstreamAnswered(error)) {
+        const known = googleKeywordAddConflictFor((error.errorBody as { message?: unknown } | undefined)?.message);
+        if (known) {
+          throw rewrap(error, operation, known.code, known.message);
+        }
+      }
+      throw failure;
+    }
+
+    if (!googleKeywordAddAnswerReadable(params.campaignId, params.entries, response)) {
+      logger.warning(req, operation, 'Upstream answered with a result set that cannot be read positionally', {
+        campaign_id: params.campaignId,
+        echoed_campaign_id: response?.campaign_id,
+        requested: params.entries.length,
+        returned: Array.isArray(response?.results) ? response.results.length : null,
+      });
+      throw new MicroserviceError('Keyword addition confirmation did not match the request', 502, GOOGLE_KEYWORD_ADD_UNCONFIRMED_CODE, {
+        operation,
+        service: 'campaign_optimize_service',
+        path,
+        clientMessage: GOOGLE_KEYWORD_ADD_OUTCOME_UNCONFIRMED,
       });
     }
     return response;
