@@ -2839,9 +2839,11 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleCountdownDaysBefore = signal<number>(GOOGLE_COUNTDOWN_DEFAULT_DAYS_BEFORE);
   /**
    * The date the countdown runs to: the brief's event start date, until the operator changes it or the brief's
-   * dates change, which re-seed it.
+   * start date itself changes, which re-seeds it. Linked to the derived date string, not the brief object, so a
+   * save that replaces the brief with the same dates keeps the operator's date.
    */
-  protected readonly googleCountdownDate = linkedSignal<string>(() => campaignEventStartDate(this.briefData()?.eventDetails?.dates) ?? '');
+  private readonly googleCountdownBriefDate = computed(() => campaignEventStartDate(this.briefData()?.eventDetails?.dates) ?? '');
+  protected readonly googleCountdownDate = linkedSignal<string, string>({ source: this.googleCountdownBriefDate, computation: (date) => date });
   protected readonly googleCountdownMarker = GOOGLE_COUNTDOWN_MARKER;
   protected readonly googlePinFieldLabels = GOOGLE_RSA_PIN_FIELD_LABELS;
   protected readonly briefHsToken = signal<string | null>(null);
@@ -15403,7 +15405,9 @@ export class ImplementationTabComponent implements OnInit {
       const extraAds = this.googleAdditionalSearchAds().map((ad) => googleAdditionalSearchAdRequest(ad));
       const ads = [firstHeadlines, ...extraAds.map((ad) => ad.headlines)];
       const pins = [googleRsaPinsPayload(firstHeadlines, this.googleHeadlinePins()), ...extraAds.map((ad) => ad.headlinePins ?? [])];
-      return googleCountdownRefusal(request, this.todayDate, ads, pins);
+      // Today read at each evaluation, not the tab's opening date, so a tab left open past UTC midnight judges
+      // the date against the day it is now, as the BFF will.
+      return googleCountdownRefusal(request, new Date().toISOString().slice(0, 10), ads, pins);
     });
   }
 

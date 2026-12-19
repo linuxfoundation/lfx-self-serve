@@ -341,5 +341,12 @@ describe('ImplementationTabComponent google bidding', () => {
     const c = seedChannel(fixture, { includeSearch: true });
     fixture.componentRef.setInput('briefData', { ...c['briefData'](), eventDetails: { ...c['briefData']().eventDetails, dates: 'March 10-12, 2099' } });
     expect(c['googleCountdownDate']()).toBe('2099-03-10');
+
+    // A save that replaces the brief with the same dates keeps the operator's date; new dates re-seed it.
+    c['onGoogleCountdownDate']({ target: { value: '2099-03-11' } } as unknown as Event);
+    fixture.componentRef.setInput('briefData', { ...c['briefData']() });
+    expect(c['googleCountdownDate']()).toBe('2099-03-11');
+    fixture.componentRef.setInput('briefData', { ...c['briefData'](), eventDetails: { ...c['briefData']().eventDetails, dates: 'April 2-4, 2099' } });
+    expect(c['googleCountdownDate']()).toBe('2099-04-02');
   });
 });

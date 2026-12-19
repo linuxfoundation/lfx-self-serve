@@ -31,6 +31,14 @@ import { googleAdsTextWeight } from './campaign-google-search-ads.utils';
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
+ * Whether a body's `headlineCountdown` asks for anything: absent, `null`, an empty string, `false` and an empty
+ * list do not, as the other cutover-only create fields treat them (`unservedGoogleCriteriaField`).
+ */
+function countdownAsked(countdown: unknown): boolean {
+  return countdown !== undefined && countdown !== null && countdown !== '' && countdown !== false && !(Array.isArray(countdown) && countdown.length === 0);
+}
+
+/**
  * The width Google counts the countdown headline at, the number the counter beside it shows: the text
  * around `{COUNTDOWN}` by Google's display width (CJK and full-width count double), plus the 8 characters
  * Google's help page says a countdown can render as. The customizer tag itself does not count. A blank
@@ -71,7 +79,7 @@ export function googleCountdownRefusal(
   adHeadlines: readonly (readonly unknown[])[],
   adHeadlinePins: readonly unknown[] = []
 ): string | null {
-  if (countdown === undefined || countdown === null) return null;
+  if (!countdownAsked(countdown)) return null;
   if (typeof countdown !== 'object' || Array.isArray(countdown)) return 'The Google Ads countdown headline must be an object.';
   const c = countdown as Record<string, unknown>;
   if ((c['text'] !== undefined && typeof c['text'] !== 'string') || (c['eventStartDate'] !== undefined && typeof c['eventStartDate'] !== 'string')) {
@@ -142,7 +150,7 @@ function isCalendarDate(iso: string): boolean {
  * headline the operator turned on.
  */
 export function googleCountdownDisabledRefusal(countdown: unknown, enabled: boolean): string | null {
-  if (countdown === undefined || countdown === null || enabled) return null;
+  if (!countdownAsked(countdown) || enabled) return null;
   return 'This deployment cannot add a Google Ads countdown headline yet. Turn the countdown off and create again.';
 }
 
@@ -156,8 +164,9 @@ export function googleCountdownWire(countdown: unknown): GoogleHeadlineCountdown
   const c = countdown as Record<string, unknown>;
   const out: GoogleHeadlineCountdown = { eventStartDate: googleAdsTrimSpace(typeof c['eventStartDate'] === 'string' ? c['eventStartDate'] : '') };
   const text = googleAdsTrimSpace(typeof c['text'] === 'string' ? c['text'] : '');
-  if (text !== '') out.text = text;
-  if (Number.isInteger(c['daysBefore']) && c['daysBefore'] !== 0) out.daysBefore = c['daysBefore'] as number;
+  if (text !== '' && text !== GOOGLE_COUNTDOWN_DEFAULT_TEXT) out.text = text;
+  if (Number.isInteger(c['daysBefore']) && c['daysBefore'] !== 0 && c['daysBefore'] !== GOOGLE_COUNTDOWN_DEFAULT_DAYS_BEFORE)
+    out.daysBefore = c['daysBefore'] as number;
   if (c['global'] === true) out.global = true;
   return out;
 }

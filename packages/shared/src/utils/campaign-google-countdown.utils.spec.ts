@@ -111,6 +111,9 @@ describe('googleCountdownDisabledRefusal', () => {
     expect(googleCountdownDisabledRefusal({ eventStartDate: '2027-03-10' }, false)).toContain('cannot add a Google Ads countdown headline');
     expect(googleCountdownDisabledRefusal({ eventStartDate: '2027-03-10' }, true)).toBeNull();
     expect(googleCountdownDisabledRefusal(undefined, false)).toBeNull();
+    // An empty value asks for nothing, as for every cutover-only create field.
+    for (const empty of [null, '', false, []]) expect(googleCountdownDisabledRefusal(empty, false)).toBeNull();
+    expect(googleCountdownDisabledRefusal({}, false)).not.toBeNull();
   });
 });
 
@@ -124,5 +127,7 @@ describe('googleCountdownWire', () => {
       global: true,
     });
     expect(googleCountdownWire(null)).toBeNull();
+    // Explicit defaults are left out, as the tab's payload leaves them out: the same request either way.
+    expect(googleCountdownWire({ eventStartDate: '2027-03-10', text: 'Starts in {COUNTDOWN}', daysBefore: 5 })).toEqual({ eventStartDate: '2027-03-10' });
   });
 });
