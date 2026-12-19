@@ -41,6 +41,7 @@ describe('RedditTargetingSearchComponent', () => {
     fixture.componentRef.setInput('type', 'location');
     fixture.componentRef.setInput('country', 'US');
     fixture.componentRef.setInput('testId', 'geo-search');
+    fixture.componentRef.setInput('label', 'Regions, cities and DMAs (0/50)');
     fixture.detectChanges();
   });
 
@@ -51,6 +52,7 @@ describe('RedditTargetingSearchComponent', () => {
   it('searches the typed query in the country after the debounce, lists the rows and emits a pick', async () => {
     await search(' virg ');
     expect(searchRedditTargeting).toHaveBeenCalledWith('tlf', 'location', 'virg', 'US');
+    expect(query('geo-search-label')?.getAttribute('for')).toBe('geo-search-search');
     expect(query('geo-search-truncated')).not.toBeNull();
 
     const picked: RedditTargetingSearchChoice[] = [];

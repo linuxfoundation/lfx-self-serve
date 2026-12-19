@@ -37,6 +37,8 @@ export class RedditTargetingSearchComponent {
   /** The country a location search looks in; a location search waits while it is `null`. */
   public readonly country = input<string | null>(null);
   public readonly placeholder = input<string>('');
+  /** The box's visible label, tied to its input so a screen reader names it. */
+  public readonly label = input.required<string>();
   public readonly testId = input.required<string>();
 
   public readonly picked = output<RedditTargetingSearchChoice>();

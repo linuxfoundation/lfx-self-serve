@@ -3,7 +3,21 @@
 
 <div class="flex flex-col gap-2" data-testid="reddit-subcountry-geo">
   @if (lookupEnabled()) {
-    <span class="text-xs font-medium text-gray-700">{{ heading() }}</span>
+    @if (searchCountry(); as country) {
+      <lfx-reddit-targeting-search
+        type="location"
+        [label]="heading()"
+        [projectSlug]="projectSlug()"
+        [country]="country"
+        [placeholder]="'Search regions, cities and DMAs in ' + country"
+        testId="reddit-subcountry-geo-search"
+        (picked)="onPick($event)" />
+    } @else {
+      <span class="text-xs font-medium text-gray-700">{{ heading() }}</span>
+      <p class="text-xs text-gray-500" data-testid="reddit-subcountry-geo-no-country">
+        Add a country to the geo targets above to search its regions and cities.
+      </p>
+    }
     @if (countries().length > 1) {
       <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Country to search in" data-testid="reddit-subcountry-geo-countries">
         @for (country of countries(); track country) {
@@ -18,19 +32,6 @@
           </button>
         }
       </div>
-    }
-    @if (searchCountry(); as country) {
-      <lfx-reddit-targeting-search
-        type="location"
-        [projectSlug]="projectSlug()"
-        [country]="country"
-        [placeholder]="'Search regions, cities and DMAs in ' + country"
-        testId="reddit-subcountry-geo-search"
-        (picked)="onPick($event)" />
-    } @else {
-      <p class="text-xs text-gray-500" data-testid="reddit-subcountry-geo-no-country">
-        Add a country to the geo targets above to search its regions and cities.
-      </p>
     }
   } @else {
     <lfx-ui-combobox

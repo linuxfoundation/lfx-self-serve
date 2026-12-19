@@ -6,9 +6,9 @@
   @for (list of listStates(); track list.key) {
     <div class="flex flex-col gap-2" [attr.data-testid]="'reddit-targeting-lists-' + list.key">
       @if (lookupEnabled() && list.key === 'interests') {
-        <span class="text-xs font-medium text-gray-700">{{ list.heading }}</span>
         <lfx-reddit-targeting-search
           type="interest"
+          [label]="list.heading"
           [projectSlug]="projectSlug()"
           placeholder="Search Reddit interests"
           testId="reddit-targeting-lists-interests-search"
