@@ -4,6 +4,7 @@
 import { REDDIT_MAX_NEGATIVE_KEYWORDS, REDDIT_NEGATIVE_KEYWORD_MATCH_TYPE, REDDIT_NEGATIVE_KEYWORDS_FIELD } from '../constants/campaign.constants';
 import type { RedditConfigRefusal, RedditNegativeKeyword } from '../interfaces/campaign.interface';
 import { foldKey } from './campaign-linkedin-config.utils';
+import { goTrimSpace } from './campaign-linkedin.utils';
 import { redditEffectiveSubreddits } from './campaign-reddit-form.utils';
 import { redditNegativeKeywordKey, redditNegativeKeywordTextRefusal } from './campaign-reddit-negative-keyword-text.utils';
 import { redditKeywordEntry } from './campaign-reddit-keywords.utils';
@@ -49,13 +50,12 @@ export function redditNegativeKeywordAddRefusal(held: readonly string[], raw: st
 }
 
 /**
- * Why the create route refuses `raw`'s negative keywords, or `null`, in campaign-service's order (`checkRedditNegativeKeywords`):
- * a case variant of the key, whatever the flag; a value that is not a list of `{text, matchType}` text pairs (`null`
- * included); an empty list; the field while this deployment cannot send it (`enabled`), refused, never dropped; then
- * `keywords` present and no `subreddits`; then the batch: 1 to 60 entries, each text, the `Broad` match type (any case),
- * no repeat; then no negative that is also a keyword. Absent, nothing is checked.
+ * Why the create route refuses `raw`'s negative keywords on their shape, or `null`, as campaign-service's first pass reads
+ * the raw key (`checkRedditNegativeKeywordsShape`, among the other fields' shape checks, before any rule): a case variant
+ * of the key, whatever the flag; a value that is not a list of `{text, matchType}` text pairs (`null` included); an empty
+ * list. Absent, nothing is checked.
  */
-export function redditNegativeKeywordsRefusal(raw: unknown, enabled: boolean): RedditConfigRefusal | null {
+export function redditNegativeKeywordsShapeRefusal(raw: unknown): RedditConfigRefusal | null {
   const config = plainRecord(raw);
   if (!config) return null;
   const field = REDDIT_NEGATIVE_KEYWORDS_FIELD;
@@ -68,6 +68,23 @@ export function redditNegativeKeywordsRefusal(raw: unknown, enabled: boolean): R
   const entries = value.map(plainRecord);
   if (entries.some((entry) => entry === null || typeof entry['text'] !== 'string' || typeof entry['matchType'] !== 'string')) return { field, message: SHAPE };
   if (entries.length === 0) return { field, message: 'An empty negative keyword list is refused. Omit it to exclude no keywords.' };
+  return null;
+}
+
+/**
+ * Why the create route refuses `raw`'s negative keywords, or `null`: the shape ({@link redditNegativeKeywordsShapeRefusal}),
+ * then campaign-service's rules pass (`checkRedditNegativeKeywords`): the field while this deployment cannot send it
+ * (`enabled`), refused, never dropped; then `keywords` present and no `subreddits`; then the batch: 1 to 60 entries, each
+ * text, the `Broad` match type (any case, Go-trimmed), no repeat; then no negative that is also a keyword. Absent,
+ * nothing is checked.
+ */
+export function redditNegativeKeywordsRefusal(raw: unknown, enabled: boolean): RedditConfigRefusal | null {
+  const shape = redditNegativeKeywordsShapeRefusal(raw);
+  if (shape !== null) return shape;
+  const config = plainRecord(raw);
+  if (!config || config[KEY] === undefined) return null;
+  const field = REDDIT_NEGATIVE_KEYWORDS_FIELD;
+  const entries = (config[KEY] as unknown[]).map(plainRecord);
   if (!enabled) return { field, message: 'Reddit negative keywords at create are not enabled on this deployment. Remove them and create again.' };
   const strings = (list: unknown): string[] => (Array.isArray(list) ? list.filter((entry): entry is string => typeof entry === 'string') : []);
   const keywords = strings(config['keywords']);
@@ -79,7 +96,7 @@ export function redditNegativeKeywordsRefusal(raw: unknown, enabled: boolean): R
   for (const [i, entry] of (entries as Record<string, string>[]).entries()) {
     const text = redditNegativeKeywordTextRefusal(entry['text']);
     if (text !== null) return { field, message: `Negative keyword ${i + 1}: ${text}` };
-    if (entry['matchType'].trim().toLowerCase() !== REDDIT_NEGATIVE_KEYWORD_MATCH_TYPE.toLowerCase()) {
+    if (goTrimSpace(entry['matchType']).toLowerCase() !== REDDIT_NEGATIVE_KEYWORD_MATCH_TYPE.toLowerCase()) {
       return { field, message: `Negative keyword ${i + 1}: Reddit takes only the Broad match type.` };
     }
     const key = redditNegativeKeywordKey(entry['text']);

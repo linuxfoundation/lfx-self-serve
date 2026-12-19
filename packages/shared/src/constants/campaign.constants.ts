@@ -6154,6 +6154,8 @@ export const REDDIT_ADGROUP_BUDGET_KEYS = ['communities', 'keywords', 'adGroup']
 export const REDDIT_SPEND_CAP_FIELD = 'redditConfig.spendCap';
 /** Micro-units in one unit of the ad account's currency, as campaign-service encodes Reddit amounts (`toMicrodollars`). */
 export const REDDIT_MICROS_PER_UNIT = 1_000_000;
+/** How a draft keeps a spend cap box holding text that is not a number (cs#902): held, so only clearing the box means no cap. */
+export const REDDIT_SPEND_CAP_UNREADABLE = 'unreadable';
 /** A fresh Reddit section's per-ad-group budgets (cs#902): off, campaign budget optimization on. */
 export const DEFAULT_REDDIT_ADGROUP_BUDGETS: Readonly<RedditAdGroupBudgetsDraft> = { enabled: false, communitiesUsd: null };
 /** What the Reddit pixel picker says while it loads, lists only part, or falls back to a typed pixel id (#6108 row 5). */

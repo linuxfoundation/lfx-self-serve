@@ -2330,8 +2330,11 @@ export interface CampaignImplementationDraft {
   redditNegativeKeywords?: string[];
   /** The Reddit per-ad-group budgets (cs#902), carried only while turned on and kept whatever the capability says. */
   redditAdGroupBudgets?: RedditAdGroupBudgetsDraft;
-  /** The Reddit campaign spend cap (cs#902), carried only when set and kept whatever the capability says. */
-  redditSpendCapUsd?: number;
+  /**
+   * The Reddit campaign spend cap (cs#902), carried only when set and kept whatever the capability says; `'unreadable'`
+   * (`REDDIT_SPEND_CAP_UNREADABLE`) when the box holds text that is not a number, which still holds Create.
+   */
+  redditSpendCapUsd?: number | 'unreadable';
   /**
    * The Meta ad image, on the same terms as the Reddit image fields above: a pasted URL, or an
    * upload made for ONE brief (its asset id, file name and brief), plus an upload still in flight

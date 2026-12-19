@@ -32,11 +32,19 @@ describe('redditSplitsAdGroups', () => {
 });
 
 describe('redditAdGroupBudgetsConflict', () => {
+  // Text that is not a known window, as the create route can be sent it.
+  const paddedWindow = (text: string): RedditAdGroupBudgetsConflictInput => ({
+    attributionWindow: text as RedditAdGroupBudgetsConflictInput['attributionWindow'],
+  });
+
   it.each<[string, RedditAdGroupBudgetsConflictInput, string | null]>([
     ['nothing conflicting', {}, null],
     ['a manual bid, which stays on the ad groups', { bidding: { strategy: 'manual' } }, null],
     ['an empty schedule', { schedule: [] }, null],
     ['an attribution window', { attributionWindow: 'SEVEN_DAY_CLICKS' }, 'attribution window'],
+    // Go's strings.TrimSpace, as campaign-service reads it: U+0085 is space, U+FEFF is not.
+    ['a window of only U+0085, blank to campaign-service', paddedWindow('\u0085 '), null],
+    ['a window of only U+FEFF, not blank to campaign-service', paddedWindow('\uFEFF'), 'attribution window'],
     ['a schedule', { schedule: [{ startDay: 1, startHour: 9, endDay: 1, endHour: 17 }] }, 'dayparting schedule'],
     ['a target cost', { bidding: { strategy: 'targetCost' } }, 'target cost or cost cap'],
     ['a cost cap', { bidding: { strategy: 'costCap' } }, 'target cost or cost cap'],
@@ -54,6 +62,10 @@ describe('redditAdGroupBudgetsRefusal (create route)', () => {
     ['one ad group taking the budget', { budgetUsd: 100, adGroupBudgets: { adGroup: 100 } }, true],
     ['a split create, adding up to the micro-unit', { ...SPLIT, budgetUsd: 100.000001, adGroupBudgets: { communities: 60, keywords: 40.000001 } }, true],
     ['a manual bid', { budgetUsd: 100, adGroupBudgets: { adGroup: 100 }, bidding: { strategy: 'manual', bidAmount: 1 } }, true],
+    // A conflicting field of the wrong type is its own check's refusal (campaign-service runs it first), never a throw here.
+    ['an attribution window that is not text', { budgetUsd: 100, adGroupBudgets: { adGroup: 100 }, attributionWindow: 7 }, true],
+    ['a schedule that is not a list', { budgetUsd: 100, adGroupBudgets: { adGroup: 100 }, schedule: 'weekdays' }, true],
+    ['a bidding that is not an object', { budgetUsd: 100, adGroupBudgets: { adGroup: 100 }, bidding: 'costCap' }, true],
   ])('accepts %s', (_name, raw, enabled) => {
     expect(redditAdGroupBudgetsRefusal(raw, enabled)).toBeNull();
   });

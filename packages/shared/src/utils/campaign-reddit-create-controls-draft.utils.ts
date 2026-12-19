@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { REDDIT_MAX_NEGATIVE_KEYWORDS } from '../constants/campaign.constants';
+import { REDDIT_MAX_NEGATIVE_KEYWORDS, REDDIT_SPEND_CAP_UNREADABLE } from '../constants/campaign.constants';
 import type { RedditAdGroupBudgetsDraft } from '../interfaces/campaign.interface';
 import { redditKeywordEntry } from './campaign-reddit-keywords.utils';
 import { redditNegativeKeywordHeld, redditNegativeKeywordTextRefusal } from './campaign-reddit-negative-keyword-text.utils';
@@ -33,7 +33,11 @@ export function redditAdGroupBudgetsFromDraft(value: unknown): RedditAdGroupBudg
   return { enabled: record['enabled'], communitiesUsd: typeof communities === 'number' && Number.isFinite(communities) ? communities : null };
 }
 
-/** A stored draft's spend cap: a finite number, else `undefined` (no cap). */
+/**
+ * A stored draft's spend cap: a finite number; `NaN` for a box that held text that is not a number
+ * (`REDDIT_SPEND_CAP_UNREADABLE`), so Create stays held; else `undefined` (no cap).
+ */
 export function redditSpendCapFromDraft(value: unknown): number | undefined {
+  if (value === REDDIT_SPEND_CAP_UNREADABLE) return Number.NaN;
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }

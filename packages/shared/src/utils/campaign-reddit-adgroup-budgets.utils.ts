@@ -18,6 +18,7 @@ import type {
   RedditConfigRefusal,
 } from '../interfaces/campaign.interface';
 import { foldKey } from './campaign-linkedin-config.utils';
+import { goTrimSpace } from './campaign-linkedin.utils';
 import { redditBudgetFloorWarning, redditEffectiveSubreddits } from './campaign-reddit-form.utils';
 
 /**
@@ -62,7 +63,7 @@ export function redditSplitsAdGroups(subreddits: readonly string[], keywords: re
  * optimization. Read off what the request carries, so a choice at its default (and so not sent) conflicts with nothing.
  */
 export function redditAdGroupBudgetsConflict(config: RedditAdGroupBudgetsConflictInput): string | null {
-  if ((config.attributionWindow ?? '').trim() !== '') {
+  if (goTrimSpace(config.attributionWindow ?? '') !== '') {
     return 'Per-ad-group budgets turn off campaign budget optimization, which an attribution window needs. Set the attribution window back to its default, or keep one campaign budget.';
   }
   if ((config.schedule ?? []).length > 0) {
@@ -72,6 +73,23 @@ export function redditAdGroupBudgetsConflict(config: RedditAdGroupBudgetsConflic
     return 'Per-ad-group budgets turn off campaign budget optimization, which a target cost or cost cap needs. Remove the target cost or cost cap, or keep one campaign budget.';
   }
   return null;
+}
+
+/**
+ * The conflicting choices as campaign-service's best-effort decode reads them off the raw config: a field of the wrong
+ * type decodes to its zero value (no window, no schedule, no strategy), so it conflicts with nothing here and is refused
+ * by its own check, which campaign-service runs first (the attribution window, the schedule, the bidding).
+ */
+function conflictInput(config: Record<string, unknown>): RedditAdGroupBudgetsConflictInput {
+  const window = config['attributionWindow'];
+  const schedule = config['schedule'];
+  const strategy = plainRecord(config['bidding'])?.['strategy'];
+  return {
+    // Any text, not only a known window: the conflict reads presence, and the window's own check judges the value.
+    attributionWindow: typeof window === 'string' ? (window as RedditAdGroupBudgetsConflictInput['attributionWindow']) : undefined,
+    schedule: Array.isArray(schedule) ? (schedule as RedditAdGroupBudgetsConflictInput['schedule']) : undefined,
+    bidding: typeof strategy === 'string' ? { strategy } : undefined,
+  };
 }
 
 /** Why one ad-group amount is refused, or `null`: above zero, at most 1e9, and at least one micro-unit. */
@@ -104,7 +122,7 @@ export function redditAdGroupBudgetsRefusal(raw: unknown, enabled: boolean): Red
   const known = REDDIT_ADGROUP_BUDGET_KEYS as readonly string[];
   if (Object.entries(budgets).some(([key, value]) => !known.includes(key) || typeof value !== 'number')) return { field, message: SHAPE };
   if (!enabled) return { field, message: 'Reddit per-ad-group budgets are not enabled on this deployment. Remove them and create again.' };
-  const conflict = redditAdGroupBudgetsConflict(config as RedditAdGroupBudgetsConflictInput);
+  const conflict = redditAdGroupBudgetsConflict(conflictInput(config));
   if (conflict !== null) return { field, message: conflict };
   const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : []);
   const split = redditSplitsAdGroups(strings(config['subreddits']), strings(config['keywords']));

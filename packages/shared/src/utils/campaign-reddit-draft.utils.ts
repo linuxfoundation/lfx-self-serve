@@ -10,6 +10,7 @@ import {
   DEFAULT_REDDIT_POST_OPTIONS,
   DEFAULT_REDDIT_ADGROUP_BUDGETS,
   DEFAULT_REDDIT_TARGETING_EXCLUSIONS,
+  REDDIT_SPEND_CAP_UNREADABLE,
 } from '../constants/campaign.constants';
 import type {
   CampaignBriefOutput,
@@ -110,7 +111,8 @@ export function redditDraftFields(state: RedditDraftState): RedditDraftSnapshot 
     // Only once used (cs#901, cs#902), so a draft that never used them is unchanged.
     ...(state.negativeKeywords.length > 0 ? { redditNegativeKeywords: [...state.negativeKeywords] } : {}),
     ...(state.adGroupBudgets.enabled ? { redditAdGroupBudgets: { ...state.adGroupBudgets } } : {}),
-    ...(state.spendCapUsd !== null && Number.isFinite(state.spendCapUsd) ? { redditSpendCapUsd: state.spendCapUsd } : {}),
+    // A box holding text that is not a number is kept as held, never as no cap: only clearing the box removes the cap.
+    ...(state.spendCapUsd === null ? {} : { redditSpendCapUsd: Number.isFinite(state.spendCapUsd) ? state.spendCapUsd : REDDIT_SPEND_CAP_UNREADABLE }),
     ...(state.editedVariants ? { redditEditedVariants: state.editedVariants.map((variant) => ({ ...variant })) } : {}),
   };
 }

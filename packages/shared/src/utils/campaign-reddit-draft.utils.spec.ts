@@ -122,6 +122,17 @@ describe('redditDraftFields', () => {
     expect(redditDraftFields({ ...state, targetingSearchNames: { 'US-TX': 'Texas · region' } })).not.toHaveProperty('redditTargetingSearchNames');
   });
 
+  it.each<[string, number | null, number | 'unreadable' | undefined]>([
+    ['a cap', 300, 300],
+    ['no cap', null, undefined],
+    // A box holding text that is not a number ("1e") is held through the round-trip, never read as no cap.
+    ['a box that does not read as a number', Number.NaN, 'unreadable'],
+  ])('round-trips the spend cap (cs#902): %s', (_name, spendCapUsd, stored) => {
+    const fields = redditDraftFields({ ...state, spendCapUsd });
+    expect(fields.redditSpendCapUsd).toBe(stored);
+    expect(redditDraftRestore(fields).spendCapUsd).toBe(spendCapUsd ?? undefined);
+  });
+
   it('leaves the target cost or cost cap out until one is chosen (D11)', () => {
     expect(redditDraftFields({ ...state, bidStrategy: { strategy: null, amount: 3 } })).not.toHaveProperty('redditBidStrategy');
   });

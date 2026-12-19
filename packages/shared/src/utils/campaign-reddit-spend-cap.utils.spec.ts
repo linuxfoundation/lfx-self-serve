@@ -64,6 +64,7 @@ describe('the spend cap box', () => {
     ['a number', 300, 300],
     ['text', '300', undefined],
     ['null (a NaN once saved)', null, undefined],
+    ['a box that did not read as a number', 'unreadable', Number.NaN],
   ])('restores %s from a draft', (_name, stored, expected) => {
     expect(redditSpendCapFromDraft(stored)).toBe(expected);
   });
