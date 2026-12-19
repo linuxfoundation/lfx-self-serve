@@ -335,17 +335,26 @@ export function googleCampaignActionItem(campaign: CampaignMetrics, item: Pick<C
 /**
  * campaign-service's Google action items plus one HIGH item per campaign with a disapproved ad (#7398): a campaign
  * whose primary status reasons include `HAS_ADS_DISAPPROVED`, unless it is not serving anyway (paused, removed or
- * ended) or could not be read. campaign-service raises no item for that reason.
+ * ended) or could not be read.
  *
  * Its "limited by Google" item names the reason, but advises on bids and keywords, which is the wrong fix for a
  * disapproved ad. So when disapproval is the campaign's ONLY reason, that item is replaced by this one rather than
  * shown beside it; with other reasons too, both stay.
- * TODO(linuxfoundation/lfx-v2-campaign-service#847): move this rule into campaign-service so every consumer gets it.
+ *
+ * campaign-service raises this same item itself since linuxfoundation/lfx-v2-campaign-service#894 (same issue text,
+ * priority and filter) and already drops its limited item then. So a campaign whose upstream items include it, matched
+ * on campaign id and the exact issue text, is left as campaign-service sent it: no second item, no replacement (#7506).
+ * TODO(linuxfoundation/lfx-v2-campaign-service#847): remove this rule once no environment can roll back to a
+ * campaign-service release without #894.
  */
 export function withGoogleDisapprovedAdsActionItems(items: readonly CampaignActionItem[], campaigns: readonly CampaignMetrics[]): CampaignActionItem[] {
+  const raisedUpstream = new Set(
+    items.filter((item) => item.campaignId && item.issue === GOOGLE_DISAPPROVED_ADS_ACTION_ITEM.issue).map((item) => item.campaignId)
+  );
   const flagged = campaigns.filter(
     (campaign) =>
       campaign.fetchFailed !== true &&
+      !raisedUpstream.has(campaign.campaignId) &&
       !GOOGLE_NOT_SERVING_PRIMARY_STATUSES.has(campaign.primaryStatus ?? '') &&
       (campaign.primaryStatusReasons ?? []).includes(GOOGLE_DISAPPROVED_ADS_REASON)
   );

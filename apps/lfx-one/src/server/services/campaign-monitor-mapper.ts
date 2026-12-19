@@ -307,7 +307,8 @@ export function toGoogleMonitorResponse(payload: CampaignServiceAccountMonitor, 
         ? { conversionValue: payload.totals.conversion_value }
         : {}),
     },
-    // #7398: a disapproved ad's item, replacing campaign-service's "limited" item when disapproval is its only reason.
+    // #7398: a disapproved ad's item, replacing campaign-service's "limited" item when disapproval is its only reason;
+    // nothing for a campaign campaign-service already raised it for (lfx-v2-campaign-service#894, #7506).
     actionItems: withGoogleDisapprovedAdsActionItems(actionItems, campaigns),
     amountsInAccountCurrency: true,
   };
