@@ -83,6 +83,24 @@ describe('RedditEntitiesPanelComponent', () => {
     expect(el('reddit-entities-outcome-applied')?.textContent).toContain('now paused');
   });
 
+  it('says so when LFX recorded no ad groups or ads', () => {
+    listRedditEntities.mockReturnValue(of({ ...list, entities: [], entity_count: 0 }));
+    fixture.componentInstance['retry']();
+    fixture.detectChanges();
+
+    expect(el('reddit-entities-empty')).not.toBeNull();
+  });
+
+  it("reads the list again when the row's validator moves while nothing is in flight, so a change is not sent with a dead ETag", () => {
+    fixture.componentRef.setInput('rowEtag', '"5"');
+    fixture.detectChanges();
+    expect(listRedditEntities).toHaveBeenCalledTimes(1);
+
+    fixture.componentRef.setInput('rowEtag', '"9"');
+    fixture.detectChanges();
+    expect(listRedditEntities).toHaveBeenCalledTimes(2);
+  });
+
   it('says an unconfirmed change may or may not have reached Reddit, and reads again', () => {
     updateRedditEntityStatus.mockReturnValue(
       throwError(() => new HttpErrorResponse({ status: 503, error: { error: 'x', code: REDDIT_ENTITY_STATUS_UNCONFIRMED_CODE } }))

@@ -7,6 +7,7 @@ import {
   REDDIT_ENTITIES_BLOCKED_BUSY_REASON,
   REDDIT_ENTITIES_BLOCKED_STALE_REASON,
   REDDIT_ENTITIES_UNPROVISIONED_REASON,
+  REDDIT_ENTITY_DISABLED_MARKER,
   REDDIT_ENTITY_ID_PATTERN,
   REDDIT_ENTITY_MESSAGES,
   REDDIT_ENTITY_PARTIAL_CONFLICT_MARKER,
@@ -230,7 +231,7 @@ export function redditEntityFailureOutcome(failure: {
   if (status === 409 && message !== null && REDDIT_ENTITY_PARTIAL_CONFLICT_MARKER.test(message)) {
     return { state: 'partial', message: `${sentence(message)} ${REDDIT_ENTITY_VERIFY_ADVICE}` };
   }
-  if (status === 400 && message !== null && /\bdisabled on this deployment\b/i.test(message)) {
+  if (status === 400 && message !== null && REDDIT_ENTITY_DISABLED_MARKER.test(message)) {
     return { state: 'failed', message: REDDIT_ENTITY_MESSAGES.disabled };
   }
   if (status === 404) {

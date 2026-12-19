@@ -3,7 +3,7 @@
 
 import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, inject, input, output, Signal, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, output, Signal, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { ButtonComponent } from '@components/button/button.component';
 import { TagComponent } from '@components/tag/tag.component';
@@ -55,6 +55,12 @@ export class RedditEntitiesPanelComponent {
   public readonly campaignName = input.required<string>();
   /** Why nothing can be changed right now (another write on the row, a stale row), or `''`. */
   public readonly blockedReason = input('');
+  /**
+   * The row's freshest validator. Another write on the row (a pause, budget or bid change) moves it, and the list's own
+   * ETag is then dead: a change sent with it is a certain 412. So when it moves while nothing is in flight, the list is
+   * read again for a current one.
+   */
+  public readonly rowEtag = input('');
 
   public readonly closePanel = output<void>();
   /** The campaign row's new validator, after a change or the re-read that follows it. */
@@ -81,6 +87,7 @@ export class RedditEntitiesPanelComponent {
 
   public constructor() {
     this.initLoad();
+    this.initRowEtagFollow();
   }
 
   /** The first click on an action: asks for confirmation; nothing is sent yet. */
@@ -163,6 +170,20 @@ export class RedditEntitiesPanelComponent {
     }
     this.adoptNextReadEtag = true;
     this.reload.update((n) => n + 1);
+  }
+
+  /** Re-reads when the row's validator moves away from the list's, unless a change or a read is already out. */
+  private initRowEtagFollow(): void {
+    effect(() => {
+      const rowEtag = this.rowEtag();
+      untracked(() => {
+        const listEtag = this.data()?.etag;
+        if (rowEtag === '' || listEtag === undefined || rowEtag === listEtag || this.pending() !== null || this.state() === 'loading') {
+          return;
+        }
+        this.reload.update((n) => n + 1);
+      });
+    });
   }
 
   /** One read per (campaign, reload). `switchMap`, so a superseded read never lands over a newer one. */

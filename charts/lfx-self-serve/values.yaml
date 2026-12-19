@@ -1154,9 +1154,9 @@ environment:
   # `list-reddit-entities` (linuxfoundation/lfx-v2-campaign-service#911) and `toggle-reddit-ad-group-status` /
   # `toggle-reddit-ad-status` (#908), and the **Ad groups** control on Reddit rows of the Optimize tab.
   #
-  # REQUIRES a campaign-service release carrying #908 and #911 DEPLOYED with `REDDIT_ENTITY_STATUS_ENABLED` on:
-  # otherwise every read and change is answered with campaign-service's 400 (the panel says the change is not turned on
-  # yet). Off (the default), the routes answer 404 and the control is hidden. A write lever only, so turning it off
+  # REQUIRES a campaign-service release carrying #908 and #913 (the list, cs#911) DEPLOYED with
+  # `REDDIT_ENTITY_STATUS_ENABLED` on: otherwise campaign-service refuses the list and every change with a 400, which the
+  # BFF answers in its own words and the panel shows as "not turned on for this deployment yet". Off (the default), the routes answer 404 and the control is hidden. A write lever only, so turning it off
   # strands nothing. Order: set campaign-service's flag and pass a paused staging probe, THEN this. Same accepted values
   # as the flags above.
   LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ENTITY_STATUS:

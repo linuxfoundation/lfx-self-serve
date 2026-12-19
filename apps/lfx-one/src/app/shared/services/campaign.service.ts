@@ -187,6 +187,7 @@ import type {
   RedditEntityStatusRequest,
 } from '@lfx-one/shared/interfaces';
 import { libraryUploadRole, redditPixelsQueryParams } from '@lfx-one/shared/utils';
+import { redditEntityStatusPathSegment } from '@lfx-one/shared/utils/campaign-reddit-entity-status.utils';
 import { extractErrorMessage, isTransientHttpError, retryTransientHttpError, serverAuthoredMessage } from '@shared/utils/http-error.utils';
 import { strictHttpParams } from '@shared/utils/http-params.utils';
 import {
@@ -1798,10 +1799,9 @@ export class CampaignService {
     entityId: string,
     body: { briefId: string; status: RedditEntityRequestedStatus; etag: string }
   ): Observable<CampaignServiceRedditEntityStatusChange> {
-    const segment = kind === 'ad_group' ? 'reddit-ad-groups' : 'reddit-ads';
     const request: RedditEntityStatusRequest = body;
     return this.http.post<CampaignServiceRedditEntityStatusChange>(
-      `/api/campaigns/${encodeURIComponent(campaignId)}/${segment}/${encodeURIComponent(entityId)}/status`,
+      `/api/campaigns/${encodeURIComponent(campaignId)}/${redditEntityStatusPathSegment(kind)}/${encodeURIComponent(entityId)}/status`,
       request,
       { params: new HttpParams().set('project', projectSlug) }
     );

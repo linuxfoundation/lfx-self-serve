@@ -47,6 +47,7 @@ import {
   REDDIT_KEYWORD_ADD_UNCONFIRMED_CODE,
 } from '@lfx-one/shared/constants';
 import {
+  REDDIT_ENTITIES_READ_FAILURES,
   REDDIT_ENTITY_PAUSE_RECORD_UNCONFIRMED_CODE,
   REDDIT_ENTITY_STATUS_UNCONFIRMED_CODE,
 } from '@lfx-one/shared/constants/campaign-reddit-entity-status.constants';
@@ -482,6 +483,23 @@ describe('CampaignOptimizeService Reddit entity status (#7524)', () => {
 
     expect(proxyRequestWithResponse.mock.calls[0][2]).toBe('/projects/tlf/briefs/b-1/campaigns/c-1/reddit-entities');
     expect(result.etag).toBe('"3"');
+  });
+
+  it.each([
+    [
+      'the flag-off 400',
+      upstreamError(400, 'listing a Reddit campaign\'s ad groups and ads is disabled on this deployment (REDDIT_ENTITY_STATUS_ENABLED is not "true")'),
+      REDDIT_ENTITIES_READ_FAILURES.disabled,
+    ],
+    ['a non-Reddit 400', upstreamError(400, 'ad groups and ads are listed for Reddit campaigns only'), REDDIT_ENTITIES_READ_FAILURES.refused],
+    ['a 404', upstreamError(404, 'this project has no connection'), REDDIT_ENTITIES_READ_FAILURES.noConnection],
+    ['a 409', upstreamError(409, 'campaign is not fully provisioned'), REDDIT_ENTITIES_READ_FAILURES.conflict],
+    ['a gateway page', gatewayError(502), { code: 'BAD_GATEWAY', message: REDDIT_ENTITIES_READ_FAILURES.failed.message }],
+  ])("answers a failed list read (%s) in fixed words, never campaign-service's", async (_label, raw, expected) => {
+    proxyRequestWithResponse.mockRejectedValueOnce(raw);
+    const caught = (await new CampaignOptimizeService().listRedditEntities(req, ref).catch((e: unknown) => e)) as MicroserviceError;
+    expect(caught.toResponse()).toMatchObject({ code: expected.code, error: expected.message });
+    expect(caught.toResponse()['error']).not.toContain('REDDIT_ENTITY_STATUS_ENABLED');
   });
 
   it("POSTs to the kind's own path with the etag as If-Match, and returns the ETag header", async () => {

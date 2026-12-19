@@ -941,7 +941,8 @@ export class OptimizationTabComponent implements OnInit {
           pendingDirection !== undefined,
           !!bidPending[campaign.id],
           adSetBusy,
-          linkedInTargetingBusy,
+          // A Reddit ad-group or ad change is "another change" on this row, as a LinkedIn targeting or end-date one is.
+          linkedInTargetingBusy || redditEntityBusy,
           budgetPacing[campaign.id] === 'pending'
         ),
         budgetDailyOnly: isDailyOnlyBudgetPlatform(campaign.platform),
@@ -949,7 +950,7 @@ export class OptimizationTabComponent implements OnInit {
         bidUnavailableReason,
         bidBlockedReason: this.bidBlockedReasonFor(
           conflicted,
-          pendingDirection !== undefined || !!budgetPending[campaign.id] || adSetBusy || linkedInTargetingBusy
+          pendingDirection !== undefined || !!budgetPending[campaign.id] || adSetBusy || linkedInTargetingBusy || redditEntityBusy
         ),
         negativeKeywordsOffered,
         negativeKeywordsAvailable: negativeKeywordsOffered && negativeKeywordsUnavailableReason === '',
@@ -988,7 +989,12 @@ export class OptimizationTabComponent implements OnInit {
         scheduleUnavailableReason,
         scheduleBlockedReason: linkedInScheduleUpdateBlockedReason(
           conflicted,
-          pendingDirection !== undefined || !!budgetPending[campaign.id] || !!bidPending[campaign.id] || adSetBusy || !!linkedInTargetingPending[campaign.id]
+          pendingDirection !== undefined ||
+            !!budgetPending[campaign.id] ||
+            !!bidPending[campaign.id] ||
+            adSetBusy ||
+            !!linkedInTargetingPending[campaign.id] ||
+            redditEntityBusy
         ),
       };
     });
@@ -3166,6 +3172,8 @@ export class OptimizationTabComponent implements OnInit {
         this.negativesEditorOpen.set({});
         this.adSetsPanelOpen.set({});
         this.adSetPending.set({});
+        this.redditEntitiesPanelOpen.set({});
+        this.redditEntityPending.set({});
         this.adSetOutcome.set({});
         this.adSetsReload.set({});
         this.validatorHolds.clear();

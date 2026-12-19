@@ -66,6 +66,8 @@ import type {
   RedditKeywordsWindow,
 } from '@lfx-one/shared/interfaces';
 import {
+  REDDIT_ENTITIES_READ_FAILURES,
+  REDDIT_ENTITY_DISABLED_MARKER,
   REDDIT_ENTITY_PAUSE_RECORD_MARKER,
   REDDIT_ENTITY_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
   REDDIT_ENTITY_PAUSE_RECORD_UNCONFIRMED_CODE,
@@ -542,17 +544,23 @@ export class CampaignOptimizeService {
   /**
    * A Reddit campaign's recorded ad groups and ads (`list-reddit-entities`, cs#911), each with Reddit's configured status
    * and whether LFX holds it paused on purpose. A read. The response's ETag header is the campaign row's version, which
-   * the per-entity levers take as `If-Match`, so it is carried in the body as `etag`.
+   * the per-entity levers take as `If-Match`, so it is carried in the body as `etag`. A failure is answered with a fixed
+   * sentence (`asRedditEntitiesReadFailure`), never campaign-service's own, which names its env var.
    */
   public async listRedditEntities(req: Request, ref: CampaignServiceCampaignTarget): Promise<CampaignServiceRedditEntities> {
-    logger.debug(req, 'list_reddit_entities', 'Reading Reddit ad groups and ads from campaign-service', { campaign_id: ref.campaignId });
-    const response = await this.microserviceProxy.proxyRequestWithResponse<CampaignServiceRedditEntities>(
-      req,
-      'LFX_V2_CAMPAIGN_SERVICE',
-      `${campaignPath(ref)}/reddit-entities`,
-      'GET'
-    );
-    return { ...response.data, etag: readEtag(response) ?? undefined };
+    const operation = 'list_reddit_entities';
+    logger.debug(req, operation, 'Reading Reddit ad groups and ads from campaign-service', { campaign_id: ref.campaignId });
+    try {
+      const response = await this.microserviceProxy.proxyRequestWithResponse<CampaignServiceRedditEntities>(
+        req,
+        'LFX_V2_CAMPAIGN_SERVICE',
+        `${campaignPath(ref)}/reddit-entities`,
+        'GET'
+      );
+      return { ...response.data, etag: readEtag(response) ?? undefined };
+    } catch (error) {
+      throw asRedditEntitiesReadFailure(error, operation);
+    }
   }
 
   /**
@@ -736,6 +744,36 @@ export function asAudienceReadFailure(error: unknown, operation: string): unknow
     }
   }
   return rewrap(error, operation, getCodeForStatus(error.statusCode), CAMPAIGN_AUDIENCE_FAILED_MESSAGE);
+}
+
+/**
+ * The error a failed Reddit entity list read should surface, in fixed words so campaign-service's sentence (which names
+ * its env var on a flag-off 400) never reaches the browser. Only campaign-service's own answer earns a specific code:
+ * 400 is the flag off (`REDDIT_ENTITY_DISABLED_MARKER`) or not a Reddit campaign, 404 no Reddit connection, 409 a
+ * campaign or connection that cannot be read together. Everything else keeps its status and the code that status maps
+ * to, with a generic message.
+ */
+export function asRedditEntitiesReadFailure(error: unknown, operation: string): unknown {
+  if (!(error instanceof MicroserviceError)) {
+    return error;
+  }
+  if (upstreamAnswered(error)) {
+    const upstreamMessage = (error.errorBody as { message?: unknown } | undefined)?.message;
+    switch (error.statusCode) {
+      case 400: {
+        const known =
+          typeof upstreamMessage === 'string' && REDDIT_ENTITY_DISABLED_MARKER.test(upstreamMessage)
+            ? REDDIT_ENTITIES_READ_FAILURES.disabled
+            : REDDIT_ENTITIES_READ_FAILURES.refused;
+        return rewrap(error, operation, known.code, known.message);
+      }
+      case 404:
+        return rewrap(error, operation, REDDIT_ENTITIES_READ_FAILURES.noConnection.code, REDDIT_ENTITIES_READ_FAILURES.noConnection.message);
+      case 409:
+        return rewrap(error, operation, REDDIT_ENTITIES_READ_FAILURES.conflict.code, REDDIT_ENTITIES_READ_FAILURES.conflict.message);
+    }
+  }
+  return rewrap(error, operation, getCodeForStatus(error.statusCode), REDDIT_ENTITIES_READ_FAILURES.failed.message);
 }
 
 function rewrap(error: MicroserviceError, operation: string, code: string, clientMessage: string): MicroserviceError {

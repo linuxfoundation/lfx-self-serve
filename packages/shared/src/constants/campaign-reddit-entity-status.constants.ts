@@ -45,7 +45,7 @@ export const REDDIT_ENTITY_PAUSE_RECORD_UNCONFIRMED_CODE = 'REDDIT_ENTITY_PAUSE_
 
 /** What the BFF says alongside `REDDIT_ENTITY_PAUSE_RECORD_UNCONFIRMED_CODE`. */
 export const REDDIT_ENTITY_PAUSE_RECORD_OUTCOME_UNCONFIRMED =
-  'The status on Reddit is as requested, but whether LFX recorded the pause could not be confirmed. Check Paused by LFX after the reload, and verify it in Reddit Ads Manager before resuming the campaign.';
+  "The status on Reddit is as requested, but whether LFX's pause record was updated (set after a pause, cleared after a resume) could not be confirmed. Check Paused by LFX after the reload, and verify the status in Reddit Ads Manager before resuming the campaign.";
 
 /**
  * Matched against an answered 503 after the unconfirmed marker missed: campaign-service's `pauseRecordErr` says the
@@ -60,7 +60,7 @@ export const REDDIT_ENTITY_PARTIAL_CONFLICT_MARKER =
 /** Fixed sentences for the panel, by outcome. */
 export const REDDIT_ENTITY_MESSAGES = {
   stale: 'This campaign changed since its ad groups were read. Nothing was changed: the list is read again, then try again.',
-  disabled: 'Pausing one Reddit ad group or ad is not turned on for this deployment yet. Nothing was changed.',
+  disabled: 'Pausing or resuming one Reddit ad group or ad is not turned on for this deployment yet.',
   forbidden: 'You do not have permission to change this campaign. Nothing was changed.',
   impersonating: 'Changes are unavailable while impersonating another user. Nothing was changed.',
   notFound: 'This campaign or its Reddit connection was not found. Nothing was changed.',
@@ -68,6 +68,25 @@ export const REDDIT_ENTITY_MESSAGES = {
   readFailed: "This campaign's ad groups and ads could not be read.",
   mismatch: 'The answer did not match the change that was asked for.',
 } as const;
+
+/** The `code` and fixed sentence the BFF answers for a failed list read, by campaign-service's answered status. */
+export const REDDIT_ENTITIES_READ_FAILURES = {
+  disabled: { code: 'REDDIT_ENTITIES_NOT_ENABLED', message: REDDIT_ENTITY_MESSAGES.disabled },
+  refused: { code: 'REDDIT_ENTITIES_REFUSED', message: 'Ad groups and ads are listed here for Reddit campaigns only.' },
+  noConnection: {
+    code: 'REDDIT_ENTITIES_NO_CONNECTION',
+    message: 'This project has no Reddit connection. Connect Reddit before listing its ad groups and ads.',
+  },
+  conflict: {
+    code: 'REDDIT_ENTITIES_CONFLICT',
+    message:
+      "This campaign's ad groups and ads cannot be read now: it is not fully created on Reddit, or the project's Reddit connection or ad account does not match it.",
+  },
+  failed: { code: '', message: REDDIT_ENTITY_MESSAGES.readFailed },
+} as const;
+
+/** campaign-service's 400 while `REDDIT_ENTITY_STATUS_ENABLED` is off, on the read and on both levers. */
+export const REDDIT_ENTITY_DISABLED_MARKER = /disabled on this deployment/i;
 
 /** Unavailable reasons for the row's **Ad groups** disclosure. */
 export const REDDIT_ENTITIES_UNPROVISIONED_REASON = 'This campaign has not been created on Reddit, so its ad groups cannot be changed here.';

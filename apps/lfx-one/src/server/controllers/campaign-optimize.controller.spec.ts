@@ -555,8 +555,12 @@ describe('CampaignOptimizeController Reddit entity status (#7524)', () => {
 
   it.each([
     ['entityId', { ...params, entityId: '../x' }, body],
+    ['entityId', { ...params, entityId: 'a'.repeat(65) }, body],
     ['status', params, { ...body, status: 'paused' }],
+    ['status', params, { ...body, status: 'ARCHIVED' }],
+    ['etag', params, { briefId: BRIEF, status: 'PAUSED' }],
     ['etag', params, { ...body, etag: '' }],
+    ['etag', params, { ...body, etag: '"7"\r\nX-Injected: y' }],
     ['briefId', params, { ...body, briefId: 'b-1' }],
   ])('refuses a bad %s before any round trip', async (field, p, b) => {
     flagOn();

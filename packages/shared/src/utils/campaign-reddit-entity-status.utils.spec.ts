@@ -135,8 +135,10 @@ describe('toRedditEntityRows', () => {
     expect(rows[2].statusLabel).toBe('Paused');
   });
 
-  it.each([[null], [{ entities: 'x' } as unknown as CampaignServiceRedditEntities]])('reads nothing from %o', (data) => {
-    expect(toRedditEntityRows(data)).toEqual([]);
+  it('reads nothing from no answer, or from one whose entities are not a list', () => {
+    expect(toRedditEntityRows(null)).toEqual([]);
+    // @ts-expect-error -- a malformed wire answer: `entities` is not an array
+    expect(toRedditEntityRows({ campaign_id: 'c', read_at: '', entity_count: 0, truncated: false, entities: 'x' })).toEqual([]);
   });
 });
 
