@@ -3241,6 +3241,64 @@
           @if (googleHeadlinePinsError(); as message) {
             <p role="alert" class="mt-2 text-xs text-red-600" data-testid="implementation-headline-pins-error">{{ message }}</p>
           }
+          <!-- A headline counting down to the event (G12, #7529); Search on the campaign-service road, behind LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_COUNTDOWN.
+               Raw controls like their neighbours in this card; the wrapper migration is the file-wide deferral in its header. -->
+          @if (googleCountdownShown()) {
+            <div class="mt-3 flex flex-col gap-2 rounded-md border border-gray-200 p-3" data-testid="implementation-countdown">
+              <lfx-ui-checkbox
+                label="Count down to the event"
+                [checked]="googleCountdownOn()"
+                (checkedChange)="onGoogleCountdownToggle($event)"
+                data-testid="implementation-countdown-toggle" />
+              @if (googleCountdownOn()) {
+                <p class="text-xs text-gray-500">
+                  Adds one headline to every ad. Write {{ googleCountdownMarker }} where the countdown goes; Google Ads shows it as, for example, "3 days" or "5
+                  hours", and stops showing the headline after the date.
+                </p>
+                <div class="flex items-center gap-2">
+                  <input
+                    type="text"
+                    [value]="googleCountdownText()"
+                    (input)="onGoogleCountdownText($event)"
+                    aria-label="Countdown headline"
+                    class="flex-1 rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900"
+                    data-testid="implementation-countdown-text" />
+                  <span class="text-xs text-gray-500" data-testid="implementation-countdown-width"
+                    >{{ googleCountdownWidth() }}/{{ charLimits.searchHeadline }}</span
+                  >
+                </div>
+                <div class="flex flex-wrap items-center gap-3 text-xs text-gray-700">
+                  <label class="flex items-center gap-2" for="implementation-countdown-date">Event starts</label>
+                  <input
+                    id="implementation-countdown-date"
+                    type="date"
+                    [value]="googleCountdownDate()"
+                    (change)="onGoogleCountdownDate($event)"
+                    class="rounded-md border border-gray-300 px-2 py-1 text-xs"
+                    data-testid="implementation-countdown-date" />
+                  <label class="flex items-center gap-2" for="implementation-countdown-days">Start showing</label>
+                  <input
+                    #countdownDays
+                    id="implementation-countdown-days"
+                    aria-label="Start showing, days before the event"
+                    type="number"
+                    min="1"
+                    step="1"
+                    [value]="googleCountdownDaysText()"
+                    [placeholder]="googleCountdownDefaultDaysBefore"
+                    (input)="onGoogleCountdownDays($event)"
+                    class="w-16 rounded-md border border-gray-300 px-2 py-1 text-xs"
+                    data-testid="implementation-countdown-days" />
+                  <span>days before</span>
+                </div>
+                @if (googleCountdownError(); as message) {
+                  <p role="alert" class="text-xs text-red-600" data-testid="implementation-countdown-error">{{ message }}</p>
+                } @else if (googleCountdownWindowWarning(); as note) {
+                  <p class="text-xs text-amber-700" data-testid="implementation-countdown-window-warning">{{ note }}</p>
+                }
+              }
+            </div>
+          }
         </div>
 
         <!-- Google Ads: Descriptions -->

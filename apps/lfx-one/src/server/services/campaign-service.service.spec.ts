@@ -5152,6 +5152,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditTargetingLookupEnabled: false,
       redditBidStrategiesEnabled: false,
       googleGeoTargetTypeEnabled: false,
+      googleCountdownEnabled: false,
       googleFrequencyCapEnabled: false,
       redditTargetingResolutionEnabled: false,
       redditPlacementsEnabled: false,
@@ -5956,10 +5957,11 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     }
   });
 
-  /** Reddit placements, budget type and pixel list (#6108 row 5), one ad per variant (row 6), regions, cities and DMAs (row 7), and demographics (row 9), Google's location targeting mode (#6557), Reddit target cost and cost cap (#7480), and the Reddit targeting search (D24): the cutover and each one's own flag. */
+  /** Reddit placements, budget type and pixel list (#6108 row 5), one ad per variant (row 6), regions, cities and DMAs (row 7), and demographics (row 9), Google's location targeting mode (#6557) and countdown headline (#7529), Reddit target cost and cost cap (#7480), and the Reddit targeting search (D24): the cutover and each one's own flag. */
   it.each([
     ['redditSubCountryGeoEnabled', ServerFeatureFlag.CampaignServiceRedditSubCountryGeo],
     ['googleGeoTargetTypeEnabled', ServerFeatureFlag.CampaignServiceGoogleGeoTargetType],
+    ['googleCountdownEnabled', ServerFeatureFlag.CampaignServiceGoogleCountdown],
     ['googleFrequencyCapEnabled', ServerFeatureFlag.CampaignServiceGoogleFrequencyCap],
     ['redditPlacementsEnabled', ServerFeatureFlag.CampaignServiceRedditPlacements],
     ['redditBudgetTypeEnabled', ServerFeatureFlag.CampaignServiceRedditDailyBudget],
@@ -6292,6 +6294,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditTargetingLookupEnabled: false,
       redditBidStrategiesEnabled: false,
       googleGeoTargetTypeEnabled: false,
+      googleCountdownEnabled: false,
       googleFrequencyCapEnabled: false,
       redditTargetingResolutionEnabled: false,
       redditPlacementsEnabled: false,

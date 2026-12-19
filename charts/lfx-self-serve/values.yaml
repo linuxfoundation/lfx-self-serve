@@ -725,6 +725,19 @@ environment:
   LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE:
     value:
 
+  # Offers a "Count down to the event" toggle on a Google Search create (G12, #7529): one extra responsive
+  # search ad headline carrying Google's countdown ad customizer, sent as `googleAdsConfig.headlineCountdown`.
+  #
+  # A CAPABILITY flag, like GOOGLE_GEO_TARGET_TYPE: REQUIRES a campaign-service release with #916 DEPLOYED and
+  # campaign-service's own GOOGLE_ADS_COUNTDOWN_ENABLED set to "true" (otherwise it refuses the field), and the
+  # create pipeline on. Off (the default), the tab offers no toggle and the create route refuses
+  # `headlineCountdown` with a 400, never dropping it. A field only, so turning it back off strands nothing.
+  # Order: deploy that campaign-service release; run the Google Ads validateOnly probe in campaign-service
+  # PR #923's description and confirm it passes; only then turn GOOGLE_ADS_COUNTDOWN_ENABLED on; THEN set this.
+  # Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_COUNTDOWN:
+    value:
+
   # Google Display frequency cap (G13, #7531, linuxfoundation/lfx-v2-campaign-service#920): offers "Limit how often one
   # person sees the ads" on a Display create, at most N impressions per person per day, week or month, sent as
   # `googleAdsConfig.frequencyCap`.

@@ -315,4 +315,64 @@ describe('ImplementationTabComponent google bidding', () => {
     expect(c['buildCreateRequest'](['google-ads']).keywords[0].cpcBid).toBe(1.25);
     expect(c['googleSearchAdsPayload']().headlinePins).toEqual([{ text: 'B', pinnedField: 'HEADLINE_1' }]);
   });
+
+  it('sends the countdown only on an explicit yes from the deployment, and holds Create until it has a date (G12)', STATE_ONLY, () => {
+    const c = seedChannel(fixture, { includeSearch: true });
+    const toggle = (on: boolean) => c['onGoogleCountdownToggle'](on);
+    // Unanswered: no toggle offered, nothing sent, nothing held.
+    expect(c['googleCountdownShown']()).toBe(false);
+    expect(c['googleSearchAdsPayload']()).not.toHaveProperty('headlineCountdown');
+
+    fixture.componentRef.setInput('googleCountdownEnabled', true);
+    toggle(true);
+    // The brief states no dates, so the date is blank and Create is held on it.
+    expect(c['googleCountdownError']()).toContain('needs the event start date');
+    expect(c['canSubmit']()).toBe(false);
+
+    c['onGoogleCountdownDate']({ target: { value: '2099-03-10' } } as unknown as Event);
+    c['onGoogleCountdownDays']({ target: { value: '7' } } as unknown as Event);
+    expect(c['googleCountdownError']()).toBeNull();
+    expect(c['googleSearchAdsPayload']().headlineCountdown).toEqual({ eventStartDate: '2099-03-10', daysBefore: 7 });
+
+    // A campaign ending before the countdown first shows (7 days before) gets a note, never a hold.
+    c['campaignForm'].patchValue({ startDate: '2099-02-01', endDate: '2099-03-01' });
+    expect(c['googleCountdownWindowWarning']()).toContain('first shows on 2099-03-03');
+    expect(c['googleCountdownError']()).toBeNull();
+    c['campaignForm'].patchValue({ endDate: '2099-03-05' });
+    expect(c['googleCountdownWindowWarning']()).toBeNull();
+
+    // Half-typed days (`validity.badInput`, value '') hold Create instead of sending the default.
+    c['onGoogleCountdownDays']({ target: { value: '', validity: { badInput: true } } } as unknown as Event);
+    expect(c['googleCountdownError']()).toContain('whole number');
+    c['onGoogleCountdownDays']({ target: { value: '', validity: { badInput: false } } } as unknown as Event);
+    expect(c['googleCountdownError']()).toBeNull();
+    // Half-typed text dropped by turning the countdown off and on (the box is rebuilt) no longer holds Create.
+    c['onGoogleCountdownDays']({ target: { value: '', validity: { badInput: true } } } as unknown as Event);
+    toggle(false);
+    expect(c['canSubmit']()).toBe(true);
+    toggle(true);
+    expect(c['googleCountdownError']()).toBeNull();
+
+    // A capability refresh that says no keeps the checked toggle shown and holds Create on the refusal.
+    fixture.componentRef.setInput('googleCountdownEnabled', false);
+    expect(c['googleCountdownShown']()).toBe(true);
+    expect(c['googleCountdownError']()).toContain('cannot add a Google Ads countdown headline');
+    expect(c['canSubmit']()).toBe(false);
+
+    toggle(false);
+    expect(c['googleSearchAdsPayload']()).not.toHaveProperty('headlineCountdown');
+  });
+
+  it("seeds the countdown date from the brief's event dates (G12)", STATE_ONLY, () => {
+    const c = seedChannel(fixture, { includeSearch: true });
+    fixture.componentRef.setInput('briefData', { ...c['briefData'](), eventDetails: { ...c['briefData']().eventDetails, dates: 'March 10-12, 2099' } });
+    expect(c['googleCountdownDate']()).toBe('2099-03-10');
+
+    // A save that replaces the brief with the same dates keeps the operator's date; new dates re-seed it.
+    c['onGoogleCountdownDate']({ target: { value: '2099-03-11' } } as unknown as Event);
+    fixture.componentRef.setInput('briefData', { ...c['briefData']() });
+    expect(c['googleCountdownDate']()).toBe('2099-03-11');
+    fixture.componentRef.setInput('briefData', { ...c['briefData'](), eventDetails: { ...c['briefData']().eventDetails, dates: 'April 2-4, 2099' } });
+    expect(c['googleCountdownDate']()).toBe('2099-04-02');
+  });
 });

@@ -772,6 +772,16 @@ export function canSetGoogleGeoTargetType(): boolean {
 }
 
 /**
+ * Whether a Google create may carry `headlineCountdown` (G12, #7529). Needs the campaign-service create path
+ * AND `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_COUNTDOWN`, which says the deployed campaign-service includes
+ * linuxfoundation/lfx-v2-campaign-service#916 with `GOOGLE_ADS_COUNTDOWN_ENABLED` on: otherwise it refuses
+ * the field, and the legacy creator ignores it.
+ */
+export function canSetGoogleCountdown(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleCountdown);
+}
+
+/**
  * Whether a Google Display create may carry `googleFrequencyCap` (#7531). Needs the campaign-service create path AND
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_FREQUENCY_CAP`, which says the deployed campaign-service includes
  * linuxfoundation/lfx-v2-campaign-service#920 with `GOOGLE_ADS_FREQUENCY_CAP_ENABLED` on: otherwise it refuses the
@@ -1779,6 +1789,7 @@ export class CampaignServiceClient {
         redditTargetingLookupEnabled: canSearchRedditTargeting(),
         redditBidStrategiesEnabled: canSetRedditBidStrategies(),
         googleGeoTargetTypeEnabled: canSetGoogleGeoTargetType(),
+        googleCountdownEnabled: canSetGoogleCountdown(),
         googleFrequencyCapEnabled: canSetGoogleFrequencyCap(),
         redditTargetingResolutionEnabled: canResolveRedditTargeting(),
         redditPlacementsEnabled: canSetRedditPlacements(),
@@ -1916,6 +1927,7 @@ export class CampaignServiceClient {
       redditTargetingLookupEnabled: canSearchRedditTargeting(),
       redditBidStrategiesEnabled: canSetRedditBidStrategies(),
       googleGeoTargetTypeEnabled: canSetGoogleGeoTargetType(),
+      googleCountdownEnabled: canSetGoogleCountdown(),
       googleFrequencyCapEnabled: canSetGoogleFrequencyCap(),
       redditTargetingResolutionEnabled: canResolveRedditTargeting(),
       redditPlacementsEnabled: canSetRedditPlacements(),

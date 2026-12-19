@@ -3510,6 +3510,22 @@ export const GOOGLE_RSA_PIN_FIELD_LABELS = {
 } as const;
 
 /**
+ * The countdown-to-the-event headline (G12, lfx-v2-campaign-service#916; `ad_countdown.go`). The marker
+ * is where the countdown goes in the headline text; campaign-service replaces it with Google's
+ * `{COUNTDOWN(yyyy-MM-dd 00:00:00,N)}` ad customizer.
+ */
+export const GOOGLE_COUNTDOWN_MARKER = '{COUNTDOWN}';
+/** The headline when the operator writes none: "Starts in 3 days". */
+export const GOOGLE_COUNTDOWN_DEFAULT_TEXT = 'Starts in {COUNTDOWN}';
+/**
+ * What the countdown counts toward the 30-character headline limit. Google's help page: "The countdown
+ * customizer code could generate a string that's 8 characters long."
+ */
+export const GOOGLE_COUNTDOWN_RENDERED_WIDTH = 8;
+/** How many days before the event the countdown starts showing, Google's default. */
+export const GOOGLE_COUNTDOWN_DEFAULT_DAYS_BEFORE = 5;
+
+/**
  * Most display width each responsive search ad display path takes (`ad_copy.go`'s
  * `maxSearchAdPathWeight`), counted as Google counts it: CJK and full-width characters count double
  * (see `googleAdsTextWeight`).
@@ -7481,6 +7497,8 @@ export const GOOGLE_CUTOVER_ONLY_CREATE_FIELDS = [
   // The first ad's pinned headlines and descriptions (G11, linuxfoundation/lfx-v2-campaign-service#872).
   { field: 'headlinePins', label: 'pinned headlines' },
   { field: 'descriptionPins', label: 'pinned descriptions' },
+  // The countdown-to-the-event headline (G12, linuxfoundation/lfx-v2-campaign-service#916).
+  { field: 'headlineCountdown', label: 'countdown headline' },
   // Display optimized targeting and Performance Max final URL expansion (#7421, cs#843): `false` asks for nothing.
   { field: 'displayOptimizedTargeting', label: 'optimized targeting' },
   { field: 'performanceMaxFinalUrlExpansion', label: 'final URL expansion' },
