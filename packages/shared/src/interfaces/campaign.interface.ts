@@ -6248,6 +6248,28 @@ export interface MetaCampaignMetrics {
   pacingUnknown?: boolean;
   fetchFailed?: boolean;
   conversionsMeasured?: boolean;
+  /**
+   * Campaign-service path only (lfx-v2-campaign-service#919): the campaign's ad review, mapped by
+   * `metaAdReviewFromWire`. ABSENT when campaign-service did not read it: the Monitor shows nothing. Named apart from Reddit's `adReview` so the two row types stay call-compatible.
+   */
+  metaAdReview?: MetaAdReview;
+  /** Campaign-service path only (#919): Meta's effective status of the campaign, e.g. WITH_ISSUES. ABSENT when not sent. */
+  effectiveStatus?: string;
+}
+
+/**
+ * A Meta campaign's ad review (lfx-v2-campaign-service#919): campaign-service's `ads_rejected` (DISAPPROVED),
+ * `ads_pending_review`, `ads_with_issues`, `ad_rejection_reasons` and `ad_issue_summaries`.
+ */
+export interface MetaAdReview {
+  rejected: number;
+  pendingReview: number;
+  /** `null` when campaign-service did not send the count (a release before it read issues). */
+  withIssues: number | null;
+  /** Meta's reason names, verbatim and sorted. */
+  rejectionReasons: string[];
+  /** Meta's issue summaries, verbatim and sorted. */
+  issueSummaries: string[];
 }
 
 export interface MetaAccountTotals {
@@ -9349,13 +9371,26 @@ export interface CampaignServiceAccountMonitorCampaign {
    */
   creative_review?: CampaignServiceLinkedInCreativeReview;
   /**
-   * Reddit only (lfx-v2-campaign-service#862): how many of the campaign's ads Reddit's review rejected and still
-   * holds, and the distinct rejection reasons (at most 10, e.g. `BROKEN_URL`; an unknown one arrives as `OTHER`).
+   * Reddit (lfx-v2-campaign-service#862) and Meta (#919): how many of the campaign's ads the platform's review
+   * rejected (Meta: DISAPPROVED) and still holds, and the distinct rejection reasons (at most 10). Reddit's are enum
+   * tokens (e.g. `BROKEN_URL`; an unknown one arrives as `OTHER`); Meta's are its own reason names, free text.
    * ABSENT when the ad review read is off or failed: not read, never 0.
    */
   ads_rejected?: number;
   ads_pending_review?: number;
   ad_rejection_reasons?: string[];
+  /**
+   * Meta only (lfx-v2-campaign-service#919): how many of the campaign's ads Meta reports WITH_ISSUES, and the distinct
+   * issue summaries of those ads (free text, at most 10). ABSENT on the same terms as `ads_rejected`.
+   */
+  ads_with_issues?: number;
+  ad_issue_summaries?: string[];
+  /**
+   * Meta only (#919): the campaign's effective status (ACTIVE, PAUSED, DELETED, ARCHIVED, IN_PROCESS, WITH_ISSUES).
+   * `status` is the configured one, which reads ACTIVE for a campaign Meta will not deliver. ABSENT from an older
+   * campaign-service.
+   */
+  effective_status?: string;
 }
 
 /**
@@ -10340,7 +10375,11 @@ export interface LinkedInCreativeReview {
 /** How an ad review badge reads: `danger` the platform will not serve the ads, `warning` some are rejected, `info` in review, `neutral` paused. */
 export type CampaignAdReviewTone = 'danger' | 'warning' | 'info' | 'neutral';
 
-/** The Monitor's ad review badge on a LinkedIn (#874) or Reddit (#862) campaign row, from `linkedInCreativeReviewBadge` or `redditAdReviewBadge`. */
+/**
+ * The Monitor's ad review badge on a LinkedIn (#874), Reddit (#862) or Meta (#919) campaign row, from
+ * `linkedInCreativeReviewBadge`, `redditAdReviewBadge` or `metaAdReviewBadge`; also one Meta ad's badge in the
+ * Optimize ads list (`metaAdReviewView`).
+ */
 export interface CampaignAdReviewBadge {
   label: string;
   tone: CampaignAdReviewTone;

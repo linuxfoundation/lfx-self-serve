@@ -58,6 +58,7 @@
               <th scope="col" class="px-3 py-2 text-right font-medium text-gray-500">Clicks</th>
               <th scope="col" class="px-3 py-2 text-right font-medium text-gray-500">CTR</th>
               <th scope="col" class="px-3 py-2 text-right font-medium text-gray-500">Spend ({{ list.currency }})</th>
+              <th scope="col" class="px-3 py-2 font-medium text-gray-500">Rankings</th>
               <th scope="col" class="px-3 py-2 text-right font-medium text-gray-500">Action</th>
             </tr>
           </thead>
@@ -88,6 +89,16 @@
                   @if (row.effectiveStatus) {
                     <span class="block text-gray-500">Effective: {{ row.effectiveStatus }}</span>
                   }
+                  @if (row.review.badge; as badge) {
+                    <!-- #919: Meta's review or delivery state, with the reasons and what to do. -->
+                    <div class="mt-1 flex max-w-xs flex-col gap-0.5" [attr.data-testid]="'meta-ad-review-' + row.id">
+                      <lfx-tag [value]="badge.label" [severity]="row.review.severity" [attr.data-testid]="'meta-ad-review-badge-' + row.id" />
+                      @for (reason of row.review.reasons; track $index) {
+                        <span class="block break-words text-gray-600" [attr.data-testid]="'meta-ad-review-reason-' + row.id">{{ reason }}</span>
+                      }
+                      <span class="block break-words text-gray-500" [attr.data-testid]="'meta-ad-review-action-' + row.id">{{ row.review.action }}</span>
+                    </div>
+                  }
                 </td>
                 <td class="px-3 py-2 text-right text-gray-700" [attr.data-testid]="'meta-ad-impressions-' + row.id">
                   @if (row.impressions !== null) {
@@ -115,6 +126,21 @@
                     {{ row.spend | number: '1.2-2' }}
                   } @else {
                     <span class="text-gray-500">Not reported</span>
+                  }
+                </td>
+                <td class="px-3 py-2" [attr.data-testid]="'meta-ad-rankings-' + row.id">
+                  <!-- #919: Meta ranks an ad only once it has enough impressions; nothing ranked reads "Not ranked". -->
+                  @if (row.rankings.reported) {
+                    <dl class="flex flex-col gap-0.5">
+                      @for (item of row.rankings.items; track item.name) {
+                        <div class="flex gap-1">
+                          <dt class="text-gray-500">{{ item.name }}:</dt>
+                          <dd [class]="rankingToneClass[item.tone]">{{ item.label }}</dd>
+                        </div>
+                      }
+                    </dl>
+                  } @else {
+                    <span class="text-gray-500">Not ranked</span>
                   }
                 </td>
                 <td class="px-3 py-2 text-right">

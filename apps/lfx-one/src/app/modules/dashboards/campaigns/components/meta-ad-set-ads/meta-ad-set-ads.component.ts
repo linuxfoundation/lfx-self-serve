@@ -13,12 +13,14 @@ import {
 } from '@lfx-one/shared/constants';
 import type {
   CampaignServiceMetaAds,
-  MetaAdDisplayRow,
+  MetaAdListRow,
+  MetaAdRankingTone,
   MetaAdSetCampaignEligibility,
   MetaAdSetPendingChange,
   MetaAdToggleChange,
 } from '@lfx-one/shared/interfaces';
-import { metaAdSetCampaignEligibility, toMetaAdDisplayRow } from '@lfx-one/shared/utils';
+import { metaAdSetCampaignEligibility } from '@lfx-one/shared/utils';
+import { toMetaAdListRow } from '@lfx-one/shared/utils/campaign-meta-ad-review.utils';
 import { TagComponent } from '@components/tag/tag.component';
 import { ButtonComponent } from '@components/button/button.component';
 import { CampaignService } from '@services/campaign.service';
@@ -74,7 +76,15 @@ export class MetaAdSetAdsComponent {
   /** Persistent and empty until after first render, so its text is announced (see the ad-set panel's region). */
   private readonly liveRegionMounted = signal(false);
 
-  protected readonly rows: Signal<MetaAdDisplayRow[]> = this.initRows();
+  /** The colour of a Meta ranking (#919) by its tone; the class names live here so Tailwind keeps them. */
+  protected readonly rankingToneClass: Record<MetaAdRankingTone, string> = {
+    above: 'text-green-700',
+    average: 'text-gray-700',
+    below: 'text-amber-700',
+    none: 'text-gray-500',
+  };
+
+  protected readonly rows: Signal<MetaAdListRow[]> = this.initRows();
   /** The reporting window the counters cover, as the read names it ("Last 30 days"), or `''` before a read. */
   protected readonly windowLabel: Signal<string> = this.initWindowLabel();
   /**
@@ -93,13 +103,13 @@ export class MetaAdSetAdsComponent {
     this.initLoad();
   }
 
-  protected toggle(row: MetaAdDisplayRow): void {
+  protected toggle(row: MetaAdListRow): void {
     if (!this.actionsLocked() && row.action !== null && row.actionBlockedReason === '') {
       this.toggleAd.emit({ ad: { id: row.id, name: row.name }, status: row.action, kind: 'toggle' });
     }
   }
 
-  protected recordAction(row: MetaAdDisplayRow): void {
+  protected recordAction(row: MetaAdListRow): void {
     if (!this.actionsLocked() && row.recordAction !== null && row.recordActionBlockedReason === '') {
       this.toggleAd.emit({ ad: { id: row.id, name: row.name }, status: row.recordAction, kind: 'record' });
     }
@@ -158,12 +168,12 @@ export class MetaAdSetAdsComponent {
     });
   }
 
-  private initRows(): Signal<MetaAdDisplayRow[]> {
+  private initRows(): Signal<MetaAdListRow[]> {
     return computed(() => {
       const ads = this.data()?.ads;
       const recorded = this.adSetRecorded();
       const eligibility = this.eligibility();
-      return Array.isArray(ads) ? ads.map((ad) => toMetaAdDisplayRow(ad, recorded, eligibility)) : [];
+      return Array.isArray(ads) ? ads.map((ad) => toMetaAdListRow(ad, recorded, eligibility)) : [];
     });
   }
 }

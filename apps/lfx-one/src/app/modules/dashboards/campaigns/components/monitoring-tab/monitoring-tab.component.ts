@@ -52,6 +52,7 @@ import {
   monitorAccountPickerSelection,
   redditAdReviewBadge,
 } from '@lfx-one/shared/utils';
+import { metaAdReviewBadge } from '@lfx-one/shared/utils/campaign-meta-ad-review.utils';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
 
@@ -1299,7 +1300,10 @@ export class MonitoringTabComponent implements OnInit {
       const currency = this.metaNamedCurrencyFormat() ?? unnamed;
       // A connection's unnamed currency is unknown, so its CPC/CPM are dashes.
       const rate = this.metaAmountsInAccountCurrency() ? this.metaNamedCurrencyFormat() : this.standardFormats.currency;
-      return this.buildAccountPanelView(data.campaigns, data.accountTotals, { ...this.standardFormats, currency, statusBadges: true, rate });
+      // Meta's ad review (#919) as a badge under the campaign name; nothing when campaign-service did not read it.
+      return this.buildAccountPanelView(data.campaigns, data.accountTotals, { ...this.standardFormats, currency, statusBadges: true, rate }, (camp) => ({
+        reviewBadge: this.withReviewBadgeClass(metaAdReviewBadge(camp.status, camp.metaAdReview, camp.effectiveStatus)),
+      }));
     });
   }
 
@@ -2434,7 +2438,7 @@ export class MonitoringTabComponent implements OnInit {
     return this.withReviewBadgeClass(linkedInCreativeReviewBadge(camp.creativeReview));
   }
 
-  /** A LinkedIn (#874) or Reddit (#862) review badge with its classes; null stays null. */
+  /** A LinkedIn (#874), Reddit (#862) or Meta (#919) review badge with its classes; null stays null. */
   private withReviewBadgeClass(badge: CampaignAdReviewBadge | null): AccountMonitorCampaignRowView['reviewBadge'] {
     return badge ? { ...badge, className: this.reviewBadgeClass(badge.tone) } : null;
   }
