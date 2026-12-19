@@ -191,6 +191,7 @@ import type {
   LinkedInTargeting,
   LinkedInTargetingUpdateRequest,
   LinkedInTargetingUpdateResult,
+  RedditTargetingUpdateResult,
   CampaignBriefApproveResult,
   CampaignBriefLoadResult,
   CampaignBriefOutput,
@@ -8467,7 +8468,7 @@ export class CampaignController {
         redditTargeting: parsed.body,
         etag,
       });
-      const result: LinkedInTargetingUpdateResult = { campaignId, etag: campaign.etag, serviceStatus: campaign.status };
+      const result: RedditTargetingUpdateResult = { campaignId, etag: campaign.etag, serviceStatus: campaign.status };
       logger.success(req, operation, startTime, { campaignId });
       res.json(result);
     } catch (error) {

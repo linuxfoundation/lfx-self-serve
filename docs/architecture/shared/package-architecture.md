@@ -51,6 +51,10 @@ The pure vote participation and result shaping live in `utils/vote-participation
 
 `@lfx-one/shared/server` is the separate public entry point for Node schema consumers. It exports validation and neutral document/ranking helpers without loading the browser `utils` barrel. The root and browser category barrels must not re-export it.
 
+### Campaign-only code stays out of the eager barrels
+
+The `utils` and `constants` category barrels are on the app's eager path, so every file they re-export counts against the initial bundle's 4 MB budget once any screen imports the barrel. Campaign-only shared utils and constants that would push the initial bundle over that budget are not re-exported from those barrels: the campaigns screens and the server deep-import them (`@lfx-one/shared/utils/<file>.utils`, `@lfx-one/shared/constants/<file>.constants`), so they land in the lazy campaigns chunk (linuxfoundation/lfx-self-serve#7522). Their types still go in the `interfaces` barrel, which costs nothing at runtime. This is a third sanctioned case for deep imports.
+
 ## What Goes Where
 
 ### Interfaces (`interfaces/`)

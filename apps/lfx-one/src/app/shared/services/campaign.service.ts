@@ -120,6 +120,7 @@ import {
   RedditTargetingUpdateRequest,
   LinkedInTargetingUpdateRequest,
   LinkedInTargetingUpdateResult,
+  RedditTargetingUpdateResult,
   GoogleAdsAudienceReadType,
   GoogleAdsAudiencesResult,
   GoogleAdsSharedNegativeKeywordListsResult,
@@ -1295,10 +1296,10 @@ export class CampaignService {
   }
 
   /** Change a live Reddit campaign's targeting (#7525): only the members in `redditTargeting`, with the read's ETag as If-Match. */
-  public updateRedditCampaignTargeting(params: RedditTargetingUpdateParams): Observable<LinkedInTargetingUpdateResult> {
+  public updateRedditCampaignTargeting(params: RedditTargetingUpdateParams): Observable<RedditTargetingUpdateResult> {
     const { projectSlug, briefId, campaignId, redditTargeting, etag } = params;
     const body: RedditTargetingUpdateRequest = { briefId, etag, platform: REDDIT_TARGETING_UPDATE_PLATFORM, redditTargeting };
-    return this.http.patch<LinkedInTargetingUpdateResult>(`/api/campaigns/${encodeURIComponent(campaignId)}/targeting`, body, {
+    return this.http.patch<RedditTargetingUpdateResult>(`/api/campaigns/${encodeURIComponent(campaignId)}/targeting`, body, {
       params: new HttpParams().set('project', projectSlug),
     });
   }

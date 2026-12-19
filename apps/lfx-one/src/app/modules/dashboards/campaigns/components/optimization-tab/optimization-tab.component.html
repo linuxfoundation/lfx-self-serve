@@ -501,10 +501,12 @@
                       type="button"
                       (click)="toggleRedditTargetingEditor(row.campaign.id)"
                       [id]="'campaign-rd-targeting-edit-' + row.campaign.id"
-                      [disabled]="redditTargetingReasons()[row.campaign.id] !== '' && !redditTargetingEditorOpen()[row.campaign.id]"
+                      [disabled]="
+                        (redditTargetingReasons()[row.campaign.id] !== '' && !redditTargetingEditorOpen()[row.campaign.id]) ||
+                        !!redditTargetingPending()[row.campaign.id]
+                      "
                       [attr.aria-expanded]="!!redditTargetingEditorOpen()[row.campaign.id]"
                       [attr.aria-controls]="redditTargetingEditorOpen()[row.campaign.id] ? 'campaign-rd-targeting-panel-' + row.campaign.id : null"
-                      [attr.title]="redditTargetingReasons()[row.campaign.id] || null"
                       [attr.aria-describedby]="redditTargetingReasons()[row.campaign.id] ? 'campaign-rd-targeting-unavailable-' + row.campaign.id : null"
                       [attr.aria-label]="'Change targeting for ' + row.campaign.campaign_name"
                       class="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
@@ -696,6 +698,7 @@
                   [campaignId]="row.campaign.id"
                   [campaignName]="row.campaign.campaign_name"
                   [lookupEnabled]="redditTargetingLookupEnabled()"
+                  (pendingChange)="redditTargetingPendingChange(row.campaign.id, $event)"
                   (saved)="redditTargetingSaved(row.campaign.id, $event)"
                   (cancelEdit)="cancelRedditTargetingEditor(row.campaign.id)" />
               }

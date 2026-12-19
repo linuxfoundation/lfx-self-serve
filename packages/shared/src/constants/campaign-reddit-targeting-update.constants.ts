@@ -49,6 +49,10 @@ export const REDDIT_TARGETING_UPDATE_EXCLUDED_DIFFER_WARNING =
 export const REDDIT_TARGETING_UPDATE_NOTE =
   'Each list you change replaces what the campaign targets on Reddit. Lists you leave as they are are not sent. Communities and interests go to the community ad group; locations go to every ad group.';
 
+/** Under each location box: what the campaign holds shows and can be removed, but only countries can be added here. */
+export const REDDIT_TARGETING_UPDATE_LOCATIONS_NOTE =
+  'Regions, cities and DMAs already on the campaign show here and can be removed, but only countries can be added in this panel.';
+
 /** The confirm step's warning. */
 export const REDDIT_TARGETING_UPDATE_CONFIRM_WARNING = 'This changes a live campaign and can widen or narrow who sees its ads.';
 

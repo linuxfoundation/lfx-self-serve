@@ -60,6 +60,7 @@
             [sent]="geolocations()"
             [excluded]="excludedGeolocations()"
             emptyNote="Keep at least one location: Reddit cannot clear them." />
+          <p class="text-xs text-gray-500" [attr.data-testid]="'reddit-targeting-update-geolocations-note-' + campaignId()">{{ locationsNote }}</p>
         } @else {
           <p class="text-xs font-medium text-gray-700">Locations</p>
           <p class="text-xs text-gray-900">{{ start.draft.geolocations.join(', ') || 'None' }}</p>
@@ -73,6 +74,7 @@
       <div class="flex flex-col gap-2" [attr.data-testid]="'reddit-targeting-update-excluded-' + campaignId()">
         @if (start.members.excluded_geolocations.editable) {
           <lfx-reddit-geo-targets label="Excluded locations" [(geoTargets)]="excludedGeolocations" [sent]="excludedGeolocations()" [emptyNote]="null" />
+          <p class="text-xs text-gray-500" [attr.data-testid]="'reddit-targeting-update-excluded-note-' + campaignId()">{{ locationsNote }}</p>
         } @else {
           <p class="text-xs font-medium text-gray-700">Excluded locations</p>
           <p class="text-xs text-gray-900">{{ start.draft.excludedGeolocations.join(', ') || 'None' }}</p>

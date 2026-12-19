@@ -132,4 +132,28 @@ describe('CampaignController Reddit targeting (#7525)', () => {
     expect(fieldOf(next)).toBe(field);
     if (status === undefined) expect(res.json).toHaveBeenCalledWith(answer);
   });
+
+  it.each<[string, 'read' | 'write', MicroserviceError]>([
+    [
+      "campaign-service's 400 for a Reddit body on a LinkedIn row",
+      'write',
+      new MicroserviceError('a linkedin-ads campaign takes targeting and geo_targets, not reddit_targeting', 400, 'BAD_REQUEST', {
+        operation: 'update_reddit_campaign_targeting',
+        service: 'campaign_service',
+      }),
+    ],
+    [
+      "campaign-service's 403 on a Reddit write",
+      'write',
+      new MicroserviceError('forbidden', 403, 'FORBIDDEN', { operation: 'x', service: 'campaign_service' }),
+    ],
+    ["campaign-service's 403 on a Reddit read", 'read', new MicroserviceError('forbidden', 403, 'FORBIDDEN', { operation: 'x', service: 'campaign_service' })],
+  ])('passes %s on unchanged', async (_label, kind, upstream) => {
+    updateRedditCampaignTargeting.mockRejectedValue(upstream);
+    getCampaignTargeting.mockRejectedValue(upstream);
+
+    const next = kind === 'write' ? await send(VALID) : (await read({ project: 'tlf', briefId: BRIEF, platform: 'reddit-ads' })).next;
+
+    expect(next).toHaveBeenCalledWith(upstream);
+  });
 });

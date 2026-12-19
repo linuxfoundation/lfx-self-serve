@@ -5,7 +5,11 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, DestroyRef, inject, input, OnInit, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ButtonComponent } from '@components/button/button.component';
-import { REDDIT_TARGETING_UPDATE_CONFIRM_WARNING, REDDIT_TARGETING_UPDATE_NOTE } from '@lfx-one/shared/constants/campaign-reddit-targeting-update.constants';
+import {
+  REDDIT_TARGETING_UPDATE_CONFIRM_WARNING,
+  REDDIT_TARGETING_UPDATE_LOCATIONS_NOTE,
+  REDDIT_TARGETING_UPDATE_NOTE,
+} from '@lfx-one/shared/constants/campaign-reddit-targeting-update.constants';
 import type {
   RedditTargetingListsDraft,
   RedditTargetingReadState,
@@ -58,10 +62,13 @@ export class RedditTargetingUpdateFormComponent implements OnInit {
 
   /** A change landed: the row's new ETag, for the parent's next write on the row. */
   public readonly saved = output<string | undefined>();
+  /** A change was sent (`true`) or settled (`false`): the parent keeps the panel open and the row's other writes held meanwhile. */
+  public readonly pendingChange = output<boolean>();
   public readonly cancelEdit = output<void>();
 
   protected readonly note = REDDIT_TARGETING_UPDATE_NOTE;
   protected readonly confirmWarning = REDDIT_TARGETING_UPDATE_CONFIRM_WARNING;
+  protected readonly locationsNote = REDDIT_TARGETING_UPDATE_LOCATIONS_NOTE;
 
   protected readonly read = signal<RedditTargetingReadState>({ status: 'loading', start: null, message: '' });
   protected readonly lists = signal<RedditTargetingListsDraft>({ subreddits: [], interests: [] });
@@ -102,6 +109,12 @@ export class RedditTargetingUpdateFormComponent implements OnInit {
 
   /** The read in flight, cancelled by a newer one so an older answer can never replace it. */
   private readSubscription: Subscription | null = null;
+  /** Set once the panel is gone: a write that settles after it emits nothing and reads nothing. */
+  private destroyed = false;
+
+  public constructor() {
+    this.destroyRef.onDestroy(() => (this.destroyed = true));
+  }
 
   public ngOnInit(): void {
     // Inputs are not readable in a field initializer; the panel is created fresh on each opening, so each opening reads.
@@ -113,6 +126,7 @@ export class RedditTargetingUpdateFormComponent implements OnInit {
     this.readSubscription?.unsubscribe();
     this.confirming.set(false);
     this.attempted.set(false);
+    this.outcome.set(null);
     this.read.set({ status: 'loading', start: null, message: '' });
     this.readSubscription = this.campaignService
       .getRedditCampaignTargeting(this.projectSlug(), this.briefId(), this.campaignId())
@@ -148,6 +162,7 @@ export class RedditTargetingUpdateFormComponent implements OnInit {
     const redditTargeting = redditTargetingUpdateBody(start, this.draft());
     const campaignName = this.campaignName();
     this.pending.set(true);
+    this.pendingChange.emit(true);
     this.outcome.set(null);
     // `take(1)`, not `takeUntilDestroyed`: closing the panel or switching tabs must not abort a write against live spend.
     // The toast carries the outcome past the panel.
@@ -168,8 +183,11 @@ export class RedditTargetingUpdateFormComponent implements OnInit {
             detail: 'Reddit now targets the lists you saved.',
             life: 5000,
           });
+          if (this.destroyed) return;
           this.pending.set(false);
+          // The ETag first, while the parent still holds the row: its next write needs it.
           this.saved.emit(result.etag);
+          this.pendingChange.emit(false);
           this.loadLiveTargeting();
         },
         error: (err: unknown) => {
@@ -180,7 +198,9 @@ export class RedditTargetingUpdateFormComponent implements OnInit {
             detail: outcome.message,
             sticky: true,
           });
+          if (this.destroyed) return;
           this.pending.set(false);
+          this.pendingChange.emit(false);
           this.confirming.set(false);
           this.outcome.set(outcome);
         },
@@ -191,6 +211,7 @@ export class RedditTargetingUpdateFormComponent implements OnInit {
     this.lists.set({ subreddits: [...start.draft.communities], interests: [...start.draft.interests] });
     this.geolocations.set([...start.draft.geolocations]);
     this.excludedGeolocations.set([...start.draft.excludedGeolocations]);
+    this.outcome.set(null);
     this.read.set({ status: 'loaded', start, message: '' });
   }
 }

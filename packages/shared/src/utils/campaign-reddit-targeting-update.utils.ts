@@ -70,18 +70,22 @@ function entryOf(member: RedditTargetingUpdateMember, raw: string): string {
   return redditTargetingLocationEntry(raw);
 }
 
-/** The key two entries are the same by: communities and interests ignore case, as campaign-service matches them. */
+/**
+ * The key two entries are the same by: communities ignore case, as campaign-service drops case-insensitive duplicates;
+ * interests are compared exactly, since campaign-service drops exact duplicates only; locations are upper-cased already.
+ */
 function keyOf(member: RedditTargetingUpdateMember, raw: string): string {
-  return entryOf(member, raw).toLowerCase();
+  const entry = entryOf(member, raw);
+  return member === 'communities' ? entry.toLowerCase() : entry;
 }
 
-/** `values` as `member` sends them: each normalized, blanks dropped, case-insensitive repeats dropped (first kept). */
+/** `values` as `member` sends them: each normalized, blanks dropped, repeats ({@link keyOf}) dropped (first kept). */
 export function redditTargetingMemberValues(member: RedditTargetingUpdateMember, values: readonly string[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const raw of values) {
     const entry = entryOf(member, raw);
-    const key = entry.toLowerCase();
+    const key = keyOf(member, entry);
     if (entry === '' || seen.has(key)) continue;
     seen.add(key);
     out.push(entry);

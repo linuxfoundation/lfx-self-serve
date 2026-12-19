@@ -104,6 +104,7 @@ describe('redditTargetingUpdateBody', () => {
     ['[] for a cleared interests list', {}, draft({ interests: [] }), { interests: [] }],
     ['[] for cleared excluded locations', { excluded_geolocations: ['FR'] }, draft(), { excluded_geolocations: [] }],
     ['never a non-editable member', { communities_editable: false }, draft({ communities: ['rust'] }), {}],
+    ['interests deduplicated exactly, not by case', {}, draft({ interests: ['Tech_v3', 'tech_v3', 'tech_v3'] }), { interests: ['Tech_v3', 'tech_v3'] }],
     ['communities without r/ and repeats', {}, draft({ communities: ['r/rust', 'Rust', ' golang '] }), { communities: ['rust', 'golang'] }],
   ])('sends %s', (_label, overrides, edited, body) => {
     expect(redditTargetingUpdateBody(start(overrides), edited)).toEqual(body);

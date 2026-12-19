@@ -67,7 +67,9 @@ describe('RedditTargetingUpdateFormComponent', () => {
 
   it('opens on the live read, locks a non-editable member, and sends only the changed member after confirming', () => {
     const saved = vi.fn();
+    const pendingChange = vi.fn();
     fixture.componentInstance.saved.subscribe(saved);
+    fixture.componentInstance.pendingChange.subscribe(pendingChange);
     fixture.detectChanges();
 
     expect(getRedditCampaignTargeting).toHaveBeenCalledWith('tlf', 'b-1', 'c-1');
@@ -89,6 +91,7 @@ describe('RedditTargetingUpdateFormComponent', () => {
       etag: '"4"',
     });
     expect(saved).toHaveBeenCalledWith('"5"');
+    expect(pendingChange.mock.calls).toEqual([[true], [false]]);
     expect(getRedditCampaignTargeting).toHaveBeenCalledTimes(2);
   });
 

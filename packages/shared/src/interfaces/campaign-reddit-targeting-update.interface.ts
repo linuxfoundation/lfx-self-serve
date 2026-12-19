@@ -78,6 +78,15 @@ export interface RedditTargetingUpdateParams {
   etag: string;
 }
 
+/** The BFF's answer to a confirmed Reddit targeting change. */
+export interface RedditTargetingUpdateResult {
+  campaignId: string;
+  /** The row's NEW ETag: the next write on the row needs it. */
+  etag?: string;
+  /** The row's status, which a targeting change leaves as found. */
+  serviceStatus: string;
+}
+
 /** What the panel edits: one list per member, as the panel holds them. */
 export interface RedditTargetingUpdateDraft {
   communities: string[];

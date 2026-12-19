@@ -329,6 +329,11 @@ export class OptimizationTabComponent implements OnInit {
   /** Which Reddit rows have their targeting panel (`lfx-reddit-targeting-update-form`, #7525) open. */
   protected readonly redditTargetingEditorOpen = signal<Record<string, boolean>>({});
   /**
+   * Which Reddit rows have a targeting change in flight, as the panel reports it (`pendingChange`). While set the panel
+   * cannot be closed and the row's other writes wait, as for a LinkedIn targeting change.
+   */
+  protected readonly redditTargetingPending = signal<Record<string, boolean>>({});
+  /**
    * Each Reddit row offering **Change targeting**, by campaign id, with why it is unavailable (`''` when it is not):
    * only while the deployment turns it on. A computed, as the rows are, so the template reads no method.
    */
@@ -547,6 +552,7 @@ export class OptimizationTabComponent implements OnInit {
     const bidPending = this.bidPending();
     const adSetPending = this.adSetPending();
     const linkedInTargetingPending = this.linkedInTargetingPending();
+    const redditTargetingPending = this.redditTargetingPending();
     const schedulePending = this.schedulePending();
     const rows = this.campaignRows();
     if (rows === null) {
@@ -570,7 +576,7 @@ export class OptimizationTabComponent implements OnInit {
       if (adSetPending[row.campaign.id]) {
         working.push(`Changing an ad set of ${row.campaign.campaign_name}`);
       }
-      if (linkedInTargetingPending[row.campaign.id]) {
+      if (linkedInTargetingPending[row.campaign.id] || redditTargetingPending[row.campaign.id]) {
         working.push(`Changing the targeting of ${row.campaign.campaign_name}`);
       }
       if (schedulePending[row.campaign.id]) {
@@ -856,6 +862,7 @@ export class OptimizationTabComponent implements OnInit {
     const confirmedBids = this.confirmedBid();
     const adSetPending = this.adSetPending();
     const linkedInTargetingPending = this.linkedInTargetingPending();
+    const redditTargetingPending = this.redditTargetingPending();
     const linkedInTargetingEnabled = this.linkedInTargetingEnabled();
     const schedulePending = this.schedulePending();
     const scheduleFlags = { linkedIn: this.linkedInScheduleUpdateEnabled(), reddit: this.redditScheduleUpdateEnabled() };
@@ -914,7 +921,8 @@ export class OptimizationTabComponent implements OnInit {
       const adSetBusy = adSetPending[campaign.id] !== undefined;
       // One flag for "another targeting or end-date lever is out on this row" (LinkedIn targeting, or a LinkedIn or Reddit
       // end date), each blocking the other writes.
-      const scheduleBusy = !!schedulePending[campaign.id];
+      // A Reddit targeting change (#7525) holds the same writes a LinkedIn one does.
+      const scheduleBusy = !!schedulePending[campaign.id] || !!redditTargetingPending[campaign.id];
       const linkedInTargetingBusy = !!linkedInTargetingPending[campaign.id] || scheduleBusy;
       const schedulePlatform = campaignScheduleUpdatePlatform(campaign.platform, scheduleFlags);
       const scheduleUnavailableReason = schedulePlatform === null ? '' : campaignScheduleUpdateUnavailableReason(schedulePlatform, campaign, status);
@@ -989,7 +997,12 @@ export class OptimizationTabComponent implements OnInit {
         scheduleUnavailableReason,
         scheduleBlockedReason: linkedInScheduleUpdateBlockedReason(
           conflicted,
-          pendingDirection !== undefined || !!budgetPending[campaign.id] || !!bidPending[campaign.id] || adSetBusy || !!linkedInTargetingPending[campaign.id]
+          pendingDirection !== undefined ||
+            !!budgetPending[campaign.id] ||
+            !!bidPending[campaign.id] ||
+            adSetBusy ||
+            !!linkedInTargetingPending[campaign.id] ||
+            !!redditTargetingPending[campaign.id]
         ),
       };
     });
@@ -1866,6 +1879,9 @@ export class OptimizationTabComponent implements OnInit {
 
   /** Opens or closes one Reddit row's targeting panel (#7525). The panel owns its read, its write and their outcome. */
   protected toggleRedditTargetingEditor(campaignId: string): void {
+    if (this.redditTargetingPending()[campaignId]) {
+      return;
+    }
     if (this.redditTargetingEditorOpen()[campaignId]) {
       this.redditTargetingEditorOpen.update((open) => this.omitKeys(open, [campaignId]));
       return;
@@ -1878,8 +1894,16 @@ export class OptimizationTabComponent implements OnInit {
 
   /** The Reddit panel's Cancel: closes it and returns focus to the row's disclosure button. */
   protected cancelRedditTargetingEditor(campaignId: string): void {
+    if (this.redditTargetingPending()[campaignId]) {
+      return;
+    }
     this.returnFocusToDisclosure(`campaign-rd-targeting-edit-${campaignId}`, `campaign-rd-targeting-panel-${campaignId}`);
     this.redditTargetingEditorOpen.update((open) => this.omitKeys(open, [campaignId]));
+  }
+
+  /** The Reddit panel's write started or settled: held here so the panel stays open and the row's other writes wait. */
+  protected redditTargetingPendingChange(campaignId: string, pending: boolean): void {
+    this.redditTargetingPending.update((p) => (pending ? { ...p, [campaignId]: true } : this.omitKeys(p, [campaignId])));
   }
 
   /** A Reddit targeting change landed: the row's new ETag is the one its next write needs, as after a LinkedIn change. */
@@ -2544,6 +2568,7 @@ export class OptimizationTabComponent implements OnInit {
       this.bidPending()[id] ||
       this.adSetPending()[id] ||
       this.linkedInTargetingPending()[id] ||
+      this.redditTargetingPending()[id] ||
       this.schedulePending()[id]
     );
   }
