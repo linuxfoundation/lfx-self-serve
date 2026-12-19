@@ -739,11 +739,10 @@
                   [rowEtag]="row.latestEtag"
                   [pending]="!!redditTargetingPending()[row.campaign.id]"
                   [blockedReason]="redditTargetingBlockedReasons()[row.campaign.id] ?? ''"
-                  [outcome]="redditTargetingOutcome()[row.campaign.id] ?? null"
+                  [outcome]="redditTargetingOutcomes()[row.campaign.id] ?? null"
                   [savedCount]="redditTargetingSaves()[row.campaign.id] ?? 0"
                   (submitTargeting)="changeRedditTargeting(row, $event)"
                   (dismissOutcome)="dismissRedditTargetingOutcome(row.campaign.id)"
-                  (readLoaded)="redditTargetingRead(row, $event)"
                   (cancelEdit)="cancelRedditTargetingEditor(row.campaign.id)" />
               }
               @if (scheduleEditorOpen()[row.campaign.id] && row.schedulePlatform; as schedulePlatform) {

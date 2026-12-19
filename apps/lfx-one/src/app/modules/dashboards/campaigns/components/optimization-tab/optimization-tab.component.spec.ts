@@ -42,6 +42,7 @@ import {
   campaignResumeRefusedAdoptedMessage,
   campaignResumeRefusedMessage,
 } from '@lfx-one/shared/constants';
+import { REDDIT_TARGETING_UPDATE_CONFLICT_MESSAGE } from '@lfx-one/shared/constants/campaign-reddit-targeting-update.constants';
 import {
   BriefMetrics,
   BriefMetricsActionItem,
@@ -4273,6 +4274,8 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
     expect(form.rowEtag()).toBe('"4"');
     expect(form.savedCount()).toBe(1);
     expect(form.pending()).toBe(false);
+    // Reddit's keyword revision fingerprints the whole ad-group targeting, so open keyword panels re-read it.
+    expect(Object.values(TestBed.inject(CampaignKeywordTargetingService).settledWrites())).toEqual([1]);
   });
 
   it('refuses a second Reddit targeting change while the row has a write out, and holds the keyword levers meanwhile', () => {
@@ -4297,7 +4300,7 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
     expect(keywords.isWriteHeld('tlf', 'c-1')).toBe(false);
   });
 
-  it("marks the row conflicted on a Reddit 412 and clears it once the panel's reload reads the live targeting", () => {
+  it('holds the row on a Reddit 412 until Refresh campaigns, whatever the panel re-reads', () => {
     updateRedditCampaignTargeting.mockReturnValue(
       throwError(() => new HttpErrorResponse({ status: 412, error: { error: 'etag mismatch', code: 'PRECONDITION_FAILED' } }))
     );
@@ -4310,25 +4313,18 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
     fixture.detectChanges();
 
     expect(form.pending()).toBe(false);
-    expect(form.outcome()?.state).toBe('conflict');
+    expect(form.outcome()).toEqual({ state: 'conflict', message: REDDIT_TARGETING_UPDATE_CONFLICT_MESSAGE });
     expect(form.blockedReason()).not.toBe('');
 
-    // Neither an older read nor one taken while a keyword write of the campaign is held reconciles the row.
-    form.readLoaded.emit('"2"');
-    const keywords = TestBed.inject(CampaignNegativeKeywordsService);
-    keywords.reserve('tlf', 'c-1');
-    form.readLoaded.emit('"5"');
-    fixture.detectChanges();
-    keywords.release('tlf', 'c-1');
+    // Reload targeting re-reads for display only: it neither dismisses the conflict nor frees the row.
+    form.dismissOutcome.emit();
     fixture.detectChanges();
     expect(form.outcome()?.state).toBe('conflict');
     expect(form.blockedReason()).not.toBe('');
 
-    form.readLoaded.emit('"5"');
-    fixture.detectChanges();
-    expect(form.blockedReason()).toBe('');
-    expect(form.rowEtag()).toBe('"5"');
+    render([doc({ platform: 'reddit-ads', version: 4, etag: '"4"' })]);
     expect(form.outcome()).toBeNull();
+    expect(form.blockedReason()).toBe('');
   });
 
   it('frees the row when the brief changes while a targeting change is in flight', () => {

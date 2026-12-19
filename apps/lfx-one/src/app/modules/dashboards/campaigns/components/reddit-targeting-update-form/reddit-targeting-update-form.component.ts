@@ -75,8 +75,6 @@ export class RedditTargetingUpdateFormComponent implements OnInit {
 
   /** Save was confirmed: the changed members and the read's ETag, for the parent to send. */
   public readonly submitTargeting = output<RedditTargetingUpdateSubmission>();
-  /** A read of the live targeting LOADED, with its ETag: the parent reconciles the row (a 412 conflict ends there). */
-  public readonly readLoaded = output<string>();
   /** The panel reads the targeting again, so the parent's kept outcome no longer describes what is shown. */
   public readonly dismissOutcome = output<void>();
   public readonly cancelEdit = output<void>();
@@ -149,7 +147,10 @@ export class RedditTargetingUpdateFormComponent implements OnInit {
     this.loadLiveTargeting();
   }
 
-  /** Try again, Reload targeting: reads the targeting again, so the kept outcome no longer applies. */
+  /**
+   * Try again, Reload targeting: reads the targeting again for display. The parent drops a kept failure but keeps a
+   * conflict, which only Refresh campaigns ends.
+   */
   protected reload(): void {
     this.dismissOutcome.emit();
     this.loadLiveTargeting();
@@ -203,6 +204,5 @@ export class RedditTargetingUpdateFormComponent implements OnInit {
     this.geolocations.set([...start.draft.geolocations]);
     this.excludedGeolocations.set([...start.draft.excludedGeolocations]);
     this.read.set({ status: 'loaded', start, message: '' });
-    this.readLoaded.emit(start.etag);
   }
 }

@@ -59,9 +59,8 @@ export const REDDIT_TARGETING_UPDATE_CONFIRM_WARNING = 'This changes a live camp
 /** Shown when nothing was changed and Save is pressed. */
 export const REDDIT_TARGETING_UPDATE_NO_CHANGE = 'Nothing has changed. Change a list before saving.';
 
-/** A 412: the campaign changed since the panel read it. */
-export const REDDIT_TARGETING_UPDATE_CONFLICT_MESSAGE =
-  'The campaign changed since this panel read its targeting. Reload the targeting, then make the change again.';
+/** A 412 or 428: the campaign changed since it was loaded. Only Refresh campaigns re-reads its status and validator. */
+export const REDDIT_TARGETING_UPDATE_CONFLICT_MESSAGE = 'This campaign changed since it was loaded. Select Refresh campaigns before changing its targeting.';
 
 /** A keyword add or removal, or a negative keyword write, of the campaign is in flight: it holds the same ad-group lock. */
 export const REDDIT_TARGETING_UPDATE_KEYWORD_BUSY_REASON = 'A keyword change to this campaign is still in progress. Change the targeting once it finishes.';

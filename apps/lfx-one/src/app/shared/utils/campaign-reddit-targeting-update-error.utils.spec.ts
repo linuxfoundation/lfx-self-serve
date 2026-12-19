@@ -21,6 +21,11 @@ describe('redditTargetingUpdateFailureOutcome', () => {
       httpError(412, { error: 'etag mismatch', code: 'PRECONDITION_FAILED' }),
       { state: 'conflict', message: REDDIT_TARGETING_UPDATE_CONFLICT_MESSAGE },
     ],
+    [
+      'a 428',
+      httpError(428, { error: 'If-Match required', code: 'PRECONDITION_REQUIRED' }),
+      { state: 'conflict', message: REDDIT_TARGETING_UPDATE_CONFLICT_MESSAGE },
+    ],
     ["campaign-service's 400, verbatim", httpError(400, { error: 'unknown interest', code: 'BAD_REQUEST' }), { state: 'failed', message: 'unknown interest' }],
     ['a partially applied 503, verbatim', httpError(503, { error: PARTIAL, code: 'SERVICE_UNAVAILABLE' }), { state: 'unconfirmed', message: PARTIAL }],
     ['no answer, with the verify advice', httpError(0, null), { state: 'unconfirmed', message: REDDIT_TARGETING_UPDATE_OUTCOME_UNCONFIRMED }],

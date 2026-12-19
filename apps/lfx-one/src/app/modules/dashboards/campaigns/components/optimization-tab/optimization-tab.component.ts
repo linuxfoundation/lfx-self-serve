@@ -370,6 +370,14 @@ export class OptimizationTabComponent implements OnInit {
   protected readonly redditTargetingPending = signal<Record<string, boolean>>({});
   /** The last failed or unconfirmed Reddit targeting change per row, kept here so a list refresh that rebuilds the panel keeps it. */
   protected readonly redditTargetingOutcome = signal<Partial<Record<string, RedditTargetingUpdateOutcome>>>({});
+  /**
+   * The outcome each Reddit panel shows: the kept one, but a conflict only while its row is still conflicted, so it goes
+   * once Refresh campaigns has proved the row moved on.
+   */
+  protected readonly redditTargetingOutcomes = computed<Partial<Record<string, RedditTargetingUpdateOutcome>>>(() => {
+    const conflicted = this.conflictedCampaignIds();
+    return Object.fromEntries(Object.entries(this.redditTargetingOutcome()).filter(([id, outcome]) => outcome?.state !== 'conflict' || conflicted.has(id)));
+  });
   /** How many Reddit targeting changes have landed per row: the open panel reloads the live targeting when it moves. */
   protected readonly redditTargetingSaves = signal<Partial<Record<string, number>>>({});
   /**
@@ -2110,7 +2118,7 @@ export class OptimizationTabComponent implements OnInit {
     if (this.redditTargetingReasons()[campaignId] !== '') {
       return;
     }
-    this.redditTargetingOutcome.update((o) => this.omitKeys(o, [campaignId]));
+    this.dismissRedditTargetingOutcome(campaignId);
     this.redditTargetingEditorOpen.update((open) => ({ ...open, [campaignId]: true }));
   }
 
@@ -2124,42 +2132,13 @@ export class OptimizationTabComponent implements OnInit {
   }
 
   /**
-   * The Reddit panel read the live targeting: campaign-service's answer is the row's current version, so after a 412 the
-   * row is no longer conflicted, its kept conflict message goes, and its next write needs this ETag. Only for a successful
-   * read (the panel never reports a read that started or failed), and never while another write on the row is out, a
-   * keyword write of the campaign is held or in flight, or a hold keeps its validator unknown. Never an older read: the
-   * read must be at least as new as every ETag the row knows, the rendered one, the live overlay and the index's.
+   * Clears a Reddit row's kept outcome when its panel reloads the live targeting, except a conflict: a targeting read
+   * re-reads neither the row's status nor its validator, so only Refresh campaigns ends it (`redditTargetingOutcomes`).
    */
-  protected redditTargetingRead(row: CampaignRow, etag: string): void {
-    const id = row.campaign.id;
-    if (this.rowWriteInFlight(id) || this.validatorHolds.has(id) || this.negativeKeywordsService.isWriteHeld(this.projectSlug(), id)) {
-      return;
-    }
-    const read = campaignEtagVersion(etag);
-    const current = this.campaignRows()?.find((candidate) => candidate.campaign.id === id);
-    const known = [row.latestEtag, this.toggledEtag()[id], current?.latestEtag, current?.campaign.etag].map((known) => campaignEtagVersion(known));
-    if (read === null || known.some((version) => version !== null && version > read)) {
-      return;
-    }
-    this.conflictedCampaignIds.update((ids) => {
-      if (!ids.has(id)) {
-        return ids;
-      }
-      const next = new Set(ids);
-      next.delete(id);
-      return next;
-    });
-    if (this.redditTargetingOutcome()[id]?.state === 'conflict') {
-      this.redditTargetingOutcome.update((o) => this.omitKeys(o, [id]));
-    }
-    this.toggledEtag.update((e) => ({ ...e, [id]: etag }));
-    if (this.listReadInFlight) {
-      this.etagsWrittenDuringRead.add(id);
-    }
-  }
-
-  /** Clears a Reddit row's kept outcome when its panel reloads the live targeting. */
   protected dismissRedditTargetingOutcome(campaignId: string): void {
+    if (this.redditTargetingOutcome()[campaignId]?.state === 'conflict') {
+      return;
+    }
     this.redditTargetingOutcome.update((o) => this.omitKeys(o, [campaignId]));
   }
 
@@ -2219,8 +2198,10 @@ export class OptimizationTabComponent implements OnInit {
             detail: 'Reddit now targets the communities, interests and locations you saved.',
             life: 5000,
           });
-          // Released whatever the context: the hold is keyed by (project, campaign), not by this tab.
+          // Released whatever the context: the hold is keyed by (project, campaign), not by this tab. The change moved
+          // the ad group's targeting, so every open keyword panel's revision is stale.
           this.negativeKeywordsService.release(projectSlug, id);
+          this.keywordTargetingService.invalidateRevision(projectSlug, id);
           if (dispatchedIn !== this.contextGeneration) {
             return;
           }
@@ -2243,6 +2224,10 @@ export class OptimizationTabComponent implements OnInit {
             sticky: true,
           });
           this.negativeKeywordsService.release(projectSlug, id);
+          // An unconfirmed change (no answer, any 5xx) may have applied, so the keyword revisions are stale as after a success.
+          if (outcome.state === 'unconfirmed') {
+            this.keywordTargetingService.invalidateRevision(projectSlug, id);
+          }
           if (dispatchedIn !== this.contextGeneration) {
             return;
           }
