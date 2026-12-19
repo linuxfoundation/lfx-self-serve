@@ -3,7 +3,6 @@
 
 import {
   META_AD_NOT_RANKED,
-  META_AD_RANKING_CLASSES,
   META_AD_RANKING_LABELS,
   META_AD_REVIEW_ACTIONS,
   META_AD_REVIEW_MAX_REASONS,
@@ -14,6 +13,7 @@ import type {
   CampaignServiceMetaAd,
   CampaignServiceMetaDeliveryIssue,
   MetaAdListRow,
+  MetaAdRankingTone,
   MetaAdRankingsView,
   MetaAdRankingView,
   MetaAdReviewView,
@@ -187,19 +187,19 @@ export function metaAdReviewView(ad: Pick<CampaignServiceMetaAd, 'effective_stat
 /** One ranking in words. An absent one reads "Not ranked"; an unknown token is shown in words, in grey. */
 function ranking(name: string, value: unknown): MetaAdRankingView {
   if (typeof value !== 'string' || value === '') {
-    return { name, label: META_AD_NOT_RANKED, className: META_AD_RANKING_CLASSES.none };
+    return { name, label: META_AD_NOT_RANKED, tone: 'none' };
   }
   const label = META_AD_RANKING_LABELS[value] ?? adReviewReasonLabel(value);
-  let className: string = META_AD_RANKING_CLASSES.none;
+  let tone: MetaAdRankingTone = 'none';
   if (value === 'ABOVE_AVERAGE') {
-    className = META_AD_RANKING_CLASSES.above;
+    tone = 'above';
   } else if (value === 'AVERAGE') {
-    className = META_AD_RANKING_CLASSES.average;
+    tone = 'average';
   } else if (value in META_AD_RANKING_LABELS && value.startsWith('BELOW_AVERAGE')) {
     // Only Meta's known below-average tokens; a new one keeps the neutral grey of an unknown token.
-    className = META_AD_RANKING_CLASSES.below;
+    tone = 'below';
   }
-  return { name, label, className };
+  return { name, label, tone };
 }
 
 /** Meta's three ad rankings (#919) in words; `reported` is false when Meta sent none (too few impressions, or an older campaign-service). */

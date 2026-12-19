@@ -967,8 +967,12 @@ export interface MetaAdRankingsView {
 export interface MetaAdRankingView {
   name: string;
   label: string;
-  className: string;
+  /** How the ranking reads, for its colour; the component maps it to a class, so Tailwind sees the class names. */
+  tone: MetaAdRankingTone;
 }
+
+/** A Meta ranking's tone (#919): `none` for an absent or unknown token. */
+export type MetaAdRankingTone = 'above' | 'average' | 'below' | 'none';
 
 /**
  * A display row as the ad-set panel binds it: the ids each action's `aria-describedby` points at,

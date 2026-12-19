@@ -135,7 +135,7 @@
                       @for (item of row.rankings.items; track item.name) {
                         <div class="flex gap-1">
                           <dt class="text-gray-500">{{ item.name }}:</dt>
-                          <dd [class]="item.className">{{ item.label }}</dd>
+                          <dd [class]="rankingToneClass[item.tone]">{{ item.label }}</dd>
                         </div>
                       }
                     </dl>

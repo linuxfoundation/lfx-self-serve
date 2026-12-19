@@ -14,6 +14,7 @@ import {
 import type {
   CampaignServiceMetaAds,
   MetaAdListRow,
+  MetaAdRankingTone,
   MetaAdSetCampaignEligibility,
   MetaAdSetPendingChange,
   MetaAdToggleChange,
@@ -74,6 +75,14 @@ export class MetaAdSetAdsComponent {
   protected readonly retryToken = signal(0);
   /** Persistent and empty until after first render, so its text is announced (see the ad-set panel's region). */
   private readonly liveRegionMounted = signal(false);
+
+  /** The colour of a Meta ranking (#919) by its tone; the class names live here so Tailwind keeps them. */
+  protected readonly rankingToneClass: Record<MetaAdRankingTone, string> = {
+    above: 'text-green-700',
+    average: 'text-gray-700',
+    below: 'text-amber-700',
+    none: 'text-gray-500',
+  };
 
   protected readonly rows: Signal<MetaAdListRow[]> = this.initRows();
   /** The reporting window the counters cover, as the read names it ("Last 30 days"), or `''` before a read. */

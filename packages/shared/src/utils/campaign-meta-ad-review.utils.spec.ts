@@ -153,18 +153,18 @@ describe('metaAdRankings', () => {
     expect(metaAdRankings({ quality_ranking: 'ABOVE_AVERAGE', engagement_rate_ranking: 'BELOW_AVERAGE_35', conversion_rate_ranking: 'NEW_TOKEN' })).toEqual({
       reported: true,
       items: [
-        { name: 'Quality', label: 'Above average', className: 'text-green-700' },
-        { name: 'Engagement', label: 'Below average (bottom 35%)', className: 'text-amber-700' },
-        { name: 'Conversion', label: 'New token', className: 'text-gray-500' },
+        { name: 'Quality', label: 'Above average', tone: 'above' },
+        { name: 'Engagement', label: 'Below average (bottom 35%)', tone: 'below' },
+        { name: 'Conversion', label: 'New token', tone: 'none' },
       ],
     });
     // An unknown below-average token is shown in words, in grey, not as a known warning.
     expect(metaAdRankings({ quality_ranking: 'BELOW_AVERAGE_NEW' }).items[0]).toEqual({
       name: 'Quality',
       label: 'Below average new',
-      className: 'text-gray-500',
+      tone: 'none',
     });
-    expect(metaAdRankings({ quality_ranking: 'UNKNOWN' }).items[0]).toEqual({ name: 'Quality', label: 'Not ranked yet', className: 'text-gray-500' });
+    expect(metaAdRankings({ quality_ranking: 'UNKNOWN' }).items[0]).toEqual({ name: 'Quality', label: 'Not ranked yet', tone: 'none' });
     expect(metaAdRankings({}).reported).toBe(false);
     expect(metaAdRankings({ conversion_rate_ranking: 'AVERAGE' })).toMatchObject({
       reported: true,
