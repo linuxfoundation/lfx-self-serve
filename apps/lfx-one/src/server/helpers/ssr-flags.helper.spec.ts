@@ -126,6 +126,19 @@ describe('resolveSsrFlags', () => {
     expect(isFlagEnabled).toHaveBeenCalledWith(req, MEETINGS_REDESIGN_FLAG, false, { key: 'anonymous-meeting-visitor', anonymous: true });
   });
 
+  it('evaluates the meetings flag for signed-in readers of the meetings docs only', async () => {
+    const req = request('/docs/meetings/dashboard');
+
+    expect(await resolveSsrFlags(req, user)).toEqual({ meetingsRedesign: true });
+    expect(isFlagEnabled).toHaveBeenCalledWith(req, MEETINGS_REDESIGN_FLAG, false, { key: 'pat', name: 'Pat Viewer', email: 'pat@example.org' });
+    isFlagEnabled.mockClear();
+
+    expect(await resolveSsrFlags(request('/docs/meetings/dashboard'), null)).toEqual({});
+    expect(await resolveSsrFlags(request('/docs/votes/faq'), user)).toEqual({});
+    expect(await resolveSsrFlags(request('/docs'), user)).toEqual({});
+    expect(isFlagEnabled).not.toHaveBeenCalled();
+  });
+
   it('skips other pages for signed-out visitors', async () => {
     expect(await resolveSsrFlags(request('/votes/123'), null)).toEqual({});
     expect(isFlagEnabled).not.toHaveBeenCalled();

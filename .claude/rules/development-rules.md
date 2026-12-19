@@ -151,7 +151,7 @@ Use a separate `docs(<section>)` commit for the docs change so it can be reviewe
 | `meetups`, `newsletters`, `formations`, `akrites`, `invite`, `mktg-os-agents`   | No section yet. If the change is user-visible, add an article under the closest existing topic, or propose a new topic in the PR. Topics are curated (see `docs-portal.md`), so do not create one silently. |
 | `auth-error`, `not-found`, `unavailable`, `docs`                                | None. System pages and the docs portal itself.                                                                                                                                                              |
 
-The table lists every module under `modules/` today. A dark-launched or flagged feature is not documented until it is generally available (see step 2). When you add a module or move a feature between modules, update this table in the same PR.
+The table lists every module under `modules/` today. A dark-launched or flagged feature is not documented until it is generally available (see step 2), except in an `index.<flag>.md` variant beside the article, which only readers with that flag on see (see [docs-portal.md](../../docs/architecture/frontend/docs-portal.md) § Flag-gated variants). When you add a module or move a feature between modules, update this table in the same PR.
 
 ## GitHub Issues
 
