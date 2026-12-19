@@ -9,6 +9,7 @@ import {
   redditTargetingListAddRefusal,
   redditTargetingListEntry,
   redditTargetingListHeld,
+  redditTargetingListHeldEntry,
   redditTargetingListsCapability,
   redditTargetingListsInEffect,
 } from './campaign-reddit-targeting-lists.utils';
@@ -82,5 +83,11 @@ describe('redditTargetingListAddRefusal', () => {
   it('matches held entries ignoring case', () => {
     expect(redditTargetingListHeld(['Technology'], 'interests', 'technology')).toBe(true);
     expect(redditTargetingListHeld(['r/Kubernetes'], 'subreddits', 'kubernetes')).toBe(true);
+  });
+
+  it('answers the held entry as the list stores it, or null (#7503)', () => {
+    expect(redditTargetingListHeldEntry(['TECHNOLOGY_V3'], 'interests', 'technology_v3')).toBe('TECHNOLOGY_V3');
+    expect(redditTargetingListHeldEntry(['r/Kubernetes'], 'subreddits', 'kubernetes')).toBe('r/Kubernetes');
+    expect(redditTargetingListHeldEntry(['Technology'], 'interests', 'gaming')).toBeNull();
   });
 });

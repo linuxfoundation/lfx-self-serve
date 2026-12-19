@@ -50,8 +50,16 @@ export function redditTargetingListEntry(key: RedditTargetingListKey, raw: strin
  * both lists. Held entries are read the same way first, since a brief may seed a subreddit with its `r/` prefix.
  */
 export function redditTargetingListHeld(entries: readonly string[], key: RedditTargetingListKey, entry: string): boolean {
+  return redditTargetingListHeldEntry(entries, key, entry) !== null;
+}
+
+/**
+ * The entry of `entries` that holds `entry` ({@link redditTargetingListHeld}), as the list stores it, or `null`. A pick
+ * keys its label by this, so a search answer `technology_v3` names a restored `TECHNOLOGY_V3` chip (#7503).
+ */
+export function redditTargetingListHeldEntry(entries: readonly string[], key: RedditTargetingListKey, entry: string): string | null {
   const needle = entry.toLowerCase();
-  return entries.some((held) => redditTargetingListEntry(key, held).toLowerCase() === needle);
+  return entries.find((held) => redditTargetingListEntry(key, held).toLowerCase() === needle) ?? null;
 }
 
 /**

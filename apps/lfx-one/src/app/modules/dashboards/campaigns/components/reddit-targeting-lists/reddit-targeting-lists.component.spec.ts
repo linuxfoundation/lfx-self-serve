@@ -63,5 +63,15 @@ describe('RedditTargetingListsComponent', () => {
     fixture.detectChanges();
     expect(lists().interests).toEqual(['Technology', 't5_42']);
     expect(query('reddit-targeting-lists-interests-t5_42')?.textContent).toContain('Gaming (t5_42)');
+
+    // A pick the list already holds in another case names the held chip (#7503).
+    (fixture.componentInstance as unknown as Record<string, (...args: unknown[]) => void>)['onPick']({
+      id: 'technology',
+      label: 'Tech (technology)',
+      entry: 'technology',
+    });
+    fixture.detectChanges();
+    expect(lists().interests).toEqual(['Technology', 't5_42']);
+    expect(query('reddit-targeting-lists-interests-Technology')?.textContent).toContain('Tech (technology)');
   });
 });
