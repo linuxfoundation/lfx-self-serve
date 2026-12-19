@@ -7438,6 +7438,45 @@ export class CampaignController {
   }
 
   /**
+   * A live LinkedIn campaign's targeting through campaign-service's `get-campaign-targeting` (lfx-v2-campaign-service#896),
+   * for the Optimize panel to open on (#7505). Gated exactly as the update it prefills: 404 while this deployment cannot
+   * send custom LinkedIn targeting. `?project=` the slug and `?briefId=` the brief UUID. campaign-service decides the rest
+   * (marketing ops only, LinkedIn only, whether the read can be sent back) and its status and message pass through.
+   */
+  public async getCampaignTargeting(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_targeting_read';
+    if (!canSetLinkedInTargeting()) {
+      next(this.monitorDisabledError(operation));
+      return;
+    }
+    const context = { operation, service: 'campaign_controller', path: req.path };
+    const campaignId = req.params['campaignId'];
+    if (!campaignId || !isCampaignServiceJobId(campaignId)) {
+      next(ServiceValidationError.forField('campaignId', 'campaignId must be a campaign UUID', context));
+      return;
+    }
+    const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
+    const briefId = typeof req.query['briefId'] === 'string' ? req.query['briefId'].trim() : '';
+    if (!projectSlug) {
+      next(ServiceValidationError.forField('project', 'project is required', context));
+      return;
+    }
+    if (!isCampaignServiceJobId(briefId)) {
+      next(ServiceValidationError.forField('briefId', "the brief UUID is required to read a campaign's targeting", context));
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId });
+    try {
+      const read = await this.campaignServiceClient.getCampaignTargeting(req, { projectSlug, briefId, campaignId });
+      logger.success(req, operation, startTime, { campaignId, editable: read.editable });
+      res.json(read);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * Replace a live LinkedIn campaign's whole targeting and locations through campaign-service's
    * `update-campaign-targeting` (cs#666), for the Optimize tab (#7404).
    *

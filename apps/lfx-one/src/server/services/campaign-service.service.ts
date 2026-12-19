@@ -186,6 +186,7 @@ import type {
   StoredCreativeDocument,
   StoredCreativeVideo,
   CampaignServiceLinkedInTargetingEntities,
+  CampaignServiceLinkedInTargetingRead,
   CampaignServiceMetaTargetingSearch,
   CampaignServiceRedditTargetingSearch,
   MetaTargetingSearchType,
@@ -3278,6 +3279,30 @@ export class CampaignServiceClient {
     } catch (error) {
       throw asUnconfirmedWriteFailure(error, 'update_campaign_bid', CAMPAIGN_BID_OUTCOME_UNCONFIRMED);
     }
+  }
+
+  /**
+   * A LinkedIn campaign's live targeting (`get-campaign-targeting`, lfx-v2-campaign-service#896, #7505), in the update's
+   * request shape, for the Optimize panel to open on. A pure read: campaign-service reads LinkedIn once and writes nothing.
+   * Addressed by the project slug like the update, since its `global_marketing_ops` check is keyed by it (403 without the
+   * role, 503 when it cannot be checked). The ETag comes off the response header, as the update's does.
+   */
+  public async getCampaignTargeting(
+    req: Request,
+    params: Pick<LinkedInTargetingUpdateParams, 'projectSlug' | 'briefId' | 'campaignId'>
+  ): Promise<CampaignServiceLinkedInTargetingRead> {
+    const path =
+      `/projects/${encodePathSegment(params.projectSlug)}` +
+      `/briefs/${encodePathSegment(params.briefId)}` +
+      `/campaigns/${encodePathSegment(params.campaignId)}/targeting`;
+
+    logger.debug(req, 'get_campaign_targeting', 'Reading live targeting from campaign-service', {
+      campaign_id: params.campaignId,
+      brief_id: params.briefId,
+    });
+
+    const response = await this.microserviceProxy.proxyRequestWithResponse<CampaignServiceLinkedInTargetingRead>(req, 'LFX_V2_CAMPAIGN_SERVICE', path, 'GET');
+    return { ...response.data, etag: readEtag(response) ?? response.data.etag };
   }
 
   /**

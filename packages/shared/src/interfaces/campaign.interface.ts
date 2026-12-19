@@ -12633,10 +12633,57 @@ export interface LinkedInTargetingUpdateResult {
 /** The last non-success targeting change of a row, classified like a bid change. */
 export type LinkedInTargetingUpdateOutcome = CampaignBudgetOutcome;
 
-/** A targeting change this session CONFIRMED for a row, with the row version the write returned (`null` when unreadable). */
-export interface LinkedInTargetingUpdateConfirmed {
+/** What the targeting panel's Save hands its parent: the change, and the ETag of the read it was opened on, for If-Match. */
+export interface LinkedInTargetingUpdateSubmission {
   change: LinkedInTargetingUpdateChange;
-  version: number | null;
+  etag: string;
+}
+
+/**
+ * `GET /api/campaigns/:campaignId/targeting?project=&briefId=` (#7505): campaign-service's `get-campaign-targeting`
+ * (lfx-v2-campaign-service#896), passed through. A LinkedIn campaign's live targeting in the update's request shape.
+ */
+export interface CampaignServiceLinkedInTargetingRead {
+  campaign_id: string;
+  platform_campaign_id: string;
+  /** The row's version: sent back as If-Match (`"<version>"`) on the update. */
+  version: number;
+  /** The ETag header, which mirrors `version`; the BFF sets it from the response header when one came. */
+  etag?: string;
+  /** The location clause's `urn:li:geo:<id>` URNs, in LinkedIn's order. */
+  geo_targets: string[];
+  /** The facet LinkedIn matches the locations by. Shown, never sent: the update sends the facet the create recorded. */
+  location_facet: LinkedInLocationFacet;
+  /** Every other include clause (an `interfaceLocales` one included) and the exclusions, without the staff exclusions. */
+  targeting: LinkedInTargeting;
+  interface_locales?: string[];
+  campaign_locale?: string;
+  /** The staff employer exclusions the create recorded. Every update merges them back, so they are shown, not edited. */
+  employer_exclusions?: string[];
+  /** Whether the update would accept the read sent back unchanged with `version`. */
+  editable: boolean;
+  /** Why not, when `editable` is false. */
+  not_editable_reason?: string;
+}
+
+/** What the targeting panel opens on, built from a read by `linkedInTargetingUpdateStartFromRead`. */
+export interface LinkedInTargetingUpdateStart {
+  change: LinkedInTargetingUpdateChange;
+  /** The If-Match a save sends: the read's ETag. */
+  etag: string;
+  version: number;
+  locationFacet: LinkedInLocationFacet;
+  /** The staff employer exclusions, shown read-only. */
+  staffExclusions: LinkedInTargetingEntity[];
+  /** Why Save is held, or `''` when the read can be edited and sent back. */
+  notEditableReason: string;
+}
+
+/** The targeting panel's read of the live targeting: `start` only once loaded, `failure` only once failed. */
+export interface LinkedInTargetingReadState {
+  status: 'loading' | 'failed' | 'loaded';
+  start: LinkedInTargetingUpdateStart | null;
+  failure: string | null;
 }
 
 // ---------------------------------------------------------------------------

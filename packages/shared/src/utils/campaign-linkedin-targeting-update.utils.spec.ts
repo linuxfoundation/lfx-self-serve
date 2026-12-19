@@ -8,6 +8,7 @@ import {
   LINKEDIN_TARGETING_UPDATE_ADOPTED_REASON,
   LINKEDIN_TARGETING_UPDATE_BLOCKED_BUSY_REASON,
   LINKEDIN_TARGETING_UPDATE_BLOCKED_STALE_REASON,
+  LINKEDIN_TARGETING_UPDATE_NOT_EDITABLE_FALLBACK,
   LINKEDIN_TARGETING_UPDATE_UNPROVISIONED_REASON,
 } from '../constants/campaign.constants';
 import type { LinkedInTargetingUpdateChange } from '../interfaces/campaign.interface';
@@ -17,9 +18,11 @@ import {
   linkedInTargetingUpdateChangeRefusal,
   linkedInTargetingUpdateGeoRefusal,
   linkedInTargetingUpdatePayload,
-  linkedInTargetingUpdatePrefill,
+  linkedInTargetingUpdateReadStale,
   linkedInTargetingUpdateRefusal,
+  linkedInTargetingUpdateStartFromRead,
   linkedInTargetingUpdateUnavailableReason,
+  linkedInTargetingValueName,
 } from './campaign-linkedin-targeting-update.utils';
 
 const US = 'urn:li:geo:103644278';
@@ -130,16 +133,97 @@ describe('linkedInTargetingUpdateBlockedReason', () => {
   });
 });
 
-describe('linkedInTargetingUpdatePrefill', () => {
-  const change = emptyLinkedInTargetingUpdateChange();
-  it.each<[string, { change: LinkedInTargetingUpdateChange; version: number | null } | undefined, string | undefined, LinkedInTargetingUpdateChange | null]>([
-    ['nothing confirmed', undefined, '"4"', null],
-    ['the row is still at the confirmed version', { change, version: 4 }, '"4"', change],
-    ['the index still lags behind the confirmed version', { change, version: 4 }, '"3"', change],
-    ['someone wrote the row since', { change, version: 4 }, '"5"', null],
-    ['the confirmed version is unreadable', { change, version: null }, '"4"', null],
-    ['the row version is unreadable', { change, version: 4 }, undefined, null],
-  ])('%s', (_label, confirmed, latestEtag, expected) => {
-    expect(linkedInTargetingUpdatePrefill(confirmed, latestEtag)).toBe(expected);
+const READ = {
+  campaign_id: 'c-1',
+  platform_campaign_id: '777',
+  version: 3,
+  etag: '"3"',
+  geo_targets: [US, 'urn:li:geo:999'],
+  location_facet: 'profileLocations',
+  targeting: {
+    include: [{ skills: ['urn:li:skill:17'], seniorities: ['urn:li:seniority:4'] }, LOCALE],
+    exclude: { audienceMatchingSegments: ['urn:li:adSegment:5'] },
+  },
+  employer_exclusions: ['urn:li:organization:208777'],
+  editable: true,
+};
+
+describe('linkedInTargetingUpdateStartFromRead', () => {
+  it('opens on the live clauses, exclusions and locations, named where known, with the read ETag and the staff exclusions', () => {
+    expect(linkedInTargetingUpdateStartFromRead(READ, 'tlf|')).toEqual({
+      change: {
+        draft: {
+          clauses: [
+            { skills: [{ urn: 'urn:li:skill:17', name: 'Skill #17' }], seniorities: [{ urn: 'urn:li:seniority:4', name: 'Senior' }] },
+            { interfaceLocales: [{ urn: 'urn:li:locale:en_US', name: 'English' }] },
+          ],
+          exclude: { audienceMatchingSegments: [{ urn: 'urn:li:adSegment:5', name: 'Matched audience #5' }] },
+          segmentsAccountId: 'tlf|',
+        },
+        geoTargets: [
+          { urn: US, label: 'United States' },
+          { urn: 'urn:li:geo:999', label: 'Location #999' },
+        ],
+      },
+      etag: '"3"',
+      version: 3,
+      locationFacet: 'profileLocations',
+      staffExclusions: [{ urn: 'urn:li:organization:208777', name: 'Company #208777' }],
+      notEditableReason: '',
+    });
+  });
+
+  it.each<[string, Record<string, unknown>, string]>([
+    [
+      "campaign-service's reason, as a sentence",
+      { editable: false, not_editable_reason: 'LinkedIn targeting updates are disabled on this deployment' },
+      'LinkedIn targeting updates are disabled on this deployment.',
+    ],
+    ['a fallback when it gives none', { editable: false }, LINKEDIN_TARGETING_UPDATE_NOT_EDITABLE_FALLBACK],
+    [
+      'a facet the editor would drop',
+      { targeting: { include: [SKILL, { degrees: ['urn:li:degree:1'] }] } },
+      "This campaign also targets degrees, which this panel can't show. Change its targeting in LinkedIn Campaign Manager.",
+    ],
+  ])('holds Save with %s', (_label, over, reason) => {
+    expect(linkedInTargetingUpdateStartFromRead({ ...READ, ...over }, 'tlf|')?.notEditableReason).toBe(reason);
+  });
+
+  it('takes the version as the ETag when the read carries none, and leaves a read without segments unowned', () => {
+    const start = linkedInTargetingUpdateStartFromRead({ ...READ, etag: undefined, targeting: { include: [SKILL] } }, 'tlf|');
+    expect(start?.etag).toBe('"3"');
+    expect(start?.change.draft).toEqual({ clauses: [{ skills: [{ urn: 'urn:li:skill:17', name: 'Skill #17' }] }], exclude: {}, segmentsAccountId: null });
+  });
+
+  it.each<[string, unknown]>([
+    ['not an object', null],
+    ['no version', { ...READ, version: undefined }],
+    ['no locations', { ...READ, geo_targets: undefined }],
+    ['an unknown location facet', { ...READ, location_facet: 'nearby' }],
+    ['no include clauses', { ...READ, targeting: { exclude: {} } }],
+    ['a clause that is not an object', { ...READ, targeting: { include: [['urn:li:skill:17']] } }],
+  ])('refuses a read with %s, so no editor opens on it', (_label, read) => {
+    expect(linkedInTargetingUpdateStartFromRead(read, 'tlf|')).toBeNull();
+  });
+});
+
+describe('linkedInTargetingUpdateReadStale', () => {
+  it.each<[string, string | undefined, boolean]>([
+    ['the row is at the read version', '"3"', false],
+    ['the index lags behind the read', '"2"', false],
+    ['a write moved the row past the read', '"4"', true],
+    ['the row version is unreadable', undefined, false],
+  ])('%s', (_label, latestEtag, expected) => {
+    expect(linkedInTargetingUpdateReadStale(3, latestEtag)).toBe(expected);
+  });
+});
+
+describe('linkedInTargetingValueName', () => {
+  it.each<[Parameters<typeof linkedInTargetingValueName>, string]>([
+    [['jobFunctions', 'urn:li:function:1'], 'Accounting'],
+    [['titles', 'urn:li:title:9'], 'Job title #9'],
+    [['skills', 'not-a-urn'], 'not-a-urn'],
+  ])('%j reads %s', (args, expected) => {
+    expect(linkedInTargetingValueName(...args)).toBe(expected);
   });
 });

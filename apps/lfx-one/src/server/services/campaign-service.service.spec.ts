@@ -4516,6 +4516,25 @@ describe('CampaignServiceClient.updateCampaignTargeting (#7404)', () => {
   });
 });
 
+/** The read the targeting panel opens on (#7505): the update's path, GET, no body, the ETag off the header. */
+describe('CampaignServiceClient.getCampaignTargeting (#7505)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('GETs the targeting path and prefers the ETag header to the body', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse({ campaign_id: 'c-1', version: 4, etag: 'stale', editable: false }, { etag: '"4"' }));
+
+    const result = await new CampaignServiceClient().getCampaignTargeting(req, { projectSlug: 'tlf', briefId: 'b-1', campaignId: 'c-1' });
+
+    const call = proxyRequestWithResponse.mock.calls[0];
+    expect(call[2]).toBe('/projects/tlf/briefs/b-1/campaigns/c-1/targeting');
+    expect(call[3]).toBe('GET');
+    expect(call[5]).toBeUndefined();
+    expect(result).toEqual({ campaign_id: 'c-1', version: 4, etag: '"4"', editable: false });
+  });
+});
+
 /** The LinkedIn end-date write (#7462): the bid write's wire facts, with its own path, body and unconfirmed message. */
 describe('CampaignServiceClient.updateCampaignSchedule', () => {
   const args = { projectSlug: 'tlf', briefId: 'b-1', campaignId: 'c-1', endDate: '2027-03-31', etag: '"3"' };

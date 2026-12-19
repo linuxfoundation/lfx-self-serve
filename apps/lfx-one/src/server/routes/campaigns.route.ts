@@ -334,6 +334,9 @@ router.patch('/:campaignId/bid', (req, res, next) => campaignController.updateCa
 // campaign-service only, LinkedIn only (#7404): replaces the campaign's whole targeting and locations. 404 while this
 // deployment cannot send custom LinkedIn targeting. If-Match from the body's etag.
 router.patch('/:campaignId/targeting', (req, res, next) => campaignController.updateCampaignTargeting(req, res, next));
+// The live targeting that change opens on (#7505, campaign-service #896), `?project=&briefId=`, gated as the change is.
+// campaign-service answers 403 to a caller without global_marketing_ops. No fixed `/<segment>/targeting` GET exists to shadow.
+router.get('/:campaignId/targeting', (req, res, next) => campaignController.getCampaignTargeting(req, res, next));
 // campaign-service only: Google Ads, Microsoft Advertising, Reddit and X. Positional response: results[i] answers
 // negativeKeywords[i]. Reddit requires the keyword-targeting read's `revision`; the others refuse it.
 router.post('/:campaignId/negative-keywords', (req, res, next) => campaignController.addNegativeKeywords(req, res, next));

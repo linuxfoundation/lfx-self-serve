@@ -67,6 +67,8 @@ import type {
   LinkedInCallToActionOption,
   LinkedInGeoTarget,
   LinkedInGeoUrnCorrection,
+  LinkedInLocationFacet,
+  LinkedInTargetingEditorFacet,
   LinkedInTargetingEditorFacetOption,
   LinkedInTargetingEntity,
   LinkedInTargetingStaticFacet,
@@ -4921,9 +4923,43 @@ export const LINKEDIN_TARGETING_UPDATE_BLOCKED_STALE_REASON =
 
 /** Why the targeting panel cannot submit while another change of the row is in flight. */
 export const LINKEDIN_TARGETING_UPDATE_BLOCKED_BUSY_REASON = 'Another change to this campaign is still in progress. Change the targeting once it finishes.';
-/** An open panel that started from this session's saved targeting, after a newer write on the row was seen. */
+/** An open panel whose read of the live targeting is older than a write on the row seen since (#7505). */
 export const LINKEDIN_TARGETING_UPDATE_BLOCKED_PREFILL_STALE_REASON =
-  'This campaign changed since you opened the panel, so the targeting shown may be out of date. Close the panel and open it again to start over.';
+  'This campaign changed since you opened the panel, so the targeting shown may be out of date. Close the panel and open it again to load the current targeting.';
+
+/** Why the panel holds Save when the live targeting read says it is not editable but gives no reason (#7505). */
+export const LINKEDIN_TARGETING_UPDATE_NOT_EDITABLE_FALLBACK = "This campaign's targeting can't be changed here. Change it in LinkedIn Campaign Manager.";
+
+/** What the panel says when the live targeting read failed without a message of its own (#7505). */
+export const LINKEDIN_TARGETING_READ_FAILURE_FALLBACK = "The campaign's current targeting could not be read from LinkedIn. Try again.";
+
+/** How the panel names the facet the live locations are matched by (#7505). */
+export const LINKEDIN_LOCATION_FACET_LABELS: Readonly<Record<LinkedInLocationFacet, string>> = {
+  locations: 'Recent or permanent location',
+  profileLocations: 'Permanent location only',
+};
+
+/** What the panel says when the read is refused for the role: reading and changing live targeting is marketing ops only (#7505). */
+export const LINKEDIN_TARGETING_READ_FORBIDDEN_MESSAGE = "Only global marketing ops can read and change a live campaign's targeting.";
+
+/**
+ * How a targeting value with no known name reads, per facet, as `<kind> #<id>` (#7505): the live targeting read returns
+ * URNs only, and only the fixed-list facets and the geo map carry names.
+ */
+export const LINKEDIN_TARGETING_VALUE_KINDS: Readonly<Record<LinkedInTargetingEditorFacet, string>> = {
+  skills: 'Skill',
+  titles: 'Job title',
+  seniorities: 'Seniority',
+  jobFunctions: 'Job function',
+  employers: 'Company',
+  industries: 'Industry',
+  staffCountRanges: 'Company size',
+  groups: 'Member group',
+  interests: 'Interest',
+  interfaceLocales: 'Interface language',
+  audienceMatchingSegments: 'Matched audience',
+  dynamicSegments: 'Retargeting audience',
+};
 
 /** The BFF's wording for a targeting change nobody answered: it may already be live on LinkedIn. */
 export const LINKEDIN_TARGETING_UPDATE_OUTCOME_UNCONFIRMED =

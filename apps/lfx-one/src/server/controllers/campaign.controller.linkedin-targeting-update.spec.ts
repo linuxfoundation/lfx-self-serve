@@ -9,8 +9,9 @@ import { ServerFeatureFlag } from '../helpers/server-feature-flag.helper';
 
 // Changing a live LinkedIn campaign's targeting from the Optimize tab (#7404): campaign-service's
 // `update-campaign-targeting`, refused here first on the create's rules, the update's own and the segment role.
-const { updateCampaignTargeting, isServerFeatureEnabled, logger, checkProjectGlobalMarketingOpsStrict } = vi.hoisted(() => ({
+const { updateCampaignTargeting, getCampaignTargeting, isServerFeatureEnabled, logger, checkProjectGlobalMarketingOpsStrict } = vi.hoisted(() => ({
   updateCampaignTargeting: vi.fn(),
+  getCampaignTargeting: vi.fn(),
   isServerFeatureEnabled: vi.fn<(flag: unknown) => boolean>(() => true),
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
   checkProjectGlobalMarketingOpsStrict: vi.fn(async () => true),
@@ -22,6 +23,7 @@ vi.mock('../services/campaign-service.service', async (importOriginal) => {
     ...actual,
     CampaignServiceClient: class {
       public updateCampaignTargeting = updateCampaignTargeting;
+      public getCampaignTargeting = getCampaignTargeting;
     },
   };
 });
@@ -133,6 +135,66 @@ describe('CampaignController.updateCampaignTargeting (#7404)', () => {
     updateCampaignTargeting.mockRejectedValue(upstream);
 
     const { next } = await send(VALID);
+
+    expect(next).toHaveBeenCalledWith(upstream);
+  });
+});
+
+// The live targeting the panel opens on (#7505): gated as the update is, then campaign-service's answer as it came.
+describe('CampaignController.getCampaignTargeting (#7505)', () => {
+  const BRIEF = '6f9619ff-8b86-d011-b42d-00c04fc964ff';
+  const READ = { campaign_id: CAMPAIGN, version: 4, etag: '"4"', geo_targets: [US], location_facet: 'locations', targeting: { include: [] }, editable: false };
+
+  async function read(query: Record<string, string>, campaignId = CAMPAIGN): Promise<{ res: Response; next: NextFunction }> {
+    const res = { json: vi.fn(), status: vi.fn().mockReturnThis() } as unknown as Response;
+    const next = vi.fn() as unknown as NextFunction;
+    const req = { params: { campaignId }, query, path: `/api/campaigns/${campaignId}/targeting` } as unknown as Request;
+    await new CampaignController().getCampaignTargeting(req, res, next);
+    return { res, next };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    isServerFeatureEnabled.mockImplementation(() => true);
+    getCampaignTargeting.mockResolvedValue(READ);
+  });
+
+  it("reads the campaign's targeting under the project slug and answers it unchanged", async () => {
+    const { res, next } = await read({ project: 'tlf', briefId: BRIEF });
+
+    expect(next).not.toHaveBeenCalled();
+    expect(getCampaignTargeting).toHaveBeenCalledWith(expect.anything(), { projectSlug: 'tlf', briefId: BRIEF, campaignId: CAMPAIGN });
+    expect(res.json).toHaveBeenCalledWith(READ);
+  });
+
+  it('is not found while this deployment cannot send custom LinkedIn targeting', async () => {
+    isServerFeatureEnabled.mockImplementation((flag) => flag !== ServerFeatureFlag.CampaignServiceLinkedInTargeting);
+
+    const { next } = await read({ project: 'tlf', briefId: BRIEF });
+
+    expect((vi.mocked(next).mock.calls[0][0] as unknown as MicroserviceError).statusCode).toBe(404);
+    expect(getCampaignTargeting).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, Record<string, string>, string, string | undefined]>([
+    ['a campaign id that is not a UUID', { project: 'tlf', briefId: BRIEF }, 'campaignId', 'c-1'],
+    ['no project', { briefId: BRIEF }, 'project', undefined],
+    ['a brief that is not a UUID', { project: 'tlf', briefId: 'b-1' }, 'briefId', undefined],
+  ])('refuses %s before any upstream call', async (_label, query, field, campaignId) => {
+    const { next } = await read(query, campaignId);
+
+    expect(refusal(next).field).toBe(field);
+    expect(getCampaignTargeting).not.toHaveBeenCalled();
+  });
+
+  it("passes campaign-service's 403 on unchanged", async () => {
+    const upstream = new MicroserviceError('requires global_marketing_ops', 403, 'FORBIDDEN', {
+      operation: 'get_campaign_targeting',
+      service: 'campaign_service',
+    });
+    getCampaignTargeting.mockRejectedValue(upstream);
+
+    const { next } = await read({ project: 'tlf', briefId: BRIEF });
 
     expect(next).toHaveBeenCalledWith(upstream);
   });
