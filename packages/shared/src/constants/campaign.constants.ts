@@ -113,6 +113,7 @@ import type {
   RedditTargetingExclusionListView,
   RedditTargetingExclusionsDraft,
   RedditTargetingListView,
+  RedditBidStrategy,
   RedditObjective,
   RedditObjectiveParams,
   RedditVideoGoal,
@@ -1032,6 +1033,9 @@ export const LINKEDIN_CREATIVE_HOLD_REASON_LABELS: Readonly<Record<string, strin
 /** How many reasons the LinkedIn review badge names before it says how many more there are. */
 export const LINKEDIN_CREATIVE_REVIEW_MAX_REASONS = 5;
 
+/** How many reasons the Reddit ad review badge names before it says how many more there are (#862). */
+export const REDDIT_AD_REVIEW_MAX_REASONS = 5;
+
 /** The field a LinkedIn carousel card list refusal names (campaign-service#665). */
 export const LINKEDIN_CAROUSEL_CARDS_FIELD = 'linkedInConfig.carouselCards';
 
@@ -1180,6 +1184,33 @@ export const LINKEDIN_CONVERSIONS_OWNER_MESSAGE = 'Conversion rules were picked 
  * `LINKEDIN_OBJECTIVES`.
  */
 export const LINKEDIN_LEAD_GEN_OBJECTIVE = 'lead_generation';
+
+/**
+ * The `linkedInConfig.objective` of a LinkedIn Engagement campaign for image, video and carousel ads
+ * (linuxfoundation/lfx-v2-campaign-service#836): ENGAGEMENT, optimising for engagement clicks with automatic bidding only.
+ * campaign-service's `linkedinObjectiveEngagement`, spelled exactly. Apart from `LINKEDIN_OBJECTIVES`: it rides its own
+ * capability (`linkedInEngagementEnabled`), not the conversions one.
+ */
+export const LINKEDIN_ENGAGEMENT_OBJECTIVE = 'engagement';
+
+/**
+ * The Implement tab's format choices the Engagement objective goes with (campaign-service#836): image, video and
+ * carousel. A document ad is already an engagement ad with the objective omitted, and Text Ads and boosted posts take none.
+ */
+export const LINKEDIN_ENGAGEMENT_FORMAT_CHOICES = ['single_image', 'video', 'carousel'] as const;
+
+/**
+ * The facets `linkedInConfig.locationFacet` may name (linuxfoundation/lfx-v2-campaign-service#837), spelled exactly:
+ * `locations` (a member's recent or permanent location, LinkedIn's default and what an omitted facet sends) or
+ * `profileLocations` (permanent location only).
+ */
+export const LINKEDIN_LOCATION_FACETS = ['locations', 'profileLocations'] as const;
+
+/** The location facet that targets a member's permanent location only (campaign-service#837). */
+export const LINKEDIN_PERMANENT_LOCATION_FACET = 'profileLocations';
+
+/** The field a LinkedIn location facet refusal names (campaign-service#837). */
+export const LINKEDIN_LOCATION_FACET_FIELD = 'linkedInConfig.locationFacet';
 
 /** The fields a LinkedIn lead gen refusal names (campaign-service#664). */
 export const LINKEDIN_LEAD_GEN_FORM_FIELD = 'linkedInConfig.leadGenForm';
@@ -5156,6 +5187,22 @@ export const DEFAULT_REDDIT_OBJECTIVE: RedditObjective = 'conversions';
  * the same reason, as `META_SELECTABLE_OBJECTIVES` and `META_OBJECTIVE_LABELS`.
  */
 export const REDDIT_SELECTABLE_OBJECTIVES = ['awareness', 'traffic', 'conversions', 'video_views'] as const;
+
+/**
+ * Reddit's campaign bid strategies (D11, linuxfoundation/lfx-v2-campaign-service#883), sent as `redditConfig.bidding.strategy`
+ * with `bidAmount`, spelled exactly as campaign-service takes them: `targetCost` is Reddit's TARGET_CPX, `costCap` its
+ * MAXIMIZE_VOLUME. Both sit on top of automatic bidding.
+ */
+export const REDDIT_BID_STRATEGIES = ['targetCost', 'costCap'] as const;
+
+/** The objectives a Reddit bid strategy may go with (`reddit.ResolveCampaignBidStrategy`): campaign-service refuses Video Views. */
+export const REDDIT_BID_STRATEGY_OBJECTIVES: readonly RedditObjective[] = ['awareness', 'traffic', 'conversions'];
+
+/** The Reddit bid strategy choices, with what each does, in picker order. */
+export const REDDIT_BID_STRATEGY_OPTIONS: readonly { value: RedditBidStrategy; label: string; description: string }[] = [
+  { value: 'targetCost', label: 'Target cost', description: 'Reddit aims for this average cost per result.' },
+  { value: 'costCap', label: 'Cost cap', description: 'Reddit gets as many results as it can without paying more than this per result.' },
+];
 
 /**
  * The call-to-action button labels Reddit accepts on a promoted post.
@@ -9528,6 +9575,9 @@ export const GOOGLE_DESCRIPTION_PROMPT_CEILING_MARGIN = 2;
 
 /** The most tokens the one call that rewrites over-long Google descriptions may answer with (#7088). */
 export const GOOGLE_DESCRIPTION_REWRITE_MAX_TOKENS = 1024;
+
+/** The most tokens the one call that rewrites generated Reddit headlines with no whole sentence in the limit may answer with (#7476). */
+export const REDDIT_HEADLINE_REWRITE_MAX_TOKENS = 512;
 
 /** The most tokens the one call that writes the drafted sitelinks' description lines may answer with (#7093). */
 export const GOOGLE_SITELINK_DESCRIPTION_MAX_TOKENS = 1024;

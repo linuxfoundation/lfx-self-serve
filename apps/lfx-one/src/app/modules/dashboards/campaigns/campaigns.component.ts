@@ -1273,6 +1273,10 @@ export class CampaignsComponent {
   protected readonly briefCampaignsLinkedInDeliveryOptionsEnabled = signal<boolean | null>(null);
   /** Whether a LinkedIn traffic create may take a manual bid (`CampaignListResult.linkedInTrafficManualBidEnabled`, campaign-service#676). */
   protected readonly briefCampaignsLinkedInTrafficManualBidEnabled = signal<boolean | null>(null);
+  /** Whether the LinkedIn objective offers Engagement (`CampaignListResult.linkedInEngagementEnabled`, campaign-service#836). */
+  protected readonly briefCampaignsLinkedInEngagementEnabled = signal<boolean | null>(null);
+  /** Whether the LinkedIn section offers permanent-location targeting (`CampaignListResult.linkedInLocationFacetEnabled`, campaign-service#837). */
+  protected readonly briefCampaignsLinkedInLocationFacetEnabled = signal<boolean | null>(null);
   /** Whether the Microsoft section offers an image upload — `CampaignListResult.microsoftAssetUploadEnabled`, read and cleared like the capabilities above. */
   protected readonly briefCampaignsMicrosoftAssetUploadEnabled = signal<boolean | null>(null);
   /** Whether the create flow offers the Bidding control (#3299) — `CampaignListResult.biddingEnabled`, read and cleared like the capabilities above. */
@@ -1298,6 +1302,8 @@ export class CampaignsComponent {
   protected readonly briefCampaignsRedditTargetingExclusionsEnabled = signal<boolean | null>(null);
   /** `CampaignListResult.redditSubCountryGeoEnabled` (#6108 row 7): whether a Reddit create may target regions, cities and DMAs. */
   protected readonly briefCampaignsRedditSubCountryGeoEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.redditBidStrategiesEnabled` (D11): whether a Reddit create may bid with a target cost or a cost cap. */
+  protected readonly briefCampaignsRedditBidStrategiesEnabled = signal<boolean | null>(null);
   /** `CampaignListResult.googleGeoTargetTypeEnabled` (#6557): whether a Google create may choose who its locations reach. */
   protected readonly briefCampaignsGoogleGeoTargetTypeEnabled = signal<boolean | null>(null);
   /** `CampaignListResult.redditDemographicsEnabled` (#6108 row 9): whether a Reddit create may target a gender, languages and a schedule. */
@@ -4010,6 +4016,8 @@ export class CampaignsComponent {
         this.briefCampaignsLinkedInTargetCostEnabled.set(null);
         this.briefCampaignsLinkedInDeliveryOptionsEnabled.set(null);
         this.briefCampaignsLinkedInTrafficManualBidEnabled.set(null);
+        this.briefCampaignsLinkedInEngagementEnabled.set(null);
+        this.briefCampaignsLinkedInLocationFacetEnabled.set(null);
         this.briefCampaignsMicrosoftAssetUploadEnabled.set(null);
         this.briefCampaignsBiddingEnabled.set(null);
         this.briefCampaignsMicrosoftScheduleEnabled.set(null);
@@ -4038,6 +4046,7 @@ export class CampaignsComponent {
         this.briefCampaignsRedditCustomAudiencesEnabled.set(null);
         this.briefCampaignsRedditTargetingExclusionsEnabled.set(null);
         this.briefCampaignsRedditSubCountryGeoEnabled.set(null);
+        this.briefCampaignsRedditBidStrategiesEnabled.set(null);
         this.briefCampaignsGoogleGeoTargetTypeEnabled.set(null);
         this.briefCampaignsRedditDemographicsEnabled.set(null);
         this.briefCampaignsRedditPlacementsEnabled.set(null);
@@ -7381,6 +7390,8 @@ export class CampaignsComponent {
           this.briefCampaignsLinkedInTargetCostEnabled.set(result.linkedInTargetCostEnabled);
           this.briefCampaignsLinkedInDeliveryOptionsEnabled.set(result.linkedInDeliveryOptionsEnabled);
           this.briefCampaignsLinkedInTrafficManualBidEnabled.set(result.linkedInTrafficManualBidEnabled);
+          this.briefCampaignsLinkedInEngagementEnabled.set(result.linkedInEngagementEnabled);
+          this.briefCampaignsLinkedInLocationFacetEnabled.set(result.linkedInLocationFacetEnabled);
           this.briefCampaignsMicrosoftAssetUploadEnabled.set(result.microsoftAssetUploadEnabled);
           this.briefCampaignsBiddingEnabled.set(result.biddingEnabled);
           this.briefCampaignsMicrosoftScheduleEnabled.set(result.microsoftScheduleEnabled);
@@ -7409,6 +7420,7 @@ export class CampaignsComponent {
           this.briefCampaignsRedditCustomAudiencesEnabled.set(result.redditCustomAudiencesEnabled ?? null);
           this.briefCampaignsRedditTargetingExclusionsEnabled.set(result.redditTargetingExclusionsEnabled ?? null);
           this.briefCampaignsRedditSubCountryGeoEnabled.set(result.redditSubCountryGeoEnabled ?? null);
+          this.briefCampaignsRedditBidStrategiesEnabled.set(result.redditBidStrategiesEnabled ?? null);
           this.briefCampaignsGoogleGeoTargetTypeEnabled.set(result.googleGeoTargetTypeEnabled ?? null);
           this.briefCampaignsRedditDemographicsEnabled.set(result.redditDemographicsEnabled ?? null);
           this.briefCampaignsRedditPlacementsEnabled.set(result.redditPlacementsEnabled ?? null);
@@ -7468,6 +7480,8 @@ export class CampaignsComponent {
           this.briefCampaignsLinkedInTargetCostEnabled.set(null);
           this.briefCampaignsLinkedInDeliveryOptionsEnabled.set(null);
           this.briefCampaignsLinkedInTrafficManualBidEnabled.set(null);
+          this.briefCampaignsLinkedInEngagementEnabled.set(null);
+          this.briefCampaignsLinkedInLocationFacetEnabled.set(null);
           this.briefCampaignsMicrosoftAssetUploadEnabled.set(null);
           this.briefCampaignsBiddingEnabled.set(null);
           this.briefCampaignsMicrosoftScheduleEnabled.set(null);
@@ -7496,6 +7510,7 @@ export class CampaignsComponent {
           this.briefCampaignsRedditCustomAudiencesEnabled.set(null);
           this.briefCampaignsRedditTargetingExclusionsEnabled.set(null);
           this.briefCampaignsRedditSubCountryGeoEnabled.set(null);
+          this.briefCampaignsRedditBidStrategiesEnabled.set(null);
           this.briefCampaignsGoogleGeoTargetTypeEnabled.set(null);
           this.briefCampaignsRedditDemographicsEnabled.set(null);
           this.briefCampaignsRedditPlacementsEnabled.set(null);
@@ -7600,6 +7615,8 @@ export class CampaignsComponent {
       this.briefCampaignsLinkedInTargetCostEnabled.set(null);
       this.briefCampaignsLinkedInDeliveryOptionsEnabled.set(null);
       this.briefCampaignsLinkedInTrafficManualBidEnabled.set(null);
+      this.briefCampaignsLinkedInEngagementEnabled.set(null);
+      this.briefCampaignsLinkedInLocationFacetEnabled.set(null);
       this.briefCampaignsMicrosoftAssetUploadEnabled.set(null);
       this.briefCampaignsBiddingEnabled.set(null);
       this.briefCampaignsMicrosoftScheduleEnabled.set(null);
@@ -7628,6 +7645,7 @@ export class CampaignsComponent {
       this.briefCampaignsRedditCustomAudiencesEnabled.set(null);
       this.briefCampaignsRedditTargetingExclusionsEnabled.set(null);
       this.briefCampaignsRedditSubCountryGeoEnabled.set(null);
+      this.briefCampaignsRedditBidStrategiesEnabled.set(null);
       this.briefCampaignsGoogleGeoTargetTypeEnabled.set(null);
       this.briefCampaignsRedditDemographicsEnabled.set(null);
       this.briefCampaignsRedditPlacementsEnabled.set(null);
@@ -7702,6 +7720,8 @@ export class CampaignsComponent {
             this.briefCampaignsLinkedInTargetCostEnabled.set(result.linkedInTargetCostEnabled);
             this.briefCampaignsLinkedInDeliveryOptionsEnabled.set(result.linkedInDeliveryOptionsEnabled);
             this.briefCampaignsLinkedInTrafficManualBidEnabled.set(result.linkedInTrafficManualBidEnabled);
+            this.briefCampaignsLinkedInEngagementEnabled.set(result.linkedInEngagementEnabled);
+            this.briefCampaignsLinkedInLocationFacetEnabled.set(result.linkedInLocationFacetEnabled);
             this.briefCampaignsMicrosoftAssetUploadEnabled.set(result.microsoftAssetUploadEnabled);
             this.briefCampaignsBiddingEnabled.set(result.biddingEnabled);
             this.briefCampaignsMicrosoftScheduleEnabled.set(result.microsoftScheduleEnabled);
@@ -7730,6 +7750,7 @@ export class CampaignsComponent {
             this.briefCampaignsRedditCustomAudiencesEnabled.set(result.redditCustomAudiencesEnabled ?? null);
             this.briefCampaignsRedditTargetingExclusionsEnabled.set(result.redditTargetingExclusionsEnabled ?? null);
             this.briefCampaignsRedditSubCountryGeoEnabled.set(result.redditSubCountryGeoEnabled ?? null);
+            this.briefCampaignsRedditBidStrategiesEnabled.set(result.redditBidStrategiesEnabled ?? null);
             this.briefCampaignsGoogleGeoTargetTypeEnabled.set(result.googleGeoTargetTypeEnabled ?? null);
             this.briefCampaignsRedditDemographicsEnabled.set(result.redditDemographicsEnabled ?? null);
             this.briefCampaignsRedditPlacementsEnabled.set(result.redditPlacementsEnabled ?? null);
@@ -7787,6 +7808,8 @@ export class CampaignsComponent {
             this.briefCampaignsLinkedInTargetCostEnabled.set(null);
             this.briefCampaignsLinkedInDeliveryOptionsEnabled.set(null);
             this.briefCampaignsLinkedInTrafficManualBidEnabled.set(null);
+            this.briefCampaignsLinkedInEngagementEnabled.set(null);
+            this.briefCampaignsLinkedInLocationFacetEnabled.set(null);
             this.briefCampaignsMicrosoftAssetUploadEnabled.set(null);
             this.briefCampaignsBiddingEnabled.set(null);
             this.briefCampaignsMicrosoftScheduleEnabled.set(null);
@@ -7815,6 +7838,7 @@ export class CampaignsComponent {
             this.briefCampaignsRedditCustomAudiencesEnabled.set(null);
             this.briefCampaignsRedditTargetingExclusionsEnabled.set(null);
             this.briefCampaignsRedditSubCountryGeoEnabled.set(null);
+            this.briefCampaignsRedditBidStrategiesEnabled.set(null);
             this.briefCampaignsGoogleGeoTargetTypeEnabled.set(null);
             this.briefCampaignsRedditDemographicsEnabled.set(null);
             this.briefCampaignsRedditPlacementsEnabled.set(null);

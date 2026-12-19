@@ -3,7 +3,12 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { googleRsaPinsPayload, googleRsaPinsRefusal } from './campaign-google-rsa-pins.utils';
+import {
+  googleAdditionalSearchAdRequest,
+  googleAdditionalSearchAdsPinsRefusal,
+  googleRsaPinsPayload,
+  googleRsaPinsRefusal,
+} from './campaign-google-rsa-pins.utils';
 
 const pin = (text: string, pinnedField: string) => ({ text, pinnedField });
 
@@ -84,5 +89,59 @@ describe('googleRsaPinsRefusal', () => {
     ['descriptions both positions', 'description', ['A', 'B'], [pin('A', 'DESCRIPTION_1'), pin('B', 'DESCRIPTION_2')], null],
   ])('%s', (_name, kind, lines, pins, expected) => {
     expect(googleRsaPinsRefusal(kind, lines, pins)).toBe(expected);
+  });
+});
+
+describe('googleAdditionalSearchAdRequest', () => {
+  const ad = { headlines: ['A', ' ', 'B'], descriptions: ['D1', 'D2'], path1: 'x' };
+  it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+    ['no pins: the entry as before', {}, { headlines: ['A', ' ', 'B'], descriptions: ['D1', 'D2'], path1: 'x', path2: '' }],
+    [
+      'pins by line, a blank line dropped',
+      { headlinePinFields: ['HEADLINE_1', 'HEADLINE_2', 'HEADLINE_3'], descriptionPinFields: ['', 'DESCRIPTION_2'] },
+      {
+        headlines: ['A', ' ', 'B'],
+        descriptions: ['D1', 'D2'],
+        path1: 'x',
+        path2: '',
+        headlinePins: [pin('A', 'HEADLINE_1'), pin('B', 'HEADLINE_3')],
+        descriptionPins: [pin('D2', 'DESCRIPTION_2')],
+      },
+    ],
+    [
+      'all unpinned',
+      { headlinePinFields: ['', ''], descriptionPinFields: [] },
+      { headlines: ['A', ' ', 'B'], descriptions: ['D1', 'D2'], path1: 'x', path2: '' },
+    ],
+  ])('%s', (_name, pins, expected) => {
+    expect(googleAdditionalSearchAdRequest({ ...ad, ...pins })).toEqual(expected);
+  });
+});
+
+describe('googleAdditionalSearchAdsPinsRefusal', () => {
+  const ad = (headlinePins?: unknown, descriptionPins?: unknown) => ({
+    headlines: ['A', 'B', 'C', 'D'],
+    descriptions: ['D1', 'D2', 'D3'],
+    headlinePins,
+    descriptionPins,
+  });
+  it.each<[string, unknown, string | null]>([
+    ['no ads', undefined, null],
+    ['not a list (left to the ads refusal)', 'x', null],
+    ['ads without pins', [ad(), ad()], null],
+    ['a servable pin on ad 3', [ad(), ad([pin('A', 'HEADLINE_1')], [pin('D1', 'DESCRIPTION_1')])], null],
+    ["a pin naming another ad's line, on ad 2", [ad([pin('Z', 'HEADLINE_1')])], 'Ad 2: The headline pin "Z" names no headline of this ad.'],
+    [
+      'an unfillable description set on ad 3',
+      [ad(), ad(undefined, [pin('D1', 'DESCRIPTION_1'), pin('D2', 'DESCRIPTION_1'), pin('D3', 'DESCRIPTION_1')])],
+      'Ad 3: The description pins leave 1 position(s) for unpinned descriptions but only 0 description(s) are unpinned. Google fills every position, so unpin a description or add another.',
+    ],
+    [
+      'headlines judged before descriptions',
+      [ad([pin('A', 'DESCRIPTION_1')], [pin('Z', 'DESCRIPTION_1')])],
+      expect.stringContaining('Ad 2: The headline "A" cannot be pinned'),
+    ],
+  ])('%s', (_name, ads, expected) => {
+    expect(googleAdditionalSearchAdsPinsRefusal(ads)).toEqual(expected);
   });
 });

@@ -9,11 +9,7 @@
       size="small"
       [value]="draft().objective ?? ''"
       (valueChange)="onObjectiveChange($event)"
-      [hint]="
-        documentChosen()
-          ? 'A document ad is an engagement ad by default, or a lead generation ad that opens a form.'
-          : 'By default, automatic bidding optimizes for website visits and manual bidding for website conversions.'
-      "
+      [hint]="objectiveHint()"
       data-testid="linkedin-objective-picker-objective">
       <!-- '' sends no objective: for a document ad (campaign-service#665) that is an engagement ad. -->
       <lfx-ui-option value="" [label]="documentChosen() ? 'Engagement (default)' : 'Set by bidding (default)'" />
@@ -23,6 +19,10 @@
       }
       @if ((available() && !documentChosen()) || draft().objective === 'conversions') {
         <lfx-ui-option value="conversions" label="Website conversions" />
+      }
+      <!-- Engagement (campaign-service#836): image, video and carousel ads only, automatic bidding with no target cost. -->
+      @if ((engagementAvailable() && engagementOffered()) || draft().objective === 'engagement') {
+        <lfx-ui-option value="engagement" label="Engagement" />
       }
       @if ((leadGenAvailable() && leadGenOffered()) || draft().objective === 'lead_generation') {
         <lfx-ui-option value="lead_generation" label="Lead generation (LinkedIn form)" />

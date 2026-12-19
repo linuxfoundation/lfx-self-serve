@@ -65,7 +65,12 @@ describe('linkedInDraftFields', () => {
     targetingDraft: { clauses: [{ skills: [{ urn: 'urn:li:skill:1', name: 'Go' }] }], exclude: {}, segmentsAccountId: null },
     objectiveDraft: { objective: 'conversions', conversions: ['104012'], conversionsOwner: 'tlf|' },
     deliveryOptions: { audienceExpansion: true, audienceNetwork: false },
+    locationFacet: 'profileLocations',
   };
+
+  it('carries the location facet as chosen', () => {
+    expect(linkedInDraftFields(state).linkedInLocationFacet).toBe('profileLocations');
+  });
 
   it('carries the boost post as typed', () => {
     expect(linkedInDraftFields(state).linkedInBoostPost).toBe('urn:li:share:1');
@@ -255,6 +260,17 @@ describe('linkedInDraftRestore', () => {
     ['absent, from an older draft', undefined, undefined],
   ])('restores the delivery options: %s', (_label, stored, expected) => {
     expect(linkedInDraftRestore(draft({ linkedInDeliveryOptions: stored })).deliveryOptions).toEqual(expected);
+  });
+
+  // The location facet (campaign-service#837): present-only, and anything but permanent location only reads as the default.
+  it.each([
+    ['permanent location only', 'profileLocations', 'profileLocations'],
+    ['the default', 'locations', 'locations'],
+    ['an unknown value, as the default', 'PROFILELOCATIONS', 'locations'],
+    ['absent, from an older draft', undefined, undefined],
+  ])('restores the location facet: %s', (_label, stored, expected) => {
+    const restore = linkedInDraftRestore(draft({ linkedInLocationFacet: stored as LinkedInDraftSnapshot['linkedInLocationFacet'] }));
+    expect(restore.locationFacet).toBe(expected);
   });
 
   it('restores a copy of each text ad', () => {

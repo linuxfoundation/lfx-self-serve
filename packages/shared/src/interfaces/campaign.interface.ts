@@ -37,8 +37,10 @@ import type {
   GOOGLE_USER_LIST_TYPE_GROUPS,
   LINKEDIN_AD_FORMAT_CHOICES,
   LINKEDIN_AD_FORMATS,
+  LINKEDIN_ENGAGEMENT_OBJECTIVE,
   LINKEDIN_LEAD_GEN_CALL_TO_ACTION_LABELS,
   LINKEDIN_LEAD_GEN_OBJECTIVE,
+  LINKEDIN_LOCATION_FACETS,
   LINKEDIN_OBJECTIVES,
   LINKEDIN_TARGETING_SEARCH_FACETS,
   META_AD_FORMATS,
@@ -52,6 +54,7 @@ import type {
   REDDIT_GENDERS,
   REDDIT_LANGUAGES,
   REDDIT_PLACEMENTS,
+  REDDIT_BID_STRATEGIES,
   REDDIT_SELECTABLE_OBJECTIVES,
   REDDIT_VIDEO_GOALS,
   TWITTER_GOAL_WEBSITE_CONVERSIONS,
@@ -426,6 +429,13 @@ export interface GoogleDescriptionRewriteTarget {
   maxWidth: number;
 }
 
+/** A generated Reddit headline to send back to the model: the index of its variant and what it says (#7476). */
+export interface RedditHeadlineRewriteTarget {
+  /** Its variant's index in the brief's `reddit_promoted.variants`. */
+  index: number;
+  text: string;
+}
+
 /** A line of the brief's Google copy that breaks an ad copy rule and is sent back to be rewritten, up to `GOOGLE_COPY_RULE_REWRITE_ATTEMPTS` times (#7096, #7145). */
 export interface GoogleCopyRuleRewriteTarget {
   /** The copy the line is in: the Search ad's or the Demand Gen ad's. */
@@ -496,6 +506,35 @@ export interface GoogleHeadlineJob {
 export type CampaignDeliveryType = 'paid-marketing' | 'email' | 'survey' | 'newsletter';
 
 export type RedditObjective = 'awareness' | 'traffic' | 'conversions' | 'video_views';
+
+/** A Reddit campaign bid strategy (D11, lfx-v2-campaign-service#883) — see `REDDIT_BID_STRATEGIES`. */
+export type RedditBidStrategy = (typeof REDDIT_BID_STRATEGIES)[number];
+
+/** The Reddit bid strategy as edited: `null` is "No target", the default; `amount` is `null` until a number is entered. */
+export interface RedditBidStrategyDraft {
+  strategy: RedditBidStrategy | null;
+  amount: number | null;
+}
+
+/** What `redditBidStrategyRefusal` and `redditBiddingWithStrategy` read: the strategy draft and what it depends on. */
+export interface RedditBidStrategyInput {
+  draft: RedditBidStrategyDraft;
+  /** `CampaignListResult.redditBidStrategiesEnabled`: `null` until a read has answered. */
+  enabled: boolean | null;
+  /** The Reddit Bidding control's choice: a strategy needs Automatic. */
+  baseStrategy: CampaignBiddingStrategy;
+  objective: RedditObjective;
+}
+
+/**
+ * `redditConfig.bidding`: {@link CampaignBiddingConfig}, or a Reddit bid strategy with its amount (D11,
+ * lfx-v2-campaign-service#883). `bidAmount` is the max CPC for `manual`, and the target cost or cost cap per result, in
+ * the ad account's currency, for `targetCost` and `costCap`. Only while `CampaignListResult.redditBidStrategiesEnabled`.
+ */
+export interface RedditBiddingConfig {
+  strategy: CampaignBiddingStrategy | RedditBidStrategy;
+  bidAmount?: number;
+}
 
 /** An objective the picker currently offers — a subset of `RedditObjective`, see that constant. */
 export type SelectableRedditObjective = (typeof REDDIT_SELECTABLE_OBJECTIVES)[number];
@@ -895,6 +934,8 @@ export interface RedditCreateRefusalInput {
   targetingExclusionsRefusal: string | null;
   /** Why the regions, cities and DMAs break campaign-service's rules (`redditSubCountryGeoDraftRefusal`, #6108 row 7), or `null`. */
   subCountryGeoRefusal: string | null;
+  /** Why the target cost or cost cap cannot be sent (`redditBidStrategyRefusal`, D11), or `null`. */
+  bidStrategyRefusal: string | null;
   /** Why the placements or devices cannot be sent (`redditDeliveryRefusal`), or `null`. */
   deliveryRefusal: string | null;
   /** Why the gender, languages or schedule cannot be sent yet (`redditDemographicsBlock`, #6108 row 9), or `null`. */
@@ -985,6 +1026,8 @@ export interface RedditBriefBudgetSeedInput {
  */
 export interface RedditCreateConfigCapabilities {
   bidding: boolean;
+  /** `targetCost` and `costCap` as `bidding.strategy` (D11). */
+  bidStrategies: boolean;
   conversionEvent: boolean;
   customAudiences: boolean;
   targetingExclusions: boolean;
@@ -2192,6 +2235,11 @@ export interface CampaignImplementationDraft {
    */
   redditSubCountryGeoTargets?: string[];
   /**
+   * The Reddit target cost or cost cap (D11). Kept whatever the capability says, and carried only once a strategy is
+   * chosen; only the REQUEST is gated on the capability.
+   */
+  redditBidStrategy?: RedditBidStrategyDraft;
+  /**
    * The Reddit gender, languages and schedule (#6108 row 9). Kept whatever the capability says, and carried only once one
    * is set; only the REQUEST is gated on the capability.
    */
@@ -2323,6 +2371,12 @@ export interface CampaignImplementationDraft {
    * present; sent only while `linkedInDeliveryOptionsEnabled` is on, and otherwise kept but neither sent nor held.
    */
   linkedInDeliveryOptions?: LinkedInDeliveryOptionsDraft;
+  /**
+   * The LinkedIn location facet chosen (campaign-service#837): `'profileLocations'` is permanent location only, and
+   * `'locations'` (the default) recent or permanent. Restored only when present; sent only as `'profileLocations'` and
+   * only while `linkedInLocationFacetEnabled` is on.
+   */
+  linkedInLocationFacet?: LinkedInLocationFacet;
   /**
    * The X section as edited: the daily budget and the authored tweet's copy as RAW text, so a
    * blank budget stays blank rather than turning into 0, and the tweet image upload on the LinkedIn
@@ -2582,6 +2636,18 @@ export interface CampaignImplementationDraft {
   googleSearchPath1?: string;
   googleSearchPath2?: string;
   googleAdditionalSearchAds?: CampaignSearchAd[];
+  /**
+   * The pin chosen beside each first-ad headline and description (G11, #7469), parallel to
+   * {@link headlines} and {@link descriptions} by index, `''` for none. Restored after the copy, so
+   * each pin lands on the line it was chosen for. Absent restores nothing pinned.
+   */
+  googleHeadlinePins?: string[];
+  googleDescriptionPins?: string[];
+  /**
+   * Each Search keyword's own max CPC as typed (G8, #7469), keyed by `googleKeywordBidKey` (match type
+   * and folded text), blank for unset. A key no keyword of the brief has any more is held, not sent.
+   */
+  googleKeywordBids?: Record<string, string>;
   /** The Search partners toggle as the operator left it, held on the same rule as the ads above. */
   googleSearchPartners?: boolean;
   /** The Display optimized targeting and Performance Max final URL expansion toggles (#7421), held on the same rule. */
@@ -3431,6 +3497,8 @@ export interface LinkedInCreateRefusalInput {
   textAdsUnavailable?: boolean;
   /** Text Ads are chosen beside the lead generation objective, which has none (campaign-service#664). */
   textAdsWithLeadGen?: boolean;
+  /** Text Ads are chosen beside the Engagement objective, which takes none (campaign-service#836). */
+  textAdsWithEngagement?: boolean;
   /** Video ads are chosen but this deployment no longer offers them (#5764 row 18). */
   videoAdsUnavailable?: boolean;
   /** A carousel is chosen but this deployment no longer offers it (campaign-service#665). */
@@ -3462,6 +3530,8 @@ export interface LinkedInCreateRefusalInput {
   targetCostRefusal?: string | null;
   /** Why the delivery options set cannot be sent yet (campaign-service#667), or `null`; see `linkedInDeliveryOptionsCreateRefusal`. */
   deliveryOptionsRefusal?: string | null;
+  /** Why permanent location only cannot be sent (campaign-service#837), or `null`; see `linkedInLocationFacetCreateRefusal`. */
+  locationFacetRefusal?: string | null;
   /** Why the budget is under LinkedIn's minimum for its type and flight (#6880), or `null`; see `linkedInBudgetPlan`. */
   budgetFloorRefusal?: string | null;
 }
@@ -3572,9 +3642,17 @@ export interface LinkedInCampaignCreateRequest {
   /**
    * The campaign's goal (#5764 row 2, campaign-service #582). Omitted lets `bidding` decide. `'conversions'` on automatic
    * bidding needs `conversions`; `'traffic'` takes automatic bidding, or a manual CPC bid only while
-   * `linkedInTrafficManualBidEnabled` (campaign-service#676). Only while `linkedInConversionsEnabled`.
+   * `linkedInTrafficManualBidEnabled` (campaign-service#676). Only while `linkedInConversionsEnabled`. `'engagement'`
+   * (campaign-service#836) is an image, video or carousel Engagement campaign on automatic bidding with no target cost,
+   * only while `linkedInEngagementEnabled`.
    */
-  objective?: LinkedInObjective | LinkedInLeadGenObjective;
+  objective?: LinkedInObjective | LinkedInLeadGenObjective | LinkedInEngagementObjective;
+  /**
+   * The facet `geoTargets` are sent under (campaign-service#837): `'profileLocations'` targets a member's permanent
+   * location only. Omitted is `'locations'`, recent or permanent, which is what the tab sends by leaving it out. Only
+   * while `linkedInLocationFacetEnabled`.
+   */
+  locationFacet?: LinkedInLocationFacet;
   /**
    * The Lead Gen Form the creatives open (campaign-service#664): its numeric id or `urn:li:adForm:<id>`, from
    * `GET /api/campaigns/linkedin/lead-forms`. Required with the `lead_generation` objective, refused without it. Only
@@ -3596,6 +3674,12 @@ export type LinkedInObjective = (typeof LINKEDIN_OBJECTIVES)[number];
 
 /** The `linkedInConfig.objective` of a Lead Gen Form campaign (`LINKEDIN_LEAD_GEN_OBJECTIVE`, campaign-service#664). */
 export type LinkedInLeadGenObjective = typeof LINKEDIN_LEAD_GEN_OBJECTIVE;
+
+/** The `linkedInConfig.objective` of an image, video or carousel Engagement campaign (`LINKEDIN_ENGAGEMENT_OBJECTIVE`, campaign-service#836). */
+export type LinkedInEngagementObjective = typeof LINKEDIN_ENGAGEMENT_OBJECTIVE;
+
+/** A facet `linkedInConfig.locationFacet` may name (`LINKEDIN_LOCATION_FACETS`, campaign-service#837). */
+export type LinkedInLocationFacet = (typeof LINKEDIN_LOCATION_FACETS)[number];
 
 /** A lead gen creative's button label (`LINKEDIN_LEAD_GEN_CALL_TO_ACTION_LABELS`). */
 export type LinkedInLeadGenCallToAction = (typeof LINKEDIN_LEAD_GEN_CALL_TO_ACTION_LABELS)[number];
@@ -3698,7 +3782,7 @@ export interface LinkedInDeliveryOptionsDraft {
  */
 export interface LinkedInObjectiveDraft {
   /** The objective chosen, or `null`: none is sent, so the bidding decides, as every create did before. */
-  objective: LinkedInObjective | LinkedInLeadGenObjective | null;
+  objective: LinkedInObjective | LinkedInLeadGenObjective | LinkedInEngagementObjective | null;
   /** The conversion rule ids picked, sent only with the `conversions` objective. */
   conversions: string[];
   /**
@@ -3865,6 +3949,8 @@ export interface LinkedInObjectiveCreateInput {
   format?: string;
   /** `linkedInTrafficManualBidEnabled` is an explicit yes (campaign-service#676): traffic may take a manual bid. */
   trafficManualBidAvailable?: boolean;
+  /** `linkedInEngagementEnabled` is an explicit yes (campaign-service#836). */
+  engagementAvailable?: boolean;
 }
 
 /** Which of a LinkedIn variant's optional fields this deployment sends (#5764 rows 16–17). */
@@ -4152,8 +4238,8 @@ export interface RedditCampaignCreateRequest {
   gender?: RedditGender;
   languages?: RedditLanguage[];
   schedule?: RedditScheduleWindow[];
-  /** Optional bidding choice (#3299) — see {@link CampaignBiddingConfig}. Omitted means automatic. */
-  bidding?: CampaignBiddingConfig;
+  /** Optional bidding choice (#3299, D11) — see {@link RedditBiddingConfig}. Omitted means automatic. */
+  bidding?: RedditBiddingConfig;
 }
 
 export interface RedditCampaignCreateResult {
@@ -4913,6 +4999,7 @@ export type LinkedInDraftSnapshot = Pick<
   | 'linkedInTargetingDraft'
   | 'linkedInObjectiveDraft'
   | 'linkedInDeliveryOptions'
+  | 'linkedInLocationFacet'
 >;
 
 /** The LinkedIn signals `linkedInDraftFields` snapshots into the draft (#5980): budget, cap, variants and the upload slot. */
@@ -4943,6 +5030,8 @@ export interface LinkedInDraftState {
   objectiveDraft: LinkedInObjectiveDraft;
   /** The Audience Expansion and Audience Network toggles as set (campaign-service#667). */
   deliveryOptions: LinkedInDeliveryOptionsDraft;
+  /** The location facet chosen (campaign-service#837): `'locations'` is the default, recent or permanent location. */
+  locationFacet: LinkedInLocationFacet;
 }
 
 /** What a restored draft does to the LinkedIn section (#5980): values to set, and at most one upload step for the component to run. */
@@ -4966,6 +5055,7 @@ export interface LinkedInDraftRestore {
   targetingDraft?: LinkedInTargetingDraft;
   objectiveDraft?: LinkedInObjectiveDraft;
   deliveryOptions?: LinkedInDeliveryOptionsDraft;
+  locationFacet?: LinkedInLocationFacet;
 }
 
 /** What a brief's LinkedIn copy seeds (#5980): variants, geos and profile, and a lifetime budget when the strategy names one. */
@@ -5000,6 +5090,7 @@ export type RedditDraftSnapshot = Pick<
   | 'redditExcludedSubreddits'
   | 'redditExcludedGeoTargets'
   | 'redditSubCountryGeoTargets'
+  | 'redditBidStrategy'
   | 'redditDemographics'
   | 'redditEditedSubreddits'
   | 'redditEditedInterests'
@@ -5038,6 +5129,8 @@ export interface RedditDraftState {
   subCountryGeoTargets: string[];
   /** The gender, languages and schedule (#6108 row 9), kept whatever the capability says. */
   demographics: RedditDemographicsDraft;
+  /** The target cost or cost cap (D11), kept whatever the capability says. */
+  bidStrategy: RedditBidStrategyDraft;
   /** The subreddits and interests once the operator edited them, else `null`: an unedited list stays the brief's, out of the draft. */
   editedTargetingLists: RedditTargetingListsDraft | null;
   /** The keywords once the operator edited them (#7419), else `null`: unedited keywords stay the brief's, out of the draft. */
@@ -5074,6 +5167,8 @@ export interface RedditDraftRestore {
   subCountryGeoTargets?: string[];
   /** The gender, languages and schedule (#6108 row 9); absent when the draft carries none. */
   demographics?: RedditDemographicsDraft;
+  /** The target cost or cost cap (D11); absent when the draft carries none. */
+  bidStrategy?: RedditBidStrategyDraft;
   /** Both lists as edited, set over the brief's seed; absent when the draft carries neither. */
   editedTargetingLists?: RedditTargetingListsDraft;
   /** The keywords as edited (#7419), set over the brief's seed; absent when the draft carries none. */
@@ -5112,6 +5207,8 @@ export interface RedditBriefReset extends RedditBriefSeed {
   subCountryGeoTargets: string[];
   /** Every gender, every language, any time (#6108 row 9). */
   demographics: RedditDemographicsDraft;
+  /** No target cost or cost cap (D11). */
+  bidStrategy: RedditBidStrategyDraft;
   delivery: RedditDeliveryDraft;
   /** Comments off, no display URL, Reddit's default attribution window (#7477). */
   postOptions: RedditPostOptionsDraft;
@@ -7676,6 +7773,28 @@ export interface CampaignSearchAd {
   descriptions: string[];
   path1?: string;
   path2?: string;
+  /**
+   * The pin chosen beside each line on the Implement tab (#7469), parallel to {@link headlines} and
+   * {@link descriptions} by index, `''` for none. Editor and draft state only: the request carries
+   * them as {@link CampaignSearchAdRequest.headlinePins} (`googleAdditionalSearchAdRequest`).
+   * Absent means nothing is pinned.
+   */
+  headlinePinFields?: string[];
+  descriptionPinFields?: string[];
+}
+
+/**
+ * One further responsive search ad as the create request carries it (#4991, #7469): its copy, its
+ * paths and its own pinned lines, which campaign-service takes on `adGroups[].ads[]`
+ * (lfx-v2-campaign-service#872). Each pin list is absent when nothing is pinned.
+ */
+export interface CampaignSearchAdRequest {
+  headlines: string[];
+  descriptions: string[];
+  path1?: string;
+  path2?: string;
+  headlinePins?: GoogleRsaTextPin[];
+  descriptionPins?: GoogleRsaTextPin[];
 }
 
 /** One demographic checkbox on the Implementation tab (an exclusion, an observed dimension or a targeted value): the value it writes, its label and whether it is ticked. */
@@ -8073,7 +8192,7 @@ export interface CampaignCreateRequest {
    * {@link GOOGLE_ADS_MAX_SEARCH_ADS_PER_AD_GROUP} ads in total. Absent or empty sends the single ad
    * exactly as before.
    */
-  additionalSearchAds?: CampaignSearchAd[];
+  additionalSearchAds?: CampaignSearchAdRequest[];
   /**
    * Whether the Search campaign also serves on Google's Search partner network, beside Google Search
    * (campaign-service's `searchPartners`, 1.0.24). Search only; sent only when `true`, so absent and
@@ -8936,6 +9055,14 @@ export interface CampaignServiceAccountMonitorCampaign {
    * otherwise: not read, never "serving".
    */
   creative_review?: CampaignServiceLinkedInCreativeReview;
+  /**
+   * Reddit only (lfx-v2-campaign-service#862): how many of the campaign's ads Reddit's review rejected and still
+   * holds, and the distinct rejection reasons (at most 10, e.g. `BROKEN_URL`; an unknown one arrives as `OTHER`).
+   * ABSENT when the ad review read is off or failed: not read, never 0.
+   */
+  ads_rejected?: number;
+  ads_pending_review?: number;
+  ad_rejection_reasons?: string[];
 }
 
 /**
@@ -9623,8 +9750,8 @@ export interface AccountMonitorCampaignRowView {
   managedUnder: string | null;
   /** The account-wide read's provenance tag ("Created outside LFX", or the recording project); null otherwise. */
   provenance: string | null;
-  /** LinkedIn only (#874): the ad review badge with its classes; null when there is nothing to flag, and on every other platform. */
-  reviewBadge: (LinkedInCreativeReviewBadge & { className: string }) | null;
+  /** LinkedIn (#874) and Reddit (#862) only: the ad review badge with its classes; null when there is nothing to flag, and on every other platform. */
+  reviewBadge: (CampaignAdReviewBadge & { className: string }) | null;
   campaignId: string;
   /** The row's heading: the event name on LinkedIn, the campaign name elsewhere. */
   title: string;
@@ -9917,16 +10044,20 @@ export interface LinkedInCreativeReview {
   holdReasonsPartial: boolean;
 }
 
-/** How a LinkedIn review badge reads: `danger` LinkedIn will not serve the ads, `warning` some are rejected, `info` in review, `neutral` paused. */
-export type LinkedInCreativeReviewTone = 'danger' | 'warning' | 'info' | 'neutral';
+/** How an ad review badge reads: `danger` the platform will not serve the ads, `warning` some are rejected, `info` in review, `neutral` paused. */
+export type CampaignAdReviewTone = 'danger' | 'warning' | 'info' | 'neutral';
 
-/** The Monitor's review-status badge on a LinkedIn campaign row (#874), from `linkedInCreativeReviewBadge`. */
-export interface LinkedInCreativeReviewBadge {
+/** The Monitor's ad review badge on a LinkedIn (#874) or Reddit (#862) campaign row, from `linkedInCreativeReviewBadge` or `redditAdReviewBadge`. */
+export interface CampaignAdReviewBadge {
   label: string;
-  tone: LinkedInCreativeReviewTone;
+  tone: CampaignAdReviewTone;
   /** The reason in a sentence, e.g. "All 2 ads rejected by LinkedIn's review: Misleading claims". */
   detail: string;
 }
+
+/** The LinkedIn names of the ad review tone and badge (#874), kept for their existing callers. */
+export type LinkedInCreativeReviewTone = CampaignAdReviewTone;
+export type LinkedInCreativeReviewBadge = CampaignAdReviewBadge;
 
 export interface LinkedInCampaignMetrics {
   /**
@@ -10051,6 +10182,19 @@ export interface RedditCampaignMetrics {
   pacingUnknown?: boolean;
   fetchFailed?: boolean;
   conversionsMeasured?: boolean;
+  /**
+   * Campaign-service path only (lfx-v2-campaign-service#862): the campaign's ad review, mapped by
+   * `redditAdReviewFromWire`. ABSENT when campaign-service did not read it: the Monitor shows nothing.
+   */
+  adReview?: RedditAdReview;
+}
+
+/** A Reddit campaign's ad review (lfx-v2-campaign-service#862), campaign-service's `ads_rejected`, `ads_pending_review` and `ad_rejection_reasons`. */
+export interface RedditAdReview {
+  rejected: number;
+  pendingReview: number;
+  /** Reddit's rejection reasons, verbatim and sorted, e.g. `BROKEN_URL`. */
+  rejectionReasons: string[];
 }
 
 export interface RedditAccountTotals {
@@ -11177,6 +11321,18 @@ export interface CampaignListResult {
    */
   linkedInTrafficManualBidEnabled: boolean;
   /**
+   * Whether a LinkedIn create may name the `engagement` objective for image, video and carousel ads
+   * (linuxfoundation/lfx-v2-campaign-service#836). Needs the campaign-service create path only: campaign-service takes it
+   * with no flag of its own, and the legacy creator ignores it.
+   */
+  linkedInEngagementEnabled: boolean;
+  /**
+   * Whether a LinkedIn create may carry `locationFacet` (linuxfoundation/lfx-v2-campaign-service#837), permanent location
+   * only. Needs the campaign-service create path only: campaign-service takes it with no flag of its own, and the legacy
+   * creator ignores it.
+   */
+  linkedInLocationFacetEnabled: boolean;
+  /**
    * Whether LinkedIn rows on the Optimize tab offer **Change end date** (LinkedIn brief row L20, #7462):
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE`, which follows campaign-service's own
    * `LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED`. Optional, so a BFF that predates it reads as off.
@@ -11294,6 +11450,13 @@ export interface CampaignListResult {
    * `REDDIT_SUBCOUNTRY_GEO_ENABLED`. Optional, so a BFF that predates it reads as unanswered.
    */
   redditSubCountryGeoEnabled?: boolean;
+  /**
+   * Whether a Reddit create may bid with a target cost or a cost cap (`redditConfig.bidding.strategy` `targetCost` or
+   * `costCap`, D11): the campaign-service create path, the bidding capability AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_BID_STRATEGIES`, which follows campaign-service's own `REDDIT_BID_STRATEGIES_ENABLED`.
+   * Optional, so a BFF that predates it reads as unanswered.
+   */
+  redditBidStrategiesEnabled?: boolean;
   /**
    * Whether a Google create may carry `geoTargetType` (#6557): the campaign-service create path AND
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE`, which says the deployed campaign-service accepts

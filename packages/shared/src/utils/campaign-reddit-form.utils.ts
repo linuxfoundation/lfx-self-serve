@@ -211,6 +211,8 @@ export function redditCreateRefusal(input: RedditCreateRefusalInput): string | n
   if (input.targetingExclusionsRefusal !== null) return `Reddit Ads: ${input.targetingExclusionsRefusal}`;
   // Regions, cities and DMAs campaign-service would refuse (`redditSubCountryGeoDraftRefusal`, #6108 row 7), in its order.
   if (input.subCountryGeoRefusal !== null) return `Reddit Ads: ${input.subCountryGeoRefusal}`;
+  // A target cost or cost cap that cannot be sent (`redditBidStrategyRefusal`, D11): held, never dropped.
+  if (input.bidStrategyRefusal !== null) return `Reddit Ads: ${input.bidStrategyRefusal}`;
   // At least one placement and one device (`redditDeliveryRefusal`, #6108 row 5).
   if (input.deliveryRefusal !== null) return `Reddit Ads: ${input.deliveryRefusal}`;
   // Gender, languages or schedule the deployment has not confirmed: held, never dropped (`redditDemographicsBlock`).

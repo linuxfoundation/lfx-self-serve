@@ -3,6 +3,7 @@
 
 import type { RedditConfigRefusal, RedditCreateConfigCapabilities } from '../interfaces/campaign.interface';
 import { redditAdPerVariantRefusal } from './campaign-reddit-ad-variants.utils';
+import { redditBidStrategyConfigRefusal } from './campaign-reddit-bid-strategy.utils';
 import { redditConversionEventRefusal } from './campaign-reddit-conversion-event.utils';
 import { redditCustomAudiencesRefusal } from './campaign-reddit-custom-audiences.utils';
 import { redditBudgetTypeRefusal, redditPlacementsRefusal } from './campaign-reddit-delivery.utils';
@@ -64,7 +65,7 @@ function redditConversionPixelRefusal(raw: unknown, enabled: boolean): RedditCon
 /**
  * Why the create route refuses `redditConfig`, or `null` (#6108 rows 1-3 and 5-9, plus the older bidding, uploaded image
  * and per-campaign pixel checks): each feature refused, never dropped, while this deployment cannot send it, and held to
- * campaign-service's rules, in its PreflightCreate order (bidding, conversion event, custom audiences, exclusions,
+ * campaign-service's rules, in its PreflightCreate order (bidding and its target cost or cost cap, conversion event, custom audiences, exclusions,
  * sub-country geo, placements, gender/languages/dayparting, budget type, video, uploaded image, one ad per variant, then
  * the comments, display URL and attribution window, #7477). The pixel comes last: campaign-service does not pre-check it. The first refusal wins.
  *
@@ -76,6 +77,7 @@ export function redditCreateConfigRefusal(platforms: readonly unknown[], raw: un
   if (!platforms.includes('reddit-ads')) return null;
   return (
     redditBiddingRefusal(raw, can.bidding) ??
+    redditBidStrategyConfigRefusal(raw, can.bidStrategies) ??
     redditConversionEventRefusal(raw, can.conversionEvent) ??
     redditCustomAudiencesRefusal(raw, can.customAudiences) ??
     redditTargetingExclusionsRefusal(raw, can.targetingExclusions) ??

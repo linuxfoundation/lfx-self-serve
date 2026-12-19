@@ -23,6 +23,29 @@
         </button>
       }
     </div>
+    @if (breakdownOptions().length > 0) {
+      <!-- Reddit only (#866, #879): one read per breakdown set, at most three breakdowns each. -->
+      <div
+        class="flex flex-wrap items-center gap-2"
+        role="group"
+        [attr.aria-label]="label() + ' audience breakdowns'"
+        data-testid="platform-audience-breakdowns">
+        @for (option of breakdownOptions(); track option.value) {
+          <button
+            type="button"
+            (click)="selectBreakdown(option.value)"
+            [attr.aria-pressed]="pickedBreakdown() === option.value"
+            [class]="
+              pickedBreakdown() === option.value
+                ? 'rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white'
+                : 'rounded-md bg-gray-100 px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-200'
+            "
+            [attr.data-testid]="'platform-audience-breakdown-' + option.value">
+            {{ option.label }}
+          </button>
+        }
+      </div>
+    }
     <button
       type="button"
       (click)="reload()"

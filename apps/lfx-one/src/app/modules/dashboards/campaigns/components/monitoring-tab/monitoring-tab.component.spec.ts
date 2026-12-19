@@ -770,6 +770,14 @@ describe.each(['linkedin', 'reddit', 'meta'] as const)('MonitoringTabComponent â
     expect(fixture.nativeElement.querySelectorAll('[data-testid="linkedin-campaign-review-badge"]')).toHaveLength(1);
   });
 
+  it.runIf(platform === 'reddit')("shows Reddit's ad review badge with its reason, and nothing when the review is absent (#862)", () => {
+    render([campaign({ adReview: { rejected: 1, pendingReview: 0, rejectionReasons: ['BROKEN_URL'] } }), campaign({ campaignId: '2' })]);
+
+    expect(text('reddit-campaign-review-badge')).toBe('Ads rejected');
+    expect(text('reddit-campaign-review-detail')).toBe("1 ad rejected by Reddit's review: Broken url");
+    expect(fixture.nativeElement.querySelectorAll('[data-testid="reddit-campaign-review-badge"]')).toHaveLength(1);
+  });
+
   it.runIf(platform === 'linkedin')('shows the creative count as "Not read" when campaign-service did not read creatives', () => {
     render([campaign({ creativesMeasured: false })]);
     expect(text('linkedin-campaign-creatives')).toBe('Not read');
@@ -3003,7 +3011,7 @@ describe('MonitoringTabComponent â€” campaign-service audience by platform', () 
       fixture.detectChanges();
 
       expect(fixture.nativeElement.querySelector('[data-testid="monitoring-paid-audience"]')).not.toBeNull();
-      expect(getPlatformAudience).toHaveBeenCalledWith('tlf', 'meta-ads', 'last_30_days');
+      expect(getPlatformAudience).toHaveBeenCalledWith('tlf', 'meta-ads', 'last_30_days', []);
     }
   );
 });

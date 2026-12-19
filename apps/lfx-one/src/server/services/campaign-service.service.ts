@@ -827,6 +827,16 @@ export function canSetRedditSubCountryGeo(): boolean {
 }
 
 /**
+ * Whether a Reddit create may bid with a target cost or a cost cap (`redditConfig.bidding.strategy` `targetCost` or
+ * `costCap`, D11, campaign-service #883). Needs the bidding capability (`canCreateWithBidding`, which already requires the
+ * campaign-service create path) AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_BID_STRATEGIES`, which follows campaign-service's
+ * own `REDDIT_BID_STRATEGIES_ENABLED`: campaign-service refuses both strategies while that is off.
+ */
+export function canSetRedditBidStrategies(): boolean {
+  return canCreateWithBidding() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditBidStrategies);
+}
+
+/**
  * Whether campaign-service resolves a Reddit create's `subreddits` and `interests` before creating anything (#6108 row 4,
  * campaign-service #573), so the Implement tab may offer them for editing. Needs the campaign-service create path AND
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_RESOLUTION`, which follows campaign-service's own
@@ -1295,6 +1305,24 @@ export function canSetLinkedInTrafficManualBid(): boolean {
 }
 
 /**
+ * Whether a LinkedIn create may name `objective: "engagement"` for image, video and carousel ads (campaign-service#836).
+ * `cutoverOwnsCreate()` and nothing else, like `canSetLinkedInVariantCopy`: campaign-service takes it with no flag of its
+ * own, and the LEGACY creator ignores the objective and would create a Website visits campaign.
+ */
+export function canSetLinkedInEngagement(): boolean {
+  return cutoverOwnsCreate();
+}
+
+/**
+ * Whether a LinkedIn create may carry `locationFacet`, permanent location only (campaign-service#837). `cutoverOwnsCreate()`
+ * and nothing else: campaign-service takes it with no flag of its own, and the LEGACY creator ignores it and would target
+ * recent visitors too.
+ */
+export function canSetLinkedInLocationFacet(): boolean {
+  return cutoverOwnsCreate();
+}
+
+/**
  * Whether a live LinkedIn campaign's end date may be changed from the Optimize tab (LinkedIn brief row L20, #7462):
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE`, which follows campaign-service's own
  * `LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED`. No create-path condition: the lever addresses a campaign-service row by UUID.
@@ -1637,6 +1665,7 @@ export class CampaignServiceClient {
         redditConversionEventEnabled: canSetRedditConversionEvent(),
         redditTargetingExclusionsEnabled: canSetRedditTargetingExclusions(),
         redditSubCountryGeoEnabled: canSetRedditSubCountryGeo(),
+        redditBidStrategiesEnabled: canSetRedditBidStrategies(),
         googleGeoTargetTypeEnabled: canSetGoogleGeoTargetType(),
         redditTargetingResolutionEnabled: canResolveRedditTargeting(),
         redditPlacementsEnabled: canSetRedditPlacements(),
@@ -1668,6 +1697,8 @@ export class CampaignServiceClient {
         linkedInBoostEnabled: canSetLinkedInBoost(),
         linkedInDeliveryOptionsEnabled: canSetLinkedInDeliveryOptions(),
         linkedInTrafficManualBidEnabled: canSetLinkedInTrafficManualBid(),
+        linkedInEngagementEnabled: canSetLinkedInEngagement(),
+        linkedInLocationFacetEnabled: canSetLinkedInLocationFacet(),
         linkedInScheduleUpdateEnabled: canUpdateLinkedInSchedule(),
         microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
         biddingEnabled: canCreateWithBidding(),
@@ -1759,6 +1790,7 @@ export class CampaignServiceClient {
       redditConversionEventEnabled: canSetRedditConversionEvent(),
       redditTargetingExclusionsEnabled: canSetRedditTargetingExclusions(),
       redditSubCountryGeoEnabled: canSetRedditSubCountryGeo(),
+      redditBidStrategiesEnabled: canSetRedditBidStrategies(),
       googleGeoTargetTypeEnabled: canSetGoogleGeoTargetType(),
       redditTargetingResolutionEnabled: canResolveRedditTargeting(),
       redditPlacementsEnabled: canSetRedditPlacements(),
@@ -1790,6 +1822,8 @@ export class CampaignServiceClient {
       linkedInBoostEnabled: canSetLinkedInBoost(),
       linkedInDeliveryOptionsEnabled: canSetLinkedInDeliveryOptions(),
       linkedInTrafficManualBidEnabled: canSetLinkedInTrafficManualBid(),
+      linkedInEngagementEnabled: canSetLinkedInEngagement(),
+      linkedInLocationFacetEnabled: canSetLinkedInLocationFacet(),
       linkedInScheduleUpdateEnabled: canUpdateLinkedInSchedule(),
       microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
       biddingEnabled: canCreateWithBidding(),

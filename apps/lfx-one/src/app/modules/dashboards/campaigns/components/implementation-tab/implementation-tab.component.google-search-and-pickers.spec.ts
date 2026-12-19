@@ -272,6 +272,20 @@ describe('ImplementationTabComponent google search ads and negatives', () => {
     expect(c['googleSearchPartners']()).toBe(true);
   });
 
+  it("sends each further ad's pins on that ad, keeps them in the draft, and holds Create on an unfillable set (#7469)", STATE_ONLY, () => {
+    let emitted: CampaignImplementationDraft | undefined;
+    fixture.componentRef.instance.draftChange.subscribe((d: CampaignImplementationDraft) => (emitted = d));
+    const c = seedChannel(fixture, { includeSearch: true });
+    c['onGoogleAdditionalSearchAdsChange']([{ ...SECOND_AD, headlines: ['A', 'B'], headlinePinFields: ['', 'HEADLINE_2'] }]);
+
+    expect(c['googleSearchAdsPayload']().additionalSearchAds[0].headlinePins).toEqual([{ text: 'B', pinnedField: 'HEADLINE_2' }]);
+    expect(emitted?.googleAdditionalSearchAds?.[0].headlinePinFields).toEqual(['', 'HEADLINE_2']);
+
+    c['onGoogleAdditionalSearchAdsChange']([{ ...SECOND_AD, headlines: ['A', 'B', 'C'], headlinePinFields: ['HEADLINE_1', 'HEADLINE_1', 'HEADLINE_1'] }]);
+    expect(c['googleAdditionalSearchAdsError']()).toContain('Ad 2: The headline pins leave');
+    expect(c['canSubmit']()).toBe(false);
+  });
+
   it('round-trips everything through a draft and empties it for a new brief', STATE_ONLY, () => {
     let emitted: CampaignImplementationDraft | undefined;
     fixture.componentRef.instance.draftChange.subscribe((d: CampaignImplementationDraft) => (emitted = d));

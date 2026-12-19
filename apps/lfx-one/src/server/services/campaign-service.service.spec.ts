@@ -5078,6 +5078,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditConversionEventEnabled: false,
       redditTargetingExclusionsEnabled: false,
       redditSubCountryGeoEnabled: false,
+      redditBidStrategiesEnabled: false,
       googleGeoTargetTypeEnabled: false,
       redditTargetingResolutionEnabled: false,
       redditPlacementsEnabled: false,
@@ -5109,6 +5110,8 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       linkedInBoostEnabled: false,
       linkedInDeliveryOptionsEnabled: false,
       linkedInTrafficManualBidEnabled: false,
+      linkedInEngagementEnabled: false,
+      linkedInLocationFacetEnabled: false,
       linkedInScheduleUpdateEnabled: false,
       microsoftAssetUploadEnabled: false,
       // OFF with every flag off: bidding needs the create cutover AND its own flag (#3299).
@@ -5870,7 +5873,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     }
   });
 
-  /** Reddit placements, budget type and pixel list (#6108 row 5), one ad per variant (row 6), regions, cities and DMAs (row 7), and demographics (row 9), and Google's location targeting mode (#6557): the cutover and each one's own flag. */
+  /** Reddit placements, budget type and pixel list (#6108 row 5), one ad per variant (row 6), regions, cities and DMAs (row 7), and demographics (row 9), Google's location targeting mode (#6557), and Reddit target cost and cost cap (#7480): the cutover and each one's own flag. */
   it.each([
     ['redditSubCountryGeoEnabled', ServerFeatureFlag.CampaignServiceRedditSubCountryGeo],
     ['googleGeoTargetTypeEnabled', ServerFeatureFlag.CampaignServiceGoogleGeoTargetType],
@@ -5879,6 +5882,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     ['redditDemographicsEnabled', ServerFeatureFlag.CampaignServiceRedditGenderLanguageDayparting],
     ['redditPixelListEnabled', ServerFeatureFlag.CampaignServiceRedditPixelList],
     ['redditAdPerVariantEnabled', ServerFeatureFlag.CampaignServiceRedditAdPerVariant],
+    ['redditBidStrategiesEnabled', ServerFeatureFlag.CampaignServiceRedditBidStrategies],
     ['redditAllowCommentsEnabled', ServerFeatureFlag.CampaignServiceRedditAllowComments],
     ['redditDisplayUrlEnabled', ServerFeatureFlag.CampaignServiceRedditDisplayUrl],
     ['redditAttributionWindowEnabled', ServerFeatureFlag.CampaignServiceRedditAttributionWindow],
@@ -6084,6 +6088,26 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     }
   });
 
+  /** LinkedIn Engagement and permanent-location targeting (campaign-service#836, #837): the create cutover alone. */
+  it.each([
+    [{ create: true, briefs: true, jobs: true, others: false }, true],
+    [{ create: false, briefs: true, jobs: true, others: true }, false],
+  ])('reports LinkedIn Engagement and the location facet from the cutover alone (%o)', async (flags, expected) => {
+    isServerFeatureEnabled.mockImplementation((flag: unknown) => {
+      if (flag === ServerFeatureFlag.CampaignServiceCreate) return flags.create;
+      if (flag === ServerFeatureFlag.CampaignServiceBriefs) return flags.briefs;
+      if (flag === ServerFeatureFlag.CampaignServiceJobs) return flags.jobs;
+      return flags.others;
+    });
+    proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+    try {
+      const result = await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1');
+      expect([result.linkedInEngagementEnabled, result.linkedInLocationFacetEnabled]).toEqual([expected, expected]);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
   /** The LinkedIn daily-cap capability (#5774): the create cutover alone, like the targeting edit above. */
   it.each([
     [{ create: true, briefs: true, jobs: true, others: false }, true],
@@ -6175,6 +6199,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditConversionEventEnabled: false,
       redditTargetingExclusionsEnabled: false,
       redditSubCountryGeoEnabled: false,
+      redditBidStrategiesEnabled: false,
       googleGeoTargetTypeEnabled: false,
       redditTargetingResolutionEnabled: false,
       redditPlacementsEnabled: false,
@@ -6206,6 +6231,8 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       linkedInBoostEnabled: false,
       linkedInDeliveryOptionsEnabled: false,
       linkedInTrafficManualBidEnabled: false,
+      linkedInEngagementEnabled: false,
+      linkedInLocationFacetEnabled: false,
       linkedInScheduleUpdateEnabled: false,
       microsoftAssetUploadEnabled: false,
       // OFF with every flag off: bidding needs the create cutover AND its own flag (#3299).

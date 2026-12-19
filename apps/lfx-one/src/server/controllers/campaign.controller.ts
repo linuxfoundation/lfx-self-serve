@@ -63,6 +63,8 @@ import { linkedInBoostRefusal } from '@lfx-one/shared/utils/campaign-linkedin-bo
 import { linkedInDeliveryOptionsRefusal } from '@lfx-one/shared/utils/campaign-linkedin-delivery-options.utils';
 import { linkedInConfigIsDocument, linkedInDocumentRefusal } from '@lfx-one/shared/utils/campaign-linkedin-document.utils';
 import { linkedInTargetCostRefusal } from '@lfx-one/shared/utils/campaign-linkedin-target-cost.utils';
+import { linkedInEngagementRefusal } from '@lfx-one/shared/utils/campaign-linkedin-engagement.utils';
+import { linkedInLocationFacetRefusal } from '@lfx-one/shared/utils/campaign-linkedin-location-facet.utils';
 import { isCreativeAssetRole } from '@lfx-one/shared/utils/campaign-creative-asset-role.utils';
 import {
   googleAdScheduleRefusal,
@@ -91,7 +93,7 @@ import {
   googleSearchAdPathsRefusal,
 } from '@lfx-one/shared/utils/campaign-google-search-ads.utils';
 import { googleKeywordBidsRefusal } from '@lfx-one/shared/utils/campaign-google-keyword-bids.utils';
-import { googleRsaPinsRefusal } from '@lfx-one/shared/utils/campaign-google-rsa-pins.utils';
+import { googleAdditionalSearchAdsPinsRefusal, googleRsaPinsRefusal } from '@lfx-one/shared/utils/campaign-google-rsa-pins.utils';
 import {
   GOOGLE_CREATIVE_WIRE_FIELDS,
   GOOGLE_DEMAND_GEN_VIDEO_WIRE_FIELDS,
@@ -231,6 +233,7 @@ import type {
   GoogleAdsRadiusUnit,
   GoogleCampaignChannel,
   GoogleRsaTextPin,
+  CampaignSearchAdRequest,
   GoogleCreativeImageRef,
   GoogleCreativeWireFields,
   GoogleDisplayAudienceLists,
@@ -555,6 +558,8 @@ import {
   canSetLinkedInBoost,
   canSetLinkedInDeliveryOptions,
   canSetLinkedInTrafficManualBid,
+  canSetLinkedInEngagement,
+  canSetLinkedInLocationFacet,
   canSetLinkedInDocument,
   canSetLinkedInConversions,
   canSetLinkedInLeadGen,
@@ -592,6 +597,7 @@ import {
   canSetRedditCustomAudiences,
   canSetRedditTargetingExclusions,
   canSetRedditSubCountryGeo,
+  canSetRedditBidStrategies,
   canSetRedditPlacements,
   canSetRedditAllowComments,
   canSetRedditAttributionWindow,
@@ -1600,6 +1606,7 @@ export class CampaignController {
       // campaign-service requires (403), and never on a check that failed (503).
       const redditConfigRefused = redditCreateConfigRefusal(platforms, body?.redditConfig, {
         bidding: canCreateWithBidding(),
+        bidStrategies: canSetRedditBidStrategies(),
         conversionEvent: canSetRedditConversionEvent(),
         customAudiences: canSetRedditCustomAudiences(),
         targetingExclusions: canSetRedditTargetingExclusions(),
@@ -1753,6 +1760,25 @@ export class CampaignController {
       // `global_marketing_ops` on the project, as campaign-service requires (403), and never on a check that failed (503).
       if (linkedInConfigNamesConversions(body?.linkedInConfig)) {
         await this.requireLinkedInAudienceAccess(req, projectSlug, 'campaign_create', 'the LinkedIn conversion rules', 'conversions');
+      }
+      // The LinkedIn Engagement objective for image, video and carousel ads (campaign-service#836): refused, never dropped,
+      // while this deployment cannot send it, and held to campaign-service's rules (automatic bidding, no target cost, no
+      // Text Ads, boost or document). See `linkedInEngagementRefusal`.
+      const linkedInEngagementRefused = linkedInEngagementRefusal(body?.linkedInConfig, canSetLinkedInEngagement());
+      if (linkedInEngagementRefused !== null) {
+        throw ServiceValidationError.forField(linkedInEngagementRefused.field, linkedInEngagementRefused.message, {
+          operation: 'campaign_create',
+          service: 'campaign_controller',
+        });
+      }
+      // The LinkedIn location facet, permanent location only (campaign-service#837): refused, never dropped, while this
+      // deployment cannot send it, and held to campaign-service's two values. See `linkedInLocationFacetRefusal`.
+      const linkedInLocationFacetRefused = linkedInLocationFacetRefusal(body?.linkedInConfig, canSetLinkedInLocationFacet());
+      if (linkedInLocationFacetRefused !== null) {
+        throw ServiceValidationError.forField(linkedInLocationFacetRefused.field, linkedInLocationFacetRefused.message, {
+          operation: 'campaign_create',
+          service: 'campaign_controller',
+        });
       }
       // LinkedIn Lead Gen Form campaigns (campaign-service#664): refused, never dropped, while this deployment cannot send
       // them, and held to campaign-service's rules. See `linkedInLeadGenRefusal`.
@@ -9491,6 +9517,9 @@ export class CampaignController {
     if (descriptionRefusal) return { field: 'descriptions', message: descriptionRefusal };
     const adsRefusal = googleAdditionalSearchAdsRefusal(raw['additionalSearchAds']);
     if (adsRefusal) return { field: 'additionalSearchAds', message: adsRefusal };
+    // The further ads' own pins (#7469), each judged on that ad's lines.
+    const adsPinsRefusal = googleAdditionalSearchAdsPinsRefusal(raw['additionalSearchAds']);
+    if (adsPinsRefusal) return { field: 'additionalSearchAds', message: adsPinsRefusal };
     const negativesRefusal = googleCreateNegativeKeywordsRefusal(raw['negativeKeywords']);
     if (negativesRefusal) return { field: 'negativeKeywords', message: negativesRefusal };
     // The first ad's pins (G11), on the lines it sends, and each keyword's own bid (G8) under the plan's strategy.
@@ -9804,7 +9833,8 @@ export class CampaignController {
         : {
             ads: [
               { ...ad(body.headlines, body.descriptions, body.path1, body.path2), ...this.googleRsaPins(body) },
-              ...extra.map((entry) => ad(entry?.headlines, entry?.descriptions, entry?.path1, entry?.path2)),
+              // Each further ad with its own pins (#7469); an ad never inherits the first ad's.
+              ...extra.map((entry) => ({ ...ad(entry?.headlines, entry?.descriptions, entry?.path1, entry?.path2), ...this.googleRsaPins(entry) })),
             ],
           };
     out['adGroups'] =
@@ -9818,19 +9848,23 @@ export class CampaignController {
   }
 
   /**
-   * The first responsive search ad's pins (G11, lfx-v2-campaign-service#872), spread-ready: each list
-   * only when it has an entry, trimmed, so a create with no pins is the request it was before.
-   * `createCampaign` names every pin refusal first (`googleRsaPinsRefusal`).
+   * One responsive search ad's pins (G11, lfx-v2-campaign-service#872) — the first ad's on the body, or a
+   * further ad's on its entry (#7469) — spread-ready: each list only when it has an entry, trimmed, so a
+   * create with no pins is the request it was before. `createCampaign` names every pin refusal first
+   * (`googleRsaPinsRefusal`, `googleAdditionalSearchAdsPinsRefusal`).
    */
-  private googleRsaPins(body: CampaignCreateRequest): { headlinePins?: GoogleRsaTextPin[]; descriptionPins?: GoogleRsaTextPin[] } {
+  private googleRsaPins(source: Pick<CampaignSearchAdRequest, 'headlinePins' | 'descriptionPins'> | null | undefined): {
+    headlinePins?: GoogleRsaTextPin[];
+    descriptionPins?: GoogleRsaTextPin[];
+  } {
     const clean = (list: unknown): GoogleRsaTextPin[] =>
       Array.isArray(list)
         ? list
             .filter((p): p is GoogleRsaTextPin => typeof p?.text === 'string' && typeof p?.pinnedField === 'string')
             .map((p) => ({ text: googleAdsTrimSpace(p.text), pinnedField: p.pinnedField.trim().toUpperCase() }))
         : [];
-    const headlinePins = clean(body.headlinePins);
-    const descriptionPins = clean(body.descriptionPins);
+    const headlinePins = clean(source?.headlinePins);
+    const descriptionPins = clean(source?.descriptionPins);
     return { ...(headlinePins.length > 0 ? { headlinePins } : {}), ...(descriptionPins.length > 0 ? { descriptionPins } : {}) };
   }
 
@@ -11554,6 +11588,9 @@ export class CampaignController {
    *
    * 12. The `lead_generation` objective, `leadGenForm` and `leadGenCallToAction` (campaign-service #664) go out as they
    *    came, once `linkedInLeadGenRefusal` passed them: campaign-service trims the form and reads its URN itself.
+   *
+   * 13. The `engagement` objective (campaign-service #836) goes out as it came, once `linkedInEngagementRefusal` passed it,
+   *    and `locationFacet` (campaign-service #837) once `linkedInLocationFacetRefusal` passed it.
    */
   private buildLinkedInConfig(body: CampaignCreateRequest, adAccountId: string | null = null): Record<string, unknown> | null {
     if (!body?.linkedInConfig) return null;

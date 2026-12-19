@@ -14,6 +14,7 @@ import {
   VALID_CAMPAIGN_STATUSES,
 } from '@lfx-one/shared/constants';
 import { linkedInCreativeReviewFromWire } from '@lfx-one/shared/utils/campaign-linkedin-creative-review.utils';
+import { redditAdReviewFromWire } from '@lfx-one/shared/utils/campaign-reddit-ad-review.utils';
 import type {
   AccountMonitorConflictReason,
   CampaignActionItem,
@@ -133,9 +134,23 @@ function toLegacyMonitorBody(payload: CampaignServiceAccountMonitor): LegacyMoni
   };
 }
 
-/** campaign-service's Reddit account monitor as the Reddit Monitor/Optimize panels consume it. */
+/**
+ * campaign-service's Reddit account monitor as the Reddit Monitor/Optimize panels consume it. Each row carries its ad
+ * review (lfx-v2-campaign-service#862) as `adReview` only when campaign-service read it, so an unread review is not 0.
+ */
 export function toRedditMonitorResponse(payload: CampaignServiceAccountMonitor, accountLabel: string, pulledAt: string): RedditMonitorResponse {
-  return { accountLabel, pulledAt, ...toLegacyMonitorBody(payload) };
+  const body = toLegacyMonitorBody(payload);
+  // Positional: `body.campaigns[i]` IS `payload.campaigns[i]` mapped, so no join on an id is needed.
+  const rows = payload.campaigns ?? [];
+  return {
+    accountLabel,
+    pulledAt,
+    ...body,
+    campaigns: body.campaigns.map((campaign, i) => {
+      const adReview = redditAdReviewFromWire(rows[i].ads_rejected, rows[i].ads_pending_review, rows[i].ad_rejection_reasons);
+      return adReview ? { ...campaign, adReview } : campaign;
+    }),
+  };
 }
 
 /** campaign-service's Meta account monitor as the Meta Monitor/Optimize panels consume it. */
