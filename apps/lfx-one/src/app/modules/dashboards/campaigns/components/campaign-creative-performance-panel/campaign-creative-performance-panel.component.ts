@@ -3,9 +3,9 @@
 
 import { Component, computed, inject, input, linkedSignal, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { CAMPAIGN_CREATIVE_PERFORMANCE_PANEL_IDLE } from '@lfx-one/shared/constants';
+import { CAMPAIGN_CREATIVE_PERFORMANCE_PANEL_IDLE } from '@lfx-one/shared/constants/campaign-creative-performance.constants';
 import type { CampaignCreativePerformancePanelState } from '@lfx-one/shared/interfaces';
-import { buildCreativePerformanceTable } from '@lfx-one/shared/utils';
+import { buildCreativePerformanceTable } from '@lfx-one/shared/utils/campaign-linkedin-creative-performance.utils';
 import { CampaignService } from '@services/campaign.service';
 import { campaignCreativePerformanceFailureState } from '@shared/utils/campaign-optimize-error.utils';
 import { catchError, map, of, startWith, switchMap } from 'rxjs';

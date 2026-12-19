@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { CampaignServiceCreativePerformance } from '../interfaces/campaign.interface';
-import { CAMPAIGN_CREATIVE_PERFORMANCE_NOT_MEASURED as CREATIVE_PERFORMANCE_NOT_MEASURED } from '../constants/campaign-optimize.constants';
+import { CAMPAIGN_CREATIVE_PERFORMANCE_NOT_MEASURED as CREATIVE_PERFORMANCE_NOT_MEASURED } from '../constants/campaign-creative-performance.constants';
 import { buildCreativePerformanceTable } from './campaign-linkedin-creative-performance.utils';
 
 function read(overrides: Partial<CampaignServiceCreativePerformance> = {}): CampaignServiceCreativePerformance {

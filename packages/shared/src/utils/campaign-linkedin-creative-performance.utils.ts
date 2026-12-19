@@ -4,7 +4,7 @@
 import {
   CAMPAIGN_CREATIVE_PERFORMANCE_MONTHS as MONTHS,
   CAMPAIGN_CREATIVE_PERFORMANCE_NOT_MEASURED as CREATIVE_PERFORMANCE_NOT_MEASURED,
-} from '../constants/campaign-optimize.constants';
+} from '../constants/campaign-creative-performance.constants';
 import type {
   CampaignServiceCreativePerformance,
   CampaignServiceCreativePerformanceRow,
@@ -12,6 +12,8 @@ import type {
   CreativePerformanceTableRow,
 } from '../interfaces/campaign.interface';
 import { linkedInCurrencyCode } from './campaign-linkedin-monitor.utils';
+
+// Deliberately NOT exported from the utils barrel, like its constants: import it by path.
 
 /**
  * One LinkedIn campaign's performance per creative (lfx-v2-campaign-service#917) as the Optimize tab's

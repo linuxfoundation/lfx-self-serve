@@ -517,10 +517,10 @@ import {
   NEWSLETTER_BODY_IMAGE_LIMIT,
   CAMPAIGN_ABANDON_NOT_SERVED_CODE,
   CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE,
-  CAMPAIGN_CREATIVE_PERFORMANCE_NOT_SERVED_CODE,
   LINKEDIN_SCHEDULE_UPDATE_PLATFORM,
   REDDIT_SCHEDULE_UPDATE_PLATFORM,
 } from '@lfx-one/shared/constants';
+import { CAMPAIGN_CREATIVE_PERFORMANCE_NOT_SERVED_CODE } from '@lfx-one/shared/constants/campaign-creative-performance.constants';
 
 import { META_ACCOUNTS, REDDIT_ACCOUNTS } from '../constants';
 import { AuthorizationError, MicroserviceError, ResourceNotFoundError, ServiceValidationError } from '../errors';
