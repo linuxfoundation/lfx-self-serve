@@ -509,9 +509,8 @@ export class CampaignOptimizeController {
    * `POST /api/campaigns/:campaignId/keyword-targeting/additions?project=` with `{ briefId, keywords }` (#7495): adds
    * positive keywords to a live Reddit campaign's keyword ad group through campaign-service's `add-keyword-targeting`
    * (cs#891). Behind `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_KEYWORD_ADD` (404 while off). The keywords must already be
-   * normalized as the panel sends them (`readRedditKeywordAddBody`). Which platform the campaign is on is upstream's to
-   * decide: campaign-service refuses a platform it cannot add to. The answer is positional: `results[i]` answers
-   * `keywords[i]`.
+   * normalized as the panel sends them (`readRedditKeywordAddBody`). The service reads the campaign row first and refuses
+   * any platform but Reddit. The answer is positional: `results[i]` answers `keywords[i]`.
    */
   public async addRedditKeywordTargeting(req: Request, res: Response, next: NextFunction): Promise<void> {
     const operation = 'campaign_reddit_keyword_targeting_add';

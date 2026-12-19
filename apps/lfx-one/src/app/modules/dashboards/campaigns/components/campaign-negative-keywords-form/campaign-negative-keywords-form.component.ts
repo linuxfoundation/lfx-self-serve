@@ -128,7 +128,7 @@ export class CampaignNegativeKeywordsFormComponent {
       return 'Negative keywords are already being added to this campaign. Wait for that to finish.';
     }
     if (this.keywordTargetingService.pendingWrites()[writeKey]) {
-      return "A removal from this campaign's keyword targeting is in progress. Wait for it to finish.";
+      return "Another change to this campaign's keyword targeting is in progress. Wait for it to finish.";
     }
     return '';
   });

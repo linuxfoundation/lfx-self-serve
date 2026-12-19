@@ -467,7 +467,8 @@ export class CampaignOptimizeService {
   /**
    * Add positive keywords to a live Reddit campaign's keyword ad group (#7495, campaign-service `add-keyword-targeting`,
    * cs#891). The keywords arrive already normalized (`readRedditKeywordAddBody`), so campaign-service names exactly
-   * these, in this order.
+   * these, in this order. The campaign row is read first and a campaign on any other platform is refused (400), so this
+   * Reddit flag never opens upstream's X add.
    *
    * No `If-Match` and no revision: upstream persists nothing for this lever and serializes its writes per ad group
    * itself. A failure nobody answered, or an answered 503 that says the additions are unconfirmed, becomes
@@ -482,6 +483,16 @@ export class CampaignOptimizeService {
   ): Promise<CampaignServiceKeywordTargetingAdditions> {
     const operation = 'add_reddit_keyword_targeting';
     const path = `${campaignPath(params)}/keyword-targeting/additions`;
+    // The upstream operation also serves X behind campaign-service's own X gate. This route and its flag are Reddit's,
+    // so the campaign row is read first and anything else is refused before the write.
+    const campaign = await this.getCampaign(req, params);
+    if (campaign.platform !== 'reddit-ads') {
+      throw ServiceValidationError.forField('campaignId', 'Keywords can be added here only to a Reddit campaign.', {
+        operation,
+        service: 'campaign_optimize_service',
+        path,
+      });
+    }
     logger.debug(req, operation, 'Sending keyword additions to campaign-service', { campaign_id: params.campaignId, count: params.keywords.length });
 
     let response: CampaignServiceKeywordTargetingAdditions;

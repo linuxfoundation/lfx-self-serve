@@ -11,11 +11,7 @@ import type {
   RedditKeywordAddState,
   RedditKeywordAddSubmission,
 } from '@lfx-one/shared/interfaces';
-import {
-  classifyRedditKeywordAddFailure,
-  redditKeywordAddOutcomeRows,
-  summarizeRedditKeywordAdd,
-} from '@lfx-one/shared/utils/campaign-reddit-keyword-add.utils';
+import { classifyRedditKeywordAddFailure, redditKeywordAddOutcomeRows, summarizeRedditKeywordAdd } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
 import {
   classifyKeywordTargetingRemovalFailure,
@@ -65,8 +61,8 @@ export class CampaignKeywordTargetingService {
   /** The latest removal per (project, brief, campaign) key. */
   public readonly removals: Signal<Record<string, KeywordTargetingRemovalState>> = this.state.asReadonly();
   /**
-   * The campaigns (by `campaignKeywordWriteKey`, brief-independent) with a removal in flight under
-   * ANY brief key: what the other keyword lever holds on, and what refuses a second removal.
+   * The campaigns (by `campaignKeywordWriteKey`, brief-independent) with a removal or a Reddit keyword add in flight
+   * under ANY brief key: what the other keyword levers hold on, and what refuses a second removal or add.
    */
   public readonly pendingWrites: Signal<Record<string, true>> = computed(() => ({
     ...pendingKeywordWrites(this.state()),
@@ -74,7 +70,7 @@ export class CampaignKeywordTargetingService {
   }));
   /** The latest Reddit keyword add per (project, brief, campaign) key. */
   public readonly additions: Signal<Record<string, RedditKeywordAddState>> = this.addState.asReadonly();
-  /** How many removals of each campaign (by `campaignKeywordWriteKey`) have settled: a change means a revision read is stale. */
+  /** How many removals and adds of each campaign (by `campaignKeywordWriteKey`) have settled: a change means a revision read is stale. */
   public readonly settledWrites: Signal<Record<string, number>> = this.settled.asReadonly();
 
   /** Sends one removal, unless one is already in flight for the campaign. Sent once: never retried, never cancelled. */

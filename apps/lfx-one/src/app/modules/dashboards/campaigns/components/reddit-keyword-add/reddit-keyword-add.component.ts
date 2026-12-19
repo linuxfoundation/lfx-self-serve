@@ -5,11 +5,7 @@ import { Component, computed, inject, input, Signal, signal } from '@angular/cor
 import { ButtonComponent } from '@components/button/button.component';
 import { REDDIT_KEYWORD_ADD_HELD_REASON } from '@lfx-one/shared/constants';
 import type { RedditKeywordAddState } from '@lfx-one/shared/interfaces';
-import {
-  redditKeywordAddBlockedReason,
-  redditKeywordAddRequestKeywords,
-  summarizeRedditKeywordAdd,
-} from '@lfx-one/shared/utils/campaign-reddit-keyword-add.utils';
+import { redditKeywordAddBlockedReason, redditKeywordAddRequestKeywords, summarizeRedditKeywordAdd } from '@lfx-one/shared/utils';
 import { CampaignKeywordTargetingService } from '@services/campaign-keyword-targeting.service';
 import { CampaignNegativeKeywordsService } from '@services/campaign-negative-keywords.service';
 import { campaignKeywordWriteKey, campaignNegativeKeywordsKey } from '@shared/utils/campaign-negative-keywords.utils';

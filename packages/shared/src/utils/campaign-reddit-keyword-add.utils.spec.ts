@@ -80,6 +80,7 @@ describe('the answer', () => {
     expect(redditKeywordAddAnswerReadable('c1', ['a', 'c', 'b'], answer)).toBe(false);
     expect(redditKeywordAddAnswerReadable('c1', ['a', 'b'], answer)).toBe(false);
     expect(redditKeywordAddAnswerReadable('c1', ['a'], { ...answer, results: [{ keyword: 'a', outcome: 'DONE' as never }] })).toBe(false);
+    expect(redditKeywordAddAnswerReadable('c1', ['a'], { ...answer, results: [{ keyword: 'a', outcome: 'constructor' as never }] })).toBe(false);
   });
 
   it('becomes labelled rows and a one-line summary', () => {

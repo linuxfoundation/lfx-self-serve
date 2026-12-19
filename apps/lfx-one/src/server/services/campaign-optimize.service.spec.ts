@@ -628,6 +628,17 @@ describe('CampaignOptimizeService.removeKeywordTargeting', () => {
 describe('CampaignOptimizeService.addRedditKeywordTargeting', () => {
   const add = { ...ref, keywords: ['kubernetes', 'service mesh'] };
 
+  beforeEach(() => {
+    proxyRequestWithResponse.mockResolvedValue(apiResponse({ id: 'c-1', platform: 'reddit-ads' }));
+  });
+
+  it('refuses a campaign on another platform before the write', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse({ id: 'c-1', platform: 'twitter-ads' }));
+
+    await expect(new CampaignOptimizeService().addRedditKeywordTargeting(req, add)).rejects.toBeInstanceOf(ServiceValidationError);
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+
   it('posts the keywords and returns a positional answer', async () => {
     const answer = {
       campaign_id: 'c-1',

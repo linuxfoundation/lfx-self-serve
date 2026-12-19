@@ -88,7 +88,12 @@ export function redditKeywordAddAnswerReadable(
 ): boolean {
   if (!answer || answer.campaign_id !== campaignId || !Array.isArray(answer.results) || answer.results.length !== sent.length) return false;
   return answer.results.every(
-    (result, i) => !!result && typeof result === 'object' && result.keyword === sent[i] && result.outcome in REDDIT_KEYWORD_ADD_OUTCOME_TEXT
+    (result, i) =>
+      !!result &&
+      typeof result === 'object' &&
+      result.keyword === sent[i] &&
+      typeof result.outcome === 'string' &&
+      Object.hasOwn(REDDIT_KEYWORD_ADD_OUTCOME_TEXT, result.outcome)
   );
 }
 

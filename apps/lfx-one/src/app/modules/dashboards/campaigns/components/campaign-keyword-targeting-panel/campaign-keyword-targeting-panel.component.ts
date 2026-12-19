@@ -165,8 +165,9 @@ export class CampaignKeywordTargetingPanelComponent {
   protected readonly confirmKey: Signal<string> = computed(() => `keyword-targeting-${this.campaignId()}`);
   protected readonly isX: Signal<boolean> = computed(() => (this.readState().targeting?.platform ?? this.platform()) === 'twitter-ads');
   /**
-   * Whether **Add keywords** shows: the flag on, a loaded Reddit read that already targets keywords (a campaign without
-   * any has no keyword ad group, which campaign-service refuses to add to), and no removal running.
+   * Whether **Add keywords** shows: the flag on, and a loaded Reddit read that already targets keywords (a campaign
+   * without any has no keyword ad group, which campaign-service refuses to add to). While a removal runs it stays shown,
+   * and `lfx-reddit-keyword-add` holds the add itself.
    */
   protected readonly showAdd: Signal<boolean> = computed(
     () => this.addEnabled() && this.readState().status === 'loaded' && this.readState().targeting?.platform === 'reddit-ads' && this.items().length > 0
