@@ -17,6 +17,7 @@ import type {
   PlatformAudiencePanelPlatform,
   PlatformAudienceView,
   PlatformAudienceWindowOption,
+  RedditAudienceBreakdown,
   RedditAudienceBreakdownOption,
 } from '@lfx-one/shared/interfaces';
 import { linkedInSpendUnit, redditAudienceBreakdownDimensions, toPlatformAudienceView } from '@lfx-one/shared/utils';
@@ -57,7 +58,7 @@ export class PlatformAudienceComponent {
   protected readonly state = signal<'idle' | 'loading' | 'loaded' | 'error'>('idle');
   protected readonly errorKind = signal<PlatformAudienceErrorKind | null>(null);
   /** The Reddit breakdown set the operator picked (#866, #879); the first is campaign-service's default. */
-  protected readonly pickedBreakdown = signal<string>(REDDIT_AUDIENCE_BREAKDOWN_OPTIONS[0].value);
+  protected readonly pickedBreakdown = signal<RedditAudienceBreakdown>(REDDIT_AUDIENCE_BREAKDOWN_OPTIONS[0].value);
   /** Bumped by Refresh and Retry. */
   protected readonly reloadToken = signal(0);
   protected readonly data = signal<CampaignServicePlatformAudienceMap[PlatformAudiencePanelPlatform] | null>(null);
@@ -101,7 +102,7 @@ export class PlatformAudienceComponent {
     this.pickedWindow.set(window);
   }
 
-  protected selectBreakdown(value: string): void {
+  protected selectBreakdown(value: RedditAudienceBreakdown): void {
     this.pickedBreakdown.set(value);
   }
 

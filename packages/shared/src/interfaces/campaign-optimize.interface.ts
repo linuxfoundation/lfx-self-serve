@@ -101,9 +101,12 @@ export interface CampaignServiceMicrosoftAdsAudience {
  */
 export type RedditAudienceDimension = 'gender' | 'country' | 'community' | 'placement' | 'region' | 'dma' | 'interest' | 'date';
 
+/** The Reddit audience panel's breakdown sets (`REDDIT_AUDIENCE_BREAKDOWN_OPTIONS`). */
+export type RedditAudienceBreakdown = 'audience' | 'location' | 'interest' | 'trend';
+
 /** One set of Reddit breakdowns the audience panel reads together (at most 3, campaign-service's cap). */
 export interface RedditAudienceBreakdownOption {
-  value: string;
+  value: RedditAudienceBreakdown;
   label: string;
   /** The `dimensions` to send; empty sends none, so campaign-service reads its default three. */
   dimensions: readonly RedditAudienceDimension[];

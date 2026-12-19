@@ -27,8 +27,7 @@ describe('redditAudienceBreakdownDimensions', () => {
     ['location', ['placement', 'region', 'dma']],
     ['interest', ['interest']],
     ['trend', ['date']],
-    ['unknown', []],
-  ])('reads %s', (value, expected) => {
+  ] as const)('reads %s', (value, expected) => {
     expect(redditAudienceBreakdownDimensions(value)).toEqual(expected);
   });
 });

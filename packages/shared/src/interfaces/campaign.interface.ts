@@ -9563,7 +9563,7 @@ export interface AccountMonitorCampaignRowView {
   /** The account-wide read's provenance tag ("Created outside LFX", or the recording project); null otherwise. */
   provenance: string | null;
   /** LinkedIn (#874) and Reddit (#862) only: the ad review badge with its classes; null when there is nothing to flag, and on every other platform. */
-  reviewBadge: (LinkedInCreativeReviewBadge & { className: string }) | null;
+  reviewBadge: (CampaignAdReviewBadge & { className: string }) | null;
   campaignId: string;
   /** The row's heading: the event name on LinkedIn, the campaign name elsewhere. */
   title: string;
@@ -9856,16 +9856,20 @@ export interface LinkedInCreativeReview {
   holdReasonsPartial: boolean;
 }
 
-/** How a LinkedIn review badge reads: `danger` LinkedIn will not serve the ads, `warning` some are rejected, `info` in review, `neutral` paused. */
-export type LinkedInCreativeReviewTone = 'danger' | 'warning' | 'info' | 'neutral';
+/** How an ad review badge reads: `danger` the platform will not serve the ads, `warning` some are rejected, `info` in review, `neutral` paused. */
+export type CampaignAdReviewTone = 'danger' | 'warning' | 'info' | 'neutral';
 
-/** The Monitor's review-status badge on a LinkedIn (#874) or Reddit (#862) campaign row, from `linkedInCreativeReviewBadge` or `redditAdReviewBadge`. */
-export interface LinkedInCreativeReviewBadge {
+/** The Monitor's ad review badge on a LinkedIn (#874) or Reddit (#862) campaign row, from `linkedInCreativeReviewBadge` or `redditAdReviewBadge`. */
+export interface CampaignAdReviewBadge {
   label: string;
-  tone: LinkedInCreativeReviewTone;
+  tone: CampaignAdReviewTone;
   /** The reason in a sentence, e.g. "All 2 ads rejected by LinkedIn's review: Misleading claims". */
   detail: string;
 }
+
+/** The LinkedIn names of the ad review tone and badge (#874), kept for their existing callers. */
+export type LinkedInCreativeReviewTone = CampaignAdReviewTone;
+export type LinkedInCreativeReviewBadge = CampaignAdReviewBadge;
 
 export interface LinkedInCampaignMetrics {
   /**

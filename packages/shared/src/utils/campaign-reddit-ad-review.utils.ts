@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import { REDDIT_AD_REVIEW_MAX_REASONS } from '../constants/campaign.constants';
-import type { LinkedInCreativeReviewBadge, RedditAdReview } from '../interfaces/campaign.interface';
-import { linkedInReasonLabel } from './campaign-linkedin-creative-review.utils';
+import type { CampaignAdReviewBadge, RedditAdReview } from '../interfaces/campaign.interface';
+import { adReviewAdsCount, adReviewReasonLabel } from './campaign-ad-review.utils';
 
 /**
  * Reddit ad review status on the Monitor (lfx-v2-campaign-service#862). campaign-service lists the ad account's ads
@@ -32,16 +32,12 @@ export function redditAdReviewFromWire(rejected: unknown, pendingReview: unknown
   return { rejected: rejectedCount, pendingReview: pendingCount, rejectionReasons };
 }
 
-function ads(n: number): string {
-  return n === 1 ? '1 ad' : `${n} ads`;
-}
-
 /** ": Broken url, Other" for the review's rejection reasons, at most a few, or "" when there are none. */
 function reasonsSuffix(reasons: readonly string[]): string {
   if (reasons.length === 0) {
     return '';
   }
-  const shown = reasons.slice(0, REDDIT_AD_REVIEW_MAX_REASONS).map(linkedInReasonLabel);
+  const shown = reasons.slice(0, REDDIT_AD_REVIEW_MAX_REASONS).map(adReviewReasonLabel);
   const more = reasons.length - shown.length;
   return `: ${shown.join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
 }
@@ -55,7 +51,7 @@ function reasonsSuffix(reasons: readonly string[]): string {
  * - only ads in review: "In review" (info).
  * - neither: no badge.
  */
-export function redditAdReviewBadge(review: RedditAdReview | undefined): LinkedInCreativeReviewBadge | null {
+export function redditAdReviewBadge(review: RedditAdReview | undefined): CampaignAdReviewBadge | null {
   if (!review) {
     return null;
   }
@@ -64,11 +60,11 @@ export function redditAdReviewBadge(review: RedditAdReview | undefined): LinkedI
     return {
       label: 'Ads rejected',
       tone: 'danger',
-      detail: `${ads(review.rejected)} rejected by Reddit's review${pending}${reasonsSuffix(review.rejectionReasons)}`,
+      detail: `${adReviewAdsCount(review.rejected)} rejected by Reddit's review${pending}${reasonsSuffix(review.rejectionReasons)}`,
     };
   }
   if (review.pendingReview > 0) {
-    return { label: 'In review', tone: 'info', detail: `${ads(review.pendingReview)} still in Reddit's review` };
+    return { label: 'In review', tone: 'info', detail: `${adReviewAdsCount(review.pendingReview)} still in Reddit's review` };
   }
   return null;
 }

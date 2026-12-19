@@ -7,7 +7,7 @@ import {
   REDDIT_AUDIENCE_MAX_DIMENSIONS,
   REDDIT_AUDIENCE_PLACEMENT_LABELS,
 } from '../constants/campaign-optimize.constants';
-import type { RedditAudienceDimension } from '../interfaces/campaign-optimize.interface';
+import type { RedditAudienceBreakdown, RedditAudienceDimension } from '../interfaces/campaign-optimize.interface';
 
 /**
  * Reddit audience breakdowns on the Monitor (lfx-v2-campaign-service#866 placement, region, DMA and interest; #879 the
@@ -33,8 +33,8 @@ export function redditAudienceDimensionsFromQuery(raw: unknown): RedditAudienceD
   return known.length === values.length && new Set(known).size === known.length ? known : null;
 }
 
-/** The dimensions a breakdown set reads; an unknown set reads campaign-service's default (none sent). */
-export function redditAudienceBreakdownDimensions(value: string): readonly RedditAudienceDimension[] {
+/** The dimensions a breakdown set reads; the default set sends none, so campaign-service reads its default three. */
+export function redditAudienceBreakdownDimensions(value: RedditAudienceBreakdown): readonly RedditAudienceDimension[] {
   return REDDIT_AUDIENCE_BREAKDOWN_OPTIONS.find((option) => option.value === value)?.dimensions ?? [];
 }
 

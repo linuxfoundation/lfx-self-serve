@@ -61,6 +61,8 @@ import type {
   AccountMonitorLeadsKpiView,
   AccountMonitorPanelReadState,
   AccountMonitorPanelView,
+  CampaignAdReviewBadge,
+  CampaignAdReviewTone,
   CampaignActDialogData,
   CampaignActDialogResult,
   CampaignAdoptDialogData,
@@ -79,8 +81,6 @@ import type {
   KeywordTotalsView,
   LinkedInAccount,
   LinkedInCampaignMetrics,
-  LinkedInCreativeReviewBadge,
-  LinkedInCreativeReviewTone,
   LinkedInMonitorResponse,
   LinkedInPacingLabel,
   GoogleAdsAccountOption,
@@ -2435,11 +2435,11 @@ export class MonitoringTabComponent implements OnInit {
   }
 
   /** A LinkedIn (#874) or Reddit (#862) review badge with its classes; null stays null. */
-  private withReviewBadgeClass(badge: LinkedInCreativeReviewBadge | null): AccountMonitorCampaignRowView['reviewBadge'] {
+  private withReviewBadgeClass(badge: CampaignAdReviewBadge | null): AccountMonitorCampaignRowView['reviewBadge'] {
     return badge ? { ...badge, className: this.reviewBadgeClass(badge.tone) } : null;
   }
 
-  private reviewBadgeClass(tone: LinkedInCreativeReviewTone): string {
+  private reviewBadgeClass(tone: CampaignAdReviewTone): string {
     const base = 'inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium';
     switch (tone) {
       case 'danger':
