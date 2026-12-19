@@ -160,6 +160,7 @@ import type {
   CampaignRefPlatform,
   CampaignServiceCampaign,
   CampaignServiceAdStrength,
+  CampaignServiceCreativePerformance,
   CampaignServiceCampaignMetrics,
   CampaignServiceCampaignResolution,
   CampaignServiceKeywordTargeting,
@@ -1412,6 +1413,21 @@ export class CampaignService {
     return this.http.get<CampaignServiceAdStrength>(`/api/campaigns/${encodeURIComponent(campaignId)}/ad-strength`, { params }).pipe(
       catchError((error) => {
         console.error('Failed to read campaign ad strength', error);
+        return throwError(() => error);
+      })
+    );
+  }
+
+  /**
+   * Reads one LinkedIn campaign's performance per creative (#7535). Every read reaches LinkedIn, so the
+   * Optimize tab calls it per row, only when the operator asks. No window is sent, so campaign-service
+   * reads its default 30 days. The error is logged and rethrown; the caller decides what the row shows.
+   */
+  public getCampaignCreativePerformance(projectSlug: string, briefId: string, campaignId: string): Observable<CampaignServiceCreativePerformance> {
+    const params = new HttpParams().set('project', projectSlug).set('briefId', briefId);
+    return this.http.get<CampaignServiceCreativePerformance>(`/api/campaigns/${encodeURIComponent(campaignId)}/creative-performance`, { params }).pipe(
+      catchError((error) => {
+        console.error('Failed to read campaign creative performance', error);
         return throwError(() => error);
       })
     );

@@ -12,6 +12,8 @@ import { CampaignService } from '@services/campaign.service';
 import { campaignLiveMetricsFailureState } from '@shared/utils/campaign-optimize-error.utils';
 import { catchError, map, of, startWith, switchMap } from 'rxjs';
 
+import { CampaignCreativePerformancePanelComponent } from '../campaign-creative-performance-panel/campaign-creative-performance-panel.component';
+
 /**
  * One Optimize-tab campaign row's live counters — impressions (opens on the email channel), clicks,
  * cost and CTR — from campaign-service (lfx-self-serve#3299).
@@ -33,10 +35,12 @@ import { catchError, map, of, startWith, switchMap } from 'rxjs';
  * the row's own read and the brief-wide row. A tab Refresh that lands after a row's Refresh therefore
  * replaces that row's counters (or error) with the fresh brief-wide ones, and asks nothing itself;
  * while the tab's read is reloading, or if it fails, the row keeps its own settled answer.
+ *
+ * A LinkedIn row also carries the creative table (#7535), a separate on-demand read of its own.
  */
 @Component({
   selector: 'lfx-campaign-live-metrics',
-  imports: [AdsPctPipe, DecimalPipe],
+  imports: [AdsPctPipe, CampaignCreativePerformancePanelComponent, DecimalPipe],
   templateUrl: './campaign-live-metrics.component.html',
   styleUrl: './campaign-live-metrics.component.scss',
 })

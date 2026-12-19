@@ -13,6 +13,11 @@ import {
   CAMPAIGN_ADOPT_FAILURE_COPY,
   CAMPAIGN_ADOPT_OUTCOME_UNCONFIRMED,
   CAMPAIGN_ADOPT_UNCONFIRMED_TITLE,
+  CAMPAIGN_CREATIVE_PERFORMANCE_NOT_SERVED_CODE,
+  CAMPAIGN_CREATIVE_PERFORMANCE_READ_CONFLICT_FALLBACK,
+  CAMPAIGN_CREATIVE_PERFORMANCE_READ_ERRORS,
+  CAMPAIGN_CREATIVE_PERFORMANCE_READ_FALLBACK,
+  CAMPAIGN_CREATIVE_PERFORMANCE_UNAVAILABLE_MESSAGE,
   CAMPAIGN_LIVE_METRICS_READ_CONFLICT_FALLBACK,
   CAMPAIGN_LIVE_METRICS_READ_ERRORS,
   CAMPAIGN_LIVE_METRICS_READ_FALLBACK,
@@ -27,6 +32,7 @@ import {
   campaignActResolveErrorMessage,
   campaignAdStrengthReadErrorMessage,
   campaignAdoptFailure,
+  campaignCreativePerformanceFailureState,
   campaignLiveMetricsFailureState,
   campaignSettingsReadErrorMessage,
 } from './campaign-optimize-error.utils';
@@ -239,5 +245,40 @@ describe('campaignAdStrengthReadErrorMessage (#7137)', () => {
     ['a non-HTTP error falls back', new Error('boom'), CAMPAIGN_AD_STRENGTH_READ_FALLBACK],
   ])('%s', (_label, error, expected) => {
     expect(campaignAdStrengthReadErrorMessage(error)).toBe(expected);
+  });
+});
+
+describe('campaignCreativePerformanceFailureState (#7535)', () => {
+  it.each([
+    [
+      'the BFF not-served 404 (flag off, or a campaign-service without the route)',
+      httpError(404, { error: 'Route not found', code: CAMPAIGN_CREATIVE_PERFORMANCE_NOT_SERVED_CODE }),
+    ],
+    ['a 501', httpError(501, null)],
+  ])('reads %s as unavailable, not an error', (_name, error) => {
+    expect(campaignCreativePerformanceFailureState(error)).toEqual({
+      status: 'unavailable',
+      table: null,
+      message: CAMPAIGN_CREATIVE_PERFORMANCE_UNAVAILABLE_MESSAGE,
+    });
+  });
+
+  it.each([
+    [
+      "campaign-service's 409 sentence",
+      httpError(409, { error: 'the campaign belongs to a different ad account', code: 'CONFLICT' }),
+      'the campaign belongs to a different ad account',
+    ],
+    [
+      "campaign-service's own 404 sentence",
+      httpError(404, { error: 'no linkedin connection for this project', code: 'NOT_FOUND' }),
+      'no linkedin connection for this project',
+    ],
+    ['a 409 with no readable sentence', httpError(409, 'x'), CAMPAIGN_CREATIVE_PERFORMANCE_READ_CONFLICT_FALLBACK],
+    ['a 503', httpError(503, null), CAMPAIGN_CREATIVE_PERFORMANCE_READ_ERRORS[503]],
+    ['an unmapped status', httpError(418, null), CAMPAIGN_CREATIVE_PERFORMANCE_READ_FALLBACK],
+    ['a non-HTTP error', new Error('boom'), CAMPAIGN_CREATIVE_PERFORMANCE_READ_FALLBACK],
+  ])('shows %s as an error', (_name, error, message) => {
+    expect(campaignCreativePerformanceFailureState(error)).toEqual({ status: 'error', table: null, message });
   });
 });
