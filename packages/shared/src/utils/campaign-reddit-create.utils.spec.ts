@@ -22,6 +22,9 @@ const OFF: RedditCreateConfigCapabilities = {
   imageAsset: false,
   adPerVariant: false,
   conversionPixel: false,
+  allowComments: false,
+  displayUrl: false,
+  attributionWindow: false,
 };
 
 const ON: RedditCreateConfigCapabilities = {
@@ -39,6 +42,9 @@ const ON: RedditCreateConfigCapabilities = {
   imageAsset: true,
   adPerVariant: true,
   conversionPixel: true,
+  allowComments: true,
+  displayUrl: true,
+  attributionWindow: true,
 };
 
 const ASSET = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
@@ -57,6 +63,9 @@ const HELD: [string, Record<string, unknown>, string][] = [
   ['a stored video (row 8)', { videoAssetId: ASSET, thumbnailAssetId: ASSET }, 'redditConfig.videoAssetId'],
   ['a carousel (#7481)', { carouselCards: [] }, 'redditConfig.carouselCards'],
   ['an uploaded image', { imageAssetId: ASSET }, 'redditConfig.imageAssetId'],
+  ['comments on the post (#7477)', { allowComments: true }, 'redditConfig.allowComments'],
+  ['a display URL', { displayUrl: 'https://events.example.org' }, 'redditConfig.displayUrl'],
+  ['an attribution window', { attributionWindow: 'SEVEN_DAY_CLICKS' }, 'redditConfig.attributionWindow'],
   ['a per-campaign pixel', { conversionPixelId: 't2_pixel1' }, 'redditConfig.conversionPixelId'],
 ];
 

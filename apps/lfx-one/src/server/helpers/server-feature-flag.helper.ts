@@ -537,6 +537,21 @@ export enum ServerFeatureFlag {
   CampaignServiceRedditPixelList = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_PIXEL_LIST',
 
   /**
+   * Reddit post options (#7477, linuxfoundation/lfx-v2-campaign-service#853, #859, #855): accept
+   * `redditConfig.allowComments` (comments on the authored post), `redditConfig.displayUrl` (the URL shown in place of the
+   * destination) and `redditConfig.attributionWindow` (the conversions attribution window), one flag each.
+   *
+   * CAPABILITY flags of the Bidding kind: each REQUIRES campaign-service DEPLOYED with its own `REDDIT_ALLOW_COMMENTS_ENABLED`,
+   * `REDDIT_DISPLAY_URL_ENABLED` or `REDDIT_ATTRIBUTION_WINDOW_ENABLED` on, since campaign-service refuses the field with a
+   * 400 otherwise, and is only meaningful on the campaign-service create path (`cutoverOwnsCreate`): the legacy creator
+   * ignores them. Off (the default), the create route refuses the field with a 400, never dropping it. Request fields
+   * only, so flipping one back strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceRedditAllowComments = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ALLOW_COMMENTS',
+  CampaignServiceRedditDisplayUrl = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_DISPLAY_URL',
+  CampaignServiceRedditAttributionWindow = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ATTRIBUTION_WINDOW',
+
+  /**
    * Offers a stored-image LIBRARY in each Google creative image slot — upload an image into the
    * brief's library, or pick a stored one that fits the slot — sent as `{ imageAssetId }` entries in
    * the slot's own array beside any pasted image URLs (`demandGenCreative.logoImages`,

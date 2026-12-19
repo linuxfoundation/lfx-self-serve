@@ -115,6 +115,9 @@ describe('the create route (redditCreateConfigRefusal)', () => {
     imageAsset: false,
     adPerVariant: false,
     conversionPixel: false,
+    allowComments: false,
+    displayUrl: false,
+    attributionWindow: false,
   });
 
   it.each<[string, boolean, string | null]>([

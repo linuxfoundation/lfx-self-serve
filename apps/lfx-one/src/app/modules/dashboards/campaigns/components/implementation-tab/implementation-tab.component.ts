@@ -479,6 +479,9 @@ import type {
   RedditDeliveryCapabilities,
   RedditDeliveryDraft,
   RedditDemographicsDraft,
+  RedditPostOptionsCapabilities,
+  RedditPostOptionsDraft,
+  RedditPostOptionsOffered,
   RedditTargetedLists,
   RedditTargetingExclusionsDraft,
   RedditTargetingListsDraft,
@@ -749,6 +752,9 @@ import {
   redditDeliveryInEffect,
   redditDeliveryRefusal,
   redditDraftFields,
+  redditPostOptionsDraftRefusal,
+  redditPostOptionsField,
+  redditPostOptionsOffered,
   redditDraftRestore,
   redditEffectiveGeoTargets,
   redditEffectiveKeywords,
@@ -980,6 +986,7 @@ import { RedditKeywordsComponent } from '../reddit-keywords/reddit-keywords.comp
 import { RedditGeoTargetsComponent } from '../reddit-geo-targets/reddit-geo-targets.component';
 import { RedditTargetingListsComponent } from '../reddit-targeting-lists/reddit-targeting-lists.component';
 import { RedditDeliveryComponent } from '../reddit-delivery/reddit-delivery.component';
+import { RedditPostOptionsComponent } from '../reddit-post-options/reddit-post-options.component';
 import { RedditAdVariantsComponent } from '../reddit-ad-variants/reddit-ad-variants.component';
 import { RedditVideoPostComponent } from '../reddit-video-post/reddit-video-post.component';
 import { RedditCarouselEditorComponent } from '../reddit-carousel-editor/reddit-carousel-editor.component';
@@ -1101,6 +1108,7 @@ let linkedInVariantKeySequence = 0;
     RedditGeoTargetsComponent,
     RedditTargetingListsComponent,
     RedditDeliveryComponent,
+    RedditPostOptionsComponent,
     RedditAdVariantsComponent,
     RedditVideoPostComponent,
     RedditCarouselEditorComponent,
@@ -1417,6 +1425,20 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly redditDeliveryCapabilities = computed<RedditDeliveryCapabilities>(() => ({
     placements: this.redditPlacementsEnabled(),
     budgetType: this.redditBudgetTypeEnabled(),
+  }));
+  /**
+   * Whether a Reddit create may carry comments, a display URL and an attribution window (`CampaignListResult.
+   * redditAllowCommentsEnabled`, `redditDisplayUrlEnabled`, `redditAttributionWindowEnabled`, #7477). `null` until the
+   * parent has an answer, which withholds the controls and sends campaign-service's defaults.
+   */
+  public readonly redditAllowCommentsEnabled = input<boolean | null>(null);
+  public readonly redditDisplayUrlEnabled = input<boolean | null>(null);
+  public readonly redditAttributionWindowEnabled = input<boolean | null>(null);
+  /** All three, as the post option rules read them: only an explicit yes counts. */
+  protected readonly redditPostOptionsCapabilities = computed<RedditPostOptionsCapabilities>(() => ({
+    allowComments: this.redditAllowCommentsEnabled(),
+    displayUrl: this.redditDisplayUrlEnabled(),
+    attributionWindow: this.redditAttributionWindowEnabled(),
   }));
   /**
    * Whether the Reddit pixel list is served (`CampaignListResult.redditPixelListEnabled`, #6108 row 5), so the pixel
@@ -3043,6 +3065,23 @@ export class ImplementationTabComponent implements OnInit {
   );
   /** The Reddit budget type, placements, devices and expansion (#6108 row 5), kept whatever the capabilities say; only the request is gated. */
   protected readonly redditDelivery = signal<RedditDeliveryDraft>(redditBriefReset().delivery);
+  /** The Reddit comments, display URL and attribution window (#7477), kept whatever the capabilities say; only the request is gated. */
+  protected readonly redditPostOptions = signal<RedditPostOptionsDraft>(redditBriefReset().postOptions);
+  /** Which post options are offered: comments and the display URL for an authored post, the window for conversions. */
+  protected readonly redditPostOptionsOffered = computed<RedditPostOptionsOffered>(() =>
+    redditPostOptionsOffered(this.redditPostOptionsCapabilities(), { postUrl: this.redditPostUrl(), objective: this.redditObjective() })
+  );
+  /**
+   * Why the display URL holds Create (`redditPostOptionsDraftRefusal`), or `null`. Matched against the SAVED brief's
+   * registration URL, which is the destination campaign-service reads.
+   */
+  protected readonly redditPostOptionsRefusal = computed<string | null>(() =>
+    redditPostOptionsDraftRefusal(this.redditPostOptions(), this.redditPostOptionsCapabilities(), {
+      postUrl: this.redditPostUrl(),
+      objective: this.redditObjective(),
+      registrationUrl: this.briefData()?.eventDetails?.registrationUrl ?? '',
+    })
+  );
   /** The budget box's label and hint: daily only once the budget type is offered and chosen. */
   protected readonly redditBudgetCopy = computed<RedditBudgetCopy>(() => redditBudgetCopy(this.redditDelivery(), this.redditDeliveryCapabilities()));
   /** Now, ticking at each UTC midnight, where a Reddit flight's start and end fall (`redditNextFlightDayChangeMs`). */
@@ -5915,6 +5954,7 @@ export class ImplementationTabComponent implements OnInit {
           deliveryRefusal: redditDeliveryRefusal(this.redditDelivery(), this.redditDeliveryCapabilities()),
           demographicsBlock: this.redditDemographicsBlock()?.message ?? null,
           demographicsRefusal: this.redditDemographicsRefusal(),
+          postOptionsRefusal: this.redditPostOptionsRefusal(),
           variantsRefusal:
             redditAdPerVariantRefusal(this.redditAdVariantsConfig(), this.redditAdVariantsAvailable())?.message ??
             redditAdVariantsFirstHeadlineRefusal(this.redditAdVariants(), this.redditAdVariantsCheck()),
@@ -7582,6 +7622,12 @@ export class ImplementationTabComponent implements OnInit {
   /** The delivery choices, kept in the draft. */
   protected onRedditDeliveryChange(delivery: RedditDeliveryDraft): void {
     this.redditDelivery.set(delivery);
+    this.emitDraft();
+  }
+
+  /** The post options (#7477), kept in the draft. */
+  protected onRedditPostOptionsChange(postOptions: RedditPostOptionsDraft): void {
+    this.redditPostOptions.set(postOptions);
     this.emitDraft();
   }
 
@@ -10295,6 +10341,11 @@ export class ImplementationTabComponent implements OnInit {
               ...redditDemographicsField(this.redditDemographics(), this.redditDemographicsEnabled()),
               // Only what differs from campaign-service's default, and nothing a capability does not confirm (#6108 row 5).
               ...redditDeliveryField(this.redditDelivery(), this.redditDeliveryCapabilities()),
+              // The comments, display URL and attribution window, each offered and other than its default (#7477).
+              ...redditPostOptionsField(this.redditPostOptions(), this.redditPostOptionsCapabilities(), {
+                postUrl: this.redditPostUrl(),
+                objective: this.redditObjective(),
+              }),
               // Omitted when blank rather than sent empty: upstream treats an empty `postUrl` as
               // "author a post instead", and an empty `callToAction` as "use the default" — both
               // the same decision an absent key makes, so a blank string would only add a value
@@ -12531,6 +12582,7 @@ export class ImplementationTabComponent implements OnInit {
     if (redditRestore.bidStrategy !== undefined) this.redditBidStrategy.set(redditRestore.bidStrategy);
     if (redditRestore.demographics !== undefined) this.redditDemographics.set(redditRestore.demographics);
     if (redditRestore.delivery !== undefined) this.redditDelivery.set(redditRestore.delivery);
+    if (redditRestore.postOptions !== undefined) this.redditPostOptions.set(redditRestore.postOptions);
     if (redditRestore.editedTargetingLists !== undefined) this.redditEditedTargetingLists.set(redditRestore.editedTargetingLists);
     if (redditRestore.editedKeywords !== undefined) this.redditEditedKeywords.set(redditRestore.editedKeywords);
     if (redditRestore.editedGeoTargets !== undefined) this.redditEditedGeoTargets.set(redditRestore.editedGeoTargets);
@@ -13294,6 +13346,7 @@ export class ImplementationTabComponent implements OnInit {
         editedKeywords: this.redditEditedKeywords(),
         editedGeoTargets: this.redditEditedGeoTargets(),
         delivery: this.redditDelivery(),
+        postOptions: this.redditPostOptions(),
         editedVariants: this.redditEditedVariants(),
       }),
       // The variants' videos and the one video upload in flight (#6332), whatever the capability says.
@@ -13360,6 +13413,7 @@ export class ImplementationTabComponent implements OnInit {
     this.redditBidStrategy.set(redditReset.bidStrategy);
     this.redditDemographics.set(redditReset.demographics);
     this.redditDelivery.set(redditReset.delivery);
+    this.redditPostOptions.set(redditReset.postOptions);
     this.redditEditedTargetingLists.set(null);
     this.redditEditedKeywords.set(null);
     this.redditEditedGeoTargets.set(null);
