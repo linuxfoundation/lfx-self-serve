@@ -61,8 +61,9 @@ export function redditTargetingSearchQuery(raw: string): string {
 
 /**
  * The options the BFF serves from campaign-service's answer: each with a non-blank string id and name. A location keeps
- * only a region, city or DMA (a whole country belongs in the geo targets), with its kind and upper-cased country; an
- * interest keeps neither. An option repeating an earlier id is dropped.
+ * a region, city or DMA, with its kind and upper-cased country, and one with no kind (the contract makes it optional),
+ * but never a whole country, which belongs in the geo targets; an interest keeps neither. An option repeating an earlier
+ * id is dropped.
  */
 export function redditTargetingSearchOptions(
   type: RedditTargetingSearchType,
@@ -79,19 +80,21 @@ export function redditTargetingSearchOptions(
       out.push({ id, name });
       continue;
     }
-    const kind = option.kind as RedditTargetingLocationKind;
-    if (!SUB_COUNTRY_KINDS.includes(kind)) continue;
+    const kind = option.kind === undefined || option.kind === null ? undefined : (option.kind as RedditTargetingLocationKind);
+    // An unknown kind, or none on a bare two-letter id, is a country or something the create cannot take.
+    if (kind === undefined ? /^[A-Za-z]{2}$/.test(id) : !SUB_COUNTRY_KINDS.includes(kind)) continue;
     seen.add(id);
     const country = typeof option.country === 'string' && /^[A-Za-z]{2}$/.test(option.country) ? option.country.toUpperCase() : undefined;
-    out.push(country === undefined ? { id, name, kind } : { id, name, kind, country });
+    out.push({ id, name, ...(kind === undefined ? {} : { kind }), ...(country === undefined ? {} : { country }) });
   }
   return out;
 }
 
 /**
- * The popup rows for an answer, each with what a pick adds. A location adds its id, labelled with its name and kind
- * (`Virginia · region`). An interest adds its name, which campaign-service resolves and the chip can show, unless
- * another option shares that name ignoring case: then its id, since campaign-service refuses a shared name.
+ * The popup rows for an answer, each with what a pick adds: always the option's id, which the create takes as-is
+ * (campaign-service refuses an interest name another interest shares, and a pair can straddle the list's cut-off).
+ * A location reads as its name and kind (`Virginia · region`); an interest as its name, with its id when another
+ * option here shares that name ignoring case.
  */
 export function redditTargetingSearchChoices(type: RedditTargetingSearchType, options: readonly RedditTargetingSearchOption[]): RedditTargetingSearchChoice[] {
   if (type === 'location') {
@@ -101,7 +104,7 @@ export function redditTargetingSearchChoices(type: RedditTargetingSearchType, op
   for (const option of options) names.set(option.name.toLowerCase(), (names.get(option.name.toLowerCase()) ?? 0) + 1);
   return options.map((option) => {
     const shared = (names.get(option.name.toLowerCase()) ?? 0) > 1;
-    return { id: option.id, label: shared ? `${option.name} (${option.id})` : option.name, entry: shared ? option.id : option.name };
+    return { id: option.id, label: shared ? `${option.name} (${option.id})` : option.name, entry: option.id };
   });
 }
 

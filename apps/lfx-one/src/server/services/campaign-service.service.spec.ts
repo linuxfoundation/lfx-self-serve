@@ -7445,6 +7445,37 @@ describe('CampaignServiceClient.searchMetaTargetingOptions', () => {
   });
 });
 
+describe('CampaignServiceClient.searchRedditTargeting', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("GETs the project's Reddit targeting search with the country for a location, without it for an interest, the project encoded", async () => {
+    const answer = { type: 'location', options: [], option_count: 0, truncated: false };
+    proxyRequest.mockResolvedValue(answer);
+    const client = new CampaignServiceClient();
+
+    expect(await client.searchRedditTargeting(req, 'lf/ai', 'location', 'virg', 'US')).toBe(answer);
+    expect(proxyRequest).toHaveBeenLastCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/reddit-ads/targeting-search', 'GET', {
+      type: 'location',
+      query: 'virg',
+      country: 'US',
+      limit: 25,
+    });
+    await client.searchRedditTargeting(req, 'lf/ai', 'interest', 'tech');
+    expect(proxyRequest).toHaveBeenLastCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/reddit-ads/targeting-search', 'GET', {
+      type: 'interest',
+      query: 'tech',
+      limit: 25,
+    });
+  });
+
+  it('refuses a search without a project before any upstream call', async () => {
+    await expect(new CampaignServiceClient().searchRedditTargeting(req, '', 'interest', 'tech')).rejects.toThrow('Validation failed for project');
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});
+
 describe('CampaignServiceClient.searchLinkedInTargetingEntities', () => {
   beforeEach(() => {
     vi.clearAllMocks();

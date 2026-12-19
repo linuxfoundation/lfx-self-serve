@@ -59,7 +59,7 @@ describe('redditTargetingSearchQuery', () => {
 });
 
 describe('redditTargetingSearchOptions', () => {
-  it('keeps regions, cities and DMAs with their kind and upper-cased country, and drops a country, a blank or a repeat', () => {
+  it('keeps regions, cities, DMAs and a kindless location, and drops a country, an unknown kind, a blank or a repeat', () => {
     expect(
       redditTargetingSearchOptions('location', [
         { id: 'US', name: 'United States', kind: 'country', country: 'US' },
@@ -70,11 +70,14 @@ describe('redditTargetingSearchOptions', () => {
         { id: '', name: 'Blank', kind: 'region' },
         { id: 'US-XX', name: 7, kind: 'region' },
         { id: 'US-ZZ', name: 'Unknown kind', kind: 'postal' },
+        { id: 'CA', name: 'Canada' },
+        { id: 'US-TX', name: 'Texas' },
       ])
     ).toEqual([
       { id: 'US-VA', name: 'Virginia', kind: 'region', country: 'US' },
       { id: '511', name: 'Washington DC', kind: 'dma', country: 'US' },
       { id: 'US:4744709', name: 'Alexandria', kind: 'city' },
+      { id: 'US-TX', name: 'Texas' },
     ]);
   });
 
@@ -96,7 +99,7 @@ describe('redditTargetingSearchChoices', () => {
     ]);
   });
 
-  it('adds an interest by its name, or by its id when another option shares the name', () => {
+  it('adds an interest by its id, labelled with its name, and with its id too when another option shares the name', () => {
     expect(
       redditTargetingSearchChoices('interest', [
         { id: 'TECH_1', name: 'Technology' },
@@ -104,7 +107,7 @@ describe('redditTargetingSearchChoices', () => {
         { id: 'GAMES_2', name: 'gaming' },
       ])
     ).toEqual([
-      { id: 'TECH_1', label: 'Technology', entry: 'Technology' },
+      { id: 'TECH_1', label: 'Technology', entry: 'TECH_1' },
       { id: 'GAMES_1', label: 'Gaming (GAMES_1)', entry: 'GAMES_1' },
       { id: 'GAMES_2', label: 'gaming (GAMES_2)', entry: 'GAMES_2' },
     ]);

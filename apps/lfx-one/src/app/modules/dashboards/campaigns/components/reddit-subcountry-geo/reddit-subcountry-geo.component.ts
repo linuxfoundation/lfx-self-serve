@@ -10,9 +10,9 @@ import { UiComboboxComponent } from '@shared/uikit/combobox/combobox.component';
 import { RedditTargetingSearchComponent } from '../reddit-targeting-search/reddit-targeting-search.component';
 
 /**
- * Reddit regions, cities and DMAs on the Implement tab (#6108 row 7), typed as Reddit geolocation ids (`US-CA`,
- * `CA:6167865`, `662`) and sent as `redditConfig.subCountryGeoTargets`. campaign-service has no geolocation search read,
- * so the ids are typed and their shape checked here; Reddit confirms each one when the campaign is created. The parent
+ * Reddit regions, cities and DMAs on the Implement tab (#6108 row 7), held as Reddit geolocation ids (`US-CA`,
+ * `CA:6167865`, `662`) and sent as `redditConfig.subCountryGeoTargets`. While the deployment does not search Reddit's
+ * locations, the ids are typed and their shape checked here; Reddit confirms each one when the campaign is created. The parent
  * shows this only while the deployment sends them (`redditSubCountryGeoEnabled`), owns the list, keeps it in the draft,
  * drops each location's country from the geo targets it sends, and holds Create on `refusal`. While the deployment
  * searches Reddit's own locations (`lookupEnabled`, D24), a search in one of the geo targets' countries replaces the
