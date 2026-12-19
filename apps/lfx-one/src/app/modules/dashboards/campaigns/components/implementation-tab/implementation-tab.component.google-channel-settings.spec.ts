@@ -73,9 +73,11 @@ describe('ImplementationTabComponent google channel settings and display copy po
     fixture.detectChanges();
     expect(c['googleTargetingPayload']()).not.toHaveProperty('googleFrequencyCap');
     expect(query('implementation-google-frequency-cap-held')?.textContent).toContain('not available on this deployment');
+    expect(c['createBlockedReason']()).toBe('Google Ads: resolve the frequency cap notice.');
     c['onGoogleFrequencyCapChange'](null);
     fixture.detectChanges();
     expect(query('implementation-google-frequency-cap-held')).toBeNull();
+    expect(c['createBlockedReason']() ?? '').not.toContain('frequency cap');
   });
 
   it('restores a half-typed cap with its error rather than dropping it (#7531)', () => {
@@ -88,5 +90,15 @@ describe('ImplementationTabComponent google channel settings and display copy po
     fixture.detectChanges();
     expect(c['googleFrequencyCap']()).toEqual({ impressions: 0, timeUnit: 'day' });
     expect(c['googleFrequencyCapError']()).toContain('from 1 to 1,000');
+    expect(c['createBlockedReason']()).toBe('Google Ads: fix the frequency cap.');
+    c['onGoogleFrequencyCapChange']({ impressions: 5, timeUnit: 'day' });
+    expect(c['createBlockedReason']() ?? '').not.toContain('frequency cap');
+
+    // Off Display the cap is held quietly, as optimized targeting is: kept in the draft, not sent, not blocking.
+    c['campaignForm'].patchValue({ includeDisplay: false, includeSearch: true });
+    fixture.detectChanges();
+    expect(c['googleFrequencyCap']()).toEqual({ impressions: 5, timeUnit: 'day' });
+    expect(c['googleTargetingPayload']()).not.toHaveProperty('googleFrequencyCap');
+    expect(c['createBlockedReason']() ?? '').not.toContain('frequency cap');
   });
 });

@@ -160,7 +160,7 @@ Once this option is turned on for your deployment, a **Frequency cap** box appea
 
 - Tick **Limit how often one person sees the ads**, then set **At most** (a whole number from 1 to 1,000) impressions **per day**, **per week** or **per month**. It starts at 3 per day.
 - The cap counts impressions of all the campaign's ads to the same person, across every Display ad group.
-- If you switch to another campaign type, the box disappears and the cap is not sent. Demand Gen does not offer a cap yet.
+- If you switch to another campaign type, the box disappears and the cap is not sent, as with optimized targeting. It is kept, so switching back to Display restores it. Demand Gen does not offer a cap yet.
 - If a saved draft holds a cap that cannot be sent, for example because the option has been turned off, a notice says so and **Create Campaign** waits. Select **Remove the frequency cap** to create the campaign without one.
 
 ## Display ad copy Google refuses
