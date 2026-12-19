@@ -129,7 +129,9 @@ describe('LinkedInEndDateFormComponent', () => {
     fixture.componentRef.setInput('retryEndDate', '2099-03-31');
     fixture.componentRef.setInput('retryStartDate', '2099-03-01');
     fixture.detectChanges();
-    (q('optimization-campaign-gg-end-date-retry-c-1')!.querySelector('button') as HTMLButtonElement).click();
+    const retry = q('optimization-campaign-gg-end-date-retry-c-1')!.querySelector('button') as HTMLButtonElement;
+    expect(retry.getAttribute('aria-label')).toBe('Retry 2099-03-01 to 2099-03-31, the unconfirmed dates for KubeCon EU');
+    retry.click();
     expect(submitted).toHaveBeenCalledWith({ endDate: '2099-03-31', startDate: '2099-03-01' });
   });
 

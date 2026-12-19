@@ -90,7 +90,8 @@ export const CAMPAIGN_SCHEDULE_UPDATE_COPY: Readonly<Record<CampaignSchedulePlat
     platformName: 'Google Ads',
     fieldLabel: GOOGLE_SCHEDULE_UPDATE_FIELD_LABEL,
     note: GOOGLE_SCHEDULE_UPDATE_NOTE,
-    earliestOffsetDays: 0,
+    // The account's today can be UTC's yesterday; campaign-service checks the account's own day.
+    earliestOffsetDays: -1,
     pastMessage: GOOGLE_SCHEDULE_UPDATE_PAST_MESSAGE,
     unprovisionedReason: GOOGLE_SCHEDULE_UPDATE_UNPROVISIONED_REASON,
     adoptedReason: GOOGLE_SCHEDULE_UPDATE_ADOPTED_REASON,

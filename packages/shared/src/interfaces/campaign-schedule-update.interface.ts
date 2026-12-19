@@ -27,7 +27,9 @@ export interface CampaignScheduleUpdateCopy {
   note: string;
   /**
    * Days after today (UTC) of the earliest date the panel accepts: 0 where the platform runs the campaign through the
-   * end date (LinkedIn), 1 where it stops at 00:00 UTC of it (Reddit), so today's has already passed.
+   * end date (LinkedIn), 1 where it stops at 00:00 UTC of it (Reddit), so today's has already passed, and -1 where it
+   * counts in the ad account's own time zone (Google Ads): yesterday in UTC is still today somewhere west of UTC, so the
+   * panel lets it through and campaign-service, which reads the account's zone, refuses a day that has passed there.
    */
   earliestOffsetDays: number;
   /** The refusal of a date before the earliest. */

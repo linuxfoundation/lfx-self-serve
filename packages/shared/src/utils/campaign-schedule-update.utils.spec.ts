@@ -77,6 +77,7 @@ describe('campaignScheduleEarliestEndDate', () => {
     ['Reddit across a month end', RD, '2027-01-31', '2027-02-01'],
     ['Reddit across a year end', RD, '2026-12-31', '2027-01-01'],
     ['Reddit across a leap day', RD, '2028-02-28', '2028-02-29'],
+    ['Google Ads counts in the account zone, so yesterday in UTC', GG, TODAY, '2026-12-17'],
   ])('%s', (_label, platform, today, expected) => {
     expect(campaignScheduleEarliestEndDate(platform, today)).toBe(expected);
   });
@@ -184,7 +185,8 @@ describe('campaignScheduleStartDateRefusal', () => {
     ['absent keeps the start', undefined, '2027-01-31', null],
     ['today', TODAY, '2027-01-31', null],
     ['the same day as the end', '2027-01-31', '2027-01-31', null],
-    ['yesterday', '2026-12-17', '2027-01-31', GOOGLE_SCHEDULE_UPDATE_START_PAST_MESSAGE],
+    ['yesterday in UTC, still today west of UTC', '2026-12-17', '2027-01-31', null],
+    ['two days ago', '2026-12-16', '2027-01-31', GOOGLE_SCHEDULE_UPDATE_START_PAST_MESSAGE],
     ['after the end', '2027-02-01', '2027-01-31', GOOGLE_SCHEDULE_UPDATE_END_BEFORE_START_MESSAGE],
     ['not a calendar day', '2027-02-30', '2027-03-31', GOOGLE_SCHEDULE_UPDATE_START_INVALID_MESSAGE],
     ['blank keeps the start', '  ', '2027-03-31', null],

@@ -101,8 +101,9 @@ export function campaignScheduleUpdateWithVerifyAdvice(platform: CampaignSchedul
 
 /**
  * Why `raw` would be refused as a Google Ads campaign's new START date (#7548), or `null`. Empty means "keep the start"
- * and is never refused. Otherwise: not a `YYYY-MM-DD` calendar date, before today in UTC, or after `endDate`. Whether
- * the campaign has already started is campaign-service's to say (it reads the campaign); its 409 shows as the outcome.
+ * and is never refused. Otherwise: not a `YYYY-MM-DD` calendar date, before Google's earliest day (yesterday in UTC, the
+ * earliest any account's today can be), or after `endDate`. Whether the day has passed in the ad account's time zone, and
+ * whether the campaign has already started, are campaign-service's to say (it reads both); its answer shows as the outcome.
  */
 export function campaignScheduleStartDateRefusal(raw: unknown, todayUtc: string, endDate: string): string | null {
   if (typeof raw !== 'string' || raw.trim() === '') return null;
@@ -110,7 +111,7 @@ export function campaignScheduleStartDateRefusal(raw: unknown, todayUtc: string,
   if (linkedInScheduleEndDateShapeRefusal(raw) !== null) return GOOGLE_SCHEDULE_UPDATE_START_INVALID_MESSAGE;
   const startDate = raw.trim();
   // All are YYYY-MM-DD, so string order is date order.
-  if (startDate < todayUtc) return GOOGLE_SCHEDULE_UPDATE_START_PAST_MESSAGE;
+  if (startDate < campaignScheduleEarliestEndDate(GOOGLE_SCHEDULE_UPDATE_PLATFORM, todayUtc)) return GOOGLE_SCHEDULE_UPDATE_START_PAST_MESSAGE;
   if (endDate.trim() !== '' && endDate.trim() < startDate) return GOOGLE_SCHEDULE_UPDATE_END_BEFORE_START_MESSAGE;
   return null;
 }

@@ -76,7 +76,19 @@ export class LinkedInEndDateFormComponent {
   });
   /** Today in UTC, the day campaign-service counts in. Refreshed on focus, so a panel left open past UTC midnight does not offer yesterday. */
   protected readonly todayUtc = signal(linkedInScheduleUpdateTodayUtc(new Date()));
-  /** The earliest date the picker offers: today (LinkedIn) or tomorrow (Reddit) in UTC. */
+  /**
+   * Retry's label: the kept end date, and the kept start before it when one was sent (Google Ads), so the button shows
+   * everything it re-sends even after the panel was closed and its start field emptied.
+   */
+  protected readonly retryLabel = computed(() => {
+    const start = this.retryStartDate();
+    return start === null ? `Retry ${this.retryEndDate() ?? ''}` : `Retry ${start} to ${this.retryEndDate() ?? ''}`;
+  });
+  /** Retry's accessible name, starting with its visible label so voice control can say it (#7478). */
+  protected readonly retryAriaLabel = computed(
+    () => `${this.retryLabel()}, the unconfirmed ${this.retryStartDate() === null ? 'end date' : 'dates'} for ${this.campaignName()}`
+  );
+  /** The earliest date the pickers offer: today (LinkedIn), tomorrow (Reddit) or yesterday (Google Ads) in UTC. */
   protected readonly minDate = computed(() => campaignScheduleEarliestEndDate(this.platform(), this.todayUtc()));
   /** The field's refusal, shown once a save was tried. */
   protected readonly fieldError = signal('');

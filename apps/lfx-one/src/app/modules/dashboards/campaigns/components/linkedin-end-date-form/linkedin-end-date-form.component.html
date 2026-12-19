@@ -30,7 +30,7 @@
         type="date"
         [id]="ids().startField"
         formControlName="startDate"
-        [min]="todayUtc()"
+        [min]="minDate()"
         (focus)="refreshMinDate()"
         (input)="clearFieldError()"
         [attr.aria-describedby]="startFieldError() !== '' ? ids().note + ' ' + ids().startError : ids().note"
@@ -101,10 +101,10 @@
     @if (retryEndDate(); as retryDate) {
       <!-- The picker offers no past day, so a retry of an unconfirmed date that has since passed is its own button. -->
       <lfx-button
-        [label]="'Retry ' + retryDate"
+        [label]="retryLabel()"
         size="small"
         severity="secondary"
-        [ariaLabel]="'Retry ' + retryDate + ', the unconfirmed end date for ' + campaignName()"
+        [ariaLabel]="retryAriaLabel()"
         [ariaDescribedBy]="retryDescribedBy()"
         [disabled]="pending() || blockedReason() !== ''"
         (onClick)="retry()"
