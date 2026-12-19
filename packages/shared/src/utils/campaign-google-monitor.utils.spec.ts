@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { GOOGLE_KEYWORD_CSV_PARTIAL_NOTE, GOOGLE_KEYWORD_CSV_UNVERIFIED_NOTE } from '../constants/campaign.constants';
+import { GOOGLE_DISAPPROVED_ADS_ACTION_ITEM, GOOGLE_KEYWORD_CSV_PARTIAL_NOTE, GOOGLE_KEYWORD_CSV_UNVERIFIED_NOTE } from '../constants/campaign.constants';
 import type { CampaignMetrics, KeywordMetrics } from '../interfaces/campaign.interface';
 import {
   buildGoogleKeywordCsvRows,
@@ -335,6 +335,31 @@ describe('Google Monitor status, value and impression share (#7398)', () => {
       ['HIGH', '1'],
       ['HIGH', '2'],
     ]);
+  });
+
+  it('adds nothing for a campaign campaign-service already raised the disapproved-ad item for, and keeps its limited item', () => {
+    const upstream = (id: string, priority: 'HIGH' | 'MED', issue: string) => ({
+      eventName: 'KubeCon',
+      campaigns: ['KubeCon'],
+      campaignId: id,
+      campaignUrls: {},
+      priority,
+      issue,
+      action: 'a',
+      metrics: { spend: 0, budget: 0, pacingPct: 0, impressions: 0, clicks: 0, conversions: 0 },
+    });
+    const disapproved = GOOGLE_DISAPPROVED_ADS_ACTION_ITEM.issue;
+    const limited = 'Campaign limited by Google (HAS_ADS_DISAPPROVED, SEARCH_VOLUME_LIMITED)';
+    // campaign-service with lfx-v2-campaign-service#894: '1' only-reason (its limited item already dropped), '2' with
+    // another reason (both kept). '3' has no upstream item, as from an older campaign-service, so the BFF still adds it.
+    const sent = [upstream('1', 'HIGH', disapproved), upstream('2', 'MED', limited), upstream('2', 'HIGH', disapproved)];
+    const items = withGoogleDisapprovedAdsActionItems(sent, [
+      campaign({ campaignId: '1', primaryStatus: 'LIMITED', primaryStatusReasons: ['HAS_ADS_DISAPPROVED'] }),
+      campaign({ campaignId: '2', primaryStatus: 'LIMITED', primaryStatusReasons: ['HAS_ADS_DISAPPROVED', 'SEARCH_VOLUME_LIMITED'] }),
+      campaign({ campaignId: '3', primaryStatus: 'ELIGIBLE', primaryStatusReasons: ['HAS_ADS_DISAPPROVED'] }),
+    ]);
+    expect(items.slice(0, 3)).toEqual(sent);
+    expect(items.slice(3).map((i) => [i.priority, i.campaignId, i.issue])).toEqual([['HIGH', '3', disapproved]]);
   });
 
   it('writes status, value, ROAS and shares to the CSV, and leaves unreported ones empty', () => {
