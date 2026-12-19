@@ -4311,10 +4311,22 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
     expect(form.outcome()?.state).toBe('conflict');
     expect(form.blockedReason()).not.toBe('');
 
+    // Neither an older read nor one taken while a keyword write of the campaign is held reconciles the row.
+    form.readLoaded.emit('"2"');
+    const keywords = TestBed.inject(CampaignNegativeKeywordsService);
+    keywords.reserve('tlf', 'c-1');
+    form.readLoaded.emit('"5"');
+    fixture.detectChanges();
+    keywords.release('tlf', 'c-1');
+    fixture.detectChanges();
+    expect(form.outcome()?.state).toBe('conflict');
+    expect(form.blockedReason()).not.toBe('');
+
     form.readLoaded.emit('"5"');
     fixture.detectChanges();
     expect(form.blockedReason()).toBe('');
     expect(form.rowEtag()).toBe('"5"');
+    expect(form.outcome()).toBeNull();
   });
 
   it('frees the row when the brief changes while a targeting change is in flight', () => {

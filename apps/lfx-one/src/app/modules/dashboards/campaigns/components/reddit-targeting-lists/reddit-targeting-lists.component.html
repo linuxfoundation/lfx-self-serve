@@ -5,8 +5,22 @@
   <legend class="mb-2 text-xs font-medium text-gray-700">Communities and interests</legend>
   @for (list of listStates(); track list.key) {
     <div class="flex flex-col gap-2" [attr.data-testid]="'reddit-targeting-lists-' + list.key">
+      <!--
+        One conditional per list, as before the locked case (#7525) existed: the chips sit inside each branch, so an
+        editable list (every list on the Implement tab) renders the same views it always did, with no per-chip check.
+      -->
       @if (locked()[list.key]; as reason) {
         <p class="text-xs font-medium text-gray-700">{{ list.heading }}</p>
+        <div class="flex flex-wrap items-center gap-2">
+          @for (chip of list.chips; track chip.id) {
+            <span
+              class="inline-flex items-center gap-1 rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700"
+              [attr.data-testid]="'reddit-targeting-lists-' + list.key + '-' + chip.id">
+              {{ chip.label }}
+            </span>
+          }
+        </div>
+        <p class="text-xs text-gray-600" [attr.data-testid]="'reddit-targeting-lists-' + list.key + '-locked'">{{ reason }}</p>
       } @else if (lookupEnabled() && list.key === 'interests') {
         <lfx-reddit-targeting-search
           type="interest"
@@ -15,6 +29,23 @@
           placeholder="Search Reddit interests"
           testId="reddit-targeting-lists-interests-search"
           (picked)="onPick($event)" />
+        <div class="flex flex-wrap items-center gap-2">
+          @for (chip of list.chips; track chip.id) {
+            <span
+              class="inline-flex items-center gap-1 rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700"
+              [attr.data-testid]="'reddit-targeting-lists-' + list.key + '-' + chip.id">
+              {{ chip.label }}
+              <button
+                type="button"
+                (click)="onRemove(list.key, chip.id)"
+                class="ml-0.5 text-blue-600 hover:text-blue-800"
+                [attr.aria-label]="'Remove ' + chip.label"
+                [attr.data-testid]="'reddit-targeting-lists-' + list.key + '-remove-' + chip.id">
+                <i class="fa-light fa-xmark text-[10px]" aria-hidden="true"></i>
+              </button>
+            </span>
+          }
+        </div>
       } @else {
         <lfx-ui-combobox
           #box
@@ -25,14 +56,12 @@
           emptyText="Press Enter to add"
           (valueChange)="onAdd(list.key, $event, box)"
           [attr.data-testid]="'reddit-targeting-lists-' + list.key + '-add'" />
-      }
-      <div class="flex flex-wrap items-center gap-2">
-        @for (chip of list.chips; track chip.id) {
-          <span
-            class="inline-flex items-center gap-1 rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700"
-            [attr.data-testid]="'reddit-targeting-lists-' + list.key + '-' + chip.id">
-            {{ chip.label }}
-            @if (!locked()[list.key]) {
+        <div class="flex flex-wrap items-center gap-2">
+          @for (chip of list.chips; track chip.id) {
+            <span
+              class="inline-flex items-center gap-1 rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700"
+              [attr.data-testid]="'reddit-targeting-lists-' + list.key + '-' + chip.id">
+              {{ chip.label }}
               <button
                 type="button"
                 (click)="onRemove(list.key, chip.id)"
@@ -41,12 +70,9 @@
                 [attr.data-testid]="'reddit-targeting-lists-' + list.key + '-remove-' + chip.id">
                 <i class="fa-light fa-xmark text-[10px]" aria-hidden="true"></i>
               </button>
-            }
-          </span>
-        }
-      </div>
-      @if (locked()[list.key]; as reason) {
-        <p class="text-xs text-gray-600" [attr.data-testid]="'reddit-targeting-lists-' + list.key + '-locked'">{{ reason }}</p>
+            </span>
+          }
+        </div>
       }
     </div>
   }

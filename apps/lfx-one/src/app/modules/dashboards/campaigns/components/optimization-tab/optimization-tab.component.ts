@@ -1950,18 +1950,20 @@ export class OptimizationTabComponent implements OnInit {
 
   /**
    * The Reddit panel read the live targeting: campaign-service's answer is the row's current version, so after a 412 the
-   * row is no longer conflicted and its next write needs this ETag. Only for a successful read (the panel never reports
-   * a read that started or failed), and not while another write on the row is out or a hold keeps its validator unknown,
-   * nor when the row already knows a newer version than the read.
+   * row is no longer conflicted, its kept conflict message goes, and its next write needs this ETag. Only for a successful
+   * read (the panel never reports a read that started or failed), and never while another write on the row is out, a
+   * keyword write of the campaign is held or in flight, or a hold keeps its validator unknown. Never an older read: the
+   * read must be at least as new as every ETag the row knows, the rendered one, the live overlay and the index's.
    */
   protected redditTargetingRead(row: CampaignRow, etag: string): void {
     const id = row.campaign.id;
-    if (this.rowWriteInFlight(id) || this.validatorHolds.has(id)) {
+    if (this.rowWriteInFlight(id) || this.validatorHolds.has(id) || this.negativeKeywordsService.isWriteHeld(this.projectSlug(), id)) {
       return;
     }
     const read = campaignEtagVersion(etag);
-    const latest = campaignEtagVersion(row.latestEtag);
-    if (read === null || (latest !== null && latest > read)) {
+    const current = this.campaignRows()?.find((candidate) => candidate.campaign.id === id);
+    const known = [row.latestEtag, this.toggledEtag()[id], current?.latestEtag, current?.campaign.etag].map((known) => campaignEtagVersion(known));
+    if (read === null || known.some((version) => version !== null && version > read)) {
       return;
     }
     this.conflictedCampaignIds.update((ids) => {
@@ -1972,6 +1974,9 @@ export class OptimizationTabComponent implements OnInit {
       next.delete(id);
       return next;
     });
+    if (this.redditTargetingOutcome()[id]?.state === 'conflict') {
+      this.redditTargetingOutcome.update((o) => this.omitKeys(o, [id]));
+    }
     this.toggledEtag.update((e) => ({ ...e, [id]: etag }));
     if (this.listReadInFlight) {
       this.etagsWrittenDuringRead.add(id);
