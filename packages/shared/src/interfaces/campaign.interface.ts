@@ -11630,6 +11630,13 @@ export interface CampaignListResult {
    */
   redditScheduleUpdateEnabled?: boolean;
   /**
+   * Whether Reddit rows on the Optimize tab offer **Change targeting** (#7525):
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_UPDATE`, which follows campaign-service's own
+   * `REDDIT_TARGETING_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#909, #912). Optional, so a BFF that
+   * predates it reads as off.
+   */
+  redditTargetingUpdateEnabled?: boolean;
+  /**
    * Whether Reddit rows on the Optimize tab offer **Ad groups**, to pause or resume one ad group or ad (#7524):
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ENTITY_STATUS`, which follows campaign-service's own `REDDIT_ENTITY_STATUS_ENABLED`
    * (linuxfoundation/lfx-v2-campaign-service#908, #911). Optional, so a BFF that predates it reads as off.

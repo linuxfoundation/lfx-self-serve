@@ -27,6 +27,14 @@ export class RedditTargetingListsComponent {
   public readonly lookupEnabled = input<boolean>(false);
   public readonly projectSlug = input<string>('');
 
+  /**
+   * Lists that cannot be edited, with why (the Optimize tab's Reddit targeting change, #7525): shown as chips without the
+   * box or Remove, and the reason under them. Empty on the Implement tab.
+   */
+  public readonly locked = input<Partial<Record<RedditTargetingListKey, string>>>({});
+  /** The line under both lists. */
+  public readonly note = input<string>("Reddit checks each community and interest when the campaign is created, and names any it doesn't know.");
+
   /** The labels of interests picked from the search, by id, so their chips read as names; the parent keeps them in the draft. */
   public readonly names = model<Record<string, string>>({});
 

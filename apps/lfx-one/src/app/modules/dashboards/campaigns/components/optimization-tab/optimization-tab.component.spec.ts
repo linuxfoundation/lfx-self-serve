@@ -66,6 +66,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CampaignBidFormComponent } from '../campaign-bid-form/campaign-bid-form.component';
 import { LinkedInEndDateFormComponent } from '../linkedin-end-date-form/linkedin-end-date-form.component';
 import { LinkedInTargetingUpdateFormComponent } from '../linkedin-targeting-update-form/linkedin-targeting-update-form.component';
+import { RedditTargetingUpdateFormComponent } from '../reddit-targeting-update-form/reddit-targeting-update-form.component';
 import { CampaignSettingsDrawerComponent } from '../campaign-settings-drawer/campaign-settings-drawer.component';
 import { CampaignBudgetFormComponent } from '../campaign-budget-form/campaign-budget-form.component';
 import { CampaignKeywordTargetingPanelComponent } from '../campaign-keyword-targeting-panel/campaign-keyword-targeting-panel.component';
@@ -3713,6 +3714,7 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
   let updateCampaignBid: ReturnType<typeof vi.fn>;
   let updateCampaignBudget: ReturnType<typeof vi.fn>;
   let updateCampaignTargeting: ReturnType<typeof vi.fn>;
+  let updateRedditCampaignTargeting: ReturnType<typeof vi.fn>;
   let updateCampaignSchedule: ReturnType<typeof vi.fn>;
   let executeKeywordActions: ReturnType<typeof vi.fn>;
   let messageAdd: ReturnType<typeof vi.fn>;
@@ -3748,6 +3750,7 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
       .mockReturnValue(of({ platform: 'microsoft-ads', campaignId: 'c-1', budget: 10, budgetType: 'daily', etag: '"5"', serviceStatus: 'created' }));
     executeKeywordActions = vi.fn().mockReturnValue(of({ success: true, total: 1, succeeded: 1, failed: 0, results: [] }));
     updateCampaignTargeting = vi.fn().mockReturnValue(of({ campaignId: 'c-1', etag: '"4"', serviceStatus: 'created' }));
+    updateRedditCampaignTargeting = vi.fn().mockReturnValue(of({ campaignId: 'c-1', etag: '"4"', serviceStatus: 'created' }));
     updateCampaignSchedule = vi.fn().mockReturnValue(of({ campaignId: 'c-1', endDate: '2099-03-31', etag: '"4"', serviceStatus: 'created' }));
     messageAdd = vi.fn();
 
@@ -3764,6 +3767,8 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
             updateCampaignBid,
             updateCampaignBudget,
             updateCampaignTargeting,
+            updateRedditCampaignTargeting,
+            getRedditCampaignTargeting: vi.fn().mockReturnValue(new Subject()),
             updateCampaignSchedule,
             getCampaignTargeting: vi.fn().mockReturnValue(
               of({
@@ -4246,6 +4251,84 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
     render([doc({ platform: 'linkedin-ads', version: 4, etag: '"4"' })]);
 
     expect(q('optimization-campaign-li-targeting-error-c-1')).toBeNull();
+  });
+
+  /** #7525: the tab owns the Reddit write; the rules are table-tested in campaign-reddit-targeting-update.utils.spec.ts. */
+  it("sends a Reddit panel's change with its read ETag, then hands the panel the FRESH etag and a reload", () => {
+    fixture.componentRef.setInput('redditTargetingUpdateEnabled', true);
+    render([doc({ platform: 'reddit-ads' })]);
+    (q('optimization-campaign-rd-targeting-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const form = fixture.debugElement.query(By.directive(RedditTargetingUpdateFormComponent)).componentInstance as RedditTargetingUpdateFormComponent;
+    form.submitTargeting.emit({ redditTargeting: { interests: [] }, etag: '"3"' });
+    fixture.detectChanges();
+
+    expect(updateRedditCampaignTargeting).toHaveBeenCalledWith({
+      projectSlug: 'tlf',
+      briefId: 'b-1',
+      campaignId: 'c-1',
+      etag: '"3"',
+      redditTargeting: { interests: [] },
+    });
+    expect(form.rowEtag()).toBe('"4"');
+    expect(form.savedCount()).toBe(1);
+    expect(form.pending()).toBe(false);
+  });
+
+  it('refuses a second Reddit targeting change while the row has a write out, and holds the keyword levers meanwhile', () => {
+    const response = new Subject<unknown>();
+    updateRedditCampaignTargeting.mockReturnValue(response);
+    fixture.componentRef.setInput('redditTargetingUpdateEnabled', true);
+    render([doc({ platform: 'reddit-ads' })]);
+    (q('optimization-campaign-rd-targeting-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const form = fixture.debugElement.query(By.directive(RedditTargetingUpdateFormComponent)).componentInstance as RedditTargetingUpdateFormComponent;
+    const keywords = TestBed.inject(CampaignNegativeKeywordsService);
+    form.submitTargeting.emit({ redditTargeting: { interests: [] }, etag: '"3"' });
+    form.submitTargeting.emit({ redditTargeting: { interests: [] }, etag: '"3"' });
+    fixture.detectChanges();
+
+    expect(updateRedditCampaignTargeting).toHaveBeenCalledTimes(1);
+    expect(keywords.isWriteHeld('tlf', 'c-1')).toBe(true);
+
+    response.next({ campaignId: 'c-1', etag: '"4"', serviceStatus: 'created' });
+    response.complete();
+    fixture.detectChanges();
+    expect(keywords.isWriteHeld('tlf', 'c-1')).toBe(false);
+  });
+
+  it("marks the row conflicted on a Reddit 412 and clears it once the panel's reload reads the live targeting", () => {
+    updateRedditCampaignTargeting.mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 412, error: { error: 'etag mismatch', code: 'PRECONDITION_FAILED' } }))
+    );
+    fixture.componentRef.setInput('redditTargetingUpdateEnabled', true);
+    render([doc({ platform: 'reddit-ads' })]);
+    (q('optimization-campaign-rd-targeting-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const form = fixture.debugElement.query(By.directive(RedditTargetingUpdateFormComponent)).componentInstance as RedditTargetingUpdateFormComponent;
+    form.submitTargeting.emit({ redditTargeting: { interests: [] }, etag: '"3"' });
+    fixture.detectChanges();
+
+    expect(form.pending()).toBe(false);
+    expect(form.outcome()?.state).toBe('conflict');
+    expect(form.blockedReason()).not.toBe('');
+
+    // Neither an older read nor one taken while a keyword write of the campaign is held reconciles the row.
+    form.readLoaded.emit('"2"');
+    const keywords = TestBed.inject(CampaignNegativeKeywordsService);
+    keywords.reserve('tlf', 'c-1');
+    form.readLoaded.emit('"5"');
+    fixture.detectChanges();
+    keywords.release('tlf', 'c-1');
+    fixture.detectChanges();
+    expect(form.outcome()?.state).toBe('conflict');
+    expect(form.blockedReason()).not.toBe('');
+
+    form.readLoaded.emit('"5"');
+    fixture.detectChanges();
+    expect(form.blockedReason()).toBe('');
+    expect(form.rowEtag()).toBe('"5"');
+    expect(form.outcome()).toBeNull();
   });
 
   it('frees the row when the brief changes while a targeting change is in flight', () => {

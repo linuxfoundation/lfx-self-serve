@@ -6,7 +6,7 @@
     #box
     freeText
     size="small"
-    [label]="'Countries (' + geoTargets().length + ')'"
+    [label]="label() + ' (' + geoTargets().length + ')'"
     placeholder="Search countries or enter a country code"
     emptyText="No country matches"
     (valueChange)="onAdd($event, box)"
