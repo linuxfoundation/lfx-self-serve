@@ -62,3 +62,7 @@ export const REDDIT_KEYWORD_ADD_OUTCOME_TEXT: Readonly<Record<'APPLIED' | 'ALREA
 
 /** Why **Add keywords** is held: another keyword change to this campaign is running. */
 export const REDDIT_KEYWORD_ADD_HELD_REASON = 'Another keyword change to this campaign is running. Wait for it to finish before adding keywords.';
+
+/** Shown when a confirmed add is not sent because another keyword write of the campaign started while the dialog was open. */
+export const REDDIT_KEYWORD_ADD_NOT_SENT_REASON =
+  'Nothing was sent: another keyword change to this campaign started while you were confirming. Your keywords are still here; add them again once it finishes.';

@@ -12,6 +12,9 @@
     <p class="text-xs text-amber-700" [attr.data-testid]="'reddit-keyword-add-held-' + campaignId()">{{ reason }}</p>
   }
 
+  @if (notSentReason(); as reason) {
+    <p class="text-xs text-amber-700" [attr.data-testid]="'reddit-keyword-add-not-sent-' + campaignId()">{{ reason }}</p>
+  }
   @if (batchOutcome(); as outcome) {
     <p
       class="text-xs"

@@ -16,6 +16,8 @@ import {
   redditKeywordAddConflictFor,
   redditKeywordAddOutcomeRows,
   redditKeywordAddRequestKeywords,
+  redditKeywordAddShown,
+  redditKeywordAddStagedAfter,
   summarizeRedditKeywordAdd,
 } from './campaign-reddit-keyword-add.utils';
 
@@ -121,5 +123,36 @@ describe('redditKeywordAddConflictFor', () => {
     );
     expect(redditKeywordAddConflictFor('another change is in progress')).toBeNull();
     expect(redditKeywordAddConflictFor(undefined)).toBeNull();
+  });
+});
+
+describe('redditKeywordAddShown', () => {
+  const reddit = { platform: 'reddit-ads' } as never;
+  const loaded = { status: 'loaded' as const, targeting: reddit, message: '' };
+
+  it('shows for a loaded Reddit read with keywords, and not with the flag off or no keywords', () => {
+    expect(redditKeywordAddShown(false, true, loaded, 2)).toBe(true);
+    expect(redditKeywordAddShown(true, false, loaded, 2)).toBe(false);
+    expect(redditKeywordAddShown(true, true, loaded, 0)).toBe(false);
+    expect(redditKeywordAddShown(true, true, { ...loaded, targeting: { platform: 'twitter-ads' } as never }, 2)).toBe(false);
+  });
+
+  it('keeps the last answer while a re-read loads or fails', () => {
+    expect(redditKeywordAddShown(true, true, { status: 'loading', targeting: null, message: '' }, 0)).toBe(true);
+    expect(redditKeywordAddShown(true, true, { status: 'error', targeting: null, message: 'x' }, 0)).toBe(true);
+    expect(redditKeywordAddShown(false, true, { status: 'loading', targeting: null, message: '' }, 0)).toBe(false);
+  });
+});
+
+describe('redditKeywordAddStagedAfter', () => {
+  const settled = { pending: false, outcomeRows: [], batchOutcome: null, sent: ['Kubernetes'] };
+
+  it('takes the sent keywords out after a success and keeps ones staged since', () => {
+    expect(redditKeywordAddStagedAfter([' kubernetes ', 'helm'], settled)).toEqual(['helm']);
+  });
+
+  it('keeps everything after a failure of the whole add', () => {
+    const failed = { ...settled, batchOutcome: { state: 'failed', message: 'no' } as never };
+    expect(redditKeywordAddStagedAfter(['Kubernetes'], failed)).toEqual(['Kubernetes']);
   });
 });

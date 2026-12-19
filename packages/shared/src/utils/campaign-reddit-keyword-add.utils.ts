@@ -13,9 +13,11 @@ import {
 } from '../constants/campaign-reddit-keyword-add.constants';
 import type {
   CampaignServiceKeywordTargetingAdditions,
+  KeywordTargetingReadState,
   RedditKeywordAddBatchOutcome,
   RedditKeywordAddOutcomeRow,
   RedditKeywordAddRequest,
+  RedditKeywordAddState,
 } from '../interfaces/campaign-optimize.interface';
 import { redditKeywordAddRefusal, redditKeywordEntry, redditKeywordHeld } from './campaign-reddit-keywords.utils';
 
@@ -137,4 +139,35 @@ export function redditKeywordAddConflictFor(upstreamMessage: unknown): { code: s
   if (typeof upstreamMessage !== 'string') return null;
   const known = REDDIT_KEYWORD_ADD_CONFLICTS.find((conflict) => conflict.marker.test(upstreamMessage));
   return known ? { code: known.code, message: known.message } : null;
+}
+
+/**
+ * Whether **Add keywords** shows in the keyword-targeting panel. Only a loaded read decides it: the flag on, a Reddit
+ * campaign, and at least one keyword already targeted (a campaign with none has no keyword ad group, which
+ * campaign-service refuses to add to). While a re-read is loading or has failed, the last answer stands, so a re-read
+ * after an add, a removal or a negative-keyword write does not unmount the control and lose what was staged or the
+ * add's outcome.
+ */
+export function redditKeywordAddShown(previous: boolean, enabled: boolean, read: KeywordTargetingReadState, keywordCount: number): boolean {
+  if (!enabled) {
+    return false;
+  }
+  if (read.status !== 'loaded') {
+    return previous;
+  }
+  return read.targeting?.platform === 'reddit-ads' && keywordCount > 0;
+}
+
+/**
+ * What stays staged once an add settles. A definite success (per-keyword outcomes and no batch failure) takes the sent
+ * keywords out of the editor, matched case- and whitespace-insensitively as campaign-service matches them; a failure of
+ * the whole add (a refusal or an unconfirmed answer) keeps them, so nothing has to be retyped. A keyword staged while
+ * the add was running stays either way.
+ */
+export function redditKeywordAddStagedAfter(staged: readonly string[], settled: RedditKeywordAddState): string[] {
+  if (settled.pending || settled.batchOutcome !== null) {
+    return [...staged];
+  }
+  const sent = new Set(settled.sent.map((keyword) => keyword.trim().toLowerCase()));
+  return staged.filter((keyword) => !sent.has(keyword.trim().toLowerCase()));
 }

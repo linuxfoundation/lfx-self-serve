@@ -1,11 +1,11 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, inject, input, Signal, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, Signal, signal, untracked } from '@angular/core';
 import { ButtonComponent } from '@components/button/button.component';
-import { REDDIT_KEYWORD_ADD_HELD_REASON } from '@lfx-one/shared/constants';
+import { REDDIT_KEYWORD_ADD_HELD_REASON, REDDIT_KEYWORD_ADD_NOT_SENT_REASON } from '@lfx-one/shared/constants';
 import type { RedditKeywordAddState } from '@lfx-one/shared/interfaces';
-import { redditKeywordAddBlockedReason, redditKeywordAddRequestKeywords, summarizeRedditKeywordAdd } from '@lfx-one/shared/utils';
+import { redditKeywordAddBlockedReason, redditKeywordAddRequestKeywords, redditKeywordAddStagedAfter, summarizeRedditKeywordAdd } from '@lfx-one/shared/utils';
 import { CampaignKeywordTargetingService } from '@services/campaign-keyword-targeting.service';
 import { CampaignNegativeKeywordsService } from '@services/campaign-negative-keywords.service';
 import { campaignKeywordWriteKey, campaignNegativeKeywordsKey } from '@shared/utils/campaign-negative-keywords.utils';
@@ -41,6 +41,10 @@ export class RedditKeywordAddComponent {
   public readonly confirmKey = input.required<string>();
 
   protected readonly staged = signal<string[]>([]);
+  /** Why a confirmed add was not sent; cleared by the next confirm. */
+  protected readonly notSentReason = signal('');
+  /** Set when this control sends an add, so only its own settle takes the sent keywords out of the editor. */
+  private awaitingSettle = false;
   protected readonly hint =
     "Each keyword is added to the campaign's keyword ad group. A campaign that targets communities only has none, so it cannot take keywords.";
 
@@ -67,11 +71,25 @@ export class RedditKeywordAddComponent {
     () => !this.adding() && this.staged().length > 0 && this.blockedReason() === '' && this.heldReason() === ''
   );
 
+  public constructor() {
+    // The staged keywords stay until the add settles: a success takes the sent ones out, a failure of the whole add
+    // keeps them so nothing has to be retyped (`redditKeywordAddStagedAfter`).
+    effect(() => {
+      const addition = this.addition();
+      if (!this.awaitingSettle || addition === null || addition.pending) {
+        return;
+      }
+      this.awaitingSettle = false;
+      untracked(() => this.staged.update((staged) => redditKeywordAddStagedAfter(staged, addition)));
+    });
+  }
+
   /** Asks before adding. What is sent is fixed here, so an edit while the dialog is open cannot change it. */
   protected confirmAdd(): void {
     if (!this.canAdd()) {
       return;
     }
+    this.notSentReason.set('');
     const keywords = redditKeywordAddRequestKeywords(this.staged());
     const count = keywords.length === 1 ? '1 keyword' : `${keywords.length} keywords`;
     this.confirmationService.confirm({
@@ -87,11 +105,13 @@ export class RedditKeywordAddComponent {
   }
 
   private add(keywords: string[]): void {
-    // Re-checked on accept: another keyword write may have started while the dialog was open.
-    if (!this.canAdd()) {
+    // The keywords were fixed at confirm, so only a write that started while the dialog was open holds the add here,
+    // and it says so rather than dropping it.
+    if (this.adding() || this.heldReason() !== '') {
+      this.notSentReason.set(REDDIT_KEYWORD_ADD_NOT_SENT_REASON);
       return;
     }
-    this.staged.set([]);
+    this.awaitingSettle = true;
     this.targetingService.add({
       projectSlug: this.projectSlug(),
       briefId: this.briefId(),

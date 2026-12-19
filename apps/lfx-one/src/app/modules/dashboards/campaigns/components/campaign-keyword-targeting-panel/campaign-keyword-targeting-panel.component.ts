@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, inject, input, output, Signal, signal } from '@angular/core';
+import { Component, computed, inject, input, linkedSignal, output, Signal, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ButtonComponent } from '@components/button/button.component';
 import {
@@ -25,6 +25,7 @@ import type {
   KeywordTargetingRemovalsRequest,
   KeywordTargetingRemovalState,
 } from '@lfx-one/shared/interfaces';
+import { redditKeywordAddShown } from '@lfx-one/shared/utils';
 import { CampaignKeywordTargetingService } from '@services/campaign-keyword-targeting.service';
 import { CampaignNegativeKeywordsService } from '@services/campaign-negative-keywords.service';
 import { CampaignService } from '@services/campaign.service';
@@ -165,15 +166,20 @@ export class CampaignKeywordTargetingPanelComponent {
   protected readonly confirmKey: Signal<string> = computed(() => `keyword-targeting-${this.campaignId()}`);
   protected readonly isX: Signal<boolean> = computed(() => (this.readState().targeting?.platform ?? this.platform()) === 'twitter-ads');
   /**
-   * Whether **Add keywords** shows: the flag on, and a loaded Reddit read that already targets keywords (a campaign
-   * without any has no keyword ad group, which campaign-service refuses to add to). While a removal runs it stays shown,
-   * and `lfx-reddit-keyword-add` holds the add itself.
+   * Whether **Add keywords** shows (`redditKeywordAddShown`). A re-read that is loading or failed keeps the last answer,
+   * so it never unmounts `lfx-reddit-keyword-add` and loses what was staged or the add's outcome. While a removal runs
+   * it stays shown, and `lfx-reddit-keyword-add` holds the add itself.
    */
-  protected readonly showAdd: Signal<boolean> = computed(
-    () => this.addEnabled() && this.readState().status === 'loaded' && this.readState().targeting?.platform === 'reddit-ads' && this.items().length > 0
-  );
-  /** The keywords the read shows, for the add's already-targeted check. */
-  protected readonly targetedKeywords: Signal<string[]> = computed(() => this.items().map((item) => item.keyword));
+  protected readonly showAdd: Signal<boolean> = linkedSignal<{ enabled: boolean; read: KeywordTargetingReadState; count: number }, boolean>({
+    source: () => ({ enabled: this.addEnabled(), read: this.readState(), count: this.items().length }),
+    computation: (source, previous) => redditKeywordAddShown(previous?.value ?? false, source.enabled, source.read, source.count),
+  });
+  /** The keywords the last loaded read showed, for the add's already-targeted check; a re-read keeps them. */
+  protected readonly targetedKeywords: Signal<string[]> = linkedSignal<KeywordTargetingReadState, string[]>({
+    source: () => this.readState(),
+    computation: (read, previous) =>
+      read.status === 'loaded' ? keywordTargetingListItems(read.targeting).map((item) => item.keyword) : (previous?.value ?? []),
+  });
 
   protected toggle(item: KeywordTargetingListItem): void {
     if (item.removalItem === null || this.removing()) {
