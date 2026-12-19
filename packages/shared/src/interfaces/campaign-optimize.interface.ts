@@ -934,7 +934,7 @@ export interface MetaAdDisplayRow {
 
 /**
  * One row of the Optimize Meta ads list: `MetaAdDisplayRow` plus Meta's review and rankings (#919), built by
- * `toMetaAdListRow`. Kept apart so the review helpers stay out of the eager `@lfx-one/shared/utils` barrel (#7522).
+ * `toMetaAdListRow`, which is deep-imported by convention (historical; see package-architecture.md § "Shared files have no import-time side effects").
  */
 export interface MetaAdListRow extends MetaAdDisplayRow {
   /** The ad's review and delivery state (`metaAdReviewView`). */

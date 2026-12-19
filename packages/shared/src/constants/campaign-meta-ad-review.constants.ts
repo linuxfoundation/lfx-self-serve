@@ -1,8 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-// Meta ad review and rankings (lfx-v2-campaign-service#919). Kept apart from campaign.constants.ts, which the
-// initial bundle imports, and not re-exported from the constants barrel (#7522): deep-import this file.
+// Meta ad review and rankings (lfx-v2-campaign-service#919).
+// Deep-imported by convention, not re-exported from the constants barrel (historical; see package-architecture.md § "Shared files have no import-time side effects").
 
 /**
  * How many reasons or issue summaries a Meta ad review badge names before it says how many more there are

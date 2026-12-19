@@ -5,8 +5,7 @@
  * Changing a live Reddit campaign's targeting from the Optimize tab (#7525), through the Reddit arm of campaign-service's
  * `update-campaign-targeting` (linuxfoundation/lfx-v2-campaign-service#909) and the read it opens on (#912).
  *
- * Campaign-only: NOT re-exported from the constants barrel, which is on the eager path (#7522). Deep-import
- * `@lfx-one/shared/constants/campaign-reddit-targeting-update.constants`.
+ * Deep-imported by convention, not re-exported from the constants barrel (historical; see package-architecture.md § "Shared files have no import-time side effects").
  */
 
 /** The platform the Reddit targeting change is for, sent as the BFF route's `platform` (never upstream). */
