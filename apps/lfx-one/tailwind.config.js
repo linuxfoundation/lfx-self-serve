@@ -66,12 +66,12 @@ import {
   MENTORSHIP_TERM_ROW_STATUS_BADGE_CLASSES,
   MONITOR_PLATFORM_BUTTON_COLORS,
   ORG_KEY_CONTACT_ROLE_PILL_CLASSES,
-  META_AD_RANKING_CLASSES,
   ORG_KEY_CONTACT_ROLE_PILL_FALLBACK,
   ORG_MEETINGS_KPI_ICON_CLASS,
   ORG_TRAINING_STAT_TILES,
   RECURRING_DONATION_STATUS_BADGE_CLASSES,
 } from '@lfx-one/shared/src/constants/index.ts';
+import { META_AD_RANKING_CLASSES } from '@lfx-one/shared/src/constants/campaign-meta-ad-review.constants.ts';
 import plugin from 'tailwindcss/plugin';
 import PrimeUI from 'tailwindcss-primeui';
 

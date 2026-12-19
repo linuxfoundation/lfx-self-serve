@@ -8,19 +8,24 @@ import {
   META_AD_REVIEW_ACTIONS,
   META_AD_REVIEW_MAX_REASONS,
   META_AD_ROW_MAX_REASONS,
-} from '../constants/campaign.constants';
+} from '../constants/campaign-meta-ad-review.constants';
 import type { CampaignAdReviewBadge, MetaAdReview } from '../interfaces/campaign.interface';
 import type {
   CampaignServiceMetaAd,
   CampaignServiceMetaDeliveryIssue,
+  MetaAdListRow,
   MetaAdRankingsView,
   MetaAdRankingView,
   MetaAdReviewView,
+  MetaAdSetCampaignEligibility,
 } from '../interfaces/campaign-optimize.interface';
 import { adReviewAdsCount, adReviewReasonLabel } from './campaign-ad-review.utils';
+import { toMetaAdDisplayRow } from './meta-ad-set.utils';
 
 /**
  * Meta ad review status, delivery issues and rankings (lfx-v2-campaign-service#919).
+ *
+ * Not re-exported from the `@lfx-one/shared/utils` barrel, which eager code imports (#7522): deep-import this file.
  *
  * On the Monitor, campaign-service lists the ad account's ads Meta disapproved, still reviews, or reports with issues,
  * and reports per campaign `ads_rejected`, `ads_pending_review`, `ads_with_issues`, `ad_rejection_reasons` and
@@ -199,4 +204,9 @@ export function metaAdRankings(ad: Pick<CampaignServiceMetaAd, 'quality_ranking'
     reported: values.some((v) => typeof v === 'string' && v !== ''),
     items: [ranking('Quality', ad.quality_ranking), ranking('Engagement', ad.engagement_rate_ranking), ranking('Conversion', ad.conversion_rate_ranking)],
   };
+}
+
+/** One row of the Optimize Meta ads list: `toMetaAdDisplayRow` plus the ad's review and rankings (#919). */
+export function toMetaAdListRow(ad: CampaignServiceMetaAd, adSetRecorded: boolean, eligibility: MetaAdSetCampaignEligibility): MetaAdListRow {
+  return { ...toMetaAdDisplayRow(ad, adSetRecorded, eligibility), review: metaAdReviewView(ad), rankings: metaAdRankings(ad) };
 }

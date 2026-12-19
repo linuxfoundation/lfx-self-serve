@@ -16,7 +16,6 @@ import {
   META_AD_NO_ACTION_REASON,
   META_AD_RESUME_ELSEWHERE_REASON,
 } from '../constants/campaign-optimize.constants';
-import { metaAdRankings, metaAdReviewView } from './campaign-meta-ad-review.utils';
 import type {
   CampaignServiceMetaAd,
   CampaignServiceMetaAdSet,
@@ -201,8 +200,6 @@ export function toMetaAdDisplayRow(ad: CampaignServiceMetaAd, adSetRecorded: boo
       resumeElsewhere: META_AD_RESUME_ELSEWHERE_REASON,
     }),
     deliberatelyPaused: ad.deliberately_paused === true,
-    review: metaAdReviewView(ad),
-    rankings: metaAdRankings(ad),
   };
 }
 

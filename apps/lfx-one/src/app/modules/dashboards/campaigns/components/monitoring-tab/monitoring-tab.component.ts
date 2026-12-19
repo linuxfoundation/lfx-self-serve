@@ -50,9 +50,9 @@ import {
   linkedInRowLeads,
   monitorAccountPickerOptions,
   monitorAccountPickerSelection,
-  metaAdReviewBadge,
   redditAdReviewBadge,
 } from '@lfx-one/shared/utils';
+import { metaAdReviewBadge } from '@lfx-one/shared/utils/campaign-meta-ad-review.utils';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
 

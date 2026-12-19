@@ -193,27 +193,7 @@ describe('toMetaAdDisplayRow', () => {
       actionBlockedReason: '',
       recordActionBlockedReason: '',
       deliberatelyPaused: false,
-      // An older campaign-service sends no review or rankings (#919): no badge, and every ranking "Not ranked".
-      review: { badge: null, severity: 'secondary', reasons: [], action: '' },
-      rankings: {
-        reported: false,
-        items: [
-          { name: 'Quality', label: 'Not ranked', className: 'text-gray-500' },
-          { name: 'Engagement', label: 'Not ranked', className: 'text-gray-500' },
-          { name: 'Conversion', label: 'Not ranked', className: 'text-gray-500' },
-        ],
-      },
     });
-  });
-
-  it("carries a disapproved ad's review and its rankings (#919)", () => {
-    const row = toMetaAdDisplayRow(
-      ad({ effective_status: 'DISAPPROVED', review_reasons: [{ scope: 'global', key: 'Alcohol' }], quality_ranking: 'AVERAGE' }),
-      true,
-      TOGGLEABLE
-    );
-    expect(row.review).toMatchObject({ badge: { label: 'Disapproved' }, severity: 'danger', reasons: ['Alcohol'] });
-    expect(row.rankings).toMatchObject({ reported: true, items: [{ name: 'Quality', label: 'Average' }, {}, {}] });
   });
 
   it('shows an effective status that differs, and falls back to the creative id', () => {

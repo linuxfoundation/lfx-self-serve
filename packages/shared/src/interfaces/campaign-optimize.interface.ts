@@ -930,9 +930,16 @@ export interface MetaAdDisplayRow {
   recordActionBlockedReason: string;
   /** campaign-service's record of a deliberate pause: only an explicit `true` shows it. */
   deliberatelyPaused: boolean;
-  /** #919: the ad's review and delivery state (`metaAdReviewView`). */
+}
+
+/**
+ * One row of the Optimize Meta ads list: `MetaAdDisplayRow` plus Meta's review and rankings (#919), built by
+ * `toMetaAdListRow`. Kept apart so the review helpers stay out of the eager `@lfx-one/shared/utils` barrel (#7522).
+ */
+export interface MetaAdListRow extends MetaAdDisplayRow {
+  /** The ad's review and delivery state (`metaAdReviewView`). */
   review: MetaAdReviewView;
-  /** #919: Meta's three rankings in words (`metaAdRankings`). */
+  /** Meta's three rankings in words (`metaAdRankings`). */
   rankings: MetaAdRankingsView;
 }
 

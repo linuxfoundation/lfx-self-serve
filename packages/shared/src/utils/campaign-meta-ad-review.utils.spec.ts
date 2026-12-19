@@ -3,9 +3,18 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { META_AD_REVIEW_ACTIONS } from '../constants/campaign.constants';
+import { META_AD_REVIEW_ACTIONS } from '../constants/campaign-meta-ad-review.constants';
 import type { MetaAdReview } from '../interfaces/campaign.interface';
-import { metaAdRankings, metaAdReviewBadge, metaAdReviewFromWire, metaAdReviewView, metaEffectiveStatusFromWire } from './campaign-meta-ad-review.utils';
+import type { CampaignServiceMetaAd } from '../interfaces/campaign-optimize.interface';
+import {
+  metaAdRankings,
+  metaAdReviewBadge,
+  metaAdReviewFromWire,
+  metaAdReviewView,
+  metaEffectiveStatusFromWire,
+  toMetaAdListRow,
+} from './campaign-meta-ad-review.utils';
+import { metaAdSetCampaignEligibility } from './meta-ad-set.utils';
 
 describe('metaAdReviewFromWire', () => {
   it.each([
@@ -146,5 +155,38 @@ describe('metaAdRankings', () => {
       reported: true,
       items: [{ label: 'Not ranked' }, { label: 'Not ranked' }, { label: 'Average' }],
     });
+  });
+});
+
+describe('toMetaAdListRow', () => {
+  const eligibility = metaAdSetCampaignEligibility('active');
+  const ad = (over: Partial<CampaignServiceMetaAd> = {}): CampaignServiceMetaAd => ({
+    id: '999',
+    listed: true,
+    name: 'Leads — Image A',
+    status: 'ACTIVE',
+    effective_status: 'ACTIVE',
+    impressions: 920,
+    clicks: 21,
+    cost_micros: 6_170_000,
+    ctr: 0.0228,
+    ...over,
+  });
+
+  it("adds a disapproved ad's review and its rankings to the display row", () => {
+    const row = toMetaAdListRow(
+      ad({ effective_status: 'DISAPPROVED', review_reasons: [{ scope: 'global', key: 'Alcohol' }], quality_ranking: 'AVERAGE' }),
+      true,
+      eligibility
+    );
+    expect(row).toMatchObject({ id: '999', spend: 6.17, action: 'PAUSED' });
+    expect(row.review).toMatchObject({ badge: { label: 'Disapproved' }, severity: 'danger', reasons: ['Alcohol'] });
+    expect(row.rankings).toMatchObject({ reported: true, items: [{ name: 'Quality', label: 'Average' }, {}, {}] });
+  });
+
+  it('shows no badge and "Not ranked" for an ad an older campaign-service sent without them', () => {
+    const row = toMetaAdListRow(ad(), true, eligibility);
+    expect(row.review).toEqual({ badge: null, severity: 'secondary', reasons: [], action: '' });
+    expect(row.rankings.reported).toBe(false);
   });
 });
