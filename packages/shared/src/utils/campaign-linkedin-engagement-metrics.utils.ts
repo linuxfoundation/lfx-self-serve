@@ -63,14 +63,15 @@ export function linkedInEngagementColumns(rows: readonly LinkedInEngagementRowSo
 }
 
 /**
- * Whether a row is a video ad and whether it is a document ad: its stated format names it, or it reported a video
+ * Whether a row is a video ad and whether it is a document ad: its stated format names it (campaign-service writes a
+ * video campaign's format segment as `Motion` or `Boost Motion`, a document's as `Document`), or it reported a video
  * (document) count above 0, which only that format delivers.
  */
 export function linkedInEngagementRowFormats(row: LinkedInEngagementRowSource): { video: boolean; document: boolean } {
   const format = (row.adFormat ?? '').toLowerCase();
   const above = (keys: readonly LinkedInEngagementColumnKey[]): boolean => keys.some((key) => (row.engagement?.[key] ?? 0) > 0);
   return {
-    video: format.includes('video') || above(LINKEDIN_ENGAGEMENT_VIDEO_KEYS),
+    video: /video|motion/.test(format) || above(LINKEDIN_ENGAGEMENT_VIDEO_KEYS),
     document: format.includes('document') || above(LINKEDIN_ENGAGEMENT_DOCUMENT_KEYS),
   };
 }

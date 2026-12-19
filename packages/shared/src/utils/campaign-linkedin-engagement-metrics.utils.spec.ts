@@ -38,7 +38,7 @@ describe('linkedInEngagementColumns', () => {
   it('shows video and document columns only for those formats, the rest when measured', () => {
     const image = { engagement: { videoViews: 0, documentReads: 0, landingPageClicks: 4, totalEngagements: 9 }, adFormat: 'Image' };
     expect(keys([image])).toEqual(['landingPageClicks', 'totalEngagements']);
-    expect(keys([image, { engagement: { videoViews: 0 }, adFormat: 'Video' }])).toEqual([
+    expect(keys([image, { engagement: { videoViews: 0 }, adFormat: 'Motion' }])).toEqual([
       'videoViews',
       'videoCompletions',
       'landingPageClicks',
@@ -50,6 +50,9 @@ describe('linkedInEngagementColumns', () => {
       'reach',
       'frequency',
     ]);
+    // campaign-service's own format segments, with every count at 0.
+    expect(keys([{ engagement: { videoViews: 0 }, adFormat: 'Boost Motion' }])).toEqual(['videoViews', 'videoCompletions']);
+    expect(keys([{ engagement: { documentReads: 0 }, adFormat: 'Document' }])).toEqual(['documentReads', 'documentCompletions']);
   });
 });
 

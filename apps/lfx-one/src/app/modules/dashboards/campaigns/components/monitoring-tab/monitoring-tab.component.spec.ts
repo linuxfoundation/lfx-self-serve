@@ -837,8 +837,8 @@ describe.each(['linkedin', 'reddit', 'meta'] as const)('MonitoringTabComponent â
 
   it.runIf(platform === 'linkedin')('adds engagement columns by format, and none when campaign-service sent no engagement (#7549)', () => {
     render([
-      campaign({ campaignName: 'P | Ev | NA | Aw | T | Video', engagement: { videoViews: 1200, reach: 400, frequency: 2.25 } }),
-      campaign({ campaignId: '2', campaignName: 'P | Ev | NA | Aw | T | Image', engagement: { reach: 50 } }),
+      campaign({ campaignName: 'P | Ev | NA | Aw | T | Motion', engagement: { videoViews: 1200, reach: 400, frequency: 2.25 } }),
+      campaign({ campaignId: '2', campaignName: 'P | Ev | NA | Aw | T | Static', engagement: { reach: 50 } }),
     ]);
     expect(el('linkedin-col-videoViews')).not.toBeNull();
     expect(el('linkedin-col-documentReads')).toBeNull();

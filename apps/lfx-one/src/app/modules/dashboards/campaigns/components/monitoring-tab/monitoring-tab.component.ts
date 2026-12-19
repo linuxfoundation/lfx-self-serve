@@ -26,26 +26,28 @@ import {
   parseCampaignName,
 } from '@lfx-one/shared/constants';
 import {
+  buildGoogleKeywordCsvRows,
+  buildGoogleMonitorCampaignCsvRows,
+  campaignMonitorCostRates,
   campaignMonitorEmptyListNote,
   campaignMonitorGoogleAccountNote,
   campaignMonitorManagedElsewhere,
   campaignMonitorProvenance,
-  campaignMonitorCostRates,
-  buildGoogleKeywordCsvRows,
-  buildGoogleMonitorCampaignCsvRows,
   campaignMonitorSystemAccountNote,
   downloadCsv,
   formatPercent,
   googleImpressionShareText,
   googleInsightsWindowNote,
   googleMonitorCsvFilename,
+  googleMonitorReadsOwnConnection,
+  googleMonitorReadWindowDays,
   googleMonitorRoas,
   googleMonitorRoasText,
   googleMonitorTotalsRoas,
   googlePrimaryStatusBadge,
-  googleMonitorReadsOwnConnection,
-  googleMonitorReadWindowDays,
   linkedInCreativeReviewBadge,
+  linkedInEngagementCells,
+  linkedInEngagementColumns,
   linkedInLeadsTotals,
   linkedInRowLeads,
   monitorAccountPickerOptions,
@@ -53,7 +55,6 @@ import {
   redditAdReviewBadge,
 } from '@lfx-one/shared/utils';
 import { googleMonitorRowName } from '@lfx-one/shared/utils/campaign-google-monitor-row.utils';
-import { linkedInEngagementCells, linkedInEngagementColumns } from '@lfx-one/shared/utils';
 import { metaAdReviewBadge } from '@lfx-one/shared/utils/campaign-meta-ad-review.utils';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
