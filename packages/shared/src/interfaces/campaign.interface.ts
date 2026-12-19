@@ -11521,6 +11521,13 @@ export interface CampaignListResult {
    */
   redditScheduleUpdateEnabled?: boolean;
   /**
+   * Whether Reddit rows on the Optimize tab offer **Change targeting** (#7525):
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_UPDATE`, which follows campaign-service's own
+   * `REDDIT_TARGETING_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#909, #912). Optional, so a BFF that
+   * predates it reads as off.
+   */
+  redditTargetingUpdateEnabled?: boolean;
+  /**
    * Whether a Reddit row's keyword-targeting panel on the Optimize tab offers **Add keywords** (#7495):
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_KEYWORD_ADD`, which follows campaign-service's own `REDDIT_KEYWORD_ADD_ENABLED`
    * (cs#891). Optional, so a BFF that predates it reads as off.

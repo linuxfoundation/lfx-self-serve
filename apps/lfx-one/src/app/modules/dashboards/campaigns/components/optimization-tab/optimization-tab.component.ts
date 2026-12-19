@@ -160,6 +160,8 @@ import { metaAdFailureOutcome, metaAdSetFailureOutcome, metaAdSetWriteLeftValida
 import { campaignBidFailureOutcome } from '@shared/utils/campaign-bid-error.utils';
 import { linkedInScheduleUpdateFailureOutcome } from '@shared/utils/campaign-linkedin-schedule-update-error.utils';
 import { linkedInTargetingUpdateFailureOutcome } from '@shared/utils/campaign-linkedin-targeting-update-error.utils';
+import { REDDIT_TARGETING_UPDATE_PLATFORM } from '@lfx-one/shared/constants/campaign-reddit-targeting-update.constants';
+import { redditTargetingUpdateUnavailableReason } from '@lfx-one/shared/utils/campaign-reddit-targeting-update.utils';
 import { campaignBudgetFailureOutcome } from '@shared/utils/campaign-budget-error.utils';
 import { isDailyOnlyBudgetPlatform, readCampaignBudgetPacing } from '@shared/utils/campaign-budget-pacing.utils';
 import { classifyCampaignWriteFailure, isCampaignResumeRefusal, isImpersonationReadOnlyRefusal } from '@shared/utils/campaign-write-error.utils';
@@ -181,6 +183,7 @@ import { CampaignNegativeKeywordsFormComponent } from '../campaign-negative-keyw
 import { CampaignSettingsDrawerComponent } from '../campaign-settings-drawer/campaign-settings-drawer.component';
 import { LinkedInEndDateFormComponent } from '../linkedin-end-date-form/linkedin-end-date-form.component';
 import { LinkedInTargetingUpdateFormComponent } from '../linkedin-targeting-update-form/linkedin-targeting-update-form.component';
+import { RedditTargetingUpdateFormComponent } from '../reddit-targeting-update-form/reddit-targeting-update-form.component';
 import { MetaAdSetsPanelComponent } from '../meta-ad-sets-panel/meta-ad-sets-panel.component';
 import { MicrosoftKeywordsTableComponent } from '../microsoft-keywords-table/microsoft-keywords-table.component';
 import { RedditKeywordsTableComponent } from '../reddit-keywords-table/reddit-keywords-table.component';
@@ -200,6 +203,7 @@ import { RedditKeywordsTableComponent } from '../reddit-keywords-table/reddit-ke
     EventLabelPipe,
     LinkedInEndDateFormComponent,
     LinkedInTargetingUpdateFormComponent,
+    RedditTargetingUpdateFormComponent,
     MetaAdSetsPanelComponent,
     MicrosoftKeywordsTableComponent,
     NgTemplateOutlet,
@@ -314,6 +318,29 @@ export class OptimizationTabComponent implements OnInit {
   public readonly redditScheduleUpdateEnabled = input(false);
   /** Whether a Reddit row's keyword-targeting panel offers **Add keywords** (`CampaignListResult.redditKeywordAddEnabled`, #7495). */
   public readonly redditKeywordAddEnabled = input(false);
+  /**
+   * Whether Reddit rows offer **Change targeting** (`CampaignListResult.redditTargetingUpdateEnabled`, #7525): the BFF
+   * answers 404 for a Reddit targeting read or change while its flag is off. Independent of `linkedInTargetingEnabled`.
+   */
+  public readonly redditTargetingUpdateEnabled = input(false);
+  /** Whether the Reddit targeting panel picks interests from Reddit's search (`CampaignListResult.redditTargetingLookupEnabled`). */
+  public readonly redditTargetingLookupEnabled = input(false);
+
+  /** Which Reddit rows have their targeting panel (`lfx-reddit-targeting-update-form`, #7525) open. */
+  protected readonly redditTargetingEditorOpen = signal<Record<string, boolean>>({});
+  /**
+   * Each Reddit row offering **Change targeting**, by campaign id, with why it is unavailable (`''` when it is not):
+   * only while the deployment turns it on. A computed, as the rows are, so the template reads no method.
+   */
+  protected readonly redditTargetingReasons = computed<Record<string, string>>(() => {
+    const rows = this.campaignRows();
+    if (!this.redditTargetingUpdateEnabled() || rows === null) return {};
+    return Object.fromEntries(
+      rows
+        .filter((row) => row.campaign.platform === REDDIT_TARGETING_UPDATE_PLATFORM)
+        .map((row) => [row.campaign.id, redditTargetingUpdateUnavailableReason(row.campaign, row.status)])
+    );
+  });
 
   /**
    * Per-campaign toggle state, keyed by campaign id.
@@ -1835,6 +1862,33 @@ export class OptimizationTabComponent implements OnInit {
       return;
     }
     this.linkedInTargetingEditorOpen.update((open) => ({ ...open, [id]: true }));
+  }
+
+  /** Opens or closes one Reddit row's targeting panel (#7525). The panel owns its read, its write and their outcome. */
+  protected toggleRedditTargetingEditor(campaignId: string): void {
+    if (this.redditTargetingEditorOpen()[campaignId]) {
+      this.redditTargetingEditorOpen.update((open) => this.omitKeys(open, [campaignId]));
+      return;
+    }
+    if (this.redditTargetingReasons()[campaignId] !== '') {
+      return;
+    }
+    this.redditTargetingEditorOpen.update((open) => ({ ...open, [campaignId]: true }));
+  }
+
+  /** The Reddit panel's Cancel: closes it and returns focus to the row's disclosure button. */
+  protected cancelRedditTargetingEditor(campaignId: string): void {
+    this.returnFocusToDisclosure(`campaign-rd-targeting-edit-${campaignId}`, `campaign-rd-targeting-panel-${campaignId}`);
+    this.redditTargetingEditorOpen.update((open) => this.omitKeys(open, [campaignId]));
+  }
+
+  /** A Reddit targeting change landed: the row's new ETag is the one its next write needs, as after a LinkedIn change. */
+  protected redditTargetingSaved(campaignId: string, etag: string | undefined): void {
+    if (!etag) return;
+    this.toggledEtag.update((e) => ({ ...e, [campaignId]: etag }));
+    if (this.listReadInFlight) {
+      this.etagsWrittenDuringRead.add(campaignId);
+    }
   }
 
   /** The panel's Cancel: closes it and returns focus to the row's disclosure button. */

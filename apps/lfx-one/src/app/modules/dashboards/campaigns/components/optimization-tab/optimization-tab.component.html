@@ -495,6 +495,26 @@
                       Change targeting
                     </button>
                   }
+                  <!-- Reddit rows only (#7525): replace the communities, interests or locations the campaign targets. -->
+                  @if (redditTargetingReasons()[row.campaign.id] !== undefined) {
+                    <button
+                      type="button"
+                      (click)="toggleRedditTargetingEditor(row.campaign.id)"
+                      [id]="'campaign-rd-targeting-edit-' + row.campaign.id"
+                      [disabled]="redditTargetingReasons()[row.campaign.id] !== '' && !redditTargetingEditorOpen()[row.campaign.id]"
+                      [attr.aria-expanded]="!!redditTargetingEditorOpen()[row.campaign.id]"
+                      [attr.aria-controls]="redditTargetingEditorOpen()[row.campaign.id] ? 'campaign-rd-targeting-panel-' + row.campaign.id : null"
+                      [attr.title]="redditTargetingReasons()[row.campaign.id] || null"
+                      [attr.aria-describedby]="redditTargetingReasons()[row.campaign.id] ? 'campaign-rd-targeting-unavailable-' + row.campaign.id : null"
+                      [attr.aria-label]="'Change targeting for ' + row.campaign.campaign_name"
+                      class="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                      [attr.data-testid]="'optimization-campaign-rd-targeting-edit-' + row.campaign.id">
+                      Change targeting
+                    </button>
+                    @if (redditTargetingReasons()[row.campaign.id]; as reason) {
+                      <span class="sr-only" [id]="'campaign-rd-targeting-unavailable-' + row.campaign.id">{{ reason }}</span>
+                    }
+                  }
                   <!--
                     LinkedIn (#7462) and Reddit (#7515) rows: move the campaign's end date. Like the budget disclosure,
                     `aria-disabled` (not `disabled`) for an unavailable row, so a panel left open when a refresh
@@ -667,6 +687,17 @@
                   [outcome]="linkedInTargetingOutcome()[row.campaign.id] ?? null"
                   (submitTargeting)="changeLinkedInTargeting(row, $event)"
                   (cancelEdit)="cancelLinkedInTargetingEditor(row.campaign.id)" />
+              }
+              @if (redditTargetingEditorOpen()[row.campaign.id]) {
+                <lfx-reddit-targeting-update-form
+                  [id]="'campaign-rd-targeting-panel-' + row.campaign.id"
+                  [projectSlug]="projectSlug()"
+                  [briefId]="briefId()"
+                  [campaignId]="row.campaign.id"
+                  [campaignName]="row.campaign.campaign_name"
+                  [lookupEnabled]="redditTargetingLookupEnabled()"
+                  (saved)="redditTargetingSaved(row.campaign.id, $event)"
+                  (cancelEdit)="cancelRedditTargetingEditor(row.campaign.id)" />
               }
               @if (scheduleEditorOpen()[row.campaign.id] && row.schedulePlatform; as schedulePlatform) {
                 <lfx-linkedin-end-date-form

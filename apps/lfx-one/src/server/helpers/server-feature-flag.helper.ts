@@ -866,6 +866,19 @@ export enum ServerFeatureFlag {
   CampaignServiceRedditScheduleUpdate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SCHEDULE_UPDATE',
 
   /**
+   * Reddit targeting change on Optimize (#7525): `GET` and `PATCH /api/campaigns/:campaignId/targeting` for a request whose
+   * `platform` is `reddit-ads`, proxied to the Reddit arm of campaign-service's `get-campaign-targeting` (#912) and
+   * `update-campaign-targeting` (linuxfoundation/lfx-v2-campaign-service#909), and the **Change targeting** control on
+   * Reddit rows of the Optimize tab.
+   *
+   * REQUIRES campaign-service with #909 and #912 DEPLOYED with `REDDIT_TARGETING_UPDATE_ENABLED` on, since campaign-service
+   * answers every Reddit read and change with a 400 naming that flag otherwise. Off (the default), both routes answer 404
+   * for a Reddit request and the control is hidden on Reddit rows; LinkedIn's targeting flag alone governs LinkedIn rows,
+   * and neither flag opens the other platform. A write lever, not a create field, so flipping it back strands nothing.
+   */
+  CampaignServiceRedditTargetingUpdate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_UPDATE',
+
+  /**
    * Reddit keyword add on Optimize (#7495): `POST /api/campaigns/:campaignId/keyword-targeting/additions`, proxied to
    * campaign-service's `add-keyword-targeting` (linuxfoundation/lfx-v2-campaign-service#891), and the **Add keywords**
    * control in a Reddit row's keyword-targeting panel.
