@@ -4,7 +4,7 @@ description: Plan, create, monitor and optimize a foundation's events, education
 audience: [executive-director]
 product_area: Dashboards
 tags: [dashboard, foundation, marketing, campaigns, paid marketing, email, survey, newsletter, brief, google ads, linkedin, meta]
-last_updated: 2026-12-18
+last_updated: 2026-12-19
 intercom_collection: Dashboards
 ---
 
@@ -53,6 +53,12 @@ Where each is turned on, the Meta section also has three optional settings, appl
 - **Let Meta enhance the creative (Advantage+ creative)**: off by default, so the ads run exactly as written. Turn it on to let Meta touch up images, vary the text and adapt each ad to its placement. Multi-advertiser ads stay off either way. It can't be changed after the ads are created.
 
 While the page checks whether these settings can be sent, **Create Campaign** waits and says so. If the check fails, select **Retry** under the settings to check again without losing them. On a brief that is not saved yet, save it first so the settings can be checked. If one is not available, **Create Campaign** stays unavailable and says which: clear it, or turn Advantage+ creative off, to create the campaign without it. These settings are not saved with the draft. Saving the brief keeps them while **Implement** stays open, but they start empty when you open another brief or reopen **Implement**.
+
+Where each is turned on, the Reddit section also has three optional settings, applied when the campaign is created. A setting that is not turned on is not shown, and the campaign uses Reddit's default for it:
+
+- **Allow comments on the ad's post**: off by default, so people can't comment on the post LFX creates for the ad. Not shown when you enter a post URL, since that post is not changed.
+- **Display URL**: the address Reddit shows on the ad in place of the registration URL. It must be a full `https://` (or `http://`) address on the registration URL's domain, such as `https://events.example.org` for a registration page on that site; otherwise **Create Campaign** stays unavailable and the field says why. Not shown when you enter a post URL.
+- **Attribution window**: for the **Conversions** objective only, which conversions Reddit counts: **7 days after a click, 1 day after a view** (Reddit's default) or **7 days after a click only**. It can't be changed after the campaign is created.
 
 With **Microsoft Advertising** selected, **Create Campaign** waits while the page checks whether the campaign's start and end dates can be sent to Microsoft, so a campaign is not created without them before the check has answered. A note in the Microsoft section says so, or asks you to save the brief first if it is not saved yet. If the check fails, select **Retry** in the note. Once the check answers, the note says whether the flight dates are applied to the Microsoft ad group. Under the Microsoft Advertising daily budget, a line says what it comes to over the flight, with the start and end days both counted, for example **About 500 a day, 15,000 over 30 days.** When the flight dates are not applied, the line says the budget runs with no end date instead. X shows the same line under its daily budget, counting one day fewer, since X stops at the start of the end date. Both amounts are in the ad account's own currency.
 
