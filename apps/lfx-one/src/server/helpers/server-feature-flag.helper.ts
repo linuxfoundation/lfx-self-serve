@@ -525,6 +525,17 @@ export enum ServerFeatureFlag {
   CampaignServiceRedditPixelList = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_PIXEL_LIST',
 
   /**
+   * Reddit results by ad group and by ad on the Monitor (#7494, linuxfoundation/lfx-v2-campaign-service#890): the
+   * Reddit audience panel offers an "Ad groups and ads" set, read as `dimensions=ad_group&dimensions=ad`.
+   *
+   * A CAPABILITY flag: REQUIRES campaign-service DEPLOYED with `REDDIT_AUDIENCE_AD_DIMENSIONS_ENABLED` on, which answers
+   * both with a 400 otherwise. Off (the default), the panel does not offer the set and the audience route refuses either
+   * dimension before any round trip. A read only, so flipping it back strands nothing. Same accepted values as the flags
+   * above.
+   */
+  CampaignServiceRedditAdResults = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_RESULTS',
+
+  /**
    * Offers a stored-image LIBRARY in each Google creative image slot — upload an image into the
    * brief's library, or pick a stored one that fits the slot — sent as `{ imageAssetId }` entries in
    * the slot's own array beside any pasted image URLs (`demandGenCreative.logoImages`,
