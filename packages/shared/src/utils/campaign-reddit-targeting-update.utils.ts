@@ -36,8 +36,7 @@ import { campaignEtagVersion } from './campaign.utils';
  * locations. A member left out is left as Reddit holds it; `[]` clears interests or excluded locations. Campaign-service
  * decides the rest (which locations its flags allow, values Reddit does not offer) and its message passes through.
  *
- * Campaign-only: NOT re-exported from the utils barrel, which is on the eager path (#7522). Deep-import
- * `@lfx-one/shared/utils/campaign-reddit-targeting-update.utils`.
+ * Deep-imported by convention, not re-exported from the utils barrel (historical; see package-architecture.md § "Shared files have no import-time side effects").
  */
 
 /** The body member each draft list fills. */

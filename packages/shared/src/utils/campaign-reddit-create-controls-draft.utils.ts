@@ -7,8 +7,7 @@ import { redditKeywordEntry } from './campaign-reddit-keywords.utils';
 import { redditNegativeKeywordHeld, redditNegativeKeywordTextRefusal } from './campaign-reddit-negative-keyword-text.utils';
 
 // How a stored draft restores the Reddit create controls of cs#901/#902 (negative keywords, per-ad-group budgets, spend
-// cap). campaign-reddit-draft.utils runs on the eager path, so these readers live apart from the create rules, which
-// only the campaigns screens load.
+// cap), kept apart from the create rules.
 
 function plainRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;

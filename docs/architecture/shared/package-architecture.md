@@ -57,7 +57,7 @@ The pure vote participation and result shaping live in `utils/vote-participation
 
 **Rule: a file in `packages/shared/src` does nothing at import time except compute its own exports.** No global registration, polyfills, `window`/`globalThis` writes or bare side-effect imports (`import './x'`): with `"sideEffects": false` the build may drop them. Code that needs such an effect runs it from the app (`main.ts`, a provider), not from `packages/shared`. Top-level values built from pure calls (`new Set(...)`, `.map(...)`, zod schemas) are fine.
 
-Some campaign files are still deep-imported (`@lfx-one/shared/utils/<file>.utils`) and not re-exported, from before the flag was added. That still works; it is no longer needed to keep them out of the initial bundle.
+Some campaign files are still deep-imported (`@lfx-one/shared/utils/<file>.utils`, `@lfx-one/shared/constants/<file>.constants`) and not re-exported, from before the flag was added. That still works; it is no longer needed to keep them out of the initial bundle.
 
 ## What Goes Where
 

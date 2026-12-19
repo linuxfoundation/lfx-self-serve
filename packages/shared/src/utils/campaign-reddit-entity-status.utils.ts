@@ -35,8 +35,8 @@ import type {
   RedditEntityValidatorEffect,
 } from '../interfaces/campaign-reddit-entity-status.interface';
 
-// Rules for pausing or resuming one Reddit ad group or ad from Optimize (#7524). Not re-exported from the utils
-// barrel, which is on the eager path: the campaigns screens and the server deep-import this file.
+// Rules for pausing or resuming one Reddit ad group or ad from Optimize (#7524).
+// Deep-imported by convention, not re-exported from the utils barrel (historical; see package-architecture.md § "Shared files have no import-time side effects").
 
 const KIND_NOUN: Readonly<Record<RedditEntityKind, string>> = { ad_group: 'ad group', ad: 'ad' };
 

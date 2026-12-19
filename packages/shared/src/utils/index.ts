@@ -199,7 +199,7 @@ export * from './campaign-reddit-delivery.utils';
 export * from './campaign-reddit-demographics.utils';
 export * from './campaign-reddit-post-options.utils';
 export * from './campaign-reddit-event-trackers.utils';
-// Not re-exported here, because this barrel is on the eager path and anything it reaches lands in the initial bundle:
+// Deep-imported by convention, not re-exported here (historical; see package-architecture.md § "Shared files have no import-time side effects"):
 // the Reddit create route's check (campaign-reddit-create, deep-imported by the server) and the cs#901/#902 create rules
 // it runs (campaign-reddit-negative-keywords, -adgroup-budgets, -spend-cap, deep-imported by the campaigns screens).
 export * from './campaign-reddit-negative-keyword-text.utils';
