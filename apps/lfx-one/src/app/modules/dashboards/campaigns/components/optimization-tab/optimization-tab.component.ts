@@ -23,9 +23,8 @@ import type {
   BriefMetrics,
   LinkedInScheduleUpdateChange,
   LinkedInScheduleUpdateOutcome,
-  LinkedInTargetingUpdateChange,
-  LinkedInTargetingUpdateConfirmed,
   LinkedInTargetingUpdateOutcome,
+  LinkedInTargetingUpdateSubmission,
   BriefMetricsRow,
   CampaignBidChange,
   CampaignBidOutcome,
@@ -150,7 +149,6 @@ import {
   linkedInScheduleUpdateUnavailableReason,
   linkedInTargetingUpdateBlockedReason,
   linkedInTargetingUpdatePayload,
-  linkedInTargetingUpdatePrefill,
   linkedInTargetingUpdateUnavailableReason,
   metaAdSetCampaignEligibility,
   metaAdSetDirectionAllowed,
@@ -396,19 +394,6 @@ export class OptimizationTabComponent implements OnInit {
   protected readonly linkedInTargetingPending = signal<Record<string, boolean>>({});
   /** The last non-success targeting outcome per row; cleared when a new change is dispatched. */
   protected readonly linkedInTargetingOutcome = signal<Partial<Record<string, LinkedInTargetingUpdateOutcome>>>({});
-  /** The targeting this session CONFIRMED per row, with the version the write returned. The index carries no targeting. */
-  protected readonly confirmedLinkedInTargeting = signal<Partial<Record<string, LinkedInTargetingUpdateConfirmed>>>({});
-  /** What each row's panel starts from: the confirmed targeting, while no newer write on the row is known (`linkedInTargetingUpdatePrefill`). */
-  protected readonly linkedInTargetingPrefill = computed(() => {
-    const confirmed = this.confirmedLinkedInTargeting();
-    const etags = this.toggledEtag();
-    const prefill: Partial<Record<string, LinkedInTargetingUpdateChange>> = {};
-    for (const campaign of this.briefCampaigns() ?? []) {
-      const change = linkedInTargetingUpdatePrefill(confirmed[campaign.id], etags[campaign.id] ?? campaign.etag);
-      if (change !== null) prefill[campaign.id] = change;
-    }
-    return prefill;
-  });
 
   /** Which Google Ads, Microsoft Advertising, Reddit and X rows have their negative-keyword editor open. */
   protected readonly negativesEditorOpen = signal<Record<string, boolean>>({});
@@ -828,6 +813,7 @@ export class OptimizationTabComponent implements OnInit {
     }
     const toggled = this.toggledStatus();
     const pending = this.togglePending();
+    const latestEtags = this.toggledEtag();
     // Read here so the row's `describedBy` recomputes when an error appears or clears. Reading it
     // inside a template method instead was the frontend-checklist §4 violation this replaces.
     const toggleErrors = this.toggleError();
@@ -960,6 +946,7 @@ export class OptimizationTabComponent implements OnInit {
         keywordTargetingPlatform: keywordTargetingOffered ? (campaign.platform as KeywordTargetingPlatform) : null,
         linkedInTargetingOffered,
         linkedInTargetingUnavailableReason,
+        latestEtag: latestEtags[campaign.id] ?? campaign.etag,
         linkedInTargetingBlockedReason: linkedInTargetingUpdateBlockedReason(
           conflicted,
           pendingDirection !== undefined || !!budgetPending[campaign.id] || !!bidPending[campaign.id] || adSetBusy || linkedInScheduleBusy
@@ -1853,10 +1840,12 @@ export class OptimizationTabComponent implements OnInit {
 
   /**
    * Replaces a LinkedIn campaign's whole targeting and locations (#7404), built like the bid change on the same row
-   * state: the row's freshest validator goes as If-Match, the fresh one comes back into `toggledEtag`, a 412 marks the
-   * row conflicted, and a response that outlives its (project, brief) writes nothing but the toast.
+   * state, except for the If-Match: the ETag of the live targeting read the panel opened on (#7505), so a write on the
+   * campaign since that read is a 412 rather than an overwrite. The fresh ETag comes back into `toggledEtag`, a 412 marks
+   * the row conflicted, and a response that outlives its (project, brief) writes nothing but the toast.
    */
-  protected changeLinkedInTargeting(row: CampaignRow, change: LinkedInTargetingUpdateChange): void {
+  protected changeLinkedInTargeting(row: CampaignRow, submission: LinkedInTargetingUpdateSubmission): void {
+    const { change, etag } = submission;
     const campaign = row.campaign;
     const id = campaign.id;
     if (this.rowWriteInFlight(id)) {
@@ -1875,9 +1864,8 @@ export class OptimizationTabComponent implements OnInit {
       this.linkedInTargetingOutcome.update((o) => ({ ...o, [id]: { state: 'failed', message: LINKEDIN_TARGETING_UPDATE_FAILURE_FALLBACK } }));
       return;
     }
-    const etag = this.toggledEtag()[id] ?? campaign.etag ?? '';
     if (etag === '') {
-      this.linkedInTargetingOutcome.update((o) => ({ ...o, [id]: { state: 'failed', message: 'This campaign cannot be changed until it is re-indexed.' } }));
+      this.linkedInTargetingOutcome.update((o) => ({ ...o, [id]: { state: 'failed', message: LINKEDIN_TARGETING_UPDATE_FAILURE_FALLBACK } }));
       return;
     }
 
@@ -1903,7 +1891,6 @@ export class OptimizationTabComponent implements OnInit {
             return;
           }
           this.linkedInTargetingPending.update((p) => this.omitKeys(p, [id]));
-          this.confirmedLinkedInTargeting.update((c) => ({ ...c, [id]: { change, version: campaignEtagVersion(result.etag) } }));
           this.returnFocusToDisclosure(`campaign-li-targeting-edit-${id}`, `campaign-li-targeting-panel-${id}`);
           this.linkedInTargetingEditorOpen.update((open) => this.omitKeys(open, [id]));
           // The change bumped the row's version upstream; the next write on the row needs this one.
@@ -2022,14 +2009,6 @@ export class OptimizationTabComponent implements OnInit {
           this.linkedInScheduleEditorOpen.update((open) => this.omitKeys(open, [id]));
           // The change bumped the row's version upstream; the next write on the row needs this one.
           if (result.etag) {
-            // An end-date write leaves the audience as it was, so targeting this session confirmed at the version this
-            // write replaced stays the panel's prefill: it moves to the new version only when nothing came between.
-            const sentVersion = campaignEtagVersion(etag);
-            const newVersion = campaignEtagVersion(result.etag);
-            const heldTargeting = this.confirmedLinkedInTargeting()[id];
-            if (heldTargeting && sentVersion !== null && heldTargeting.version === sentVersion && newVersion === sentVersion + 1) {
-              this.confirmedLinkedInTargeting.update((c) => ({ ...c, [id]: { ...heldTargeting, version: newVersion } }));
-            }
             this.toggledEtag.update((e) => ({ ...e, [id]: result.etag as string }));
             if (this.listReadInFlight) {
               this.etagsWrittenDuringRead.add(id);
@@ -3108,7 +3087,6 @@ export class OptimizationTabComponent implements OnInit {
         this.linkedInScheduleRetryDate.set({});
         this.linkedInTargetingPending.set({});
         this.linkedInTargetingOutcome.set({});
-        this.confirmedLinkedInTargeting.set({});
         // Negative-keyword requests are keyed by (project, brief, campaign) in the root service, and
         // the campaigns page (which stays mounted across tabs) scopes them; see `setScope`.
         this.negativesEditorOpen.set({});

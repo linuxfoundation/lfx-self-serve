@@ -4,12 +4,14 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   LINKEDIN_AUDIENCES_ACCESS_UNAVAILABLE_MESSAGE,
+  LINKEDIN_TARGETING_READ_FAILURE_FALLBACK,
+  LINKEDIN_TARGETING_READ_FORBIDDEN_MESSAGE,
   LINKEDIN_TARGETING_UPDATE_CONFLICT_MESSAGE,
   LINKEDIN_TARGETING_UPDATE_OUTCOME_UNCONFIRMED,
 } from '@lfx-one/shared/constants';
 import { describe, expect, it } from 'vitest';
 
-import { linkedInTargetingUpdateFailureOutcome } from './campaign-linkedin-targeting-update-error.utils';
+import { linkedInTargetingReadFailureMessage, linkedInTargetingUpdateFailureOutcome } from './campaign-linkedin-targeting-update-error.utils';
 
 const httpError = (status: number, error: unknown): HttpErrorResponse => new HttpErrorResponse({ status, statusText: 'x', error });
 const UNCONFIRMED =
@@ -40,5 +42,18 @@ describe('linkedInTargetingUpdateFailureOutcome', () => {
     ['a gateway page', httpError(504, '<html>Gateway Timeout</html>'), { state: 'unconfirmed', message: LINKEDIN_TARGETING_UPDATE_OUTCOME_UNCONFIRMED }],
   ])('%s', (_label, error, expected) => {
     expect(linkedInTargetingUpdateFailureOutcome(error)).toEqual(expected);
+  });
+});
+
+describe('linkedInTargetingReadFailureMessage (#7505)', () => {
+  const SHAPE = 'LinkedIn reports a targetingCriteria shape the update cannot represent';
+  it.each<[string, unknown, string]>([
+    ['a 403', httpError(403, { error: 'requires global_marketing_ops', code: 'FORBIDDEN' }), LINKEDIN_TARGETING_READ_FORBIDDEN_MESSAGE],
+    ["campaign-service's 409, verbatim", httpError(409, { error: SHAPE, code: 'CONFLICT' }), SHAPE],
+    ['LinkedIn unreachable', httpError(503, { error: 'LinkedIn could not be read', code: 'SERVICE_UNAVAILABLE' }), LINKEDIN_TARGETING_READ_FAILURE_FALLBACK],
+    ['a gateway page', httpError(404, '<html>Not Found</html>'), LINKEDIN_TARGETING_READ_FAILURE_FALLBACK],
+    ['not an HTTP error', new Error('boom'), LINKEDIN_TARGETING_READ_FAILURE_FALLBACK],
+  ])('%s', (_label, error, expected) => {
+    expect(linkedInTargetingReadFailureMessage(error)).toBe(expected);
   });
 });
