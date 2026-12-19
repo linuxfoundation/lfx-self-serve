@@ -4910,7 +4910,7 @@
               [library]="googleCreativeLibrary()"
               [briefId]="briefPersistence().briefId ?? ''"
               [uploadAvailable]="linkedInAssetUploadAvailable() && !!briefPersistence().briefId"
-              (upload)="onLinkedInCarouselUpload($event)"
+              (upload)="onCarouselImageUpload($event)"
               data-testid="implementation-linkedin-carousel" />
           } @else if (linkedInDocumentSelected()) {
             <!-- A document (campaign-service#665) replaces the single image ad variants: one post of a PDF picked from the brief's library. -->
@@ -6911,6 +6911,37 @@
                 (upload)="onRedditVideoUpload($event)"
                 data-testid="implementation-reddit-video-post" />
             }
+
+            <!-- A carousel post from stored images (#7481): only while this deployment sends one
+                 (LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CAROUSEL); Create waits while a post URL, image or video above is also set. -->
+            @if (redditCarouselAvailable()) {
+              <lfx-reddit-carousel-editor
+                class="mt-3 block"
+                [cards]="redditCarouselCards()"
+                (cardsChange)="onRedditCarouselCardsChange($event)"
+                [library]="googleCreativeLibrary()"
+                [briefId]="briefPersistence().briefId ?? ''"
+                [destinationUrl]="campaignForm.controls.registrationUrl.value"
+                [uploadNames]="redditCarouselUploadNames()"
+                [blockedReason]="redditCarouselObjectiveProblem() ?? ''"
+                (start)="onRedditCarouselStart()"
+                (stopped)="focusRedditObjective()"
+                (upload)="onCarouselImageUpload($event)"
+                data-testid="implementation-reddit-carousel" />
+            } @else if (redditCarouselCards().length > 0) {
+              <!-- Cards kept from a draft while this deployment cannot send a carousel: Create waits until they are removed. -->
+              <div class="mt-3 flex flex-col gap-1" data-testid="implementation-reddit-carousel-unavailable">
+                <p class="text-xs text-gray-600">This draft holds a carousel, which this deployment cannot send now.</p>
+                <lfx-button
+                  class="self-start"
+                  label="Remove the carousel"
+                  severity="secondary"
+                  [outlined]="true"
+                  size="small"
+                  (onClick)="onRedditCarouselCardsChange([])"
+                  data-testid="implementation-reddit-carousel-remove" />
+              </div>
+            }
           </div>
 
           <!-- Target countries (#7423): editable, seeded from the brief's recommended countries, else the form's country.
@@ -7056,20 +7087,27 @@
                   <span class="text-xs text-gray-600" data-testid="implementation-reddit-preview-name-pending">Choose a funnel stage to see the name.</span>
                 }
               </div>
-              <div class="flex flex-col gap-1">
-                <span class="text-xs font-medium text-gray-500">{{ preview.finalUrls.length > 1 ? 'Final URL for each ad' : 'Final URL' }}</span>
-                @if (preview.finalUrls.length === 0) {
-                  <span class="text-xs text-gray-600" data-testid="implementation-reddit-preview-url-missing">The saved brief has no registration URL.</span>
-                }
-                @for (url of preview.finalUrls; track $index; let i = $index) {
-                  <span class="font-mono text-xs break-all text-gray-700" [attr.data-testid]="'implementation-reddit-preview-url-' + i">
-                    @if (preview.finalUrls.length > 1) {
-                      <span class="font-sans text-gray-500">Variant {{ i + 1 }}:</span>
-                    }
-                    {{ url }}
-                  </span>
-                }
-              </div>
+              <!-- A carousel's cards link to their own destinations, each tagged card-N (#7481), so the variant URLs do not apply. -->
+              @if (redditCarouselSelected()) {
+                <p class="text-xs text-gray-600" data-testid="implementation-reddit-preview-url-carousel">
+                  Each carousel card links to its own destination, tagged card-1, card-2 and so on.
+                </p>
+              } @else {
+                <div class="flex flex-col gap-1">
+                  <span class="text-xs font-medium text-gray-500">{{ preview.finalUrls.length > 1 ? 'Final URL for each ad' : 'Final URL' }}</span>
+                  @if (preview.finalUrls.length === 0) {
+                    <span class="text-xs text-gray-600" data-testid="implementation-reddit-preview-url-missing">The saved brief has no registration URL.</span>
+                  }
+                  @for (url of preview.finalUrls; track $index; let i = $index) {
+                    <span class="font-mono text-xs break-all text-gray-700" [attr.data-testid]="'implementation-reddit-preview-url-' + i">
+                      @if (preview.finalUrls.length > 1) {
+                        <span class="font-sans text-gray-500">Variant {{ i + 1 }}:</span>
+                      }
+                      {{ url }}
+                    </span>
+                  }
+                </div>
+              }
               <p class="text-xs text-gray-500">From the saved brief's event name and registration URL.</p>
             </div>
           }

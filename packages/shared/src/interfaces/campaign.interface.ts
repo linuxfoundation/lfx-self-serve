@@ -922,6 +922,8 @@ export interface RedditCreateRefusalInput {
   videoPostError: string | null;
   /** Why the stored video post cannot be sent (`redditVideoPostCreateRefusal`, #6108 row 8), or `null`. */
   videoAssetRefusal: string | null;
+  /** Why the carousel cannot be sent (`redditCarouselCreateRefusal`, #7481), or `null`; absent reads as `null`. */
+  carouselRefusal?: string | null;
   /** Why the conversion event cannot be sent yet (`redditConversionEventBlock`), or `null`. */
   conversionEventBlock: string | null;
   /** Why the custom audiences cannot be sent yet (`redditCustomAudiencesBlock`), or `null`. */
@@ -1036,6 +1038,8 @@ export interface RedditCreateConfigCapabilities {
   demographics: boolean;
   budgetType: boolean;
   video: boolean;
+  /** Reddit carousel posts (#7481, `canSetRedditCarousel`). */
+  carousel: boolean;
   imageAsset: boolean;
   adPerVariant: boolean;
   conversionPixel: boolean;
@@ -2212,6 +2216,11 @@ export interface CampaignImplementationDraft {
    * for. Carried only once either is picked, and kept whatever the capability says; only the REQUEST is gated on it.
    */
   redditVideoPost?: RedditVideoPostDraft;
+  /**
+   * The Reddit carousel's cards (#7481), each with the brief its image was picked for. Carried only once a carousel is
+   * started, and kept whatever the capability says; only the REQUEST is gated on it.
+   */
+  redditCarouselCards?: RedditCarouselCardDraft[];
   /**
    * The Reddit conversion event (#6108 row 2), kept whatever the objective and the capability say, as the video goal is;
    * only the REQUEST is gated on them. A non-default event the capability no longer confirms holds Create, never dropped.
@@ -4047,6 +4056,38 @@ export interface RedditVideoPostView {
   libraryNote: string;
 }
 
+/**
+ * One card of a Reddit carousel as the Implement tab edits it (#7481): a stored PNG or JPEG picked from the brief's
+ * library (`''` for none) with the brief it was picked for, the card's headline and where it links.
+ */
+export interface RedditCarouselCardDraft {
+  key: string;
+  imageAssetId: string;
+  imageAssetBriefId: string;
+  headline: string;
+  destinationUrl: string;
+}
+
+/** One card as `redditConfig.carouselCards` carries it (campaign-service #661). */
+export interface RedditCarouselCard {
+  imageAssetId: string;
+  headline: string;
+  destinationUrl: string;
+}
+
+/** One card as the carousel editor shows it (#7481): its 1-based position, the stored images it may pick, and what is wrong with its pick (`''` for nothing). */
+export interface RedditCarouselCardView extends RedditCarouselCardDraft {
+  position: number;
+  imageOptions: RedditVideoPostOption[];
+  imageProblem: string;
+  /** The image picker's error: {@link imageProblem}, or that no image is picked yet; bound so the picker is marked invalid. */
+  imageError: string;
+  /** Why the headline cannot be sent, or `''`; bound to the field so it is marked invalid. */
+  headlineError: string;
+  /** Why the link cannot be sent, or `''`; bound to the field so it is marked invalid. */
+  destinationUrlError: string;
+}
+
 export interface RedditBriefCopy {
   variants: RedditAdVariant[];
   recommendedSubreddits: string[];
@@ -4138,6 +4179,15 @@ export interface RedditCampaignCreateRequest {
    * `videoAssetId`.
    */
   thumbnailAssetId?: string;
+  /**
+   * A carousel post instead (#7481, campaign-service #661): 2 to 6 cards, each a PNG or JPEG uploaded to THIS brief, a
+   * headline of at most 180 characters and an absolute http or https destination URL. Never with `postUrl`, `imageUrl`,
+   * `imageAssetId` or a video, nor with 2 or more `variants` while one ad per variant is on: a carousel is one post and
+   * one ad. campaign-service only, while its `REDDIT_CAROUSEL_ENABLED` is on and its URL signing configured, hence
+   * `CampaignListResult.redditCarouselEnabled`; the create route refuses this field while that is off
+   * (`redditCarouselRefusal`).
+   */
+  carouselCards?: RedditCarouselCard[];
   /**
    * Button label on an authored post, matched case-insensitively against `REDDIT_CALL_TO_ACTIONS`.
    * Empty resolves on either arm to `DEFAULT_REDDIT_CALL_TO_ACTION`.
@@ -5084,6 +5134,7 @@ export type RedditDraftSnapshot = Pick<
   | 'redditImageUploadFailedBriefId'
   | 'redditVideoGoal'
   | 'redditVideoPost'
+  | 'redditCarouselCards'
   | 'redditConversionEvent'
   | 'redditCustomAudienceIds'
   | 'redditExcludedCustomAudienceIds'
@@ -5122,6 +5173,8 @@ export interface RedditDraftState {
   videoGoal: RedditVideoGoal | '';
   /** The stored video post (#6108 row 8), kept whatever the capability says. */
   videoPost: RedditVideoPostDraft;
+  /** The carousel's cards (#7481), kept whatever the capability says; none while no carousel is started. */
+  carouselCards?: RedditCarouselCardDraft[];
   conversionEvent: RedditConversionEvent;
   customAudiences: RedditCustomAudiencesDraft;
   targetingExclusions: RedditTargetingExclusionsDraft;
@@ -5160,6 +5213,8 @@ export interface RedditDraftRestore {
   videoGoal?: RedditVideoGoal | '';
   /** The stored video post (#6108 row 8); absent when the draft carries none. */
   videoPost?: RedditVideoPostDraft;
+  /** The carousel's cards (#7481); absent when the draft carries none. */
+  carouselCards?: RedditCarouselCardDraft[];
   conversionEvent?: RedditConversionEvent;
   customAudiences?: RedditCustomAudiencesDraft;
   targetingExclusions?: RedditTargetingExclusionsDraft;
@@ -5201,6 +5256,8 @@ export interface RedditBriefReset extends RedditBriefSeed {
   videoGoal: '';
   /** The video post with nothing picked (#6108 row 8). */
   videoPost: RedditVideoPostDraft;
+  /** No carousel (#7481). */
+  carouselCards: RedditCarouselCardDraft[];
   conversionEvent: RedditConversionEvent;
   customAudiences: RedditCustomAudiencesDraft;
   targetingExclusions: RedditTargetingExclusionsDraft;
@@ -11520,6 +11577,12 @@ export interface CampaignListResult {
    * refuses either field. Optional, so a BFF that predates it reads as unanswered.
    */
   redditVideoEnabled?: boolean;
+  /**
+   * Whether a Reddit create may carry `redditConfig.carouselCards` (#7481): `redditAssetUploadEnabled` AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CAROUSEL`, which follows campaign-service's own `REDDIT_CAROUSEL_ENABLED`. Off,
+   * the create route refuses the field. Optional, so a BFF that predates it reads as unanswered.
+   */
+  redditCarouselEnabled?: boolean;
   /**
    * Whether a Meta create may carry `metaConfig.callToAction`, `conversionEvent` and `optimizationGoal`
    * (#5934), one flag each: `cutoverOwnsCreate()` AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_CALL_TO_ACTION`,

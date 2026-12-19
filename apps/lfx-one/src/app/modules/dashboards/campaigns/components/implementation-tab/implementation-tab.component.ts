@@ -489,6 +489,7 @@ import type {
   RedditObjective,
   RedditVideoGoal,
   RedditVideoPostDraft,
+  RedditCarouselCardDraft,
   StoredCreativeAsset,
   MetaAudienceTargetingDraft,
   MetaDetailedTargetingEnabled,
@@ -636,6 +637,7 @@ import {
   linkedInDailyCapField,
   linkedInEffectiveAccount,
   correctLinkedInGeoTargets,
+  creativeUploadNamesByAsset,
   linkedInTargetingAfterRemovals,
   linkedInTargetingEdit,
   linkedInTargetingEmptyWarning,
@@ -781,6 +783,12 @@ import {
   redditVideoPostCreateRefusal,
   redditVideoPostField,
   redditVideoPostWithout,
+  redditCarouselCapability,
+  redditCarouselObjectiveProblem,
+  redditCarouselChosen,
+  redditCarouselCreateRefusal,
+  redditCarouselField,
+  redditCarouselStart,
   linkedInGeoSearchOptions,
   linkedInGeoSearchQueryRefusal,
   linkedInGeoSearchQueryText,
@@ -981,6 +989,7 @@ import { RedditDeliveryComponent } from '../reddit-delivery/reddit-delivery.comp
 import { RedditPostOptionsComponent } from '../reddit-post-options/reddit-post-options.component';
 import { RedditAdVariantsComponent } from '../reddit-ad-variants/reddit-ad-variants.component';
 import { RedditVideoPostComponent } from '../reddit-video-post/reddit-video-post.component';
+import { RedditCarouselEditorComponent } from '../reddit-carousel-editor/reddit-carousel-editor.component';
 import { RedditPixelPickerComponent } from '../reddit-pixel-picker/reddit-pixel-picker.component';
 import { GoogleSharedNegativeListsPickerComponent } from '../google-shared-negative-lists-picker/google-shared-negative-lists-picker.component';
 import { MetaDeliveryOptionsComponent } from '../meta-delivery-options/meta-delivery-options.component';
@@ -1102,6 +1111,7 @@ let linkedInVariantKeySequence = 0;
     RedditPostOptionsComponent,
     RedditAdVariantsComponent,
     RedditVideoPostComponent,
+    RedditCarouselEditorComponent,
     RedditPixelPickerComponent,
     GoogleSharedNegativeListsPickerComponent,
     MetaDetailedTargetingComponent,
@@ -1477,8 +1487,8 @@ export class ImplementationTabComponent implements OnInit {
     const imageAssetId = 'imageAssetId' in image ? image.imageAssetId : '';
     return redditAdVariantsCheck(
       this.redditAdVariantsAvailable(),
-      // A video post (#6108 row 8) authors its post too, headed by variant 1 alone.
-      redditAdPerVariantAuthorsPost(this.redditPostUrl(), imageUrl, imageAssetId) || this.redditVideoPostSelected(),
+      // A video post (#6108 row 8) or a carousel (#7481) authors its post too, headed by variant 1 alone.
+      redditAdPerVariantAuthorsPost(this.redditPostUrl(), imageUrl, imageAssetId) || this.redditVideoPostSelected() || this.redditCarouselSelected(),
       this.redditVariantsSentNow().length
     );
   });
@@ -1497,8 +1507,31 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly redditVideoPostFields = computed(() =>
     redditVideoPostField(this.redditVideoPost(), this.briefPersistence().briefId ?? '', this.redditVideoEnabled())
   );
-  /** The variants a Reddit create sends: variant 1 alone with a video post, one post and one ad (`redditVariantsSent`). */
-  protected readonly redditVariantsSentNow = computed<RedditAdVariant[]>(() => redditVariantsSent(this.redditAdVariants(), this.redditVideoPostSelected()));
+  /**
+   * Whether a Reddit create may author a carousel post (`CampaignListResult.redditCarouselEnabled`, #7481). `null` until the
+   * parent has an answer, which hides the carousel and sends the create as before.
+   */
+  public readonly redditCarouselEnabled = input<boolean | null>(null);
+  /** @see redditCarouselEnabled — an explicit yes, never a `null`. */
+  protected readonly redditCarouselAvailable = computed<boolean>(() => redditCarouselCapability(this.redditCarouselEnabled()));
+  /** The carousel's cards (#7481), empty while none is started, kept whatever the capability says; only the request is gated on it. */
+  protected readonly redditCarouselCards = signal<RedditCarouselCardDraft[]>([]);
+  /** Why the objective rules a carousel out, or `null` (`redditCarouselObjectiveProblem`): Video Views needs a video. */
+  protected readonly redditCarouselObjectiveProblem = computed(() => redditCarouselObjectiveProblem(this.redditObjective()));
+  /** This session's uploaded file names for the open brief, so same-size images are told apart in each card's picker. */
+  protected readonly redditCarouselUploadNames = computed(() =>
+    creativeUploadNamesByAsset(this.campaignService.creativeAssetUploadQueue(), this.briefPersistence().briefId ?? '')
+  );
+  /** Whether this create is a carousel: offered, and started (`redditCarouselChosen`). */
+  protected readonly redditCarouselSelected = computed<boolean>(() => redditCarouselChosen(this.redditCarouselCards(), this.redditCarouselEnabled()));
+  /** The carousel's request field: nothing unless chosen, and only images picked for the open brief (`redditCarouselField`). */
+  protected readonly redditCarouselFields = computed(() =>
+    redditCarouselField(this.redditCarouselCards(), this.briefPersistence().briefId ?? '', this.redditCarouselEnabled())
+  );
+  /** The variants a Reddit create sends: variant 1 alone with a video post or a carousel, one post and one ad (`redditVariantsSent`). */
+  protected readonly redditVariantsSentNow = computed<RedditAdVariant[]>(() =>
+    redditVariantsSent(this.redditAdVariants(), this.redditVideoPostSelected() || this.redditCarouselSelected())
+  );
   /** The stored asset whose delete is running, `''` for none: the video picker and its upload wait for it (#6108 row 8). */
   protected readonly redditVideoDeletingId = computed<string>(() => this.campaignService.creativeVideoDeleting()?.id ?? '');
   /**
@@ -5900,6 +5933,19 @@ export class ImplementationTabComponent implements OnInit {
                 this.redditAdVariantsAvailable()
               )
             : null,
+          // Likewise read only while cards exist (#7481): cards kept from a draft hold Create even while the capability is off.
+          carouselRefusal:
+            this.redditCarouselCards().length > 0
+              ? redditCarouselCreateRefusal(
+                  this.redditCarouselCards(),
+                  this.redditCarouselEnabled(),
+                  this.googleCreativeLibrary(),
+                  this.briefPersistence().briefId ?? '',
+                  { ...this.redditAdVariantsConfig(), ...this.redditVideoPostFields(), ...this.redditCarouselFields() },
+                  this.redditAdVariantsAvailable(),
+                  this.redditObjective()
+                )
+              : null,
           conversionEventBlock: this.redditConversionEventBlock()?.message ?? null,
           customAudiencesBlock: this.redditCustomAudiencesBlock()?.message ?? null,
           customAudiencesRefusal: redditCustomAudiencesDraftRefusal(this.redditCustomAudiences()),
@@ -7519,6 +7565,24 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
+  /** Start a carousel (#7481): a card per variant headline, at least two, each linking to the registration page. */
+  protected onRedditCarouselStart(): void {
+    const headlines = this.redditAdVariants().map((variant) => variant.headline);
+    this.redditCarouselCards.set(redditCarouselStart(headlines, this.campaignForm.controls.registrationUrl.value.trim()));
+    this.emitDraft();
+  }
+
+  /** After "Stop using a carousel" on Video Views, which offers no start (#7481): focus the objective, the way back. */
+  protected focusRedditObjective(): void {
+    this.host.nativeElement.querySelector<HTMLElement>('#reddit-objective')?.focus();
+  }
+
+  /** The carousel's cards as edited (#7481); empty once the operator stops using a carousel. */
+  protected onRedditCarouselCardsChange(cards: RedditCarouselCardDraft[]): void {
+    this.redditCarouselCards.set(cards);
+    this.emitDraft();
+  }
+
   /** The video post as picked (#6108 row 8), kept in the draft once either asset is picked. */
   protected onRedditVideoPostChange(videoPost: RedditVideoPostDraft): void {
     this.redditVideoPost.set(videoPost);
@@ -7779,10 +7843,11 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * Images chosen in the carousel editor (campaign-service#665), queued into the brief's library the way the library
-   * upload below queues them, so they are listed there and offered to every card once stored (`onCreativeLibraryChanged`).
+   * Images chosen in a carousel editor (LinkedIn campaign-service#665, Reddit #7481), queued into the brief's library the
+   * way the library upload below queues them, so they are listed there and offered to every card once stored
+   * (`onCreativeLibraryChanged`).
    */
-  protected onLinkedInCarouselUpload(files: File[]): void {
+  protected onCarouselImageUpload(files: File[]): void {
     const briefId = this.briefPersistence().briefId ?? '';
     const projectSlug = this.activeFoundationSlug();
     if (!briefId || !projectSlug) return;
@@ -10295,6 +10360,8 @@ export class ImplementationTabComponent implements OnInit {
               ...this.redditImageField(),
               // The stored video post, only on an explicit yes and once picked (#6108 row 8); Create holds an incomplete pair.
               ...this.redditVideoPostFields(),
+              // The carousel, only on an explicit yes and once started (#7481); Create holds an incomplete one.
+              ...this.redditCarouselFields(),
               ...(this.redditCreativeAvailable() && this.redditCallToAction() ? { callToAction: this.redditCallToAction() as RedditCallToAction } : {}),
               // Omitted when blank — upstream reads empty as "use the connection's pixel", the same
               // thing an absent key means — and gated on the capability, because the legacy
@@ -12507,6 +12574,7 @@ export class ImplementationTabComponent implements OnInit {
     if (redditRestore.pendingUpload) this.resumeRedditImageUpload(redditRestore.pendingUpload.name, redditRestore.pendingUpload.briefId);
     if (redditRestore.videoGoal !== undefined) this.redditVideoGoal.set(redditRestore.videoGoal);
     if (redditRestore.videoPost !== undefined) this.redditVideoPost.set(redditRestore.videoPost);
+    if (redditRestore.carouselCards !== undefined) this.redditCarouselCards.set(redditRestore.carouselCards);
     if (redditRestore.conversionEvent !== undefined) this.redditConversionEvent.set(redditRestore.conversionEvent);
     if (redditRestore.customAudiences !== undefined) this.redditCustomAudiences.set(redditRestore.customAudiences);
     if (redditRestore.targetingExclusions !== undefined) this.redditTargetingExclusions.set(redditRestore.targetingExclusions);
@@ -13267,6 +13335,7 @@ export class ImplementationTabComponent implements OnInit {
         uploadFailedBriefId: this.redditImageUploadFailedBriefId(),
         videoGoal: this.redditVideoGoal(),
         videoPost: this.redditVideoPost(),
+        carouselCards: this.redditCarouselCards(),
         conversionEvent: this.redditConversionEvent(),
         customAudiences: this.redditCustomAudiences(),
         targetingExclusions: this.redditTargetingExclusions(),
@@ -13336,6 +13405,7 @@ export class ImplementationTabComponent implements OnInit {
     this.redditObjective.set(redditReset.objective);
     this.redditVideoGoal.set(redditReset.videoGoal);
     this.redditVideoPost.set(redditReset.videoPost);
+    this.redditCarouselCards.set(redditReset.carouselCards);
     this.redditConversionEvent.set(redditReset.conversionEvent);
     this.redditCustomAudiences.set(redditReset.customAudiences);
     this.redditTargetingExclusions.set(redditReset.targetingExclusions);
@@ -14549,6 +14619,8 @@ export class ImplementationTabComponent implements OnInit {
           (this.metaCarouselSelected() && this.metaAssetUploadAvailable()) ||
           // And a Reddit video post's video and thumbnail (#6108 row 8), while offered.
           (this.showRedditSection() && this.redditVideoAvailable()) ||
+          // And a Reddit carousel's cards (#7481), once one is started.
+          (this.showRedditSection() && this.redditCarouselSelected()) ||
           // And the Meta variants' video pickers (#6332).
           (this.showMetaSection() && this.metaVideoShown()),
       }),
@@ -16372,8 +16444,8 @@ export class ImplementationTabComponent implements OnInit {
    */
   private initRedditNoAdWarning(): Signal<string | null> {
     return computed(() =>
-      // A video post (#6108 row 8) authors the post, so an ad is created.
-      this.redditVideoPostSelected()
+      // A video post (#6108 row 8) or a carousel (#7481) authors the post, so an ad is created.
+      this.redditVideoPostSelected() || this.redditCarouselSelected()
         ? null
         : redditNoAdWarning({
             showRedditSection: this.showRedditSection(),

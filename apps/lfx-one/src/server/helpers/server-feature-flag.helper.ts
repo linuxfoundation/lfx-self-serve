@@ -511,6 +511,18 @@ export enum ServerFeatureFlag {
   CampaignServiceRedditVideo = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_VIDEO',
 
   /**
+   * Reddit carousel posts (#7481, linuxfoundation/lfx-v2-campaign-service#661): a create may carry
+   * `redditConfig.carouselCards`, 2 to 6 cards each naming a stored PNG or JPEG of the brief, a headline and a destination.
+   *
+   * A CAPABILITY flag of the Bidding kind: REQUIRES campaign-service DEPLOYED with `REDDIT_CAROUSEL_ENABLED` on, since it
+   * refuses the field with a 400 otherwise. Reddit fetches each card's image from a signed URL, so `canSetRedditCarousel`
+   * also needs `CampaignServiceRedditAssets`. Off (the default), the create route refuses the field, never drops it. On,
+   * it refuses what campaign-service would (`redditCarouselRefusal`). Request fields only, so flipping it back strands
+   * nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceRedditCarousel = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CAROUSEL',
+
+  /**
    * Reddit pixel list (#6108 row 5, linuxfoundation/lfx-v2-campaign-service#549): answer
    * `GET /api/campaigns/reddit/pixels` (404 while off), the conversion pixels on the Reddit ad account a create uses, so a
    * picker can fill the existing `redditConfig.conversionPixelId`. Choosing a pixel stays gated by

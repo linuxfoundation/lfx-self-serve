@@ -861,6 +861,20 @@ environment:
   LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_VIDEO:
     value:
 
+  # Reddit carousel posts (#7481, linuxfoundation/lfx-v2-campaign-service#661): accepts `redditConfig.carouselCards`,
+  # 2 to 6 cards each naming a stored PNG or JPEG of the brief, a headline and a destination URL, and offers the
+  # carousel editor on the Implement tab.
+  #
+  # A CAPABILITY flag of the Bidding kind: REQUIRES campaign-service DEPLOYED with `REDDIT_CAROUSEL_ENABLED` on, the
+  # create pipeline on, and LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ASSETS on, since Reddit fetches each card's image from a
+  # signed URL. Off (the default), the create route refuses the field with a 400, never dropping it. On, it also refuses
+  # what campaign-service would: a carousel beside a post URL, an image or a video, with 2 or more variants while
+  # REDDIT_AD_PER_VARIANT is on, outside 2 to 6 cards, or a card without an image id, a headline (at most 180
+  # characters) or an absolute http or https destination. Fields only, so turning it back off strands nothing.
+  # campaign-service has not yet sent a carousel post live: turn this on after one paused staging create.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CAROUSEL:
+    value:
+
   # Reddit pixel list (#6108 row 5, linuxfoundation/lfx-v2-campaign-service#549): serves `GET /api/campaigns/reddit/pixels`,
   # the conversion pixels on the shared Reddit ad account, for a picker that fills the existing
   # `redditConfig.conversionPixelId` (still gated by LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CONVERSION_PIXEL's create path).

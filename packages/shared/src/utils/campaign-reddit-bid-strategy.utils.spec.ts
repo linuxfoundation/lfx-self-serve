@@ -111,6 +111,7 @@ describe('the create route (redditCreateConfigRefusal)', () => {
     demographics: false,
     budgetType: false,
     video: false,
+    carousel: false,
     imageAsset: false,
     adPerVariant: false,
     conversionPixel: false,

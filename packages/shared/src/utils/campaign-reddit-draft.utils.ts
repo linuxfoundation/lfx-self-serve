@@ -32,6 +32,7 @@ import { redditTargetingExclusionsFromDraft } from './campaign-reddit-targeting-
 import { redditKeywordsFromDraft } from './campaign-reddit-keywords.utils';
 import { redditBriefInterestSeed, redditTargetingListFromDraft } from './campaign-reddit-targeting-lists.utils';
 import { emptyRedditVideoPostDraft, redditVideoPostFromDraft, redditVideoPostHeld } from './campaign-reddit-video.utils';
+import { redditCarouselCardsFromDraft } from './campaign-reddit-carousel.utils';
 
 /**
  * The Implement tab's Reddit draft rules (#5980): what the draft carries, what a restore sets, what a brief switch resets
@@ -61,6 +62,8 @@ export function redditDraftFields(state: RedditDraftState): RedditDraftSnapshot 
     redditVideoGoal: state.videoGoal,
     // Only once the video or its thumbnail is picked (#6108 row 8), so a draft that never used them is unchanged.
     ...(redditVideoPostHeld(state.videoPost) ? { redditVideoPost: { ...state.videoPost } } : {}),
+    // Only once a carousel is started (#7481), so a draft that never used one is unchanged.
+    ...(state.carouselCards && state.carouselCards.length > 0 ? { redditCarouselCards: state.carouselCards.map((card) => ({ ...card })) } : {}),
     redditConversionEvent: state.conversionEvent,
     redditCustomAudienceIds: [...state.customAudiences.customAudienceIds],
     redditExcludedCustomAudienceIds: [...state.customAudiences.excludedCustomAudienceIds],
@@ -128,6 +131,9 @@ export function redditDraftRestore(draft: RedditDraftSnapshot): RedditDraftResto
   // The stored video post (#6108 row 8) when it is an object, each field that is not text read as blank.
   const videoPost = redditVideoPostFromDraft(draft.redditVideoPost);
   if (videoPost !== undefined) restore.videoPost = videoPost;
+  // The carousel's cards (#7481) when they are a list, each field that is not text read as blank.
+  const carouselCards = redditCarouselCardsFromDraft(draft.redditCarouselCards);
+  if (carouselCards !== undefined) restore.carouselCards = carouselCards;
   const conversionEvent = redditConversionEventFromDraft(draft.redditConversionEvent);
   if (conversionEvent !== undefined) restore.conversionEvent = conversionEvent;
   const customAudienceIds = redditCustomAudienceIdsFromDraft(draft.redditCustomAudienceIds);
@@ -184,6 +190,7 @@ export function redditBriefReset(): RedditBriefReset {
     objective: DEFAULT_REDDIT_OBJECTIVE,
     videoGoal: '',
     videoPost: emptyRedditVideoPostDraft(),
+    carouselCards: [],
     conversionEvent: DEFAULT_REDDIT_CONVERSION_EVENT,
     customAudiences: {
       customAudienceIds: [...DEFAULT_REDDIT_CUSTOM_AUDIENCES.customAudienceIds],

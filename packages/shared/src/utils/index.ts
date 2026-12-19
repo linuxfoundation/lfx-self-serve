@@ -192,6 +192,7 @@ export * from './campaign-reddit-subcountry-geo.utils';
 export * from './campaign-reddit-bid-strategy.utils';
 export * from './campaign-reddit-ad-variants.utils';
 export * from './campaign-reddit-video.utils';
+export * from './campaign-reddit-carousel.utils';
 export * from './campaign-reddit-delivery.utils';
 export * from './campaign-reddit-demographics.utils';
 export * from './campaign-reddit-post-options.utils';
