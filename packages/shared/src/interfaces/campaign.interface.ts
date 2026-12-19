@@ -4069,6 +4069,8 @@ export interface RedditCarouselCardView extends RedditCarouselCardDraft {
   position: number;
   imageOptions: RedditVideoPostOption[];
   imageProblem: string;
+  /** The image picker's error: {@link imageProblem}, or that no image is picked yet; bound so the picker is marked invalid. */
+  imageError: string;
   /** Why the headline cannot be sent, or `''`; bound to the field so it is marked invalid. */
   headlineError: string;
   /** Why the link cannot be sent, or `''`; bound to the field so it is marked invalid. */

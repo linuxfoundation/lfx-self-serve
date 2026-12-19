@@ -57,7 +57,8 @@
           placeholder="Choose a stored image"
           [value]="view.imageAssetId"
           (valueChange)="onImagePick(view.key, $event)"
-          [error]="view.imageProblem"
+          required
+          [error]="view.imageError"
           [attr.data-testid]="'reddit-carousel-editor-image-' + i">
           @for (option of view.imageOptions; track option.value) {
             <lfx-ui-option [value]="option.value" [label]="option.label" />

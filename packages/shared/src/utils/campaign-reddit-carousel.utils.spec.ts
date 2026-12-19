@@ -71,6 +71,27 @@ describe('redditCarouselRefusal', () => {
     ['two variants without ad per variant', { ...two(), variants: [{}, {}] }, true, false, null],
     ['one card', { carouselCards: [card()] }, true, false, 'A carousel takes 2 to 6 cards.'],
     ['seven cards', { carouselCards: Array.from({ length: 7 }, () => card()) }, true, false, 'A carousel takes 2 to 6 cards.'],
+    [
+      'seven cards, one not even an object, read no further than the count',
+      { carouselCards: [...Array.from({ length: 6 }, () => card()), 'x'] },
+      true,
+      false,
+      'A carousel takes 2 to 6 cards.',
+    ],
+    [
+      'seven cards with carousels off',
+      { carouselCards: Array.from({ length: 7 }, () => card()) },
+      false,
+      false,
+      'Reddit carousel posts are not enabled on this deployment. Remove the carousel and create again.',
+    ],
+    [
+      "variant 1's headline spelled otherwise",
+      { ...two(), variants: [{ Headline: 'é'.repeat(301) }] },
+      true,
+      false,
+      'Send variant 1\'s "headline" spelled exactly with a carousel.',
+    ],
     ['a card without an image', two(card('')), true, false, 'Card 1 needs an image.'],
     ['an image id that is not a UUID', two(card(), card('nope')), true, false, "Card 2's image is not a valid asset id. Choose it again."],
     ['a blank headline', two(card(A, '  ')), true, false, 'Card 1 needs a headline.'],
@@ -212,6 +233,11 @@ describe('the Implement tab helpers', () => {
   ])('marks each field of a card with %s', (_name, headline, destinationUrl, headlineError, destinationUrlError) => {
     const [view] = redditCarouselCardViews([{ ...draft(A, 'b1'), headline, destinationUrl }], ready(A), 'b1');
     expect([view.headlineError, view.destinationUrlError]).toEqual([headlineError, destinationUrlError]);
+  });
+
+  it('marks a card with no image, or one the editor flags, on its picker', () => {
+    const views = redditCarouselCardViews([draft('', ''), draft(A, 'b2', 'card-2'), draft(A, 'b1', 'card-3')], ready(A), 'b1');
+    expect(views.map((view) => view.imageError)).toEqual(['Choose an image.', "Stored for a different brief. Choose an image from this brief's library.", '']);
   });
 
   it("names a picked image by this brief's uploaded file, falling back to its metadata", () => {

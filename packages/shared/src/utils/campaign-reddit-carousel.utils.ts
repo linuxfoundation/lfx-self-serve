@@ -32,6 +32,8 @@ import { goParseUuid } from './go-uuid.utils';
  */
 
 const FIELD = 'redditConfig.carouselCards';
+const NOT_ENABLED = 'Reddit carousel posts are not enabled on this deployment. Remove the carousel and create again.';
+const CARD_COUNT = `A carousel takes ${REDDIT_CAROUSEL_MIN_CARDS} to ${REDDIT_CAROUSEL_MAX_CARDS} cards.`;
 const CARD_KEYS = ['imageAssetId', 'headline', 'destinationUrl'] as const;
 /** The creatives a carousel replaces: one creative per ad, as for a video post. */
 const OTHER_CREATIVE_KEYS = ['postUrl', 'imageUrl', 'imageAssetId', 'videoAssetId', 'thumbnailAssetId'] as const;
@@ -98,6 +100,11 @@ export function redditCarouselRefusal(raw: unknown, enabled: boolean, adPerVaria
   }
   const value = config['carouselCards'];
   if (value === undefined || value === null) return null;
+  // An oversized list is refused before any card is read: the route takes large bodies, and 7 already says too many.
+  if (Array.isArray(value) && value.length > REDDIT_CAROUSEL_MAX_CARDS) {
+    if (!enabled) return { field: FIELD, message: NOT_ENABLED };
+    return { field: FIELD, message: CARD_COUNT };
+  }
   const cards = Array.isArray(value) ? value.map(plainRecord) : null;
   if (cards === null || cards.some((card) => card === null)) {
     return { field: FIELD, message: 'Send the carousel as a list of cards, each with an imageAssetId, a headline and a destinationUrl.' };
@@ -112,7 +119,7 @@ export function redditCarouselRefusal(raw: unknown, enabled: boolean, adPerVaria
     }
   }
   if (!enabled) {
-    return { field: FIELD, message: 'Reddit carousel posts are not enabled on this deployment. Remove the carousel and create again.' };
+    return { field: FIELD, message: NOT_ENABLED };
   }
   // Go decodes these case-insensitively too, so a different spelling would slip past the checks below.
   for (const key of Object.keys(config)) {
@@ -131,6 +138,10 @@ export function redditCarouselRefusal(raw: unknown, enabled: boolean, adPerVaria
   }
   // Variant 1's headline heads the carousel post whatever the variants capability says; campaign-service refuses it over 300.
   const first = Array.isArray(variants) ? plainRecord(variants[0]) : null;
+  // Go decodes `Headline` too, which would carry a long headline past the check below.
+  if (first !== null && Object.keys(first).some((key) => key !== 'headline' && foldKey(key) === 'headline')) {
+    return { field: 'redditConfig.variants[0].headline', message: 'Send variant 1\'s "headline" spelled exactly with a carousel.' };
+  }
   const firstHeadline = first !== null && typeof first['headline'] === 'string' ? [...goTrimSpace(first['headline'])].length : 0;
   if (firstHeadline > MAX_REDDIT_HEADLINE_LENGTH) {
     return {
@@ -139,7 +150,7 @@ export function redditCarouselRefusal(raw: unknown, enabled: boolean, adPerVaria
     };
   }
   if (cards.length < REDDIT_CAROUSEL_MIN_CARDS || cards.length > REDDIT_CAROUSEL_MAX_CARDS) {
-    return { field: FIELD, message: `A carousel takes ${REDDIT_CAROUSEL_MIN_CARDS} to ${REDDIT_CAROUSEL_MAX_CARDS} cards.` };
+    return { field: FIELD, message: CARD_COUNT };
   }
   for (const [index, entry] of (cards as Record<string, unknown>[]).entries()) {
     const card = `${FIELD}[${index}]`;
@@ -258,6 +269,7 @@ export function redditCarouselCardViews(
     position: index + 1,
     imageOptions: imageOptions(library, card.imageAssetId, uploadNames),
     imageProblem: imageProblem(card, library, briefId),
+    imageError: imageProblem(card, library, briefId) || (card.imageAssetId === '' ? 'Choose an image.' : ''),
     headlineError: headlineError(card.headline),
     destinationUrlError: destinationUrlError(card.destinationUrl),
   }));
