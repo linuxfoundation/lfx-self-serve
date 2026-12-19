@@ -112,7 +112,7 @@ If the page shows **You don't have access to campaigns for this foundation.**, y
 
 ## While impersonating another user
 
-While you impersonate another user, you can view the Campaigns page, but you can't change anything on an ad platform. **Create Campaign**, **Abandon**, **Adopt**, pause and resume, budget, bid, end date, LinkedIn targeting, keyword changes, and pausing or resuming Meta ad sets and ads are all refused, and the message asks you to stop impersonating first. Stop impersonating to make the change as yourself.
+While you impersonate another user, you can view the Campaigns page, but you can't change anything on an ad platform. **Create Campaign**, **Abandon**, **Adopt**, pause and resume, budget, bid, end date, LinkedIn targeting, keyword changes, and pausing or resuming Meta ad sets and ads are all refused, and the message asks you to stop impersonating first. Stop impersonating to make the change as yourself. **Stage Email Draft** still works, because it changes nothing on an ad platform.
 
 ## Related
 

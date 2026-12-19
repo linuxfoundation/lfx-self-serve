@@ -13,6 +13,7 @@ import {
   CREATIVE_ASSET_VIDEO_MIME_TYPE,
   creativeAssetTooLargeMessage,
 } from '@lfx-one/shared/constants';
+import { isHubSpotOnlyCampaignCreate } from '@lfx-one/shared/utils';
 import express, { NextFunction, Request, Response, Router } from 'express';
 
 import { AudienceBuilderController } from '../controllers/audience-builder.controller';
@@ -209,7 +210,12 @@ router.post('/brief/:briefId/approve', (req, res, next) => campaignController.ap
 // campaign-service arm, which reads only the project's own campaigns (#4837).
 router.get('/brief/metrics', (req, res, next) => campaignController.getBriefMetrics(req, res, next));
 // Refused while impersonating (#7508): it creates campaigns on the ad platforms under the impersonated manager's access.
-router.post('/create', blockDuringImpersonation, (req, res, next) => campaignController.createCampaign(req, res, next));
+// A HubSpot-only create (email draft staging) writes to no ad platform and is let through, pending the HubSpot policy.
+router.post(
+  '/create',
+  (req, res, next) => (isHubSpotOnlyCampaignCreate(req.body?.platforms) ? next() : blockDuringImpersonation(req, res, next)),
+  (req, res, next) => campaignController.createCampaign(req, res, next)
+);
 // An image, video or PDF for the brief, stored by campaign-service and named by asset id in a platform's
 // creative config — `redditConfig.imageAssetId` (decision D3), the Google creative fields, a LinkedIn video
 // ad's `videoAssetId` (#5764 row 18), a Reddit video post's `videoAssetId` and `thumbnailAssetId` (#6108

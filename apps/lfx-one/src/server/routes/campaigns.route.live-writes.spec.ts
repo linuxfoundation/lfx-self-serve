@@ -119,11 +119,11 @@ beforeEach(() => {
 });
 
 const campaignId = '22222222-2222-4222-8222-222222222222';
-const send = (method: 'POST' | 'PATCH', path: string): Promise<Response> =>
+const send = (method: 'POST' | 'PATCH', path: string, body: Record<string, unknown> = { briefId: 'b-1', keywords: ['kubernetes'] }): Promise<Response> =>
   fetch(`${baseUrl}/api/campaigns${path}?project=tlf`, {
     method,
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ briefId: 'b-1', keywords: ['kubernetes'] }),
+    body: JSON.stringify(body),
   });
 
 describe.each<{ method: 'POST' | 'PATCH'; path: string; handler: keyof typeof handlers }>([
@@ -156,4 +156,13 @@ describe.each<{ method: 'POST' | 'PATCH'; path: string; handler: keyof typeof ha
     expect(admitted.status).toBe(200);
     expect(handlers[handler]).toHaveBeenCalledTimes(1);
   });
+});
+
+// HubSpot email staging also posts to /create, with `platforms: ['hubspot']`; it writes to no ad platform and is
+// let through while impersonating, pending the HubSpot policy decision on #7508.
+it('POST /api/campaigns/create admits a HubSpot-only create while impersonating', async () => {
+  impersonating = true;
+  const admitted = await send('POST', '/create', { platforms: ['hubspot'] });
+  expect(admitted.status).toBe(200);
+  expect(handlers.createCampaign).toHaveBeenCalledTimes(1);
 });

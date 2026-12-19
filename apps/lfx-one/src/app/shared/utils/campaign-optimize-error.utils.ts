@@ -21,11 +21,10 @@ import {
   CAMPAIGN_SETTINGS_READ_ERRORS,
   CAMPAIGN_SETTINGS_READ_FALLBACK,
   ERROR_CODES,
-  IMPERSONATION_READ_ONLY_ERROR_CODE,
 } from '@lfx-one/shared/constants';
 import type { CampaignAdoptFailure, CampaignLiveMetricsState } from '@lfx-one/shared/interfaces';
 
-import { classifyCampaignWriteFailure, isBffErrorEnvelope, readCampaignWriteErrorMessage } from './campaign-write-error.utils';
+import { classifyCampaignWriteFailure, isBffErrorEnvelope, isImpersonationReadOnlyRefusal, readCampaignWriteErrorMessage } from './campaign-write-error.utils';
 
 /**
  * What the live-settings drawer says when the readback fails. Mapped by status to a fixed sentence,
@@ -134,7 +133,7 @@ export function campaignAdoptFailure(error: unknown, platformLabel: string): Cam
   }
 
   const status = error instanceof HttpErrorResponse ? error.status : 0;
-  if (status === 403 && (error as HttpErrorResponse).error?.code === IMPERSONATION_READ_ONLY_ERROR_CODE) {
+  if (isImpersonationReadOnlyRefusal(error)) {
     const { title, message } = CAMPAIGN_ADOPT_FAILURE_COPY.impersonating;
     return { state: 'failed', title, message, detail: '' };
   }
