@@ -305,7 +305,8 @@
               <thead>
                 <tr class="border-b border-gray-200 bg-gray-50">
                   <th class="px-4 py-3 text-xs font-medium text-gray-500">Campaign</th>
-                  <th class="px-4 py-3 text-xs font-medium text-gray-500">Flight Dates</th>
+                  <!-- #7246: Google reports no flight dates, so the column is the period read, the same on every row. -->
+                  <th class="px-4 py-3 text-xs font-medium text-gray-500">Report window</th>
                   <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">Total Budget</th>
                   <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">Spend</th>
                   <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">Impr.</th>
@@ -369,7 +370,10 @@
                             [attr.data-testid]="'monitoring-campaign-adopt-' + row.campaignId" />
                         }
                       </div>
-                      <p class="text-xs text-gray-400">{{ row.shortName }}</p>
+                      @if (row.fullName) {
+                        <!-- #7246: the full campaign name, so campaigns that share an event name can be told apart. -->
+                        <p class="text-xs text-gray-500" data-testid="monitoring-campaign-full-name">{{ row.fullName }}</p>
+                      }
                       @if (row.statusBadge?.reasons; as reasons) {
                         <p class="text-xs text-gray-500" data-testid="monitoring-campaign-status-reasons">Google: {{ reasons }}</p>
                       }

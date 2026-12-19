@@ -52,6 +52,7 @@ import {
   monitorAccountPickerSelection,
   redditAdReviewBadge,
 } from '@lfx-one/shared/utils';
+import { googleMonitorRowName } from '@lfx-one/shared/utils/campaign-google-monitor-row.utils';
 import { metaAdReviewBadge } from '@lfx-one/shared/utils/campaign-meta-ad-review.utils';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -1357,9 +1358,9 @@ export class MonitoringTabComponent implements OnInit {
         }
         return {
           campaignId: campaign.campaignId,
-          title: campaign.eventName || campaign.name,
+          // #7246: the full name under the event name, so campaigns sharing an event can be told apart.
+          ...googleMonitorRowName(campaign.name, campaign.eventName),
           name: campaign.name,
-          shortName: campaign.shortName,
           startDate: this.formatDate(campaign.startDate),
           endDate: this.formatDate(campaign.endDate),
           totalBudget: unread ? '—' : amount(campaign.totalBudget),

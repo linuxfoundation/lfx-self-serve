@@ -10159,6 +10159,14 @@ export interface GoogleLegacyAdvice {
   nonSearch: string;
 }
 
+/** How a Google Ads row of the Monitor campaign table is named (#7246): see `googleMonitorRowName`. */
+export interface GoogleMonitorRowName {
+  /** The event name parsed from the campaign name, or the full name when it has none. */
+  title: string;
+  /** The full campaign name, or `null` when `title` already is it. */
+  fullName: string | null;
+}
+
 /** One row of the Google Ads campaign table. */
 export interface GoogleMonitorCampaignRowView {
   /** The account-wide read's provenance tag ("Created outside LFX", or the recording project); null otherwise. */
@@ -10169,7 +10177,9 @@ export interface GoogleMonitorCampaignRowView {
   title: string;
   /** The full campaign name, copied by the row's copy button. */
   name: string;
-  shortName: string;
+  /** The full campaign name shown under the title (#7246), or `null` when the title already is the full name. */
+  fullName: string | null;
+  /** The READ WINDOW's first and last days, the same on every row: Google reports no flight dates (#7246). */
   startDate: string;
   endDate: string;
   totalBudget: string;
