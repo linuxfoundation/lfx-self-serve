@@ -25,7 +25,7 @@ The actions are in a **⋯** menu, in three places: on the meeting's row in the 
 - **Cancel Occurrence**, on a date of a recurring meeting
 - **Delete Meeting**
 
-On a past meeting, the menu offers **Copy Meeting Link** and, for organizers, **Duplicate Meeting** and **Delete Meeting**. A meeting that has run can't be edited, only copied into a new one or deleted.
+On a past meeting's row, the **⋯** menu offers **Copy Meeting Link** and, for organizers, **Duplicate Meeting** and **Delete Meeting**. At the top of its details, **Copy Meeting Link** is the button next to the **⋯** menu, which holds the other two. A meeting that has run can't be edited, only copied into a new one or deleted.
 
 Deleting from a past date deletes the whole meeting it belongs to. For a recurring meeting, that is the entire series, every upcoming date included. To stop a single upcoming date instead, open that date from the **Upcoming** tab and choose **Cancel Occurrence**.
 
