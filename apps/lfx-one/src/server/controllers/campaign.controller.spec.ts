@@ -6966,6 +6966,24 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(refusalFrom()).toMatchObject({ field: 'displayOptimizedTargeting', message: expect.stringContaining('only on Display campaigns') });
     });
 
+    it('sends the Display frequency cap as googleAdsConfig.frequencyCap, and refuses it off Display or while the flag is off (#7531)', async () => {
+      const googleFrequencyCap = { impressions: 4, timeUnit: 'week' };
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000007531', error: null });
+      await controller.createCampaign(buildReq(googleBody({ campaignTypes: ['display'], googleFrequencyCap }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+      const config = (createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>)['googleAdsConfig'];
+      expect(config['frequencyCap']).toEqual(googleFrequencyCap);
+
+      await controller.createCampaign(buildReq(googleBody({ googleFrequencyCap }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+      expect(refusalFrom()).toMatchObject({ field: 'googleFrequencyCap', message: expect.stringContaining('only on Display campaigns') });
+
+      vi.mocked(next).mockClear();
+      createCampaigns.mockClear();
+      isServerFeatureEnabled.mockImplementation((flag) => flag !== ServerFeatureFlag.CampaignServiceGoogleFrequencyCap);
+      await controller.createCampaign(buildReq(googleBody({ campaignTypes: ['display'], googleFrequencyCap }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({ field: 'googleFrequencyCap', message: expect.stringContaining('not enabled on this deployment') });
+    });
+
     it.each([
       ['an over-wide headline among the first 15 kept', [...Array.from({ length: 14 }, (_, i) => `H${i}`), '日'.repeat(16)], true],
       ['an over-wide headline after 15 are kept', [...Array.from({ length: 15 }, (_, i) => `H${i}`), '日'.repeat(16)], false],

@@ -1,0 +1,43 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<fieldset class="flex flex-col gap-2" data-testid="google-frequency-cap">
+  <legend class="sr-only">Frequency cap</legend>
+  <lfx-ui-checkbox
+    label="Limit how often one person sees the ads"
+    [checked]="cap() !== null"
+    (checkedChange)="onToggle($event)"
+    data-testid="google-frequency-cap-toggle" />
+  @if (cap(); as current) {
+    <!--
+      Raw <input type="number"> by exception to docs/reviews/frontend-checklist.md §14.1, as in lfx-meta-delivery-options:
+      lfx-ui-input has no number type, so it would drop the min/max/step a whole number 1–1000 wants, and lfx-input-text
+      binds a FormGroup, which this signal-driven child deliberately does not hold (the parent owns the draft).
+    -->
+    <div class="flex flex-wrap items-end gap-2 text-xs text-gray-700">
+      <label for="google-frequency-cap-impressions" class="pb-1.5">At most</label>
+      <input
+        id="google-frequency-cap-impressions"
+        type="number"
+        [min]="capMin"
+        [max]="capMax"
+        step="1"
+        [value]="current.impressions || ''"
+        (input)="onImpressionsInput($event)"
+        class="w-20 rounded-md border border-gray-300 px-2 py-1 text-xs text-gray-900"
+        data-testid="google-frequency-cap-impressions" />
+      <span class="pb-1.5">impressions</span>
+      <lfx-ui-select label="Per" size="small" [value]="current.timeUnit" (valueChange)="onUnitChange($event)" data-testid="google-frequency-cap-unit">
+        @for (unit of units; track unit.value) {
+          <lfx-ui-option [value]="unit.value" [label]="unit.label" />
+        }
+      </lfx-ui-select>
+    </div>
+    <p class="text-xs text-gray-500" data-testid="google-frequency-cap-hint">
+      Google counts impressions of this campaign's ads to the same person. Leave it off to let Google decide.
+    </p>
+    @if (error(); as message) {
+      <p role="alert" class="text-xs text-red-600" data-testid="google-frequency-cap-error">{{ message }}</p>
+    }
+  }
+</fieldset>

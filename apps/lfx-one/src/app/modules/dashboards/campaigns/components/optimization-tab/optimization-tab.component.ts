@@ -25,6 +25,8 @@ import type {
   LinkedInScheduleUpdateOutcome,
   LinkedInTargetingUpdateOutcome,
   LinkedInTargetingUpdateSubmission,
+  RedditTargetingUpdateOutcome,
+  RedditTargetingUpdateSubmission,
   BriefMetricsRow,
   CampaignBidChange,
   CampaignBidOutcome,
@@ -174,6 +176,14 @@ import { metaAdFailureOutcome, metaAdSetFailureOutcome, metaAdSetWriteLeftValida
 import { campaignBidFailureOutcome } from '@shared/utils/campaign-bid-error.utils';
 import { linkedInScheduleUpdateFailureOutcome } from '@shared/utils/campaign-linkedin-schedule-update-error.utils';
 import { linkedInTargetingUpdateFailureOutcome } from '@shared/utils/campaign-linkedin-targeting-update-error.utils';
+import { redditTargetingUpdateFailureOutcome } from '@shared/utils/campaign-reddit-targeting-update-error.utils';
+import {
+  REDDIT_TARGETING_UPDATE_CONFLICT_MESSAGE,
+  REDDIT_TARGETING_UPDATE_FAILURE_FALLBACK,
+  REDDIT_TARGETING_UPDATE_KEYWORD_BUSY_REASON,
+  REDDIT_TARGETING_UPDATE_PLATFORM,
+} from '@lfx-one/shared/constants/campaign-reddit-targeting-update.constants';
+import { redditTargetingUpdateUnavailableReason } from '@lfx-one/shared/utils/campaign-reddit-targeting-update.utils';
 import { campaignBudgetFailureOutcome } from '@shared/utils/campaign-budget-error.utils';
 import { isDailyOnlyBudgetPlatform, readCampaignBudgetPacing } from '@shared/utils/campaign-budget-pacing.utils';
 import {
@@ -201,6 +211,7 @@ import { CampaignNegativeKeywordsFormComponent } from '../campaign-negative-keyw
 import { CampaignSettingsDrawerComponent } from '../campaign-settings-drawer/campaign-settings-drawer.component';
 import { LinkedInEndDateFormComponent } from '../linkedin-end-date-form/linkedin-end-date-form.component';
 import { LinkedInTargetingUpdateFormComponent } from '../linkedin-targeting-update-form/linkedin-targeting-update-form.component';
+import { RedditTargetingUpdateFormComponent } from '../reddit-targeting-update-form/reddit-targeting-update-form.component';
 import { MetaAdSetsPanelComponent } from '../meta-ad-sets-panel/meta-ad-sets-panel.component';
 import { RedditEntitiesPanelComponent } from '../reddit-entities-panel/reddit-entities-panel.component';
 import { MicrosoftKeywordsTableComponent } from '../microsoft-keywords-table/microsoft-keywords-table.component';
@@ -221,6 +232,7 @@ import { RedditKeywordsTableComponent } from '../reddit-keywords-table/reddit-ke
     EventLabelPipe,
     LinkedInEndDateFormComponent,
     LinkedInTargetingUpdateFormComponent,
+    RedditTargetingUpdateFormComponent,
     MetaAdSetsPanelComponent,
     RedditEntitiesPanelComponent,
     MicrosoftKeywordsTableComponent,
@@ -341,6 +353,81 @@ export class OptimizationTabComponent implements OnInit {
    * #7524): the BFF answers 404 for its read and levers while the flag is off.
    */
   public readonly redditEntityStatusEnabled = input(false);
+  /**
+   * Whether Reddit rows offer **Change targeting** (`CampaignListResult.redditTargetingUpdateEnabled`, #7525): the BFF
+   * answers 404 for a Reddit targeting read or change while its flag is off. Independent of `linkedInTargetingEnabled`.
+   */
+  public readonly redditTargetingUpdateEnabled = input(false);
+  /** Whether the Reddit targeting panel picks interests from Reddit's search (`CampaignListResult.redditTargetingLookupEnabled`). */
+  public readonly redditTargetingLookupEnabled = input(false);
+
+  /** Which Reddit rows have their targeting panel (`lfx-reddit-targeting-update-form`, #7525) open. */
+  protected readonly redditTargetingEditorOpen = signal<Record<string, boolean>>({});
+  /**
+   * Which Reddit rows have a targeting change in flight (`changeRedditTargeting`). While set the panel cannot be closed
+   * and the row's other writes wait, as for a LinkedIn targeting change.
+   */
+  protected readonly redditTargetingPending = signal<Record<string, boolean>>({});
+  /** The last failed or unconfirmed Reddit targeting change per row, kept here so a list refresh that rebuilds the panel keeps it. */
+  protected readonly redditTargetingOutcome = signal<Partial<Record<string, RedditTargetingUpdateOutcome>>>({});
+  /**
+   * The outcome each Reddit panel shows: the kept one, but a conflict only while its row is still conflicted, so it goes
+   * once Refresh campaigns has proved the row moved on.
+   */
+  protected readonly redditTargetingOutcomes = computed<Partial<Record<string, RedditTargetingUpdateOutcome>>>(() => {
+    const conflicted = this.conflictedCampaignIds();
+    return Object.fromEntries(Object.entries(this.redditTargetingOutcome()).filter(([id, outcome]) => outcome?.state !== 'conflict' || conflicted.has(id)));
+  });
+  /** How many Reddit targeting changes have landed per row: the open panel reloads the live targeting when it moves. */
+  protected readonly redditTargetingSaves = signal<Partial<Record<string, number>>>({});
+  /**
+   * Each Reddit row offering **Change targeting**, by campaign id, with why it is unavailable (`''` when it is not):
+   * only while the deployment turns it on. A computed, as the rows are, so the template reads no method.
+   */
+  protected readonly redditTargetingReasons = computed<Record<string, string>>(() => {
+    const rows = this.campaignRows();
+    if (!this.redditTargetingUpdateEnabled() || rows === null) return {};
+    return Object.fromEntries(
+      rows
+        .filter((row) => row.campaign.platform === REDDIT_TARGETING_UPDATE_PLATFORM)
+        .map((row) => [row.campaign.id, redditTargetingUpdateUnavailableReason(row.campaign, row.status)])
+    );
+  });
+  /**
+   * Why each Reddit row's targeting Save waits (`''` when it does not): the row is conflicted, another write on it
+   * (status, budget, bid, ad sets, LinkedIn targeting, end date, or a Reddit ad group or ad) is still in flight, or a keyword write of the campaign
+   * is held or in flight (`CampaignNegativeKeywordsService.isWriteHeld`): it takes the same ad-group targeting lock
+   * upstream, so the two would collide with a 409.
+   */
+  protected readonly redditTargetingBlockedReasons = computed<Partial<Record<string, string>>>(() => {
+    const reasons = this.redditTargetingReasons();
+    const rows = this.campaignRows() ?? [];
+    const pending = [
+      this.togglePending(),
+      this.budgetPending(),
+      this.bidPending(),
+      this.adSetPending(),
+      this.linkedInTargetingPending(),
+      this.schedulePending(),
+      this.redditEntityPending(),
+    ];
+    const projectSlug = this.projectSlug();
+    const ownPending = this.redditTargetingPending();
+    return Object.fromEntries(
+      rows
+        .filter((row) => reasons[row.campaign.id] !== undefined)
+        .map((row) => {
+          const id = row.campaign.id;
+          const rowReason = linkedInTargetingUpdateBlockedReason(
+            row.conflicted,
+            pending.some((p) => !!p[id])
+          );
+          // While this row's own change is out, the hold it took on the keyword levers is its own, not a reason.
+          const keywordHeld = !ownPending[id] && this.negativeKeywordsService.isWriteHeld(projectSlug, id);
+          return [id, rowReason || (keywordHeld ? REDDIT_TARGETING_UPDATE_KEYWORD_BUSY_REASON : '')];
+        })
+    );
+  });
 
   /**
    * Per-campaign toggle state, keyed by campaign id.
@@ -557,6 +644,7 @@ export class OptimizationTabComponent implements OnInit {
     const adSetPending = this.adSetPending();
     const redditEntityPending = this.redditEntityPending();
     const linkedInTargetingPending = this.linkedInTargetingPending();
+    const redditTargetingPending = this.redditTargetingPending();
     const schedulePending = this.schedulePending();
     const rows = this.campaignRows();
     if (rows === null) {
@@ -583,7 +671,7 @@ export class OptimizationTabComponent implements OnInit {
       if (redditEntityPending[row.campaign.id]) {
         working.push(`Changing an ad group or ad of ${row.campaign.campaign_name}`);
       }
-      if (linkedInTargetingPending[row.campaign.id]) {
+      if (linkedInTargetingPending[row.campaign.id] || redditTargetingPending[row.campaign.id]) {
         working.push(`Changing the targeting of ${row.campaign.campaign_name}`);
       }
       if (schedulePending[row.campaign.id]) {
@@ -869,6 +957,7 @@ export class OptimizationTabComponent implements OnInit {
     const confirmedBids = this.confirmedBid();
     const adSetPending = this.adSetPending();
     const linkedInTargetingPending = this.linkedInTargetingPending();
+    const redditTargetingPending = this.redditTargetingPending();
     const linkedInTargetingEnabled = this.linkedInTargetingEnabled();
     const schedulePending = this.schedulePending();
     const scheduleFlags = { linkedIn: this.linkedInScheduleUpdateEnabled(), reddit: this.redditScheduleUpdateEnabled() };
@@ -931,7 +1020,8 @@ export class OptimizationTabComponent implements OnInit {
       const redditEntityBusy = redditEntityPending[campaign.id] !== undefined;
       // One flag for "another targeting or end-date lever is out on this row" (LinkedIn targeting, or a LinkedIn or Reddit
       // end date), each blocking the other writes.
-      const scheduleBusy = !!schedulePending[campaign.id];
+      // A Reddit targeting change (#7525) holds the same writes a LinkedIn one does.
+      const scheduleBusy = !!schedulePending[campaign.id] || !!redditTargetingPending[campaign.id];
       const linkedInTargetingBusy = !!linkedInTargetingPending[campaign.id] || scheduleBusy;
       const schedulePlatform = campaignScheduleUpdatePlatform(campaign.platform, scheduleFlags);
       const scheduleUnavailableReason = schedulePlatform === null ? '' : campaignScheduleUpdateUnavailableReason(schedulePlatform, campaign, status);
@@ -1020,6 +1110,7 @@ export class OptimizationTabComponent implements OnInit {
             !!bidPending[campaign.id] ||
             adSetBusy ||
             !!linkedInTargetingPending[campaign.id] ||
+            !!redditTargetingPending[campaign.id] ||
             redditEntityBusy
         ),
       };
@@ -2015,6 +2106,145 @@ export class OptimizationTabComponent implements OnInit {
     this.linkedInTargetingEditorOpen.update((open) => ({ ...open, [id]: true }));
   }
 
+  /** Opens or closes one Reddit row's targeting panel (#7525). The panel owns its read; this tab owns the write. */
+  protected toggleRedditTargetingEditor(campaignId: string): void {
+    if (this.redditTargetingPending()[campaignId]) {
+      return;
+    }
+    if (this.redditTargetingEditorOpen()[campaignId]) {
+      this.redditTargetingEditorOpen.update((open) => this.omitKeys(open, [campaignId]));
+      return;
+    }
+    if (this.redditTargetingReasons()[campaignId] !== '') {
+      return;
+    }
+    this.dismissRedditTargetingOutcome(campaignId);
+    this.redditTargetingEditorOpen.update((open) => ({ ...open, [campaignId]: true }));
+  }
+
+  /** The Reddit panel's Cancel: closes it and returns focus to the row's disclosure button. */
+  protected cancelRedditTargetingEditor(campaignId: string): void {
+    if (this.redditTargetingPending()[campaignId]) {
+      return;
+    }
+    this.returnFocusToDisclosure(`campaign-rd-targeting-edit-${campaignId}`, `campaign-rd-targeting-panel-${campaignId}`);
+    this.redditTargetingEditorOpen.update((open) => this.omitKeys(open, [campaignId]));
+  }
+
+  /**
+   * Clears a Reddit row's kept outcome when its panel reloads the live targeting, except a conflict: a targeting read
+   * re-reads neither the row's status nor its validator, so only Refresh campaigns ends it (`redditTargetingOutcomes`).
+   */
+  protected dismissRedditTargetingOutcome(campaignId: string): void {
+    if (this.redditTargetingOutcome()[campaignId]?.state === 'conflict') {
+      return;
+    }
+    this.redditTargetingOutcome.update((o) => this.omitKeys(o, [campaignId]));
+  }
+
+  /**
+   * Changes a Reddit campaign's communities, interests or locations (#7525) on the row's guarded write path, as
+   * `changeLinkedInTargeting` does: one write per row, the If-Match is the ETag of the live read the panel holds (the
+   * panel refuses to send once the row's ETag is past that read), and the fresh ETag comes back into `toggledEtag`. For the
+   * same (project, brief) the pending flag always clears and the ETag is always adopted, even when a list refresh rebuilt
+   * or closed the panel, and the outcome lives here so it survives that too; a (project, brief) change already reset them.
+   */
+  protected changeRedditTargeting(row: CampaignRow, submission: RedditTargetingUpdateSubmission): void {
+    const id = row.campaign.id;
+    if (this.rowWriteInFlight(id)) {
+      return;
+    }
+    const unavailable = this.redditTargetingReasons()[id];
+    if (unavailable === undefined || unavailable !== '') {
+      this.redditTargetingOutcome.update((o) => ({ ...o, [id]: { state: 'failed', message: unavailable || REDDIT_TARGETING_UPDATE_FAILURE_FALLBACK } }));
+      return;
+    }
+    if (row.conflicted) {
+      this.redditTargetingOutcome.update((o) => ({ ...o, [id]: { state: 'conflict', message: REDDIT_TARGETING_UPDATE_CONFLICT_MESSAGE } }));
+      return;
+    }
+    if (submission.etag === '') {
+      this.redditTargetingOutcome.update((o) => ({ ...o, [id]: { state: 'failed', message: REDDIT_TARGETING_UPDATE_FAILURE_FALLBACK } }));
+      return;
+    }
+    const projectSlug = this.projectSlug();
+    // Holds the campaign on every keyword lever (negatives, keyword add and removal all read the reservation) for the
+    // write's life, and refuses while one of them is out: both take Reddit's ad-group targeting lock.
+    if (!this.negativeKeywordsService.reserve(projectSlug, id)) {
+      this.redditTargetingOutcome.update((o) => ({ ...o, [id]: { state: 'failed', message: REDDIT_TARGETING_UPDATE_KEYWORD_BUSY_REASON } }));
+      return;
+    }
+
+    this.redditTargetingPending.update((p) => ({ ...p, [id]: true }));
+    this.redditTargetingOutcome.update((o) => this.omitKeys(o, [id]));
+    const dispatchedIn = this.contextGeneration;
+    const campaignName = row.campaign.campaign_name;
+
+    // `take(1)`, not `takeUntilDestroyed`: a tab switch must not abort a write against live spend.
+    this.campaignService
+      .updateRedditCampaignTargeting({
+        projectSlug,
+        briefId: this.briefId(),
+        campaignId: id,
+        etag: submission.etag,
+        redditTargeting: submission.redditTargeting,
+      })
+      .pipe(take(1))
+      .subscribe({
+        next: (result) => {
+          this.messageService.add({
+            severity: 'success',
+            summary: `Targeting changed for ${campaignName}`,
+            detail: 'Reddit now targets the communities, interests and locations you saved.',
+            life: 5000,
+          });
+          // Released whatever the context: the hold is keyed by (project, campaign), not by this tab. The change moved
+          // the ad group's targeting, so every open keyword panel's revision is stale.
+          this.negativeKeywordsService.release(projectSlug, id);
+          this.keywordTargetingService.invalidateRevision(projectSlug, id);
+          if (dispatchedIn !== this.contextGeneration) {
+            return;
+          }
+          this.redditTargetingPending.update((p) => this.omitKeys(p, [id]));
+          this.afterRowWriteSettled(id);
+          if (result.etag) {
+            this.toggledEtag.update((e) => ({ ...e, [id]: result.etag as string }));
+            if (this.listReadInFlight) {
+              this.etagsWrittenDuringRead.add(id);
+            }
+          }
+          this.redditTargetingSaves.update((n) => ({ ...n, [id]: (n[id] ?? 0) + 1 }));
+        },
+        error: (err: unknown) => {
+          const outcome = redditTargetingUpdateFailureOutcome(err);
+          this.messageService.add({
+            severity: outcome.state === 'unconfirmed' ? 'warn' : 'error',
+            summary: outcome.state === 'unconfirmed' ? `Targeting change not confirmed for ${campaignName}` : `Targeting not changed for ${campaignName}`,
+            detail: outcome.message,
+            sticky: true,
+          });
+          this.negativeKeywordsService.release(projectSlug, id);
+          // An unconfirmed change (no answer, any 5xx) may have applied, so the keyword revisions are stale as after a success.
+          if (outcome.state === 'unconfirmed') {
+            this.keywordTargetingService.invalidateRevision(projectSlug, id);
+          }
+          if (dispatchedIn !== this.contextGeneration) {
+            return;
+          }
+          this.redditTargetingPending.update((p) => this.omitKeys(p, [id]));
+          this.afterRowWriteSettled(id);
+          this.redditTargetingOutcome.update((o) => ({ ...o, [id]: outcome }));
+          if (outcome.state === 'conflict') {
+            this.conflictedCampaignIds.update((ids) => {
+              const next = new Set(ids);
+              next.add(id);
+              return next;
+            });
+          }
+        },
+      });
+  }
+
   /** The panel's Cancel: closes it and returns focus to the row's disclosure button. */
   protected cancelLinkedInTargetingEditor(campaignId: string): void {
     if (this.linkedInTargetingPending()[campaignId]) {
@@ -2672,6 +2902,7 @@ export class OptimizationTabComponent implements OnInit {
       this.bidPending()[id] ||
       this.adSetPending()[id] ||
       this.linkedInTargetingPending()[id] ||
+      this.redditTargetingPending()[id] ||
       this.schedulePending()[id] ||
       this.redditEntityPending()[id]
     );
@@ -3199,6 +3430,20 @@ export class OptimizationTabComponent implements OnInit {
   }
 
   /**
+   * Called wherever a write on a row settles (campaign toggle, budget, bid, end date, LinkedIn targeting, Meta ad set,
+   * Reddit ad group or ad), in the same synchronous step that clears its pending state. Bumps the row's Reddit panel
+   * reload token, so an open panel reads its list again and drops an open confirmation: one built on the old list could
+   * otherwise send a stale change (a Clear LFX pause that would now resume a paused entity). A closed panel reads afresh
+   * when opened, so its token is left alone.
+   */
+  private afterRowWriteSettled(campaignId: string): void {
+    if (!this.redditEntitiesPanelOpen()[campaignId]) {
+      return;
+    }
+    this.redditEntitiesReload.update((tokens) => ({ ...tokens, [campaignId]: (tokens[campaignId] ?? 0) + 1 }));
+  }
+
+  /**
    * Clears conflict state for the rows a re-read proves have moved on.
    *
    * Without this the 412 recovery path does not recover. `campaignsConflicted` latched `true` on
@@ -3235,20 +3480,6 @@ export class OptimizationTabComponent implements OnInit {
    * `campaignsUnavailable`, and clearing there would drop the warning while the condition it
    * describes still holds.
    */
-  /**
-   * Called wherever a write on a row settles (campaign toggle, budget, bid, end date, LinkedIn targeting, Meta ad set,
-   * Reddit ad group or ad), in the same synchronous step that clears its pending state. Bumps the row's Reddit panel
-   * reload token, so an open panel reads its list again and drops an open confirmation: one built on the old list could
-   * otherwise send a stale change (a Clear LFX pause that would now resume a paused entity). A closed panel reads afresh
-   * when opened, so its token is left alone.
-   */
-  private afterRowWriteSettled(campaignId: string): void {
-    if (!this.redditEntitiesPanelOpen()[campaignId]) {
-      return;
-    }
-    this.redditEntitiesReload.update((tokens) => ({ ...tokens, [campaignId]: (tokens[campaignId] ?? 0) + 1 }));
-  }
-
   private initConflictClearOnRefresh(): void {
     // A context change abandons the conflict, rather than carrying it into a list it was never
     // about. `campaignsConflicted` is evidence that THIS brief's rows were read before a write
@@ -3297,6 +3528,10 @@ export class OptimizationTabComponent implements OnInit {
         this.scheduleRetryDate.set({});
         this.linkedInTargetingPending.set({});
         this.linkedInTargetingOutcome.set({});
+        this.redditTargetingEditorOpen.set({});
+        this.redditTargetingPending.set({});
+        this.redditTargetingOutcome.set({});
+        this.redditTargetingSaves.set({});
         // Negative-keyword requests are keyed by (project, brief, campaign) in the root service, and
         // the campaigns page (which stays mounted across tabs) scopes them; see `setScope`.
         this.negativesEditorOpen.set({});
@@ -4020,11 +4255,6 @@ export class OptimizationTabComponent implements OnInit {
     return `${verb} ${name}.`;
   }
 
-  /**
-   * Hold a row whose validator is unknown after an ad-set write (see `validatorHolds`): conflicted,
-   * so the banner offers Refresh and its writes wait, and ask campaign-service for the row at once.
-   * `preWriteEtag` is the etag the write was sent with: the index releases the hold only past it.
-   */
   /** A Reddit ad-group or ad change's toast, which outlives the tab: sticky unless it took. */
   private announceRedditEntityOutcome(campaignName: string, request: RedditEntityPanelRequest, outcome: RedditEntityRowOutcome): void {
     const noun = request.kind === 'ad_group' ? 'Ad group' : 'Ad';
@@ -4049,6 +4279,11 @@ export class OptimizationTabComponent implements OnInit {
     this.messageService.add({ severity: 'error', summary, detail: outcome.message, sticky: true });
   }
 
+  /**
+   * Hold a row whose validator is unknown after an ad-set write (see `validatorHolds`): conflicted,
+   * so the banner offers Refresh and its writes wait, and ask campaign-service for the row at once.
+   * `preWriteEtag` is the etag the write was sent with: the index releases the hold only past it.
+   */
   private holdUnknownValidator(campaignId: string, preWriteEtag: string): void {
     this.validatorHolds.set(campaignId, { id: ++this.holdSequence, preWriteEtag, readStarted: false, latestRead: 0 });
     this.conflictedCampaignIds.update((ids) => {

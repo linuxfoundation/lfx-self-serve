@@ -343,6 +343,19 @@ export enum ServerFeatureFlag {
   CampaignServiceGoogleGeoTargetType = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE',
 
   /**
+   * Google Display frequency cap (G13, #7531, linuxfoundation/lfx-v2-campaign-service#920): accept `googleFrequencyCap`,
+   * sent as `googleAdsConfig.frequencyCap` — at most N impressions per person per day, week or month, Display only.
+   *
+   * A CAPABILITY flag, like `CampaignServiceGoogleGeoTargetType`: it says the DEPLOYED campaign-service includes #920
+   * with `GOOGLE_ADS_FREQUENCY_CAP_ENABLED` on. Otherwise campaign-service refuses the field, so every create that
+   * carries it would fail. Only meaningful on the campaign-service create path (`cutoverOwnsCreate`). Off (the
+   * default), the Implement tab offers no cap and the create route refuses the field with a 400, never dropping it,
+   * since dropping it would show the ads more often than asked. A request field only, so flipping it back strands
+   * nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceGoogleFrequencyCap = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_FREQUENCY_CAP',
+
+  /**
    * Offers an image UPLOAD in the Reddit section of the create flow, sent as
    * `redditConfig.imageAssetId` instead of a pasted `imageUrl` (decision D3).
    *
@@ -880,6 +893,19 @@ export enum ServerFeatureFlag {
    * create field, so flipping it back strands nothing. Same accepted values as the flags above.
    */
   CampaignServiceRedditScheduleUpdate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SCHEDULE_UPDATE',
+
+  /**
+   * Reddit targeting change on Optimize (#7525): `GET` and `PATCH /api/campaigns/:campaignId/targeting` for a request whose
+   * `platform` is `reddit-ads`, proxied to the Reddit arm of campaign-service's `get-campaign-targeting` (#912) and
+   * `update-campaign-targeting` (linuxfoundation/lfx-v2-campaign-service#909), and the **Change targeting** control on
+   * Reddit rows of the Optimize tab.
+   *
+   * REQUIRES campaign-service with #909 and #912 DEPLOYED with `REDDIT_TARGETING_UPDATE_ENABLED` on, since campaign-service
+   * answers every Reddit read and change with a 400 naming that flag otherwise. Off (the default), both routes answer 404
+   * for a Reddit request and the control is hidden on Reddit rows; LinkedIn's targeting flag alone governs LinkedIn rows,
+   * and neither flag opens the other platform. A write lever, not a create field, so flipping it back strands nothing.
+   */
+  CampaignServiceRedditTargetingUpdate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_UPDATE',
 
   /**
    * Reddit keyword add on Optimize (#7495): `POST /api/campaigns/:campaignId/keyword-targeting/additions`, proxied to

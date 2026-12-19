@@ -115,8 +115,12 @@ import {
   LinkedInTargetingSearchFacet,
   LinkedInTargetingSearchResult,
   LinkedInTargetingUpdateParams,
+  CampaignServiceRedditCampaignTargetingRead,
+  RedditTargetingUpdateParams,
+  RedditTargetingUpdateRequest,
   LinkedInTargetingUpdateRequest,
   LinkedInTargetingUpdateResult,
+  RedditTargetingUpdateResult,
   GoogleAdsAudienceReadType,
   GoogleAdsAudiencesResult,
   GoogleAdsSharedNegativeKeywordListsResult,
@@ -187,6 +191,7 @@ import type {
   RedditEntityRequestedStatus,
   RedditEntityStatusRequest,
 } from '@lfx-one/shared/interfaces';
+import { REDDIT_TARGETING_UPDATE_PLATFORM } from '@lfx-one/shared/constants/campaign-reddit-targeting-update.constants';
 import { libraryUploadRole, redditPixelsQueryParams } from '@lfx-one/shared/utils';
 import { redditEntityStatusPathSegment } from '@lfx-one/shared/utils/campaign-reddit-entity-status.utils';
 import { extractErrorMessage, isTransientHttpError, retryTransientHttpError, serverAuthoredMessage } from '@shared/utils/http-error.utils';
@@ -1286,6 +1291,24 @@ export class CampaignService {
   public getCampaignTargeting(projectSlug: string, briefId: string, campaignId: string): Observable<CampaignServiceLinkedInTargetingRead> {
     const params = new HttpParams().set('project', projectSlug).set('briefId', briefId);
     return this.http.get<CampaignServiceLinkedInTargetingRead>(`/api/campaigns/${encodeURIComponent(campaignId)}/targeting`, { params });
+  }
+
+  /**
+   * A live Reddit campaign's targeting (#7525), for the Reddit targeting panel to open on: the same route as LinkedIn's
+   * with `platform=reddit-ads`, behind its own flag. Errors propagate: a 409 is campaign-service's not-editable answer.
+   */
+  public getRedditCampaignTargeting(projectSlug: string, briefId: string, campaignId: string): Observable<CampaignServiceRedditCampaignTargetingRead> {
+    const params = new HttpParams().set('project', projectSlug).set('briefId', briefId).set('platform', REDDIT_TARGETING_UPDATE_PLATFORM);
+    return this.http.get<CampaignServiceRedditCampaignTargetingRead>(`/api/campaigns/${encodeURIComponent(campaignId)}/targeting`, { params });
+  }
+
+  /** Change a live Reddit campaign's targeting (#7525): only the members in `redditTargeting`, with the read's ETag as If-Match. */
+  public updateRedditCampaignTargeting(params: RedditTargetingUpdateParams): Observable<RedditTargetingUpdateResult> {
+    const { projectSlug, briefId, campaignId, redditTargeting, etag } = params;
+    const body: RedditTargetingUpdateRequest = { briefId, etag, platform: REDDIT_TARGETING_UPDATE_PLATFORM, redditTargeting };
+    return this.http.patch<RedditTargetingUpdateResult>(`/api/campaigns/${encodeURIComponent(campaignId)}/targeting`, body, {
+      params: new HttpParams().set('project', projectSlug),
+    });
   }
 
   /**

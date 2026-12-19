@@ -29,6 +29,11 @@ export class RedditGeoTargetsComponent {
   /** The excluded countries, which cannot also be targeted. */
   public readonly excluded = input<string[]>([]);
 
+  /** The box's label, before the count (the Optimize tab's targeting change names its two lists, #7525). */
+  public readonly label = input('Countries');
+  /** What the note says when no country is listed, in place of the create's; `undefined` keeps the create's. */
+  public readonly emptyNote = input<string | null | undefined>(undefined);
+
   public readonly geoTargets = model.required<string[]>();
 
   /** Whether the editor has taken focus; the country options render from then on, before the list can first open. */
@@ -47,7 +52,11 @@ export class RedditGeoTargetsComponent {
     const taken = new Set([...this.geoTargets(), ...this.excluded().map(redditGeoTargetEntry)]);
     return COUNTRIES.filter((c) => !taken.has(c.value)).map((c) => ({ id: c.value, label: `${c.label} (${c.value})` }));
   });
-  protected readonly note: Signal<string | null> = computed(() => redditGeoTargetsNote(this.sent(), this.locationsSent(), this.locationsAvailable()));
+  protected readonly note: Signal<string | null> = computed(() => {
+    const emptyNote = this.emptyNote();
+    if (emptyNote !== undefined && this.sent().length === 0) return emptyNote;
+    return redditGeoTargetsNote(this.sent(), this.locationsSent(), this.locationsAvailable());
+  });
 
   /** Adds a typed or picked country, refusing what the create would refuse (`redditGeoTargetAddRefusal`), then clears the box. */
   protected onAdd(value: string | null, box: UiComboboxComponent): void {
