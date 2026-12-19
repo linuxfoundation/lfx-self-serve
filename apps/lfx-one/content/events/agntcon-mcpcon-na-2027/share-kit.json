@@ -19,36 +19,36 @@
       "id": "invite",
       "title": "Invite Your Network",
       "text": {
-        "linkedin": "AGNTCon + MCPCon North America is coming to San Francisco on April 28 and 29. Join engineers, open source maintainers, founders, and technical leaders to talk about how teams build and run AI agents.",
-        "x": "Building with AI agents or MCP? AGNTCon + MCPCon North America is in San Francisco on April 28 and 29.",
-        "bluesky": "Save April 28 and 29 for AGNTCon + MCPCon North America in San Francisco. Meet the people building tools, protocols, and infrastructure for AI agents."
+        "linkedin": "If you're building, deploying, or scaling AI agents, AGNTCon + MCPCon North America is where you'll connect with the people shaping the future of agentic AI and MCP.\n\nAs a member of the @Agentic AI Foundation (AAIF), we're excited to join fellow community members in San Francisco on April 28–29. Register here:",
+        "x": "Building or scaling AI agents? Meet the people shaping agentic AI and MCP at AGNTCon + MCPCon North America.\n\nWe're joining the @AgenticAIFdn community in SF, April 28–29. Join us:",
+        "bluesky": "Building or scaling AI agents? Meet the people shaping agentic AI and MCP at AGNTCon + MCPCon North America.\nJoin @aaif.io in San Francisco, April 28–29.\nRegister:"
       }
     },
     {
       "id": "builders",
       "title": "Share With Builders",
       "text": {
-        "linkedin": "How are teams evaluating agents, securing MCP integrations, and keeping systems reliable in production? AGNTCon + MCPCon North America brings builders together to compare technical approaches. April 28 and 29 in San Francisco.",
-        "x": "Agent evaluations, MCP security, and production reliability are on the program at AGNTCon + MCPCon North America. April 28 and 29 in San Francisco.",
-        "bluesky": "Working through agent reliability or MCP interoperability? Compare approaches with other builders at AGNTCon + MCPCon North America in San Francisco this April."
+        "linkedin": "Getting an agent to work in a demo is one thing. Evaluating it, securing its MCP integrations, and keeping it reliable in production is another.\n\nThat's exactly what AGNTCon + MCPCon North America, hosted by the @Agentic AI Foundation, is all about: two days of conversations and insights from the engineers tackling these challenges in real-world systems.\n\nJoin us April 28–29 in San Francisco. Register here:",
+        "x": "Agents work in demos. Production is another story.\nExplore how teams evaluate, secure and scale agents at AGNTCon + MCPCon North America.\nSF, April 28–29. Register:",
+        "bluesky": "Agents work in demos. Production is another story.\nJoin builders tackling agent security, evaluation and reliability at AGNTCon + MCPCon North America.\nSan Francisco, April 28–29. Register:"
       }
     },
     {
       "id": "workshops",
       "title": "Highlight Workshops",
       "text": {
-        "linkedin": "If your team wants time to work through practical problems, take a look at AGNTCon + MCPCon North America. Planned workshops cover topics including agent observability, access boundaries, and enterprise governance. April 28 and 29 in San Francisco.",
-        "x": "Looking for practical workshops on agent tooling? AGNTCon + MCPCon North America includes workshops on topics such as observability and access boundaries.",
-        "bluesky": "Explore practical workshops on agent observability, security, and governance at AGNTCon + MCPCon North America, April 28 and 29 in San Francisco."
+        "linkedin": "Some problems are easier to work through in a room than in a thread.\n\nAGNTCon + MCPCon North America, hosted by @Agentic AI Foundation (AAIF), has hands-on workshops planned on agent observability, access boundaries and enterprise governance: the parts that get hard once agents leave the demo.\n\nJoin us in San Francisco, April 28–29. Register here:",
+        "x": "Some problems are easier to solve in a room than in a thread.\nExplore hands-on workshops on agent observability, access boundaries and enterprise governance at AGNTCon + MCPCon NA.\nSF, April 28–29. Register:",
+        "bluesky": "Some problems are easier to solve in a room than in a thread.\nExplore hands-on workshops on agent observability, access boundaries and enterprise governance at AGNTCon + MCPCon North America.\nSF, April 28–29. Register:"
       }
     },
     {
       "id": "community",
       "title": "Connect the Community",
       "text": {
-        "linkedin": "Who else is working on the same problems your team is? AGNTCon + MCPCon North America brings together open source maintainers, infrastructure teams, and people deploying agents across their organizations. Share the event with someone you’d like to compare notes with.",
-        "x": "Know someone building agent infrastructure or contributing to MCP? Pass along AGNTCon + MCPCon North America, April 28 and 29 in San Francisco.",
-        "bluesky": "Open source maintainers and engineers building with agents are getting together in San Francisco on April 28 and 29. Share AGNTCon + MCPCon North America with your team."
+        "linkedin": "Some of the most valuable conversations in agentic AI happen when the people building it get together. Our team will be at AGNTCon + MCPCon North America, alongside open source maintainers, infrastructure teams, and engineers building with agents every day.\n\nIf you work on agents, these are your people.\n\nHosted by @Agentic AI Foundation. April 28–29 in San Francisco. Register here:",
+        "x": "Building AI agents? Meet your people at AGNTCon + MCPCon North America.\nConnect with open source maintainers, infrastructure teams and fellow builders.\nSan Francisco, April 28–29. Join us:",
+        "bluesky": "Open source maintainers, infrastructure teams and agent builders: let's connect!\nJoin @aaif.io at AGNTCon + MCPCon North America in San Francisco, April 28–29.\nRegister:"
       }
     }
   ],

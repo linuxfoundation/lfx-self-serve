@@ -1039,7 +1039,7 @@
                       <p class="max-w-xs truncate text-xs text-gray-400" [title]="row.subtitle">{{ row.subtitle }}</p>
                     }
                     @if (row.reviewBadge; as review) {
-                      <!-- LinkedIn (#874) and Reddit (#862): the platform's ad review status; nothing when campaign-service did not read it. -->
+                      <!-- LinkedIn (#874), Reddit (#862) and Meta (#919): the platform's ad review status; nothing when campaign-service did not read it. -->
                       <div class="mt-1 flex max-w-xs flex-col gap-0.5">
                         <span [class]="review.className + ' self-start'" [attr.data-testid]="panel + '-campaign-review-badge'">
                           {{ review.label }}

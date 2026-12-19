@@ -778,6 +778,20 @@ describe.each(['linkedin', 'reddit', 'meta'] as const)('MonitoringTabComponent â
     expect(fixture.nativeElement.querySelectorAll('[data-testid="reddit-campaign-review-badge"]')).toHaveLength(1);
   });
 
+  it.runIf(platform === 'meta')("shows Meta's ad review badge with its reason, and nothing when the review is absent (#919)", () => {
+    render([
+      campaign({
+        metaAdReview: { rejected: 1, pendingReview: 0, withIssues: 0, rejectionReasons: ['Alcohol'], issueSummaries: [] },
+        effectiveStatus: 'ACTIVE',
+      }),
+      campaign({ campaignId: '2' }),
+    ]);
+
+    expect(text('meta-campaign-review-badge')).toBe('Ads disapproved');
+    expect(text('meta-campaign-review-detail')).toBe("1 ad disapproved by Meta's review: Alcohol");
+    expect(fixture.nativeElement.querySelectorAll('[data-testid="meta-campaign-review-badge"]')).toHaveLength(1);
+  });
+
   it.runIf(platform === 'linkedin')('shows the creative count as "Not read" when campaign-service did not read creatives', () => {
     render([campaign({ creativesMeasured: false })]);
     expect(text('linkedin-campaign-creatives')).toBe('Not read');

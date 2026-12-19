@@ -4255,7 +4255,9 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
   });
 
   /** #7525: the tab owns the Reddit write; the rules are table-tested in campaign-reddit-targeting-update.utils.spec.ts. */
-  it("sends a Reddit panel's change with its read ETag, then hands the panel the FRESH etag and a reload", () => {
+  it("sends a Reddit panel's change with its read ETag, then hands the panel the FRESH etag, the confirmed status and a reload", () => {
+    // Another manager paused the campaign since the list was read: the row adopts the status confirmed with the new ETag (#7537).
+    updateRedditCampaignTargeting.mockReturnValue(of({ campaignId: 'c-1', etag: '"4"', serviceStatus: 'paused' }));
     fixture.componentRef.setInput('redditTargetingUpdateEnabled', true);
     render([doc({ platform: 'reddit-ads' })]);
     (q('optimization-campaign-rd-targeting-edit-c-1') as HTMLButtonElement).click();
@@ -4274,6 +4276,7 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
     expect(form.rowEtag()).toBe('"4"');
     expect(form.savedCount()).toBe(1);
     expect(form.pending()).toBe(false);
+    expect(q('optimization-campaign-toggle-c-1')!.textContent).toContain('Resume');
     // Reddit's keyword revision fingerprints the whole ad-group targeting, so open keyword panels re-read it.
     expect(Object.values(TestBed.inject(CampaignKeywordTargetingService).settledWrites())).toEqual([1]);
   });
@@ -4325,6 +4328,27 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
     render([doc({ platform: 'reddit-ads', version: 4, etag: '"4"' })]);
     expect(form.outcome()).toBeNull();
     expect(form.blockedReason()).toBe('');
+  });
+
+  it('drops a Reddit targeting conflict when a complete list no longer carries the row, so it never returns with it', () => {
+    updateRedditCampaignTargeting.mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 412, error: { error: 'etag mismatch', code: 'PRECONDITION_FAILED' } }))
+    );
+    fixture.componentRef.setInput('redditTargetingUpdateEnabled', true);
+    render([doc({ platform: 'reddit-ads' })]);
+    (q('optimization-campaign-rd-targeting-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const form = () => fixture.debugElement.query(By.directive(RedditTargetingUpdateFormComponent))?.componentInstance as RedditTargetingUpdateFormComponent;
+    form().submitTargeting.emit({ redditTargeting: { interests: [] }, etag: '"3"' });
+    fixture.detectChanges();
+    expect(form().outcome()?.state).toBe('conflict');
+
+    // A complete list without the row ends its conflict; Refresh campaigns' advanced-etag path never runs for it.
+    render([doc({ id: 'c-2' })]);
+    // Back at the same version, so nothing advanced: the row is free and the old conflict message is gone with it.
+    render([doc({ platform: 'reddit-ads' }), doc({ id: 'c-2' })]);
+    expect(form().blockedReason()).toBe('');
+    expect(form().outcome()).toBeNull();
   });
 
   it('frees the row when the brief changes while a targeting change is in flight', () => {
