@@ -27,6 +27,9 @@ describe('redditEventTrackersRefusal', () => {
     ],
     ['ı, which Go upper-cases to I', { eventTrackers: [{ type: 'clıck', url: 'https://t.example.org' }] }, true],
     // campaign-service does not refuse a repeat (D14).
+    // Go decodes entry keys ignoring case, the last spelling winning.
+    ['entry keys in another case', { eventTrackers: [{ TYPE: 'CLICK', Url: 'https://t.example.org' }] }, true],
+    ['an invalid URL overridden by a later spelling', { eventTrackers: [{ type: 'CLICK', url: 'http://t.example.org', URL: 'https://t.example.org' }] }, true],
     ['a repeated tracker', { eventTrackers: [click('https://t.example.org'), click('https://t.example.org')] }, true],
     ['a port and an IPv6 host', { eventTrackers: [click('https://t.example.org:8443/x'), click('https://[2001:db8::1]/x')] }, true],
     ['an HTTPS scheme in upper case', { eventTrackers: [click('HTTPS://t.example.org')] }, true],
@@ -43,12 +46,6 @@ describe('redditEventTrackersRefusal', () => {
     ['a value that is not a list', { eventTrackers: click('https://t.example.org') }, true, 'list of {"type"'],
     ['an entry that is not an object', { eventTrackers: ['https://t.example.org'] }, true, 'list of {"type"'],
     ['a type that is not text', { eventTrackers: [{ type: 1, url: 'https://t.example.org' }] }, true, 'list of {"type"'],
-    [
-      'a case variant of an entry key',
-      { eventTrackers: [{ type: 'CLICK', url: 'https://t.example.org', URL: 'https://u.example.org' }] },
-      true,
-      '"url", spelled',
-    ],
     ['an empty list', { eventTrackers: [] }, true, 'empty tracker list'],
     ['a list without the flag', { eventTrackers: [click('https://t.example.org')] }, false, 'not enabled'],
     ['11 trackers', { eventTrackers: Array.from({ length: 11 }, () => click('https://t.example.org')) }, true, 'at most 10'],
@@ -57,6 +54,12 @@ describe('redditEventTrackersRefusal', () => {
     ['an unknown type', { eventTrackers: [click('https://t.example.org'), { type: 'HOVER', url: 'https://t.example.org' }] }, true, "Tracker 2's type"],
     ['a blank URL', { eventTrackers: [click('   ')] }, true, "Enter the tracker's URL"],
     ['a URL of 2049 characters', { eventTrackers: [click(`https://t.example.org/${'a'.repeat(2049 - 22)}`)] }, true, 'longer than 2048'],
+    [
+      'a valid URL overridden by a later invalid spelling',
+      { eventTrackers: [{ type: 'CLICK', url: 'https://t.example.org', URL: 'http://t.example.org' }] },
+      true,
+      'full https://',
+    ],
     ['an http URL', { eventTrackers: [click('http://t.example.org')] }, true, 'full https://'],
     ['a relative URL', { eventTrackers: [click('/pixel')] }, true, 'full https://'],
     ['no host', { eventTrackers: [click('https:///t.example.org')] }, true, 'full https://'],

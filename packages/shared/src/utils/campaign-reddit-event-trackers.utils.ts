@@ -40,17 +40,24 @@ function isTrackerType(value: string): value is RedditEventTrackerType {
 }
 
 /**
- * An entry as campaign-service's decode into `[]EventTracker` reads it, or `null` where that decode fails: `null` and a
- * `null` field read as blank, and a field that is not text fails. A case variant of `type` or `url` is refused, since Go
- * decodes it into the same field and the last spelling would win over the one checked here.
+ * A field as Go's `encoding/json` decodes it into a struct: keys match ignoring case, and of several spellings the last in
+ * the object wins. `undefined` when no key matches.
  */
-function decodedEntry(value: unknown): { type: string; url: string } | 'variant' | null {
+function goDecodedField(entry: Record<string, unknown>, key: string): unknown {
+  const keys = Object.keys(entry).filter((other) => foldKey(other) === foldKey(key));
+  return keys.length === 0 ? undefined : entry[keys[keys.length - 1]];
+}
+
+/**
+ * An entry as campaign-service's decode into `[]EventTracker` reads it, or `null` where that decode fails: `type` and
+ * `url` under any spelling (the last wins), `null` and a `null` field read as blank, and a field that is not text fails.
+ */
+function decodedEntry(value: unknown): { type: string; url: string } | null {
   if (value === null) return { type: '', url: '' };
   const entry = plainRecord(value);
   if (!entry) return null;
-  if (hasCaseVariant(entry, 'type') || hasCaseVariant(entry, 'url')) return 'variant';
-  const type = entry['type'] ?? '';
-  const url = entry['url'] ?? '';
+  const type = goDecodedField(entry, 'type') ?? '';
+  const url = goDecodedField(entry, 'url') ?? '';
   return typeof type === 'string' && typeof url === 'string' ? { type, url } : null;
 }
 
@@ -72,7 +79,8 @@ export function redditEventTrackerUrlRefusal(value: string): string | null {
 /**
  * Why the create route refuses `raw`'s third-party trackers, or `null`. Typed runtime checks, since the route forwards
  * `redditConfig` as it comes. In campaign-service's order: a case variant of the key, whatever the flag; a value that is
- * not a list of `{type, url}` (`null` included, since a field that is sent must mean something); an empty list; the
+ * not a list of `{type, url}` (each entry's keys read as Go decodes them, any case, the last spelling winning; `null`
+ * included, since a field that is sent must mean something); an empty list; the
  * field while this deployment cannot send it (`enabled`), refused, never dropped; more than 10 trackers; then each
  * tracker's type (CLICK or VIEW, any case) and URL ({@link redditEventTrackerUrlRefusal}). Absent, nothing is checked.
  */
@@ -85,7 +93,6 @@ export function redditEventTrackersRefusal(raw: unknown, enabled: boolean): Redd
   const value = config[KEY];
   if (!Array.isArray(value)) return { field, message: SHAPE };
   const entries = value.map(decodedEntry);
-  if (entries.includes('variant')) return { field, message: 'Send each tracker\'s fields as "type" and "url", spelled exactly.' };
   if (entries.includes(null)) return { field, message: SHAPE };
   if (entries.length === 0) return { field, message: 'An empty tracker list is refused. Omit it to send no trackers.' };
   if (!enabled) return { field, message: 'Reddit third-party trackers are not enabled on this deployment. Remove them and create again.' };
