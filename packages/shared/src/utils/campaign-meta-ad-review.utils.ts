@@ -25,7 +25,7 @@ import { toMetaAdDisplayRow } from './meta-ad-set.utils';
 /**
  * Meta ad review status, delivery issues and rankings (lfx-v2-campaign-service#919).
  *
- * Not re-exported from the `@lfx-one/shared/utils` barrel, which eager code imports (#7522): deep-import this file.
+ * Deep-imported by convention, not re-exported from the utils barrel (historical; see package-architecture.md § "Shared files have no import-time side effects").
  *
  * On the Monitor, campaign-service lists the ad account's ads Meta disapproved, still reviews, or reports with issues,
  * and reports per campaign `ads_rejected`, `ads_pending_review`, `ads_with_issues`, `ad_rejection_reasons` and

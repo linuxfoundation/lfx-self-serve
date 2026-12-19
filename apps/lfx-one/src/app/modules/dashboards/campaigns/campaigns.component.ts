@@ -184,6 +184,7 @@ import { AudienceSelectionSummaryComponent } from './components/audience-selecti
 import { ImplementationTabComponent } from './components/implementation-tab/implementation-tab.component';
 import { MonitoringTabComponent } from './components/monitoring-tab/monitoring-tab.component';
 import { OptimizationTabComponent } from './components/optimization-tab/optimization-tab.component';
+import { OptimizationWriteStateService } from './components/optimization-tab/optimization-write-state.service';
 import { NewsletterBodyImagesComponent } from './components/newsletter-body-images/newsletter-body-images.component';
 import { NewsletterHeaderImageComponent } from './components/newsletter-header-image/newsletter-header-image.component';
 import { NewsletterProgressComponent } from './components/newsletter-progress/newsletter-progress.component';
@@ -324,6 +325,9 @@ function noteLinkDestination(ctaUrl: string | undefined, noteLinks: readonly str
   ],
   templateUrl: './campaigns.component.html',
   styleUrl: './campaigns.component.scss',
+  // The Optimize tab is inside the tab `@switch`, so a tab switch destroys it; its per-campaign write state (row locks,
+  // validators, conflicts, kept outcomes) lives here instead, so it survives the switch and resets when the page goes (#7533).
+  providers: [OptimizationWriteStateService],
 })
 export class CampaignsComponent {
   private readonly platformId = inject(PLATFORM_ID);

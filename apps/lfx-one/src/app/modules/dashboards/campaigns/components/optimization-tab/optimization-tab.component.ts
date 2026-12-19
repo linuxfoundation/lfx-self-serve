@@ -22,10 +22,7 @@ import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import type {
   BriefMetrics,
   LinkedInScheduleUpdateChange,
-  LinkedInScheduleUpdateOutcome,
-  LinkedInTargetingUpdateOutcome,
   LinkedInTargetingUpdateSubmission,
-  RedditTargetingUpdateOutcome,
   RedditTargetingUpdateSubmission,
   BriefMetricsRow,
   CampaignBidChange,
@@ -45,7 +42,6 @@ import type {
   CampaignServiceMetaAdStatusChange,
   CampaignToggleAction,
   CampaignToggleStatus,
-  CampaignValidatorHold,
   DateRangeOption,
   KeywordActionPlatform,
   KeywordActionType,
@@ -57,7 +53,6 @@ import type {
   LinkedInMonitorResponse,
   MetaAccountOption,
   MetaActionItem,
-  MetaAdSetPendingChange,
   MetaAdSetToggleOutcome,
   MetaAdSetToggleRequest,
   KeywordActionOutcome,
@@ -219,6 +214,7 @@ import { MetaAdSetsPanelComponent } from '../meta-ad-sets-panel/meta-ad-sets-pan
 import { RedditEntitiesPanelComponent } from '../reddit-entities-panel/reddit-entities-panel.component';
 import { MicrosoftKeywordsTableComponent } from '../microsoft-keywords-table/microsoft-keywords-table.component';
 import { RedditKeywordsTableComponent } from '../reddit-keywords-table/reddit-keywords-table.component';
+import { OptimizationWriteStateService } from './optimization-write-state.service';
 
 @Component({
   selector: 'lfx-optimization-tab',
@@ -252,6 +248,9 @@ import { RedditKeywordsTableComponent } from '../reddit-keywords-table/reddit-ke
 export class OptimizationTabComponent implements OnInit {
   private readonly campaignService = inject(CampaignService);
   private readonly destroyRef = inject(DestroyRef);
+  // Per-campaign write state lives on the campaigns page so it survives a tab switch (#7533); see
+  // `OptimizationWriteStateService`. A tab mounted without the page (a spec, a story) holds its own.
+  private readonly writeState = inject(OptimizationWriteStateService, { optional: true }) ?? new OptimizationWriteStateService();
   // Provided at app root and rendered by `app.component`, OUTSIDE the `@switch` that owns this
   // tab. That is what makes it the right surface for a toggle outcome: the request now outlives
   // the component, so its result has to land somewhere the component's destruction cannot take
@@ -373,15 +372,15 @@ export class OptimizationTabComponent implements OnInit {
    * Which Reddit rows have a targeting change in flight (`changeRedditTargeting`). While set the panel cannot be closed
    * and the row's other writes wait, as for a LinkedIn targeting change.
    */
-  protected readonly redditTargetingPending = signal<Record<string, boolean>>({});
+  protected readonly redditTargetingPending = this.writeState.redditTargetingPending;
   /**
    * The last failed or unconfirmed Reddit targeting change per row, kept here so a list refresh that rebuilds the panel
    * keeps it. A conflict lasts only while its row is conflicted: it is dropped wherever the row leaves
    * `conflictedCampaignIds` (`dropRedditTargetingConflicts`), so it can never come back over a later hold reason (#7537).
    */
-  protected readonly redditTargetingOutcome = signal<Partial<Record<string, RedditTargetingUpdateOutcome>>>({});
+  protected readonly redditTargetingOutcome = this.writeState.redditTargetingOutcome;
   /** How many Reddit targeting changes have landed per row: the open panel reloads the live targeting when it moves. */
-  protected readonly redditTargetingSaves = signal<Partial<Record<string, number>>>({});
+  protected readonly redditTargetingSaves = this.writeState.redditTargetingSaves;
   /**
    * Each Reddit row offering **Change targeting**, by campaign id, with why it is unavailable (`''` when it is not):
    * only while the deployment turns it on. A computed, as the rows are, so the template reads no method.
@@ -449,8 +448,8 @@ export class OptimizationTabComponent implements OnInit {
    * was actually sent removes that dependency — the announcement states the direction the request
    * carries rather than one inferred from state the request has not yet changed.
    */
-  protected readonly togglePending = signal<Record<string, Exclude<CampaignToggleAction, 'unavailable'> | undefined>>({});
-  protected readonly toggleError = signal<Record<string, string>>({});
+  protected readonly togglePending = this.writeState.togglePending;
+  protected readonly toggleError = this.writeState.toggleError;
 
   /**
    * Budget-change state, per campaign id, for the same reason the toggle's is keyed: each row
@@ -462,14 +461,14 @@ export class OptimizationTabComponent implements OnInit {
    * row's etag is still good.
    */
   protected readonly budgetEditorOpen = signal<Record<string, boolean>>({});
-  protected readonly budgetPending = signal<Record<string, boolean>>({});
+  protected readonly budgetPending = this.writeState.budgetPending;
   /** The last non-success outcome per row; cleared when a new change is dispatched. */
-  protected readonly budgetOutcome = signal<Partial<Record<string, CampaignBudgetOutcome>>>({});
+  protected readonly budgetOutcome = this.writeState.budgetOutcome;
   /**
    * The amount and pacing this session CONFIRMED per row. The index carries no budget, so this is
    * the only budget the row can show, and the only pacing it can pre-select on the next change.
    */
-  protected readonly confirmedBudget = signal<Partial<Record<string, CampaignBudgetChange>>>({});
+  protected readonly confirmedBudget = this.writeState.confirmedBudget;
   /**
    * The CURRENT budget pacing of daily-only-platform rows (X), per campaign id, read from each
    * campaign's live settings when its editor first opens. The index carries no budget, and X takes
@@ -483,38 +482,38 @@ export class OptimizationTabComponent implements OnInit {
    * its validator (`toggledEtag`), its 412 handling and its one-write-at-a-time rule.
    */
   protected readonly bidEditorOpen = signal<Record<string, boolean>>({});
-  protected readonly bidPending = signal<Record<string, boolean>>({});
+  protected readonly bidPending = this.writeState.bidPending;
   /** The live-settings drawer: open or not, and the campaign it reads. A read only, so it holds no row state. */
   protected readonly settingsDrawerVisible = signal(false);
   protected readonly settingsCampaign = signal<CampaignIndexDoc | null>(null);
   /** The last non-success bid outcome per row; cleared when a new change is dispatched. */
-  protected readonly bidOutcome = signal<Partial<Record<string, CampaignBidOutcome>>>({});
+  protected readonly bidOutcome = this.writeState.bidOutcome;
   /** The bid this session CONFIRMED per row. The index carries no bid, so this is the only one the row can show. */
-  protected readonly confirmedBid = signal<Partial<Record<string, CampaignConfirmedBid>>>({});
+  protected readonly confirmedBid = this.writeState.confirmedBid;
 
   /**
    * End-date state of LinkedIn (#7462) and Reddit (#7515) rows, per campaign id: the targeting change's sibling write on
    * the same row, sharing its validator (`toggledEtag`), its 412 handling and its one-write-at-a-time rule.
    */
   protected readonly scheduleEditorOpen = signal<Record<string, boolean>>({});
-  protected readonly schedulePending = signal<Record<string, boolean>>({});
+  protected readonly schedulePending = this.writeState.schedulePending;
   /** The last non-success end-date outcome per row; cleared when a new change is dispatched. */
-  protected readonly scheduleOutcome = signal<Partial<Record<string, LinkedInScheduleUpdateOutcome>>>({});
+  protected readonly scheduleOutcome = this.writeState.scheduleOutcome;
   /**
    * The end date of the row's last UNCONFIRMED change, kept here rather than in the panel so it survives a close and
    * reopen: re-sending it is a retry, which the panel lets through even once the date has passed (campaign-service then
    * records the end the platform already holds without writing).
    */
-  protected readonly scheduleRetryDate = signal<Partial<Record<string, string>>>({});
+  protected readonly scheduleRetryDate = this.writeState.scheduleRetryDate;
 
   /**
    * LinkedIn targeting-change state, per campaign id (#7404): the bid editor's sibling write on the same row, sharing
    * its validator (`toggledEtag`), its 412 handling and its one-write-at-a-time rule.
    */
   protected readonly linkedInTargetingEditorOpen = signal<Record<string, boolean>>({});
-  protected readonly linkedInTargetingPending = signal<Record<string, boolean>>({});
+  protected readonly linkedInTargetingPending = this.writeState.linkedInTargetingPending;
   /** The last non-success targeting outcome per row; cleared when a new change is dispatched. */
-  protected readonly linkedInTargetingOutcome = signal<Partial<Record<string, LinkedInTargetingUpdateOutcome>>>({});
+  protected readonly linkedInTargetingOutcome = this.writeState.linkedInTargetingOutcome;
 
   /** Which Google Ads, Microsoft Advertising, Reddit and X rows have their negative-keyword editor open. */
   protected readonly negativesEditorOpen = signal<Record<string, boolean>>({});
@@ -556,15 +555,15 @@ export class OptimizationTabComponent implements OnInit {
    * is sent HERE, not by the panel, so its lock, outcome and validator survive the panel (a list refresh or Close).
    */
   protected readonly redditEntitiesPanelOpen = signal<Record<string, boolean>>({});
-  protected readonly redditEntityPending = signal<Partial<Record<string, RedditEntityPanelRequest>>>({});
-  protected readonly redditEntityOutcome = signal<Partial<Record<string, RedditEntityRowOutcome>>>({});
-  protected readonly redditEntitiesReload = signal<Partial<Record<string, number>>>({});
+  protected readonly redditEntityPending = this.writeState.redditEntityPending;
+  protected readonly redditEntityOutcome = this.writeState.redditEntityOutcome;
+  protected readonly redditEntitiesReload = this.writeState.redditEntitiesReload;
   /** The ad-set change in flight (which ad set, which action), per campaign id. One per campaign at a time. */
-  protected readonly adSetPending = signal<Partial<Record<string, MetaAdSetPendingChange>>>({});
+  protected readonly adSetPending = this.writeState.adSetPending;
   /** How the campaign's last ad-set change ended; replaced when a new one is dispatched. */
-  protected readonly adSetOutcome = signal<Partial<Record<string, MetaAdSetToggleOutcome>>>({});
+  protected readonly adSetOutcome = this.writeState.adSetOutcome;
   /** Bumped per campaign after every ad-set change, confirmed or not, so its panel re-reads the ad sets. */
-  protected readonly adSetsReload = signal<Partial<Record<string, number>>>({});
+  protected readonly adSetsReload = this.writeState.adSetsReload;
 
   /** Bumped by Refresh to re-read the Microsoft keyword table, which owns its own read. */
   protected readonly microsoftKeywordsReload = signal(0);
@@ -703,7 +702,7 @@ export class OptimizationTabComponent implements OnInit {
    * rows under whoever is mid-click, the same class of surprise the stale-render fix on the parent
    * exists to prevent.
    */
-  private readonly conflictedCampaignIds = signal<ReadonlySet<string>>(new Set<string>());
+  private readonly conflictedCampaignIds = this.writeState.conflictedCampaignIds;
 
   /**
    * Whether ANY row is still known to be conflicted.
@@ -754,7 +753,7 @@ export class OptimizationTabComponent implements OnInit {
    * just paused a campaign reads as the pause having failed. The overlay is what the row renders
    * when present, and it is only ever set from a CONFIRMED response.
    */
-  protected readonly toggledStatus = signal<Record<string, string>>({});
+  protected readonly toggledStatus = this.writeState.toggledStatus;
 
   /**
    * The FRESH etag each campaign returned from its last toggle this session, keyed by campaign id.
@@ -768,34 +767,7 @@ export class OptimizationTabComponent implements OnInit {
    * Only ever set from a CONFIRMED response, and only ever preferred over the row's own etag when
    * present — a toggle that returned no etag falls back to the indexed one rather than to ''.
    */
-  protected readonly toggledEtag = signal<Record<string, string>>({});
-
-  /**
-   * The etag each row carried the last time a list was DELIVERED, keyed by campaign id.
-   *
-   * The reference point for "did this row actually move?". Compared against the next delivered
-   * list rather than against `toggledEtag`, because the question a refresh has to answer is
-   * whether the INDEX advanced — see `initConflictClearOnRefresh`.
-   */
-  private lastDeliveredEtags: Record<string, string | undefined> = {};
-
-  /** Whether any list has been delivered yet; the first one is a baseline, not a re-read. */
-  private hasDeliveredList = false;
-
-  /**
-   * Ids whose cached etag was minted while a list read was already in flight.
-   *
-   * The discriminator that makes a refresh safe. `loadBriefCampaigns` sets `briefCampaigns` to
-   * `null` the moment it begins a read, so a toggle answering after that `null` produced its etag
-   * CONCURRENTLY with the read now landing. That etag came from campaign-service, which bumps the
-   * version synchronously on the write, so it is necessarily ahead of what this Query Service read
-   * could have carried — and the row must keep it even though the index reports the row advanced.
-   *
-   * This is the case a `togglePending` guard cannot catch: the success arm sets `togglePending` to
-   * `false` BEFORE writing `toggledEtag`, so by the time the fresh rows arrive the row is no
-   * longer pending yet holds the fresher validator.
-   */
-  private etagsWrittenDuringRead = new Set<string>();
+  protected readonly toggledEtag = this.writeState.toggledEtag;
 
   /**
    * Rows whose validator is UNKNOWN after an ad-set write that may have bumped the row's version
@@ -813,31 +785,7 @@ export class OptimizationTabComponent implements OnInit {
    * Release adopts the etag and nothing else: `toggledStatus` (a CONFIRMED status overlay) is kept,
    * and `clearConflictStateFor` skips held rows so the generic refresh path cannot release them early.
    */
-  private readonly validatorHolds = new Map<string, CampaignValidatorHold>();
-  /** Mints each hold's identity, so an answer meant for an earlier hold can never touch a later one. */
-  private holdSequence = 0;
-  /** Mints each authoritative read's sequence; within one hold, only the LATEST read may release it. */
-  private recordReadSequence = 0;
-
-  /** True between the parent's `null` push and the delivery that answers it. */
-  private listReadInFlight = false;
-
-  /**
-   * Bumped on every (project, brief) change; a toggle captures it at dispatch.
-   *
-   * The discriminator for a response that outlives its context. `toggleCampaign`'s response arms
-   * write `toggledEtag`, `toggledStatus`, `toggleError` and the conflicted-id set by campaign id,
-   * and `takeUntilDestroyed` does not fire on a context change — the component stays mounted under
-   * `@case ('optimization')`. So a toggle dispatched against brief A that answers after a switch
-   * to brief B would write A's id into B's state, and a 412 would re-arm the banner for a brief
-   * that was never conflicted. Worse, that id is not in B's list, so no delivery can ever clear
-   * it: the per-row clear only removes ids a delivered row advanced.
-   *
-   * Same shape as `briefCampaignsGeneration` on the parent, and for the same reason — a late
-   * response has to be identified as late rather than prevented.
-   */
-  private contextGeneration = 0;
-
+  private readonly validatorHolds = this.writeState.validatorHolds;
   private monitorSub: Subscription | null = null;
   private keywordsSub: Subscription | null = null;
   private linkedInSub: Subscription | null = null;
@@ -1358,7 +1306,7 @@ export class OptimizationTabComponent implements OnInit {
 
     // Captured at DISPATCH, compared on the response arms. A switch away from this brief while the
     // request is out makes both arms writes about a context that is gone.
-    const dispatchedIn = this.contextGeneration;
+    const dispatchedIn = this.writeState.contextGeneration;
     // Captured at DISPATCH too, and for a different reason than `dispatchedIn`: the toast arm
     // below runs after this component may be gone, so it cannot read `campaign.campaign_name`
     // off a signal or an input at that point without reaching into a destroyed view.
@@ -1404,7 +1352,7 @@ export class OptimizationTabComponent implements OnInit {
           // A response that outlived its context writes nothing. Its campaign id belongs to the
           // abandoned brief, and the maps it would write are keyed by id alone — so the overlay
           // would render against whichever row of the NEW list happens to share that id.
-          if (dispatchedIn !== this.contextGeneration) {
+          if (dispatchedIn !== this.writeState.contextGeneration) {
             return;
           }
           this.togglePending.update((p) => this.omitKeys(p, [campaign.id]));
@@ -1423,8 +1371,8 @@ export class OptimizationTabComponent implements OnInit {
             this.toggledEtag.update((e) => ({ ...e, [campaign.id]: result.etag as string }));
             // Recorded when a list read is already in flight: this validator was minted after
             // that read began, so it outruns whatever the read is about to deliver.
-            if (this.listReadInFlight) {
-              this.etagsWrittenDuringRead.add(campaign.id);
+            if (this.writeState.listReadInFlight) {
+              this.writeState.etagsWrittenDuringRead.add(campaign.id);
             }
           }
         },
@@ -1466,7 +1414,7 @@ export class OptimizationTabComponent implements OnInit {
           // that is not in the new list — so no delivery could ever clear it, because the per-row
           // clear only removes ids a delivered row advanced. That is a permanently latched banner,
           // the exact defect this PR set out to remove.
-          if (dispatchedIn !== this.contextGeneration) {
+          if (dispatchedIn !== this.writeState.contextGeneration) {
             return;
           }
           this.togglePending.update((p) => this.omitKeys(p, [campaign.id]));
@@ -1609,7 +1557,7 @@ export class OptimizationTabComponent implements OnInit {
 
     this.budgetPending.update((p) => ({ ...p, [id]: true }));
     this.budgetOutcome.update((o) => this.omitKeys(o, [id]));
-    const dispatchedIn = this.contextGeneration;
+    const dispatchedIn = this.writeState.contextGeneration;
     const campaignName = campaign.campaign_name;
 
     // `take(1)`, not `takeUntilDestroyed`, for the toggle's reason: a tab switch destroys this
@@ -1631,7 +1579,7 @@ export class OptimizationTabComponent implements OnInit {
       .subscribe({
         next: (result) => {
           this.announceBudgetSuccess(campaignName, result.budget, result.budgetType);
-          if (dispatchedIn !== this.contextGeneration) {
+          if (dispatchedIn !== this.writeState.contextGeneration) {
             return;
           }
           this.budgetPending.update((p) => this.omitKeys(p, [id]));
@@ -1643,15 +1591,15 @@ export class OptimizationTabComponent implements OnInit {
           // this row — another budget change, or a pause — would replay a dead validator and 412.
           if (result.etag) {
             this.toggledEtag.update((e) => ({ ...e, [id]: result.etag as string }));
-            if (this.listReadInFlight) {
-              this.etagsWrittenDuringRead.add(id);
+            if (this.writeState.listReadInFlight) {
+              this.writeState.etagsWrittenDuringRead.add(id);
             }
           }
         },
         error: (err: unknown) => {
           const outcome = campaignBudgetFailureOutcome(err);
           this.announceBudgetFailure(campaignName, outcome);
-          if (dispatchedIn !== this.contextGeneration) {
+          if (dispatchedIn !== this.writeState.contextGeneration) {
             return;
           }
           this.budgetPending.update((p) => this.omitKeys(p, [id]));
@@ -1857,11 +1805,11 @@ export class OptimizationTabComponent implements OnInit {
 
     this.redditEntityPending.update((p) => ({ ...p, [id]: request }));
     this.redditEntityOutcome.update((o) => this.omitKeys(o, [id]));
-    const dispatchedIn = this.contextGeneration;
+    const dispatchedIn = this.writeState.contextGeneration;
     const campaignName = campaign.campaign_name;
     const finish = (outcome: RedditEntityRowOutcome, httpStatus: number, answerEtag: string | null): void => {
       this.announceRedditEntityOutcome(campaignName, request, outcome);
-      if (dispatchedIn !== this.contextGeneration) {
+      if (dispatchedIn !== this.writeState.contextGeneration) {
         return;
       }
       this.redditEntityPending.update((p) => this.omitKeys(p, [id]));
@@ -1871,8 +1819,8 @@ export class OptimizationTabComponent implements OnInit {
       const effect = redditEntityValidatorAfter(outcome.state, httpStatus);
       if (effect === 'adopt' && answerEtag !== null) {
         this.toggledEtag.update((e) => ({ ...e, [id]: answerEtag }));
-        if (this.listReadInFlight) {
-          this.etagsWrittenDuringRead.add(id);
+        if (this.writeState.listReadInFlight) {
+          this.writeState.etagsWrittenDuringRead.add(id);
         }
       } else if (effect === 'conflict') {
         this.conflictedCampaignIds.update((ids) => new Set(ids).add(id));
@@ -1962,12 +1910,12 @@ export class OptimizationTabComponent implements OnInit {
 
     this.adSetPending.update((p) => ({ ...p, [id]: { adSetId: request.adSetId, kind: request.kind, ...(request.ad ? { adId: request.ad.id } : {}) } }));
     this.adSetOutcome.update((o) => this.omitKeys(o, [id]));
-    const dispatchedIn = this.contextGeneration;
+    const dispatchedIn = this.writeState.contextGeneration;
     const campaignName = campaign.campaign_name;
     const verb = request.status === 'PAUSED' ? 'Paused' : 'Resumed';
     const unconfirmed = (message: string): void => {
       this.announceAdSetFailure(campaignName, request, 'unconfirmed', message);
-      if (dispatchedIn !== this.contextGeneration) {
+      if (dispatchedIn !== this.writeState.contextGeneration) {
         return;
       }
       this.adSetPending.update((p) => this.omitKeys(p, [id]));
@@ -2004,7 +1952,7 @@ export class OptimizationTabComponent implements OnInit {
         const already = result.outcome === 'ALREADY_IN_STATE';
         const message = this.adSetSuccessMessage(request, already, verb);
         this.messageService.add({ severity: 'success', summary: `${ad ? 'Ad' : 'Ad set'} changed in ${campaignName}`, detail: message, life: 5000 });
-        if (dispatchedIn !== this.contextGeneration) {
+        if (dispatchedIn !== this.writeState.contextGeneration) {
           return;
         }
         this.adSetPending.update((p) => this.omitKeys(p, [id]));
@@ -2015,8 +1963,8 @@ export class OptimizationTabComponent implements OnInit {
         // etag the next write on this row would replay a dead validator and 412.
         if (result.etag) {
           this.toggledEtag.update((e) => ({ ...e, [id]: result.etag as string }));
-          if (this.listReadInFlight) {
-            this.etagsWrittenDuringRead.add(id);
+          if (this.writeState.listReadInFlight) {
+            this.writeState.etagsWrittenDuringRead.add(id);
           }
         }
       },
@@ -2027,7 +1975,7 @@ export class OptimizationTabComponent implements OnInit {
           return;
         }
         this.announceAdSetFailure(campaignName, request, failure.state, failure.message);
-        if (dispatchedIn !== this.contextGeneration) {
+        if (dispatchedIn !== this.writeState.contextGeneration) {
           return;
         }
         this.adSetPending.update((p) => this.omitKeys(p, [id]));
@@ -2086,7 +2034,7 @@ export class OptimizationTabComponent implements OnInit {
 
     this.bidPending.update((p) => ({ ...p, [id]: true }));
     this.bidOutcome.update((o) => this.omitKeys(o, [id]));
-    const dispatchedIn = this.contextGeneration;
+    const dispatchedIn = this.writeState.contextGeneration;
     const campaignName = campaign.campaign_name;
 
     // `take(1)`, not `takeUntilDestroyed`, for the toggle's reason: a tab switch must not abort a
@@ -2104,7 +2052,7 @@ export class OptimizationTabComponent implements OnInit {
       .subscribe({
         next: (result) => {
           this.announceBidSuccess(campaignName, result.bid);
-          if (dispatchedIn !== this.contextGeneration) {
+          if (dispatchedIn !== this.writeState.contextGeneration) {
             return;
           }
           this.bidPending.update((p) => this.omitKeys(p, [id]));
@@ -2116,15 +2064,15 @@ export class OptimizationTabComponent implements OnInit {
           // The change bumped the row's version upstream; the next write on the row needs this one.
           if (result.etag) {
             this.toggledEtag.update((e) => ({ ...e, [id]: result.etag as string }));
-            if (this.listReadInFlight) {
-              this.etagsWrittenDuringRead.add(id);
+            if (this.writeState.listReadInFlight) {
+              this.writeState.etagsWrittenDuringRead.add(id);
             }
           }
         },
         error: (err: unknown) => {
           const outcome = campaignBidFailureOutcome(err);
           this.announceBidFailure(campaignName, outcome);
-          if (dispatchedIn !== this.contextGeneration) {
+          if (dispatchedIn !== this.writeState.contextGeneration) {
             return;
           }
           this.bidPending.update((p) => this.omitKeys(p, [id]));
@@ -2229,7 +2177,7 @@ export class OptimizationTabComponent implements OnInit {
 
     this.redditTargetingPending.update((p) => ({ ...p, [id]: true }));
     this.redditTargetingOutcome.update((o) => this.omitKeys(o, [id]));
-    const dispatchedIn = this.contextGeneration;
+    const dispatchedIn = this.writeState.contextGeneration;
     const campaignName = row.campaign.campaign_name;
 
     // `take(1)`, not `takeUntilDestroyed`: a tab switch must not abort a write against live spend.
@@ -2254,7 +2202,7 @@ export class OptimizationTabComponent implements OnInit {
           // the ad group's targeting, so every open keyword panel's revision is stale.
           this.negativeKeywordsService.release(projectSlug, id);
           this.keywordTargetingService.invalidateRevision(projectSlug, id);
-          if (dispatchedIn !== this.contextGeneration) {
+          if (dispatchedIn !== this.writeState.contextGeneration) {
             return;
           }
           this.redditTargetingPending.update((p) => this.omitKeys(p, [id]));
@@ -2266,8 +2214,8 @@ export class OptimizationTabComponent implements OnInit {
             if (result.serviceStatus) {
               this.toggledStatus.update((t) => ({ ...t, [id]: result.serviceStatus }));
             }
-            if (this.listReadInFlight) {
-              this.etagsWrittenDuringRead.add(id);
+            if (this.writeState.listReadInFlight) {
+              this.writeState.etagsWrittenDuringRead.add(id);
             }
           }
           this.redditTargetingSaves.update((n) => ({ ...n, [id]: (n[id] ?? 0) + 1 }));
@@ -2285,7 +2233,7 @@ export class OptimizationTabComponent implements OnInit {
           if (outcome.state === 'unconfirmed') {
             this.keywordTargetingService.invalidateRevision(projectSlug, id);
           }
-          if (dispatchedIn !== this.contextGeneration) {
+          if (dispatchedIn !== this.writeState.contextGeneration) {
             return;
           }
           this.redditTargetingPending.update((p) => this.omitKeys(p, [id]));
@@ -2344,7 +2292,7 @@ export class OptimizationTabComponent implements OnInit {
 
     this.linkedInTargetingPending.update((p) => ({ ...p, [id]: true }));
     this.linkedInTargetingOutcome.update((o) => this.omitKeys(o, [id]));
-    const dispatchedIn = this.contextGeneration;
+    const dispatchedIn = this.writeState.contextGeneration;
     const campaignName = campaign.campaign_name;
 
     // `take(1)`, not `takeUntilDestroyed`, for the toggle's reason: a tab switch must not abort a write against live
@@ -2360,7 +2308,7 @@ export class OptimizationTabComponent implements OnInit {
             detail: 'LinkedIn now targets the audience and locations you saved.',
             life: 5000,
           });
-          if (dispatchedIn !== this.contextGeneration) {
+          if (dispatchedIn !== this.writeState.contextGeneration) {
             return;
           }
           this.linkedInTargetingPending.update((p) => this.omitKeys(p, [id]));
@@ -2370,8 +2318,8 @@ export class OptimizationTabComponent implements OnInit {
           // The change bumped the row's version upstream; the next write on the row needs this one.
           if (result.etag) {
             this.toggledEtag.update((e) => ({ ...e, [id]: result.etag as string }));
-            if (this.listReadInFlight) {
-              this.etagsWrittenDuringRead.add(id);
+            if (this.writeState.listReadInFlight) {
+              this.writeState.etagsWrittenDuringRead.add(id);
             }
           }
         },
@@ -2383,7 +2331,7 @@ export class OptimizationTabComponent implements OnInit {
             detail: outcome.message,
             sticky: true,
           });
-          if (dispatchedIn !== this.contextGeneration) {
+          if (dispatchedIn !== this.writeState.contextGeneration) {
             return;
           }
           this.linkedInTargetingPending.update((p) => this.omitKeys(p, [id]));
@@ -2460,7 +2408,7 @@ export class OptimizationTabComponent implements OnInit {
 
     this.schedulePending.update((p) => ({ ...p, [id]: true }));
     this.scheduleOutcome.update((o) => this.omitKeys(o, [id]));
-    const dispatchedIn = this.contextGeneration;
+    const dispatchedIn = this.writeState.contextGeneration;
     const campaignName = campaign.campaign_name;
 
     // `take(1)`, not `takeUntilDestroyed`, for the toggle's reason: a tab switch must not abort a write against live
@@ -2477,7 +2425,7 @@ export class OptimizationTabComponent implements OnInit {
             detail: `The campaign's end date on ${copy.platformName} is ${result.endDate} (UTC).`,
             life: 5000,
           });
-          if (dispatchedIn !== this.contextGeneration) {
+          if (dispatchedIn !== this.writeState.contextGeneration) {
             return;
           }
           this.schedulePending.update((p) => this.omitKeys(p, [id]));
@@ -2491,8 +2439,8 @@ export class OptimizationTabComponent implements OnInit {
           // The change bumped the row's version upstream; the next write on the row needs this one.
           if (result.etag) {
             this.toggledEtag.update((e) => ({ ...e, [id]: result.etag as string }));
-            if (this.listReadInFlight) {
-              this.etagsWrittenDuringRead.add(id);
+            if (this.writeState.listReadInFlight) {
+              this.writeState.etagsWrittenDuringRead.add(id);
             }
           }
         },
@@ -2505,7 +2453,7 @@ export class OptimizationTabComponent implements OnInit {
             detail: outcome.message,
             sticky: true,
           });
-          if (dispatchedIn !== this.contextGeneration) {
+          if (dispatchedIn !== this.writeState.contextGeneration) {
             return;
           }
           this.schedulePending.update((p) => this.omitKeys(p, [id]));
@@ -3495,13 +3443,12 @@ export class OptimizationTabComponent implements OnInit {
    * Called wherever a write on a row settles (campaign toggle, budget, bid, end date, LinkedIn targeting, Meta ad set,
    * Reddit ad group or ad), in the same synchronous step that clears its pending state. Bumps the row's Reddit panel
    * reload token, so an open panel reads its list again and drops an open confirmation: one built on the old list could
-   * otherwise send a stale change (a Clear LFX pause that would now resume a paused entity). A closed panel reads afresh
-   * when opened, so its token is left alone.
+   * otherwise send a stale change (a Clear LFX pause that would now resume a paused entity). Bumped whether or not THIS
+   * tab has the panel open: the write may settle after a tab switch destroyed the tab that sent it, and the token is
+   * shared (`OptimizationWriteStateService`), so a panel the rebuilt tab opened meanwhile re-reads too (#7533). A
+   * closed panel does not read, so the bump costs nothing there.
    */
   private afterRowWriteSettled(campaignId: string): void {
-    if (!this.redditEntitiesPanelOpen()[campaignId]) {
-      return;
-    }
     this.redditEntitiesReload.update((tokens) => ({ ...tokens, [campaignId]: (tokens[campaignId] ?? 0) + 1 }));
   }
 
@@ -3558,10 +3505,15 @@ export class OptimizationTabComponent implements OnInit {
     // baseline they are compared against belong to the abandoned list, and judging the next
     // context's first delivery against them would compare ids across two different briefs.
     toObservable(computed(() => `${this.projectSlug()}\u0000${this.briefId()}`))
-      .pipe(skip(1), takeUntilDestroyed())
-      .subscribe(() => {
+      .pipe(takeUntilDestroyed())
+      .subscribe((context) => {
+        // The write state outlives this tab (#7533), so the context is remembered with it rather than skipped once: the
+        // first (project, brief) and a tab rebuilt for the same one keep it; only leaving it resets.
+        if (!this.writeState.enterContext(context)) {
+          return;
+        }
         // Anything still in flight belongs to the context being abandoned.
-        this.contextGeneration++;
+        this.writeState.contextGeneration++;
         // Cleared HERE rather than left to the late response arms, which now return early: a row
         // stranded at `pending` renders "Working" on a disabled button forever, because the
         // response that would have cleared it belongs to a context that no longer exists.
@@ -3608,10 +3560,10 @@ export class OptimizationTabComponent implements OnInit {
         this.validatorHolds.clear();
         this.targetingPanelOpen.set({});
         this.googleKeywordAddOpen.set({});
-        this.lastDeliveredEtags = {};
-        this.hasDeliveredList = false;
-        this.etagsWrittenDuringRead.clear();
-        this.listReadInFlight = false;
+        this.writeState.lastDeliveredEtags = {};
+        this.writeState.hasDeliveredList = false;
+        this.writeState.etagsWrittenDuringRead.clear();
+        this.writeState.listReadInFlight = false;
       });
 
     toObservable(this.briefCampaigns)
@@ -3620,7 +3572,7 @@ export class OptimizationTabComponent implements OnInit {
         if (rows === null) {
           // The parent has begun a read. Everything written from here until rows land is
           // concurrent with it.
-          this.listReadInFlight = true;
+          this.writeState.listReadInFlight = true;
           // A read that begins after a hold may answer it (if its etag moved), and a Refresh is also
           // the operator's cue to ask campaign-service again for the authoritative row.
           for (const [id, hold] of this.validatorHolds) {
@@ -3629,8 +3581,8 @@ export class OptimizationTabComponent implements OnInit {
           }
           return;
         }
-        const readWasInFlight = this.listReadInFlight;
-        this.listReadInFlight = false;
+        const readWasInFlight = this.writeState.listReadInFlight;
+        this.writeState.listReadInFlight = false;
         // The index releases a hold only when its etag is PAST the one the write was sent with, on a
         // read that began after THIS hold was created (`readStarted` is per hold, so a read begun for
         // an earlier, released hold never answers a newer one). An unchanged — or older — etag may be
@@ -3649,10 +3601,10 @@ export class OptimizationTabComponent implements OnInit {
 
         // The first list is a baseline: there is no prior delivery to compare against, and no
         // stale state behind it to clear.
-        if (!this.hasDeliveredList) {
-          this.hasDeliveredList = true;
-          this.lastDeliveredEtags = delivered;
-          this.etagsWrittenDuringRead.clear();
+        if (!this.writeState.hasDeliveredList) {
+          this.writeState.hasDeliveredList = true;
+          this.writeState.lastDeliveredEtags = delivered;
+          this.writeState.etagsWrittenDuringRead.clear();
           return;
         }
 
@@ -3665,9 +3617,19 @@ export class OptimizationTabComponent implements OnInit {
         // `toggledStatus`; an index that moved since the last delivery but is still older than that
         // etag has not caught up with it, and clearing on it would replace a confirmed "paused"
         // with the index's older "active" and offer Pause on a paused campaign.
+        //
+        // An unchanged etag still counts as advanced when it is provably NEWER by version than the
+        // cached validator. A write that answers after a rebuilt tab already took a newer list as its
+        // baseline (list "5" first, then the write's "4") caches an obsolete validator; without this,
+        // every later refresh at "5" would match the baseline and never clear it (#7533).
         const cachedEtags = this.toggledEtag();
         const advanced = rows
-          .filter((row) => row.etag !== undefined && row.etag !== this.lastDeliveredEtags[row.id] && !this.indexedEtagIsBehind(row.etag, cachedEtags[row.id]))
+          .filter(
+            (row) =>
+              row.etag !== undefined &&
+              (row.etag !== this.writeState.lastDeliveredEtags[row.id] || this.indexedEtagIsAhead(row.etag, cachedEtags[row.id])) &&
+              !this.indexedEtagIsBehind(row.etag, cachedEtags[row.id])
+          )
           .map((row) => row.id);
         // MERGED over the previous baseline rather than replacing it, so a row this delivery
         // OMITTED keeps the etag it was last seen at.
@@ -3683,12 +3645,16 @@ export class OptimizationTabComponent implements OnInit {
         // Keyed on the union, so a row that genuinely disappears keeps a harmless stale entry
         // rather than corrupting the next comparison; `conflictedCampaignIds` is what tracks
         // whether it still matters, and the absence rule below already prunes that.
-        this.lastDeliveredEtags = { ...this.lastDeliveredEtags, ...delivered };
+        this.writeState.lastDeliveredEtags = { ...this.writeState.lastDeliveredEtags, ...delivered };
         // A row whose validator was minted while this very read was in flight keeps it: the write
         // that produced it is newer than the read, so the indexed etag is the older of the two.
-        const concurrent = this.etagsWrittenDuringRead;
-        this.etagsWrittenDuringRead = new Set<string>();
-        const superseded = readWasInFlight ? advanced.filter((id) => !concurrent.has(id)) : advanced;
+        const concurrent = this.writeState.etagsWrittenDuringRead;
+        this.writeState.etagsWrittenDuringRead = new Set<string>();
+        // ...unless the index is provably PAST that validator by version. Then the read is newer than the write, whatever
+        // the marker says: the marker can be stale when a read finished while the tab was gone (#7533), and keeping the
+        // older validator over a newer baseline would leave it there for good.
+        const newerThanCached = new Set(rows.filter((row) => this.indexedEtagIsAhead(row.etag, cachedEtags[row.id])).map((row) => row.id));
+        const superseded = readWasInFlight ? advanced.filter((id) => !concurrent.has(id) || newerThanCached.has(id)) : advanced;
 
         if (superseded.length > 0) {
           this.clearConflictStateFor(superseded);
@@ -3916,6 +3882,10 @@ export class OptimizationTabComponent implements OnInit {
    * digit and are then not valid CSS id selectors. `afterNextRender` never runs on the server.
    */
   private focusAfterRender(elementId: string): void {
+    // A write can settle after a tab switch destroyed this tab (#7533); there is no view left to focus.
+    if (this.destroyRef.destroyed) {
+      return;
+    }
     afterNextRender(
       () => {
         this.document.getElementById(elementId)?.focus();
@@ -4107,11 +4077,11 @@ export class OptimizationTabComponent implements OnInit {
       return;
     }
     this.budgetPacing.update((p) => ({ ...p, [id]: 'pending' }));
-    const askedIn = this.contextGeneration;
+    const askedIn = this.writeState.contextGeneration;
     readCampaignBudgetPacing(this.campaignService.getCampaignSettings(this.projectSlug(), this.briefId(), id))
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((pacing) => {
-        if (askedIn === this.contextGeneration) {
+        if (askedIn === this.writeState.contextGeneration) {
           this.budgetPacing.update((p) => ({ ...p, [id]: pacing }));
         }
       });
@@ -4351,7 +4321,7 @@ export class OptimizationTabComponent implements OnInit {
    * `preWriteEtag` is the etag the write was sent with: the index releases the hold only past it.
    */
   private holdUnknownValidator(campaignId: string, preWriteEtag: string): void {
-    this.validatorHolds.set(campaignId, { id: ++this.holdSequence, preWriteEtag, readStarted: false, latestRead: 0 });
+    this.validatorHolds.set(campaignId, { id: ++this.writeState.holdSequence, preWriteEtag, readStarted: false, latestRead: 0 });
     this.conflictedCampaignIds.update((ids) => {
       const next = new Set(ids);
       next.add(campaignId);
@@ -4371,9 +4341,9 @@ export class OptimizationTabComponent implements OnInit {
       return;
     }
     // Captured at START: which hold this read is for, and its place among that hold's reads.
-    const askedIn = this.contextGeneration;
+    const askedIn = this.writeState.contextGeneration;
     const holdId = hold.id;
-    const readId = ++this.recordReadSequence;
+    const readId = ++this.writeState.recordReadSequence;
     hold.latestRead = readId;
     this.campaignService
       .getCampaignRecord(this.projectSlug(), this.briefId(), campaignId)
@@ -4385,7 +4355,7 @@ export class OptimizationTabComponent implements OnInit {
           // Ignored unless it answers the hold it was started for, and is that hold's LATEST read: an
           // older or overlapping read may carry an older etag, and a hold released and replaced since
           // is a different hold with a different pre-write etag.
-          if (askedIn !== this.contextGeneration || current?.id !== holdId || current.latestRead !== readId || result?.campaign?.id !== campaignId) {
+          if (askedIn !== this.writeState.contextGeneration || current?.id !== holdId || current.latestRead !== readId || result?.campaign?.id !== campaignId) {
             return;
           }
           if (typeof etag === 'string' && etag !== '') {
@@ -4417,8 +4387,8 @@ export class OptimizationTabComponent implements OnInit {
       if (status !== null) {
         this.toggledStatus.update((statuses) => ({ ...statuses, [campaignId]: status }));
       }
-      if (this.listReadInFlight) {
-        this.etagsWrittenDuringRead.add(campaignId);
+      if (this.writeState.listReadInFlight) {
+        this.writeState.etagsWrittenDuringRead.add(campaignId);
       }
     } else {
       this.toggledEtag.update((etags) => this.omitKeys(etags, [campaignId]));
@@ -4465,6 +4435,13 @@ export class OptimizationTabComponent implements OnInit {
     const indexedVersion = campaignEtagVersion(indexed);
     const confirmedVersion = campaignEtagVersion(confirmed);
     return indexedVersion !== null && confirmedVersion !== null && indexedVersion < confirmedVersion;
+  }
+
+  /** Whether an indexed etag is provably NEWER than a validator this session confirmed. Unorderable is not ahead. */
+  private indexedEtagIsAhead(indexed: string | undefined, confirmed: string | undefined): boolean {
+    const indexedVersion = campaignEtagVersion(indexed);
+    const confirmedVersion = campaignEtagVersion(confirmed);
+    return indexedVersion !== null && confirmedVersion !== null && indexedVersion > confirmedVersion;
   }
 
   private bumpAdSetsReload(campaignId: string): void {

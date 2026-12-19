@@ -8,8 +8,7 @@ import type { CampaignLeverUnconfirmedOutcome } from '../interfaces/campaign-opt
 // read `GET .../reddit-entities` (#911). Behind campaign-service's `REDDIT_ENTITY_STATUS_ENABLED` and this app's
 // `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ENTITY_STATUS`.
 //
-// Not re-exported from the constants barrel: it is campaign-only, so the campaigns screens and the server deep-import it
-// and it stays out of the initial bundle.
+// Deep-imported by convention, not re-exported from the constants barrel (historical; see package-architecture.md § "Shared files have no import-time side effects").
 
 /** The only platform these levers serve. */
 export const REDDIT_ENTITY_STATUS_PLATFORM = 'reddit-ads';

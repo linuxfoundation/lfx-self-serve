@@ -5,8 +5,8 @@ import { MAX_NEGATIVE_KEYWORD_TEXT_LENGTH } from '../constants/campaign.constant
 import { redditKeywordFoldKey } from './campaign-reddit-keyword-add.utils';
 import { redditKeywordEntry } from './campaign-reddit-keywords.utils';
 
-// The text rules of a Reddit negative keyword (cs#901), apart from the create rules in campaign-reddit-negative-keywords.utils:
-// the stored-draft restore reads these on the eager path, so they stay small and the create rules stay in the lazy chunk.
+// The text rules of a Reddit negative keyword (cs#901), apart from the create rules in campaign-reddit-negative-keywords.utils,
+// so the stored-draft restore reads only these.
 
 /**
  * The characters campaign-service's Reddit negatives take (`microsoft.NormalizeNegativeKeywordText`, which
