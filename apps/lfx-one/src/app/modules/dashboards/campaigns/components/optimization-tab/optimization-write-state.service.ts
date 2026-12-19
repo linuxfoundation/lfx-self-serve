@@ -36,7 +36,7 @@ import type {
  *
  * Only the write state lives here: the row locks (`*Pending`), the kept outcomes, the confirmed
  * overlays and validators, the conflicted rows and validator holds, and the bookkeeping that judges a
- * list refresh against them. Which editor or panel is open, reads and reload tokens stay on the tab.
+ * list refresh against them, and the panels' reload tokens. Which editor or panel is open, and reads, stay on the tab.
  *
  * The tab resets it on a (project, brief) change, as before, through `enterContext`: the context is
  * remembered here, so a tab rebuilt for a different project or brief drops the old context's state
@@ -65,6 +65,11 @@ export class OptimizationWriteStateService {
   public readonly redditTargetingSaves = signal<Partial<Record<string, number>>>({});
   public readonly redditEntityOutcome = signal<Partial<Record<string, RedditEntityRowOutcome>>>({});
   public readonly adSetOutcome = signal<Partial<Record<string, MetaAdSetToggleOutcome>>>({});
+
+  // Reload tokens of the Reddit entity and Meta ad-set panels: a write that settles after a tab switch must still make
+  // the panel the rebuilt tab shows re-read, so the token is shared rather than the sending tab's.
+  public readonly redditEntitiesReload = signal<Partial<Record<string, number>>>({});
+  public readonly adSetsReload = signal<Partial<Record<string, number>>>({});
 
   // Confirmed overlays and validators.
   public readonly confirmedBudget = signal<Partial<Record<string, CampaignBudgetChange>>>({});

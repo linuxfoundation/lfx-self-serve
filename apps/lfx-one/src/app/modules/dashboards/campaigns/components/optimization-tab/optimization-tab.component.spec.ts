@@ -6228,6 +6228,31 @@ describe('OptimizationTabComponent — write state across a tab switch (#7533)',
     rebuilt.detectChanges();
     expect(toggle(rebuilt).disabled).toBe(false);
     expect(TestBed.inject(OptimizationWriteStateService).toggledEtag()['c-1']).toBe('"4"');
+    // The shared panel token moves too, so an entity panel the rebuilt tab opened meanwhile re-reads.
+    expect(TestBed.inject(OptimizationWriteStateService).redditEntitiesReload()['c-1']).toBe(1);
+  });
+
+  it('lets a provably newer list supersede a validator a read-in-flight marker kept, after the tab was gone', () => {
+    const response = new Subject<unknown>();
+    updateCampaignStatus.mockReturnValue(response);
+    const first = mount();
+    toggle(first).click();
+    // The parent begins a re-read, then the operator leaves the tab before the toggle answers.
+    first.componentRef.setInput('briefCampaigns', null);
+    first.detectChanges();
+    first.destroy();
+    response.next({ platform: 'google-ads', campaignId: 'c-1', newStatus: 'PAUSED', success: true, serviceStatus: 'paused', etag: '"4"' });
+    response.complete();
+    const state = TestBed.inject(OptimizationWriteStateService);
+    expect(state.toggledEtag()['c-1']).toBe('"4"');
+
+    const rebuilt = TestBed.createComponent(OptimizationTabComponent);
+    rebuilt.componentRef.setInput('projectSlug', 'tlf');
+    rebuilt.componentRef.setInput('briefId', 'b-1');
+    rebuilt.componentRef.setInput('briefCampaigns', [{ ...doc(), status: 'paused', etag: '"5"' }]);
+    rebuilt.detectChanges();
+
+    expect(state.toggledEtag()['c-1']).toBeUndefined();
   });
 
   it('keeps a 412 conflict for the same brief, and drops it for another', () => {

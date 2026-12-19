@@ -549,13 +549,13 @@ export class OptimizationTabComponent implements OnInit {
   protected readonly redditEntitiesPanelOpen = signal<Record<string, boolean>>({});
   protected readonly redditEntityPending = this.writeState.redditEntityPending;
   protected readonly redditEntityOutcome = this.writeState.redditEntityOutcome;
-  protected readonly redditEntitiesReload = signal<Partial<Record<string, number>>>({});
+  protected readonly redditEntitiesReload = this.writeState.redditEntitiesReload;
   /** The ad-set change in flight (which ad set, which action), per campaign id. One per campaign at a time. */
   protected readonly adSetPending = this.writeState.adSetPending;
   /** How the campaign's last ad-set change ended; replaced when a new one is dispatched. */
   protected readonly adSetOutcome = this.writeState.adSetOutcome;
   /** Bumped per campaign after every ad-set change, confirmed or not, so its panel re-reads the ad sets. */
-  protected readonly adSetsReload = signal<Partial<Record<string, number>>>({});
+  protected readonly adSetsReload = this.writeState.adSetsReload;
 
   /** Bumped by Refresh to re-read the Microsoft keyword table, which owns its own read. */
   protected readonly microsoftKeywordsReload = signal(0);
@@ -3383,13 +3383,12 @@ export class OptimizationTabComponent implements OnInit {
    * Called wherever a write on a row settles (campaign toggle, budget, bid, end date, LinkedIn targeting, Meta ad set,
    * Reddit ad group or ad), in the same synchronous step that clears its pending state. Bumps the row's Reddit panel
    * reload token, so an open panel reads its list again and drops an open confirmation: one built on the old list could
-   * otherwise send a stale change (a Clear LFX pause that would now resume a paused entity). A closed panel reads afresh
-   * when opened, so its token is left alone.
+   * otherwise send a stale change (a Clear LFX pause that would now resume a paused entity). Bumped whether or not THIS
+   * tab has the panel open: the write may settle after a tab switch destroyed the tab that sent it, and the token is
+   * shared (`OptimizationWriteStateService`), so a panel the rebuilt tab opened meanwhile re-reads too (#7533). A
+   * closed panel does not read, so the bump costs nothing there.
    */
   private afterRowWriteSettled(campaignId: string): void {
-    if (!this.redditEntitiesPanelOpen()[campaignId]) {
-      return;
-    }
     this.redditEntitiesReload.update((tokens) => ({ ...tokens, [campaignId]: (tokens[campaignId] ?? 0) + 1 }));
   }
 
@@ -3583,7 +3582,11 @@ export class OptimizationTabComponent implements OnInit {
         // that produced it is newer than the read, so the indexed etag is the older of the two.
         const concurrent = this.writeState.etagsWrittenDuringRead;
         this.writeState.etagsWrittenDuringRead = new Set<string>();
-        const superseded = readWasInFlight ? advanced.filter((id) => !concurrent.has(id)) : advanced;
+        // ...unless the index is provably PAST that validator by version. Then the read is newer than the write, whatever
+        // the marker says: the marker can be stale when a read finished while the tab was gone (#7533), and keeping the
+        // older validator over a newer baseline would leave it there for good.
+        const newerThanCached = new Set(rows.filter((row) => this.indexedEtagIsAhead(row.etag, cachedEtags[row.id])).map((row) => row.id));
+        const superseded = readWasInFlight ? advanced.filter((id) => !concurrent.has(id) || newerThanCached.has(id)) : advanced;
 
         if (superseded.length > 0) {
           this.clearConflictStateFor(superseded);
@@ -4364,6 +4367,13 @@ export class OptimizationTabComponent implements OnInit {
     const indexedVersion = campaignEtagVersion(indexed);
     const confirmedVersion = campaignEtagVersion(confirmed);
     return indexedVersion !== null && confirmedVersion !== null && indexedVersion < confirmedVersion;
+  }
+
+  /** Whether an indexed etag is provably NEWER than a validator this session confirmed. Unorderable is not ahead. */
+  private indexedEtagIsAhead(indexed: string | undefined, confirmed: string | undefined): boolean {
+    const indexedVersion = campaignEtagVersion(indexed);
+    const confirmedVersion = campaignEtagVersion(confirmed);
+    return indexedVersion !== null && confirmedVersion !== null && indexedVersion > confirmedVersion;
   }
 
   private bumpAdSetsReload(campaignId: string): void {
