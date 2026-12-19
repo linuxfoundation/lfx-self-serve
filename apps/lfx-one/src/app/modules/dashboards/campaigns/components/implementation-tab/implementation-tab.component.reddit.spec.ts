@@ -302,6 +302,14 @@ describe('ImplementationTabComponent reddit budget gate', () => {
     c['redditBidStrategy'].set({ strategy: 'targetCost', amount: null });
     expect(c['buildCreateRequest'](['reddit-ads']).redditConfig.bidding).toEqual({ strategy: 'automatic' });
     expect(canSubmit()).toBe(false);
+
+    // A change is saved to the draft at once, and so is clearing it, so a tab switch neither loses nor restores it.
+    const drafts: Record<string, unknown>[] = [];
+    fixture.componentInstance.draftChange.subscribe((d) => drafts.push(d as unknown as Record<string, unknown>));
+    c['onRedditBidStrategyChange']({ strategy: 'costCap', amount: 3 });
+    expect(drafts.at(-1)?.['redditBidStrategy']).toEqual({ strategy: 'costCap', amount: 3 });
+    c['onRedditBidStrategyChange']({ strategy: null, amount: null });
+    expect(drafts.at(-1)?.['redditBidStrategy']).toBeUndefined();
   });
 
   it('strips an r/ prefix so the preview matches what dispatches', () => {

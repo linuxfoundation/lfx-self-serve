@@ -5078,6 +5078,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditConversionEventEnabled: false,
       redditTargetingExclusionsEnabled: false,
       redditSubCountryGeoEnabled: false,
+      redditBidStrategiesEnabled: false,
       googleGeoTargetTypeEnabled: false,
       redditTargetingResolutionEnabled: false,
       redditPlacementsEnabled: false,
@@ -5867,7 +5868,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     }
   });
 
-  /** Reddit placements, budget type and pixel list (#6108 row 5), one ad per variant (row 6), regions, cities and DMAs (row 7), and demographics (row 9), and Google's location targeting mode (#6557): the cutover and each one's own flag. */
+  /** Reddit placements, budget type and pixel list (#6108 row 5), one ad per variant (row 6), regions, cities and DMAs (row 7), and demographics (row 9), Google's location targeting mode (#6557), and Reddit target cost and cost cap (#7480): the cutover and each one's own flag. */
   it.each([
     ['redditSubCountryGeoEnabled', ServerFeatureFlag.CampaignServiceRedditSubCountryGeo],
     ['googleGeoTargetTypeEnabled', ServerFeatureFlag.CampaignServiceGoogleGeoTargetType],
@@ -5876,6 +5877,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     ['redditDemographicsEnabled', ServerFeatureFlag.CampaignServiceRedditGenderLanguageDayparting],
     ['redditPixelListEnabled', ServerFeatureFlag.CampaignServiceRedditPixelList],
     ['redditAdPerVariantEnabled', ServerFeatureFlag.CampaignServiceRedditAdPerVariant],
+    ['redditBidStrategiesEnabled', ServerFeatureFlag.CampaignServiceRedditBidStrategies],
   ] as const)('reports %s from the cutover and %s', async (field, own) => {
     const read = async (cutover: boolean, enabled: boolean): Promise<boolean | undefined> => {
       isServerFeatureEnabled.mockImplementation((flag: unknown) => (flag === own ? enabled : cutover));
@@ -6169,6 +6171,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditConversionEventEnabled: false,
       redditTargetingExclusionsEnabled: false,
       redditSubCountryGeoEnabled: false,
+      redditBidStrategiesEnabled: false,
       googleGeoTargetTypeEnabled: false,
       redditTargetingResolutionEnabled: false,
       redditPlacementsEnabled: false,

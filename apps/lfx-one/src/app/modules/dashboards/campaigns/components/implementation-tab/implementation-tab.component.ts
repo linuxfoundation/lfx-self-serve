@@ -7492,6 +7492,12 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
+  /** A target cost or cost cap change (#7480): saved to the draft at once, so a tab switch keeps it, or keeps it cleared. */
+  protected onRedditBidStrategyChange(bidStrategy: RedditBidStrategyDraft): void {
+    this.redditBidStrategy.set(bidStrategy);
+    this.emitDraft();
+  }
+
   /** Back to every gender, every language, any time: the way past a {@link redditDemographicsBlock}, whose editor is hidden. */
   protected removeRedditDemographics(): void {
     this.onRedditDemographicsChange(emptyRedditDemographicsDraft());

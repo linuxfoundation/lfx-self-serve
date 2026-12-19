@@ -99,7 +99,22 @@ describe('redditBidStrategyFromDraft', () => {
 });
 
 describe('the create route (redditCreateConfigRefusal)', () => {
-  const can = (bidStrategies: boolean) => ({ bidding: true, bidStrategies }) as RedditCreateConfigCapabilities;
+  /** Every capability off but bidding, so only the bid-strategy flag decides. */
+  const can = (bidStrategies: boolean): RedditCreateConfigCapabilities => ({
+    bidding: true,
+    bidStrategies,
+    conversionEvent: false,
+    customAudiences: false,
+    targetingExclusions: false,
+    subCountryGeo: false,
+    placements: false,
+    demographics: false,
+    budgetType: false,
+    video: false,
+    imageAsset: false,
+    adPerVariant: false,
+    conversionPixel: false,
+  });
 
   it.each<[string, boolean, string | null]>([
     ['refuses targetCost while the flag is off', false, 'redditConfig.bidding'],
