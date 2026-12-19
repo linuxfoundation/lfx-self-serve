@@ -83,6 +83,8 @@ With **Microsoft Advertising** selected, **Create Campaign** waits while the pag
 
 On **Optimize**, select **Ad sets** on a Meta campaign to list its ad sets, and **Show ads** on an ad set to list its ads. Each ad has its own **Pause** or **Resume**, beside the ad set's. Any ad can be paused here, but only the ads of the ad set created from LFX Self Serve can be resumed here; resume any other ad in Meta Ads Manager. In that ad set, an ad you pause here is tagged **Deliberately paused**. If LFX can't confirm a change, it reads the ads again. Before you try again, check the ad's status and its **Deliberately paused** tag. If the tag is wrong, use **Pause again (record)** or **Resume again (clear record)**. While the ads are being read again, their buttons are unavailable.
 
+Each ad in that list also shows how Meta treats it. An ad Meta's review disapproved is tagged **Disapproved**, with the reasons Meta gives and what to do: edit the ad to meet Meta's advertising standards and resubmit it, or request another review, in Meta Ads Manager. An ad still in review is tagged **In review**. An ad Meta reports with delivery issues is tagged **Delivery issues**, with Meta's description of the issue. The **Rankings** column shows Meta's **Quality**, **Engagement** and **Conversion** rankings, which compare the ad with ads competing for the same audience: **Above average**, **Average**, or **Below average** with the bottom 35%, 20% or 10%. Meta ranks an ad only once it has enough impressions, so a new or small ad reads **Not ranked**.
+
 On **Optimize** and in **Monitor**, a paused X campaign created from LFX Self Serve can be resumed there, like a campaign on any other platform. A campaign brought in from X Ads Manager can be paused here; to resume it, use X Ads Manager.
 
 In **Monitor**, the **7d** to **90d** period buttons are above every platform's panel, not only Google Ads', and the period you pick applies to whichever platform you select. The LinkedIn, Reddit, Meta, Microsoft Advertising and X campaign tables also show **CPC** (spend divided by clicks) and **CPM** (spend per 1,000 impressions), worked out from the spend, clicks and impressions in the same row. Either reads **—** when there are no clicks or impressions to divide by, or when the ad account's currency is unknown: on Microsoft Advertising and X, and on a LinkedIn, Meta or Reddit account read through its connection, when the account's currency is not reported.
@@ -111,6 +113,14 @@ In the Reddit campaign table on **Monitor**, a campaign with ads Reddit's review
 - **In review** (blue): no ad was rejected, but some are still in Reddit's review.
 
 A campaign with nothing rejected or in review has no badge, and neither does one whose ad review LFX did not read.
+
+In the Meta campaign table on **Monitor**, an active campaign whose ads Meta's review disapproved, still holds, or reports with delivery issues has a badge under its name:
+
+- **Ads disapproved** (red): Meta's review disapproved some of the campaign's ads. The line says how many, how many more are still in review, and the reasons Meta gives. Fix the ads in Meta Ads Manager, or request another review.
+- **In review** (blue): no ad was disapproved, but some are still in Meta's review.
+- **Delivery issues** (amber): Meta reports delivery issues on some of the campaign's ads, with Meta's description, or on the campaign itself.
+
+A campaign with none of these has no badge, and neither does one whose ad review LFX did not read. The same issues appear as action items on **Optimize**.
 
 Reddit's audience breakdown on **Monitor** has four views above the table. **Gender, country, community** is the default. **Placement, region, DMA** shows where the ads ran: in the feed or on comment pages, and by US state or UK country and US designated market area. **Interests** shows Reddit's interest categories. **Daily trend** shows one row per UTC day with delivery in the period, oldest first; a day with no delivery is left out rather than shown as 0. If a view is not turned on for your environment, the panel says Reddit audience insights aren't available instead.
 
