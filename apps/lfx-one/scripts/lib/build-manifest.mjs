@@ -22,6 +22,9 @@ const MANIFEST_SCHEMA_VERSION = 1;
  * coverage check (T051) catches drift between the markdown source tree and
  * the manifest.
  */
+/** Mirrors `DOCS_VARIANT_FLAGS` (topic and flag) for the same reason; `build-manifest.spec.mjs` fails if they drift. */
+export const DOCS_VARIANT_FLAG_TOPICS = [{ topic: 'meetings', flag: 'meetings-redesign' }];
+
 const DOCS_TAXONOMY_ORDER = [
   'dashboards',
   'meetings',
@@ -153,6 +156,9 @@ export function buildDocsManifest({ records }) {
     const base = partialArticles.get(article.slug);
     if (!base) {
       throw new Error(`${record.sourcePath}: variant has no index.md beside it`);
+    }
+    if (!DOCS_VARIANT_FLAG_TOPICS.some((entry) => entry.flag === record.variantFlag && entry.topic === article.topic)) {
+      warnings.push(`${record.sourcePath}: flag "${record.variantFlag}" is not in DOCS_VARIANT_FLAGS for topic "${article.topic}", so this variant is never shown`);
     }
     const { title, description, bodyHtml, headings, lastUpdated } = article;
     base.variants = [...(base.variants ?? []), { flag: record.variantFlag, title, description, bodyHtml, headings, lastUpdated }];

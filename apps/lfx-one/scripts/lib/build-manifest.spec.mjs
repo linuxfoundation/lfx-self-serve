@@ -3,7 +3,9 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { buildDocsManifest } from './build-manifest.mjs';
+import { DOCS_VARIANT_FLAGS } from '@lfx-one/shared/constants';
+
+import { buildDocsManifest, DOCS_VARIANT_FLAG_TOPICS } from './build-manifest.mjs';
 
 const record = (slug, body, extra = {}) => ({
   sourcePath: `docs/user/${slug}/index.md`,
@@ -39,6 +41,23 @@ describe('buildDocsManifest variants', () => {
     expect(article.variants[0].bodyHtml).toContain('New dashboard');
     expect(manifest.topics.find((topic) => topic.slug === 'meetings').articleSlugs).toEqual(['meetings', 'meetings/dashboard']);
     expect(manifest.articles['meetings'].variants).toBeUndefined();
+  });
+
+  it('warns about a variant whose flag is not listed for its topic', () => {
+    const { warnings } = buildDocsManifest({
+      records: [
+        record('meetings/dashboard', 'Dashboard'),
+        record('meetings/dashboard', 'Typo', { sourcePath: 'docs/user/meetings/dashboard/index.meetings-redesing.md', variantFlag: 'meetings-redesing' }),
+      ],
+    });
+
+    expect(warnings).toContain(
+      'docs/user/meetings/dashboard/index.meetings-redesing.md: flag "meetings-redesing" is not in DOCS_VARIANT_FLAGS for topic "meetings", so this variant is never shown'
+    );
+  });
+
+  it('mirrors DOCS_VARIANT_FLAGS from the shared constants', () => {
+    expect(DOCS_VARIANT_FLAG_TOPICS).toEqual(DOCS_VARIANT_FLAGS.map(({ topic, flag }) => ({ topic, flag })));
   });
 
   it('fails the build for a variant with no index.md beside it', () => {
