@@ -7,6 +7,10 @@ import {
   LINKEDIN_SCHEDULE_UPDATE_CS_DISABLED_MESSAGE,
   LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED,
   LINKEDIN_SCHEDULE_UPDATE_VERIFY_ADVICE,
+  REDDIT_SCHEDULE_UPDATE_CONFLICT_MESSAGE,
+  REDDIT_SCHEDULE_UPDATE_CS_DISABLED_MESSAGE,
+  REDDIT_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED,
+  REDDIT_SCHEDULE_UPDATE_VERIFY_ADVICE,
 } from '@lfx-one/shared/constants';
 import { describe, expect, it } from 'vitest';
 
@@ -59,5 +63,32 @@ describe('linkedInScheduleUpdateFailureOutcome', () => {
     ['a gateway page', httpError(504, '<html>Gateway Timeout</html>'), { state: 'unconfirmed', message: LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED }],
   ])('%s', (_label, error, expected) => {
     expect(linkedInScheduleUpdateFailureOutcome(error)).toEqual(expected);
+  });
+
+  // #7515: the same states for Reddit, in Reddit's words.
+  const REDDIT_GATE_OFF =
+    'the requested end date is not accepted: Reddit end-date updates are disabled on this deployment (REDDIT_SCHEDULE_UPDATE_ENABLED is not "true"); ask an operator to set it, or change the end date in Reddit Ads Manager';
+  const REDDIT_UNCONFIRMED =
+    "the campaign end date change is unconfirmed — it may or may not have been applied (on Reddit, possibly to only some of the campaign and its ad groups); verify the end date in the ad platform's own manager before retrying";
+  it.each<[string, HttpErrorResponse, { state: string; message: string }]>([
+    ['a 412', httpError(412, { error: 'etag mismatch', code: 'PRECONDITION_FAILED' }), { state: 'conflict', message: REDDIT_SCHEDULE_UPDATE_CONFLICT_MESSAGE }],
+    [
+      "Reddit's gate-off 400",
+      httpError(400, { error: REDDIT_GATE_OFF, code: 'BAD_REQUEST' }),
+      { state: 'failed', message: REDDIT_SCHEDULE_UPDATE_CS_DISABLED_MESSAGE },
+    ],
+    [
+      'a partially applied 503, whose own advice is kept',
+      httpError(503, { error: REDDIT_UNCONFIRMED, code: 'SERVICE_UNAVAILABLE' }),
+      { state: 'unconfirmed', message: `T${REDDIT_UNCONFIRMED.slice(1)}.` },
+    ],
+    [
+      'a 500 without advice',
+      httpError(500, { error: 'Internal server error', code: 'INTERNAL_ERROR' }),
+      { state: 'unconfirmed', message: `Internal server error. ${REDDIT_SCHEDULE_UPDATE_VERIFY_ADVICE}` },
+    ],
+    ['a gateway page', httpError(504, '<html>Gateway Timeout</html>'), { state: 'unconfirmed', message: REDDIT_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED }],
+  ])('Reddit: %s', (_label, error, expected) => {
+    expect(linkedInScheduleUpdateFailureOutcome(error, 'reddit-ads')).toEqual(expected);
   });
 });

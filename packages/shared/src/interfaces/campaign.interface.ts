@@ -61,6 +61,7 @@ import type {
   TWITTER_GOAL_WEBSITE_CONVERSIONS,
 } from '../constants/campaign.constants';
 import type { KeywordTargetingPlatform, MetaAdSetCampaignEligibility } from './campaign-optimize.interface';
+import type { CampaignSchedulePlatform } from './campaign-schedule-update.interface';
 
 // ---------------------------------------------------------------------------
 // Platform & Phase
@@ -10888,12 +10889,17 @@ export interface CampaignRow {
   bidUnavailableReason: string;
   /** Why an available bid editor cannot submit RIGHT NOW (stale validator, another write in flight), or `''`. */
   bidBlockedReason: string;
-  /** Whether the row shows **Change end date** at all (#7462): LinkedIn campaigns, while the deployment turns it on. */
-  linkedInScheduleOffered: boolean;
-  /** Why that control is disabled (`linkedInScheduleUpdateUnavailableReason`) when offered but not available, else `''`. */
-  linkedInScheduleUnavailableReason: string;
+  /**
+   * The platform whose **Change end date** the row shows (`campaignScheduleUpdatePlatform`): LinkedIn (#7462) or Reddit
+   * (#7515) campaigns, each while the deployment turns it on; `null` when the row shows none.
+   */
+  schedulePlatform: CampaignSchedulePlatform | null;
+  /** The short key in the end-date control's DOM ids and `data-testid`s (`li` for LinkedIn, `rd` for Reddit), or `''`. */
+  scheduleDomKey: string;
+  /** Why that control is disabled (`campaignScheduleUpdateUnavailableReason`) when offered but not available, else `''`. */
+  scheduleUnavailableReason: string;
   /** Why an open end-date panel cannot submit RIGHT NOW (stale validator, another write in flight), or `''`. */
-  linkedInScheduleBlockedReason: string;
+  scheduleBlockedReason: string;
   /** Whether the row shows the negative-keyword control at all: Google Ads, Microsoft Advertising, Reddit and X campaigns (`NEGATIVE_KEYWORD_CAMPAIGN_PLATFORMS`). */
   negativeKeywordsOffered: boolean;
   /** Whether that control can be used (the campaign exists on the platform and is not deleted). */
@@ -11507,6 +11513,13 @@ export interface CampaignListResult {
    * `LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED`. Optional, so a BFF that predates it reads as off.
    */
   linkedInScheduleUpdateEnabled?: boolean;
+  /**
+   * Whether Reddit rows on the Optimize tab offer **Change end date** (#7515):
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SCHEDULE_UPDATE`, which follows campaign-service's own
+   * `REDDIT_SCHEDULE_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#903). Optional, so a BFF that predates it
+   * reads as off.
+   */
+  redditScheduleUpdateEnabled?: boolean;
   /**
    * Whether a Reddit row's keyword-targeting panel on the Optimize tab offers **Add keywords** (#7495):
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_KEYWORD_ADD`, which follows campaign-service's own `REDDIT_KEYWORD_ADD_ENABLED`

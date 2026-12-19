@@ -46,6 +46,7 @@ import {
 import { linkedInConfigNamesLeadGenForm, linkedInLeadForms, linkedInLeadGenRefusal } from '@lfx-one/shared/utils/campaign-linkedin-lead-gen.utils';
 import { linkedInConfigNamesConversions, linkedInConversionRules, linkedInObjectiveRefusal } from '@lfx-one/shared/utils/campaign-linkedin-objective.utils';
 import { linkedInScheduleEndDateShapeRefusal } from '@lfx-one/shared/utils/campaign-linkedin-schedule-update.utils';
+import { isCampaignSchedulePlatform } from '@lfx-one/shared/utils/campaign-schedule-update.utils';
 import { linkedInTargetingNamesSegments, linkedInTargetingRefusal } from '@lfx-one/shared/utils/campaign-linkedin-targeting.utils';
 import { linkedInTargetingUpdateGeoUrns, linkedInTargetingUpdateRefusal } from '@lfx-one/shared/utils/campaign-linkedin-targeting-update.utils';
 import { redditCreateConfigRefusal } from '@lfx-one/shared/utils/campaign-reddit-create.utils';
@@ -516,6 +517,8 @@ import {
   NEWSLETTER_BODY_IMAGE_LIMIT,
   CAMPAIGN_ABANDON_NOT_SERVED_CODE,
   CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE,
+  LINKEDIN_SCHEDULE_UPDATE_PLATFORM,
+  REDDIT_SCHEDULE_UPDATE_PLATFORM,
 } from '@lfx-one/shared/constants';
 
 import { META_ACCOUNTS, REDDIT_ACCOUNTS } from '../constants';
@@ -577,6 +580,7 @@ import {
   canSetLinkedInVideoAds,
   canSetLinkedInTargetCost,
   canUpdateLinkedInSchedule,
+  canUpdateRedditSchedule,
   canSearchGoogleGeoTargets,
   canSetGoogleGeoTargetType,
   canSetMetaAudienceTargeting,
@@ -7101,10 +7105,17 @@ export class CampaignController {
    * record after an unconfirmed change, and it refuses any other past date itself. Everything that
    * depends on the campaign (LinkedIn only, its start, the lifetime floor, an ended or adopted campaign, its own gate)
    * is decided upstream, and its status and message reach the caller unchanged through `apiErrorHandler`.
+   *
+   * Reddit (#7515, campaign-service #903) uses the same route with `platform: 'reddit-ads'` in the body, behind
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SCHEDULE_UPDATE` (404 while off). An absent `platform` is LinkedIn, so a browser
+   * bundle that predates Reddit keeps working. The platform is the caller's claim, as on the status toggle: this BFF
+   * reads no campaign row, and the claim is never sent upstream. campaign-service routes by the row's own platform and
+   * keeps its own per-platform gate (`REDDIT_SCHEDULE_UPDATE_ENABLED`), so a misnamed platform cannot reach a dark
+   * platform's writer; a mismatch is logged once the row comes back.
    */
   public async updateCampaignSchedule(req: Request, res: Response, next: NextFunction): Promise<void> {
     const operation = 'campaign_schedule_update';
-    if (!canUpdateLinkedInSchedule()) {
+    if (!canUpdateLinkedInSchedule() && !canUpdateRedditSchedule()) {
       next(this.monitorDisabledError(operation));
       return;
     }
@@ -7121,6 +7132,23 @@ export class CampaignController {
     }
 
     const body = req.body as Partial<LinkedInScheduleUpdateRequest>;
+    if (body.platform !== undefined && !isCampaignSchedulePlatform(body.platform)) {
+      next(
+        ServiceValidationError.forField(
+          'platform',
+          `platform must be one of: ${LINKEDIN_SCHEDULE_UPDATE_PLATFORM}, ${REDDIT_SCHEDULE_UPDATE_PLATFORM}`,
+          context
+        )
+      );
+      return;
+    }
+    const platform = body.platform ?? LINKEDIN_SCHEDULE_UPDATE_PLATFORM;
+    // Each platform behind its own flag: LinkedIn's alone never opens Reddit, nor Reddit's LinkedIn.
+    const platformEnabled = platform === REDDIT_SCHEDULE_UPDATE_PLATFORM ? canUpdateRedditSchedule() : canUpdateLinkedInSchedule();
+    if (!platformEnabled) {
+      next(this.monitorDisabledError(operation));
+      return;
+    }
     const endDateRefusal = linkedInScheduleEndDateShapeRefusal(body.endDate);
     if (endDateRefusal !== null) {
       next(ServiceValidationError.forField('endDate', endDateRefusal, context));
@@ -7152,12 +7180,20 @@ export class CampaignController {
       return;
     }
 
-    const startTime = logger.startOperation(req, operation, { campaignId, briefId, endDate });
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, endDate, platform });
     try {
-      const campaign = await this.campaignServiceClient.updateCampaignSchedule(req, { projectSlug, briefId, campaignId, endDate, etag });
-      // `etag` and `serviceStatus` come from the ROW; `endDate` echoes the request, which LinkedIn confirmed.
+      const campaign = await this.campaignServiceClient.updateCampaignSchedule(req, { projectSlug, briefId, campaignId, endDate, etag, platform });
+      // A log, not a refusal: the platform already moved. See the docblock.
+      if (campaign.platform && campaign.platform !== platform) {
+        logger.warning(req, operation, 'changed the end date of a campaign whose platform differs from the one requested', {
+          campaignId,
+          requestedPlatform: platform,
+          rowPlatform: campaign.platform,
+        });
+      }
+      // `etag` and `serviceStatus` come from the ROW; `endDate` echoes the request, which the platform confirmed.
       const result: LinkedInScheduleUpdateResult = { campaignId, endDate, etag: campaign.etag, serviceStatus: campaign.status };
-      logger.success(req, operation, startTime, { campaignId, endDate });
+      logger.success(req, operation, startTime, { campaignId, endDate, platform });
       res.json(result);
     } catch (error) {
       next(error);

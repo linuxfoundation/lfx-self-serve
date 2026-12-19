@@ -3,13 +3,20 @@
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { LINKEDIN_SCHEDULE_UPDATE_PAST_MESSAGE, LINKEDIN_SCHEDULE_UPDATE_VERIFY_ADVICE } from '@lfx-one/shared/constants';
+import {
+  LINKEDIN_SCHEDULE_UPDATE_PAST_MESSAGE,
+  LINKEDIN_SCHEDULE_UPDATE_VERIFY_ADVICE,
+  REDDIT_SCHEDULE_UPDATE_FIELD_LABEL,
+  REDDIT_SCHEDULE_UPDATE_PAST_MESSAGE,
+} from '@lfx-one/shared/constants';
 import { LinkedInScheduleUpdateChange } from '@lfx-one/shared/interfaces';
+import { campaignScheduleEarliestEndDate, linkedInScheduleUpdateTodayUtc } from '@lfx-one/shared/utils';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { LinkedInEndDateFormComponent } from './linkedin-end-date-form.component';
 
-// Wiring only: the date rules are table rows in `campaign-linkedin-schedule-update.utils.spec.ts`.
+// Wiring only: the date rules are table rows in `campaign-linkedin-schedule-update.utils.spec.ts` and
+// `campaign-schedule-update.utils.spec.ts`.
 describe('LinkedInEndDateFormComponent', () => {
   let fixture: ComponentFixture<LinkedInEndDateFormComponent>;
   let submitted: Mock;
@@ -72,6 +79,23 @@ describe('LinkedInEndDateFormComponent', () => {
     fixture.detectChanges();
     expect(q('optimization-campaign-li-end-date-retry-advice-c-1')).toBeNull();
     expect(retryButton().getAttribute('aria-describedby')).toBe('campaign-li-end-date-outcome-c-1');
+  });
+
+  it("takes Reddit's label, earliest date and refusal from the platform input", () => {
+    fixture.componentRef.setInput('platform', 'reddit-ads');
+    fixture.detectChanges();
+    const input = q('optimization-campaign-rd-end-date-input-c-1') as HTMLInputElement;
+    const today = linkedInScheduleUpdateTodayUtc(new Date());
+    expect(input.min).toBe(campaignScheduleEarliestEndDate('reddit-ads', today));
+    expect((fixture.nativeElement as HTMLElement).querySelector(`label[for="${input.id}"]`)!.textContent).toContain(REDDIT_SCHEDULE_UPDATE_FIELD_LABEL);
+
+    input.value = today;
+    input.dispatchEvent(new Event('input'));
+    q('optimization-campaign-rd-end-date-form-c-1')!.dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+
+    expect(submitted).not.toHaveBeenCalled();
+    expect(q('optimization-campaign-rd-end-date-error-c-1')!.textContent).toContain(REDDIT_SCHEDULE_UPDATE_PAST_MESSAGE);
   });
 
   it("shows the parent's failed outcome and blocks a save while blocked", () => {

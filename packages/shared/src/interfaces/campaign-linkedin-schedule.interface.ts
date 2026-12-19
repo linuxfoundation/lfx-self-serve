@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import type { CampaignBudgetOutcome } from './campaign.interface';
+import type { CampaignSchedulePlatform } from './campaign-schedule-update.interface';
 
 // ---------------------------------------------------------------------------
 // LinkedIn end-date change on Optimize (LinkedIn brief row L20, #7462)
@@ -18,8 +19,17 @@ export interface LinkedInScheduleUpdateRequest {
   briefId: string;
   /** The campaign row's current ETag, sent as `If-Match`. A missing one is a 428 upstream and a stale one a 412. */
   etag: string;
-  /** The new end date, `YYYY-MM-DD`; the campaign runs through 23:59:59.999 UTC of that day. */
+  /**
+   * The new end date, `YYYY-MM-DD`. LinkedIn runs the campaign through 23:59:59.999 UTC of that day; Reddit stops it at
+   * 00:00 UTC of that day (#7515).
+   */
   endDate: string;
+  /**
+   * The campaign's platform, which picks the flag the BFF checks and the wording of an unconfirmed outcome (#7515).
+   * Absent reads as LinkedIn, so a browser bundle that predates Reddit keeps working. Never sent upstream:
+   * campaign-service routes by the row's own platform.
+   */
+  platform?: CampaignSchedulePlatform;
 }
 
 /** Everything needed to address and authorize one end-date change, as the browser and server clients take it. */
@@ -30,6 +40,8 @@ export interface LinkedInScheduleUpdateParams {
   endDate: string;
   /** The etag read WITH the campaign, not one cached from an earlier render. */
   etag: string;
+  /** The campaign's platform (#7515); absent reads as LinkedIn. */
+  platform?: CampaignSchedulePlatform;
 }
 
 /** The BFF's answer to a confirmed end-date change. */
