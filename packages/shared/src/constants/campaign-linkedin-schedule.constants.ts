@@ -82,4 +82,7 @@ export const LINKEDIN_SCHEDULE_UPDATE_CS_DISABLED_MESSAGE =
 export const LINKEDIN_SCHEDULE_UPDATE_CS_PREFIXES: readonly string[] = [
   'the requested end date is not accepted: ',
   "this campaign's end date cannot be changed here: ",
+  // campaign-service's lead-ins since it learned to move a Google Ads start (#925): the same, naming "dates".
+  'the requested dates are not accepted: ',
+  "this campaign's dates cannot be changed here: ",
 ];

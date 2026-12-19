@@ -4,6 +4,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import {
+  GOOGLE_SCHEDULE_UPDATE_START_FIELD_LABEL,
+  GOOGLE_SCHEDULE_UPDATE_START_PAST_MESSAGE,
   LINKEDIN_SCHEDULE_UPDATE_PAST_MESSAGE,
   LINKEDIN_SCHEDULE_UPDATE_VERIFY_ADVICE,
   REDDIT_SCHEDULE_UPDATE_FIELD_LABEL,
@@ -96,6 +98,41 @@ describe('LinkedInEndDateFormComponent', () => {
 
     expect(submitted).not.toHaveBeenCalled();
     expect(q('optimization-campaign-rd-end-date-error-c-1')!.textContent).toContain(REDDIT_SCHEDULE_UPDATE_PAST_MESSAGE);
+  });
+
+  it('offers a start date only on Google Ads, sends it beside the end, refuses a past one, and re-sends it on retry', () => {
+    expect(q('optimization-campaign-li-start-date-input-c-1')).toBeNull();
+    fixture.componentRef.setInput('platform', 'google-ads');
+    fixture.detectChanges();
+    const start = q('optimization-campaign-gg-start-date-input-c-1') as HTMLInputElement;
+    expect((fixture.nativeElement as HTMLElement).querySelector(`label[for="${start.id}"]`)!.textContent).toContain(GOOGLE_SCHEDULE_UPDATE_START_FIELD_LABEL);
+    const end = q('optimization-campaign-gg-end-date-input-c-1') as HTMLInputElement;
+    const submit = (startValue: string): void => {
+      start.value = startValue;
+      start.dispatchEvent(new Event('input'));
+      end.value = '2099-03-31';
+      end.dispatchEvent(new Event('input'));
+      q('optimization-campaign-gg-end-date-form-c-1')!.dispatchEvent(new Event('submit'));
+      fixture.detectChanges();
+    };
+
+    submit('');
+    expect(submitted).toHaveBeenLastCalledWith({ endDate: '2099-03-31' });
+    submit('2099-03-01');
+    expect(submitted).toHaveBeenLastCalledWith({ endDate: '2099-03-31', startDate: '2099-03-01' });
+
+    submitted.mockClear();
+    submit('2020-01-01');
+    expect(submitted).not.toHaveBeenCalled();
+    expect(q('optimization-campaign-gg-start-date-error-c-1')!.textContent).toContain(GOOGLE_SCHEDULE_UPDATE_START_PAST_MESSAGE);
+
+    fixture.componentRef.setInput('retryEndDate', '2099-03-31');
+    fixture.componentRef.setInput('retryStartDate', '2099-03-01');
+    fixture.detectChanges();
+    const retry = q('optimization-campaign-gg-end-date-retry-c-1')!.querySelector('button') as HTMLButtonElement;
+    expect(retry.getAttribute('aria-label')).toBe('Retry 2099-03-01 to 2099-03-31, the unconfirmed dates for KubeCon EU');
+    retry.click();
+    expect(submitted).toHaveBeenCalledWith({ endDate: '2099-03-31', startDate: '2099-03-01' });
   });
 
   it("shows the parent's failed outcome and blocks a save while blocked", () => {

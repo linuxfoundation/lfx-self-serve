@@ -56,7 +56,7 @@ export function linkedInScheduleUpdateReadableMessage(message: string): string {
   if (text.includes(LINKEDIN_SCHEDULE_UPDATE_CS_FLAG)) return LINKEDIN_SCHEDULE_UPDATE_CS_DISABLED_MESSAGE;
   const prefix = LINKEDIN_SCHEDULE_UPDATE_CS_PREFIXES.find((p) => text.toLowerCase().startsWith(p));
   // campaign-service names the field (`end_date 2099-03-31 is in the past`); the panel says it in words.
-  const reason = (prefix === undefined ? text : text.slice(prefix.length).trim()).replace(/\bend_date\b/g, 'end date');
+  const reason = (prefix === undefined ? text : text.slice(prefix.length).trim()).replace(/\bend_date\b/g, 'end date').replace(/\bstart_date\b/g, 'start date');
   const sentence = reason.charAt(0).toUpperCase() + reason.slice(1);
   return /[.!?]$/.test(sentence) ? sentence : `${sentence}.`;
 }
