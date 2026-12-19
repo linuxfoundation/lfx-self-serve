@@ -233,6 +233,25 @@ describe('MeetingsHomeFeed', () => {
     expect(feed.showsProject()).toBe(false);
   });
 
+  it("names the project when every loaded meeting is a sub-project's, and ignores a previous project's late response", async () => {
+    meetingService.getRollupFilterOptions.mockReturnValue(of({ projects: [], groups: [], complete: false }));
+    meetingService.getProjectMeetingsForHome.mockReturnValueOnce(of([{ id: 'm-2', project_uid: 'project-2' }]));
+    const feed = inject();
+
+    await firstValueFrom(feed.upcoming());
+    expect(feed.showsProject()).toBe(true);
+
+    const late = new Subject<{ id: string; project_uid: string }[]>();
+    meetingService.getProjectMeetingsForHome.mockReturnValueOnce(late);
+    projectUid.set('project-8');
+    const upcoming = feed.upcoming().subscribe();
+    projectUid.set('project-9');
+    late.next([{ id: 'm-5', project_uid: 'project-5' }]);
+    upcoming.unsubscribe();
+
+    expect(feed.showsProject()).toBe(false);
+  });
+
   it('leaves meetings still running out of the past feed', async () => {
     const feed = inject();
 
