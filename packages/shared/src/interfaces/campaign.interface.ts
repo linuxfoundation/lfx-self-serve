@@ -10874,6 +10874,8 @@ export interface CampaignRow {
   linkedInTargetingUnavailableReason: string;
   /** Why an open targeting panel cannot submit RIGHT NOW (stale validator, another write in flight), or `''`. */
   linkedInTargetingBlockedReason: string;
+  /** The row's newest known ETag: one a write this session returned, else the index's (#7505). The targeting panel's staleness check. */
+  latestEtag: string | undefined;
 }
 
 /** The bid the Optimize tab's bid editor submits, or that a change confirmed. */

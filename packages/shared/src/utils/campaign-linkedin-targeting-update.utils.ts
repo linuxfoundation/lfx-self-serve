@@ -138,7 +138,7 @@ const GEO_NAMES: ReadonlyMap<string, string> = new Map(Object.values(LINKEDIN_GE
 
 const EDITOR_FACETS: ReadonlySet<string> = new Set(LINKEDIN_TARGETING_EDITOR_FACETS.map((facet) => facet.key));
 
-const SEGMENT_FACETS: ReadonlySet<string> = new Set(['audienceMatchingSegments', 'dynamicSegments']);
+const SEGMENT_FACETS: ReadonlySet<string> = new Set(LINKEDIN_TARGETING_EDITOR_FACETS.filter((facet) => facet.kind === 'segment').map((facet) => facet.key));
 
 /** The part of a URN after its last colon, or `''`. */
 function urnId(urn: string): string {

@@ -813,6 +813,7 @@ export class OptimizationTabComponent implements OnInit {
     }
     const toggled = this.toggledStatus();
     const pending = this.togglePending();
+    const latestEtags = this.toggledEtag();
     // Read here so the row's `describedBy` recomputes when an error appears or clears. Reading it
     // inside a template method instead was the frontend-checklist §4 violation this replaces.
     const toggleErrors = this.toggleError();
@@ -945,6 +946,7 @@ export class OptimizationTabComponent implements OnInit {
         keywordTargetingPlatform: keywordTargetingOffered ? (campaign.platform as KeywordTargetingPlatform) : null,
         linkedInTargetingOffered,
         linkedInTargetingUnavailableReason,
+        latestEtag: latestEtags[campaign.id] ?? campaign.etag,
         linkedInTargetingBlockedReason: linkedInTargetingUpdateBlockedReason(
           conflicted,
           pendingDirection !== undefined || !!budgetPending[campaign.id] || !!bidPending[campaign.id] || adSetBusy || linkedInScheduleBusy
@@ -1825,11 +1827,6 @@ export class OptimizationTabComponent implements OnInit {
       return;
     }
     this.linkedInTargetingEditorOpen.update((open) => ({ ...open, [id]: true }));
-  }
-
-  /** The row's newest known ETag: the one a write this session returned, else the index's. The targeting panel's staleness check. */
-  protected latestRowEtag(campaign: CampaignIndexDoc): string | undefined {
-    return this.toggledEtag()[campaign.id] ?? campaign.etag;
   }
 
   /** The panel's Cancel: closes it and returns focus to the row's disclosure button. */
