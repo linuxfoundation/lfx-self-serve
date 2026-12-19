@@ -1,6 +1,6 @@
 ---
 title: LinkedIn budget, targeting and ad variants
-description: Set a LinkedIn budget and an optional daily cap beside a lifetime budget, search for the locations a LinkedIn campaign targets and choose recent or permanent location, choose the Engagement objective for image, video and carousel ads, see and narrow what a LinkedIn targeting profile targets, edit each ad variant's intro text, headline, name and description, add or remove variants, give each variant its own image on the Campaigns page's Implement tab, and change a live campaign's targeting on the Optimize tab.
+description: Set a LinkedIn budget and an optional daily cap beside a lifetime budget, search for the locations a LinkedIn campaign targets and choose recent or permanent location, choose the Engagement objective for image, video and carousel ads, see and narrow what a LinkedIn targeting profile targets, edit each ad variant's intro text, headline, name and description, add or remove variants, give each variant its own image on the Campaigns page's Implement tab, and change a live campaign's targeting and end date on the Optimize tab.
 audience: [executive-director]
 product_area: Dashboards
 tags:
@@ -21,6 +21,7 @@ tags:
     event campaigns,
     lifetime budget,
     targeting,
+    end date,
     locations,
     member groups,
     skills,
@@ -217,3 +218,17 @@ Once a LinkedIn campaign is live, you can change who it targets from the **Optim
 The change replaces the campaign's whole audience on LinkedIn: every clause, exclusion and location in the panel, and nothing else. It does not start from the campaign's current targeting, so add everything the campaign should keep. After a save, reopening the panel starts from what you saved, while you stay on the **Optimize** tab and nobody has changed the campaign since. Otherwise it starts empty again. Status, budget and bid are not changed, and the campaign keeps its language: if no clause names an interface language, LinkedIn keeps English (US). With all 10 clauses used, one must name an interface language.
 
 **Change targeting** is unavailable, with the reason beside it, for a campaign that is not created on LinkedIn yet, one that was adopted, or one that was removed. Change those in LinkedIn Campaign Manager. If the change can't be confirmed, the panel says it may have been applied: check the targeting in LinkedIn Campaign Manager before you try again. If someone else changed the campaign while you were viewing it, refresh the campaign list and make the change again.
+
+## Change the end date after launch
+
+Where your deployment allows it, you can move a live LinkedIn campaign's end date from the **Optimize** tab.
+
+1. On **Optimize**, find the LinkedIn campaign in the campaign list and select **Change end date**.
+2. Pick the new end date. The campaign runs through the end of that day in UTC, so the earliest date offered is today in UTC, which in the Americas can already be tomorrow's date in the evening.
+3. Select **Save end date**. The panel cannot be edited until LinkedIn answers.
+
+You can make the flight longer or shorter. Only the end date changes: the start date, status, budget, bid and targeting stay as they are. If the campaign's group ends before the new date, LinkedIn moves the group's end too.
+
+LinkedIn can still refuse the date, and the panel then says why in plain words. For example: the date is not after the campaign's start; the campaign has a lifetime budget that would fall under LinkedIn's minimum of $10 a day over the longer flight (raise the budget first, or pick an earlier date); or the campaign has already ended, is archived or completed, or has a lifetime budget with a daily cap. If changing end dates is not turned on yet, the panel says so: change the date in LinkedIn Campaign Manager instead.
+
+**Change end date** is unavailable, with the reason beside it, for a campaign that is not created on LinkedIn yet, one that was adopted, or one that was removed. Change those in LinkedIn Campaign Manager. If the change can't be confirmed, the panel says it may have been applied: check the end date in LinkedIn Campaign Manager before you try again. The panel then keeps the date you tried and offers **Retry** with it, even once that date has passed and the picker no longer offers it, so LFX can record the end LinkedIn already holds. If someone else changed the campaign while you were viewing it, the change is not confirmed either: refresh the campaign list and check the end date in LinkedIn Campaign Manager before you change it again.
