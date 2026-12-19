@@ -20,6 +20,7 @@ import type {
   ProjectGitlabGroup,
   ProjectGitlabGroupCreate,
   ProjectGitlabGroupList,
+  ProjectGitlabRepositoriesEnforce,
 } from '@lfx-one/shared/interfaces';
 import { catchError, combineLatest, distinctUntilChanged, map, Observable, of, shareReplay, startWith, switchMap, throwError } from 'rxjs';
 
@@ -90,6 +91,24 @@ export class ProjectEasyclaService {
   public addGitlabGroup(projectUid: string, groupUrl: string): Observable<ProjectGitlabGroup> {
     const body: ProjectGitlabGroupCreate = { groupUrl };
     return this.http.post<ProjectGitlabGroup>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/gitlab/groups`, body);
+  }
+
+  public updateGitlabGroupConfig(projectUid: string, claGroupId: string, groupId: number, config: ProjectGithubOrganizationConfig): Observable<void> {
+    return this.http.put<void>(
+      `/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}/gitlab/groups/${groupId}/config`,
+      config
+    );
+  }
+
+  public disassociateGitlabGroup(projectUid: string, groupId: number): Observable<void> {
+    return this.http.delete<void>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/gitlab/groups/${groupId}`);
+  }
+
+  public setGitlabRepositoriesEnforced(projectUid: string, claGroupId: string, body: ProjectGitlabRepositoriesEnforce): Observable<void> {
+    return this.http.put<void>(
+      `/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}/gitlab/repositories`,
+      body
+    );
   }
 
   public enforceGithubRepositories(projectUid: string, claGroupId: string, body: ProjectGithubRepositoriesEnforce): Observable<void> {

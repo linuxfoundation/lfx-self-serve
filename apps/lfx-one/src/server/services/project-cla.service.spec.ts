@@ -7,14 +7,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Request } from 'express';
 
-const { gatewayFetch, isImpersonating, getProjectSfidByUid, isLfStaff, canConnectGitlabGroups, gitlabGroupPermissions } = vi.hoisted(() => ({
-  gatewayFetch: vi.fn(),
-  isImpersonating: vi.fn(),
-  getProjectSfidByUid: vi.fn(),
-  isLfStaff: vi.fn(),
-  canConnectGitlabGroups: vi.fn(),
-  gitlabGroupPermissions: vi.fn(),
-}));
+const { gatewayFetch, isImpersonating, getProjectSfidByUid, isLfStaff, canConnectGitlabGroups, gitlabGroupPermissions, hasGitlabPermission } = vi.hoisted(
+  () => ({
+    gatewayFetch: vi.fn(),
+    isImpersonating: vi.fn(),
+    getProjectSfidByUid: vi.fn(),
+    isLfStaff: vi.fn(),
+    canConnectGitlabGroups: vi.fn(),
+    gitlabGroupPermissions: vi.fn(),
+    hasGitlabPermission: vi.fn(),
+  })
+);
 
 vi.mock('../helpers/gateway-fetch.helper', () => ({ gatewayFetch }));
 vi.mock('../helpers/cla-service-url.helper', () => ({ claServiceBaseUrl: () => 'https://gw.example.org/cla-service' }));
@@ -29,6 +32,7 @@ vi.mock('./project-cla-access.service', () => ({
     public isLfStaff = isLfStaff;
     public canConnectGitlabGroups = canConnectGitlabGroups;
     public gitlabGroupPermissions = gitlabGroupPermissions;
+    public hasGitlabPermission = hasGitlabPermission;
   },
 }));
 vi.mock('./logger.service', () => ({
@@ -85,6 +89,7 @@ describe('ProjectClaService', () => {
     isLfStaff.mockResolvedValue(false);
     canConnectGitlabGroups.mockResolvedValue(true);
     gitlabGroupPermissions.mockResolvedValue({ view: true, create: true });
+    hasGitlabPermission.mockResolvedValue(true);
     service = new ProjectClaService();
   });
 
@@ -695,10 +700,16 @@ describe('ProjectClaService', () => {
             installed: true,
             connectionStatus: 'connected',
             autoEnabled: true,
+            autoEnabledClaGroupId: '',
+            autoEnabledClaGroupName: '',
             branchProtectionEnabled: true,
             repositoryCount: 2,
             ownedByProject: true,
             installUrl: INSTALL_URL,
+            repositories: [
+              { gitlabId: '', name: 'one', url: '', enforced: false, reachable: true, ownership: 'available', claGroupId: null },
+              { gitlabId: '', name: 'two', url: '', enforced: false, reachable: true, ownership: 'available', claGroupId: null },
+            ],
           },
           {
             groupId: 0,
@@ -707,10 +718,13 @@ describe('ProjectClaService', () => {
             installed: false,
             connectionStatus: 'no_connection',
             autoEnabled: false,
+            autoEnabledClaGroupId: '',
+            autoEnabledClaGroupName: '',
             branchProtectionEnabled: false,
             repositoryCount: 0,
             ownedByProject: false,
             installUrl: null,
+            repositories: [],
           },
         ]);
       });
@@ -828,6 +842,161 @@ describe('ProjectClaService', () => {
       it('maps an EasyCLA 403 to EASYCLA_FORBIDDEN', async () => {
         gatewayFetch.mockRejectedValue(upstreamError(403));
         await expect(service.listGitlabGroups(req(), PROJECT_SFID)).rejects.toMatchObject({ statusCode: 403, code: PROJECT_CLA_ERROR_CODES.forbidden });
+      });
+    });
+
+    describe('setGitlabRepositoriesEnforced', () => {
+      const REPOSITORIES_URL = `https://gw.example.org/cla-service/v4/project/${PROJECT_SFID}/gitlab/repositories`;
+      const OTHER_PROJECT_SFID = 'a0900000000OtherAAA';
+      const OTHER_GROUP = '00000000-0000-4000-8000-0000000000c2';
+      const puts = (): unknown[][] => gatewayFetch.mock.calls.filter(([, , options]) => options.method === 'PUT');
+
+      function listWith(repositories: Record<string, unknown>[], projectSfid = PROJECT_SFID): void {
+        gatewayFetch.mockImplementation(async (_req: unknown, _url: string, options: { method?: string }) =>
+          options.method === 'PUT' ? null : { list: [{ project_sfid: projectSfid, organization_full_path: 'synthetic-group', repositories }] }
+        );
+      }
+
+      it('enrolls a free repository of this project into this CLA Group by its GitLab id', async () => {
+        listWith([{ repository_name: 'free', repository_gitlab_id: 7, enabled: false }]);
+
+        await service.setGitlabRepositoriesEnforced(req(), PROJECT_SFID, CLA_GROUP_ID, ['7'], true);
+
+        expect(puts()).toHaveLength(1);
+        const [, url, options] = puts()[0] as [unknown, string, { body: unknown }];
+        expect(url).toBe(REPOSITORIES_URL);
+        expect(options.body).toEqual({ cla_group_id: CLA_GROUP_ID, enroll: [7] });
+      });
+
+      it('unenrolls a repository this project enforces for this CLA Group', async () => {
+        listWith([{ repository_name: 'mine', repository_gitlab_id: 8, enabled: true, project_id: PROJECT_SFID, cla_group_id: CLA_GROUP_ID }]);
+
+        await service.setGitlabRepositoriesEnforced(req(), PROJECT_SFID, CLA_GROUP_ID, ['8'], false);
+
+        expect((puts()[0] as [unknown, string, { body: unknown }])[2].body).toEqual({ cla_group_id: CLA_GROUP_ID, unenroll: [8] });
+      });
+
+      it('refuses a repository owned by another project without writing to EasyCLA', async () => {
+        listWith([{ repository_name: 'theirs', repository_gitlab_id: 9, enabled: true, project_id: OTHER_PROJECT_SFID }]);
+
+        await expect(service.setGitlabRepositoriesEnforced(req(), PROJECT_SFID, CLA_GROUP_ID, ['9'], false)).rejects.toMatchObject({
+          statusCode: 409,
+          code: PROJECT_CLA_ERROR_CODES.rejected,
+        });
+        expect(puts()).toHaveLength(0);
+      });
+
+      it('refuses a repository enforced by another CLA Group of this project', async () => {
+        listWith([{ repository_name: 'grouped', repository_gitlab_id: 10, enabled: true, project_id: PROJECT_SFID, cla_group_id: OTHER_GROUP }]);
+
+        await expect(service.setGitlabRepositoriesEnforced(req(), PROJECT_SFID, CLA_GROUP_ID, ['10'], false)).rejects.toMatchObject({ statusCode: 409 });
+        expect(puts()).toHaveLength(0);
+      });
+
+      it('answers 404 for a repository that is only listed under a sibling project’s group', async () => {
+        listWith([{ repository_name: 'sibling', repository_gitlab_id: 11, enabled: false }], OTHER_PROJECT_SFID);
+
+        await expect(service.setGitlabRepositoriesEnforced(req(), PROJECT_SFID, CLA_GROUP_ID, ['11'], true)).rejects.toMatchObject({ statusCode: 404 });
+        expect(puts()).toHaveLength(0);
+      });
+
+      it('answers 403 without asking EasyCLA when ACS does not allow updating GitLab repositories', async () => {
+        hasGitlabPermission.mockResolvedValue(false);
+
+        await expect(service.setGitlabRepositoriesEnforced(req(), PROJECT_SFID, CLA_GROUP_ID, ['7'], true)).rejects.toMatchObject({
+          statusCode: 403,
+          code: PROJECT_CLA_ERROR_CODES.forbidden,
+        });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      });
+
+      it('skips the write when every repository is already in the requested state', async () => {
+        listWith([{ repository_name: 'mine', repository_gitlab_id: 8, enabled: true, project_id: PROJECT_SFID, cla_group_id: CLA_GROUP_ID }]);
+
+        await service.setGitlabRepositoriesEnforced(req(), PROJECT_SFID, CLA_GROUP_ID, ['8'], true);
+
+        expect(puts()).toHaveLength(0);
+      });
+    });
+
+    describe('updateGitlabGroupConfig and disassociateGitlabGroup', () => {
+      const GITLAB_URL = `https://gw.example.org/cla-service/v4/project/${PROJECT_SFID}/gitlab`;
+      const OTHER_GROUP = '00000000-0000-4000-8000-0000000000c2';
+      const writes = (): [unknown, string, { method: string; body?: unknown }][] =>
+        gatewayFetch.mock.calls.filter(([, , options]) => options.method === 'PUT' || options.method === 'DELETE') as [
+          unknown,
+          string,
+          { method: string; body?: unknown },
+        ][];
+
+      function listWith(org: Record<string, unknown>): void {
+        gatewayFetch.mockImplementation(async (_req: unknown, _url: string, options: { method?: string }) =>
+          options.method
+            ? null
+            : { list: [{ project_sfid: PROJECT_SFID, organization_full_path: 'synthetic-group/sub', organization_external_id: 101, ...org }] }
+        );
+      }
+
+      it('saves settings through the group config endpoint, pointing auto-enable at this CLA Group', async () => {
+        listWith({ auto_enabled: false });
+
+        await service.updateGitlabGroupConfig(req(), PROJECT_SFID, CLA_GROUP_ID, 101, { autoEnabled: true, branchProtectionEnabled: true });
+
+        expect(writes()).toHaveLength(1);
+        const [, url, options] = writes()[0];
+        expect(url).toBe(`${GITLAB_URL}/group/101/config`);
+        expect(options.method).toBe('PUT');
+        expect(options.body).toEqual({ auto_enabled: true, auto_enabled_cla_group_id: CLA_GROUP_ID, branch_protection_enabled: true });
+        expect(gatewayFetch.mock.calls.some(([, , opts]) => opts.method === 'POST')).toBe(false);
+      });
+
+      it('keeps the CLA Group auto-enable already points at when only branch protection changes', async () => {
+        listWith({ auto_enabled: true, auto_enable_cla_group_id: OTHER_GROUP });
+
+        await service.updateGitlabGroupConfig(req(), PROJECT_SFID, CLA_GROUP_ID, 101, { autoEnabled: true, branchProtectionEnabled: true });
+
+        expect(writes()[0][2].body).toEqual({ auto_enabled: true, auto_enabled_cla_group_id: OTHER_GROUP, branch_protection_enabled: true });
+      });
+
+      it('answers 404 without writing for a group owned by another project', async () => {
+        listWith({ project_sfid: 'a0900000000OtherAAA' });
+
+        await expect(
+          service.updateGitlabGroupConfig(req(), PROJECT_SFID, CLA_GROUP_ID, 101, { autoEnabled: false, branchProtectionEnabled: true })
+        ).rejects.toMatchObject({ statusCode: 404 });
+        await expect(service.disassociateGitlabGroup(req(), PROJECT_SFID, 101)).rejects.toMatchObject({ statusCode: 404 });
+        expect(writes()).toHaveLength(0);
+      });
+
+      it('answers 403 without asking EasyCLA when ACS does not allow configuring or removing GitLab groups', async () => {
+        hasGitlabPermission.mockResolvedValue(false);
+
+        await expect(
+          service.updateGitlabGroupConfig(req(), PROJECT_SFID, CLA_GROUP_ID, 101, { autoEnabled: false, branchProtectionEnabled: false })
+        ).rejects.toMatchObject({ statusCode: 403, code: PROJECT_CLA_ERROR_CODES.forbidden });
+        await expect(service.disassociateGitlabGroup(req(), PROJECT_SFID, 101)).rejects.toMatchObject({ statusCode: 403 });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      });
+
+      it('disassociates a group with no enforced repositories by its full path', async () => {
+        listWith({ repositories: [{ repository_name: 'free', repository_gitlab_id: 7, enabled: false }] });
+
+        await service.disassociateGitlabGroup(req(), PROJECT_SFID, 101);
+
+        const [, url, options] = writes()[0];
+        expect(url).toBe(`${GITLAB_URL}/organization?organization_full_path=synthetic-group%2Fsub`);
+        expect(options.method).toBe('DELETE');
+      });
+
+      it('refuses to disassociate while any repository is enforced', async () => {
+        listWith({ repositories: [{ repository_name: 'mine', repository_gitlab_id: 8, enabled: true, project_id: PROJECT_SFID, cla_group_id: CLA_GROUP_ID }] });
+
+        await expect(service.disassociateGitlabGroup(req(), PROJECT_SFID, 101)).rejects.toMatchObject({
+          statusCode: 409,
+          code: PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories,
+          clientMessage: PROJECT_GITLAB_GROUP_COPY.disassociateBlocked,
+        });
+        expect(writes()).toHaveLength(0);
       });
     });
 

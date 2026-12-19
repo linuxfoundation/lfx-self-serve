@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <form class="flex flex-col gap-4 text-sm text-gray-700" (submit)="onSubmit($event)" data-testid="project-github-org-settings">
-  <p class="font-semibold text-gray-900" data-testid="project-github-org-settings-organization">github.com/{{ organizationName }}</p>
+  <p class="font-semibold text-gray-900" data-testid="project-github-org-settings-organization">{{ host }}/{{ organizationName }}</p>
 
   <div class="flex flex-col gap-1">
     <lfx-checkbox
