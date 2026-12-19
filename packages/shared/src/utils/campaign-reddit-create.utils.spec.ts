@@ -25,6 +25,8 @@ const OFF: RedditCreateConfigCapabilities = {
   allowComments: false,
   displayUrl: false,
   attributionWindow: false,
+  eventTrackers: false,
+  excludedSubCountryGeo: false,
 };
 
 const ON: RedditCreateConfigCapabilities = {
@@ -45,6 +47,8 @@ const ON: RedditCreateConfigCapabilities = {
   allowComments: true,
   displayUrl: true,
   attributionWindow: true,
+  eventTrackers: true,
+  excludedSubCountryGeo: true,
 };
 
 const ASSET = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
@@ -57,6 +61,7 @@ const HELD: [string, Record<string, unknown>, string][] = [
   ['custom audiences (row 1)', { customAudienceIds: ['t2_synthetic1'] }, 'redditConfig.customAudienceIds'],
   ['excluded communities (row 3)', { excludedSubreddits: ['synth_offtopic'] }, 'redditConfig.excludedSubreddits'],
   ['regions (row 7)', { subCountryGeoTargets: ['US-CA'] }, 'redditConfig.subCountryGeoTargets'],
+  ['excluded regions (D12)', { excludedSubCountryGeoTargets: ['US-CA'] }, 'redditConfig.excludedSubCountryGeoTargets'],
   ['placements (row 5)', { placements: ['FEED'] }, 'redditConfig.placements'],
   ['a gender (row 9)', { gender: 'FEMALE' }, 'redditConfig.gender'],
   ['a budget type (row 5)', { budgetType: 'daily' }, 'redditConfig.budgetType'],
@@ -66,6 +71,7 @@ const HELD: [string, Record<string, unknown>, string][] = [
   ['comments on the post (#7477)', { allowComments: true }, 'redditConfig.allowComments'],
   ['a display URL', { displayUrl: 'https://events.example.org' }, 'redditConfig.displayUrl'],
   ['an attribution window', { attributionWindow: 'SEVEN_DAY_CLICKS' }, 'redditConfig.attributionWindow'],
+  ['a third-party tracker (D14)', { eventTrackers: [{ type: 'CLICK', url: 'https://t.example.org' }] }, 'redditConfig.eventTrackers'],
   ['a per-campaign pixel', { conversionPixelId: 't2_pixel1' }, 'redditConfig.conversionPixelId'],
 ];
 

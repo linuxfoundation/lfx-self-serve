@@ -30,6 +30,7 @@ describe('redditDraftFields', () => {
     customAudiences: { customAudienceIds: ['aud_in'], excludedCustomAudienceIds: ['aud_out'] },
     targetingExclusions: { excludedSubreddits: ['politics'], excludedGeoTargets: ['CA'] },
     subCountryGeoTargets: ['US-CA', '662'],
+    excludedSubCountryGeoTargets: ['US-TX'],
     targetingSearchNames: {},
     bidStrategy: { strategy: 'costCap', amount: 2.5 },
     demographics: { gender: 'FEMALE', languages: ['EN'], schedule: [{ startDay: 1, startHour: 9, endDay: 1, endHour: 17 }] },
@@ -38,6 +39,7 @@ describe('redditDraftFields', () => {
     editedGeoTargets: ['GB'],
     delivery: { budgetType: 'daily', placements: ['FEED'], platforms: ['DESKTOP', 'MOBILE_WEB'], expandTargeting: false },
     postOptions: { allowComments: true, displayUrl: 'https://events.example.org', attributionWindow: 'SEVEN_DAY_CLICKS' },
+    eventTrackers: [{ type: 'VIEW', url: 'https://px.example.org/v' }],
     editedVariants: [{ headline: 'Edited headline', body: 'Brief body' }, { headline: 'Second' }],
   };
 
@@ -64,6 +66,7 @@ describe('redditDraftFields', () => {
       redditExcludedSubreddits: ['politics'],
       redditExcludedGeoTargets: ['CA'],
       redditSubCountryGeoTargets: ['US-CA', '662'],
+      redditExcludedSubCountryGeoTargets: ['US-TX'],
       redditBidStrategy: { strategy: 'costCap', amount: 2.5 },
       redditDemographics: { gender: 'FEMALE', languages: ['EN'], schedule: [{ startDay: 1, startHour: 9, endDay: 1, endHour: 17 }] },
       redditEditedSubreddits: ['kubernetes'],
@@ -75,6 +78,7 @@ describe('redditDraftFields', () => {
       redditPlatforms: ['DESKTOP', 'MOBILE_WEB'],
       redditExpandTargeting: false,
       redditPostOptions: { allowComments: true, displayUrl: 'https://events.example.org', attributionWindow: 'SEVEN_DAY_CLICKS' },
+      redditEventTrackers: [{ type: 'VIEW', url: 'https://px.example.org/v' }],
       redditEditedVariants: [{ headline: 'Edited headline', body: 'Brief body' }, { headline: 'Second' }],
     });
   });
@@ -351,11 +355,13 @@ describe('redditBriefReset', () => {
       customAudiences: { customAudienceIds: [], excludedCustomAudienceIds: [] },
       targetingExclusions: { excludedSubreddits: [], excludedGeoTargets: [] },
       subCountryGeoTargets: [],
+      excludedSubCountryGeoTargets: [],
       targetingSearchNames: {},
       demographics: { gender: '', languages: [], schedule: [] },
       bidStrategy: { strategy: null, amount: null },
       delivery: { budgetType: 'lifetime', placements: ['FEED', 'COMMENTS_PAGE'], platforms: ['DESKTOP', 'MOBILE_NATIVE', 'MOBILE_WEB'], expandTargeting: true },
       postOptions: { allowComments: false, displayUrl: '', attributionWindow: 'SEVEN_DAY_CLICKS_ONE_DAY_VIEW' },
+      eventTrackers: [],
       budgetUsd: DEFAULT_REDDIT_BUDGET_USD,
       variants: [],
       subreddits: [],

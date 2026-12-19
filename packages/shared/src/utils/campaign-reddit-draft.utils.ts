@@ -27,6 +27,8 @@ import { redditDeliveryDraftFields, redditDeliveryFromDraft } from './campaign-r
 import { emptyRedditDemographicsDraft, redditDemographicsFromDraft, redditDemographicsHeld } from './campaign-reddit-demographics.utils';
 import { redditGeoTargetsFromDraft } from './campaign-reddit-geo-targets.utils';
 import { redditPostOptionsFromDraft, redditPostOptionsHeld } from './campaign-reddit-post-options.utils';
+import { redditEventTrackersFromDraft } from './campaign-reddit-event-trackers.utils';
+import { redditExcludedSubCountryGeoFromDraft } from './campaign-reddit-subcountry-exclusions.utils';
 import { redditSubCountryGeoFromDraft } from './campaign-reddit-subcountry-geo.utils';
 import { redditTargetingSearchNamesFromDraft, redditTargetingSearchNamesHeld } from './campaign-reddit-targeting-search.utils';
 import { redditTargetingExclusionsFromDraft } from './campaign-reddit-targeting-exclusions.utils';
@@ -77,6 +79,7 @@ export function redditDraftFields(state: RedditDraftState): RedditDraftSnapshot 
     redditExcludedGeoTargets: [...state.targetingExclusions.excludedGeoTargets],
     // Only once a location is added (#6108 row 7), so a draft that never used them is unchanged.
     ...(state.subCountryGeoTargets.length > 0 ? { redditSubCountryGeoTargets: [...state.subCountryGeoTargets] } : {}),
+    ...(state.excludedSubCountryGeoTargets.length > 0 ? { redditExcludedSubCountryGeoTargets: [...state.excludedSubCountryGeoTargets] } : {}),
     ...(Object.keys(searchNames).length > 0 ? { redditTargetingSearchNames: searchNames } : {}),
     // Only once a target cost or cost cap is chosen (D11), so a draft that never used one is unchanged.
     ...(redditBidStrategyHeld(state.bidStrategy) ? { redditBidStrategy: { ...state.bidStrategy } } : {}),
@@ -101,6 +104,7 @@ export function redditDraftFields(state: RedditDraftState): RedditDraftSnapshot 
     ...redditDeliveryDraftFields(state.delivery),
     // Only once one differs from its default (#7477), so a draft that never used them is unchanged.
     ...(redditPostOptionsHeld(state.postOptions) ? { redditPostOptions: { ...state.postOptions } } : {}),
+    ...(state.eventTrackers.length > 0 ? { redditEventTrackers: state.eventTrackers.map((tracker) => ({ ...tracker })) } : {}),
     ...(state.editedVariants ? { redditEditedVariants: state.editedVariants.map((variant) => ({ ...variant })) } : {}),
   };
 }
@@ -156,6 +160,8 @@ export function redditDraftRestore(draft: RedditDraftSnapshot): RedditDraftResto
   // The regions, cities and DMAs (#6108 row 7) when they are an array, keeping only its strings.
   const subCountryGeoTargets = redditSubCountryGeoFromDraft(draft.redditSubCountryGeoTargets);
   if (subCountryGeoTargets !== undefined) restore.subCountryGeoTargets = subCountryGeoTargets;
+  const excludedSubCountryGeoTargets = redditExcludedSubCountryGeoFromDraft(draft.redditExcludedSubCountryGeoTargets);
+  if (excludedSubCountryGeoTargets !== undefined) restore.excludedSubCountryGeoTargets = excludedSubCountryGeoTargets;
   // The picked locations' and interests' names (D24) when they are an object.
   const targetingSearchNames = redditTargetingSearchNamesFromDraft(draft.redditTargetingSearchNames);
   if (targetingSearchNames !== undefined) restore.targetingSearchNames = targetingSearchNames;
@@ -179,6 +185,8 @@ export function redditDraftRestore(draft: RedditDraftSnapshot): RedditDraftResto
   // The comments, display URL and attribution window (#7477) when they are an object, each unreadable value at its default.
   const postOptions = redditPostOptionsFromDraft(draft.redditPostOptions);
   if (postOptions !== undefined) restore.postOptions = postOptions;
+  const eventTrackers = redditEventTrackersFromDraft(draft.redditEventTrackers);
+  if (eventTrackers !== undefined) restore.eventTrackers = eventTrackers;
   const editedVariants = redditAdVariantsFromDraft(draft.redditEditedVariants);
   if (editedVariants !== undefined) restore.editedVariants = editedVariants;
   return restore;
@@ -211,6 +219,7 @@ export function redditBriefReset(): RedditBriefReset {
       excludedGeoTargets: [...DEFAULT_REDDIT_TARGETING_EXCLUSIONS.excludedGeoTargets],
     },
     subCountryGeoTargets: [],
+    excludedSubCountryGeoTargets: [],
     targetingSearchNames: {},
     demographics: emptyRedditDemographicsDraft(),
     bidStrategy: emptyRedditBidStrategyDraft(),
@@ -220,6 +229,7 @@ export function redditBriefReset(): RedditBriefReset {
       platforms: [...DEFAULT_REDDIT_DELIVERY.platforms],
     },
     postOptions: { ...DEFAULT_REDDIT_POST_OPTIONS },
+    eventTrackers: [],
     budgetUsd: DEFAULT_REDDIT_BUDGET_USD,
     variants: [],
     subreddits: [],

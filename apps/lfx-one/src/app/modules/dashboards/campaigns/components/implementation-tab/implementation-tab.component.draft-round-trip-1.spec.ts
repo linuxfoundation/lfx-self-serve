@@ -844,10 +844,11 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     for (const key of ['gender', 'languages', 'schedule']) expect(sent).not.toHaveProperty(key);
   });
 
-  // Reddit delivery choices and the pixel picker (#6108 row 5), and the post options (#7477): the rules are in
-  // `campaign-reddit-delivery.utils.spec.ts`, `campaign-reddit-pixels.utils.spec.ts` and
-  // `campaign-reddit-post-options.utils.spec.ts`; this tests the wiring.
-  it('carries delivery choices, post options and a picked pixel through a tab round-trip and into the request', async () => {
+  // Reddit delivery choices and the pixel picker (#6108 row 5), the post options (#7477), the trackers (D14) and the
+  // excluded locations (D12): the rules are in `campaign-reddit-delivery.utils.spec.ts`, `campaign-reddit-pixels.utils.spec.ts`,
+  // `campaign-reddit-post-options.utils.spec.ts`, `campaign-reddit-event-trackers.utils.spec.ts` and
+  // `campaign-reddit-subcountry-exclusions.utils.spec.ts`; this tests the wiring.
+  it('carries delivery choices, post options, trackers, excluded locations and a picked pixel through a tab round-trip and into the request', async () => {
     const mountWithDelivery = async (
       draft: CampaignImplementationDraft | null
     ): Promise<{ fixture: ComponentFixture<ImplementationTabComponent>; latest: () => CampaignImplementationDraft | null }> => {
@@ -858,6 +859,8 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
         'redditPixelListEnabled',
         'redditAllowCommentsEnabled',
         'redditAttributionWindowEnabled',
+        'redditEventTrackersEnabled',
+        'redditExcludedSubCountryGeoEnabled',
       ])
         mounted.fixture.componentRef.setInput(name, true);
       at(mounted.fixture).selectedPlatforms.set(['reddit-ads']);
@@ -871,6 +874,9 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     first.fixture.debugElement.query(By.css('lfx-reddit-pixel-picker')).triggerEventHandler('pixelIdChange', 't2_sitepixel');
     const postOptions = { allowComments: true, displayUrl: '', attributionWindow: 'SEVEN_DAY_CLICKS' };
     first.fixture.debugElement.query(By.css('lfx-reddit-post-options')).triggerEventHandler('postOptionsChange', postOptions);
+    const eventTrackers = [{ type: 'VIEW', url: 'https://px.example.org/v' }];
+    first.fixture.debugElement.query(By.css('lfx-reddit-event-trackers')).triggerEventHandler('trackersChange', eventTrackers);
+    first.fixture.debugElement.query(By.css('lfx-reddit-subcountry-exclusions')).triggerEventHandler('locationsChange', ['US-TX']);
     first.fixture.detectChanges();
     expect(first.fixture.nativeElement.querySelector('label[for="reddit-budget"]')?.textContent).toContain('daily');
     const draft = first.latest();
@@ -878,7 +884,13 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
 
     const second = await mountWithDelivery(draft);
     const sent = submitReddit(second.fixture);
-    expect(sent).toMatchObject({ ...delivery, conversionPixelId: 't2_sitepixel', attributionWindow: 'SEVEN_DAY_CLICKS' });
+    expect(sent).toMatchObject({
+      ...delivery,
+      conversionPixelId: 't2_sitepixel',
+      attributionWindow: 'SEVEN_DAY_CLICKS',
+      eventTrackers,
+      excludedSubCountryGeoTargets: ['US-TX'],
+    });
     // `submitReddit` adds a post URL, whose post LFX does not author, so the restored comments choice is kept but not sent.
     expect(at(second.fixture).redditPostOptions().allowComments).toBe(true);
     expect(sent).not.toHaveProperty('allowComments');

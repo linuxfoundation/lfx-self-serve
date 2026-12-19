@@ -47,6 +47,7 @@ import type {
   MICROSOFT_KEYWORDS_WINDOWS,
   MONITOR_DATE_RANGE_OPTIONS,
   REDDIT_ATTRIBUTION_WINDOWS,
+  REDDIT_EVENT_TRACKER_TYPES,
   REDDIT_BUDGET_TYPES,
   REDDIT_CALL_TO_ACTIONS,
   REDDIT_CONVERSION_EVENTS,
@@ -936,6 +937,8 @@ export interface RedditCreateRefusalInput {
   targetingExclusionsRefusal: string | null;
   /** Why the regions, cities and DMAs break campaign-service's rules (`redditSubCountryGeoDraftRefusal`, #6108 row 7), or `null`. */
   subCountryGeoRefusal: string | null;
+  /** Why the excluded regions, cities and DMAs break campaign-service's rules (`redditExcludedSubCountryGeoDraftRefusal`, D12), or `null`. */
+  excludedSubCountryGeoRefusal: string | null;
   /** Why the target cost or cost cap cannot be sent (`redditBidStrategyRefusal`, D11), or `null`. */
   bidStrategyRefusal: string | null;
   /** Why the placements or devices cannot be sent (`redditDeliveryRefusal`), or `null`. */
@@ -944,6 +947,8 @@ export interface RedditCreateRefusalInput {
   demographicsBlock: string | null;
   /** Why the display URL would be refused: a shape campaign-service rejects, or off the registration URL's domain (`redditPostOptionsDraftRefusal`, #7477); else `null`. */
   postOptionsRefusal: string | null;
+  /** Why the third-party trackers would be refused (`redditEventTrackersDraftRefusal`, D14), or `null`. */
+  eventTrackersRefusal: string | null;
   /** Why the gender, languages or schedule break campaign-service's rules (`redditDemographicsDraftRefusal`, #6108 row 9), or `null`. */
   demographicsRefusal: string | null;
   /** Why the variants break campaign-service's one ad per variant rules (`redditAdPerVariantRefusal`), or `null`. */
@@ -1046,6 +1051,10 @@ export interface RedditCreateConfigCapabilities {
   allowComments: boolean;
   displayUrl: boolean;
   attributionWindow: boolean;
+  /** D14: `redditConfig.eventTrackers`. */
+  eventTrackers: boolean;
+  /** D12: `redditConfig.excludedSubCountryGeoTargets`. */
+  excludedSubCountryGeo: boolean;
 }
 
 /** The three inputs needed to author a promoted post, once a creator has decided to author one. */
@@ -2244,6 +2253,11 @@ export interface CampaignImplementationDraft {
    */
   redditSubCountryGeoTargets?: string[];
   /**
+   * The Reddit regions, cities and DMAs to exclude (D12), on the same terms as `redditSubCountryGeoTargets`: kept whatever
+   * the capability says and carried only when non-empty.
+   */
+  redditExcludedSubCountryGeoTargets?: string[];
+  /**
    * The names of the Reddit locations and interests picked from the search (D24), by the id the draft holds, so a restored
    * chip reads as a name. Carried only for ids still held.
    */
@@ -2296,6 +2310,8 @@ export interface CampaignImplementationDraft {
    * kept whatever the capabilities say; only the request is gated on them.
    */
   redditPostOptions?: RedditPostOptionsDraft;
+  /** The Reddit third-party trackers (D14), carried only when non-empty and kept whatever the capability says. */
+  redditEventTrackers?: RedditEventTracker[];
   /**
    * The Meta ad image, on the same terms as the Reddit image fields above: a pasted URL, or an
    * upload made for ONE brief (its asset id, file name and brief), plus an upload still in flight
@@ -4250,6 +4266,13 @@ export interface RedditCampaignCreateRequest {
    */
   subCountryGeoTargets?: string[];
   /**
+   * Regions, cities and DMAs to exclude inside a country the create targets as a whole (D12, campaign-service #865): the
+   * same id shapes as `subCountryGeoTargets`, at most 50, none also in `subCountryGeoTargets` or inside a country
+   * `excludedGeoTargets` excludes. Only while `CampaignListResult.redditExcludedSubCountryGeoEnabled`
+   * (`redditExcludedSubCountryGeoRefusal`).
+   */
+  excludedSubCountryGeoTargets?: string[];
+  /**
    * Where the ads run, on which devices, and whether Reddit may widen the audience (#6108 row 5, campaign-service #549).
    * An omitted or empty list means every placement (`FEED` and `COMMENTS_PAGE`) or every device; `ALL` is not a device
    * value, omit the list for it. `expandTargeting` omitted means `true`. Only while
@@ -4283,6 +4306,13 @@ export interface RedditCampaignCreateRequest {
    * `CampaignListResult.redditAttributionWindowEnabled` (`redditPostOptionsRefusal`).
    */
   attributionWindow?: RedditAttributionWindow;
+  /**
+   * Third-party click and impression trackers sent on every ad the create makes (D14, campaign-service #861): at most 10,
+   * each an absolute https URL with no credentials, at most 2048 characters. Reddit must accept each URL's domain, which
+   * campaign-service checks before it creates anything. Only while `CampaignListResult.redditEventTrackersEnabled`
+   * (`redditEventTrackersRefusal`).
+   */
+  eventTrackers?: RedditEventTracker[];
   /**
    * Gender, language and dayparting targeting (#6108 row 9, campaign-service #549). `gender` omitted is every gender;
    * `languages` omitted or empty is every language; `schedule` omitted or empty is any time, and otherwise replaces every
@@ -5205,6 +5235,8 @@ export type RedditDraftSnapshot = Pick<
   | 'redditPlatforms'
   | 'redditExpandTargeting'
   | 'redditPostOptions'
+  | 'redditExcludedSubCountryGeoTargets'
+  | 'redditEventTrackers'
 >;
 
 /** The Reddit values `redditDraftFields` snapshots into the draft (#5980): the typed fields, the pixel and the image upload slot. */
@@ -5232,6 +5264,8 @@ export interface RedditDraftState {
   targetingExclusions: RedditTargetingExclusionsDraft;
   /** The regions, cities and DMAs to target (#6108 row 7), kept whatever the capability says. */
   subCountryGeoTargets: string[];
+  /** The regions, cities and DMAs to exclude (D12), kept whatever the capability says. */
+  excludedSubCountryGeoTargets: string[];
   /** The names of the locations and interests picked from the search (D24), by id. */
   targetingSearchNames: Record<string, string>;
   /** The gender, languages and schedule (#6108 row 9), kept whatever the capability says. */
@@ -5247,6 +5281,8 @@ export interface RedditDraftState {
   delivery: RedditDeliveryDraft;
   /** The comments, display URL and attribution window (#7477), kept whatever the capabilities say. */
   postOptions: RedditPostOptionsDraft;
+  /** The third-party trackers (D14), kept whatever the capability says. */
+  eventTrackers: RedditEventTracker[];
   /** The ad variants once the operator edited them (#6108 row 6), else `null`: unedited variants stay the brief's, out of the draft. */
   editedVariants: RedditAdVariant[] | null;
 }
@@ -5274,6 +5310,8 @@ export interface RedditDraftRestore {
   targetingExclusions?: RedditTargetingExclusionsDraft;
   /** The regions, cities and DMAs (#6108 row 7); absent when the draft carries none. */
   subCountryGeoTargets?: string[];
+  /** The excluded regions, cities and DMAs (D12); absent when the draft carries none. */
+  excludedSubCountryGeoTargets?: string[];
   /** The picked locations' and interests' names (D24); absent when the draft carries none. */
   targetingSearchNames?: Record<string, string>;
   /** The gender, languages and schedule (#6108 row 9); absent when the draft carries none. */
@@ -5290,6 +5328,8 @@ export interface RedditDraftRestore {
   delivery?: RedditDeliveryDraft;
   /** The comments, display URL and attribution window (#7477); absent when the draft carries none. */
   postOptions?: RedditPostOptionsDraft;
+  /** The third-party trackers (D14); absent when the draft carries none. */
+  eventTrackers?: RedditEventTracker[];
   /** The ad variants as edited, set over the brief's seed; absent when the draft carries none. */
   editedVariants?: RedditAdVariant[];
 }
@@ -5318,6 +5358,7 @@ export interface RedditBriefReset extends RedditBriefSeed {
   customAudiences: RedditCustomAudiencesDraft;
   targetingExclusions: RedditTargetingExclusionsDraft;
   subCountryGeoTargets: string[];
+  excludedSubCountryGeoTargets: string[];
   /** No picked names (D24). */
   targetingSearchNames: Record<string, string>;
   /** Every gender, every language, any time (#6108 row 9). */
@@ -5327,6 +5368,8 @@ export interface RedditBriefReset extends RedditBriefSeed {
   delivery: RedditDeliveryDraft;
   /** Comments off, no display URL, Reddit's default attribution window (#7477). */
   postOptions: RedditPostOptionsDraft;
+  /** No third-party trackers (D14). */
+  eventTrackers: RedditEventTracker[];
   budgetUsd: number;
 }
 
@@ -5545,6 +5588,15 @@ export interface RedditPostOptionsOffered {
 
 /** The `redditConfig` keys a Reddit create carries for the post options (#7477); each omitted at its default. */
 export type RedditPostOptionsField = Pick<RedditCampaignCreateRequest, 'allowComments' | 'displayUrl' | 'attributionWindow'>;
+
+/** When a Reddit third-party tracker is called (`REDDIT_EVENT_TRACKER_TYPES`, D14): on a click, or on an impression. */
+export type RedditEventTrackerType = (typeof REDDIT_EVENT_TRACKER_TYPES)[number];
+
+/** One Reddit third-party tracker (D14): the event that calls it, and its https URL. */
+export interface RedditEventTracker {
+  type: RedditEventTrackerType;
+  url: string;
+}
 
 /** The `redditConfig` keys a Reddit create carries for the delivery choices (#6108 row 5); each omitted at its default. */
 export type RedditDeliveryField = Pick<RedditCampaignCreateRequest, 'placements' | 'platforms' | 'expandTargeting' | 'budgetType'>;
@@ -11634,6 +11686,14 @@ export interface CampaignListResult {
   redditAllowCommentsEnabled?: boolean;
   redditDisplayUrlEnabled?: boolean;
   redditAttributionWindowEnabled?: boolean;
+  /**
+   * Whether a Reddit create may carry `redditConfig.eventTrackers` (D14) and `excludedSubCountryGeoTargets` (D12): the
+   * campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_EVENT_TRACKERS` and
+   * `_SUBCOUNTRY_EXCLUSIONS`, which follow campaign-service's `REDDIT_EVENT_TRACKERS_ENABLED` and
+   * `REDDIT_SUBCOUNTRY_EXCLUSIONS_ENABLED`. Optional, so a BFF that predates them reads as unanswered.
+   */
+  redditEventTrackersEnabled?: boolean;
+  redditExcludedSubCountryGeoEnabled?: boolean;
   /**
    * Whether a Reddit create that authors its post makes one ad per variant (#6108 row 6): the campaign-service create path
    * AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_PER_VARIANT`, which follows campaign-service's own

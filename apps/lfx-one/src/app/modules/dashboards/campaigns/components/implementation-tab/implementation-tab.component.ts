@@ -479,6 +479,7 @@ import type {
   RedditDeliveryCapabilities,
   RedditDeliveryDraft,
   RedditDemographicsDraft,
+  RedditEventTracker,
   RedditPostOptionsCapabilities,
   RedditPostOptionsDraft,
   RedditPostOptionsOffered,
@@ -752,6 +753,10 @@ import {
   redditDeliveryInEffect,
   redditDeliveryRefusal,
   redditDraftFields,
+  redditEventTrackersDraftRefusal,
+  redditEventTrackersField,
+  redditExcludedSubCountryGeoDraftRefusal,
+  redditExcludedSubCountryGeoField,
   redditPostOptionsDraftRefusal,
   redditPostOptionsField,
   redditPostOptionsOffered,
@@ -986,7 +991,9 @@ import { RedditKeywordsComponent } from '../reddit-keywords/reddit-keywords.comp
 import { RedditGeoTargetsComponent } from '../reddit-geo-targets/reddit-geo-targets.component';
 import { RedditTargetingListsComponent } from '../reddit-targeting-lists/reddit-targeting-lists.component';
 import { RedditDeliveryComponent } from '../reddit-delivery/reddit-delivery.component';
+import { RedditEventTrackersComponent } from '../reddit-event-trackers/reddit-event-trackers.component';
 import { RedditPostOptionsComponent } from '../reddit-post-options/reddit-post-options.component';
+import { RedditSubCountryExclusionsComponent } from '../reddit-subcountry-exclusions/reddit-subcountry-exclusions.component';
 import { RedditAdVariantsComponent } from '../reddit-ad-variants/reddit-ad-variants.component';
 import { RedditVideoPostComponent } from '../reddit-video-post/reddit-video-post.component';
 import { RedditCarouselEditorComponent } from '../reddit-carousel-editor/reddit-carousel-editor.component';
@@ -1109,6 +1116,8 @@ let linkedInVariantKeySequence = 0;
     RedditTargetingListsComponent,
     RedditDeliveryComponent,
     RedditPostOptionsComponent,
+    RedditEventTrackersComponent,
+    RedditSubCountryExclusionsComponent,
     RedditAdVariantsComponent,
     RedditVideoPostComponent,
     RedditCarouselEditorComponent,
@@ -1445,6 +1454,13 @@ export class ImplementationTabComponent implements OnInit {
     displayUrl: this.redditDisplayUrlEnabled(),
     attributionWindow: this.redditAttributionWindowEnabled(),
   }));
+  /**
+   * Whether a Reddit create may carry third-party trackers (`CampaignListResult.redditEventTrackersEnabled`, D14) and
+   * excluded regions, cities and DMAs (`redditExcludedSubCountryGeoEnabled`, D12). `null` until the parent has an answer,
+   * which withholds the editors and sends neither.
+   */
+  public readonly redditEventTrackersEnabled = input<boolean | null>(null);
+  public readonly redditExcludedSubCountryGeoEnabled = input<boolean | null>(null);
   /**
    * Whether the Reddit pixel list is served (`CampaignListResult.redditPixelListEnabled`, #6108 row 5), so the pixel
    * override becomes a pick from the ad account's pixels. Read only together with `redditConversionPixelAvailable()`.
@@ -3087,6 +3103,12 @@ export class ImplementationTabComponent implements OnInit {
       registrationUrl: this.briefData()?.eventDetails?.registrationUrl ?? '',
     })
   );
+  /** The Reddit third-party trackers (D14), kept whatever the capability says; only the request is gated. */
+  protected readonly redditEventTrackers = signal<RedditEventTracker[]>(redditBriefReset().eventTrackers);
+  /** Why the trackers would be refused (`redditEventTrackersDraftRefusal`), or `null`; holds Create. */
+  protected readonly redditEventTrackersRefusal = computed<string | null>(() =>
+    redditEventTrackersDraftRefusal(this.redditEventTrackers(), this.redditEventTrackersEnabled())
+  );
   /** The budget box's label and hint: daily only once the budget type is offered and chosen. */
   protected readonly redditBudgetCopy = computed<RedditBudgetCopy>(() => redditBudgetCopy(this.redditDelivery(), this.redditDeliveryCapabilities()));
   /** Now, ticking at each UTC midnight, where a Reddit flight's start and end fall (`redditNextFlightDayChangeMs`). */
@@ -3110,6 +3132,8 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly redditTargetingExclusions = signal<RedditTargetingExclusionsDraft>(redditBriefReset().targetingExclusions);
   /** The Reddit regions, cities and DMAs to target (#6108 row 7), kept whatever the capability says; only the request is gated. */
   protected readonly redditSubCountryGeoTargets = signal<string[]>(redditBriefReset().subCountryGeoTargets);
+  /** The Reddit regions, cities and DMAs to exclude (D12), kept whatever the capability says; only the request is gated. */
+  protected readonly redditExcludedSubCountryGeoTargets = signal<string[]>(redditBriefReset().excludedSubCountryGeoTargets);
   /** The names of the Reddit locations and interests picked from the search (D24), by id, kept in the draft for their chips. */
   protected readonly redditTargetingSearchNames = signal<Record<string, string>>(redditBriefReset().targetingSearchNames);
   /** The geo targets a Reddit create sends: each location's country dropped while the locations are sent (`redditGeoTargetsBesideSubCountry`). */
@@ -3173,6 +3197,21 @@ export class ImplementationTabComponent implements OnInit {
       this.redditSentGeoTargets(),
       this.redditSentExcludedGeoTargets(),
       this.redditSubCountryGeoEnabled()
+    )
+  );
+  /**
+   * Why the excluded regions, cities and DMAs cannot be sent with the geo targets, locations and excluded countries the
+   * create sends (`redditExcludedSubCountryGeoDraftRefusal`), or `null`; holds Create.
+   */
+  protected readonly redditExcludedSubCountryGeoRefusal = computed<string | null>(() =>
+    redditExcludedSubCountryGeoDraftRefusal(
+      this.redditExcludedSubCountryGeoTargets(),
+      {
+        geoTargets: this.redditSentGeoTargets(),
+        ...redditSubCountryGeoField(this.redditSubCountryGeoTargets(), this.redditSubCountryGeoEnabled()),
+        excludedGeoTargets: this.redditSentExcludedGeoTargets(),
+      },
+      this.redditExcludedSubCountryGeoEnabled()
     )
   );
   /** The Reddit gender, languages and schedule (#6108 row 9), kept whatever the capability says; only the request is gated. */
@@ -5925,6 +5964,7 @@ export class ImplementationTabComponent implements OnInit {
           // The locations count too: a create that replaces every country with locations sends no geo targets (#6108 row 7).
           geoTargetCount: this.redditSentGeoTargets().length + (this.redditSubCountryGeoAvailable() ? this.redditSubCountryGeoTargets().length : 0),
           subCountryGeoRefusal: this.redditSubCountryGeoRefusal(),
+          excludedSubCountryGeoRefusal: this.redditExcludedSubCountryGeoRefusal(),
           bidStrategyRefusal: this.redditBidStrategyRefusal(),
           videoGoalError: this.redditVideoGoalError(),
           videoPostError: this.redditVideoPostError(),
@@ -5962,6 +6002,7 @@ export class ImplementationTabComponent implements OnInit {
           demographicsBlock: this.redditDemographicsBlock()?.message ?? null,
           demographicsRefusal: this.redditDemographicsRefusal(),
           postOptionsRefusal: this.redditPostOptionsRefusal(),
+          eventTrackersRefusal: this.redditEventTrackersRefusal(),
           variantsRefusal:
             redditAdPerVariantRefusal(this.redditAdVariantsConfig(), this.redditAdVariantsAvailable())?.message ??
             redditAdVariantsFirstHeadlineRefusal(this.redditAdVariants(), this.redditAdVariantsCheck()),
@@ -7652,6 +7693,18 @@ export class ImplementationTabComponent implements OnInit {
   /** The regions, cities and DMAs, kept in the draft (#6108 row 7). */
   protected onRedditSubCountryGeoChange(locations: string[]): void {
     this.redditSubCountryGeoTargets.set(locations);
+    this.emitDraft();
+  }
+
+  /** The excluded regions, cities and DMAs, kept in the draft (D12). */
+  protected onRedditExcludedSubCountryGeoChange(locations: string[]): void {
+    this.redditExcludedSubCountryGeoTargets.set(locations);
+    this.emitDraft();
+  }
+
+  /** The third-party trackers, kept in the draft (D14). */
+  protected onRedditEventTrackersChange(trackers: RedditEventTracker[]): void {
+    this.redditEventTrackers.set(trackers);
     this.emitDraft();
   }
 
@@ -10350,6 +10403,8 @@ export class ImplementationTabComponent implements OnInit {
               ...redditTargetingExclusionsField(this.redditTargetingExclusions(), this.redditTargetingExclusionsEnabled()),
               // The regions, cities and DMAs, only on an explicit yes and once one is added (#6108 row 7).
               ...redditSubCountryGeoField(this.redditSubCountryGeoTargets(), this.redditSubCountryGeoEnabled()),
+              // The excluded regions, cities and DMAs, only on an explicit yes and once one is added (D12).
+              ...redditExcludedSubCountryGeoField(this.redditExcludedSubCountryGeoTargets(), this.redditExcludedSubCountryGeoEnabled()),
               // The gender, languages and schedule, only on an explicit yes and each only once set (#6108 row 9).
               ...redditDemographicsField(this.redditDemographics(), this.redditDemographicsEnabled()),
               // Only what differs from campaign-service's default, and nothing a capability does not confirm (#6108 row 5).
@@ -10359,6 +10414,8 @@ export class ImplementationTabComponent implements OnInit {
                 postUrl: this.redditPostUrl(),
                 objective: this.redditObjective(),
               }),
+              // The third-party trackers, only on an explicit yes and once one is added (D14).
+              ...redditEventTrackersField(this.redditEventTrackers(), this.redditEventTrackersEnabled()),
               // Omitted when blank rather than sent empty: upstream treats an empty `postUrl` as
               // "author a post instead", and an empty `callToAction` as "use the default" — both
               // the same decision an absent key makes, so a blank string would only add a value
@@ -12592,11 +12649,13 @@ export class ImplementationTabComponent implements OnInit {
     if (redditRestore.customAudiences !== undefined) this.redditCustomAudiences.set(redditRestore.customAudiences);
     if (redditRestore.targetingExclusions !== undefined) this.redditTargetingExclusions.set(redditRestore.targetingExclusions);
     if (redditRestore.subCountryGeoTargets !== undefined) this.redditSubCountryGeoTargets.set(redditRestore.subCountryGeoTargets);
+    if (redditRestore.excludedSubCountryGeoTargets !== undefined) this.redditExcludedSubCountryGeoTargets.set(redditRestore.excludedSubCountryGeoTargets);
     if (redditRestore.targetingSearchNames !== undefined) this.redditTargetingSearchNames.set(redditRestore.targetingSearchNames);
     if (redditRestore.bidStrategy !== undefined) this.redditBidStrategy.set(redditRestore.bidStrategy);
     if (redditRestore.demographics !== undefined) this.redditDemographics.set(redditRestore.demographics);
     if (redditRestore.delivery !== undefined) this.redditDelivery.set(redditRestore.delivery);
     if (redditRestore.postOptions !== undefined) this.redditPostOptions.set(redditRestore.postOptions);
+    if (redditRestore.eventTrackers !== undefined) this.redditEventTrackers.set(redditRestore.eventTrackers);
     if (redditRestore.editedTargetingLists !== undefined) this.redditEditedTargetingLists.set(redditRestore.editedTargetingLists);
     if (redditRestore.editedKeywords !== undefined) this.redditEditedKeywords.set(redditRestore.editedKeywords);
     if (redditRestore.editedGeoTargets !== undefined) this.redditEditedGeoTargets.set(redditRestore.editedGeoTargets);
@@ -13354,6 +13413,7 @@ export class ImplementationTabComponent implements OnInit {
         customAudiences: this.redditCustomAudiences(),
         targetingExclusions: this.redditTargetingExclusions(),
         subCountryGeoTargets: this.redditSubCountryGeoTargets(),
+        excludedSubCountryGeoTargets: this.redditExcludedSubCountryGeoTargets(),
         targetingSearchNames: this.redditTargetingSearchNames(),
         bidStrategy: this.redditBidStrategy(),
         demographics: this.redditDemographics(),
@@ -13362,6 +13422,7 @@ export class ImplementationTabComponent implements OnInit {
         editedGeoTargets: this.redditEditedGeoTargets(),
         delivery: this.redditDelivery(),
         postOptions: this.redditPostOptions(),
+        eventTrackers: this.redditEventTrackers(),
         editedVariants: this.redditEditedVariants(),
       }),
       // The variants' videos and the one video upload in flight (#6332), whatever the capability says.
@@ -13425,11 +13486,13 @@ export class ImplementationTabComponent implements OnInit {
     this.redditCustomAudiences.set(redditReset.customAudiences);
     this.redditTargetingExclusions.set(redditReset.targetingExclusions);
     this.redditSubCountryGeoTargets.set(redditReset.subCountryGeoTargets);
+    this.redditExcludedSubCountryGeoTargets.set(redditReset.excludedSubCountryGeoTargets);
     this.redditTargetingSearchNames.set(redditReset.targetingSearchNames);
     this.redditBidStrategy.set(redditReset.bidStrategy);
     this.redditDemographics.set(redditReset.demographics);
     this.redditDelivery.set(redditReset.delivery);
     this.redditPostOptions.set(redditReset.postOptions);
+    this.redditEventTrackers.set(redditReset.eventTrackers);
     this.redditEditedTargetingLists.set(null);
     this.redditEditedKeywords.set(null);
     this.redditEditedGeoTargets.set(null);
