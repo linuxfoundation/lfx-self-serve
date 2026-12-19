@@ -12,7 +12,6 @@ import {
   KEYWORD_TARGETING_REMOVE_ALL_REASON,
   KEYWORD_TARGETING_REVISION_PLATFORMS,
   MAX_KEYWORD_TARGETING_REMOVALS,
-  REDDIT_KEYWORD_ADD_HELD_REASON,
 } from '@lfx-one/shared/constants';
 import type {
   CampaignServiceKeywordTargeting,
@@ -137,18 +136,18 @@ export class CampaignKeywordTargetingPanelComponent {
   /** Why Remove is held back although something is ticked, or `''`. */
   protected readonly blockedReason: Signal<string> = this.initBlockedReason();
   /**
-   * Why no removal can start now, whatever is ticked, or `''`: on Reddit, a negative-keyword add to
-   * the same campaign is in flight or about to be sent (reserved). Both rewrite the ad group's one
-   * targeting object, so they are serialized here as well as by the revision check upstream. X's
-   * negatives do not touch its keyword criteria, so they hold nothing there.
+   * Why no removal can start now, whatever is ticked, or `''`:
+   * - a Reddit keyword add to the same campaign is pending, or a removal of it was sent under another brief key;
+   * - on Reddit, a negative-keyword add to the same campaign is in flight or about to be sent (reserved). Both rewrite
+   *   the ad group's one targeting object, so they are serialized here as well as by the revision check upstream. X's
+   *   negatives do not touch its keyword criteria, so they hold nothing there.
    */
   protected readonly heldReason: Signal<string> = computed(() => {
     const writeKey = this.writeKey();
-    if (this.targetingService.additions()[campaignNegativeKeywordsKey(this.projectSlug(), this.briefId(), this.campaignId())]?.pending) {
-      return REDDIT_KEYWORD_ADD_HELD_REASON;
-    }
-    // A removal of this campaign sent under another brief key (the page's brief id changed under it).
-    if (this.targetingService.pendingWrites()[writeKey] && !this.removing()) {
+    // Another keyword write of this campaign: a Reddit keyword add, or a removal sent under another brief key (the
+    // page's brief id changed under it). Neutral wording: what is held here is a removal, whatever is running.
+    const adding = !!this.targetingService.additions()[campaignNegativeKeywordsKey(this.projectSlug(), this.briefId(), this.campaignId())]?.pending;
+    if (adding || (this.targetingService.pendingWrites()[writeKey] && !this.removing())) {
       return KEYWORD_TARGETING_REMOVAL_IN_PROGRESS_REASON;
     }
     if (!this.sharesTargetingWithNegatives()) {

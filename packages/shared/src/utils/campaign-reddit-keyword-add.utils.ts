@@ -11,6 +11,7 @@ import {
   REDDIT_KEYWORD_ADD_OUTCOME_TEXT,
   REDDIT_KEYWORD_ADD_OUTCOME_UNCONFIRMED,
   REDDIT_KEYWORD_ADD_UNCONFIRMED_CODE,
+  REDDIT_KEYWORD_FOLD_EXCEPTIONS,
 } from '../constants/campaign-reddit-keyword-add.constants';
 import type {
   CampaignServiceKeywordTargetingAdditions,
@@ -33,12 +34,18 @@ import { redditKeywordAddRefusal, redditKeywordEntry } from './campaign-reddit-k
  * The key campaign-service compares keywords by (`textfold.Key`): each code point replaced by the lowest member of its
  * Unicode simple case-folding orbit, so `σ`, `ς` and `Σ` are one keyword, as are `k`, `K` and the Kelvin sign. JS has
  * no simple folding, so the orbit is reached through single-code-point upper and lower mappings (a mapping that
- * expands, like `ß` to `SS`, is full folding and is skipped, as simple folding skips it).
+ * expands, like `ß` to `SS`, is full folding and is skipped, as simple folding skips it). Those mappings miss a few
+ * orbits; {@link REDDIT_KEYWORD_FOLD_EXCEPTIONS} answers for those code points.
  */
 export function redditKeywordFoldKey(keyword: string): string {
   const single = (s: string): string | null => ([...s].length === 1 ? s : null);
   let out = '';
   for (const ch of keyword) {
+    const exception = REDDIT_KEYWORD_FOLD_EXCEPTIONS.get(ch.codePointAt(0) ?? 0);
+    if (exception !== undefined) {
+      out += String.fromCodePoint(exception);
+      continue;
+    }
     const orbit = [ch];
     for (const next of [single(ch.toUpperCase()), single(ch.toLowerCase())]) {
       if (next === null) continue;
