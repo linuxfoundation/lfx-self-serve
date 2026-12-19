@@ -4893,7 +4893,7 @@
               [library]="googleCreativeLibrary()"
               [briefId]="briefPersistence().briefId ?? ''"
               [uploadAvailable]="linkedInAssetUploadAvailable() && !!briefPersistence().briefId"
-              (upload)="onLinkedInCarouselUpload($event)"
+              (upload)="onCarouselImageUpload($event)"
               data-testid="implementation-linkedin-carousel" />
           } @else if (linkedInDocumentSelected()) {
             <!-- A document (campaign-service#665) replaces the single image ad variants: one post of a PDF picked from the brief's library. -->
@@ -6887,7 +6887,7 @@
             }
 
             <!-- A carousel post from stored images (#7481): only while this deployment sends one
-                 (LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CAROUSEL); its cards replace the post, image and video above. -->
+                 (LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CAROUSEL); Create waits while a post URL, image or video above is also set. -->
             @if (redditCarouselAvailable()) {
               <lfx-reddit-carousel-editor
                 class="mt-3 block"
@@ -6897,7 +6897,7 @@
                 [briefId]="briefPersistence().briefId ?? ''"
                 [destinationUrl]="campaignForm.controls.registrationUrl.value"
                 (start)="onRedditCarouselStart()"
-                (upload)="onRedditCarouselUpload($event)"
+                (upload)="onCarouselImageUpload($event)"
                 data-testid="implementation-reddit-carousel" />
             }
           </div>

@@ -87,6 +87,7 @@ describe('redditCarouselRefusal', () => {
     ['a semicolon query', two(card(A, 'h', 'https://events.example/x?a=1;b=2')), true, false, "Card 1's destination URL has a malformed query string."],
     ['a bad escape in the query', two(card(A, 'h', 'https://events.example/x?a=%zz')), true, false, "Card 1's destination URL has a malformed query string."],
     ['a good query', two(card(A, 'h', 'https://events.example/x?a=1&b=%20')), true, false, null],
+    ['a non-UTF-8 escape Go accepts', two(card(A, 'h', 'https://events.example/x?a=%ff')), true, false, null],
   ])('%s', (_name, config, enabled, adPerVariant, expected) => {
     expect(redditCarouselRefusal(config, enabled, adPerVariant)?.message ?? null).toBe(expected);
   });

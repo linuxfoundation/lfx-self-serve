@@ -44,17 +44,15 @@ function setText(record: Record<string, unknown>, key: string): boolean {
  */
 function goQueryParses(query: string): boolean {
   if (query.includes(';')) return false;
-  return query.split('&').every((pair) => {
-    try {
-      decodeURIComponent(pair.replace(/\+/g, ' '));
-      return true;
-    } catch {
-      return false;
-    }
-  });
+  // Go's QueryUnescape only needs each `%` to start two hex digits; the bytes need not be UTF-8 (`%ff` parses).
+  return !/%(?![0-9A-Fa-f]{2})/.test(query);
 }
 
-/** Why a card's destination URL cannot be sent, or `null`: an absolute http or https URL with a host, no credentials, a query that parses. */
+/**
+ * Why a card's destination URL cannot be sent, or `null`: an absolute http or https URL with a host, no credentials, a
+ * query that parses. The WHATWG parser forgives a few inputs Go's `url.Parse` does not (`https:host`, embedded tabs);
+ * campaign-service still refuses those with a 400.
+ */
 function destinationProblem(text: string): string | null {
   let url: URL;
   try {

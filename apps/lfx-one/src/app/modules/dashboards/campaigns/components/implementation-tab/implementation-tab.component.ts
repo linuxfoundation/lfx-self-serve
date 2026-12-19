@@ -7437,7 +7437,6 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
-  /** The video post as picked (#6108 row 8), kept in the draft once either asset is picked. */
   /** Start a carousel (#7481): a card per variant headline, at least two, each linking to the registration page. */
   protected onRedditCarouselStart(): void {
     const headlines = this.redditAdVariants().map((variant) => variant.headline);
@@ -7451,14 +7450,7 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
-  /** Images chosen in the carousel editor (#7481), queued into the brief's library like the other carousels'. */
-  protected onRedditCarouselUpload(files: File[]): void {
-    const briefId = this.briefPersistence().briefId ?? '';
-    const projectSlug = this.activeFoundationSlug();
-    if (!briefId || !projectSlug) return;
-    this.campaignService.enqueueCreativeAssetUploads(files, projectSlug, briefId);
-  }
-
+  /** The video post as picked (#6108 row 8), kept in the draft once either asset is picked. */
   protected onRedditVideoPostChange(videoPost: RedditVideoPostDraft): void {
     this.redditVideoPost.set(videoPost);
     this.emitDraft();
@@ -7706,10 +7698,11 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * Images chosen in the carousel editor (campaign-service#665), queued into the brief's library the way the library
-   * upload below queues them, so they are listed there and offered to every card once stored (`onCreativeLibraryChanged`).
+   * Images chosen in a carousel editor (LinkedIn campaign-service#665, Reddit #7481), queued into the brief's library the
+   * way the library upload below queues them, so they are listed there and offered to every card once stored
+   * (`onCreativeLibraryChanged`).
    */
-  protected onLinkedInCarouselUpload(files: File[]): void {
+  protected onCarouselImageUpload(files: File[]): void {
     const briefId = this.briefPersistence().briefId ?? '';
     const projectSlug = this.activeFoundationSlug();
     if (!briefId || !projectSlug) return;
