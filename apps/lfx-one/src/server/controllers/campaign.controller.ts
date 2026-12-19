@@ -111,6 +111,11 @@ import {
   googleDisplayAudiencesTypeRefusal,
 } from '@lfx-one/shared/utils/campaign-google-display-audiences.utils';
 import { googleExcludedPlacementsRefusal } from '@lfx-one/shared/utils/campaign-google-placements.utils';
+import {
+  isRedditTargetingSearchType,
+  redditTargetingSearchOptions,
+  redditTargetingSearchRefusal,
+} from '@lfx-one/shared/utils/campaign-reddit-targeting-search.utils';
 import { googleDemandGenVideoCreativeRefusal } from '@lfx-one/shared/utils/campaign-google-demand-gen-video.utils';
 import {
   googleCampaignAudienceSegmentFault,
@@ -262,6 +267,7 @@ import type {
   LinkedInLeadFormsResult,
   LinkedInTargetingSearchResult,
   MetaTargetingSearchResult,
+  RedditTargetingSearchResult,
   MetaCustomAudiencesResult,
   RedditCustomAudiencesResult,
   RedditPixelsResult,
@@ -490,6 +496,7 @@ import {
   LINKEDIN_GEO_SEARCH_BUSY_MESSAGE,
   LINKEDIN_TARGETING_SEARCH_BUSY_MESSAGE,
   META_TARGETING_SEARCH_BUSY_MESSAGE,
+  REDDIT_TARGETING_SEARCH_BUSY_MESSAGE,
   META_AD_OPTION_FIELDS,
   META_CUSTOM_AUDIENCES_RESTRICTED_MESSAGE,
   META_LEAD_FORM_ID_PATTERN,
@@ -586,6 +593,8 @@ import {
   canSetMetaLocaleTargeting,
   canSetMetaRegionTargeting,
   canSearchMetaTargetingType,
+  canSearchRedditTargeting,
+  canSearchRedditTargetingType,
   canSetMetaDeviceTargeting,
   canSetMetaOsTargeting,
   canSetMetaAdSchedule,
@@ -6088,6 +6097,85 @@ export class CampaignController {
             operation,
             service: 'campaign_controller',
             clientMessage: META_TARGETING_SEARCH_BUSY_MESSAGE,
+            originalError: error,
+          })
+        );
+        return;
+      }
+      next(error);
+    }
+  }
+
+  /**
+   * Reddit's targeting taxonomy for the Implement tab's Reddit pickers (D24): regions, cities and DMAs in `?country=`
+   * (`type=location`) or interests (`type=interest`) matching `?query=`, through campaign-service's
+   * `search-reddit-ads-targeting` (linuxfoundation/lfx-v2-campaign-service#875). 404 unless the search is on and the
+   * list the kind fills can be sent (`canSearchRedditTargetingType`). Reddit's own taxonomy, so upstream's
+   * `campaign_manager` is the gate. The kind, country and query are checked here first, so a bad one costs no upstream
+   * call, and the query is never logged or repeated in an error. An upstream 503 (a Reddit throttle or failure) answers a
+   * "try again" 503 that keeps the original error; a failure to reach campaign-service at all is left as it is.
+   */
+  public async searchRedditTargeting(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'reddit_targeting_search';
+    if (!canSearchRedditTargeting()) {
+      next(this.monitorDisabledError(operation));
+      return;
+    }
+    const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
+    if (projectSlug === '') {
+      next(
+        ServiceValidationError.forField('project', 'A project is required to search Reddit targeting.', {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+    const type = req.query['type'];
+    const country = req.query['country'];
+    const refusal = redditTargetingSearchRefusal(type, country, req.query['query']);
+    if (refusal !== null || !isRedditTargetingSearchType(type)) {
+      let field = 'query';
+      if (!isRedditTargetingSearchType(type)) field = 'type';
+      else if (refusal?.includes('country')) field = 'country';
+      next(
+        ServiceValidationError.forField(field, refusal ?? 'Unknown search type.', {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+    // Each kind answers only while the list it fills can be sent, so the search never offers an option a create would refuse.
+    if (!canSearchRedditTargetingType(type)) {
+      next(this.monitorDisabledError(operation));
+      return;
+    }
+    const query = String(req.query['query']).trim();
+    const searchCountry = type === 'location' ? String(country).trim().toUpperCase() : undefined;
+    // The query text is never logged here (only its kind); the request logger records the URL as for every route.
+    const startTime = logger.startOperation(req, operation, { viaCampaignService: true, type });
+    try {
+      const payload = await this.campaignServiceClient.searchRedditTargeting(req, projectSlug, type, query, searchCountry);
+      // `options` is required upstream; reading its absence as an empty list would say nothing matched.
+      if (!Array.isArray(payload?.options)) {
+        throw new MicroserviceError('campaign-service returned an unreadable Reddit targeting search.', 502, 'BAD_GATEWAY', {
+          operation,
+          service: 'campaign_controller',
+        });
+      }
+      const result: RedditTargetingSearchResult = { type, options: redditTargetingSearchOptions(type, payload.options), truncated: payload.truncated === true };
+      logger.success(req, operation, startTime, { count: result.options.length, type });
+      res.json(result);
+    } catch (error) {
+      if (error instanceof MicroserviceError && error.statusCode === 503 && error.transportFailure !== true) {
+        next(
+          new MicroserviceError(REDDIT_TARGETING_SEARCH_BUSY_MESSAGE, 503, 'REDDIT_TARGETING_SEARCH_UNAVAILABLE', {
+            operation,
+            service: 'campaign_controller',
+            clientMessage: REDDIT_TARGETING_SEARCH_BUSY_MESSAGE,
             originalError: error,
           })
         );

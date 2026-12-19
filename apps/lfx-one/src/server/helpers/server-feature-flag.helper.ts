@@ -415,6 +415,19 @@ export enum ServerFeatureFlag {
   CampaignServiceRedditSubCountryGeo = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SUBCOUNTRY_GEO',
 
   /**
+   * Reddit targeting search (D24, linuxfoundation/lfx-v2-campaign-service#875): `GET /api/campaigns/reddit/targeting-search`
+   * answers, so the Implement tab picks Reddit regions, cities and DMAs, and interests, by name instead of typed ids.
+   *
+   * A CAPABILITY flag that follows campaign-service's `REDDIT_TARGETING_LOOKUP_ENABLED`: it changes no request field.
+   * REQUIRES campaign-service DEPLOYED with that flag on, since campaign-service answers 400 otherwise, and is only
+   * meaningful on the campaign-service create path (`cutoverOwnsCreate`). Each kind also needs the list it fills:
+   * locations the sub-country flag, interests the targeting resolution flag. Served as `redditTargetingLookupEnabled`.
+   * Off (the default), the route answers 404 and the typed-id field and typed interests stay as they are. A read only,
+   * so flipping it back strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceRedditTargetingLookup = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_LOOKUP',
+
+  /**
    * Reddit target cost and cost cap (D11, linuxfoundation/lfx-v2-campaign-service#883): accept `targetCost` and `costCap`
    * as `redditConfig.bidding.strategy`, each with `bidAmount`, on top of automatic bidding.
    *
@@ -535,6 +548,17 @@ export enum ServerFeatureFlag {
    * values as the flags above.
    */
   CampaignServiceRedditPixelList = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_PIXEL_LIST',
+
+  /**
+   * Reddit results by ad group and by ad on the Monitor (#7494, linuxfoundation/lfx-v2-campaign-service#890): the
+   * Reddit audience panel offers an "Ad groups and ads" set, read as `dimensions=ad_group&dimensions=ad`.
+   *
+   * A CAPABILITY flag: REQUIRES campaign-service DEPLOYED with `REDDIT_AUDIENCE_AD_DIMENSIONS_ENABLED` on, which answers
+   * both with a 400 otherwise. Off (the default), the panel does not offer the set and the audience route refuses either
+   * dimension before any round trip. A read only, so flipping it back strands nothing. Same accepted values as the flags
+   * above.
+   */
+  CampaignServiceRedditAdResults = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_RESULTS',
 
   /**
    * Reddit post options (#7477, linuxfoundation/lfx-v2-campaign-service#853, #859, #855): accept

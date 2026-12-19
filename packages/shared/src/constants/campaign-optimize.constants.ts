@@ -48,7 +48,7 @@ export const TWITTER_AUDIENCE_WINDOWS = ['today', 'yesterday', 'last_7_days'] as
  */
 export const REDDIT_AUDIENCE_WINDOWS = MICROSOFT_KEYWORDS_WINDOWS;
 
-/** Every breakdown campaign-service's Reddit audience read accepts in `dimensions` (#866, #879). */
+/** Every breakdown campaign-service's Reddit audience read accepts in `dimensions` (#866, #879, #890). */
 export const REDDIT_AUDIENCE_DIMENSIONS: readonly RedditAudienceDimension[] = [
   'gender',
   'country',
@@ -58,7 +58,15 @@ export const REDDIT_AUDIENCE_DIMENSIONS: readonly RedditAudienceDimension[] = [
   'dma',
   'interest',
   'date',
+  'ad_group',
+  'ad',
 ];
+
+/**
+ * The Reddit breakdowns that read results per ad group and per ad (campaign-service #890). This deployment asks for them
+ * only while `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_RESULTS` is on (#7494).
+ */
+export const REDDIT_AUDIENCE_AD_DIMENSIONS: ReadonlySet<RedditAudienceDimension> = new Set<RedditAudienceDimension>(['ad_group', 'ad']);
 
 /** How many breakdowns one Reddit audience read may name (campaign-service's `MaxLength(3)`). */
 export const REDDIT_AUDIENCE_MAX_DIMENSIONS = 3;
@@ -66,13 +74,16 @@ export const REDDIT_AUDIENCE_MAX_DIMENSIONS = 3;
 /**
  * The breakdown sets the Reddit audience panel offers, each one read. The first is campaign-service's default and sends
  * no `dimensions`. The others need its `REDDIT_AUDIENCE_EXTRA_DIMENSIONS_ENABLED` (#866) or, for the daily trend,
- * `REDDIT_AUDIENCE_DATE_DIMENSION_ENABLED` (#879); where one is off the panel says the read is not enabled.
+ * `REDDIT_AUDIENCE_DATE_DIMENSION_ENABLED` (#879); where one is off the panel says the read is not enabled. The ad group
+ * and ad set is offered only where this deployment's `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_RESULTS` is on (#7494),
+ * and needs campaign-service's `REDDIT_AUDIENCE_AD_DIMENSIONS_ENABLED` (#890).
  */
 export const REDDIT_AUDIENCE_BREAKDOWN_OPTIONS: readonly RedditAudienceBreakdownOption[] = [
   { value: 'audience', label: 'Gender, country, community', dimensions: [] },
   { value: 'location', label: 'Placement, region, DMA', dimensions: ['placement', 'region', 'dma'] },
   { value: 'interest', label: 'Interests', dimensions: ['interest'] },
   { value: 'trend', label: 'Daily trend', dimensions: ['date'] },
+  { value: 'ads', label: 'Ad groups and ads', dimensions: ['ad_group', 'ad'] },
 ];
 
 /** Reddit's PLACEMENT values in words (#866); any other value is shown as Reddit sent it. */
@@ -846,6 +857,8 @@ export const PLATFORM_AUDIENCE_SECTION_TITLES: Readonly<Record<PlatformAudienceP
     dma: 'DMA (designated market area)',
     interest: 'Interest',
     date: 'Daily trend (UTC days with delivery)',
+    ad_group: 'Ad group (Reddit id)',
+    ad: 'Ad (Reddit id)',
   },
   'twitter-ads': { age: 'Age', gender: 'Gender', platform: 'Device platform' },
 };

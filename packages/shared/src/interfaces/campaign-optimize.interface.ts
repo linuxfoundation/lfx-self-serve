@@ -97,12 +97,13 @@ export interface CampaignServiceMicrosoftAdsAudience {
 /**
  * A Reddit audience breakdown campaign-service reads (`dimensions`): gender, country and community by default;
  * placement, region, dma and interest behind its `REDDIT_AUDIENCE_EXTRA_DIMENSIONS_ENABLED` (#866); and date, a daily
- * trend, behind `REDDIT_AUDIENCE_DATE_DIMENSION_ENABLED` (#879). A switched-off one is refused with a 400.
+ * trend, behind `REDDIT_AUDIENCE_DATE_DIMENSION_ENABLED` (#879); and ad_group and ad, one bucket per ad group or ad with
+ * its Reddit id as the value, behind `REDDIT_AUDIENCE_AD_DIMENSIONS_ENABLED` (#890). A switched-off one is refused with a 400.
  */
-export type RedditAudienceDimension = 'gender' | 'country' | 'community' | 'placement' | 'region' | 'dma' | 'interest' | 'date';
+export type RedditAudienceDimension = 'gender' | 'country' | 'community' | 'placement' | 'region' | 'dma' | 'interest' | 'date' | 'ad_group' | 'ad';
 
 /** The Reddit audience panel's breakdown sets (`REDDIT_AUDIENCE_BREAKDOWN_OPTIONS`). */
-export type RedditAudienceBreakdown = 'audience' | 'location' | 'interest' | 'trend';
+export type RedditAudienceBreakdown = 'audience' | 'location' | 'interest' | 'trend' | 'ads';
 
 /** One set of Reddit breakdowns the audience panel reads together (at most 3, campaign-service's cap). */
 export interface RedditAudienceBreakdownOption {
@@ -129,6 +130,11 @@ export interface CampaignServiceRedditAdsAudienceBucket {
 export interface CampaignServiceRedditAdsAudience {
   window: RedditAudienceWindow;
   buckets: CampaignServiceRedditAdsAudienceBucket[];
+  /**
+   * Added by the BFF, never sent by campaign-service: whether this deployment reads results by ad group and by ad
+   * (`LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_RESULTS`, #7494). The panel offers that breakdown set only when true.
+   */
+  adResultsEnabled?: boolean;
   bucket_count: number;
 }
 

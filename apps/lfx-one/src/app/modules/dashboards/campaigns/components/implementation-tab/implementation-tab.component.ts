@@ -1409,6 +1409,11 @@ export class ImplementationTabComponent implements OnInit {
    */
   public readonly redditBidStrategiesEnabled = input<boolean | null>(null);
   /**
+   * Whether this deployment searches Reddit's own locations and interests (`CampaignListResult.redditTargetingLookupEnabled`,
+   * D24): on, the regions box and the interests box search instead of taking typed ids and names. Only an explicit yes.
+   */
+  public readonly redditTargetingLookupEnabled = input<boolean | null>(null);
+  /**
    * Whether this deployment sends Reddit gender, language and dayparting targeting (`CampaignListResult.redditDemographicsEnabled`,
    * #6108 row 9). `null` until the parent has an answer, which hides the editor and sends none of the three.
    */
@@ -3129,6 +3134,8 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly redditSubCountryGeoTargets = signal<string[]>(redditBriefReset().subCountryGeoTargets);
   /** The Reddit regions, cities and DMAs to exclude (D12), kept whatever the capability says; only the request is gated. */
   protected readonly redditExcludedSubCountryGeoTargets = signal<string[]>(redditBriefReset().excludedSubCountryGeoTargets);
+  /** The names of the Reddit locations and interests picked from the search (D24), by id, kept in the draft for their chips. */
+  protected readonly redditTargetingSearchNames = signal<Record<string, string>>(redditBriefReset().targetingSearchNames);
   /** The geo targets a Reddit create sends: each location's country dropped while the locations are sent (`redditGeoTargetsBesideSubCountry`). */
   protected readonly redditSentGeoTargets = computed<string[]>(() =>
     redditGeoTargetsBesideSubCountry(this.redditEffectiveGeoTargets(), this.redditSubCountryGeoTargets(), this.redditSubCountryGeoEnabled())
@@ -7698,6 +7705,12 @@ export class ImplementationTabComponent implements OnInit {
   /** The third-party trackers, kept in the draft (D14). */
   protected onRedditEventTrackersChange(trackers: RedditEventTracker[]): void {
     this.redditEventTrackers.set(trackers);
+    this.emitDraft();
+  }
+
+  /** The names of the locations and interests picked from the search (D24), kept in the draft. */
+  protected onRedditTargetingSearchNamesChange(names: Record<string, string>): void {
+    this.redditTargetingSearchNames.set(names);
     this.emitDraft();
   }
 
@@ -12637,6 +12650,7 @@ export class ImplementationTabComponent implements OnInit {
     if (redditRestore.targetingExclusions !== undefined) this.redditTargetingExclusions.set(redditRestore.targetingExclusions);
     if (redditRestore.subCountryGeoTargets !== undefined) this.redditSubCountryGeoTargets.set(redditRestore.subCountryGeoTargets);
     if (redditRestore.excludedSubCountryGeoTargets !== undefined) this.redditExcludedSubCountryGeoTargets.set(redditRestore.excludedSubCountryGeoTargets);
+    if (redditRestore.targetingSearchNames !== undefined) this.redditTargetingSearchNames.set(redditRestore.targetingSearchNames);
     if (redditRestore.bidStrategy !== undefined) this.redditBidStrategy.set(redditRestore.bidStrategy);
     if (redditRestore.demographics !== undefined) this.redditDemographics.set(redditRestore.demographics);
     if (redditRestore.delivery !== undefined) this.redditDelivery.set(redditRestore.delivery);
@@ -13400,6 +13414,7 @@ export class ImplementationTabComponent implements OnInit {
         targetingExclusions: this.redditTargetingExclusions(),
         subCountryGeoTargets: this.redditSubCountryGeoTargets(),
         excludedSubCountryGeoTargets: this.redditExcludedSubCountryGeoTargets(),
+        targetingSearchNames: this.redditTargetingSearchNames(),
         bidStrategy: this.redditBidStrategy(),
         demographics: this.redditDemographics(),
         editedTargetingLists: this.redditEditedTargetingLists(),
@@ -13472,6 +13487,7 @@ export class ImplementationTabComponent implements OnInit {
     this.redditTargetingExclusions.set(redditReset.targetingExclusions);
     this.redditSubCountryGeoTargets.set(redditReset.subCountryGeoTargets);
     this.redditExcludedSubCountryGeoTargets.set(redditReset.excludedSubCountryGeoTargets);
+    this.redditTargetingSearchNames.set(redditReset.targetingSearchNames);
     this.redditBidStrategy.set(redditReset.bidStrategy);
     this.redditDemographics.set(redditReset.demographics);
     this.redditDelivery.set(redditReset.delivery);
