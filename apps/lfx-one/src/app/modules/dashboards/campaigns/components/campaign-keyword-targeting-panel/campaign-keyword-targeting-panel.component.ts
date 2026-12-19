@@ -136,10 +136,11 @@ export class CampaignKeywordTargetingPanelComponent {
   /** Why Remove is held back although something is ticked, or `''`. */
   protected readonly blockedReason: Signal<string> = this.initBlockedReason();
   /**
-   * Why no removal can start now, whatever is ticked, or `''`: on Reddit, a negative-keyword add to
-   * the same campaign is in flight or about to be sent (reserved). Both rewrite the ad group's one
-   * targeting object, so they are serialized here as well as by the revision check upstream. X's
-   * negatives do not touch its keyword criteria, so they hold nothing there.
+   * Why no removal can start now, whatever is ticked, or `''`:
+   * - a Reddit keyword add to the same campaign is pending, or a removal of it was sent under another brief key;
+   * - on Reddit, a negative-keyword add to the same campaign is in flight or about to be sent (reserved). Both rewrite
+   *   the ad group's one targeting object, so they are serialized here as well as by the revision check upstream. X's
+   *   negatives do not touch its keyword criteria, so they hold nothing there.
    */
   protected readonly heldReason: Signal<string> = computed(() => {
     const writeKey = this.writeKey();
