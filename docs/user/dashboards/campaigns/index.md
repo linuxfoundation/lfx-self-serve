@@ -91,6 +91,8 @@ A campaign with nothing rejected or in review has no badge, and neither does one
 
 Reddit's audience breakdown on **Monitor** has four views above the table. **Gender, country, community** is the default. **Placement, region, DMA** shows where the ads ran: in the feed or on comment pages, and by US state or UK country and US designated market area. **Interests** shows Reddit's interest categories. **Daily trend** shows one row per UTC day with delivery in the period, oldest first; a day with no delivery is left out rather than shown as 0. If a view is not turned on for your environment, the panel says Reddit audience insights aren't available instead.
 
+A fifth view, **Ad groups and ads**, is not generally available yet: it appears only in environments where it has been turned on. It shows one row per ad group and one per ad, named by Reddit's id, because LFX does not read ad group or ad names.
+
 If the page shows **You don't have access to campaigns for this foundation.**, your access to campaigns does not cover the foundation selected in the context picker.
 
 ## Related
