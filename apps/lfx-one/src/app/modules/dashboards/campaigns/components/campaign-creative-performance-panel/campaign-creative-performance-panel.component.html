@@ -57,6 +57,14 @@
               <th scope="col" class="px-2 py-1 text-right font-medium">{{ table.spendLabel }}</th>
               <th scope="col" class="px-2 py-1 text-right font-medium">Conv.</th>
               <th scope="col" class="px-2 py-1 text-right font-medium">Leads</th>
+              @for (column of table.engagementColumns; track column.key) {
+                <th scope="col" class="px-2 py-1 text-right font-medium" [attr.data-testid]="'optimization-creative-performance-col-' + column.key">
+                  {{ column.label }}
+                  @if (column.srLabel) {
+                    <span class="sr-only">{{ column.srLabel }}</span>
+                  }
+                </th>
+              }
             </tr>
           </thead>
           <tbody class="divide-y divide-gray-100 text-gray-700">
@@ -69,6 +77,9 @@
                 <td class="px-2 py-1 text-right">{{ row.spend }}</td>
                 <td class="px-2 py-1 text-right">{{ row.conversions }}</td>
                 <td class="px-2 py-1 text-right">{{ row.leads }}</td>
+                @for (text of row.engagement; track $index) {
+                  <td class="px-2 py-1 text-right">{{ text }}</td>
+                }
               </tr>
             }
           </tbody>

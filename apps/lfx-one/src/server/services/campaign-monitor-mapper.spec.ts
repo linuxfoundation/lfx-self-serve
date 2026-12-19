@@ -220,6 +220,18 @@ describe('toLinkedInMonitorResponse', () => {
     ]);
   });
 
+  it('passes on checked engagement, and leaves the key absent when campaign-service sent none (#7549)', () => {
+    const result = toLinkedInMonitorResponse(
+      payload({ campaigns: [row({ engagement: { video_views: 40, reach: -1, frequency: 2.5 } }), row({}), row({ engagement: { reach: 'x' } as never })] }),
+      'LF LinkedIn',
+      PULLED_AT
+    );
+
+    expect(result.campaigns[0].engagement).toEqual({ videoViews: 40, frequency: 2.5 });
+    expect('engagement' in result.campaigns[1]).toBe(false);
+    expect('engagement' in result.campaigns[2]).toBe(false);
+  });
+
   it("keeps upstream's action-item order, which ranks MED between HIGH and LOW (#3018)", () => {
     const result = toLinkedInMonitorResponse(
       payload({

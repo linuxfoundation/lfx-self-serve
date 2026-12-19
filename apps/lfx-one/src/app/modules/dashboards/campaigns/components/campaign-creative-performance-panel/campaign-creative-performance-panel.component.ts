@@ -3,6 +3,7 @@
 
 import { Component, computed, inject, input, linkedSignal, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { parseCampaignName } from '@lfx-one/shared/constants';
 import { CAMPAIGN_CREATIVE_PERFORMANCE_PANEL_IDLE } from '@lfx-one/shared/constants/campaign-creative-performance.constants';
 import type { CampaignCreativePerformancePanelState } from '@lfx-one/shared/interfaces';
 import { buildCreativePerformanceTable } from '@lfx-one/shared/utils/campaign-linkedin-creative-performance.utils';
@@ -63,7 +64,13 @@ export class CampaignCreativePerformancePanelComponent {
             return of(CAMPAIGN_CREATIVE_PERFORMANCE_PANEL_IDLE);
           }
           return this.campaignService.getCampaignCreativePerformance(target.projectSlug, target.briefId, target.campaignId).pipe(
-            map((read): CampaignCreativePerformancePanelState => ({ status: 'ready', table: buildCreativePerformanceTable(read), message: '' })),
+            map(
+              (read): CampaignCreativePerformancePanelState => ({
+                status: 'ready',
+                table: buildCreativePerformanceTable(read, parseCampaignName(this.campaignName()).adFormat),
+                message: '',
+              })
+            ),
             catchError((error: unknown) => of(campaignCreativePerformanceFailureState(error))),
             startWith<CampaignCreativePerformancePanelState>({ status: 'loading', table: null, message: '' })
           );

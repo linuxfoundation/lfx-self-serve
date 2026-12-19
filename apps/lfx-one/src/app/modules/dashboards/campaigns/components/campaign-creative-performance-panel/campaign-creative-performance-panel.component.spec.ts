@@ -57,6 +57,16 @@ describe('CampaignCreativePerformancePanelComponent (#7535)', () => {
     expect(el('optimization-creative-performance-table-c-1')?.textContent).toContain('Spend (EUR)');
   });
 
+  it("shows the video columns for a video campaign's creatives, a reported 0 included (#7549)", () => {
+    fixture.componentRef.setInput('campaignName', 'KubeCon EU | Ev | NA | Aw | T | Motion');
+    getCampaignCreativePerformance.mockReturnValue(of({ ...READ, creatives: [{ ...READ.creatives[0], engagement: { video_views: 0 } }] }));
+    click();
+    expect(el('optimization-creative-performance-col-videoViews')?.textContent?.trim()).toBe('Video views');
+    expect(el('optimization-creative-performance-col-videoCompletions')).not.toBeNull();
+    const cells = [...(el('optimization-creative-performance-row-9')?.querySelectorAll('td') ?? [])].map((td) => td.textContent?.trim());
+    expect(cells.slice(-2)).toEqual(['0', 'Not measured']);
+  });
+
   it('says no creative delivered when LinkedIn lists none, with no table', () => {
     getCampaignCreativePerformance.mockReturnValue(of({ ...READ, creatives: [] }));
     click();
