@@ -105,6 +105,7 @@ import type {
   RedditDeliveryDraft,
   RedditAttributionWindow,
   RedditEventTrackerType,
+  RedditAdGroupBudgetsDraft,
   RedditPostOptionsDraft,
   RedditDevicePlatform,
   RedditGender,
@@ -6139,6 +6140,24 @@ export const REDDIT_EVENT_TRACKERS_FIELD = 'redditConfig.eventTrackers';
 export const REDDIT_MAX_EVENT_TRACKERS = 10;
 /** Campaign-service's longest Reddit tracker URL, in characters (`reddit.MaxEventTrackerURLRunes`, D14). */
 export const REDDIT_EVENT_TRACKER_URL_MAX_LENGTH = 2048;
+/** The create field a Reddit negative keyword refusal names (cs#901). */
+export const REDDIT_NEGATIVE_KEYWORDS_FIELD = 'redditConfig.negativeKeywords';
+/** Campaign-service's most Reddit negative keywords on one create (`maxNegativeKeywordsPerRequest`, cs#901). */
+export const REDDIT_MAX_NEGATIVE_KEYWORDS = 60;
+/** The only match type a Reddit negative keyword takes (cs#901): Reddit's excluded keywords are a plain list. */
+export const REDDIT_NEGATIVE_KEYWORD_MATCH_TYPE = 'Broad';
+/** The create field a Reddit per-ad-group budget refusal names (cs#902). */
+export const REDDIT_ADGROUP_BUDGETS_FIELD = 'redditConfig.adGroupBudgets';
+/** The `adGroupBudgets` keys (cs#902): the split create's two ad groups, else the one ad group. Exact spelling. */
+export const REDDIT_ADGROUP_BUDGET_KEYS = ['communities', 'keywords', 'adGroup'] as const;
+/** The create field a Reddit spend cap refusal names (cs#902). */
+export const REDDIT_SPEND_CAP_FIELD = 'redditConfig.spendCap';
+/** Micro-units in one unit of the ad account's currency, as campaign-service encodes Reddit amounts (`toMicrodollars`). */
+export const REDDIT_MICROS_PER_UNIT = 1_000_000;
+/** How a draft keeps a spend cap box holding text that is not a number (cs#902): held, so only clearing the box means no cap. */
+export const REDDIT_SPEND_CAP_UNREADABLE = 'unreadable';
+/** A fresh Reddit section's per-ad-group budgets (cs#902): off, campaign budget optimization on. */
+export const DEFAULT_REDDIT_ADGROUP_BUDGETS: Readonly<RedditAdGroupBudgetsDraft> = { enabled: false, communitiesUsd: null };
 /** What the Reddit pixel picker says while it loads, lists only part, or falls back to a typed pixel id (#6108 row 5). */
 export const REDDIT_PIXEL_PICKER_LOADING = "Loading the Reddit ad account's pixels…";
 export const REDDIT_PIXEL_PICKER_TRUNCATED = 'The Reddit ad account has more pixels than this list shows.';

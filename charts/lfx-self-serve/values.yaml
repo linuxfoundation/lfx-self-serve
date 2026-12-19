@@ -875,6 +875,38 @@ environment:
   LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CAROUSEL:
     value:
 
+  # Reddit negative keywords at create (#7516, linuxfoundation/lfx-v2-campaign-service#901): accepts
+  # `redditConfig.negativeKeywords`, 1 to 60 `{text, matchType: "Broad"}` entries excluded on the keyword ad group, and
+  # offers the negative keyword editor on the Implement tab. Only on a create with keywords and no communities.
+  #
+  # A CAPABILITY flag of the Bidding kind: REQUIRES campaign-service DEPLOYED with
+  # `REDDIT_NEGATIVE_KEYWORDS_AT_CREATE_ENABLED` on, and the create pipeline on. Off (the default), the create route
+  # refuses the field with a 400, never dropping it. Fields only, so turning it back off strands nothing. Order: set
+  # campaign-service's flag and pass a paused staging create, THEN this. Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_NEGATIVE_KEYWORDS_AT_CREATE:
+    value:
+
+  # Reddit per-ad-group budgets (#7516, linuxfoundation/lfx-v2-campaign-service#902): accepts
+  # `redditConfig.adGroupBudgets`, which turns campaign budget optimization off ({communities, keywords} on a create with
+  # both, else {adGroup}, adding up to the budget), and offers the toggle on the Implement tab. Never with an attribution
+  # window, a dayparting schedule or a target cost or cost cap.
+  #
+  # A CAPABILITY flag of the Bidding kind: REQUIRES campaign-service DEPLOYED with `REDDIT_ADGROUP_BUDGETS_ENABLED` on,
+  # and the create pipeline on. Off (the default), the create route refuses the field with a 400, never dropping it.
+  # Fields only, so turning it back off strands nothing. Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ADGROUP_BUDGETS:
+    value:
+
+  # Reddit campaign spend cap (#7516, linuxfoundation/lfx-v2-campaign-service#902): accepts `redditConfig.spendCap`, in
+  # the ad account's currency, and offers the box on the Implement tab.
+  #
+  # A CAPABILITY flag of the Bidding kind: REQUIRES campaign-service DEPLOYED with `REDDIT_SPEND_CAP_ENABLED` on, and the
+  # create pipeline on. Off (the default), the create route refuses the field with a 400, never dropping it. campaign-service
+  # has not yet confirmed Reddit's field name live: turn this on after one paused staging create. Same accepted values
+  # as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SPEND_CAP:
+    value:
+
   # Reddit pixel list (#6108 row 5, linuxfoundation/lfx-v2-campaign-service#549): serves `GET /api/campaigns/reddit/pixels`,
   # the conversion pixels on the shared Reddit ad account, for a picker that fills the existing
   # `redditConfig.conversionPixelId` (still gated by LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CONVERSION_PIXEL's create path).

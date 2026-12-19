@@ -589,6 +589,22 @@ export enum ServerFeatureFlag {
   CampaignServiceRedditSubCountryExclusions = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SUBCOUNTRY_EXCLUSIONS',
 
   /**
+   * Reddit negative keywords at create (linuxfoundation/lfx-v2-campaign-service#901), per-ad-group budgets with campaign
+   * budget optimization off, and the campaign spend cap (#902): accept `redditConfig.negativeKeywords`, `adGroupBudgets`
+   * and `spendCap`, one flag each.
+   *
+   * CAPABILITY flags of the Bidding kind: each REQUIRES campaign-service DEPLOYED with its own
+   * `REDDIT_NEGATIVE_KEYWORDS_AT_CREATE_ENABLED`, `REDDIT_ADGROUP_BUDGETS_ENABLED` or `REDDIT_SPEND_CAP_ENABLED` on, since
+   * campaign-service refuses the field with a 400 otherwise, and is only meaningful on the campaign-service create path
+   * (`cutoverOwnsCreate`). Off (the default), the create route refuses the field with a 400, never dropping it, and the
+   * Implement tab hides its control and holds Create on a draft that holds a value. Request fields only, so flipping one
+   * back strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceRedditNegativeKeywordsAtCreate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_NEGATIVE_KEYWORDS_AT_CREATE',
+  CampaignServiceRedditAdGroupBudgets = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ADGROUP_BUDGETS',
+  CampaignServiceRedditSpendCap = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SPEND_CAP',
+
+  /**
    * Offers a stored-image LIBRARY in each Google creative image slot — upload an image into the
    * brief's library, or pick a stored one that fits the slot — sent as `{ imageAssetId }` entries in
    * the slot's own array beside any pasted image URLs (`demandGenCreative.logoImages`,

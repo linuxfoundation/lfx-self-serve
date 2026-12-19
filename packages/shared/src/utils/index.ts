@@ -199,6 +199,11 @@ export * from './campaign-reddit-delivery.utils';
 export * from './campaign-reddit-demographics.utils';
 export * from './campaign-reddit-post-options.utils';
 export * from './campaign-reddit-event-trackers.utils';
+// Not re-exported here, because this barrel is on the eager path and anything it reaches lands in the initial bundle:
+// the Reddit create route's check (campaign-reddit-create, deep-imported by the server) and the cs#901/#902 create rules
+// it runs (campaign-reddit-negative-keywords, -adgroup-budgets, -spend-cap, deep-imported by the campaigns screens).
+export * from './campaign-reddit-negative-keyword-text.utils';
+export * from './campaign-reddit-create-controls-draft.utils';
 export * from './campaign-reddit-pixels.utils';
 export * from './campaign-reddit-keywords.utils';
 export * from './campaign-reddit-keyword-add.utils';
@@ -210,7 +215,6 @@ export * from './campaign-reddit-draft.utils';
 export * from './campaign-reddit-form.utils';
 export * from './campaign-reddit-image.utils';
 export * from './campaign-reddit-live-metrics.utils';
-export * from './campaign-reddit-create.utils';
 export * from './campaign-linkedin-config.utils';
 export * from './campaign-linkedin-geo.utils';
 export * from './campaign-linkedin-form.utils';

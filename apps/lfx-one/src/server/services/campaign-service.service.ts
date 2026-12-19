@@ -974,6 +974,24 @@ export function canSetRedditSubCountryExclusions(): boolean {
 }
 
 /**
+ * Whether a Reddit create may carry `negativeKeywords` (cs#901): the campaign-service create path AND
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_NEGATIVE_KEYWORDS_AT_CREATE`, which follows `REDDIT_NEGATIVE_KEYWORDS_AT_CREATE_ENABLED`.
+ */
+export function canSetRedditNegativeKeywordsAtCreate(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditNegativeKeywordsAtCreate);
+}
+
+/** @see canSetRedditNegativeKeywordsAtCreate — `adGroupBudgets` (cs#902), after `REDDIT_ADGROUP_BUDGETS_ENABLED`. */
+export function canSetRedditAdGroupBudgets(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditAdGroupBudgets);
+}
+
+/** @see canSetRedditNegativeKeywordsAtCreate — `spendCap` (cs#902), after `REDDIT_SPEND_CAP_ENABLED`. */
+export function canSetRedditSpendCap(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditSpendCap);
+}
+
+/**
  * Whether a Google create may reference uploaded images by asset id.
  *
  * Needs the campaign-service create path to serve the create AND the Google-assets flag. Unlike its
@@ -1754,6 +1772,9 @@ export class CampaignServiceClient {
         redditAttributionWindowEnabled: canSetRedditAttributionWindow(),
         redditEventTrackersEnabled: canSetRedditEventTrackers(),
         redditExcludedSubCountryGeoEnabled: canSetRedditSubCountryExclusions(),
+        redditNegativeKeywordsAtCreateEnabled: canSetRedditNegativeKeywordsAtCreate(),
+        redditAdGroupBudgetsEnabled: canSetRedditAdGroupBudgets(),
+        redditSpendCapEnabled: canSetRedditSpendCap(),
         googleAssetUploadEnabled: canUseGoogleCreativeAssets(),
         metaCreativeEnabled: cutoverOwnsCreate(),
         metaAssetUploadEnabled: canUseMetaCreativeAssets(),
@@ -1886,6 +1907,9 @@ export class CampaignServiceClient {
       redditAttributionWindowEnabled: canSetRedditAttributionWindow(),
       redditEventTrackersEnabled: canSetRedditEventTrackers(),
       redditExcludedSubCountryGeoEnabled: canSetRedditSubCountryExclusions(),
+      redditNegativeKeywordsAtCreateEnabled: canSetRedditNegativeKeywordsAtCreate(),
+      redditAdGroupBudgetsEnabled: canSetRedditAdGroupBudgets(),
+      redditSpendCapEnabled: canSetRedditSpendCap(),
       googleAssetUploadEnabled: canUseGoogleCreativeAssets(),
       metaCreativeEnabled: cutoverOwnsCreate(),
       metaAssetUploadEnabled: canUseMetaCreativeAssets(),

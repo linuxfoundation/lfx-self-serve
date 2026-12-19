@@ -229,6 +229,11 @@ export function redditCreateRefusal(input: RedditCreateRefusalInput): string | n
   if (input.postOptionsRefusal !== null) return `Reddit Ads: ${input.postOptionsRefusal}`;
   // Third-party trackers campaign-service would refuse (`redditEventTrackersDraftRefusal`, D14).
   if (input.eventTrackersRefusal !== null) return `Reddit Ads: ${input.eventTrackersRefusal}`;
+  // Negative keywords campaign-service would refuse, or held while this deployment cannot send them (cs#901).
+  if (input.negativeKeywordsRefusal !== null) return `Reddit Ads: ${input.negativeKeywordsRefusal}`;
+  // Per-ad-group budgets and the spend cap, likewise (cs#902).
+  if (input.adGroupBudgetsRefusal !== null) return `Reddit Ads: ${input.adGroupBudgetsRefusal}`;
+  if (input.spendCapRefusal !== null) return `Reddit Ads: ${input.spendCapRefusal}`;
   // Variants campaign-service would refuse while each becomes its own ad (`redditAdPerVariantRefusal`, #6108 row 6).
   if (input.variantsRefusal !== null) return `Reddit Ads: ${input.variantsRefusal}`;
   return null;
