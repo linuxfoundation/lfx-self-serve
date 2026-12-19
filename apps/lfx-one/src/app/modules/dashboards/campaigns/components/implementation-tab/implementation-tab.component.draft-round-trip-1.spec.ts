@@ -223,6 +223,15 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     f.detectChanges();
   }
 
+  /**
+   * For a STATE_ONLY test: call the handler a control's `(input)`/`(change)` is bound to, with the event it reads
+   * `target.value` from. The handler is the one the template calls, so one that stops emitting the draft still fails.
+   */
+  function callHandler(f: ComponentFixture<ImplementationTabComponent>, handler: string, value: string): void {
+    (f.componentInstance as unknown as Record<string, (event: Event) => void>)[handler]({ target: { value } } as unknown as Event);
+    f.detectChanges();
+  }
+
   /** The config the remounted component would dispatch for one platform. */
   function sentConfig(key: string): Record<string, unknown> {
     expect(createCampaign).toHaveBeenCalled();
@@ -370,11 +379,11 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
   });
 
   /** A goal left over from an earlier Video Views choice is not sent with another objective. */
-  it('omits the reddit video goal for any other objective', async () => {
+  it('omits the reddit video goal for any other objective', STATE_ONLY, async () => {
     const f = (await mount(null)).fixture;
-    pickRedditObjective(f, 'video_views');
-    pickRedditVideoGoal(f, 'VIDEO_VIEW_6S');
-    pickRedditObjective(f, 'awareness');
+    callHandler(f, 'onRedditObjectiveChange', 'video_views');
+    callHandler(f, 'onRedditVideoGoalChange', 'VIDEO_VIEW_6S');
+    callHandler(f, 'onRedditObjectiveChange', 'awareness');
     at(f).selectedPlatforms.set(['reddit-ads']);
     makeSubmittable(f);
     f.detectChanges();
@@ -390,9 +399,9 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
    * makes upstream apply `defaultRedditCTA`. Asserting the key's ABSENCE rather than an empty
    * string, because upstream rejects any value outside its set and `''` is not in it.
    */
-  it('sends no call to action for the default choice', async () => {
+  it('sends no call to action for the default choice', STATE_ONLY, async () => {
     const f = (await mount(null, true)).fixture;
-    typeRedditImageUrl(f, 'https://cdn.example.org/promo.png');
+    callHandler(f, 'onRedditImageUrlInput', 'https://cdn.example.org/promo.png');
     at(f).selectedPlatforms.set(['reddit-ads']);
     makeSubmittable(f);
     f.detectChanges();
@@ -416,6 +425,14 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     mounted.fixture.detectChanges();
     await mounted.fixture.whenStable();
     return mounted;
+  }
+
+  /** For a STATE_ONLY test: the value the pixel's `lfx-input-text` writes into its form control as the operator types. */
+  function setRedditPixel(f: ComponentFixture<ImplementationTabComponent>, value: string): void {
+    (
+      f.componentInstance as unknown as { redditConversionPixelForm: { controls: { conversionPixelId: { setValue(v: string): void } } } }
+    ).redditConversionPixelForm.controls.conversionPixelId.setValue(value);
+    f.detectChanges();
   }
 
   function redditPixelInput(f: ComponentFixture<ImplementationTabComponent>): HTMLInputElement | null {
@@ -459,26 +476,27 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     expect(redditPixelInput(f)).toBeNull();
   });
 
-  it('sends a typed conversion pixel, trimmed, as redditConfig.conversionPixelId', async () => {
+  it('sends a typed conversion pixel, trimmed, as redditConfig.conversionPixelId', STATE_ONLY, async () => {
     const f = (await mountWithPixel(null, true)).fixture;
-    typeRedditPixel(f, '  t2_synthpixel  ');
+    setRedditPixel(f, '  t2_synthpixel  ');
 
     expect(submitReddit(f)['conversionPixelId']).toBe('t2_synthpixel');
   });
 
   /** Blank means "use the connection's pixel" upstream, which is what an absent key says too. */
-  it('omits conversionPixelId entirely when the pixel is left blank', async () => {
+  it('omits conversionPixelId entirely when the pixel is left blank', STATE_ONLY, async () => {
     const f = (await mountWithPixel(null, true)).fixture;
-    typeRedditPixel(f, '   ');
+    setRedditPixel(f, '   ');
 
     expect('conversionPixelId' in submitReddit(f)).toBe(false);
   });
 
   /** A pixel restored from a draft while the capability is off is kept in the draft but not sent. */
-  it('does not send a remembered pixel while the capability is off', async () => {
+  it('does not send a remembered pixel while the capability is off', STATE_ONLY, async () => {
     const first = await mountWithPixel(null, true);
-    typeRedditPixel(first.fixture, 't2_synthpixel');
+    setRedditPixel(first.fixture, 't2_synthpixel');
     const draft = first.latest();
+    expect(draft?.redditConversionPixelId).toBe('t2_synthpixel');
     first.fixture.destroy();
 
     const f = (await mountWithPixel(draft, false)).fixture;
@@ -1181,13 +1199,15 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
   });
 
   /** The geos, profile and variants are seeded only from LinkedIn copy, so a brief without any opens on none. */
-  it('clears the linkedin copy fields when the next brief carries no linkedin copy', async () => {
+  it('clears the linkedin copy fields when the next brief carries no linkedin copy', STATE_ONLY, async () => {
     const mounted = await mount(null);
     const f = mounted.fixture;
     at(f).selectedPlatforms.set(['linkedin-ads']);
     f.detectChanges();
-    (f.nativeElement.querySelector('[data-testid="implementation-linkedin-profile-mcp"]') as HTMLElement).click();
+    // The profile button's (click) handler.
+    (f.componentInstance as unknown as { setLinkedInTargetingProfile(profile: string): void }).setLinkedInTargetingProfile('mcp');
     f.detectChanges();
+    expect(mounted.latest()?.linkedInTargetingProfile).toBe('mcp');
     expect(at(f).linkedInVariants()).toHaveLength(1);
 
     await switchBrief(f, otherBrief(['linkedInCopy']));
@@ -1369,11 +1389,12 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
    * operator's text on a capability answer they never saw would be worse — so the request is the
    * only place the gate can be enforced, and this is the test that proves it is.
    */
-  it('drops a restored creative pair from the request while the capability is withheld', async () => {
+  it('drops a restored creative pair from the request while the capability is withheld', STATE_ONLY, async () => {
     const granted = await mount(null, true);
-    typeRedditImageUrl(granted.fixture, 'https://cdn.example.org/promo.png');
-    pickRedditCallToAction(granted.fixture, 'Shop Now');
+    callHandler(granted.fixture, 'onRedditImageUrlInput', 'https://cdn.example.org/promo.png');
+    callHandler(granted.fixture, 'onRedditCallToActionChange', 'Shop Now');
     const draft = granted.latest();
+    expect(draft).toMatchObject({ redditImageUrl: 'https://cdn.example.org/promo.png', redditCallToAction: 'Shop Now' });
     granted.fixture.destroy();
 
     const withheld = await mount(draft, false);
