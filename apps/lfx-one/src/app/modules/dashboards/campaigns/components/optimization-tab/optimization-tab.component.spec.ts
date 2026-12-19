@@ -4330,6 +4330,27 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
     expect(form.blockedReason()).toBe('');
   });
 
+  it('drops a Reddit targeting conflict when a complete list no longer carries the row, so it never returns with it', () => {
+    updateRedditCampaignTargeting.mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 412, error: { error: 'etag mismatch', code: 'PRECONDITION_FAILED' } }))
+    );
+    fixture.componentRef.setInput('redditTargetingUpdateEnabled', true);
+    render([doc({ platform: 'reddit-ads' })]);
+    (q('optimization-campaign-rd-targeting-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const form = () => fixture.debugElement.query(By.directive(RedditTargetingUpdateFormComponent))?.componentInstance as RedditTargetingUpdateFormComponent;
+    form().submitTargeting.emit({ redditTargeting: { interests: [] }, etag: '"3"' });
+    fixture.detectChanges();
+    expect(form().outcome()?.state).toBe('conflict');
+
+    // A complete list without the row ends its conflict; Refresh campaigns' advanced-etag path never runs for it.
+    render([doc({ id: 'c-2' })]);
+    // Back at the same version, so nothing advanced: the row is free and the old conflict message is gone with it.
+    render([doc({ platform: 'reddit-ads' }), doc({ id: 'c-2' })]);
+    expect(form().blockedReason()).toBe('');
+    expect(form().outcome()).toBeNull();
+  });
+
   it('frees the row when the brief changes while a targeting change is in flight', () => {
     updateCampaignTargeting.mockReturnValue(new Subject());
     fixture.componentRef.setInput('linkedInTargetingEnabled', true);

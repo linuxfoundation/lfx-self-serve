@@ -2129,7 +2129,8 @@ export class OptimizationTabComponent implements OnInit {
 
   /**
    * Clears a Reddit row's kept outcome when its panel reloads the live targeting, except a conflict: a targeting read
-   * re-reads neither the row's status nor its validator, so only Refresh campaigns ends it (`dropRedditTargetingConflicts`).
+   * re-reads neither the row's status nor its validator, so only the row leaving the conflicted set ends it (Refresh
+   * campaigns, a released validator hold, or a complete list without the row; see `dropRedditTargetingConflicts`).
    */
   protected dismissRedditTargetingOutcome(campaignId: string): void {
     if (this.redditTargetingOutcome()[campaignId]?.state === 'conflict') {
