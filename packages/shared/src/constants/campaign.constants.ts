@@ -102,6 +102,7 @@ import type {
   RedditCustomAudienceListView,
   RedditDeliveryDraft,
   RedditAttributionWindow,
+  RedditEventTrackerType,
   RedditPostOptionsDraft,
   RedditDevicePlatform,
   RedditGender,
@@ -5777,6 +5778,15 @@ export const REDDIT_SUBCOUNTRY_GEO_FIELD = 'redditConfig.subCountryGeoTargets';
  */
 export const REDDIT_MAX_SUBCOUNTRY_GEO_TARGETS = 50;
 
+/** The create field a Reddit excluded region, city or DMA refusal names (D12). */
+export const REDDIT_EXCLUDED_SUBCOUNTRY_GEO_FIELD = 'redditConfig.excludedSubCountryGeoTargets';
+
+/**
+ * The most Reddit regions, cities and DMAs a create may exclude (D12), campaign-service's
+ * `MaxExcludedSubCountryGeoTargets` (`internal/platform/reddit/subcountry_exclusions.go`), counted on the raw list.
+ */
+export const REDDIT_MAX_EXCLUDED_SUBCOUNTRY_GEO_TARGETS = 50;
+
 /**
  * Reddit sub-country geolocation id shapes campaign-service accepts (`subCountryRegionRE`, `subCountryCityRE`,
  * `subCountryDMARE`), matched on the trimmed, upper-cased id. A region is a country, a hyphen and an ISO 3166-2
@@ -6061,6 +6071,19 @@ export const DEFAULT_REDDIT_POST_OPTIONS: Readonly<RedditPostOptionsDraft> = {
   displayUrl: '',
   attributionWindow: 'SEVEN_DAY_CLICKS_ONE_DAY_VIEW',
 };
+/** When a Reddit third-party tracker is called (D14), campaign-service's `reddit.EventTrackerTypes`. */
+export const REDDIT_EVENT_TRACKER_TYPES = ['CLICK', 'VIEW'] as const;
+/** What the Implement tab calls each Reddit tracker type (D14). */
+export const REDDIT_EVENT_TRACKER_TYPE_LABELS: Readonly<Record<RedditEventTrackerType, string>> = {
+  CLICK: 'On click',
+  VIEW: 'On impression',
+};
+/** The create field a Reddit third-party tracker refusal names (D14). */
+export const REDDIT_EVENT_TRACKERS_FIELD = 'redditConfig.eventTrackers';
+/** Campaign-service's most Reddit third-party trackers (`reddit.MaxEventTrackers`, D14). */
+export const REDDIT_MAX_EVENT_TRACKERS = 10;
+/** Campaign-service's longest Reddit tracker URL, in characters (`reddit.MaxEventTrackerURLRunes`, D14). */
+export const REDDIT_EVENT_TRACKER_URL_MAX_LENGTH = 2048;
 /** What the Reddit pixel picker says while it loads, lists only part, or falls back to a typed pixel id (#6108 row 5). */
 export const REDDIT_PIXEL_PICKER_LOADING = "Loading the Reddit ad account's pixels…";
 export const REDDIT_PIXEL_PICKER_TRUNCATED = 'The Reddit ad account has more pixels than this list shows.';

@@ -5091,6 +5091,8 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditAllowCommentsEnabled: false,
       redditDisplayUrlEnabled: false,
       redditAttributionWindowEnabled: false,
+      redditEventTrackersEnabled: false,
+      redditExcludedSubCountryGeoEnabled: false,
       googleAssetUploadEnabled: false,
       metaCreativeEnabled: false,
       metaAssetUploadEnabled: false,
@@ -5887,6 +5889,8 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     ['redditAllowCommentsEnabled', ServerFeatureFlag.CampaignServiceRedditAllowComments],
     ['redditDisplayUrlEnabled', ServerFeatureFlag.CampaignServiceRedditDisplayUrl],
     ['redditAttributionWindowEnabled', ServerFeatureFlag.CampaignServiceRedditAttributionWindow],
+    ['redditEventTrackersEnabled', ServerFeatureFlag.CampaignServiceRedditEventTrackers],
+    ['redditExcludedSubCountryGeoEnabled', ServerFeatureFlag.CampaignServiceRedditSubCountryExclusions],
   ] as const)('reports %s from the cutover and %s', async (field, own) => {
     const read = async (cutover: boolean, enabled: boolean): Promise<boolean | undefined> => {
       isServerFeatureEnabled.mockImplementation((flag: unknown) => (flag === own ? enabled : cutover));
@@ -6213,6 +6217,8 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditAllowCommentsEnabled: false,
       redditDisplayUrlEnabled: false,
       redditAttributionWindowEnabled: false,
+      redditEventTrackersEnabled: false,
+      redditExcludedSubCountryGeoEnabled: false,
       googleAssetUploadEnabled: false,
       metaCreativeEnabled: false,
       metaAssetUploadEnabled: false,

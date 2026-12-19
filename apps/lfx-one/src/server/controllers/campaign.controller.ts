@@ -602,6 +602,8 @@ import {
   canSetRedditAllowComments,
   canSetRedditAttributionWindow,
   canSetRedditDisplayUrl,
+  canSetRedditEventTrackers,
+  canSetRedditSubCountryExclusions,
   canSetRedditBudgetType,
   canSetRedditAdPerVariant,
   canSetRedditDemographics,
@@ -1597,7 +1599,7 @@ export class CampaignController {
         return;
       }
 
-      // Reddit's config refusals (#6108 rows 1-3 and 5-9, #7477's post options, plus `bidding`, the uploaded image and the per-campaign pixel):
+      // Reddit's config refusals (#6108 rows 1-3 and 5-9, #7477's post options, trackers and sub-country exclusions, plus `bidding`, the uploaded image and the per-campaign pixel):
       // each feature refused, never dropped, while this deployment cannot send it, and held to campaign-service's rules,
       // in its PreflightCreate order. Only for a create that selects Reddit: campaign-service pre-checks and dispatches
       // only the selected platforms, so these refusals never block another platform's create. The rules are table rows
@@ -1623,6 +1625,8 @@ export class CampaignController {
         allowComments: canSetRedditAllowComments(),
         displayUrl: canSetRedditDisplayUrl(),
         attributionWindow: canSetRedditAttributionWindow(),
+        eventTrackers: canSetRedditEventTrackers(),
+        excludedSubCountryGeo: canSetRedditSubCountryExclusions(),
       });
       if (redditConfigRefused !== null) {
         throw ServiceValidationError.forField(redditConfigRefused.field, redditConfigRefused.message, {

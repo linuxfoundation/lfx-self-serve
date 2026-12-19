@@ -6897,6 +6897,14 @@
               [postOptions]="redditPostOptions()"
               (postOptionsChange)="onRedditPostOptionsChange($event)"
               data-testid="implementation-reddit-post-options" />
+            <!-- Third-party trackers (D14): only on an explicit yes (LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_EVENT_TRACKERS). -->
+            @if (redditEventTrackersEnabled() === true) {
+              <lfx-reddit-event-trackers
+                class="mt-2"
+                [trackers]="redditEventTrackers()"
+                (trackersChange)="onRedditEventTrackersChange($event)"
+                data-testid="implementation-reddit-event-trackers" />
+            }
             <!-- A video post from stored assets (#6108 row 8): only while this deployment sends one
                  (LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_VIDEO); picked from, and uploaded into, the brief's library. -->
             @if (redditVideoAvailable()) {
@@ -6965,6 +6973,17 @@
                 [refusal]="redditSubCountryGeoRefusal()"
                 [locations]="redditSubCountryGeoTargets()"
                 (locationsChange)="onRedditSubCountryGeoChange($event)" />
+            </div>
+          }
+          <!-- Regions, cities and DMAs to exclude (D12): only on an explicit yes
+               (LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SUBCOUNTRY_EXCLUSIONS); each inside a country targeted as a whole. -->
+          @if (redditExcludedSubCountryGeoEnabled() === true) {
+            <div class="mb-4">
+              <lfx-reddit-subcountry-exclusions
+                [refusal]="redditExcludedSubCountryGeoRefusal()"
+                [locations]="redditExcludedSubCountryGeoTargets()"
+                (locationsChange)="onRedditExcludedSubCountryGeoChange($event)"
+                data-testid="implementation-reddit-subcountry-exclusions" />
             </div>
           }
 

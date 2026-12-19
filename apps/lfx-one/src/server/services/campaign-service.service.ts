@@ -938,6 +938,19 @@ export function canSetRedditAttributionWindow(): boolean {
 }
 
 /**
+ * Whether a Reddit create may carry `eventTrackers` (D14, campaign-service #861): the campaign-service create path AND
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_EVENT_TRACKERS`, which follows campaign-service's `REDDIT_EVENT_TRACKERS_ENABLED`.
+ */
+export function canSetRedditEventTrackers(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditEventTrackers);
+}
+
+/** @see canSetRedditEventTrackers — `excludedSubCountryGeoTargets` (D12, #865), after `REDDIT_SUBCOUNTRY_EXCLUSIONS_ENABLED`. */
+export function canSetRedditSubCountryExclusions(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditSubCountryExclusions);
+}
+
+/**
  * Whether a Google create may reference uploaded images by asset id.
  *
  * Needs the campaign-service create path to serve the create AND the Google-assets flag. Unlike its
@@ -1687,6 +1700,8 @@ export class CampaignServiceClient {
         redditAllowCommentsEnabled: canSetRedditAllowComments(),
         redditDisplayUrlEnabled: canSetRedditDisplayUrl(),
         redditAttributionWindowEnabled: canSetRedditAttributionWindow(),
+        redditEventTrackersEnabled: canSetRedditEventTrackers(),
+        redditExcludedSubCountryGeoEnabled: canSetRedditSubCountryExclusions(),
         googleAssetUploadEnabled: canUseGoogleCreativeAssets(),
         metaCreativeEnabled: cutoverOwnsCreate(),
         metaAssetUploadEnabled: canUseMetaCreativeAssets(),
@@ -1813,6 +1828,8 @@ export class CampaignServiceClient {
       redditAllowCommentsEnabled: canSetRedditAllowComments(),
       redditDisplayUrlEnabled: canSetRedditDisplayUrl(),
       redditAttributionWindowEnabled: canSetRedditAttributionWindow(),
+      redditEventTrackersEnabled: canSetRedditEventTrackers(),
+      redditExcludedSubCountryGeoEnabled: canSetRedditSubCountryExclusions(),
       googleAssetUploadEnabled: canUseGoogleCreativeAssets(),
       metaCreativeEnabled: cutoverOwnsCreate(),
       metaAssetUploadEnabled: canUseMetaCreativeAssets(),

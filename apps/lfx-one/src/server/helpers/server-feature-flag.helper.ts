@@ -552,6 +552,19 @@ export enum ServerFeatureFlag {
   CampaignServiceRedditAttributionWindow = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ATTRIBUTION_WINDOW',
 
   /**
+   * Reddit third-party trackers (D14, linuxfoundation/lfx-v2-campaign-service#861) and region, city and DMA exclusions (D12,
+   * #865): accept `redditConfig.eventTrackers` and `redditConfig.excludedSubCountryGeoTargets`, one flag each.
+   *
+   * CAPABILITY flags of the Bidding kind: each REQUIRES campaign-service DEPLOYED with its own
+   * `REDDIT_EVENT_TRACKERS_ENABLED` or `REDDIT_SUBCOUNTRY_EXCLUSIONS_ENABLED` on, since campaign-service refuses the field
+   * with a 400 otherwise, and is only meaningful on the campaign-service create path (`cutoverOwnsCreate`). Off (the
+   * default), the create route refuses the field with a 400, never dropping it. Request fields only, so flipping one back
+   * strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceRedditEventTrackers = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_EVENT_TRACKERS',
+  CampaignServiceRedditSubCountryExclusions = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SUBCOUNTRY_EXCLUSIONS',
+
+  /**
    * Offers a stored-image LIBRARY in each Google creative image slot — upload an image into the
    * brief's library, or pick a stored one that fits the slot — sent as `{ imageAssetId }` entries in
    * the slot's own array beside any pasted image URLs (`demandGenCreative.logoImages`,

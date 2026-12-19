@@ -214,6 +214,8 @@ export function redditCreateRefusal(input: RedditCreateRefusalInput): string | n
   if (input.targetingExclusionsRefusal !== null) return `Reddit Ads: ${input.targetingExclusionsRefusal}`;
   // Regions, cities and DMAs campaign-service would refuse (`redditSubCountryGeoDraftRefusal`, #6108 row 7), in its order.
   if (input.subCountryGeoRefusal !== null) return `Reddit Ads: ${input.subCountryGeoRefusal}`;
+  // Excluded regions, cities and DMAs campaign-service would refuse (`redditExcludedSubCountryGeoDraftRefusal`, D12).
+  if (input.excludedSubCountryGeoRefusal !== null) return `Reddit Ads: ${input.excludedSubCountryGeoRefusal}`;
   // A target cost or cost cap that cannot be sent (`redditBidStrategyRefusal`, D11): held, never dropped.
   if (input.bidStrategyRefusal !== null) return `Reddit Ads: ${input.bidStrategyRefusal}`;
   // At least one placement and one device (`redditDeliveryRefusal`, #6108 row 5).
@@ -225,6 +227,8 @@ export function redditCreateRefusal(input: RedditCreateRefusalInput): string | n
   if (input.demographicsRefusal !== null) return `Reddit Ads: ${input.demographicsRefusal}`;
   // A display URL campaign-service would refuse, or one off the registration URL's domain (`redditPostOptionsDraftRefusal`, #7477).
   if (input.postOptionsRefusal !== null) return `Reddit Ads: ${input.postOptionsRefusal}`;
+  // Third-party trackers campaign-service would refuse (`redditEventTrackersDraftRefusal`, D14).
+  if (input.eventTrackersRefusal !== null) return `Reddit Ads: ${input.eventTrackersRefusal}`;
   // Variants campaign-service would refuse while each becomes its own ad (`redditAdPerVariantRefusal`, #6108 row 6).
   if (input.variantsRefusal !== null) return `Reddit Ads: ${input.variantsRefusal}`;
   return null;
