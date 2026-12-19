@@ -236,7 +236,7 @@ function redactWalletPassTokenAt(url: string, base: string | undefined, depth: n
 /**
  * Search routes whose query carries text the user typed, and the params that hold it. People
  * search takes a name or email. The campaign targeting and list searches take a place, interest,
- * job title or list name (GH-7500). Their other params (project, facet, type, country) stay.
+ * job title, audience, email or list name (GH-7500). Their other params (project, facet, type, country) stay.
  */
 const SEARCH_TEXT_PARAMS: readonly { path: RegExp; params: readonly string[] }[] = [
   { path: /^\/api\/search\/users\/?$/i, params: ['name', 'tags'] },
@@ -244,6 +244,8 @@ const SEARCH_TEXT_PARAMS: readonly { path: RegExp; params: readonly string[] }[]
   { path: /^\/api\/campaigns\/(?:google|linkedin)\/geo-targets\/?$/i, params: ['q'] },
   { path: /^\/api\/campaigns\/linkedin\/targeting-entities\/?$/i, params: ['q'] },
   { path: /^\/api\/campaigns\/audience-builder\/lists\/search\/?$/i, params: ['q'] },
+  { path: /^\/api\/campaigns\/(?:google\/audiences|(?:meta|reddit)\/custom-audiences)\/?$/i, params: ['q'] },
+  { path: /^\/api\/campaigns\/hubspot\/emails\/?$/i, params: ['q'] },
 ];
 
 /** Strip typed search text from people-search and campaign-search URLs without changing the actual request. */

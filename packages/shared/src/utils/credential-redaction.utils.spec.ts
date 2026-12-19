@@ -317,6 +317,10 @@ describe('campaign search URL redaction', () => {
       '/api/campaigns/linkedin/targeting-entities?project=tlf&facet=skills&q=redacted',
     ],
     ['/api/campaigns/audience-builder/lists/search?project=tlf&q=KubeCon', '/api/campaigns/audience-builder/lists/search?project=tlf&q=redacted'],
+    ['/api/campaigns/google/audiences?project=tlf&type=user_interest&q=cloud', '/api/campaigns/google/audiences?project=tlf&type=user_interest&q=redacted'],
+    ['/api/campaigns/meta/custom-audiences?project=tlf&q=KubeCon', '/api/campaigns/meta/custom-audiences?project=tlf&q=redacted'],
+    ['/api/campaigns/reddit/custom-audiences?project=tlf&q=KubeCon', '/api/campaigns/reddit/custom-audiences?project=tlf&q=redacted'],
+    ['/api/campaigns/hubspot/emails?project=tlf&match=name&q=KubeCon', '/api/campaigns/hubspot/emails?project=tlf&match=name&q=redacted'],
   ])('redacts the search text of %s, keeping other params', (url, expected) => {
     expect(redactLoggedUrl(url, 'http://localhost')).toBe(expected);
   });
