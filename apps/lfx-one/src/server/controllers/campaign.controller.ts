@@ -523,7 +523,7 @@ import {
 
 import { META_ACCOUNTS, REDDIT_ACCOUNTS } from '../constants';
 import { AuthorizationError, MicroserviceError, ResourceNotFoundError, ServiceValidationError } from '../errors';
-import { CampaignMetricsService, LinkedInMetricsService, MetaMetricsService, RedditMetricsService } from '../services/campaign-metrics.service';
+import { CampaignMetricsService, MetaMetricsService, RedditMetricsService } from '../services/campaign-metrics.service';
 import { validateScrapeUrl } from '../helpers/url-validation';
 import { isServerFeatureEnabled, ServerFeatureFlag } from '../helpers/server-feature-flag.helper';
 import { getLinkedInConfig } from '../services/linkedin-ads.service';
@@ -681,7 +681,6 @@ export class CampaignController {
   private readonly proxyService = new CampaignProxyService();
   private readonly campaignServiceClient = new CampaignServiceClient();
   private readonly metricsService = new CampaignMetricsService();
-  private readonly linkedInMetricsService = new LinkedInMetricsService();
   private readonly redditMetricsService = new RedditMetricsService();
   private readonly metaMetricsService = new MetaMetricsService();
   private readonly activeStreams = new Set<Response>();
@@ -4997,7 +4996,6 @@ export class CampaignController {
     const rawDays = String(req.query['days'] ?? '30');
     const parsedDays = /^\d+$/.test(rawDays) ? Number(rawDays) : NaN;
     const days = Number.isFinite(parsedDays) ? Math.min(Math.max(parsedDays, 7), 90) : 30;
-    const rawKey = String(req.query['accountKey'] ?? '');
     const config = getLinkedInConfig();
 
     // With the cutover on, the picker offers the project's OWN connection's account (#2519), which
@@ -5044,39 +5042,14 @@ export class CampaignController {
     }
 
     // Flag OFF here. A read whose account came from the connection path was picked on a pod with it
-    // ON; serving it from the legacy path would swap or refuse that account, so it is refused instead.
+    // ON; it gets the retryable mismatch 409, as on the other monitor routes.
     if (this.refuseCutoverMismatch(req, next, 'linkedin_monitor')) {
       return;
     }
-    // The legacy allowlist account is LF's own, shared by every foundation; the connection arm above
-    // reads the project's own account and stays open.
-    if (!(await this.requireSharedAccountMonitorAccess(req, next, 'linkedin_monitor', 'LinkedIn Ads'))) {
-      return;
-    }
-
-    const account = config.accounts.find((a) => a.accountId === rawKey) ?? config.accounts[0];
-    if (!account) {
-      next(
-        ServiceValidationError.forField('accountKey', 'Invalid LinkedIn account key', {
-          operation: 'linkedin_monitor',
-          service: 'campaign_controller',
-          path: req.path,
-        })
-      );
-      return;
-    }
-    const accountId = account.accountId;
-
-    const startTime = logger.startOperation(req, 'linkedin_monitor', { days, accountKey: rawKey });
-
-    try {
-      const data = await this.linkedInMetricsService.getLinkedInMonitorData(req, accountId, days);
-      logger.success(req, 'linkedin_monitor', startTime, { campaigns: data.campaigns.length });
-      res.json(data);
-    } catch (error) {
-      logger.error(req, 'linkedin_monitor', startTime, error, { days, accountKey: rawKey });
-      next(error);
-    }
+    // The legacy BFF read this branch used to serve (a direct LinkedIn Ad Analytics read with the
+    // BFF's own credentials) was removed (#7528): the flag is on in every environment, so with it off
+    // the route answers like the other campaign-service-only monitor routes.
+    next(this.monitorDisabledError('linkedin_monitor'));
   }
 
   /**

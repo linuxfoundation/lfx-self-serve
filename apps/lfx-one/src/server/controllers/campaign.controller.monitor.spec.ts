@@ -17,7 +17,6 @@ import { ServerFeatureFlag } from '../helpers/server-feature-flag.helper';
 const {
   svcGoogle,
   svcLinkedIn,
-  legacyLinkedIn,
   svcMeta,
   svcReddit,
   svcMicrosoft,
@@ -42,7 +41,6 @@ const {
 } = vi.hoisted(() => ({
   svcGoogle: vi.fn(),
   svcLinkedIn: vi.fn(),
-  legacyLinkedIn: vi.fn(),
   svcMeta: vi.fn(),
   svcReddit: vi.fn(),
   svcMicrosoft: vi.fn(),
@@ -100,9 +98,6 @@ vi.mock('../services/campaign-metrics.service', () => ({
     public getMonitorData = legacyGoogle;
     public getKeywords = legacyKeywords;
     public getAudience = legacyAudience;
-  },
-  LinkedInMetricsService: class {
-    public getLinkedInMonitorData = legacyLinkedIn;
   },
   RedditMetricsService: class {
     public getRedditMonitorData = legacyReddit;
@@ -189,18 +184,19 @@ beforeEach(() => {
 });
 
 describe.each([
-  { name: 'getLinkedInMonitor', svc: svcLinkedIn, legacy: legacyLinkedIn, account: '512345678', label: 'LF LinkedIn' },
+  { name: 'getLinkedInMonitor', svc: svcLinkedIn, legacy: null, account: '512345678', label: 'LF LinkedIn' },
   { name: 'getMetaMonitor', svc: svcMeta, legacy: legacyMeta, account: META_ACCOUNT, label: 'LF Core' },
   { name: 'getRedditMonitor', svc: svcReddit, legacy: legacyReddit, account: REDDIT_ACCOUNT, label: 'The Linux Foundation' },
 ] as const)('CampaignController.$name', ({ name, svc, legacy, account, label }) => {
-  it('serves the legacy path untouched while the flag is off', async () => {
+  // LinkedIn has no legacy read since #7528; its flag-off answer is tested on its own below.
+  it.skipIf(legacy === null)('serves the legacy path untouched while the flag is off', async () => {
     const legacyData = { campaigns: [] };
-    legacy.mockResolvedValueOnce(legacyData);
+    legacy?.mockResolvedValueOnce(legacyData);
     const res = buildRes();
 
     await new CampaignController()[name](buildReq({ accountKey: account, days: '14', project: 'tlf' }), res, vi.fn());
 
-    expect(legacy).toHaveBeenCalledWith(expect.anything(), account, 14);
+    expect(legacy ?? vi.fn()).toHaveBeenCalledWith(expect.anything(), account, 14);
     expect(svc).not.toHaveBeenCalled();
     expect(res.json).toHaveBeenCalledWith(legacyData);
   });
@@ -212,7 +208,7 @@ describe.each([
 
     await new CampaignController()[name](buildReq({ accountKey: account, days: '365', project: ' tlf ' }), res, vi.fn());
 
-    expect(legacy).not.toHaveBeenCalled();
+    expect(legacy ?? vi.fn()).not.toHaveBeenCalled();
     expect(svc).toHaveBeenCalledWith(expect.anything(), 'tlf', account, 90, undefined);
     const body = vi.mocked(res.json).mock.calls[0][0] as Record<string, unknown>;
     expect(body['accountLabel']).toBe(label);
@@ -257,7 +253,7 @@ describe.each([
     await new CampaignController()[name](buildReq({ accountKey: 'act_999', project: 'tlf' }), buildRes(), next);
 
     expect(nextError(next)).toBeInstanceOf(ServiceValidationError);
-    expect(legacy).not.toHaveBeenCalled();
+    expect(legacy ?? vi.fn()).not.toHaveBeenCalled();
     expect(svc).not.toHaveBeenCalled();
   });
 
@@ -823,12 +819,16 @@ describe.each([
 });
 
 describe('CampaignController.getLinkedInMonitor account resolution', () => {
-  it('keeps the legacy fallback to the first configured account when the key is unknown, flag off', async () => {
-    legacyLinkedIn.mockResolvedValueOnce({ campaigns: [] });
+  // #7528: the legacy BFF read is gone, so with the flag off the route answers the campaign-service-only 404.
+  it('answers the flag-off 404 without reading anything, whatever the account key', async () => {
+    const next = vi.fn();
+    const res = buildRes();
 
-    await new CampaignController().getLinkedInMonitor(buildReq({ accountKey: 'nope', project: 'tlf', days: '7' }), buildRes(), vi.fn());
+    await new CampaignController().getLinkedInMonitor(buildReq({ accountKey: 'nope', project: 'tlf', days: '7' }), res, next);
 
-    expect(legacyLinkedIn).toHaveBeenCalledWith(expect.anything(), '512345678', 7);
+    expect((nextError(next) as MicroserviceError).statusCode).toBe(404);
+    expect(svcLinkedIn).not.toHaveBeenCalled();
+    expect(res.json).not.toHaveBeenCalled();
   });
 
   /**
@@ -1402,7 +1402,7 @@ describe('CampaignController.getMonitorConnections', () => {
  */
 describe('CampaignController monitor reads during a mixed rollout', () => {
   it.each([
-    ['getLinkedInMonitor', legacyLinkedIn, svcLinkedIn, '700000001'],
+    ['getLinkedInMonitor', null, svcLinkedIn, '700000001'],
     ['getRedditMonitor', legacyReddit, svcReddit, 't2_offlist'],
     ['getMetaMonitor', legacyMeta, svcMeta, 'act_700000001'],
   ] as const)('%s refuses a connection-path read on a flag-OFF pod, with no legacy fallback', async (name, legacy, svc, account) => {
@@ -1414,7 +1414,7 @@ describe('CampaignController monitor reads during a mixed rollout', () => {
     const error = nextError(next) as MicroserviceError;
     expect(error.statusCode).toBe(409);
     expect(error.toResponse()).toMatchObject({ code: 'MONITOR_CUTOVER_MISMATCH', error: 'The monitor is switching data sources; refresh in a moment.' });
-    expect(legacy).not.toHaveBeenCalled();
+    expect(legacy ?? vi.fn()).not.toHaveBeenCalled();
     expect(svc).not.toHaveBeenCalled();
     expect(res.json).not.toHaveBeenCalled();
   });
@@ -1452,7 +1452,7 @@ describe('CampaignController monitor reads during a mixed rollout', () => {
    * the tab's Retry turns into a fresh discovery.
    */
   it.each([
-    ['getLinkedInMonitor', legacyLinkedIn, svcLinkedIn, '512345678'],
+    ['getLinkedInMonitor', null, svcLinkedIn, '512345678'],
     ['getRedditMonitor', legacyReddit, svcReddit, REDDIT_ACCOUNT],
     ['getMetaMonitor', legacyMeta, svcMeta, META_ACCOUNT],
   ] as const)('%s refuses a legacy-picker read on a flag-ON pod with the legacy mismatch 409', async (name, legacy, svc, account) => {
@@ -1466,7 +1466,7 @@ describe('CampaignController monitor reads during a mixed rollout', () => {
     expect(error.statusCode).toBe(409);
     expect(error.toResponse()).toMatchObject({ code: 'MONITOR_CUTOVER_LEGACY_MISMATCH', error: 'The monitor is switching data sources; refresh in a moment.' });
     expect(svc).not.toHaveBeenCalled();
-    expect(legacy).not.toHaveBeenCalled();
+    expect(legacy ?? vi.fn()).not.toHaveBeenCalled();
     expect(res.json).not.toHaveBeenCalled();
   });
 
@@ -1491,12 +1491,13 @@ describe('CampaignController monitor reads during a mixed rollout', () => {
     expect(res.json).toHaveBeenCalledTimes(1);
   });
 
-  it('leaves an unmarked legacy read on a flag-OFF pod exactly as before', async () => {
-    legacyLinkedIn.mockResolvedValueOnce({ campaigns: [] });
+  it('answers an unmarked read on a flag-OFF pod with the flag-off 404 (#7528)', async () => {
+    const next = vi.fn();
 
-    await new CampaignController().getLinkedInMonitor(buildReq({ accountKey: 'nope', project: 'tlf' }), buildRes(), vi.fn());
+    await new CampaignController().getLinkedInMonitor(buildReq({ accountKey: 'nope', project: 'tlf' }), buildRes(), next);
 
-    expect(legacyLinkedIn).toHaveBeenCalledWith(expect.anything(), '512345678', 30);
+    expect((nextError(next) as MicroserviceError).statusCode).toBe(404);
+    expect(svcLinkedIn).not.toHaveBeenCalled();
   });
 });
 
@@ -1598,14 +1599,16 @@ describe('shared-account monitor access (lfx-self-serve-ops#54)', () => {
     expect(svcTwitter).not.toHaveBeenCalled();
   });
 
-  it("refuses LinkedIn's legacy allowlist arm to a non-root caller", async () => {
+  // #7528: LinkedIn's legacy allowlist arm is gone, so there is no shared-account read left to gate;
+  // with the flag off a non-root caller gets the same 404 as anyone.
+  it('answers a non-root caller on a flag-OFF pod with the flag-off 404, reading nothing', async () => {
     nonRoot();
     const next = vi.fn();
 
     await new CampaignController().getLinkedInMonitor(buildReq({ accountKey: '512345678', project: 'tlf' }), buildRes(), next);
 
-    expectRestricted(next);
-    expect(legacyLinkedIn).not.toHaveBeenCalled();
+    expect((nextError(next) as MicroserviceError).statusCode).toBe(404);
+    expect(svcLinkedIn).not.toHaveBeenCalled();
   });
 
   it("serves LinkedIn's campaign-service arm, the project's own account, to a non-root caller", async () => {
