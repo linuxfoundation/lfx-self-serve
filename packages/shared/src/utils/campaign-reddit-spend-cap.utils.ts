@@ -62,8 +62,3 @@ export function redditAmountFromInput(text: string): number | null {
   const trimmed = text.trim();
   return trimmed === '' ? null : Number(trimmed);
 }
-
-/** A stored draft's spend cap: a finite number, else `undefined` (no cap). */
-export function redditSpendCapFromDraft(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
-}

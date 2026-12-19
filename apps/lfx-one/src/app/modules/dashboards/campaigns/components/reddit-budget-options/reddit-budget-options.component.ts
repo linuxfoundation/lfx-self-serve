@@ -3,7 +3,9 @@
 
 import { Component, computed, input, linkedSignal, model, Signal, WritableSignal } from '@angular/core';
 import type { RedditAdGroupBudgetsDraft } from '@lfx-one/shared/interfaces';
-import { formatBudgetUsd, redditAdGroupBudgetsToggled, redditKeywordsAdGroupBudget, redditAmountFromInput } from '@lfx-one/shared/utils';
+import { formatBudgetUsd } from '@lfx-one/shared/utils';
+import { redditAdGroupBudgetsToggled, redditKeywordsAdGroupBudget } from '@lfx-one/shared/utils/campaign-reddit-adgroup-budgets.utils';
+import { redditAmountFromInput } from '@lfx-one/shared/utils/campaign-reddit-spend-cap.utils';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiCheckboxComponent } from '@shared/uikit/checkbox/checkbox.component';
 import { UiInputComponent } from '@shared/uikit/input/input.component';

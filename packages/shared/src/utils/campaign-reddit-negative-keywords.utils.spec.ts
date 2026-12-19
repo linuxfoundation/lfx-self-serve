@@ -3,13 +3,13 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { redditNegativeKeywordsFromDraft } from './campaign-reddit-create-controls-draft.utils';
+import { redditNegativeKeywordTextRefusal } from './campaign-reddit-negative-keyword-text.utils';
 import {
   redditNegativeKeywordAddRefusal,
   redditNegativeKeywordsDraftRefusal,
   redditNegativeKeywordsField,
-  redditNegativeKeywordsFromDraft,
   redditNegativeKeywordsRefusal,
-  redditNegativeKeywordTextRefusal,
 } from './campaign-reddit-negative-keywords.utils';
 
 const FIELD = 'redditConfig.negativeKeywords';

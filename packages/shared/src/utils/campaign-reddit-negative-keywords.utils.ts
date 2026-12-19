@@ -1,17 +1,11 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import {
-  MAX_NEGATIVE_KEYWORD_TEXT_LENGTH,
-  NEGATIVE_KEYWORD_TEXT_PATTERN,
-  REDDIT_MAX_NEGATIVE_KEYWORDS,
-  REDDIT_NEGATIVE_KEYWORD_MATCH_TYPE,
-  REDDIT_NEGATIVE_KEYWORDS_FIELD,
-} from '../constants/campaign.constants';
+import { REDDIT_MAX_NEGATIVE_KEYWORDS, REDDIT_NEGATIVE_KEYWORD_MATCH_TYPE, REDDIT_NEGATIVE_KEYWORDS_FIELD } from '../constants/campaign.constants';
 import type { RedditConfigRefusal, RedditNegativeKeyword } from '../interfaces/campaign.interface';
 import { foldKey } from './campaign-linkedin-config.utils';
-import { redditKeywordFoldKey } from './campaign-reddit-keyword-add.utils';
 import { redditEffectiveSubreddits } from './campaign-reddit-form.utils';
+import { redditNegativeKeywordKey, redditNegativeKeywordTextRefusal } from './campaign-reddit-negative-keyword-text.utils';
 import { redditKeywordEntry } from './campaign-reddit-keywords.utils';
 
 /**
@@ -30,32 +24,12 @@ function plainRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 }
 
-/** The key two keywords are compared by: inner whitespace collapsed, then campaign-service's case folding (`redditKeywordKey`). */
-function compareKey(text: string): string {
-  return redditKeywordFoldKey(redditKeywordEntry(text));
-}
-
-/**
- * Why a negative keyword's text is refused, or `null`, as campaign-service's shared text rule reads it: no control
- * character (checked before the trim, so none hides at an end), not blank once trimmed and collapsed, at most 100
- * characters, only letters, marks, digits, spaces and `& ' - .`, and no two of those punctuation marks side by side.
- */
-export function redditNegativeKeywordTextRefusal(raw: string): string | null {
-  if (/\p{Cc}/u.test(raw)) return 'A negative keyword cannot contain control characters.';
-  const text = redditKeywordEntry(raw);
-  if (text === '') return 'Enter a negative keyword.';
-  if ([...text].length > MAX_NEGATIVE_KEYWORD_TEXT_LENGTH) return `A negative keyword is at most ${MAX_NEGATIVE_KEYWORD_TEXT_LENGTH} characters.`;
-  if (!NEGATIVE_KEYWORD_TEXT_PATTERN.test(text)) return "Use only letters, digits, spaces and & ' - . in a negative keyword.";
-  if (/[&'.-]{2}/.test(text)) return 'Two punctuation characters cannot be next to each other in a negative keyword.';
-  return null;
-}
-
 /**
  * Why negative keywords cannot go with this targeting, or `null`: campaign-service excludes them on the keyword ad group
  * of a create with keywords and NO subreddits, so a create without keywords, then one with subreddits, is refused.
  */
 export function redditNegativeKeywordsTargetingRefusal(subreddits: readonly string[], keywords: readonly string[]): string | null {
-  if (!keywords.some((keyword) => compareKey(keyword) !== '')) return 'Negative keywords need keywords to exclude from. Add a keyword first.';
+  if (!keywords.some((keyword) => redditNegativeKeywordKey(keyword) !== '')) return 'Negative keywords need keywords to exclude from. Add a keyword first.';
   if (redditEffectiveSubreddits(subreddits).length > 0) {
     return 'Negative keywords need a create with keywords and no communities. Remove the communities, or the negative keywords.';
   }
@@ -66,17 +40,12 @@ export function redditNegativeKeywordsTargetingRefusal(subreddits: readonly stri
 export function redditNegativeKeywordAddRefusal(held: readonly string[], raw: string, keywords: readonly string[]): string | null {
   const text = redditNegativeKeywordTextRefusal(raw);
   if (text !== null) return text;
-  const key = compareKey(raw);
-  if (held.some((entry) => compareKey(entry) === key)) return null;
-  if (keywords.some((keyword) => compareKey(keyword) === key)) return 'That is one of the keywords. A keyword cannot be both targeted and excluded.';
+  const key = redditNegativeKeywordKey(raw);
+  if (held.some((entry) => redditNegativeKeywordKey(entry) === key)) return null;
+  if (keywords.some((keyword) => redditNegativeKeywordKey(keyword) === key))
+    return 'That is one of the keywords. A keyword cannot be both targeted and excluded.';
   if (held.length >= REDDIT_MAX_NEGATIVE_KEYWORDS) return `Add at most ${REDDIT_MAX_NEGATIVE_KEYWORDS} negative keywords.`;
   return null;
-}
-
-/** Whether `held` already has `raw` by campaign-service's comparison, so adding it again changes nothing. */
-export function redditNegativeKeywordHeld(held: readonly string[], raw: string): boolean {
-  const key = compareKey(raw);
-  return held.some((entry) => compareKey(entry) === key);
 }
 
 /**
@@ -113,12 +82,12 @@ export function redditNegativeKeywordsRefusal(raw: unknown, enabled: boolean): R
     if (entry['matchType'].trim().toLowerCase() !== REDDIT_NEGATIVE_KEYWORD_MATCH_TYPE.toLowerCase()) {
       return { field, message: `Negative keyword ${i + 1}: Reddit takes only the Broad match type.` };
     }
-    const key = compareKey(entry['text']);
+    const key = redditNegativeKeywordKey(entry['text']);
     if (seen.has(key)) return { field, message: `Negative keyword ${i + 1} repeats an earlier one.` };
     seen.add(key);
     keys.push(key);
   }
-  const positives = new Set(keywords.map(compareKey));
+  const positives = new Set(keywords.map(redditNegativeKeywordKey));
   const overlap = keys.findIndex((key) => positives.has(key));
   if (overlap >= 0) return { field, message: `Negative keyword ${overlap + 1} is also a keyword. A keyword cannot be both targeted and excluded.` };
   return null;
@@ -148,15 +117,4 @@ export function redditNegativeKeywordsDraftRefusal(
   }
   const config = { ...redditNegativeKeywordsField(negatives, enabled), subreddits: [...targeting.subreddits], keywords: [...targeting.keywords] };
   return redditNegativeKeywordsRefusal(config, true)?.message ?? null;
-}
-
-/** A stored draft list as the editor holds it: text entries its rules take, each once, at most 60; else `undefined`. */
-export function redditNegativeKeywordsFromDraft(value: unknown): string[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  const out: string[] = [];
-  for (const entry of value) {
-    if (typeof entry !== 'string' || redditNegativeKeywordTextRefusal(entry) !== null || redditNegativeKeywordHeld(out, entry)) continue;
-    out.push(redditKeywordEntry(entry));
-  }
-  return out.slice(0, REDDIT_MAX_NEGATIVE_KEYWORDS);
 }

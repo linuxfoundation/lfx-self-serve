@@ -758,15 +758,6 @@ import {
   redditDraftFields,
   redditEventTrackersDraftRefusal,
   redditEventTrackersField,
-  redditAdGroupBudgetsConflict,
-  redditAdGroupBudgetsDraftRefusal,
-  redditAdGroupBudgetsField,
-  redditNegativeKeywordsDraftRefusal,
-  redditNegativeKeywordsField,
-  redditNegativeKeywordsTargetingRefusal,
-  redditSpendCapDraftRefusal,
-  redditSpendCapField,
-  redditSplitsAdGroups,
   redditExcludedSubCountryGeoDraftRefusal,
   redditExcludedSubCountryGeoField,
   redditPostOptionsDraftRefusal,
@@ -956,6 +947,18 @@ import {
   utf8ByteLength,
   googleSearchKeywordGroups,
 } from '@lfx-one/shared/utils';
+import {
+  redditAdGroupBudgetsConflict,
+  redditAdGroupBudgetsDraftRefusal,
+  redditAdGroupBudgetsField,
+  redditSplitsAdGroups,
+} from '@lfx-one/shared/utils/campaign-reddit-adgroup-budgets.utils';
+import {
+  redditNegativeKeywordsDraftRefusal,
+  redditNegativeKeywordsField,
+  redditNegativeKeywordsTargetingRefusal,
+} from '@lfx-one/shared/utils/campaign-reddit-negative-keywords.utils';
+import { redditSpendCapDraftRefusal, redditSpendCapField } from '@lfx-one/shared/utils/campaign-reddit-spend-cap.utils';
 // Deep-imported and kept out of the `utils` barrel on purpose, as #7033 and #7089: two PRs adding to `utils/index.ts`
 // knock each other out of the merge queue.
 import {

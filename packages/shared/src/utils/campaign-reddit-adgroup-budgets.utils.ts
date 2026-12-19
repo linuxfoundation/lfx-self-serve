@@ -181,11 +181,3 @@ export function redditAdGroupBudgetsToggled(draft: RedditAdGroupBudgetsDraft, en
   const seed = Number.isFinite(budgetUsd) && budgetUsd > 0 ? Math.round(budgetUsd * 50) / 100 : null;
   return { enabled, communitiesUsd: enabled && draft.communitiesUsd === null ? seed : draft.communitiesUsd };
 }
-
-/** A stored draft's budgets: an object with a boolean `enabled` and a finite `communitiesUsd` or `null`; else `undefined`. */
-export function redditAdGroupBudgetsFromDraft(value: unknown): RedditAdGroupBudgetsDraft | undefined {
-  const record = plainRecord(value);
-  if (!record || typeof record['enabled'] !== 'boolean') return undefined;
-  const communities = record['communitiesUsd'];
-  return { enabled: record['enabled'], communitiesUsd: typeof communities === 'number' && Number.isFinite(communities) ? communities : null };
-}

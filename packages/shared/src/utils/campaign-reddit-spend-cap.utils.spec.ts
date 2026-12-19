@@ -3,13 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import {
-  redditSpendCapDraftRefusal,
-  redditSpendCapField,
-  redditSpendCapFromDraft,
-  redditAmountFromInput,
-  redditSpendCapRefusal,
-} from './campaign-reddit-spend-cap.utils';
+import { redditSpendCapFromDraft } from './campaign-reddit-create-controls-draft.utils';
+import { redditSpendCapDraftRefusal, redditSpendCapField, redditAmountFromInput, redditSpendCapRefusal } from './campaign-reddit-spend-cap.utils';
 
 const FIELD = 'redditConfig.spendCap';
 

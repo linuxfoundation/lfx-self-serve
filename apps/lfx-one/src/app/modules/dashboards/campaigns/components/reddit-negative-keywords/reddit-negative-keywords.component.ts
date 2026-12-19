@@ -3,7 +3,8 @@
 
 import { Component, input, model, signal } from '@angular/core';
 import { REDDIT_MAX_NEGATIVE_KEYWORDS } from '@lfx-one/shared/constants';
-import { redditKeywordEntry, redditNegativeKeywordAddRefusal, redditNegativeKeywordHeld } from '@lfx-one/shared/utils';
+import { redditKeywordEntry, redditNegativeKeywordHeld } from '@lfx-one/shared/utils';
+import { redditNegativeKeywordAddRefusal } from '@lfx-one/shared/utils/campaign-reddit-negative-keywords.utils';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiComboboxComponent } from '@shared/uikit/combobox/combobox.component';
 
