@@ -7,6 +7,7 @@ import {
   DEFAULT_REDDIT_CUSTOM_AUDIENCES,
   DEFAULT_REDDIT_DELIVERY,
   DEFAULT_REDDIT_OBJECTIVE,
+  DEFAULT_REDDIT_POST_OPTIONS,
   DEFAULT_REDDIT_TARGETING_EXCLUSIONS,
 } from '../constants/campaign.constants';
 import type {
@@ -24,6 +25,7 @@ import { redditCustomAudienceIdsFromDraft } from './campaign-reddit-custom-audie
 import { redditDeliveryDraftFields, redditDeliveryFromDraft } from './campaign-reddit-delivery.utils';
 import { emptyRedditDemographicsDraft, redditDemographicsFromDraft, redditDemographicsHeld } from './campaign-reddit-demographics.utils';
 import { redditGeoTargetsFromDraft } from './campaign-reddit-geo-targets.utils';
+import { redditPostOptionsFromDraft, redditPostOptionsHeld } from './campaign-reddit-post-options.utils';
 import { redditSubCountryGeoFromDraft } from './campaign-reddit-subcountry-geo.utils';
 import { redditTargetingExclusionsFromDraft } from './campaign-reddit-targeting-exclusions.utils';
 import { redditKeywordsFromDraft } from './campaign-reddit-keywords.utils';
@@ -84,6 +86,8 @@ export function redditDraftFields(state: RedditDraftState): RedditDraftSnapshot 
     ...(state.editedKeywords ? { redditEditedKeywords: [...state.editedKeywords] } : {}),
     ...(state.editedGeoTargets ? { redditEditedGeoTargets: [...state.editedGeoTargets] } : {}),
     ...redditDeliveryDraftFields(state.delivery),
+    // Only once one differs from its default (#7477), so a draft that never used them is unchanged.
+    ...(redditPostOptionsHeld(state.postOptions) ? { redditPostOptions: { ...state.postOptions } } : {}),
     ...(state.editedVariants ? { redditEditedVariants: state.editedVariants.map((variant) => ({ ...variant })) } : {}),
   };
 }
@@ -150,6 +154,9 @@ export function redditDraftRestore(draft: RedditDraftSnapshot): RedditDraftResto
   if (editedGeoTargets !== undefined) restore.editedGeoTargets = editedGeoTargets;
   const delivery = redditDeliveryFromDraft(draft);
   if (delivery !== undefined) restore.delivery = delivery;
+  // The comments, display URL and attribution window (#7477) when they are an object, each unreadable value at its default.
+  const postOptions = redditPostOptionsFromDraft(draft.redditPostOptions);
+  if (postOptions !== undefined) restore.postOptions = postOptions;
   const editedVariants = redditAdVariantsFromDraft(draft.redditEditedVariants);
   if (editedVariants !== undefined) restore.editedVariants = editedVariants;
   return restore;
@@ -186,6 +193,7 @@ export function redditBriefReset(): RedditBriefReset {
       placements: [...DEFAULT_REDDIT_DELIVERY.placements],
       platforms: [...DEFAULT_REDDIT_DELIVERY.platforms],
     },
+    postOptions: { ...DEFAULT_REDDIT_POST_OPTIONS },
     budgetUsd: DEFAULT_REDDIT_BUDGET_USD,
     variants: [],
     subreddits: [],

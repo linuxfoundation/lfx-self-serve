@@ -1,0 +1,218 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import {
+  DEFAULT_REDDIT_OBJECTIVE,
+  DEFAULT_REDDIT_POST_OPTIONS,
+  REDDIT_ATTRIBUTION_WINDOWS,
+  REDDIT_DISPLAY_URL_MAX_LENGTH,
+  REDDIT_OBJECTIVE_LABELS,
+} from '../constants/campaign.constants';
+import type {
+  RedditAttributionWindow,
+  RedditConfigRefusal,
+  RedditCreateConfigCapabilities,
+  RedditPostOptionsCapabilities,
+  RedditPostOptionsContext,
+  RedditPostOptionsDraft,
+  RedditPostOptionsField,
+  RedditPostOptionsOffered,
+} from '../interfaces/campaign.interface';
+import { foldKey } from './campaign-linkedin-config.utils';
+import { goTrimSpace } from './campaign-linkedin.utils';
+
+/**
+ * The Reddit post options on create (#7477): comments on the authored post (`redditConfig.allowComments`), the display URL
+ * shown in place of the destination (`displayUrl`) and the conversions attribution window (`attributionWindow`). Held to
+ * campaign-service's `checkRedditAllowComments`, `checkRedditDisplayURL` and `checkRedditAttributionWindow`
+ * (`internal/dispatch/reddit_allow_comments.go`, `reddit_display_url.go`, `reddit_attribution_window.go`, #853, #859,
+ * #855), so a create campaign-service would refuse is refused here first. Messages never echo a caller value.
+ */
+
+const WINDOW_LIST = REDDIT_ATTRIBUTION_WINDOWS.join(', ');
+
+function plainRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
+/** A different spelling of `key` in `config`: campaign-service decodes keys ignoring case, Unicode folds included. */
+function hasCaseVariant(config: Record<string, unknown>, key: string): boolean {
+  return Object.keys(config).some((other) => other !== key && foldKey(other) === foldKey(key));
+}
+
+/** A `postUrl` campaign-service reads as set: text that is not blank. */
+function hasPostUrl(config: Record<string, unknown>): boolean {
+  const postUrl = config['postUrl'];
+  return typeof postUrl === 'string' && goTrimSpace(postUrl) !== '';
+}
+
+function isAttributionWindow(value: string): value is RedditAttributionWindow {
+  return (REDDIT_ATTRIBUTION_WINDOWS as readonly string[]).includes(value);
+}
+
+/** The host a display URL is matched on, as campaign-service's `bareHost` reads it: lower case, without `www.`. */
+function bareHost(host: string): string {
+  return host.toLowerCase().replace(/^www\./, '');
+}
+
+function parsedUrl(text: string): URL | null {
+  try {
+    return new URL(text);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Why a display URL's own shape is refused, or `null`, as campaign-service's `ValidateDisplayURL` checks it with no
+ * destination: at most `REDDIT_DISPLAY_URL_MAX_LENGTH` characters, absolute, `http` or `https`, with no user name or
+ * password. The value is trimmed first, as campaign-service trims it.
+ */
+export function redditDisplayUrlShapeRefusal(value: string): string | null {
+  const display = goTrimSpace(value);
+  if ([...display].length > REDDIT_DISPLAY_URL_MAX_LENGTH) return `The display URL is longer than ${REDDIT_DISPLAY_URL_MAX_LENGTH} characters.`;
+  const url = parsedUrl(display);
+  if (url === null || url.hostname === '') return 'The display URL must be a full web address, such as https://events.example.org.';
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return 'The display URL must start with http:// or https://.';
+  if (url.username !== '' || url.password !== '') return 'The display URL must not contain a user name or password.';
+  return null;
+}
+
+/**
+ * Whether `display` is on `destination`'s domain, as campaign-service's `checkRedditDisplayURLDomain` requires before it
+ * creates anything (www. aside, any case). A destination with no readable host is not matched against: its own check
+ * refuses it.
+ */
+export function redditDisplayUrlOnDestinationDomain(display: string, destination: string): boolean {
+  const displayUrl = parsedUrl(goTrimSpace(display));
+  const destinationUrl = parsedUrl(goTrimSpace(destination));
+  if (displayUrl === null || destinationUrl === null || destinationUrl.hostname === '') return true;
+  return bareHost(displayUrl.hostname) === bareHost(destinationUrl.hostname);
+}
+
+function allowCommentsRefusal(config: Record<string, unknown>, enabled: boolean): RedditConfigRefusal | null {
+  const field = 'redditConfig.allowComments';
+  if (hasCaseVariant(config, 'allowComments')) return { field, message: 'Send comments as "allowComments", spelled exactly.' };
+  const value = config['allowComments'];
+  // null reads as absent, as campaign-service decodes it.
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'boolean') return { field, message: 'Comments must be true or false.' };
+  if (!enabled) return { field, message: 'Reddit post comments are not enabled on this deployment. Reload the page and create again.' };
+  if (hasPostUrl(config)) return { field, message: 'Comments apply only to a post LFX authors. Leave them out with an existing post.' };
+  return null;
+}
+
+function displayUrlRefusal(config: Record<string, unknown>, enabled: boolean): RedditConfigRefusal | null {
+  const field = 'redditConfig.displayUrl';
+  if (hasCaseVariant(config, 'displayUrl')) return { field, message: 'Send the display URL as "displayUrl", spelled exactly.' };
+  if (!('displayUrl' in config)) return null;
+  const value = config['displayUrl'];
+  if (typeof value !== 'string') return { field, message: 'The display URL must be text. Omit it to show the destination URL.' };
+  if (goTrimSpace(value) === '') return { field, message: 'An empty display URL is refused. Omit it to show the destination URL.' };
+  if (!enabled) return { field, message: 'Reddit display URLs are not enabled on this deployment. Reload the page and create again.' };
+  if (hasPostUrl(config)) return { field, message: 'A display URL applies only to a post LFX authors. Leave it out with an existing post.' };
+  const shape = redditDisplayUrlShapeRefusal(value);
+  return shape === null ? null : { field, message: shape };
+}
+
+function attributionWindowRefusal(config: Record<string, unknown>, enabled: boolean): RedditConfigRefusal | null {
+  const field = 'redditConfig.attributionWindow';
+  if (hasCaseVariant(config, 'attributionWindow')) return { field, message: 'Send the attribution window as "attributionWindow", spelled exactly.' };
+  if (!('attributionWindow' in config)) return null;
+  const value = config['attributionWindow'];
+  if (typeof value !== 'string') return { field, message: `The attribution window must be text, one of ${WINDOW_LIST}.` };
+  if (goTrimSpace(value) === '') return { field, message: 'An empty attribution window is refused. Omit it for the default.' };
+  if (!enabled) return { field, message: 'Reddit attribution windows are not enabled on this deployment. Reload the page and create again.' };
+  if (!isAttributionWindow(goTrimSpace(value).toUpperCase())) return { field, message: `The attribution window must be one of ${WINDOW_LIST}.` };
+  // A case variant of "objective" is the objective campaign-service checks the window against.
+  if (hasCaseVariant(config, 'objective')) return { field, message: 'Send the objective as "objective", spelled exactly, with an attribution window.' };
+  const objective = config['objective'] ?? '';
+  const resolved = objective === '' ? DEFAULT_REDDIT_OBJECTIVE : objective;
+  if (typeof resolved !== 'string' || !Object.hasOwn(REDDIT_OBJECTIVE_LABELS, resolved) || resolved !== 'conversions') {
+    return { field, message: 'The attribution window applies to the conversions objective only. Omit it, or choose the conversions objective.' };
+  }
+  return null;
+}
+
+/**
+ * Why the create route refuses `raw`'s comments, display URL or attribution window, or `null`. Typed runtime checks, since
+ * the route forwards `redditConfig` as it comes. Each field: a case variant of its key; a wrong type or a blank value
+ * (`allowComments: null` reads as absent, as campaign-service decodes it); the field while this deployment cannot send it,
+ * refused, never dropped; then its rules (comments and the display URL never beside a `postUrl`, the URL's shape, the
+ * window's value and the conversions objective). Absent, nothing is checked.
+ */
+export function redditPostOptionsRefusal(
+  raw: unknown,
+  can: Pick<RedditCreateConfigCapabilities, 'allowComments' | 'displayUrl' | 'attributionWindow'>
+): RedditConfigRefusal | null {
+  const config = plainRecord(raw);
+  if (!config) return null;
+  return (
+    allowCommentsRefusal(config, can.allowComments) ?? displayUrlRefusal(config, can.displayUrl) ?? attributionWindowRefusal(config, can.attributionWindow)
+  );
+}
+
+/** Which post options the Implement tab offers: each on its explicit yes; comments and the display URL only for an authored post, the window only for conversions. */
+export function redditPostOptionsOffered(can: RedditPostOptionsCapabilities, context: RedditPostOptionsContext): RedditPostOptionsOffered {
+  const authored = goTrimSpace(context.postUrl) === '';
+  return {
+    allowComments: can.allowComments === true && authored,
+    displayUrl: can.displayUrl === true && authored,
+    attributionWindow: can.attributionWindow === true && context.objective === 'conversions',
+  };
+}
+
+/** The `redditConfig` keys a create sends: each offered and other than its default (an absent key is the default). */
+export function redditPostOptionsField(
+  draft: RedditPostOptionsDraft,
+  can: RedditPostOptionsCapabilities,
+  context: RedditPostOptionsContext
+): RedditPostOptionsField {
+  const offered = redditPostOptionsOffered(can, context);
+  const displayUrl = goTrimSpace(draft.displayUrl);
+  return {
+    ...(offered.allowComments && draft.allowComments ? { allowComments: true } : {}),
+    ...(offered.displayUrl && displayUrl !== '' ? { displayUrl } : {}),
+    ...(offered.attributionWindow && draft.attributionWindow !== DEFAULT_REDDIT_POST_OPTIONS.attributionWindow
+      ? { attributionWindow: draft.attributionWindow }
+      : {}),
+  };
+}
+
+/**
+ * Why Create is held for the post options, or `null`: a display URL that would be sent but whose shape campaign-service
+ * refuses, or that is off the registration URL's domain, which fails the job before anything is created.
+ */
+export function redditPostOptionsDraftRefusal(
+  draft: RedditPostOptionsDraft,
+  can: RedditPostOptionsCapabilities,
+  context: RedditPostOptionsContext & { registrationUrl: string }
+): string | null {
+  const { displayUrl } = redditPostOptionsField(draft, can, context);
+  if (displayUrl === undefined) return null;
+  const shape = redditDisplayUrlShapeRefusal(displayUrl);
+  if (shape !== null) return shape;
+  if (!redditDisplayUrlOnDestinationDomain(displayUrl, context.registrationUrl)) return "The display URL must be on the registration URL's domain.";
+  return null;
+}
+
+/** Whether the draft carries the post options: only once one differs from its default, so a draft that never used them is unchanged. */
+export function redditPostOptionsHeld(draft: RedditPostOptionsDraft): boolean {
+  return (
+    draft.allowComments !== DEFAULT_REDDIT_POST_OPTIONS.allowComments ||
+    draft.displayUrl !== DEFAULT_REDDIT_POST_OPTIONS.displayUrl ||
+    draft.attributionWindow !== DEFAULT_REDDIT_POST_OPTIONS.attributionWindow
+  );
+}
+
+/** A stored draft value as the controls hold it, each unreadable field at its default; `undefined` when it is not an object. */
+export function redditPostOptionsFromDraft(value: unknown): RedditPostOptionsDraft | undefined {
+  const stored = plainRecord(value);
+  if (!stored) return undefined;
+  const window = stored['attributionWindow'];
+  return {
+    allowComments: stored['allowComments'] === true,
+    displayUrl: typeof stored['displayUrl'] === 'string' ? stored['displayUrl'] : DEFAULT_REDDIT_POST_OPTIONS.displayUrl,
+    attributionWindow: typeof window === 'string' && isAttributionWindow(window) ? window : DEFAULT_REDDIT_POST_OPTIONS.attributionWindow,
+  };
+}
