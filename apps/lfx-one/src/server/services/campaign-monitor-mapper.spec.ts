@@ -120,6 +120,38 @@ describe('toMetaMonitorResponse / toRedditMonitorResponse', () => {
     expect(result.campaigns[1]).not.toHaveProperty('adReview');
   });
 
+  it("carries a Meta row's ad review and effective status only when campaign-service sent them (#919)", () => {
+    const result = toMetaMonitorResponse(
+      payload({
+        campaigns: [
+          row({
+            ads_rejected: 1,
+            ads_pending_review: 0,
+            ads_with_issues: 2,
+            ad_rejection_reasons: ['Alcohol'],
+            ad_issue_summaries: ['Payment issue'],
+            effective_status: 'WITH_ISSUES',
+          }),
+          row(),
+        ],
+      }),
+      'LF Core',
+      PULLED_AT
+    );
+
+    expect(result.campaigns[0].metaAdReview).toEqual({
+      rejected: 1,
+      pendingReview: 0,
+      withIssues: 2,
+      rejectionReasons: ['Alcohol'],
+      issueSummaries: ['Payment issue'],
+    });
+    expect(result.campaigns[0].effectiveStatus).toBe('WITH_ISSUES');
+    // An older campaign-service, or a review it did not read, adds neither key.
+    expect(result.campaigns[1]).not.toHaveProperty('metaAdReview');
+    expect(result.campaigns[1]).not.toHaveProperty('effectiveStatus');
+  });
+
   it('zeroes pacing for a row campaign-service could not pace or could not read', () => {
     const result = toRedditMonitorResponse(
       payload({ campaigns: [row({ pacing_unknown: true, pacing_pct: 412 }), row({ fetch_failed: true, pacing_pct: 63 })] }),

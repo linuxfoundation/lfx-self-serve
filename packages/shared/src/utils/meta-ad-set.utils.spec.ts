@@ -193,6 +193,16 @@ describe('toMetaAdDisplayRow', () => {
       actionBlockedReason: '',
       recordActionBlockedReason: '',
       deliberatelyPaused: false,
+      // An older campaign-service sends no review or rankings (#919): no badge, and every ranking "Not ranked".
+      review: { badge: null, severity: 'secondary', reasons: [], action: '' },
+      rankings: {
+        reported: false,
+        items: [
+          { name: 'Quality', label: 'Not ranked', className: 'text-gray-500' },
+          { name: 'Engagement', label: 'Not ranked', className: 'text-gray-500' },
+          { name: 'Conversion', label: 'Not ranked', className: 'text-gray-500' },
+        ],
+      },
     });
   });
 

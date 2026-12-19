@@ -15,6 +15,7 @@ import {
 } from '@lfx-one/shared/constants';
 import { linkedInCreativeReviewFromWire } from '@lfx-one/shared/utils/campaign-linkedin-creative-review.utils';
 import { redditAdReviewFromWire } from '@lfx-one/shared/utils/campaign-reddit-ad-review.utils';
+import { metaAdReviewFromWire, metaEffectiveStatusFromWire } from '@lfx-one/shared/utils/campaign-meta-ad-review.utils';
 import type {
   AccountMonitorConflictReason,
   CampaignActionItem,
@@ -153,9 +154,32 @@ export function toRedditMonitorResponse(payload: CampaignServiceAccountMonitor, 
   };
 }
 
-/** campaign-service's Meta account monitor as the Meta Monitor/Optimize panels consume it. */
+/**
+ * campaign-service's Meta account monitor as the Meta Monitor/Optimize panels consume it. Each row carries its ad review
+ * (lfx-v2-campaign-service#919) as `metaAdReview` and its `effectiveStatus` only when campaign-service sent them, so an
+ * older campaign-service, or an unread review, shows nothing rather than 0.
+ */
 export function toMetaMonitorResponse(payload: CampaignServiceAccountMonitor, accountLabel: string, pulledAt: string): MetaMonitorResponse {
-  return { accountLabel, pulledAt, ...toLegacyMonitorBody(payload) };
+  const body = toLegacyMonitorBody(payload);
+  // Positional: `body.campaigns[i]` IS `payload.campaigns[i]` mapped, so no join on an id is needed.
+  const rows = payload.campaigns ?? [];
+  return {
+    accountLabel,
+    pulledAt,
+    ...body,
+    campaigns: body.campaigns.map((campaign, i) => {
+      const row = rows[i];
+      const metaAdReview = metaAdReviewFromWire(
+        row.ads_rejected,
+        row.ads_pending_review,
+        row.ads_with_issues,
+        row.ad_rejection_reasons,
+        row.ad_issue_summaries
+      );
+      const effectiveStatus = metaEffectiveStatusFromWire(row.effective_status);
+      return { ...campaign, ...(metaAdReview ? { metaAdReview } : {}), ...(effectiveStatus ? { effectiveStatus } : {}) };
+    }),
+  };
 }
 
 /** `{ creativeReview }` when campaign-service sent a readable `creative_review` (#874), else `{}`: the key stays absent. */

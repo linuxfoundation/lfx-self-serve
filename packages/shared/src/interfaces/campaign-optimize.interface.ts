@@ -2,7 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 import type { LINKEDIN_AUDIENCE_WINDOWS, TWITTER_AUDIENCE_WINDOWS } from '../constants/campaign-optimize.constants';
-import type { CampaignMetricsWindow, CampaignServiceCampaign, CampaignServiceCampaignRef, MicrosoftKeywordsWindow } from './campaign.interface';
+import type {
+  CampaignAdReviewBadge,
+  CampaignMetricsWindow,
+  CampaignServiceCampaign,
+  CampaignServiceCampaignRef,
+  MicrosoftKeywordsWindow,
+} from './campaign.interface';
+import type { TagSeverity } from './components.interface';
 
 // ---------------------------------------------------------------------------
 // Optimize-tab reads and levers proxied to lfx-v2-campaign-service
@@ -243,6 +250,25 @@ export interface CampaignServiceMetaAdSet {
    * so it must be re-read; always false on an adopted campaign.
    */
   deliberately_paused: boolean;
+  /** lfx-v2-campaign-service#919: what Meta says keeps the ad set from delivering. ABSENT when none, or from an older campaign-service. */
+  issues?: CampaignServiceMetaDeliveryIssue[];
+}
+
+/** One `issues_info` entry of a Meta ad or ad set (`meta-delivery-issue`, #919). Texts are Meta's, bounded. */
+export interface CampaignServiceMetaDeliveryIssue {
+  error_code?: number;
+  error_summary?: string;
+  error_message?: string;
+  /** HARD_ERROR (cannot deliver) or SOFT_ERROR (delivery limited). */
+  error_type?: string;
+  level?: string;
+}
+
+/** One `ad_review_feedback` entry of a Meta ad (`meta-ad-review-reason`, #919): `scope` is `global` or a placement. */
+export interface CampaignServiceMetaAdReviewReason {
+  scope: string;
+  key: string;
+  description?: string;
 }
 
 /** `meta-ad-sets`: one Meta campaign's ad sets, read live. */
@@ -278,6 +304,17 @@ export interface CampaignServiceMetaAd {
    * it PAUSED. campaign-service's record, not Meta's. Read three-valued: absent is unknown.
    */
   deliberately_paused?: boolean;
+  /** #919: why Meta's review disapproved the ad. ABSENT when none, or from an older campaign-service. */
+  review_reasons?: CampaignServiceMetaAdReviewReason[];
+  /** #919: what Meta says keeps the ad from delivering. ABSENT on the same terms. */
+  issues?: CampaignServiceMetaDeliveryIssue[];
+  /**
+   * #919: Meta's ad relevance rankings over the window, verbatim (e.g. ABOVE_AVERAGE, BELOW_AVERAGE_35, UNKNOWN).
+   * ABSENT when Meta ranked nothing (too few impressions) or from an older campaign-service.
+   */
+  quality_ranking?: string;
+  engagement_rate_ranking?: string;
+  conversion_rate_ranking?: string;
 }
 
 /** `meta-ads`: the ads under ONE ad set of a Meta campaign, read live. The read changes nothing; `toggle-meta-ad-status` pauses or resumes one ad. */
@@ -893,6 +930,37 @@ export interface MetaAdDisplayRow {
   recordActionBlockedReason: string;
   /** campaign-service's record of a deliberate pause: only an explicit `true` shows it. */
   deliberatelyPaused: boolean;
+  /** #919: the ad's review and delivery state (`metaAdReviewView`). */
+  review: MetaAdReviewView;
+  /** #919: Meta's three rankings in words (`metaAdRankings`). */
+  rankings: MetaAdRankingsView;
+}
+
+/** One Meta ad's review and delivery state in the Optimize ads list (lfx-v2-campaign-service#919). */
+export interface MetaAdReviewView {
+  /** "Disapproved", "In review" or "Delivery issues", or `null` when there is nothing to flag. */
+  badge: CampaignAdReviewBadge | null;
+  /** The badge's tag severity (danger, warn or info), `secondary` with no badge. */
+  severity: TagSeverity;
+  /** Each review reason or issue as one line, e.g. "Alcohol: Ads must not promote alcohol". At most a few. */
+  reasons: string[];
+  /** What to do about it, or `''` when there is no badge. */
+  action: string;
+}
+
+/** Meta's three ad rankings (#919) as the ads list shows them. */
+export interface MetaAdRankingsView {
+  /** false when Meta sent none of the three (too few impressions, or an older campaign-service). */
+  reported: boolean;
+  /** Quality, Engagement and Conversion, in that order; an absent one reads "Not ranked". */
+  items: MetaAdRankingView[];
+}
+
+/** One ranking in words, with its tone. */
+export interface MetaAdRankingView {
+  name: string;
+  label: string;
+  className: string;
 }
 
 /**

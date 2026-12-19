@@ -1,0 +1,150 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { describe, expect, it } from 'vitest';
+
+import { META_AD_REVIEW_ACTIONS } from '../constants/campaign.constants';
+import type { MetaAdReview } from '../interfaces/campaign.interface';
+import { metaAdRankings, metaAdReviewBadge, metaAdReviewFromWire, metaAdReviewView, metaEffectiveStatusFromWire } from './campaign-meta-ad-review.utils';
+
+describe('metaAdReviewFromWire', () => {
+  it.each([
+    ['every count absent (an older campaign-service)', undefined, undefined],
+    ['one count absent', 1, undefined],
+    ['a negative count', -1, 0],
+    ['a fractional count', 1.5, 0],
+    ['a string count', '1', 0],
+  ])('is undefined for %s', (_name, rejected, pending) => {
+    expect(metaAdReviewFromWire(rejected, pending, 1, ['Alcohol'], ['Payment issue'])).toBeUndefined();
+  });
+
+  it('keeps the counts and the distinct, sorted, non-empty texts verbatim', () => {
+    expect(metaAdReviewFromWire(2, 1, 3, ['Misleading claims', 'Alcohol', 'Alcohol', ' ', 7], ['Payment issue'])).toEqual({
+      rejected: 2,
+      pendingReview: 1,
+      withIssues: 3,
+      rejectionReasons: ['Alcohol', 'Misleading claims'],
+      issueSummaries: ['Payment issue'],
+    });
+  });
+
+  it('reads an absent issues count as not sent, and absent texts as none', () => {
+    expect(metaAdReviewFromWire(0, 0, undefined, undefined, null)).toEqual({
+      rejected: 0,
+      pendingReview: 0,
+      withIssues: null,
+      rejectionReasons: [],
+      issueSummaries: [],
+    });
+  });
+
+  it('reads the effective status only as a non-empty string', () => {
+    expect(metaEffectiveStatusFromWire('WITH_ISSUES')).toBe('WITH_ISSUES');
+    expect(metaEffectiveStatusFromWire('')).toBeUndefined();
+    expect(metaEffectiveStatusFromWire(5)).toBeUndefined();
+    expect(metaEffectiveStatusFromWire(undefined)).toBeUndefined();
+  });
+});
+
+describe('metaAdReviewBadge', () => {
+  const review = (over: Partial<MetaAdReview> = {}): MetaAdReview => ({
+    rejected: 0,
+    pendingReview: 0,
+    withIssues: 0,
+    rejectionReasons: [],
+    issueSummaries: [],
+    ...over,
+  });
+
+  it.each<[string, string, MetaAdReview | undefined, string | undefined, ReturnType<typeof metaAdReviewBadge>]>([
+    ['not read, no effective status', 'ACTIVE', undefined, undefined, null],
+    ['read, nothing flagged', 'ACTIVE', review(), 'ACTIVE', null],
+    [
+      'disapproved, with reasons and some in review',
+      'ACTIVE',
+      review({ rejected: 2, pendingReview: 1, rejectionReasons: ['Alcohol', 'Misleading claims', 'Personal attributes'] }),
+      undefined,
+      {
+        label: 'Ads disapproved',
+        tone: 'danger',
+        detail: "2 ads disapproved by Meta's review (1 more in review): Alcohol; Misleading claims and 1 more",
+      },
+    ],
+    ['only in review', 'ACTIVE', review({ pendingReview: 1 }), undefined, { label: 'In review', tone: 'info', detail: "1 ad still in Meta's review" }],
+    [
+      'ads with issues',
+      'ACTIVE',
+      review({ withIssues: 1, issueSummaries: ['Payment issue'] }),
+      undefined,
+      { label: 'Delivery issues', tone: 'warning', detail: '1 ad with delivery issues Meta reports: Payment issue' },
+    ],
+    [
+      'campaign WITH_ISSUES, review not read',
+      'ACTIVE',
+      undefined,
+      'WITH_ISSUES',
+      { label: 'Delivery issues', tone: 'warning', detail: 'Meta reports delivery issues on this campaign' },
+    ],
+    ['a paused campaign is not flagged', 'PAUSED', review({ rejected: 1 }), 'WITH_ISSUES', null],
+  ])('%s', (_name, status, r, effective, want) => {
+    expect(metaAdReviewBadge(status, r, effective)).toEqual(want);
+  });
+});
+
+describe('metaAdReviewView', () => {
+  it('flags a disapproved ad with its reasons (placement named) and issues, capped, and what to do', () => {
+    const view = metaAdReviewView({
+      effective_status: 'DISAPPROVED',
+      review_reasons: [
+        { scope: 'global', key: 'Alcohol', description: 'Ads must not promote alcohol' },
+        { scope: 'instagram', key: 'Text in image' },
+        { scope: 'global', key: '' },
+      ],
+      issues: [{ error_summary: 'Ad disapproved', error_message: 'Edit the ad' }, { error_code: 9 }, { error_summary: 'Another' }],
+    });
+    expect(view).toEqual({
+      badge: { label: 'Disapproved', tone: 'danger', detail: "Disapproved by Meta's review" },
+      severity: 'danger',
+      reasons: ['Alcohol: Ads must not promote alcohol', 'Text in image (Instagram)', 'Ad disapproved: Edit the ad', 'and 2 more'],
+      action: META_AD_REVIEW_ACTIONS.disapproved,
+    });
+  });
+
+  it('flags an ad in review and an ad with issues', () => {
+    expect(metaAdReviewView({ effective_status: 'PENDING_REVIEW' })).toMatchObject({ badge: { label: 'In review' }, severity: 'info', reasons: [] });
+    expect(metaAdReviewView({ effective_status: 'WITH_ISSUES', issues: [{ error_code: 1815869 }] })).toMatchObject({
+      badge: { label: 'Delivery issues' },
+      severity: 'warn',
+      reasons: ['Meta error 1815869'],
+      action: META_AD_REVIEW_ACTIONS.issues,
+    });
+  });
+
+  it.each([['ACTIVE'], ['PAUSED'], [undefined]])('shows nothing for effective status %s', (status) => {
+    expect(metaAdReviewView({ effective_status: status, review_reasons: [{ scope: 'global', key: 'Stale' }] })).toEqual({
+      badge: null,
+      severity: 'secondary',
+      reasons: [],
+      action: '',
+    });
+  });
+});
+
+describe('metaAdRankings', () => {
+  it('words and tones each ranking, an unknown token in words, an absent one "Not ranked"', () => {
+    expect(metaAdRankings({ quality_ranking: 'ABOVE_AVERAGE', engagement_rate_ranking: 'BELOW_AVERAGE_35', conversion_rate_ranking: 'NEW_TOKEN' })).toEqual({
+      reported: true,
+      items: [
+        { name: 'Quality', label: 'Above average', className: 'text-green-700' },
+        { name: 'Engagement', label: 'Below average (bottom 35%)', className: 'text-amber-700' },
+        { name: 'Conversion', label: 'New token', className: 'text-gray-500' },
+      ],
+    });
+    expect(metaAdRankings({ quality_ranking: 'UNKNOWN' }).items[0]).toEqual({ name: 'Quality', label: 'Not ranked yet', className: 'text-gray-500' });
+    expect(metaAdRankings({}).reported).toBe(false);
+    expect(metaAdRankings({ conversion_rate_ranking: 'AVERAGE' })).toMatchObject({
+      reported: true,
+      items: [{ label: 'Not ranked' }, { label: 'Not ranked' }, { label: 'Average' }],
+    });
+  });
+});

@@ -50,6 +50,7 @@ import {
   linkedInRowLeads,
   monitorAccountPickerOptions,
   monitorAccountPickerSelection,
+  metaAdReviewBadge,
   redditAdReviewBadge,
 } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
@@ -1299,7 +1300,10 @@ export class MonitoringTabComponent implements OnInit {
       const currency = this.metaNamedCurrencyFormat() ?? unnamed;
       // A connection's unnamed currency is unknown, so its CPC/CPM are dashes.
       const rate = this.metaAmountsInAccountCurrency() ? this.metaNamedCurrencyFormat() : this.standardFormats.currency;
-      return this.buildAccountPanelView(data.campaigns, data.accountTotals, { ...this.standardFormats, currency, statusBadges: true, rate });
+      // Meta's ad review (#919) as a badge under the campaign name; nothing when campaign-service did not read it.
+      return this.buildAccountPanelView(data.campaigns, data.accountTotals, { ...this.standardFormats, currency, statusBadges: true, rate }, (camp) => ({
+        reviewBadge: this.withReviewBadgeClass(metaAdReviewBadge(camp.status, camp.metaAdReview, camp.effectiveStatus)),
+      }));
     });
   }
 
