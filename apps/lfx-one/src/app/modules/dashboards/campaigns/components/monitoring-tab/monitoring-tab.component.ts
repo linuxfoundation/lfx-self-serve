@@ -53,7 +53,7 @@ import {
   redditAdReviewBadge,
 } from '@lfx-one/shared/utils';
 import { googleMonitorRowName } from '@lfx-one/shared/utils/campaign-google-monitor-row.utils';
-import { linkedInEngagementCells, linkedInEngagementColumns } from '@lfx-one/shared/utils/campaign-linkedin-engagement-metrics.utils';
+import { linkedInEngagementCells, linkedInEngagementColumns } from '@lfx-one/shared/utils';
 import { metaAdReviewBadge } from '@lfx-one/shared/utils/campaign-meta-ad-review.utils';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -1241,10 +1241,12 @@ export class MonitoringTabComponent implements OnInit {
               : { text: String(camp.creativeCount ?? camp.creatives.length), className: 'text-gray-700' },
           ...this.linkedInLeadCells(camp, perLead),
           // A row that could not be read is dashes, like its other metrics.
-          engagement: linkedInEngagementCells(engagementSource(camp), engagementColumns).map(
-            (text): MonitorCellView =>
-              camp.fetchFailed ? { text: '—', className: 'text-gray-500' } : { text, className: /^[0-9]/.test(text) ? 'text-gray-700' : 'text-gray-500' }
-          ),
+          engagement: linkedInEngagementCells(engagementSource(camp), engagementColumns).map((text): MonitorCellView => {
+            if (camp.fetchFailed) {
+              return { text: '—', className: 'text-gray-500' };
+            }
+            return { text, className: /^[0-9]/.test(text) ? 'text-gray-700' : 'text-gray-500' };
+          }),
         })
       );
       const withColumns = { ...view, engagementColumns };

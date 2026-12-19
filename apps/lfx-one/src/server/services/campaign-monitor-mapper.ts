@@ -14,6 +14,7 @@ import {
   VALID_CAMPAIGN_STATUSES,
 } from '@lfx-one/shared/constants';
 import { linkedInCreativeReviewFromWire } from '@lfx-one/shared/utils/campaign-linkedin-creative-review.utils';
+// Deep import: the utils barrel loads Angular, which the plain-Node server spec cannot compile.
 import { linkedInEngagementFromWire } from '@lfx-one/shared/utils/campaign-linkedin-engagement-metrics.utils';
 import { redditAdReviewFromWire } from '@lfx-one/shared/utils/campaign-reddit-ad-review.utils';
 import { metaAdReviewFromWire, metaEffectiveStatusFromWire } from '@lfx-one/shared/utils/campaign-meta-ad-review.utils';

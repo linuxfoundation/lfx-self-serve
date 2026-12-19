@@ -95,4 +95,13 @@ describe('buildCreativePerformanceTable', () => {
     expect(older.engagementColumns).toEqual([]);
     expect(older.rows[0].engagement).toEqual([]);
   });
+
+  it("adds the format's columns from the campaign name when every creative reports 0 (#7549)", () => {
+    const table = buildCreativePerformanceTable(
+      read({ creatives: [{ creative_id: '9', impressions: 10, clicks: 0, ctr: 0, engagement: { video_views: 0 } }] }),
+      'Video'
+    );
+    expect(table.engagementColumns.map((c) => c.key)).toEqual(['videoViews', 'videoCompletions']);
+    expect(table.rows[0].engagement).toEqual(['0', 'Not measured']);
+  });
 });

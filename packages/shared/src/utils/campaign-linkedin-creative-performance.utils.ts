@@ -22,17 +22,18 @@ import { linkedInCurrencyCode } from './campaign-linkedin-monitor.utils';
  * A count LinkedIn did not report reads "Not measured", never 0; spend has no currency symbol, and its
  * column names the ad account's currency, or says it was not reported.
  */
-export function buildCreativePerformanceTable(read: CampaignServiceCreativePerformance): CreativePerformanceTable {
+export function buildCreativePerformanceTable(read: CampaignServiceCreativePerformance, adFormat = ''): CreativePerformanceTable {
   // An answer of the wrong shape is a failed read, never "no creative delivered", which only a real empty list may say.
   if (!read || !Array.isArray(read.creatives)) {
     throw new Error('The creative performance read carried no creatives list');
   }
   const code = linkedInCurrencyCode(read.currency);
-  // Engagement (#7549): columns by the creatives' format; a campaign-service that sends none adds no column.
-  const sources = read.creatives.map((row) => ({ engagement: linkedInEngagementFromWire(row.engagement) }));
+  // Engagement (#7549): columns by the campaign's format (its name's format segment, `adFormat`) or by a video or
+  // document count above 0; a campaign-service that sends none adds no column.
+  const sources = read.creatives.map((row) => ({ engagement: linkedInEngagementFromWire(row.engagement), adFormat }));
   const engagementColumns = linkedInEngagementColumns(sources);
-  // A LinkedIn campaign has one ad format, so every creative is read as the format any of them showed: a video
-  // creative that has not been viewed yet reads 0 views, not a dash.
+  // A LinkedIn campaign has one ad format, so every creative is read as that format: a video creative that has not
+  // been viewed yet reads 0 views, not a dash.
   const keys = engagementColumns.map((column) => column.key);
   const campaignFormat = [keys.includes('videoViews') ? 'video' : '', keys.includes('documentReads') ? 'document' : ''].join(' ');
   return {
