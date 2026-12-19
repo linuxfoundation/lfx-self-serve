@@ -116,7 +116,7 @@ function goHostname(raw: string): string {
   return colon === -1 ? host : host.slice(0, colon);
 }
 
-function allowCommentsRefusal(config: Record<string, unknown>, enabled: boolean): RedditConfigRefusal | null {
+function allowCommentsRefusalOf(config: Record<string, unknown>, enabled: boolean): RedditConfigRefusal | null {
   const field = 'redditConfig.allowComments';
   if (hasCaseVariant(config, 'allowComments')) return { field, message: 'Send comments as "allowComments", spelled exactly.' };
   const value = config['allowComments'];
@@ -128,7 +128,7 @@ function allowCommentsRefusal(config: Record<string, unknown>, enabled: boolean)
   return null;
 }
 
-function displayUrlRefusal(config: Record<string, unknown>, enabled: boolean): RedditConfigRefusal | null {
+function displayUrlRefusalOf(config: Record<string, unknown>, enabled: boolean): RedditConfigRefusal | null {
   const field = 'redditConfig.displayUrl';
   if (hasCaseVariant(config, 'displayUrl')) return { field, message: 'Send the display URL as "displayUrl", spelled exactly.' };
   if (!('displayUrl' in config)) return null;
@@ -141,7 +141,7 @@ function displayUrlRefusal(config: Record<string, unknown>, enabled: boolean): R
   return shape === null ? null : { field, message: shape };
 }
 
-function attributionWindowRefusal(config: Record<string, unknown>, enabled: boolean): RedditConfigRefusal | null {
+function attributionWindowRefusalOf(config: Record<string, unknown>, enabled: boolean): RedditConfigRefusal | null {
   const field = 'redditConfig.attributionWindow';
   if (hasCaseVariant(config, 'attributionWindow')) return { field, message: 'Send the attribution window as "attributionWindow", spelled exactly.' };
   if (!('attributionWindow' in config)) return null;
@@ -174,8 +174,28 @@ export function redditPostOptionsRefusal(
   const config = plainRecord(raw);
   if (!config) return null;
   return (
-    allowCommentsRefusal(config, can.allowComments) ?? displayUrlRefusal(config, can.displayUrl) ?? attributionWindowRefusal(config, can.attributionWindow)
+    allowCommentsRefusalOf(config, can.allowComments) ??
+    displayUrlRefusalOf(config, can.displayUrl) ??
+    attributionWindowRefusalOf(config, can.attributionWindow)
   );
+}
+
+/** {@link redditPostOptionsRefusal}'s comments check alone, for the create route, which runs it where campaign-service does. */
+export function redditAllowCommentsRefusal(raw: unknown, enabled: boolean): RedditConfigRefusal | null {
+  const config = plainRecord(raw);
+  return config ? allowCommentsRefusalOf(config, enabled) : null;
+}
+
+/** {@link redditPostOptionsRefusal}'s display URL check alone, for the create route, which runs it where campaign-service does. */
+export function redditDisplayUrlRefusal(raw: unknown, enabled: boolean): RedditConfigRefusal | null {
+  const config = plainRecord(raw);
+  return config ? displayUrlRefusalOf(config, enabled) : null;
+}
+
+/** {@link redditPostOptionsRefusal}'s attribution window check alone, for the create route, which runs it where campaign-service does. */
+export function redditAttributionWindowRefusal(raw: unknown, enabled: boolean): RedditConfigRefusal | null {
+  const config = plainRecord(raw);
+  return config ? attributionWindowRefusalOf(config, enabled) : null;
 }
 
 /** Which post options the Implement tab offers: each on its explicit yes; comments and the display URL only for an authored post, the window only for conversions. */

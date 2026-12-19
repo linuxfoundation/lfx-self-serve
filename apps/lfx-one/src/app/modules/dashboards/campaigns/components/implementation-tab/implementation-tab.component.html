@@ -6494,6 +6494,26 @@
                 [budgetTypeEnabled]="redditDeliveryCapabilities().budgetType === true"
                 [delivery]="redditDelivery()"
                 (deliveryChange)="onRedditDeliveryChange($event)" />
+              <!-- Per-ad-group budgets and the spend cap (cs#902): each only on an explicit yes
+                   (LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ADGROUP_BUDGETS, _SPEND_CAP), or while a draft holds one it cannot send. -->
+              @if (
+                redditAdGroupBudgetsEnabled() === true || redditSpendCapEnabled() === true || redditAdGroupBudgets().enabled || redditSpendCapUsd() !== null
+              ) {
+                <lfx-reddit-budget-options
+                  class="mt-2"
+                  [adGroupBudgetsOffered]="redditAdGroupBudgetsEnabled() === true"
+                  [spendCapOffered]="redditSpendCapEnabled() === true"
+                  [split]="redditAdGroupBudgetsContext().split"
+                  [budgetUsd]="redditBudgetUsd()"
+                  [conflict]="redditAdGroupBudgetsConflict()"
+                  [adGroupBudgetsRefusal]="redditAdGroupBudgetsRefusal()"
+                  [spendCapRefusal]="redditSpendCapRefusal()"
+                  [adGroupBudgets]="redditAdGroupBudgets()"
+                  (adGroupBudgetsChange)="onRedditAdGroupBudgetsChange($event)"
+                  [spendCapUsd]="redditSpendCapUsd()"
+                  (spendCapUsdChange)="onRedditSpendCapChange($event)"
+                  data-testid="implementation-reddit-budget-options" />
+              }
             </div>
 
             <!-- Objective. Until now the field was declared on the request and never sent, so both
@@ -7064,6 +7084,21 @@
           <div class="mb-4">
             <lfx-reddit-keywords [keywords]="redditEffectiveKeywords()" (keywordsChange)="onRedditKeywordsChange($event)" />
           </div>
+          <!-- Negative keywords (cs#901): only on an explicit yes (LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_NEGATIVE_KEYWORDS_AT_CREATE),
+               or while a draft holds some it cannot send. Without keywords or beside communities it says why, and the box is
+               disabled while none are held; held negatives stay editable so they can be removed. -->
+          @if (redditNegativeKeywordsEnabled() === true || redditNegativeKeywords().length > 0) {
+            <div class="mb-4">
+              <lfx-reddit-negative-keywords
+                [negatives]="redditNegativeKeywords()"
+                (negativesChange)="onRedditNegativeKeywordsChange($event)"
+                [keywords]="redditEffectiveKeywords()"
+                [offered]="redditNegativeKeywordsEnabled() === true"
+                [unavailable]="redditNegativeKeywordsUnavailable()"
+                [refusal]="redditNegativeKeywordsRefusal()"
+                data-testid="implementation-reddit-negative-keywords" />
+            </div>
+          }
 
           <!-- Bidding (#3299): offered only when this deployment can honour it; see `biddingAvailable`. -->
           @if (biddingAvailable()) {

@@ -1,0 +1,66 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-3" data-testid="reddit-budget-options">
+  <!-- Per-ad-group budgets (cs#902): only while this deployment sends them, else a held value's notice. -->
+  @if (adGroupBudgetsOffered()) {
+    <div class="flex flex-col gap-2" data-testid="reddit-budget-options-adgroup">
+      <lfx-ui-checkbox
+        label="Budget each ad group separately"
+        [checked]="adGroupBudgets().enabled"
+        [disabled]="conflict() !== null && !adGroupBudgets().enabled"
+        (checkedChange)="onToggle($event)"
+        data-testid="reddit-budget-options-adgroup-toggle" />
+      @if (conflict(); as reason) {
+        <p class="text-xs text-gray-500" data-testid="reddit-budget-options-adgroup-conflict">{{ reason }}</p>
+      } @else {
+        <p class="text-xs text-gray-500">Turns off Reddit's campaign budget optimization, so each ad group spends its own budget.</p>
+      }
+      @if (adGroupBudgets().enabled) {
+        @if (split()) {
+          <lfx-ui-input
+            label="Communities ad group budget"
+            size="small"
+            inputmode="decimal"
+            [value]="communitiesText()"
+            (valueChange)="onCommunitiesChange($event)"
+            data-testid="reddit-budget-options-communities" />
+          <p class="text-xs text-gray-500" data-testid="reddit-budget-options-keywords-share">The keywords ad group gets the rest: {{ keywordsShare() }}.</p>
+        } @else {
+          <p class="text-xs text-gray-500" data-testid="reddit-budget-options-single">This campaign has one ad group, which gets the whole budget.</p>
+        }
+      }
+      @if (adGroupBudgetsRefusal(); as refusal) {
+        <p class="text-xs text-red-600" role="status" data-testid="reddit-budget-options-adgroup-refusal">{{ refusal }}</p>
+      }
+    </div>
+  } @else if (adGroupBudgets().enabled) {
+    <div class="flex items-start justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 p-3" data-testid="reddit-budget-options-adgroup-held">
+      <p class="text-xs text-amber-900">This draft budgets each Reddit ad group separately, which this deployment cannot send now.</p>
+      <lfx-ui-button variant="secondary" size="small" (click)="turnOffAdGroupBudgets()" data-testid="reddit-budget-options-adgroup-turn-off"
+        >Turn off</lfx-ui-button
+      >
+    </div>
+  }
+
+  <!-- The campaign spend cap (cs#902): only while this deployment sends it, else a held value's notice. -->
+  @if (spendCapOffered()) {
+    <lfx-ui-input
+      label="Spend cap (optional)"
+      size="small"
+      inputmode="decimal"
+      hint="The most the campaign may spend in total, in the ad account's currency. Leave blank for no cap."
+      [error]="spendCapRefusal() ?? ''"
+      [value]="spendCapText()"
+      (valueChange)="onSpendCapChange($event)"
+      data-testid="reddit-budget-options-spend-cap" />
+    @if (spendCapUnreadable()) {
+      <lfx-ui-button variant="secondary" size="small" (click)="removeSpendCap()" data-testid="reddit-budget-options-spend-cap-clear">Clear</lfx-ui-button>
+    }
+  } @else if (spendCapUsd() !== null) {
+    <div class="flex items-start justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 p-3" data-testid="reddit-budget-options-spend-cap-held">
+      <p class="text-xs text-amber-900">This draft holds a Reddit spend cap, which this deployment cannot send now.</p>
+      <lfx-ui-button variant="secondary" size="small" (click)="removeSpendCap()" data-testid="reddit-budget-options-spend-cap-remove">Remove</lfx-ui-button>
+    </div>
+  }
+</div>
