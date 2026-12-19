@@ -10,7 +10,6 @@ import type {
   CampaignMonitorResponse,
   KeywordMetrics,
   KeywordMetricsResponse,
-  LinkedInMonitorResponse,
   MetaMonitorResponse,
   PacingLabel,
   RedditMonitorResponse,
@@ -21,7 +20,6 @@ import type { Request } from 'express';
 
 import { gaqlSearch } from './campaign-proxy.service';
 import { toGoogleAdsReadError } from './google-ads-read-error';
-import { getLinkedInAnalytics } from './linkedin-ads.service';
 import { getMetaAnalytics } from './meta-ads.service';
 import { getRedditAnalytics } from './reddit-ads.service';
 import { logger } from './logger.service';
@@ -433,17 +431,6 @@ function aggregateDemoBuckets(rows: unknown[], labelExtractor: (row: Record<stri
   }
 
   return [...buckets.values()];
-}
-
-// ---------------------------------------------------------------------------
-// CampaignMetricsService — LinkedIn analytics
-// ---------------------------------------------------------------------------
-
-export class LinkedInMetricsService {
-  public async getLinkedInMonitorData(req: Request, accountId: string, days: number): Promise<LinkedInMonitorResponse> {
-    logger.debug(req, 'linkedin_monitor', 'Fetching LinkedIn campaign analytics', { accountId, days });
-    return getLinkedInAnalytics(req, accountId, days);
-  }
 }
 
 // ---------------------------------------------------------------------------

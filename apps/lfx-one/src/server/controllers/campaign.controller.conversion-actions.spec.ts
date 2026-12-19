@@ -39,7 +39,6 @@ vi.mock('../helpers/server-feature-flag.helper', async (importOriginal) => {
 vi.mock('../services/campaign-proxy.service', () => ({ CampaignProxyService: class {} }));
 vi.mock('../services/campaign-metrics.service', () => ({
   CampaignMetricsService: class {},
-  LinkedInMetricsService: class {},
   RedditMetricsService: class {},
   MetaMetricsService: class {},
 }));
