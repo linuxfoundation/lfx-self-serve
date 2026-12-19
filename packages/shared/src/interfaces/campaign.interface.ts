@@ -8986,6 +8986,14 @@ export interface CampaignServiceAccountMonitorCampaign {
    * otherwise: not read, never "serving".
    */
   creative_review?: CampaignServiceLinkedInCreativeReview;
+  /**
+   * Reddit only (lfx-v2-campaign-service#862): how many of the campaign's ads Reddit's review rejected and still
+   * holds, and the distinct rejection reasons (at most 10, e.g. `BROKEN_URL`; an unknown one arrives as `OTHER`).
+   * ABSENT when the ad review read is off or failed: not read, never 0.
+   */
+  ads_rejected?: number;
+  ads_pending_review?: number;
+  ad_rejection_reasons?: string[];
 }
 
 /**
@@ -9673,8 +9681,8 @@ export interface AccountMonitorCampaignRowView {
   managedUnder: string | null;
   /** The account-wide read's provenance tag ("Created outside LFX", or the recording project); null otherwise. */
   provenance: string | null;
-  /** LinkedIn only (#874): the ad review badge with its classes; null when there is nothing to flag, and on every other platform. */
-  reviewBadge: (LinkedInCreativeReviewBadge & { className: string }) | null;
+  /** LinkedIn (#874) and Reddit (#862) only: the ad review badge with its classes; null when there is nothing to flag, and on every other platform. */
+  reviewBadge: (CampaignAdReviewBadge & { className: string }) | null;
   campaignId: string;
   /** The row's heading: the event name on LinkedIn, the campaign name elsewhere. */
   title: string;
@@ -9967,16 +9975,20 @@ export interface LinkedInCreativeReview {
   holdReasonsPartial: boolean;
 }
 
-/** How a LinkedIn review badge reads: `danger` LinkedIn will not serve the ads, `warning` some are rejected, `info` in review, `neutral` paused. */
-export type LinkedInCreativeReviewTone = 'danger' | 'warning' | 'info' | 'neutral';
+/** How an ad review badge reads: `danger` the platform will not serve the ads, `warning` some are rejected, `info` in review, `neutral` paused. */
+export type CampaignAdReviewTone = 'danger' | 'warning' | 'info' | 'neutral';
 
-/** The Monitor's review-status badge on a LinkedIn campaign row (#874), from `linkedInCreativeReviewBadge`. */
-export interface LinkedInCreativeReviewBadge {
+/** The Monitor's ad review badge on a LinkedIn (#874) or Reddit (#862) campaign row, from `linkedInCreativeReviewBadge` or `redditAdReviewBadge`. */
+export interface CampaignAdReviewBadge {
   label: string;
-  tone: LinkedInCreativeReviewTone;
+  tone: CampaignAdReviewTone;
   /** The reason in a sentence, e.g. "All 2 ads rejected by LinkedIn's review: Misleading claims". */
   detail: string;
 }
+
+/** The LinkedIn names of the ad review tone and badge (#874), kept for their existing callers. */
+export type LinkedInCreativeReviewTone = CampaignAdReviewTone;
+export type LinkedInCreativeReviewBadge = CampaignAdReviewBadge;
 
 export interface LinkedInCampaignMetrics {
   /**
@@ -10101,6 +10113,19 @@ export interface RedditCampaignMetrics {
   pacingUnknown?: boolean;
   fetchFailed?: boolean;
   conversionsMeasured?: boolean;
+  /**
+   * Campaign-service path only (lfx-v2-campaign-service#862): the campaign's ad review, mapped by
+   * `redditAdReviewFromWire`. ABSENT when campaign-service did not read it: the Monitor shows nothing.
+   */
+  adReview?: RedditAdReview;
+}
+
+/** A Reddit campaign's ad review (lfx-v2-campaign-service#862), campaign-service's `ads_rejected`, `ads_pending_review` and `ad_rejection_reasons`. */
+export interface RedditAdReview {
+  rejected: number;
+  pendingReview: number;
+  /** Reddit's rejection reasons, verbatim and sorted, e.g. `BROKEN_URL`. */
+  rejectionReasons: string[];
 }
 
 export interface RedditAccountTotals {

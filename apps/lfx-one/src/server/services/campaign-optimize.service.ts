@@ -54,6 +54,7 @@ import type {
   KeywordTargetingRemovalItem,
   MetaAdSetStatus,
   QueryServiceResponse,
+  RedditAudienceDimension,
   RedditKeywordsWindow,
 } from '@lfx-one/shared/interfaces';
 import { withAdoptedMarker } from '@lfx-one/shared/utils/campaign-optimize.utils';
@@ -99,7 +100,8 @@ export class CampaignOptimizeService {
     req: Request,
     projectSlug: string,
     platform: P,
-    window?: string
+    window?: string,
+    dimensions?: readonly RedditAudienceDimension[]
   ): Promise<CampaignServicePlatformAudienceMap[P]> {
     if (projectSlug === '') {
       throw ServiceValidationError.forField('project', 'An audience read requires the project it is scoped to.', {
@@ -113,14 +115,18 @@ export class CampaignOptimizeService {
         service: 'campaign_optimize_service',
       });
     }
-    logger.debug(req, 'get_platform_audience', 'Reading audience demographics from campaign-service', { platform, window });
+    logger.debug(req, 'get_platform_audience', 'Reading audience demographics from campaign-service', { platform, window, dimensions });
+    // `dimensions` (Reddit only, #866/#879) goes out as a repeated query parameter, as campaign-service's design reads it.
+    const query: Record<string, string | string[]> = {};
+    if (window) query['window'] = window;
+    if (dimensions && dimensions.length > 0) query['dimensions'] = [...dimensions];
     try {
       return await this.microserviceProxy.proxyRequest<CampaignServicePlatformAudienceMap[P]>(
         req,
         'LFX_V2_CAMPAIGN_SERVICE',
         `/projects/${encodePathSegment(projectSlug)}/${platform}/audience`,
         'GET',
-        window ? { window } : undefined
+        Object.keys(query).length > 0 ? query : undefined
       );
     } catch (error) {
       // An answered 400 or 409 each becomes ONE fixed message although campaign-service means

@@ -34,6 +34,7 @@ import type {
   MetaAdSetStatusRequest,
   RedditKeywordsWindow,
 } from '@lfx-one/shared/interfaces';
+import { redditAudienceDimensionsFromQuery } from '@lfx-one/shared/utils/campaign-reddit-audience.utils';
 import type { NextFunction, Request, Response } from 'express';
 
 import { ResourceNotFoundError, ServiceValidationError } from '../errors';
@@ -60,7 +61,10 @@ import { logger } from '../services/logger.service';
 export class CampaignOptimizeController {
   private readonly optimizeService = new CampaignOptimizeService();
 
-  /** `GET /api/campaigns/{meta|twitter|microsoft|reddit|linkedin}/audience?project=&window=`. */
+  /**
+   * `GET /api/campaigns/{meta|twitter|microsoft|reddit|linkedin}/audience?project=&window=`, and on Reddit
+   * `&dimensions=` (repeated, 1 to 3: #866 and #879). Omitted, campaign-service reads its default breakdowns.
+   */
   public async getPlatformAudience(req: Request, res: Response, next: NextFunction, platform: CampaignAudiencePlatform): Promise<void> {
     const operation = 'campaign_platform_audience';
     if (CAMPAIGN_AUDIENCE_PLATFORMS_PENDING_UPSTREAM.has(platform) && !isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceOptimizeReads)) {
@@ -85,9 +89,17 @@ export class CampaignOptimizeController {
       window = rawWindow;
     }
 
-    const startTime = logger.startOperation(req, operation, { platform, window });
+    // Only Reddit's read takes `dimensions`; another platform's would silently ignore it, so it is refused.
+    const rawDimensions = req.query['dimensions'];
+    const dimensions = platform === 'reddit-ads' ? redditAudienceDimensionsFromQuery(rawDimensions) : undefined;
+    if (dimensions === null || (platform !== 'reddit-ads' && rawDimensions !== undefined)) {
+      next(fieldError('dimensions', 'dimensions must be 1 to 3 distinct Reddit audience breakdowns', operation, req));
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { platform, window, dimensions });
     try {
-      const data = await this.optimizeService.getPlatformAudience(req, projectSlug, platform, window);
+      const data = await this.optimizeService.getPlatformAudience(req, projectSlug, platform, window, dimensions);
       logger.success(req, operation, startTime, { platform, buckets: data.bucket_count });
       res.json(data);
     } catch (error) {
