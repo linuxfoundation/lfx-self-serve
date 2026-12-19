@@ -13,7 +13,7 @@
   }
 
   @if (notSentReason(); as reason) {
-    <p class="text-xs text-amber-700" [attr.data-testid]="'reddit-keyword-add-not-sent-' + campaignId()">{{ reason }}</p>
+    <p class="text-xs text-amber-700" role="alert" [attr.data-testid]="'reddit-keyword-add-not-sent-' + campaignId()">{{ reason }}</p>
   }
   @if (batchOutcome(); as outcome) {
     <p
@@ -23,6 +23,9 @@
       [attr.data-testid]="'reddit-keyword-add-outcome-' + campaignId()">
       {{ outcome.message }}
     </p>
+    @if (batchSentText(); as sent) {
+      <p class="text-xs text-gray-600" [attr.data-testid]="'reddit-keyword-add-sent-' + campaignId()">Sent: {{ sent }}</p>
+    }
   }
   @if (outcomeRows().length > 0) {
     <div class="flex flex-col gap-1" [attr.data-testid]="'reddit-keyword-add-results-' + campaignId()">

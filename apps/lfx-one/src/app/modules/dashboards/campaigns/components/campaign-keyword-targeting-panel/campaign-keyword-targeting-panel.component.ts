@@ -174,11 +174,19 @@ export class CampaignKeywordTargetingPanelComponent {
     source: () => ({ enabled: this.addEnabled(), read: this.readState(), count: this.items().length }),
     computation: (source, previous) => redditKeywordAddShown(previous?.value ?? false, source.enabled, source.read, source.count),
   });
-  /** The keywords the last loaded read showed, for the add's already-targeted check; a re-read keeps them. */
+  /**
+   * The keywords the last loaded read showed, for the add's already-targeted check. A loading re-read keeps them; a
+   * failed one clears them, so a keyword removed just before cannot be held as targeted (campaign-service still answers
+   * a real repeat ALREADY_PRESENT).
+   */
   protected readonly targetedKeywords: Signal<string[]> = linkedSignal<KeywordTargetingReadState, string[]>({
     source: () => this.readState(),
-    computation: (read, previous) =>
-      read.status === 'loaded' ? keywordTargetingListItems(read.targeting).map((item) => item.keyword) : (previous?.value ?? []),
+    computation: (read, previous) => {
+      if (read.status === 'loaded') {
+        return keywordTargetingListItems(read.targeting).map((item) => item.keyword);
+      }
+      return read.status === 'error' ? [] : (previous?.value ?? []);
+    },
   });
 
   protected toggle(item: KeywordTargetingListItem): void {

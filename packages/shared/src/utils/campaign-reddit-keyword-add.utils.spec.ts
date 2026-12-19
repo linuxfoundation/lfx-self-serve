@@ -14,6 +14,7 @@ import {
   redditKeywordAddAnswerReadable,
   redditKeywordAddBlockedReason,
   redditKeywordAddConflictFor,
+  redditKeywordAddHeld,
   redditKeywordAddOutcomeRows,
   redditKeywordAddRequestKeywords,
   redditKeywordAddShown,
@@ -145,14 +146,28 @@ describe('redditKeywordAddShown', () => {
 });
 
 describe('redditKeywordAddStagedAfter', () => {
-  const settled = { pending: false, outcomeRows: [], batchOutcome: null, sent: ['Kubernetes'] };
+  const row = (keyword: string, outcome: 'APPLIED' | 'ALREADY_PRESENT' | 'FAILED' | 'UNCONFIRMED') => ({ keyword, outcome, label: '', detail: '' });
+  const settled = {
+    pending: false,
+    outcomeRows: [row('Kubernetes', 'APPLIED'), row('Helm', 'FAILED'), row('Envoy', 'UNCONFIRMED')],
+    batchOutcome: null,
+    sent: ['Kubernetes', 'Helm', 'Envoy'],
+  };
 
-  it('takes the sent keywords out after a success and keeps ones staged since', () => {
-    expect(redditKeywordAddStagedAfter([' kubernetes ', 'helm'], settled)).toEqual(['helm']);
+  it('takes out only confirmed keywords, keeping failed, unconfirmed and newly staged ones', () => {
+    expect(redditKeywordAddStagedAfter([' kubernetes ', 'Helm', 'Envoy', 'istio'], settled)).toEqual(['Helm', 'Envoy', 'istio']);
   });
 
   it('keeps everything after a failure of the whole add', () => {
     const failed = { ...settled, batchOutcome: { state: 'failed', message: 'no' } as never };
     expect(redditKeywordAddStagedAfter(['Kubernetes'], failed)).toEqual(['Kubernetes']);
+  });
+});
+
+describe('redditKeywordAddHeld', () => {
+  it('compares by Unicode simple case folding, as campaign-service does', () => {
+    expect(redditKeywordAddHeld(['σ'], 'ς')).toBe(true);
+    expect(redditKeywordAddHeld(['k8s'], '\u212A8s')).toBe(true);
+    expect(redditKeywordAddHeld(['straße'], 'STRASSE')).toBe(false);
   });
 });

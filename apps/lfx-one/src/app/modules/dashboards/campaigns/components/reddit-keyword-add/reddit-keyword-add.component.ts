@@ -1,7 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, effect, inject, input, Signal, signal, untracked } from '@angular/core';
+import { Component, computed, inject, input, Signal, signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { ButtonComponent } from '@components/button/button.component';
 import { REDDIT_KEYWORD_ADD_HELD_REASON, REDDIT_KEYWORD_ADD_NOT_SENT_REASON } from '@lfx-one/shared/constants';
 import type { RedditKeywordAddState } from '@lfx-one/shared/interfaces';
@@ -10,6 +11,7 @@ import { CampaignKeywordTargetingService } from '@services/campaign-keyword-targ
 import { CampaignNegativeKeywordsService } from '@services/campaign-negative-keywords.service';
 import { campaignKeywordWriteKey, campaignNegativeKeywordsKey } from '@shared/utils/campaign-negative-keywords.utils';
 import { ConfirmationService } from 'primeng/api';
+import { filter } from 'rxjs';
 
 import { RedditKeywordsComponent } from '../reddit-keywords/reddit-keywords.component';
 
@@ -43,8 +45,11 @@ export class RedditKeywordAddComponent {
   protected readonly staged = signal<string[]>([]);
   /** Why a confirmed add was not sent; cleared by the next confirm. */
   protected readonly notSentReason = signal('');
-  /** Set when this control sends an add, so only its own settle takes the sent keywords out of the editor. */
-  private awaitingSettle = false;
+  /**
+   * The add this control sent, by the key it was sent under and the keywords sent, so only ITS settle changes the
+   * editor: a brief id change while it runs cannot match another add's settled state.
+   */
+  private awaiting: { key: string; keywords: string[] } | null = null;
   protected readonly hint =
     "Each keyword is added to the campaign's keyword ad group. A campaign that targets communities only has none, so it cannot take keywords.";
 
@@ -54,6 +59,8 @@ export class RedditKeywordAddComponent {
   protected readonly adding: Signal<boolean> = computed(() => this.addition()?.pending ?? false);
   protected readonly outcomeRows = computed(() => this.addition()?.outcomeRows ?? []);
   protected readonly batchOutcome = computed(() => this.addition()?.batchOutcome ?? null);
+  /** The keywords a whole-add failure was about, from the service, so they show whatever the editor now holds. */
+  protected readonly batchSentText = computed(() => (this.batchOutcome() ? (this.addition()?.sent ?? []).join(', ') : ''));
   protected readonly outcomeSummary = computed(() => summarizeRedditKeywordAdd(this.outcomeRows()));
   /** Why nothing can be added now, whatever is staged: another keyword write of this campaign (a removal, an add or a negative add) is running. */
   protected readonly heldReason: Signal<string> = computed(() => {
@@ -72,16 +79,22 @@ export class RedditKeywordAddComponent {
   );
 
   public constructor() {
-    // The staged keywords stay until the add settles: a success takes the sent ones out, a failure of the whole add
-    // keeps them so nothing has to be retyped (`redditKeywordAddStagedAfter`).
-    effect(() => {
-      const addition = this.addition();
-      if (!this.awaitingSettle || addition === null || addition.pending) {
-        return;
-      }
-      this.awaitingSettle = false;
-      untracked(() => this.staged.update((staged) => redditKeywordAddStagedAfter(staged, addition)));
-    });
+    // The staged keywords stay until this control's add settles; then only the confirmed ones leave
+    // (`redditKeywordAddStagedAfter`).
+    toObservable(this.targetingService.additions)
+      .pipe(
+        filter(() => this.awaiting !== null),
+        takeUntilDestroyed()
+      )
+      .subscribe((additions) => {
+        const awaiting = this.awaiting;
+        const settled = awaiting ? additions[awaiting.key] : undefined;
+        if (!awaiting || !settled || settled.pending || settled.sent.join('\n') !== awaiting.keywords.join('\n')) {
+          return;
+        }
+        this.awaiting = null;
+        this.staged.update((staged) => redditKeywordAddStagedAfter(staged, settled));
+      });
   }
 
   /** Asks before adding. What is sent is fixed here, so an edit while the dialog is open cannot change it. */
@@ -111,7 +124,7 @@ export class RedditKeywordAddComponent {
       this.notSentReason.set(REDDIT_KEYWORD_ADD_NOT_SENT_REASON);
       return;
     }
-    this.awaitingSettle = true;
+    this.awaiting = { key: campaignNegativeKeywordsKey(this.projectSlug(), this.briefId(), this.campaignId()), keywords };
     this.targetingService.add({
       projectSlug: this.projectSlug(),
       briefId: this.briefId(),

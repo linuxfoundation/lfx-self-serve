@@ -19,7 +19,7 @@ import type {
   RedditKeywordAddRequest,
   RedditKeywordAddState,
 } from '../interfaces/campaign-optimize.interface';
-import { redditKeywordAddRefusal, redditKeywordEntry, redditKeywordHeld } from './campaign-reddit-keywords.utils';
+import { redditKeywordAddRefusal, redditKeywordEntry } from './campaign-reddit-keywords.utils';
 
 /**
  * Adding positive keywords to a live Reddit campaign on Optimize (#7495), through campaign-service's
@@ -29,15 +29,44 @@ import { redditKeywordAddRefusal, redditKeywordEntry, redditKeywordHeld } from '
  */
 
 /**
+ * The key campaign-service compares keywords by (`textfold.Key`): each code point replaced by the lowest member of its
+ * Unicode simple case-folding orbit, so `σ`, `ς` and `Σ` are one keyword, as are `k`, `K` and the Kelvin sign. JS has
+ * no simple folding, so the orbit is reached through single-code-point upper and lower mappings (a mapping that
+ * expands, like `ß` to `SS`, is full folding and is skipped, as simple folding skips it).
+ */
+export function redditKeywordFoldKey(keyword: string): string {
+  const single = (s: string): string | null => ([...s].length === 1 ? s : null);
+  let out = '';
+  for (const ch of keyword) {
+    const orbit = [ch];
+    for (const next of [single(ch.toUpperCase()), single(ch.toLowerCase())]) {
+      if (next === null) continue;
+      orbit.push(next);
+      for (const again of [single(next.toUpperCase()), single(next.toLowerCase())]) {
+        if (again !== null) orbit.push(again);
+      }
+    }
+    out += orbit.reduce((min, c) => ((c.codePointAt(0) ?? 0) < (min.codePointAt(0) ?? 0) ? c : min));
+  }
+  return out;
+}
+
+/** Whether `keywords` already holds `entry` by campaign-service's comparison ({@link redditKeywordFoldKey}). */
+export function redditKeywordAddHeld(keywords: readonly string[], entry: string): boolean {
+  const needle = redditKeywordFoldKey(redditKeywordEntry(entry));
+  return keywords.some((held) => redditKeywordFoldKey(redditKeywordEntry(held)) === needle);
+}
+
+/**
  * The keywords an add sends, from what the operator staged: each read as `redditKeywordEntry`, a refused or
- * case-insensitive repeat dropped (first spelling kept). Matches campaign-service's own normalization, so its answer
+ * repeat by campaign-service's comparison ({@link redditKeywordFoldKey}) dropped (first spelling kept). Matches campaign-service's own normalization, so its answer
  * names exactly these, in this order.
  */
 export function redditKeywordAddRequestKeywords(staged: readonly string[]): string[] {
   const out: string[] = [];
   for (const raw of staged) {
     const entry = redditKeywordEntry(raw);
-    if (redditKeywordAddRefusal(entry) === null && !redditKeywordHeld(out, entry)) out.push(entry);
+    if (redditKeywordAddRefusal(entry) === null && !redditKeywordAddHeld(out, entry)) out.push(entry);
   }
   return out;
 }
@@ -53,7 +82,7 @@ export function redditKeywordAddBlockedReason(staged: readonly string[], targete
   const long = keywords.find((keyword) => [...keyword].length > REDDIT_KEYWORD_ADD_MAX_LENGTH);
   if (long !== undefined) return `"${long}" is longer than ${REDDIT_KEYWORD_ADD_MAX_LENGTH} characters, the most a keyword added here can be.`;
   if (keywords.length > MAX_REDDIT_KEYWORD_ADDITIONS) return `Add at most ${MAX_REDDIT_KEYWORD_ADDITIONS} keywords at a time (${keywords.length} entered).`;
-  if (keywords.every((keyword) => redditKeywordHeld(targeted, keyword))) return 'Every keyword entered is already targeted.';
+  if (keywords.every((keyword) => redditKeywordAddHeld(targeted, keyword))) return 'Every keyword entered is already targeted.';
   return '';
 }
 
@@ -159,15 +188,15 @@ export function redditKeywordAddShown(previous: boolean, enabled: boolean, read:
 }
 
 /**
- * What stays staged once an add settles. A definite success (per-keyword outcomes and no batch failure) takes the sent
- * keywords out of the editor, matched case- and whitespace-insensitively as campaign-service matches them; a failure of
- * the whole add (a refusal or an unconfirmed answer) keeps them, so nothing has to be retyped. A keyword staged while
- * the add was running stays either way.
+ * What stays staged once an add settles. Only a keyword the answer confirms (`APPLIED` or `ALREADY_PRESENT`) leaves the
+ * editor, matched as campaign-service matches ({@link redditKeywordAddHeld}); a `FAILED` or `UNCONFIRMED` one stays
+ * for checking and retrying, and a failure of the whole add (a refusal or an unconfirmed answer) keeps every one. A
+ * keyword staged while the add was running stays either way.
  */
 export function redditKeywordAddStagedAfter(staged: readonly string[], settled: RedditKeywordAddState): string[] {
   if (settled.pending || settled.batchOutcome !== null) {
     return [...staged];
   }
-  const sent = new Set(settled.sent.map((keyword) => keyword.trim().toLowerCase()));
-  return staged.filter((keyword) => !sent.has(keyword.trim().toLowerCase()));
+  const confirmed = settled.outcomeRows.filter((row) => row.outcome === 'APPLIED' || row.outcome === 'ALREADY_PRESENT').map((row) => row.keyword);
+  return staged.filter((keyword) => !redditKeywordAddHeld(confirmed, keyword));
 }
