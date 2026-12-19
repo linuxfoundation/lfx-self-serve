@@ -9,9 +9,10 @@ import type { Server } from 'node:http';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * Router-level coverage for the keyword writes (#7502): each must refuse an impersonated caller before its controller
- * runs, so no keyword change reaches a live campaign under the impersonated manager's access. The controllers are
- * stubbed; the real `blockDuringImpersonation` and the app's error handler answer.
+ * Router-level coverage for the live-campaign writes: the keyword writes (#7502) and the create, status, budget, bid,
+ * targeting, abandon, adopt and Meta ad-set/ad status writes (#7508). Each must refuse an impersonated caller before
+ * its controller runs, so no change reaches an ad platform under the impersonated manager's access. The controllers
+ * are stubbed; the real `blockDuringImpersonation` and the app's error handler answer.
  */
 
 const handlers = vi.hoisted(() => {
@@ -21,6 +22,15 @@ const handlers = vi.hoisted(() => {
     addNegativeKeywords: ok(),
     removeKeywordTargeting: ok(),
     addRedditKeywordTargeting: ok(),
+    createCampaign: ok(),
+    updateCampaignStatus: ok(),
+    updateCampaignBudget: ok(),
+    updateCampaignBid: ok(),
+    updateCampaignTargeting: ok(),
+    abandonCampaign: ok(),
+    adoptCampaign: ok(),
+    updateMetaAdSetStatus: ok(),
+    updateMetaAdStatus: ok(),
   };
 });
 
@@ -28,12 +38,21 @@ vi.mock('../controllers/campaign.controller', () => ({
   CampaignController: class {
     public executeKeywordActions = handlers.executeKeywordActions;
     public addNegativeKeywords = handlers.addNegativeKeywords;
+    public createCampaign = handlers.createCampaign;
+    public updateCampaignStatus = handlers.updateCampaignStatus;
+    public updateCampaignBudget = handlers.updateCampaignBudget;
+    public updateCampaignBid = handlers.updateCampaignBid;
+    public updateCampaignTargeting = handlers.updateCampaignTargeting;
+    public abandonCampaign = handlers.abandonCampaign;
   },
 }));
 vi.mock('../controllers/campaign-optimize.controller', () => ({
   CampaignOptimizeController: class {
     public removeKeywordTargeting = handlers.removeKeywordTargeting;
     public addRedditKeywordTargeting = handlers.addRedditKeywordTargeting;
+    public adoptCampaign = handlers.adoptCampaign;
+    public updateMetaAdSetStatus = handlers.updateMetaAdSetStatus;
+    public updateMetaAdStatus = handlers.updateMetaAdStatus;
   },
 }));
 vi.mock('../controllers/audience-builder.controller', () => ({ AudienceBuilderController: class {} }));
@@ -100,31 +119,40 @@ beforeEach(() => {
 });
 
 const campaignId = '22222222-2222-4222-8222-222222222222';
-const post = (path: string): Promise<Response> =>
+const send = (method: 'POST' | 'PATCH', path: string): Promise<Response> =>
   fetch(`${baseUrl}/api/campaigns${path}?project=tlf`, {
-    method: 'POST',
+    method,
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ briefId: 'b-1', keywords: ['kubernetes'] }),
   });
 
-describe.each([
-  { path: '/keywords/actions', handler: 'executeKeywordActions' as const },
-  { path: `/${campaignId}/negative-keywords`, handler: 'addNegativeKeywords' as const },
-  { path: `/${campaignId}/keyword-targeting/removals`, handler: 'removeKeywordTargeting' as const },
-  { path: `/${campaignId}/keyword-targeting/additions`, handler: 'addRedditKeywordTargeting' as const },
-])('POST /api/campaigns$path', ({ path, handler }) => {
+describe.each<{ method: 'POST' | 'PATCH'; path: string; handler: keyof typeof handlers }>([
+  { method: 'POST', path: '/keywords/actions', handler: 'executeKeywordActions' },
+  { method: 'POST', path: `/${campaignId}/negative-keywords`, handler: 'addNegativeKeywords' },
+  { method: 'POST', path: `/${campaignId}/keyword-targeting/removals`, handler: 'removeKeywordTargeting' },
+  { method: 'POST', path: `/${campaignId}/keyword-targeting/additions`, handler: 'addRedditKeywordTargeting' },
+  { method: 'POST', path: '/create', handler: 'createCampaign' },
+  { method: 'PATCH', path: `/${campaignId}/status`, handler: 'updateCampaignStatus' },
+  { method: 'PATCH', path: `/${campaignId}/budget`, handler: 'updateCampaignBudget' },
+  { method: 'PATCH', path: `/${campaignId}/bid`, handler: 'updateCampaignBid' },
+  { method: 'PATCH', path: `/${campaignId}/targeting`, handler: 'updateCampaignTargeting' },
+  { method: 'POST', path: `/${campaignId}/abandon`, handler: 'abandonCampaign' },
+  { method: 'POST', path: '/adopt', handler: 'adoptCampaign' },
+  { method: 'POST', path: `/${campaignId}/meta-ad-sets/as-1/status`, handler: 'updateMetaAdSetStatus' },
+  { method: 'POST', path: `/${campaignId}/meta-ad-sets/as-1/ads/ad-1/status`, handler: 'updateMetaAdStatus' },
+])('$method /api/campaigns$path', ({ method, path, handler }) => {
   it('refuses an impersonated caller with 403 IMPERSONATION_READ_ONLY before the controller runs, and admits anyone else', async () => {
     impersonating = true;
-    const refused = await post(path);
+    const refused = await send(method, path);
     expect(refused.status).toBe(403);
-    // Both fields: the keyword panels read a refusal as definite only in the BFF's `{ error, code }` envelope.
+    // Both fields: the panels read a refusal as definite only in the BFF's `{ error, code }` envelope.
     const body = (await refused.json()) as { error?: unknown; code?: unknown };
     expect(body.code).toBe('IMPERSONATION_READ_ONLY');
     expect(typeof body.error).toBe('string');
     expect(handlers[handler]).not.toHaveBeenCalled();
 
     impersonating = false;
-    const admitted = await post(path);
+    const admitted = await send(method, path);
     expect(admitted.status).toBe(200);
     expect(handlers[handler]).toHaveBeenCalledTimes(1);
   });

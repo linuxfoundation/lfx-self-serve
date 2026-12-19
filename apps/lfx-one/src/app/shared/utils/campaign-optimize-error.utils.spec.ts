@@ -91,6 +91,15 @@ describe('campaignAdoptFailure', () => {
     expect(failure.message).toBe(CAMPAIGN_ADOPT_FAILURE_COPY[key].message.replaceAll('{platform}', platform));
   });
 
+  it("maps the BFF's impersonation 403 to its own copy, not the permission one (#7508)", () => {
+    expect(campaignAdoptFailure(httpError(403, { error: 'not while impersonating', code: 'IMPERSONATION_READ_ONLY' }), platform)).toEqual({
+      state: 'failed',
+      title: CAMPAIGN_ADOPT_FAILURE_COPY.impersonating.title,
+      message: CAMPAIGN_ADOPT_FAILURE_COPY.impersonating.message,
+      detail: '',
+    });
+  });
+
   it('falls back to the default copy for an unmapped definite failure', () => {
     expect(campaignAdoptFailure(httpError(500, { error: 'internal error', code: 'INTERNAL_ERROR' }), platform)).toEqual({
       state: 'failed',

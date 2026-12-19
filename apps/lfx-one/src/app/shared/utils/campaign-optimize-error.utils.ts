@@ -18,6 +18,7 @@ import {
   CAMPAIGN_LIVE_METRICS_READ_FALLBACK,
   CAMPAIGN_LIVE_METRICS_UNSUPPORTED_MESSAGE,
   CAMPAIGN_SETTINGS_READ_CONFLICT_FALLBACK,
+  IMPERSONATION_READ_ONLY_ERROR_CODE,
   CAMPAIGN_SETTINGS_READ_ERRORS,
   CAMPAIGN_SETTINGS_READ_FALLBACK,
   ERROR_CODES,
@@ -131,6 +132,10 @@ export function campaignAdoptFailure(error: unknown, platformLabel: string): Cam
   }
 
   const status = error instanceof HttpErrorResponse ? error.status : 0;
+  if (status === 403 && (error as HttpErrorResponse).error?.code === IMPERSONATION_READ_ONLY_ERROR_CODE) {
+    const { title, message } = CAMPAIGN_ADOPT_FAILURE_COPY.impersonating;
+    return { state: 'failed', title, message, detail: '' };
+  }
   const key = String(status);
   const copy =
     key === '400' || key === '403' || key === '404' || key === '409' || key === '503' ? CAMPAIGN_ADOPT_FAILURE_COPY[key] : CAMPAIGN_ADOPT_FAILURE_COPY.default;

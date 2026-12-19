@@ -581,6 +581,9 @@ export const CAMPAIGN_ABANDON_ERRORS: Readonly<Record<number, string>> = {
   503: 'campaign-service could not be reached, or could not check your access. Try again.',
 };
 
+/** The BFF's IMPERSONATION_READ_ONLY 403 (#7508), which is not the role refusal `CAMPAIGN_ABANDON_ERRORS[403]` words. */
+export const CAMPAIGN_ABANDON_IMPERSONATING_MESSAGE = 'Abandoning is unavailable while impersonating another user. Stop impersonating to make this change.';
+
 /** A 409's fallback when the response carried no readable reason. */
 export const CAMPAIGN_ABANDON_CONFLICT_FALLBACK =
   'This campaign cannot be abandoned now: its create is still running, or it is no longer unresolved. Reload the list and try again.';
@@ -751,7 +754,9 @@ export const CAMPAIGN_ADOPT_EXPLAINER =
  * The "already bound to another brief" 409 applies on every platform since campaign-service #328
  * added binding indexes for Meta, Microsoft, Reddit and X (Google Ads and LinkedIn already had them).
  */
-export const CAMPAIGN_ADOPT_FAILURE_COPY: Readonly<Record<'400' | '403' | '404' | '409' | '503' | 'default', { title: string; message: string }>> = {
+export const CAMPAIGN_ADOPT_FAILURE_COPY: Readonly<
+  Record<'400' | '403' | '404' | '409' | '503' | 'impersonating' | 'default', { title: string; message: string }>
+> = {
   '400': {
     title: 'Not adopted: the request was refused',
     message: 'Check that the campaign id is exactly as {platform} shows it and that the brief is an approved paid-marketing brief. Nothing was changed.',
@@ -759,6 +764,11 @@ export const CAMPAIGN_ADOPT_FAILURE_COPY: Readonly<Record<'400' | '403' | '404' 
   '403': {
     title: 'Not adopted: permission denied',
     message: 'You do not have permission to manage campaigns in this project. Nothing was changed.',
+  },
+  // The BFF's IMPERSONATION_READ_ONLY 403 (#7508): the caller may manage campaigns, just not while impersonating.
+  impersonating: {
+    title: 'Not adopted: unavailable while impersonating',
+    message: 'Adopting a campaign is unavailable while impersonating another user. Stop impersonating to make this change. Nothing was changed.',
   },
   '404': {
     title: 'Not adopted: no such campaign',
