@@ -78,6 +78,7 @@ import { MicrosoftKeywordsTableComponent } from '../microsoft-keywords-table/mic
 import { RedditEntitiesPanelComponent } from '../reddit-entities-panel/reddit-entities-panel.component';
 import { RedditKeywordsTableComponent } from '../reddit-keywords-table/reddit-keywords-table.component';
 import { OptimizationTabComponent } from './optimization-tab.component';
+import { OptimizationWriteStateService } from './optimization-write-state.service';
 
 /**
  * Pause/resume from the Optimize tab (LFXV2-3224).
@@ -6146,5 +6147,103 @@ describe('OptimizationTabComponent — shared Google Ads account restriction', (
     expect(el('optimization-keywords-restricted')).toBeNull();
     expect(el('optimization-low-qs')?.textContent).toContain('cheap cloud');
     expect(service['getKeywords']).toHaveBeenLastCalledWith('acme-foundation', 30);
+  });
+});
+
+/**
+ * The write state survives a tab switch (#7533). The campaigns page provides `OptimizationWriteStateService`; the
+ * parent's `@switch` destroys the tab, and a rebuilt one must still show the row lock and the conflict. Wiring only:
+ * the context rule itself is `optimization-write-state.service.spec.ts`'s.
+ */
+describe('OptimizationTabComponent — write state across a tab switch (#7533)', () => {
+  let updateCampaignStatus: ReturnType<typeof vi.fn>;
+  const doc = (): CampaignIndexDoc => ({
+    id: 'c-1',
+    project_id: 'tlf',
+    brief_id: 'b-1',
+    platform: 'google-ads',
+    campaign_name: 'KubeCon EU',
+    status: 'created',
+    version: 3,
+    etag: '"3"',
+  });
+
+  beforeEach(async () => {
+    updateCampaignStatus = vi.fn();
+    await TestBed.configureTestingModule({
+      imports: [OptimizationTabComponent],
+      providers: [
+        provideNoopAnimations(),
+        OptimizationWriteStateService,
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        {
+          provide: CampaignService,
+          useValue: {
+            updateCampaignStatus,
+            getMonitorData: vi.fn().mockReturnValue(of(null)),
+            getKeywords: vi.fn().mockReturnValue(of({ keywords: [] })),
+            getMicrosoftKeywords: vi.fn().mockReturnValue(of(null)),
+            getRedditKeywords: vi.fn().mockReturnValue(of(null)),
+            getLinkedInAccounts: vi.fn().mockReturnValue(of([])),
+            getMonitorConnections: vi.fn().mockReturnValue(of({ viaCampaignService: false, platforms: {} })),
+            getGoogleAdsAccounts: vi.fn().mockReturnValue(of([])),
+            getTwitterAdsAccounts: vi.fn().mockReturnValue(of({ accounts: [], connection: { state: 'no_connection', accountId: null, label: null } })),
+            getRedditAccounts: vi.fn().mockReturnValue(of([])),
+            getBriefMetrics: vi.fn().mockReturnValue(of({ brief_id: 'b-1', window: 'last_30_days', rows: [], ok_count: 0, action_items: [] })),
+            getMetaAccounts: vi.fn().mockReturnValue(of([])),
+            getLinkedInMonitor: vi.fn().mockReturnValue(of(null)),
+            getRedditMonitor: vi.fn().mockReturnValue(of(null)),
+            getMetaMonitor: vi.fn().mockReturnValue(of(null)),
+          },
+        },
+      ],
+    }).compileComponents();
+  });
+
+  function mount(briefId = 'b-1'): ComponentFixture<OptimizationTabComponent> {
+    const fixture = TestBed.createComponent(OptimizationTabComponent);
+    fixture.componentRef.setInput('projectSlug', 'tlf');
+    fixture.componentRef.setInput('briefId', briefId);
+    fixture.componentRef.setInput('briefCampaigns', [doc()]);
+    fixture.componentRef.setInput('statusToggleEnabled', true);
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  const toggle = (fixture: ComponentFixture<OptimizationTabComponent>): HTMLButtonElement =>
+    fixture.nativeElement.querySelector('[data-testid="optimization-campaign-toggle-c-1"]');
+
+  it('keeps the row locked while its write runs, and settles it after the tab that sent it is gone', () => {
+    const response = new Subject<unknown>();
+    updateCampaignStatus.mockReturnValue(response);
+    const first = mount();
+    toggle(first).click();
+    first.destroy();
+
+    const rebuilt = mount();
+    expect(toggle(rebuilt).disabled).toBe(true);
+
+    response.next({ platform: 'google-ads', campaignId: 'c-1', newStatus: 'PAUSED', success: true, serviceStatus: 'paused', etag: '"4"' });
+    response.complete();
+    rebuilt.detectChanges();
+    expect(toggle(rebuilt).disabled).toBe(false);
+    expect(TestBed.inject(OptimizationWriteStateService).toggledEtag()['c-1']).toBe('"4"');
+  });
+
+  it('keeps a 412 conflict for the same brief, and drops it for another', () => {
+    updateCampaignStatus.mockReturnValue(
+      throwError(
+        () => new HttpErrorResponse({ status: 412, statusText: 'Precondition Failed', error: { error: 'etag mismatch', code: 'PRECONDITION_FAILED' } })
+      )
+    );
+    const first = mount();
+    toggle(first).click();
+    first.destroy();
+
+    const rebuilt = mount();
+    expect(rebuilt.nativeElement.querySelector('[data-testid="optimization-campaigns-conflict"]')).not.toBeNull();
+    rebuilt.destroy();
+
+    expect(mount('b-2').nativeElement.querySelector('[data-testid="optimization-campaigns-conflict"]')).toBeNull();
   });
 });
