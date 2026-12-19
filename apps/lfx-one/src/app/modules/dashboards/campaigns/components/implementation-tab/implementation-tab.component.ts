@@ -7454,6 +7454,11 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
+  /** After "Stop using a carousel" on Video Views, which offers no start (#7481): focus the objective, the way back. */
+  protected focusRedditObjective(): void {
+    this.host.nativeElement.querySelector<HTMLElement>('#reddit-objective')?.focus();
+  }
+
   /** The carousel's cards as edited (#7481); empty once the operator stops using a carousel. */
   protected onRedditCarouselCardsChange(cards: RedditCarouselCardDraft[]): void {
     this.redditCarouselCards.set(cards);

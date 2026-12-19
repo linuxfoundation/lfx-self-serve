@@ -103,6 +103,22 @@ describe('redditCarouselRefusal', () => {
     ['an upper-case scheme', two(card(A, 'h', 'HTTPS://events.example/p')), true, false, null],
     ['a post URL spelled otherwise', { ...two(), PostURL: 'https://reddit.example/p' }, true, false, 'Send "postUrl" spelled exactly with a carousel.'],
     ['variants spelled otherwise', { ...two(), Variants: [{}, {}] }, true, true, 'Send "variants" spelled exactly with a carousel.'],
+    [
+      'the Video Views objective',
+      { ...two(), objective: 'video_views', videoGoal: 'VIDEO_VIEW_6S' },
+      true,
+      false,
+      'Video Views promotes a video, so it cannot send a carousel. Choose another objective, or stop using the carousel.',
+    ],
+    ['the Traffic objective', { ...two(), objective: 'traffic' }, true, false, null],
+    ['a 300-character variant 1 headline', { ...two(), variants: [{ headline: 'é'.repeat(300) }] }, true, false, null],
+    [
+      'a 301-character variant 1 headline, ad per variant off',
+      { ...two(), variants: [{ headline: 'é'.repeat(301) }] },
+      true,
+      false,
+      "Variant 1's headline heads the carousel post and is 301 characters. Reddit allows at most 300; shorten it in the brief.",
+    ],
   ])('%s', (_name, config, enabled, adPerVariant, expected) => {
     expect(redditCarouselRefusal(config, enabled, adPerVariant)?.message ?? null).toBe(expected);
   });
@@ -150,6 +166,9 @@ describe('the Implement tab helpers', () => {
       ],
     });
     expect(redditCarouselField([draft(A, 'b1')], 'b1', false)).toEqual({});
+    // Trimmed as Go trims, like the checks: a byte-order mark stays, so the field error and the request agree.
+    const bom = { ...draft(A, 'b1'), destinationUrl: `\uFEFF${URL1}` };
+    expect(redditCarouselField([bom], 'b1', true).carouselCards?.[0].destinationUrl).toBe(`\uFEFF${URL1}`);
   });
 
   it('marks a pick from another brief or one the library lost', () => {

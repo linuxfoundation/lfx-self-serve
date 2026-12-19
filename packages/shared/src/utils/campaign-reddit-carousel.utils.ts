@@ -1,7 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { REDDIT_CAROUSEL_HEADLINE_MAX, REDDIT_CAROUSEL_MAX_CARDS, REDDIT_CAROUSEL_MIN_CARDS } from '../constants/campaign.constants';
+import {
+  MAX_REDDIT_HEADLINE_LENGTH,
+  REDDIT_CAROUSEL_HEADLINE_MAX,
+  REDDIT_CAROUSEL_MAX_CARDS,
+  REDDIT_CAROUSEL_MIN_CARDS,
+} from '../constants/campaign.constants';
 import type {
   CreativeAssetLibraryState,
   CreativeAssetQueueItem,
@@ -31,7 +36,7 @@ const CARD_KEYS = ['imageAssetId', 'headline', 'destinationUrl'] as const;
 /** The creatives a carousel replaces: one creative per ad, as for a video post. */
 const OTHER_CREATIVE_KEYS = ['postUrl', 'imageUrl', 'imageAssetId', 'videoAssetId', 'thumbnailAssetId'] as const;
 /** The keys read beside a carousel, which must be spelled exactly once a carousel is sent. */
-const NEIGHBOUR_KEYS = [...OTHER_CREATIVE_KEYS, 'variants'] as const;
+const NEIGHBOUR_KEYS = [...OTHER_CREATIVE_KEYS, 'variants', 'objective'] as const;
 
 function plainRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
@@ -76,7 +81,9 @@ function destinationProblem(text: string): string | null {
  * - any carousel while this deployment cannot send one, even an empty list, which campaign-service reads as supplied;
  * - a different spelling of a post URL, image, video or `variants` key beside a carousel;
  * - a carousel beside a post URL, an image or a video;
+ * - a carousel with the Video Views objective: Reddit runs video ads only for a video goal;
  * - a carousel with 2 or more variants while one ad per variant is on: a carousel is one post and one ad;
+ * - variant 1's headline over 300 characters: it heads the carousel post;
  * - fewer than 2 or more than 6 cards;
  * - then per card, in order: the image (required, an asset id), the headline (required, at most 180 characters) and the
  *   destination URL (required, an absolute http or https URL with no credentials and a query that parses).
@@ -115,9 +122,21 @@ export function redditCarouselRefusal(raw: unknown, enabled: boolean, adPerVaria
   if (OTHER_CREATIVE_KEYS.some((key) => setText(config, key))) {
     return { field: FIELD, message: 'A carousel cannot also promote an existing post or carry an image or a video. Keep only the carousel.' };
   }
+  // Reddit runs video ads only for a video goal, and campaign-service checks the goal without the creative.
+  const objectiveProblem = redditCarouselObjectiveProblem(config['objective'] === 'video_views' ? 'video_views' : null);
+  if (objectiveProblem !== null) return { field: 'redditConfig.objective', message: objectiveProblem };
   const variants = config['variants'];
   if (adPerVariantEnabled && Array.isArray(variants) && variants.length >= 2) {
     return { field: 'redditConfig.variants', message: 'A carousel makes one Reddit ad, so send one variant with it.' };
+  }
+  // Variant 1's headline heads the carousel post whatever the variants capability says; campaign-service refuses it over 300.
+  const first = Array.isArray(variants) ? plainRecord(variants[0]) : null;
+  const firstHeadline = first !== null && typeof first['headline'] === 'string' ? [...goTrimSpace(first['headline'])].length : 0;
+  if (firstHeadline > MAX_REDDIT_HEADLINE_LENGTH) {
+    return {
+      field: 'redditConfig.variants[0].headline',
+      message: `Variant 1's headline heads the carousel post and is ${firstHeadline} characters. Reddit allows at most ${MAX_REDDIT_HEADLINE_LENGTH}; shorten it in the brief.`,
+    };
   }
   if (cards.length < REDDIT_CAROUSEL_MIN_CARDS || cards.length > REDDIT_CAROUSEL_MAX_CARDS) {
     return { field: FIELD, message: `A carousel takes ${REDDIT_CAROUSEL_MIN_CARDS} to ${REDDIT_CAROUSEL_MAX_CARDS} cards.` };
@@ -268,8 +287,8 @@ export function redditCarouselField(
   return {
     carouselCards: cards.map((card) => ({
       imageAssetId: card.imageAssetId !== '' && card.imageAssetBriefId === briefId ? card.imageAssetId : '',
-      headline: card.headline.trim(),
-      destinationUrl: card.destinationUrl.trim(),
+      headline: goTrimSpace(card.headline),
+      destinationUrl: goTrimSpace(card.destinationUrl),
     })),
   };
 }

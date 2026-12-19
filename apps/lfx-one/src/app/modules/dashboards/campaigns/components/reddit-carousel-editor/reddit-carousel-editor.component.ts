@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, input, model, output } from '@angular/core';
+import { afterNextRender, Component, computed, ElementRef, inject, Injector, input, model, output } from '@angular/core';
 import { ButtonComponent } from '@components/button/button.component';
 import { CREATIVE_ASSET_MIME_TYPES, REDDIT_CAROUSEL_HEADLINE_MAX, REDDIT_CAROUSEL_MAX_CARDS, REDDIT_CAROUSEL_MIN_CARDS } from '@lfx-one/shared/constants';
 import type { CreativeAssetLibraryState, RedditCarouselCardDraft, RedditCarouselCardView } from '@lfx-one/shared/interfaces';
@@ -38,6 +38,11 @@ export class RedditCarouselEditorComponent {
   public readonly upload = output<File[]>();
   /** Asks the parent to start a carousel (it seeds the cards from the variants). */
   public readonly start = output<void>();
+  /** The carousel was stopped where no start is offered (Video Views): the parent moves focus to the objective. */
+  public readonly stopped = output<void>();
+
+  private readonly injector = inject(Injector);
+  private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
 
   protected readonly maxCards = REDDIT_CAROUSEL_MAX_CARDS;
   protected readonly minCards = REDDIT_CAROUSEL_MIN_CARDS;
@@ -73,9 +78,18 @@ export class RedditCarouselEditorComponent {
     this.cards.update((cards) => moveLinkedInCarouselCard(cards, key, step));
   }
 
-  /** Stop using a carousel: the cards go, and the create is an image or post ad again. */
+  /** Stop using a carousel: the cards go, the create is an image or post ad again, and focus moves to what replaces the editor. */
   protected stop(): void {
     this.cards.set([]);
+    // The focused button goes with the cards: keyboard users land on "Use a carousel instead", or the parent's objective.
+    afterNextRender(
+      () => {
+        const start = this.host.nativeElement.querySelector<HTMLElement>('[data-testid="reddit-carousel-editor-start"] button');
+        if (start) start.focus();
+        else this.stopped.emit();
+      },
+      { injector: this.injector }
+    );
   }
 
   /** Hand the chosen files to the parent and clear the chooser, so choosing the same file again is a new selection. */

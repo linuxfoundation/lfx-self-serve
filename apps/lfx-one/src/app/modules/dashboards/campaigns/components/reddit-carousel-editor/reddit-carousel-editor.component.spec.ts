@@ -39,7 +39,9 @@ describe('RedditCarouselEditorComponent', () => {
     expect(all('reddit-carousel-editor-link-')).toBe(2);
     c()['stop']();
     f.detectChanges();
+    TestBed.tick();
     expect(all('reddit-carousel-editor-card-')).toBe(0);
+    expect(document.activeElement).toBe(f.nativeElement.querySelector('[data-testid="reddit-carousel-editor-start"] button'));
     f.nativeElement.querySelector('[data-testid="reddit-carousel-editor-start"] button').click();
     expect(started).toBe(1);
   });
@@ -49,8 +51,12 @@ describe('RedditCarouselEditorComponent', () => {
     f.detectChanges();
     expect(f.nativeElement.querySelector('[data-testid="reddit-carousel-editor-blocked"]')?.textContent).toContain('Video Views promotes a video.');
     expect(f.nativeElement.querySelector('[data-testid="reddit-carousel-editor-headline-0"] input')?.getAttribute('aria-invalid')).toBe('true');
+    let stopped = 0;
+    f.componentInstance.stopped.subscribe(() => stopped++);
     c()['stop']();
     f.detectChanges();
     expect(all('reddit-carousel-editor-start')).toBe(0);
+    TestBed.tick();
+    expect(stopped).toBe(1);
   });
 });

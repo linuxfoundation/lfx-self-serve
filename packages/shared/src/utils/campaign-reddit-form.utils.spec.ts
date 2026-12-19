@@ -222,6 +222,11 @@ describe('redditCreateRefusal', () => {
     ['an unusable budget', { budgetUsd: 0 }, 'Reddit Ads: set a budget Reddit accepts.'],
     ['no geo', { geoTargetCount: 0 }, 'Reddit Ads: add a location, or a country code.'],
     ['a goal error', { videoGoalError: 'x' }, 'Reddit Ads: fix the Video Views goal.'],
+    [
+      'a kept carousel, before the Video Views goal and post errors (#7481)',
+      { videoGoalError: 'x', videoPostError: 'y', carouselRefusal: 'Carousel.' },
+      'Reddit Ads: Carousel.',
+    ],
     ['a post error', { videoPostError: 'x' }, 'Reddit Ads: Video Views needs a video post.'],
     ['a refused stored video post', { videoAssetRefusal: 'Add the thumbnail.' }, 'Reddit Ads: Add the thumbnail.'],
     ['a refused stored video post, after the post error', { videoPostError: 'x', videoAssetRefusal: 'Video.' }, 'Reddit Ads: Video Views needs a video post.'],

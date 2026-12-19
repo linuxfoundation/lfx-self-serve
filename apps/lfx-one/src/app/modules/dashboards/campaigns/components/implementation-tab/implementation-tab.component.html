@@ -6899,6 +6899,7 @@
                 [uploadNames]="redditCarouselUploadNames()"
                 [blockedReason]="redditCarouselObjectiveProblem() ?? ''"
                 (start)="onRedditCarouselStart()"
+                (stopped)="focusRedditObjective()"
                 (upload)="onCarouselImageUpload($event)"
                 data-testid="implementation-reddit-carousel" />
             } @else if (redditCarouselCards().length > 0) {
