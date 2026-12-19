@@ -1074,6 +1074,7 @@ export class OptimizationTabComponent implements OnInit {
         negativeKeywordsOffered,
         negativeKeywordsAvailable: negativeKeywordsOffered && negativeKeywordsUnavailableReason === '',
         negativeKeywordsUnavailableReason,
+        googleKeywordAddOffered: googleKeywordAddOfferedFor(this.googleKeywordAddEnabled(), campaign.platform, campaign.variant),
         adSetsOffered,
         adSetsAvailable: adSetsOffered && adSetsUnavailableReason === '',
         adSetsUnavailableReason,
@@ -1122,14 +1123,6 @@ export class OptimizationTabComponent implements OnInit {
   });
 
   protected readonly hasWastedKeywords = computed(() => this.wastedKeywords().length > 0);
-  /**
-   * True when the keyword set was capped upstream, so "no wasted keywords" covers only the
-   * returned slice.
-   *
-   * `=== true` rather than truthiness: the field is optional because the legacy path issues a
-   * bare LIMIT with no probe for a further row, so absence means UNKNOWN, not complete.
-   * Qualifying every legacy response would be its own false statement.
-   */
   /** Each Google campaign's ad groups, by its Google id, from the keyword read (G28): what **Add keywords** offers. */
   protected readonly googleKeywordAddAdGroupsByCampaign = computed(() => {
     const keywords = this.keywordsData()?.keywords ?? [];
@@ -1159,6 +1152,14 @@ export class OptimizationTabComponent implements OnInit {
     }
     return out;
   });
+  /**
+   * True when the keyword set was capped upstream, so "no wasted keywords" covers only the
+   * returned slice.
+   *
+   * `=== true` rather than truthiness: the field is optional because the legacy path issues a
+   * bare LIMIT with no probe for a further row, so absence means UNKNOWN, not complete.
+   * Qualifying every legacy response would be its own false statement.
+   */
   protected readonly keywordsPartial = computed(() => this.keywordsData()?.truncated === true);
   /**
    * Completeness was never established: `truncated` is absent, which the contract defines as
@@ -1752,11 +1753,6 @@ export class OptimizationTabComponent implements OnInit {
 
   protected closeGoogleKeywordAdd(campaignId: string): void {
     this.googleKeywordAddOpen.update((open) => this.omitKeys(open, [campaignId]));
-  }
-
-  /** Whether a row offers **Add keywords** (G28): the flag, Google Ads, and a Search or unrecorded variant. */
-  protected googleKeywordAddOffered(row: CampaignRow): boolean {
-    return googleKeywordAddOfferedFor(this.googleKeywordAddEnabled(), row.campaign.platform, row.campaign.variant);
   }
 
   protected closeTargetingPanel(campaignId: string): void {

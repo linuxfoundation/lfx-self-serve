@@ -11099,6 +11099,8 @@ export interface CampaignRow {
   negativeKeywordsAvailable: boolean;
   /** Why the negative-keyword control is disabled — set when offered but not available, empty otherwise. */
   negativeKeywordsUnavailableReason: string;
+  /** Whether the row shows **Add keywords** (G28): the flag on and a Google Ads Search or unrecorded-variant campaign. */
+  googleKeywordAddOffered: boolean;
   /** Whether the row shows the ad-set control at all: Meta campaigns only. */
   adSetsOffered: boolean;
   /** Whether that control can be opened (the campaign exists on Meta and is not deleted). */

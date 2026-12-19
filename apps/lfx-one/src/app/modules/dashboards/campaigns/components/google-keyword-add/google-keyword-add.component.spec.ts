@@ -18,11 +18,17 @@ class StateOnlyGoogleKeywordAdd extends GoogleKeywordAddComponent {
   public readonly exposedNeedsAdGroup = this.needsAdGroup;
   public readonly exposedHeldReason = this.heldReason;
   public stage(text: string): void {
-    this.draft.set(text);
+    this.form.controls['draft'].setValue(text);
     this.stageDraft();
   }
   public pickAdGroup(id: string): void {
-    this.selectedAdGroup.set(id);
+    this.form.controls['adGroup'].setValue(id);
+  }
+  public setBid(row: number, bid: string): void {
+    this.form.controls[`bid-${this.rowIds()[row]}`].setValue(bid);
+  }
+  public remove(row: number): void {
+    this.removeEntry(row);
   }
   public confirm(): void {
     this.confirmAdd();
@@ -73,6 +79,17 @@ describe('GoogleKeywordAddComponent', () => {
     expect(addGoogle).toHaveBeenCalledWith(
       expect.objectContaining({ campaignId: 'c-1', adGroupId: '11', entries: [{ text: 'kube con', matchType: 'Phrase', cpcBid: null }] })
     );
+  });
+
+  it("keeps each row's bid with its keyword after an earlier row is removed", () => {
+    const component = create([]);
+    component.stage('kubecon');
+    component.stage('ebpf');
+    component.setBid(1, '2.5');
+    component.remove(0);
+    component.setBid(0, '3');
+    component.confirm();
+    expect(addGoogle).toHaveBeenCalledWith(expect.objectContaining({ entries: [{ text: 'ebpf', matchType: 'Phrase', cpcBid: 3 }] }));
   });
 
   it('sends no ad group unless one is picked, even when the report shows only one, leaving the choice to campaign-service', () => {

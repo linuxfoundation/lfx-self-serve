@@ -592,7 +592,7 @@
                     </button>
                   }
                   <!-- Google Search rows only (G28): add keywords to one of the campaign's ad groups. -->
-                  @if (googleKeywordAddOffered(row)) {
+                  @if (row.googleKeywordAddOffered) {
                     <button
                       type="button"
                       (click)="toggleGoogleKeywordAdd(row)"

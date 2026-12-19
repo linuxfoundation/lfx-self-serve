@@ -18,47 +18,43 @@
   </p>
 
   @if (adGroups().length > 0) {
-    <label class="flex flex-col gap-1 text-xs font-medium text-gray-700">
-      Ad group
-      <select
-        [value]="selectedAdGroup()"
-        (change)="onAdGroupChange($event)"
-        class="rounded-md border border-gray-300 px-2 py-1.5 text-xs text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-        [attr.data-testid]="'google-keyword-add-ad-group-' + campaignId()">
-        <option value="">{{ adGroups().length > 1 ? 'Choose an ad group' : "The campaign's only ad group" }}</option>
-        @for (group of adGroups(); track group.id) {
-          <option [value]="group.id">{{ group.name }}</option>
-        }
-      </select>
-      <span class="font-normal text-gray-500">Lists the ad groups with keywords in this report.</span>
-    </label>
+    <div class="flex flex-col gap-1 text-xs">
+      <span class="font-medium text-gray-700" [id]="'google-keyword-add-ad-group-label-' + campaignId()">Ad group</span>
+      <lfx-select
+        [form]="form"
+        control="adGroup"
+        [options]="adGroupOptions()"
+        [placeholder]="adGroups().length > 1 ? 'Choose an ad group' : 'The campaign\'s only ad group'"
+        [showClear]="true"
+        [ariaLabelledBy]="'google-keyword-add-ad-group-label-' + campaignId()"
+        styleClass="w-full"
+        [dataTest]="'google-keyword-add-ad-group-' + campaignId()" />
+      <span class="text-gray-600">Lists the ad groups with keywords in this report.</span>
+    </div>
   }
 
   <!-- The Implement tab's keyword rows (text, match type, remove), with G8's per-keyword bid. -->
   <div class="flex flex-col gap-2">
-    @for (entry of staged(); track $index; let i = $index) {
+    @for (entry of staged(); track rowIds()[i]; let i = $index) {
       <div class="flex items-center gap-2" [attr.data-testid]="'google-keyword-add-row-' + i">
         <span class="flex-1 truncate rounded-md bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700">{{ entry.text }}</span>
-        <select
-          [value]="entry.matchType"
-          (change)="onMatchTypeChange(i, $event)"
-          class="rounded-md border border-gray-300 px-2 py-1.5 text-xs text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-          [attr.aria-label]="'Match type for ' + entry.text"
-          [attr.data-testid]="'google-keyword-add-match-' + i">
-          @for (type of matchTypes; track type) {
-            <option [value]="type">{{ type }}</option>
-          }
-        </select>
-        <input
+        <lfx-select
+          [form]="form"
+          [control]="'match-' + rowIds()[i]"
+          [options]="matchTypeOptions"
+          [ariaLabel]="'Match type for ' + entry.text"
+          [dataTest]="'google-keyword-add-match-' + i" />
+        <lfx-input-text
+          [form]="form"
+          [control]="'bid-' + rowIds()[i]"
           type="number"
-          min="0.01"
-          step="0.01"
+          size="small"
+          inputmode="decimal"
           placeholder="Max CPC"
-          [value]="entry.cpcBid ?? ''"
-          (input)="onBidInput(i, $event)"
-          class="w-24 rounded-md border border-gray-300 px-2 py-1.5 text-xs text-gray-900"
-          [attr.aria-label]="'Max CPC bid for ' + entry.text"
-          [attr.data-testid]="'google-keyword-add-bid-' + i" />
+          styleClass="!text-xs"
+          [ariaLabel]="'Max CPC bid for ' + entry.text"
+          [dataTest]="'google-keyword-add-bid-' + i"
+          class="block w-24" />
         <button
           type="button"
           (click)="removeEntry(i)"
@@ -70,18 +66,21 @@
       </div>
     }
     @if (staged().length < maxKeywords) {
-      <input
+      <!-- `lfx-input-text` over `form.draft` (frontend-checklist 14.1); `change` and `keydown.enter` bubble to the host. -->
+      <lfx-input-text
+        [form]="form"
+        control="draft"
         type="text"
+        size="small"
         placeholder="+ Add keyword"
-        [value]="draft()"
-        (input)="onDraftInput($event)"
+        styleClass="!text-xs !text-blue-700 placeholder:!text-blue-600"
+        [ariaLabel]="'Keyword to add to ' + campaignName()"
+        [dataTest]="'google-keyword-add-input-' + campaignId()"
         (change)="stageDraft()"
         (keydown.enter)="stageDraft(); $event.preventDefault()"
-        class="rounded-md border border-dashed border-blue-300 bg-white px-3 py-1.5 text-xs text-blue-600 placeholder:text-blue-400"
-        [attr.aria-label]="'Keyword to add to ' + campaignName()"
-        [attr.data-testid]="'google-keyword-add-input-' + campaignId()" />
+        class="block" />
     } @else {
-      <span class="text-xs text-gray-400">At most {{ maxKeywords }} keywords at a time.</span>
+      <span class="text-xs text-gray-600">At most {{ maxKeywords }} keywords at a time.</span>
     }
   </div>
 

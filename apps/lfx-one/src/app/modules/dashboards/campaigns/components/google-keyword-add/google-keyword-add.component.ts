@@ -1,11 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, inject, input, output, Signal, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, input, output, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
+import { FormControl, FormRecord } from '@angular/forms';
 import { ButtonComponent } from '@components/button/button.component';
+import { InputTextComponent } from '@components/input-text/input-text.component';
+import { SelectComponent } from '@components/select/select.component';
 import {
-  GOOGLE_KEYWORD_ADD_MAX_LENGTH,
   GOOGLE_KEYWORD_ADD_NOT_SENT_REASON,
   GOOGLE_KEYWORD_MATCH_TYPES,
   MAX_GOOGLE_KEYWORD_ADDITIONS,
@@ -35,7 +37,7 @@ import { filter } from 'rxjs';
  */
 @Component({
   selector: 'lfx-google-keyword-add',
-  imports: [ButtonComponent, ConfirmDialogModule],
+  imports: [ButtonComponent, ConfirmDialogModule, InputTextComponent, SelectComponent],
   providers: [ConfirmationService],
   templateUrl: './google-keyword-add.component.html',
 })
@@ -43,6 +45,7 @@ export class GoogleKeywordAddComponent {
   private readonly targetingService = inject(CampaignKeywordTargetingService);
   private readonly negativeKeywordsService = inject(CampaignNegativeKeywordsService);
   private readonly confirmationService = inject(ConfirmationService);
+  private readonly destroyRef = inject(DestroyRef);
 
   public readonly projectSlug = input.required<string>();
   public readonly briefId = input.required<string>();
@@ -58,12 +61,22 @@ export class GoogleKeywordAddComponent {
   public readonly keywordActionRunning = input(false);
   public readonly closePanel = output<void>();
 
-  protected readonly matchTypes = GOOGLE_KEYWORD_MATCH_TYPES;
+  protected readonly matchTypeOptions = GOOGLE_KEYWORD_MATCH_TYPES.map((type) => ({ label: type, value: type }));
   protected readonly maxKeywords = MAX_GOOGLE_KEYWORD_ADDITIONS;
-  protected readonly maxLength = GOOGLE_KEYWORD_ADD_MAX_LENGTH;
+  /**
+   * The panel's controls, for the LFX wrappers (frontend-checklist 14.1): `adGroup`, `draft`, and a `match-<id>` and
+   * `bid-<id>` pair per staged row, keyed by the row's id so removing a row never shifts another row's controls.
+   */
+  protected readonly form = new FormRecord<FormControl<string | null>>({
+    adGroup: new FormControl<string | null>(''),
+    draft: new FormControl<string | null>(''),
+  });
   protected readonly staged = signal<GoogleKeywordAddEntry[]>([]);
-  protected readonly draft = signal('');
+  /** Each staged row's id, in the order of `staged`. */
+  protected readonly rowIds = signal<number[]>([]);
   protected readonly selectedAdGroup = signal('');
+  protected readonly adGroupOptions = computed(() => this.adGroups().map((group) => ({ label: group.name, value: group.id })));
+  private nextRowId = 0;
   protected readonly notSentReason = signal('');
   private awaiting: { key: string; sent: GoogleKeywordAddEntry[] } | null = null;
 
@@ -114,39 +127,46 @@ export class GoogleKeywordAddComponent {
         const settled = awaiting ? additions[awaiting.key] : undefined;
         if (!awaiting || !settled || settled.pending || settled.sent !== awaiting.sent) return;
         this.awaiting = null;
-        this.staged.update((staged) => googleKeywordAddStagedAfter(staged, settled));
+        const staged = this.staged();
+        const kept = new Set(googleKeywordAddStagedAfter(staged, settled));
+        this.rowIds()
+          .filter((_, i) => !kept.has(staged[i]))
+          .forEach((id) => this.dropRowControls(id));
+        this.rowIds.update((ids) => ids.filter((_, i) => kept.has(staged[i])));
+        this.staged.set(staged.filter((entry) => kept.has(entry)));
       });
-  }
 
-  protected onDraftInput(event: Event): void {
-    this.draft.set((event.target as HTMLInputElement).value);
+    this.form.controls['adGroup'].valueChanges.pipe(takeUntilDestroyed()).subscribe((value) => this.selectedAdGroup.set(value ?? ''));
   }
 
   /** Stages the typed keyword as Phrase with no bid; the row's controls change both. */
   protected stageDraft(): void {
-    const text = this.draft().trim();
+    const draft = this.form.controls['draft'];
+    const text = (draft.value ?? '').trim();
     if (text === '' || this.staged().length >= this.maxKeywords) return;
+    const id = this.nextRowId++;
+    const match = new FormControl<string | null>('Phrase');
+    const bid = new FormControl<string | null>('');
+    this.form.addControl(`match-${id}`, match);
+    this.form.addControl(`bid-${id}`, bid);
+    match.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((value) => {
+      if (isGoogleKeywordMatchType(value)) this.updateEntry(id, { matchType: value as GoogleKeywordMatchType });
+    });
+    bid.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((value) => {
+      const raw = String(value ?? '').trim();
+      this.updateEntry(id, { cpcBid: raw === '' ? null : Number(raw) });
+    });
     this.staged.update((staged) => [...staged, { text, matchType: 'Phrase', cpcBid: null }]);
-    this.draft.set('');
-  }
-
-  protected onMatchTypeChange(index: number, event: Event): void {
-    const value = (event.target as HTMLSelectElement).value;
-    if (!isGoogleKeywordMatchType(value)) return;
-    this.updateEntry(index, { matchType: value as GoogleKeywordMatchType });
-  }
-
-  protected onBidInput(index: number, event: Event): void {
-    const raw = (event.target as HTMLInputElement).value.trim();
-    this.updateEntry(index, { cpcBid: raw === '' ? null : Number(raw) });
+    this.rowIds.update((ids) => [...ids, id]);
+    draft.setValue('');
   }
 
   protected removeEntry(index: number): void {
+    const id = this.rowIds()[index];
+    if (id === undefined) return;
+    this.dropRowControls(id);
     this.staged.update((staged) => staged.filter((_, i) => i !== index));
-  }
-
-  protected onAdGroupChange(event: Event): void {
-    this.selectedAdGroup.set((event.target as HTMLSelectElement).value);
+    this.rowIds.update((ids) => ids.filter((_, i) => i !== index));
   }
 
   /** Asks before adding. What is sent is fixed here, so an edit while the dialog is open cannot change it. */
@@ -185,7 +205,14 @@ export class GoogleKeywordAddComponent {
     });
   }
 
-  private updateEntry(index: number, patch: Partial<GoogleKeywordAddEntry>): void {
+  private updateEntry(id: number, patch: Partial<GoogleKeywordAddEntry>): void {
+    const index = this.rowIds().indexOf(id);
+    if (index < 0) return;
     this.staged.update((staged) => staged.map((entry, i) => (i === index ? { ...entry, ...patch } : entry)));
+  }
+
+  private dropRowControls(id: number): void {
+    this.form.removeControl(`match-${id}`);
+    this.form.removeControl(`bid-${id}`);
   }
 }
