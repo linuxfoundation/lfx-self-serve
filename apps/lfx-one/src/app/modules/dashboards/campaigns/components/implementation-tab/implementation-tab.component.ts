@@ -2806,8 +2806,9 @@ export class ImplementationTabComponent implements OnInit {
       !this.linkedInEngagementSelected()
   );
   /** A typed target cost while the capability is unread holds Create (`linkedInTargetCostPending`) rather than being dropped. */
-  private readonly linkedInTargetCostAwaitingCapability = computed<boolean>(() =>
-    linkedInTargetCostPending(this.linkedInTargetCostOfferInput(), this.linkedInObjectiveDraft())
+  // Never while Engagement is chosen (campaign-service#836): it takes no target cost, so a retained one is not sent.
+  private readonly linkedInTargetCostAwaitingCapability = computed<boolean>(
+    () => !this.linkedInEngagementSelected() && linkedInTargetCostPending(this.linkedInTargetCostOfferInput(), this.linkedInObjectiveDraft())
   );
   /** The target cost field is on screen while it is offered, and while a typed one waits on the capability, so it can be cleared. */
   protected readonly linkedInTargetCostFieldShown = computed<boolean>(() => this.linkedInTargetCostShown() || this.linkedInTargetCostAwaitingCapability());
@@ -11851,6 +11852,8 @@ export class ImplementationTabComponent implements OnInit {
       textAdsUnavailable: this.linkedInFormat() === 'text' && !this.linkedInTextAdsAvailable(),
       // Text Ads beside lead generation (campaign-service#664): change the format, before the Text Ads checks ask for a manual bid.
       textAdsWithLeadGen: this.linkedInFormat() === 'text' && this.linkedInLeadGenSelected(),
+      // Text Ads beside Engagement (campaign-service#836): change the objective or format, never "add a manual bid".
+      textAdsWithEngagement: this.linkedInFormat() === 'text' && this.linkedInEngagementSelected(),
       // Likewise video ads (#5764 row 18); while chosen, every ad needs its video for this brief.
       videoAdsUnavailable: this.linkedInFormat() === 'video' && !this.linkedInVideoAdsAvailable(),
       // Likewise a carousel (campaign-service#665).

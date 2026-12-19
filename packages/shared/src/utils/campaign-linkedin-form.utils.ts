@@ -148,6 +148,10 @@ export function linkedInCreateRefusal(input: LinkedInCreateRefusalInput): string
   // Text Ads chosen beside lead generation (campaign-service#664), which has no Text Ads: change the format, before the
   // Text Ads checks below ask for the manual bid lead generation refuses.
   if (input.textAdsWithLeadGen) return 'LinkedIn Ads: lead generation campaigns have no Text Ads. Choose single image or video ads as the ad format.';
+  // Likewise Text Ads beside Engagement (campaign-service#836), which takes automatic bidding only: change the objective or
+  // the format, before the Text Ads checks below ask for a manual bid Engagement refuses.
+  if (input.textAdsWithEngagement)
+    return 'LinkedIn Ads: Engagement campaigns have no Text Ads. Choose another campaign objective, or single image, video or carousel ads as the ad format.';
   // Likewise video ads (#5764 row 18): held rather than sent as single image ads.
   if (input.videoAdsUnavailable) return 'LinkedIn Ads: video ads are not available right now. Choose single image ads as the ad format.';
   // Likewise a carousel (campaign-service#665).

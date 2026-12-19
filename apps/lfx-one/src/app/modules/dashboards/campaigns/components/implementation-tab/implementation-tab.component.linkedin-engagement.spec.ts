@@ -108,10 +108,20 @@ describe('ImplementationTabComponent linkedin engagement and location facet', ()
     c(f)['submit']();
     expect(sent()).toMatchObject({ objective: 'engagement' });
     expect(sent()['bidding']).not.toHaveProperty('targetAmount');
+    // A retained target never brings the field back, nor holds Create, while the capability reloads.
+    f.componentRef.setInput('linkedInTargetCostEnabled', null);
+    expect(c(f)['linkedInTargetCostFieldShown']()).toBe(false);
+    expect(c(f)['createBlockedReason']()).toBeNull();
 
     c(f)['onBiddingChange']('linkedin-ads', { strategy: 'manual', bidAmount: 4.5 });
     expect(c(f)['biddingViews']()['linkedin-ads'].error).toContain('Engagement campaigns take automatic bidding only');
     expect(c(f)['canSubmit']()).toBe(false);
+
+    // Text Ads beside Engagement say to change the objective or format, not to add the manual bid Engagement refuses.
+    c(f)['onBiddingChange']('linkedin-ads', { strategy: 'automatic' });
+    f.componentRef.setInput('linkedInTextAdsEnabled', true);
+    c(f)['linkedInFormat'].set('text');
+    expect(c(f)['createBlockedReason']()).toContain('Engagement campaigns have no Text Ads');
   });
 
   it('sends nothing for the default location, permanent only once chosen, and holds it while the capability is off', STATE_ONLY, async () => {

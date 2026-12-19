@@ -3428,6 +3428,8 @@ export interface LinkedInCreateRefusalInput {
   textAdsUnavailable?: boolean;
   /** Text Ads are chosen beside the lead generation objective, which has none (campaign-service#664). */
   textAdsWithLeadGen?: boolean;
+  /** Text Ads are chosen beside the Engagement objective, which takes none (campaign-service#836). */
+  textAdsWithEngagement?: boolean;
   /** Video ads are chosen but this deployment no longer offers them (#5764 row 18). */
   videoAdsUnavailable?: boolean;
   /** A carousel is chosen but this deployment no longer offers it (campaign-service#665). */
