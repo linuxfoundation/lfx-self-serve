@@ -80,7 +80,7 @@
                 [attr.data-testid]="'implementation-google-search-ad-' + (i + 2) + '-headline-' + h" />
               <!-- Pin this line to one position of this ad (G11, #7469), judged on this ad's own lines. -->
               <lfx-ui-select
-                class="w-36"
+                class="w-40 shrink-0"
                 size="small"
                 [ariaLabel]="'Pin ad ' + (i + 2) + ' headline ' + (h + 1)"
                 [value]="ad.headlinePinFields?.[h] || ''"
@@ -129,7 +129,7 @@
                 (valueChange)="setLine(i, 'descriptions', d, $event)"
                 [attr.data-testid]="'implementation-google-search-ad-' + (i + 2) + '-description-' + d" />
               <lfx-ui-select
-                class="w-36"
+                class="w-40 shrink-0"
                 size="small"
                 [ariaLabel]="'Pin ad ' + (i + 2) + ' description ' + (d + 1)"
                 [value]="ad.descriptionPinFields?.[d] || ''"

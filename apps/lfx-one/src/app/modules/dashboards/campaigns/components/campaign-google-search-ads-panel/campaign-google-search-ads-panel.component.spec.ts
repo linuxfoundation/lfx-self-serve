@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import type { CampaignNegativeKeywordMatchType, CampaignSearchAd } from '@lfx-one/shared/interfaces';
+import { UiSelectComponent } from '@shared/uikit/select/select.component';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { CampaignGoogleSearchAdsPanelComponent } from './campaign-google-search-ads-panel.component';
@@ -116,17 +118,25 @@ describe('CampaignGoogleSearchAdsPanelComponent', () => {
     expect(ads.at(-1)).toEqual([]);
   });
 
-  it("offers a pin beside each line of a further ad, writes it by line, and drops a removed line's pin (#7469)", () => {
-    render({ additionalAds: [{ ...AD, headlines: ['A', 'B', 'C'] }] });
-    expect(query('implementation-google-search-ad-2-headline-pin-2')).not.toBeNull();
-    expect(query('implementation-google-search-ad-2-description-pin-0')).not.toBeNull();
-    const panel = fixture.componentInstance as unknown as Record<string, (...args: unknown[]) => void>;
+  it("pins a further ad's lines through their pickers, by line, and drops a removed line's pin (#7469)", () => {
+    const pick = (testId: string, value: string): void => {
+      (fixture.debugElement.query(By.css(`[data-testid="${testId}"]`)).componentInstance as UiSelectComponent).value.set(value);
+      fixture.detectChanges();
+    };
+    render({ additionalAds: [{ ...AD, headlines: ['A', 'B', 'C'], descriptions: ['D1', 'D2'] }] });
 
-    panel['setPin'](0, 'headlines', 2, 'HEADLINE_1');
+    pick('implementation-google-search-ad-2-headline-pin-2', 'HEADLINE_1');
     expect(ads.at(-1)?.[0].headlinePinFields).toEqual(['', '', 'HEADLINE_1']);
+    render({ additionalAds: ads.at(-1) });
+    pick('implementation-google-search-ad-2-description-pin-1', 'DESCRIPTION_2');
+    expect(ads.at(-1)?.[0].descriptionPinFields).toEqual(['', 'DESCRIPTION_2']);
+    render({ additionalAds: ads.at(-1) });
+    pick('implementation-google-search-ad-2-description-pin-1', '');
+    expect(ads.at(-1)?.[0].descriptionPinFields).toEqual(['', '']);
 
     render({ additionalAds: ads.at(-1) });
-    panel['removeLine'](0, 'headlines', 0);
+    query<HTMLButtonElement>('implementation-google-search-ad-2-remove-headline-0')?.click();
+    fixture.detectChanges();
     expect(ads.at(-1)?.[0]).toMatchObject({ headlines: ['B', 'C'], headlinePinFields: ['', 'HEADLINE_1'] });
   });
 
