@@ -25,10 +25,14 @@ function plainRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 }
 
-/** A list as campaign-service decodes it for the other keys: absent and `null` are empty, anything but an array of strings is empty too (its own check refuses it). */
+/**
+ * A list as campaign-service decodes it for the other keys: absent and `null` are empty, a `null` entry is `''` (as Go
+ * decodes it into a string), and anything but an array of strings is empty too (its own check refuses it).
+ */
 function decodedList(config: Record<string, unknown>, key: string): string[] {
   const value = redditDecodedConfigValue(config, key);
-  return Array.isArray(value) && value.every((entry) => typeof entry === 'string') ? value : [];
+  if (!Array.isArray(value) || !value.every((entry) => entry === null || typeof entry === 'string')) return [];
+  return value.map((entry: string | null) => entry ?? '');
 }
 
 /** campaign-service's `upperSet`: the trimmed, upper-cased (as Go does), non-blank entries. */

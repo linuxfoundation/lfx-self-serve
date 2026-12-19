@@ -26,6 +26,8 @@ describe('redditExcludedSubCountryGeoRefusal', () => {
       { geoTargets: ['US'], subCountryGeoTargets: ['CA:6167865'], excludedSubCountryGeoTargets: ['US-TX'] },
       true,
     ],
+    // Go decodes a null entry as '', so the other countries stay targeted and the US default does not apply.
+    ['a null geo target beside the targeted country', { geoTargets: ['GB', null], excludedSubCountryGeoTargets: ['GB-ENG'] }, true],
     ['50 entries', { excludedSubCountryGeoTargets: Array.from({ length: 50 }, () => 'US-CA') }, true],
     // campaign-service decodes keys ignoring case, last spelling winning.
     ['a case-variant geoTargets key', { GeoTargets: ['GB'], excludedSubCountryGeoTargets: ['GB-ENG'] }, true],
