@@ -54,6 +54,7 @@ import {
   CampaignServiceMetaAdSets,
   CampaignServiceSettingsReadback,
   CampaignStatusUpdateResult,
+  RedditEntityPanelRequest,
 } from '@lfx-one/shared/interfaces';
 import { CampaignKeywordTargetingService } from '@services/campaign-keyword-targeting.service';
 import { CampaignNegativeKeywordsService } from '@services/campaign-negative-keywords.service';
@@ -72,6 +73,7 @@ import { CampaignLiveMetricsComponent } from '../campaign-live-metrics/campaign-
 import { CampaignNegativeKeywordsFormComponent } from '../campaign-negative-keywords-form/campaign-negative-keywords-form.component';
 import { MetaAdSetsPanelComponent } from '../meta-ad-sets-panel/meta-ad-sets-panel.component';
 import { MicrosoftKeywordsTableComponent } from '../microsoft-keywords-table/microsoft-keywords-table.component';
+import { RedditEntitiesPanelComponent } from '../reddit-entities-panel/reddit-entities-panel.component';
 import { RedditKeywordsTableComponent } from '../reddit-keywords-table/reddit-keywords-table.component';
 import { OptimizationTabComponent } from './optimization-tab.component';
 
@@ -4843,6 +4845,7 @@ describe('OptimizationTabComponent — Meta ad sets (#3299)', () => {
   let listMetaAdSets: ReturnType<typeof vi.fn>;
   let updateCampaignStatus: ReturnType<typeof vi.fn>;
   let getCampaignRecord: ReturnType<typeof vi.fn>;
+  let updateRedditEntityStatus: ReturnType<typeof vi.fn>;
   let messageAdd: ReturnType<typeof vi.fn>;
 
   const doc = (over: Partial<CampaignIndexDoc> = {}): CampaignIndexDoc => ({
@@ -4901,6 +4904,7 @@ describe('OptimizationTabComponent — Meta ad sets (#3299)', () => {
     // The authoritative row read does not answer unless a test says so, so the index path is what
     // releases a hold by default.
     getCampaignRecord = vi.fn().mockReturnValue(NEVER);
+    updateRedditEntityStatus = vi.fn().mockReturnValue(NEVER);
     updateCampaignStatus = vi
       .fn()
       .mockReturnValue(of({ platform: 'meta-ads', campaignId: 'c-1', newStatus: 'PAUSED', success: true, serviceStatus: 'paused', etag: '"9"' }));
@@ -4933,6 +4937,8 @@ describe('OptimizationTabComponent — Meta ad sets (#3299)', () => {
             ),
             getCampaignRecord,
             updateCampaignStatus,
+            listRedditEntities: vi.fn().mockReturnValue(NEVER),
+            updateRedditEntityStatus,
             getMonitorData: vi.fn().mockReturnValue(of(null)),
             getKeywords: vi.fn().mockReturnValue(of({ keywords: [] })),
             getMicrosoftKeywords: vi.fn().mockReturnValue(of(null)),
@@ -4972,6 +4978,103 @@ describe('OptimizationTabComponent — Meta ad sets (#3299)', () => {
     (q(`meta-ad-set-toggle-${id}`) as HTMLButtonElement).click();
     fixture.detectChanges();
   }
+
+  /** #7524: the panel's rules and its own read and write are tested in the shared utils spec and the panel's spec. */
+  it('offers Ad groups on Reddit rows only while its flag is on, withheld with its reason for an adopted campaign', () => {
+    const reddit = (over: Partial<CampaignIndexDoc> = {}): CampaignIndexDoc =>
+      doc({ id: 'r-1', platform: 'reddit-ads', platform_campaign_id: 't2_1', ...over });
+    render([doc(), reddit(), reddit({ id: 'r-2', adopted: true })]);
+    expect(q('optimization-campaign-reddit-entities-r-1')).toBeNull();
+
+    fixture.componentRef.setInput('redditEntityStatusEnabled', true);
+    fixture.detectChanges();
+
+    expect(q('optimization-campaign-reddit-entities-c-1')).toBeNull();
+    expect((q('optimization-campaign-reddit-entities-r-2') as HTMLButtonElement).disabled).toBe(true);
+    expect(q('optimization-campaign-reddit-entities-unavailable-r-2')!.textContent).toContain('adopted');
+    (q('optimization-campaign-reddit-entities-r-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(q('reddit-entities-panel-r-1')).not.toBeNull();
+  });
+
+  describe('Reddit ad-group and ad changes (#7524)', () => {
+    const request: RedditEntityPanelRequest = {
+      id: 'g1',
+      kind: 'ad_group',
+      name: 'Group 1',
+      status: 'PAUSED',
+      recordOnly: false,
+      readStatus: 'ACTIVE',
+      question: '',
+      confirmLabel: '',
+    };
+
+    function requestChange(over: Partial<CampaignIndexDoc> = {}, change: RedditEntityPanelRequest = request): void {
+      fixture.componentRef.setInput('redditEntityStatusEnabled', true);
+      render([doc({ platform: 'reddit-ads', platform_campaign_id: 't2_1', etag: '"7"', ...over })]);
+      (q('optimization-campaign-reddit-entities-c-1') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      const panel = fixture.debugElement.query(By.directive(RedditEntitiesPanelComponent)).componentInstance as RedditEntitiesPanelComponent;
+      panel.changeRequested.emit(change);
+      fixture.detectChanges();
+    }
+
+    it("sends the panel's change with the row's validator, holds and announces the row while it is out, and adopts the answer's", () => {
+      const inFlight = new Subject<unknown>();
+      updateRedditEntityStatus.mockReturnValue(inFlight);
+      requestChange();
+
+      expect(updateRedditEntityStatus).toHaveBeenCalledWith('tlf', 'c-1', 'ad_group', 'g1', { briefId: 'b-1', status: 'PAUSED', etag: '"7"' });
+      expect((q('optimization-campaign-toggle-c-1') as HTMLButtonElement).disabled).toBe(true);
+      expect(q('optimization-toggle-announcement')!.textContent).toContain('Changing an ad group or ad of');
+
+      inFlight.next({ entity: 'ad_group', entity_id: 'g1', requested_status: 'PAUSED', outcome: 'APPLIED', deliberately_paused: true, etag: '"8"' });
+      inFlight.complete();
+      fixture.detectChanges();
+      expect(q('reddit-entities-outcome-applied')).not.toBeNull();
+      (q('optimization-campaign-toggle-c-1') as HTMLButtonElement).click();
+      expect(updateCampaignStatus).toHaveBeenCalledWith(expect.objectContaining({ etag: '"8"' }));
+    });
+
+    it("holds the row after an unconfirmed change until campaign-service's own row is read, and keeps the outcome past the panel", () => {
+      updateRedditEntityStatus.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 504 })));
+      requestChange();
+
+      expect(getCampaignRecord).toHaveBeenCalledWith('tlf', 'b-1', 'c-1');
+      expect((q('optimization-campaign-toggle-c-1') as HTMLButtonElement).disabled).toBe(true);
+      (q('optimization-campaign-reddit-entities-c-1') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      (q('optimization-campaign-reddit-entities-c-1') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      expect(q('reddit-entities-outcome-unconfirmed')).not.toBeNull();
+    });
+
+    it('re-reads an open panel after any completed write on its row, a campaign pause included, so no stale confirmation survives', () => {
+      const inFlight = new Subject<CampaignStatusUpdateResult>();
+      updateCampaignStatus.mockReturnValue(inFlight.asObservable());
+      fixture.componentRef.setInput('redditEntityStatusEnabled', true);
+      render([doc({ platform: 'reddit-ads', platform_campaign_id: 't2_1', status: 'active', etag: '"7"' })]);
+      (q('optimization-campaign-reddit-entities-c-1') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      const panel = fixture.debugElement.query(By.directive(RedditEntitiesPanelComponent)).componentInstance as RedditEntitiesPanelComponent;
+      expect(panel.reloadToken()).toBe(0);
+
+      (q('optimization-campaign-toggle-c-1') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      inFlight.next({ platform: 'reddit-ads', campaignId: 'c-1', newStatus: 'PAUSED', success: true, serviceStatus: 'paused', etag: '"8"' });
+      inFlight.complete();
+      fixture.detectChanges();
+      expect(panel.reloadToken()).toBe(1);
+    });
+
+    it('gives the panel the campaign state: a created_degraded campaign refuses a resume without sending it', () => {
+      requestChange({ status: 'created_degraded' }, { ...request, status: 'ACTIVE' });
+      const panel = fixture.debugElement.query(By.directive(RedditEntitiesPanelComponent)).componentInstance as RedditEntitiesPanelComponent;
+      expect(panel.eligibility()).toEqual(expect.objectContaining({ pause: true, resume: false }));
+      expect(updateRedditEntityStatus).not.toHaveBeenCalled();
+      expect(q('reddit-entities-outcome-failed')).not.toBeNull();
+    });
+  });
 
   it('offers the ad-set panel on Meta rows only', () => {
     render([doc(), doc({ id: 'c-2', platform: 'google-ads' })]);

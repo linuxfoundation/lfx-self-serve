@@ -180,8 +180,14 @@ import type {
   MonitorAccountSource,
   RedditKeywordMetricsResponse,
   RedditKeywordsWindow,
+  CampaignServiceRedditEntities,
+  CampaignServiceRedditEntityStatusChange,
+  RedditEntityKind,
+  RedditEntityRequestedStatus,
+  RedditEntityStatusRequest,
 } from '@lfx-one/shared/interfaces';
 import { libraryUploadRole, redditPixelsQueryParams } from '@lfx-one/shared/utils';
+import { redditEntityStatusPathSegment } from '@lfx-one/shared/utils/campaign-reddit-entity-status.utils';
 import { extractErrorMessage, isTransientHttpError, retryTransientHttpError, serverAuthoredMessage } from '@shared/utils/http-error.utils';
 import { strictHttpParams } from '@shared/utils/http-params.utils';
 import {
@@ -1772,6 +1778,31 @@ export class CampaignService {
     return this.http.post<CampaignServiceMetaAdStatusChange>(
       `/api/campaigns/${encodeURIComponent(campaignId)}/meta-ad-sets/${encodeURIComponent(adSetId)}/ads/${encodeURIComponent(adId)}/status`,
       body,
+      { params: new HttpParams().set('project', projectSlug) }
+    );
+  }
+
+  /**
+   * A Reddit campaign's recorded ad groups and ads with their status (#7524). `etag` is the campaign row's version when it
+   * was read, for reference only: `updateRedditEntityStatus` is sent the row's own validator.
+   */
+  public listRedditEntities(projectSlug: string, briefId: string, campaignId: string): Observable<CampaignServiceRedditEntities> {
+    const params = new HttpParams().set('project', projectSlug).set('briefId', briefId);
+    return this.http.get<CampaignServiceRedditEntities>(`/api/campaigns/${encodeURIComponent(campaignId)}/reddit-entities`, { params });
+  }
+
+  /** Pause or resume ONE Reddit ad group or ad (#7524). Never retried: `ALREADY_IN_STATE` means nothing was sent. */
+  public updateRedditEntityStatus(
+    projectSlug: string,
+    campaignId: string,
+    kind: RedditEntityKind,
+    entityId: string,
+    body: { briefId: string; status: RedditEntityRequestedStatus; etag: string }
+  ): Observable<CampaignServiceRedditEntityStatusChange> {
+    const request: RedditEntityStatusRequest = body;
+    return this.http.post<CampaignServiceRedditEntityStatusChange>(
+      `/api/campaigns/${encodeURIComponent(campaignId)}/${redditEntityStatusPathSegment(kind)}/${encodeURIComponent(entityId)}/status`,
+      request,
       { params: new HttpParams().set('project', projectSlug) }
     );
   }

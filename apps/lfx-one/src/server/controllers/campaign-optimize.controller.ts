@@ -34,17 +34,21 @@ import type {
   KeywordTargetingRemovalsRequest,
   MetaAdSetStatus,
   MetaAdSetStatusRequest,
+  RedditEntityKind,
+  RedditEntityRequestedStatus,
+  RedditEntityStatusRequest,
   RedditKeywordsWindow,
 } from '@lfx-one/shared/interfaces';
 import { redditAudienceDimensionsFromQuery, redditAudienceReadsAdResults } from '@lfx-one/shared/utils/campaign-reddit-audience.utils';
 import { readRedditKeywordAddBody } from '@lfx-one/shared/utils/campaign-reddit-keyword-add.utils';
+import { isRedditEntityId } from '@lfx-one/shared/utils/campaign-reddit-entity-status.utils';
 import type { NextFunction, Request, Response } from 'express';
 
 import { InvalidRequestError, ResourceNotFoundError, ServiceValidationError } from '../errors';
 import { isServerFeatureEnabled, ServerFeatureFlag } from '../helpers/server-feature-flag.helper';
 import { toRedditKeywordMetricsResponse } from '../services/campaign-insights-mapper';
 import { CampaignOptimizeService } from '../services/campaign-optimize.service';
-import { isCampaignServiceJobId } from '../services/campaign-service.service';
+import { canChangeRedditEntityStatus, isCampaignServiceJobId } from '../services/campaign-service.service';
 import { logger } from '../services/logger.service';
 
 /**
@@ -382,6 +386,93 @@ export class CampaignOptimizeController {
     try {
       const result = await this.optimizeService.updateMetaAdStatus(req, { ...change, adId });
       logger.success(req, operation, startTime, { campaignId, adSetId, adId, status, outcome: result.outcome });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * `GET /api/campaigns/:campaignId/reddit-entities?project=&briefId=` (#7524): a Reddit campaign's recorded ad groups
+   * and ads with their status and LFX's deliberate pauses (cs#911). Behind `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ENTITY_STATUS`
+   * (404 while off). The answer carries the campaign row's ETag at read time as `etag`, for reference only: the levers
+   * below are sent the row's own validator. Entity names are never logged.
+   */
+  public async listRedditEntities(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_reddit_entities_list';
+    if (!canChangeRedditEntityStatus()) {
+      next(new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_optimize_controller', path: req.path }));
+      return;
+    }
+    const target = readTargetFromQuery(req, operation, next);
+    if (!target) {
+      return;
+    }
+    const startTime = logger.startOperation(req, operation, { campaignId: target.campaignId });
+    try {
+      const data = await this.optimizeService.listRedditEntities(req, target);
+      logger.success(req, operation, startTime, { campaignId: target.campaignId, entityCount: data.entity_count, truncated: data.truncated });
+      res.json(data);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * `POST /api/campaigns/:campaignId/reddit-ad-groups/:entityId/status?project=` (or `reddit-ads`) with
+   * `{ briefId, status, etag }` (#7524): pause or resume ONE Reddit ad group or ad (cs#908). `kind` comes from the route.
+   * The etag is the campaign row's current validator (the Optimize tab's, not the list's) and goes upstream as
+   * `If-Match`; it is required here because
+   * upstream answers its absence with 428. Behind the same flag as the list.
+   */
+  public async updateRedditEntityStatus(req: Request, res: Response, next: NextFunction, kind: RedditEntityKind): Promise<void> {
+    const operation = kind === 'ad_group' ? 'campaign_reddit_ad_group_status' : 'campaign_reddit_ad_status';
+    if (!canChangeRedditEntityStatus()) {
+      next(new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_optimize_controller', path: req.path }));
+      return;
+    }
+    const campaignId = readCampaignId(req, operation, next);
+    if (!campaignId) {
+      return;
+    }
+    const entityId = req.params['entityId'];
+    if (!isRedditEntityId(entityId)) {
+      next(fieldError('entityId', 'entityId must be a Reddit id: 1-64 letters, digits or underscores', operation, req));
+      return;
+    }
+    const body = readBody<RedditEntityStatusRequest>(req, operation, next);
+    if (!body) {
+      return;
+    }
+    if (body.status !== 'ACTIVE' && body.status !== 'PAUSED') {
+      next(fieldError('status', 'status must be one of: ACTIVE, PAUSED', operation, req));
+      return;
+    }
+    const status: RedditEntityRequestedStatus = body.status;
+    const projectSlug = readProject(req);
+    if (!projectSlug) {
+      next(fieldError('project', 'project is required', operation, req));
+      return;
+    }
+    const briefId = readBriefId(body.briefId, operation, req, next);
+    if (!briefId) {
+      return;
+    }
+    const etag = typeof body.etag === 'string' ? body.etag.trim() : '';
+    if (!etag) {
+      next(fieldError('etag', 'etag is required so a concurrent edit cannot be overwritten', operation, req));
+      return;
+    }
+    // A value fetch cannot send as a header would be raised as a transport failure and reported as UNCONFIRMED.
+    if (!CAMPAIGN_ETAG_HEADER_PATTERN.test(etag)) {
+      next(fieldError('etag', 'etag must be a valid HTTP header value', operation, req));
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, entityId, status });
+    try {
+      const result = await this.optimizeService.updateRedditEntityStatus(req, { projectSlug, briefId, campaignId, kind, entityId, status, etag });
+      logger.success(req, operation, startTime, { campaignId, entityId, status, outcome: result.outcome, deliberatelyPaused: result.deliberately_paused });
       res.json(result);
     } catch (error) {
       next(error);
