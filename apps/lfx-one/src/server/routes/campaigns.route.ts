@@ -321,7 +321,8 @@ router.get('/audience', (req, res, next) => campaignController.getAudience(req, 
 // nothing to do with a brief's HubSpot audience rows. Reusing that path would have made the two
 // collide on method AND path.
 router.get('/audiences', (req, res, next) => campaignController.listAudiences(req, res, next));
-router.post('/keywords/actions', (req, res, next) => campaignController.executeKeywordActions(req, res, next));
+// Refused while impersonating, like every keyword write below (#7502): it changes a live campaign under the impersonated manager's access.
+router.post('/keywords/actions', blockDuringImpersonation, (req, res, next) => campaignController.executeKeywordActions(req, res, next));
 router.patch('/:campaignId/status', (req, res, next) => campaignController.updateCampaignStatus(req, res, next));
 // campaign-service only, LinkedIn only (#7462): a live campaign's end date, `{ briefId, etag, endDate }`. 404 while
 // LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE is off. If-Match from the body's etag.
@@ -336,7 +337,8 @@ router.patch('/:campaignId/bid', (req, res, next) => campaignController.updateCa
 router.patch('/:campaignId/targeting', (req, res, next) => campaignController.updateCampaignTargeting(req, res, next));
 // campaign-service only: Google Ads, Microsoft Advertising, Reddit and X. Positional response: results[i] answers
 // negativeKeywords[i]. Reddit requires the keyword-targeting read's `revision`; the others refuse it.
-router.post('/:campaignId/negative-keywords', (req, res, next) => campaignController.addNegativeKeywords(req, res, next));
+// Refused while impersonating (#7502).
+router.post('/:campaignId/negative-keywords', blockDuringImpersonation, (req, res, next) => campaignController.addNegativeKeywords(req, res, next));
 // One campaign's live counters (`get-campaign-metrics`): the Optimize tab's per-row Refresh, and the
 // precise reason for a row the brief-wide read could not measure. Takes `?project=&briefId=` and an
 // optional `?window=`. Behind LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS — 404 while it is off.
@@ -388,10 +390,13 @@ router.post('/:campaignId/meta-ad-sets/:adSetId/status', (req, res, next) => opt
 // The per-ad lever, guarded the same way. A 503 that may have reached Meta answers code META_AD_STATUS_UNCONFIRMED.
 router.post('/:campaignId/meta-ad-sets/:adSetId/ads/:adId/status', (req, res, next) => optimizeController.updateMetaAdStatus(req, res, next));
 router.get('/:campaignId/keyword-targeting', (req, res, next) => optimizeController.getKeywordTargeting(req, res, next));
-// Positional response: results[i] answers keywords[i]. Reddit requires the read's revision.
-router.post('/:campaignId/keyword-targeting/removals', (req, res, next) => optimizeController.removeKeywordTargeting(req, res, next));
+// Positional response: results[i] answers keywords[i]. Reddit requires the read's revision. Refused while impersonating (#7502).
+router.post('/:campaignId/keyword-targeting/removals', blockDuringImpersonation, (req, res, next) => optimizeController.removeKeywordTargeting(req, res, next));
 // Reddit only (#7495); 404 while LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_KEYWORD_ADD is off. Positional response, no revision.
-router.post('/:campaignId/keyword-targeting/additions', (req, res, next) => optimizeController.addRedditKeywordTargeting(req, res, next));
+// Refused while impersonating (#7502).
+router.post('/:campaignId/keyword-targeting/additions', blockDuringImpersonation, (req, res, next) =>
+  optimizeController.addRedditKeywordTargeting(req, res, next)
+);
 
 // --- Audience Builder ------------------------------------------------------
 //
