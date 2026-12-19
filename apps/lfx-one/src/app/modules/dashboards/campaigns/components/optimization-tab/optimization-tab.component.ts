@@ -345,6 +345,11 @@ export class OptimizationTabComponent implements OnInit {
    * answers 404 for a Reddit end-date change while its flag is off.
    */
   public readonly redditScheduleUpdateEnabled = input(false);
+  /**
+   * Whether Google Ads rows offer **Change dates** (`CampaignListResult.googleScheduleUpdateEnabled`, #7548): the BFF
+   * answers 404 for a Google Ads date change while its flag is off.
+   */
+  public readonly googleScheduleUpdateEnabled = input(false);
   /** Whether a Reddit row's keyword-targeting panel offers **Add keywords** (`CampaignListResult.redditKeywordAddEnabled`, #7495). */
   public readonly redditKeywordAddEnabled = input(false);
   /**
@@ -499,6 +504,8 @@ export class OptimizationTabComponent implements OnInit {
    * records the end the platform already holds without writing).
    */
   protected readonly scheduleRetryDate = this.writeState.scheduleRetryDate;
+  /** The start date sent with that unconfirmed change (Google Ads, #7548), re-sent with it on retry. */
+  protected readonly scheduleRetryStartDate = this.writeState.scheduleRetryStartDate;
 
   /**
    * LinkedIn targeting-change state, per campaign id (#7404): the bid editor's sibling write on the same row, sharing
@@ -904,7 +911,11 @@ export class OptimizationTabComponent implements OnInit {
     const redditTargetingPending = this.redditTargetingPending();
     const linkedInTargetingEnabled = this.linkedInTargetingEnabled();
     const schedulePending = this.schedulePending();
-    const scheduleFlags = { linkedIn: this.linkedInScheduleUpdateEnabled(), reddit: this.redditScheduleUpdateEnabled() };
+    const scheduleFlags = {
+      linkedIn: this.linkedInScheduleUpdateEnabled(),
+      reddit: this.redditScheduleUpdateEnabled(),
+      google: this.googleScheduleUpdateEnabled(),
+    };
     const redditEntityStatusEnabled = this.redditEntityStatusEnabled();
     const redditEntityPending = this.redditEntityPending();
     const deploymentDisabled = !this.statusToggleEnabled();
@@ -2359,7 +2370,15 @@ export class OptimizationTabComponent implements OnInit {
     // `take(1)`, not `takeUntilDestroyed`, for the toggle's reason: a tab switch must not abort a write against live
     // spend. The toast carries the outcome past the component.
     this.campaignService
-      .updateCampaignSchedule({ projectSlug: this.projectSlug(), briefId: this.briefId(), campaignId: id, endDate: change.endDate, etag, platform })
+      .updateCampaignSchedule({
+        projectSlug: this.projectSlug(),
+        briefId: this.briefId(),
+        campaignId: id,
+        endDate: change.endDate,
+        etag,
+        platform,
+        ...(change.startDate === undefined ? {} : { startDate: change.startDate }),
+      })
       .pipe(take(1))
       .subscribe({
         next: (result) => {
@@ -2367,7 +2386,10 @@ export class OptimizationTabComponent implements OnInit {
             severity: 'success',
             // Neutral on delivery and on whether the platform was written: a retry may only record an end it already held.
             summary: `End date saved for ${campaignName}`,
-            detail: `The campaign's end date on ${copy.platformName} is ${result.endDate} (UTC).`,
+            detail:
+              result.startDate === undefined
+                ? `The campaign's end date on ${copy.platformName} is ${result.endDate} (UTC).`
+                : `The campaign's flight on ${copy.platformName} runs ${result.startDate} to ${result.endDate}.`,
             life: 5000,
           });
           if (dispatchedIn !== this.writeState.contextGeneration) {
@@ -2376,6 +2398,7 @@ export class OptimizationTabComponent implements OnInit {
           this.schedulePending.update((p) => this.omitKeys(p, [id]));
           this.afterRowWriteSettled(id);
           this.scheduleRetryDate.update((r) => this.omitKeys(r, [id]));
+          this.scheduleRetryStartDate.update((r) => this.omitKeys(r, [id]));
           // A save can land after a tab switch destroyed this view; there is then no disclosure to focus.
           if (!this.destroyRef.destroyed) {
             this.returnFocusToDisclosure(`campaign-${key}-end-date-edit-${id}`, `campaign-${key}-end-date-panel-${id}`);
@@ -2415,6 +2438,8 @@ export class OptimizationTabComponent implements OnInit {
           // campaign-service's cooldown): only a success or a context switch settles it.
           if (outcome.state === 'unconfirmed' || outcome.state === 'conflict') {
             this.scheduleRetryDate.update((r) => ({ ...r, [id]: change.endDate }));
+            const sentStart = change.startDate;
+            this.scheduleRetryStartDate.update((r) => (sentStart === undefined ? this.omitKeys(r, [id]) : { ...r, [id]: sentStart }));
           }
           if (outcome.state === 'conflict') {
             this.conflictedCampaignIds.update((ids) => {
@@ -3480,6 +3505,7 @@ export class OptimizationTabComponent implements OnInit {
         this.schedulePending.set({});
         this.scheduleOutcome.set({});
         this.scheduleRetryDate.set({});
+        this.scheduleRetryStartDate.set({});
         this.linkedInTargetingPending.set({});
         this.linkedInTargetingOutcome.set({});
         this.redditTargetingEditorOpen.set({});

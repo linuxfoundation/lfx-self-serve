@@ -2,17 +2,19 @@
 // SPDX-License-Identifier: MIT
 
 // ---------------------------------------------------------------------------
-// End-date change on Optimize, per platform: LinkedIn (#7462) and Reddit (#7515). Both are campaign-service's
-// `update-campaign-schedule`; the platforms differ in how the end date is counted and in their wording.
+// End-date change on Optimize, per platform: LinkedIn (#7462), Reddit (#7515) and Google Ads (#7548, which can also move a
+// start that has not come). All are campaign-service's `update-campaign-schedule`; the platforms differ in how the end
+// date is counted and in their wording.
 // ---------------------------------------------------------------------------
 
 /** The platforms whose end date the Optimize tab can change after launch. campaign-service refuses every other one. */
-export type CampaignSchedulePlatform = 'linkedin-ads' | 'reddit-ads';
+export type CampaignSchedulePlatform = 'linkedin-ads' | 'reddit-ads' | 'google-ads';
 
 /** Which platforms' end-date change this deployment turns on (`CampaignListResult` flags). */
 export interface CampaignScheduleUpdateFlags {
   linkedIn: boolean;
   reddit: boolean;
+  google: boolean;
 }
 
 /** The per-platform wording and date rule of the end-date panel and its outcomes. */
@@ -32,8 +34,10 @@ export interface CampaignScheduleUpdateCopy {
   pastMessage: string;
   /** Why a row not yet on the platform cannot change its end date. */
   unprovisionedReason: string;
-  /** Why an adopted row cannot change its end date. */
+  /** Why an adopted row cannot change its end date, or `''` where an adopted row can (Google Ads). */
   adoptedReason: string;
+  /** The optional start-date field's label where the platform can move a start that has not come (Google Ads), else `''`. */
+  startFieldLabel: string;
   /** campaign-service's deployment gate for this platform, which its gate-off 400 names. */
   csFlag: string;
   /** That gate-off 400, in plain words. */

@@ -4132,6 +4132,29 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
     expect(q('optimization-campaign-rd-end-date-form-c-1')).toBeNull();
   });
 
+  /** #7548: Google Ads rows behind their own flag; the panel may send a start date, kept for a retry of an unconfirmed change. */
+  it("offers Change end date on Google Ads rows behind Google's own flag, and sends the start date with the end", () => {
+    fixture.componentRef.setInput('linkedInScheduleUpdateEnabled', true);
+    fixture.componentRef.setInput('redditScheduleUpdateEnabled', true);
+    render([doc({ platform: 'google-ads' })]);
+    expect(q('optimization-campaign-gg-end-date-edit-c-1')).toBeNull();
+
+    fixture.componentRef.setInput('googleScheduleUpdateEnabled', true);
+    fixture.detectChanges();
+    updateCampaignSchedule.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })));
+    (q('optimization-campaign-gg-end-date-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const form = fixture.debugElement.query(By.directive(LinkedInEndDateFormComponent)).componentInstance as LinkedInEndDateFormComponent;
+    expect(form.platform()).toBe('google-ads');
+    form.submitEndDate.emit({ endDate: '2099-04-30', startDate: '2099-04-01' });
+    fixture.detectChanges();
+
+    expect(updateCampaignSchedule).toHaveBeenCalledWith(
+      expect.objectContaining({ campaignId: 'c-1', endDate: '2099-04-30', startDate: '2099-04-01', platform: 'google-ads' })
+    );
+    expect(form.retryStartDate()).toBe('2099-04-01');
+  });
+
   it('names an end-date change in flight as another change, not an ad set change, on the budget editor', () => {
     updateCampaignSchedule.mockReturnValue(new Subject<never>().asObservable());
     fixture.componentRef.setInput('linkedInScheduleUpdateEnabled', true);

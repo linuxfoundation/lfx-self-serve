@@ -1195,6 +1195,20 @@ environment:
   LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SCHEDULE_UPDATE:
     value:
 
+  # Google Ads flight-date change on Optimize (#7548): the same `PATCH /api/campaigns/:campaignId/schedule` for a Google
+  # Ads campaign, with an optional new start date, proxied to the Google Ads arm of campaign-service's
+  # `update-campaign-schedule` (linuxfoundation/lfx-v2-campaign-service#925), and the **Change end date** control on
+  # Google Ads rows of the Optimize tab. Dates are in the ad account's time zone; a start moves only before the campaign
+  # starts, which campaign-service checks (409 otherwise).
+  #
+  # REQUIRES a campaign-service release carrying #925 DEPLOYED with `GOOGLE_ADS_SCHEDULE_UPDATE_ENABLED` on: otherwise
+  # every Google Ads change is answered with campaign-service's 400 naming that flag. Off (the default), the route answers
+  # 404 for a Google Ads change and Google Ads rows hide the control; other platforms follow their own flags. A write
+  # lever only, so turning it off strands nothing. Order: set campaign-service's flag and pass its paused probe, THEN this.
+  # Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_SCHEDULE_UPDATE:
+    value:
+
   # Reddit targeting change on Optimize (#7525): `GET` and `PATCH /api/campaigns/:campaignId/targeting` for a Reddit
   # campaign (`platform: reddit-ads`), proxied to the Reddit arm of campaign-service's `get-campaign-targeting` (#912) and
   # `update-campaign-targeting` (linuxfoundation/lfx-v2-campaign-service#909), and the **Change targeting** control on

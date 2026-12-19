@@ -8,10 +8,11 @@ import { MicroserviceError, ServiceValidationError } from '../errors';
 
 // The Optimize tab's LinkedIn end-date change (#7462, campaign-service `update-campaign-schedule`). The date rules are
 // table rows in `campaign-linkedin-schedule-update.utils.spec.ts`; these prove the route is gated, applies them, and
-// passes the upstream answer on. Reddit (#7515) shares the route behind its own flag, picked by the body's `platform`.
+// passes the upstream answer on. Reddit (#7515) and Google Ads (#7548, which may also send a start) share the route,
+// each behind its own flag, picked by the body's `platform`.
 const { svcUpdate, gate, logger } = vi.hoisted(() => ({
   svcUpdate: vi.fn(),
-  gate: { on: true, reddit: false },
+  gate: { on: true, reddit: false, google: false },
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
 }));
 
@@ -21,6 +22,7 @@ vi.mock('../services/campaign-service.service', async (importOriginal) => {
     ...actual,
     canUpdateLinkedInSchedule: () => gate.on,
     canUpdateRedditSchedule: () => gate.reddit,
+    canUpdateGoogleSchedule: () => gate.google,
     CampaignServiceClient: class {
       public updateCampaignSchedule = svcUpdate;
     },
@@ -53,6 +55,7 @@ describe('CampaignController.updateCampaignSchedule', () => {
     svcUpdate.mockReset();
     gate.on = true;
     gate.reddit = false;
+    gate.google = false;
   });
 
   it('answers 404 while the deployment flag is off, before any upstream call', async () => {
@@ -126,6 +129,7 @@ describe('CampaignController.updateCampaignSchedule', () => {
     ['a day that does not exist', buildReq({ ...BODY, endDate: '2099-02-30' }), 'endDate'],
     ['no etag', buildReq({ ...BODY, etag: '' }), 'etag'],
     ['no brief', buildReq({ ...BODY, briefId: ' ' }), 'briefId'],
+    ['a start date on LinkedIn, whose start cannot move here', buildReq({ ...BODY, startDate: '2099-03-01' }), 'startDate'],
   ])('refuses %s before any upstream call', async (_label, req, field) => {
     const next = vi.fn();
 
@@ -133,6 +137,36 @@ describe('CampaignController.updateCampaignSchedule', () => {
 
     expect(svcUpdate).not.toHaveBeenCalled();
     expect((nextError(next) as ServiceValidationError).validationErrors[0].field).toBe(field);
+  });
+
+  it("forwards a Google Ads change with its start date under Google's own flag, and echoes both", async () => {
+    gate.on = false;
+    gate.google = true;
+    svcUpdate.mockResolvedValueOnce({ id: CAMPAIGN_ID, platform: 'google-ads', status: 'active', etag: '"4"' });
+    const res = buildRes();
+
+    await new CampaignController().updateCampaignSchedule(buildReq({ ...BODY, platform: 'google-ads', startDate: ' 2099-03-01 ' }), res, vi.fn());
+
+    expect(svcUpdate).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ platform: 'google-ads', startDate: '2099-03-01', endDate: '2099-03-31' })
+    );
+    expect(res.json).toHaveBeenCalledWith({ campaignId: CAMPAIGN_ID, endDate: '2099-03-31', startDate: '2099-03-01', etag: '"4"', serviceStatus: 'active' });
+  });
+
+  it.each<[string, Record<string, unknown>, boolean, string | number]>([
+    ['a Google Ads change while its flag is off', { platform: 'google-ads' }, false, 404],
+    ['a Google Ads start that is not a day', { platform: 'google-ads', startDate: '2099-02-30' }, true, 'startDate'],
+  ])('refuses %s before any upstream call', async (_label, extra, google, expected) => {
+    gate.google = google;
+    const next = vi.fn();
+
+    await new CampaignController().updateCampaignSchedule(buildReq({ ...BODY, ...extra }), buildRes(), next);
+
+    expect(svcUpdate).not.toHaveBeenCalled();
+    const error = nextError(next);
+    if (typeof expected === 'number') expect((error as MicroserviceError).statusCode).toBe(expected);
+    else expect((error as ServiceValidationError).validationErrors[0].field).toBe(expected);
   });
 
   it("passes campaign-service's refusal on unchanged", async () => {

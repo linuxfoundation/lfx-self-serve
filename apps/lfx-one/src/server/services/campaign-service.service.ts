@@ -1425,6 +1425,15 @@ export function canUpdateRedditSchedule(): boolean {
 }
 
 /**
+ * Whether a live Google Ads campaign's flight dates may be changed from the Optimize tab (#7548):
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_SCHEDULE_UPDATE`, which follows campaign-service's own
+ * `GOOGLE_ADS_SCHEDULE_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#925). No create-path condition.
+ */
+export function canUpdateGoogleSchedule(): boolean {
+  return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleScheduleUpdate);
+}
+
+/**
  * Whether a live Reddit campaign's targeting may be read and changed from the Optimize tab (#7525):
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_UPDATE`, which follows campaign-service's own
  * `REDDIT_TARGETING_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#909, #912). No create-path condition, and
@@ -1831,6 +1840,7 @@ export class CampaignServiceClient {
         linkedInLocationFacetEnabled: canSetLinkedInLocationFacet(),
         linkedInScheduleUpdateEnabled: canUpdateLinkedInSchedule(),
         redditScheduleUpdateEnabled: canUpdateRedditSchedule(),
+        googleScheduleUpdateEnabled: canUpdateGoogleSchedule(),
         redditTargetingUpdateEnabled: canUpdateRedditTargeting(),
         redditEntityStatusEnabled: canChangeRedditEntityStatus(),
         redditKeywordAddEnabled: canAddRedditKeywords(),
@@ -1969,6 +1979,7 @@ export class CampaignServiceClient {
       linkedInLocationFacetEnabled: canSetLinkedInLocationFacet(),
       linkedInScheduleUpdateEnabled: canUpdateLinkedInSchedule(),
       redditScheduleUpdateEnabled: canUpdateRedditSchedule(),
+      googleScheduleUpdateEnabled: canUpdateGoogleSchedule(),
       redditTargetingUpdateEnabled: canUpdateRedditTargeting(),
       redditEntityStatusEnabled: canChangeRedditEntityStatus(),
       redditKeywordAddEnabled: canAddRedditKeywords(),
@@ -3277,6 +3288,7 @@ export class CampaignServiceClient {
       campaign_id: params.campaignId,
       brief_id: params.briefId,
       end_date: params.endDate,
+      start_date: params.startDate,
     });
 
     try {
@@ -3287,7 +3299,8 @@ export class CampaignServiceClient {
         'PATCH',
         // `query` is the FIFTH argument and `data` the SIXTH, as for the budget change.
         undefined,
-        { end_date: params.endDate },
+        // `start_date` only when a Google Ads start is moved (#7548): campaign-service refuses it on any other platform.
+        params.startDate === undefined ? { end_date: params.endDate } : { end_date: params.endDate, start_date: params.startDate },
         { 'If-Match': params.etag }
       );
       return { ...response.data, etag: readEtag(response) ?? response.data.etag };

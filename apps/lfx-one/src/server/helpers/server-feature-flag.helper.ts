@@ -909,6 +909,19 @@ export enum ServerFeatureFlag {
   CampaignServiceRedditScheduleUpdate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SCHEDULE_UPDATE',
 
   /**
+   * Google Ads flight-date change on Optimize (#7548): the same `PATCH /api/campaigns/:campaignId/schedule` for a request
+   * whose `platform` is `google-ads`, with an optional `startDate`, proxied to the Google Ads arm of campaign-service's
+   * `update-campaign-schedule` (linuxfoundation/lfx-v2-campaign-service#925), and the **Change dates** control on Google
+   * Ads rows of the Optimize tab.
+   *
+   * REQUIRES campaign-service with #925 DEPLOYED with `GOOGLE_ADS_SCHEDULE_UPDATE_ENABLED` on, since campaign-service
+   * answers every Google Ads change with a 400 naming that flag otherwise. Off (the default), the route answers 404 for a
+   * Google Ads change and the control is hidden on Google Ads rows. A write lever, not a create field, so flipping it back
+   * strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceGoogleScheduleUpdate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_SCHEDULE_UPDATE',
+
+  /**
    * Reddit targeting change on Optimize (#7525): `GET` and `PATCH /api/campaigns/:campaignId/targeting` for a request whose
    * `platform` is `reddit-ads`, proxied to the Reddit arm of campaign-service's `get-campaign-targeting` (#912) and
    * `update-campaign-targeting` (linuxfoundation/lfx-v2-campaign-service#909), and the **Change targeting** control on

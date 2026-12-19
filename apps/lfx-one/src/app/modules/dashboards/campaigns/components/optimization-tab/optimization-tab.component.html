@@ -755,6 +755,7 @@
                   [blockedReason]="row.scheduleUnavailableReason || row.scheduleBlockedReason"
                   [outcome]="scheduleOutcome()[row.campaign.id] ?? null"
                   [retryEndDate]="scheduleRetryDate()[row.campaign.id] ?? null"
+                  [retryStartDate]="scheduleRetryStartDate()[row.campaign.id] ?? null"
                   (submitEndDate)="changeSchedule(row, $event)"
                   (cancelEdit)="cancelScheduleEditor(row)" />
               }
