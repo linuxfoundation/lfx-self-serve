@@ -480,6 +480,9 @@ import type {
   RedditDeliveryDraft,
   RedditDemographicsDraft,
   RedditEventTracker,
+  RedditAdGroupBudgetsConflictInput,
+  RedditAdGroupBudgetsContext,
+  RedditAdGroupBudgetsDraft,
   RedditPostOptionsCapabilities,
   RedditPostOptionsDraft,
   RedditPostOptionsOffered,
@@ -755,6 +758,15 @@ import {
   redditDraftFields,
   redditEventTrackersDraftRefusal,
   redditEventTrackersField,
+  redditAdGroupBudgetsConflict,
+  redditAdGroupBudgetsDraftRefusal,
+  redditAdGroupBudgetsField,
+  redditNegativeKeywordsDraftRefusal,
+  redditNegativeKeywordsField,
+  redditNegativeKeywordsTargetingRefusal,
+  redditSpendCapDraftRefusal,
+  redditSpendCapField,
+  redditSplitsAdGroups,
   redditExcludedSubCountryGeoDraftRefusal,
   redditExcludedSubCountryGeoField,
   redditPostOptionsDraftRefusal,
@@ -991,7 +1003,9 @@ import { RedditKeywordsComponent } from '../reddit-keywords/reddit-keywords.comp
 import { RedditGeoTargetsComponent } from '../reddit-geo-targets/reddit-geo-targets.component';
 import { RedditTargetingListsComponent } from '../reddit-targeting-lists/reddit-targeting-lists.component';
 import { RedditDeliveryComponent } from '../reddit-delivery/reddit-delivery.component';
+import { RedditBudgetOptionsComponent } from '../reddit-budget-options/reddit-budget-options.component';
 import { RedditEventTrackersComponent } from '../reddit-event-trackers/reddit-event-trackers.component';
+import { RedditNegativeKeywordsComponent } from '../reddit-negative-keywords/reddit-negative-keywords.component';
 import { RedditPostOptionsComponent } from '../reddit-post-options/reddit-post-options.component';
 import { RedditSubCountryExclusionsComponent } from '../reddit-subcountry-exclusions/reddit-subcountry-exclusions.component';
 import { RedditAdVariantsComponent } from '../reddit-ad-variants/reddit-ad-variants.component';
@@ -1117,6 +1131,8 @@ let linkedInVariantKeySequence = 0;
     RedditDeliveryComponent,
     RedditPostOptionsComponent,
     RedditEventTrackersComponent,
+    RedditNegativeKeywordsComponent,
+    RedditBudgetOptionsComponent,
     RedditSubCountryExclusionsComponent,
     RedditAdVariantsComponent,
     RedditVideoPostComponent,
@@ -1461,6 +1477,14 @@ export class ImplementationTabComponent implements OnInit {
    */
   public readonly redditEventTrackersEnabled = input<boolean | null>(null);
   public readonly redditExcludedSubCountryGeoEnabled = input<boolean | null>(null);
+  /**
+   * Whether a Reddit create may carry negative keywords (`CampaignListResult.redditNegativeKeywordsAtCreateEnabled`,
+   * cs#901), per-ad-group budgets (`redditAdGroupBudgetsEnabled`) and a spend cap (`redditSpendCapEnabled`, cs#902).
+   * `null` until the parent has an answer, which hides the controls and sends none; a draft value held meanwhile holds Create.
+   */
+  public readonly redditNegativeKeywordsEnabled = input<boolean | null>(null);
+  public readonly redditAdGroupBudgetsEnabled = input<boolean | null>(null);
+  public readonly redditSpendCapEnabled = input<boolean | null>(null);
   /**
    * Whether the Reddit pixel list is served (`CampaignListResult.redditPixelListEnabled`, #6108 row 5), so the pixel
    * override becomes a pick from the ad account's pixels. Read only together with `redditConversionPixelAvailable()`.
@@ -3186,6 +3210,54 @@ export class ImplementationTabComponent implements OnInit {
     baseStrategy: this.biddingDrafts()['reddit-ads']?.strategy ?? 'automatic',
     objective: this.redditObjective(),
   }));
+  /** The Reddit negative keywords (cs#901), kept whatever the capability says; only the request is gated. */
+  protected readonly redditNegativeKeywords = signal<string[]>(redditBriefReset().negativeKeywords);
+  /** Why the create's targeting cannot take negative keywords (no keywords, or communities beside them), or `null`. */
+  protected readonly redditNegativeKeywordsUnavailable = computed<string | null>(() =>
+    redditNegativeKeywordsTargetingRefusal(this.redditEffectiveSubreddits(), this.redditEffectiveKeywords())
+  );
+  /** Why the negative keywords would be refused, or are held (`redditNegativeKeywordsDraftRefusal`), or `null`; holds Create. */
+  protected readonly redditNegativeKeywordsRefusal = computed<string | null>(() =>
+    redditNegativeKeywordsDraftRefusal(
+      this.redditNegativeKeywords(),
+      { subreddits: this.redditEffectiveSubreddits(), keywords: this.redditEffectiveKeywords() },
+      this.redditNegativeKeywordsEnabled()
+    )
+  );
+  /** The Reddit per-ad-group budgets and spend cap (cs#902), kept whatever the capabilities say; only the request is gated. */
+  protected readonly redditAdGroupBudgets = signal<RedditAdGroupBudgetsDraft>(redditBriefReset().adGroupBudgets);
+  protected readonly redditSpendCapUsd = signal<number | null>(redditBriefReset().spendCapUsd);
+  /** What decides the per-ad-group budgets sent: the capability, whether the create splits its ad groups, and the budget. */
+  protected readonly redditAdGroupBudgetsContext = computed<RedditAdGroupBudgetsContext>(() => ({
+    enabled: this.redditAdGroupBudgetsEnabled(),
+    split: redditSplitsAdGroups(this.redditEffectiveSubreddits(), this.redditEffectiveKeywords()),
+    budgetUsd: this.redditBudgetUsd(),
+  }));
+  /** The attribution window, schedule and bidding the create sends, read by the per-ad-group budget conflict check. */
+  private readonly redditAdGroupBudgetsConflictInput = computed<RedditAdGroupBudgetsConflictInput>(() => ({
+    attributionWindow: redditPostOptionsField(this.redditPostOptions(), this.redditPostOptionsCapabilities(), {
+      postUrl: this.redditPostUrl(),
+      objective: this.redditObjective(),
+    }).attributionWindow,
+    schedule: redditDemographicsField(this.redditDemographics(), this.redditDemographicsEnabled()).schedule,
+    bidding: redditBiddingWithStrategy(this.biddingField('reddit-ads'), this.redditBidStrategyInput()).bidding,
+  }));
+  /** Why per-ad-group budgets cannot be turned on beside the create's other choices, or `null`: disables the toggle. */
+  protected readonly redditAdGroupBudgetsConflict = computed<string | null>(() => redditAdGroupBudgetsConflict(this.redditAdGroupBudgetsConflictInput()));
+  /** Why the per-ad-group budgets would be refused, or are held (`redditAdGroupBudgetsDraftRefusal`), or `null`; holds Create. */
+  protected readonly redditAdGroupBudgetsRefusal = computed<string | null>(() => {
+    void this.redditFlightClockMs();
+    const { start, end } = this.googleBudgetInputs();
+    const { budgetType } = redditDeliveryInEffect(this.redditDelivery(), this.redditDeliveryCapabilities());
+    return redditAdGroupBudgetsDraftRefusal(this.redditAdGroupBudgets(), this.redditAdGroupBudgetsContext(), this.redditAdGroupBudgetsConflictInput(), {
+      budgetType,
+      startDate: start,
+      endDate: end,
+      nowMs: Date.now(),
+    });
+  });
+  /** Why the spend cap would be refused, or is held (`redditSpendCapDraftRefusal`), or `null`; holds Create. */
+  protected readonly redditSpendCapRefusal = computed<string | null>(() => redditSpendCapDraftRefusal(this.redditSpendCapUsd(), this.redditSpendCapEnabled()));
   /** Whether the strategy picker is shown: offered, or a strategy is held so it can be cleared (`redditBidStrategyShown`). */
   protected readonly redditBidStrategyShown = computed<boolean>(() => redditBidStrategyShown(this.redditBidStrategyInput()));
   /** Why the held strategy cannot be sent, or `null`; holds Create (`redditBidStrategyRefusal`). */
@@ -6003,6 +6075,9 @@ export class ImplementationTabComponent implements OnInit {
           demographicsRefusal: this.redditDemographicsRefusal(),
           postOptionsRefusal: this.redditPostOptionsRefusal(),
           eventTrackersRefusal: this.redditEventTrackersRefusal(),
+          negativeKeywordsRefusal: this.redditNegativeKeywordsRefusal(),
+          adGroupBudgetsRefusal: this.redditAdGroupBudgetsRefusal(),
+          spendCapRefusal: this.redditSpendCapRefusal(),
           variantsRefusal:
             redditAdPerVariantRefusal(this.redditAdVariantsConfig(), this.redditAdVariantsAvailable())?.message ??
             redditAdVariantsFirstHeadlineRefusal(this.redditAdVariants(), this.redditAdVariantsCheck()),
@@ -7699,6 +7774,24 @@ export class ImplementationTabComponent implements OnInit {
   /** The excluded regions, cities and DMAs, kept in the draft (D12). */
   protected onRedditExcludedSubCountryGeoChange(locations: string[]): void {
     this.redditExcludedSubCountryGeoTargets.set(locations);
+    this.emitDraft();
+  }
+
+  /** The negative keywords, kept in the draft (cs#901). */
+  protected onRedditNegativeKeywordsChange(negatives: string[]): void {
+    this.redditNegativeKeywords.set(negatives);
+    this.emitDraft();
+  }
+
+  /** The per-ad-group budgets, kept in the draft (cs#902). */
+  protected onRedditAdGroupBudgetsChange(budgets: RedditAdGroupBudgetsDraft): void {
+    this.redditAdGroupBudgets.set(budgets);
+    this.emitDraft();
+  }
+
+  /** The spend cap, kept in the draft (cs#902). */
+  protected onRedditSpendCapChange(capUsd: number | null): void {
+    this.redditSpendCapUsd.set(capUsd);
     this.emitDraft();
   }
 
@@ -10416,6 +10509,11 @@ export class ImplementationTabComponent implements OnInit {
               }),
               // The third-party trackers, only on an explicit yes and once one is added (D14).
               ...redditEventTrackersField(this.redditEventTrackers(), this.redditEventTrackersEnabled()),
+              // The negative keywords (cs#901), per-ad-group budgets and spend cap (cs#902), each only on an explicit yes
+              // and once set; a value held without it, or one campaign-service would refuse, holds Create instead.
+              ...redditNegativeKeywordsField(this.redditNegativeKeywords(), this.redditNegativeKeywordsEnabled()),
+              ...redditAdGroupBudgetsField(this.redditAdGroupBudgets(), this.redditAdGroupBudgetsContext()),
+              ...redditSpendCapField(this.redditSpendCapUsd(), this.redditSpendCapEnabled()),
               // Omitted when blank rather than sent empty: upstream treats an empty `postUrl` as
               // "author a post instead", and an empty `callToAction` as "use the default" — both
               // the same decision an absent key makes, so a blank string would only add a value
@@ -12656,6 +12754,9 @@ export class ImplementationTabComponent implements OnInit {
     if (redditRestore.delivery !== undefined) this.redditDelivery.set(redditRestore.delivery);
     if (redditRestore.postOptions !== undefined) this.redditPostOptions.set(redditRestore.postOptions);
     if (redditRestore.eventTrackers !== undefined) this.redditEventTrackers.set(redditRestore.eventTrackers);
+    if (redditRestore.negativeKeywords !== undefined) this.redditNegativeKeywords.set(redditRestore.negativeKeywords);
+    if (redditRestore.adGroupBudgets !== undefined) this.redditAdGroupBudgets.set(redditRestore.adGroupBudgets);
+    if (redditRestore.spendCapUsd !== undefined) this.redditSpendCapUsd.set(redditRestore.spendCapUsd);
     if (redditRestore.editedTargetingLists !== undefined) this.redditEditedTargetingLists.set(redditRestore.editedTargetingLists);
     if (redditRestore.editedKeywords !== undefined) this.redditEditedKeywords.set(redditRestore.editedKeywords);
     if (redditRestore.editedGeoTargets !== undefined) this.redditEditedGeoTargets.set(redditRestore.editedGeoTargets);
@@ -13423,6 +13524,9 @@ export class ImplementationTabComponent implements OnInit {
         delivery: this.redditDelivery(),
         postOptions: this.redditPostOptions(),
         eventTrackers: this.redditEventTrackers(),
+        negativeKeywords: this.redditNegativeKeywords(),
+        adGroupBudgets: this.redditAdGroupBudgets(),
+        spendCapUsd: this.redditSpendCapUsd(),
         editedVariants: this.redditEditedVariants(),
       }),
       // The variants' videos and the one video upload in flight (#6332), whatever the capability says.
@@ -13493,6 +13597,9 @@ export class ImplementationTabComponent implements OnInit {
     this.redditDelivery.set(redditReset.delivery);
     this.redditPostOptions.set(redditReset.postOptions);
     this.redditEventTrackers.set(redditReset.eventTrackers);
+    this.redditNegativeKeywords.set(redditReset.negativeKeywords);
+    this.redditAdGroupBudgets.set(redditReset.adGroupBudgets);
+    this.redditSpendCapUsd.set(redditReset.spendCapUsd);
     this.redditEditedTargetingLists.set(null);
     this.redditEditedKeywords.set(null);
     this.redditEditedGeoTargets.set(null);

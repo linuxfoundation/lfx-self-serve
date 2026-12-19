@@ -8,7 +8,10 @@ import { redditConversionEventRefusal } from './campaign-reddit-conversion-event
 import { redditCustomAudiencesRefusal } from './campaign-reddit-custom-audiences.utils';
 import { redditBudgetTypeRefusal, redditPlacementsRefusal } from './campaign-reddit-delivery.utils';
 import { redditDemographicsRefusal } from './campaign-reddit-demographics.utils';
+import { redditAdGroupBudgetsRefusal } from './campaign-reddit-adgroup-budgets.utils';
 import { redditEventTrackersRefusal } from './campaign-reddit-event-trackers.utils';
+import { redditNegativeKeywordsRefusal } from './campaign-reddit-negative-keywords.utils';
+import { redditSpendCapRefusal } from './campaign-reddit-spend-cap.utils';
 import { redditPostOptionsRefusal } from './campaign-reddit-post-options.utils';
 import { redditExcludedSubCountryGeoRefusal } from './campaign-reddit-subcountry-exclusions.utils';
 import { redditSubCountryGeoRefusal } from './campaign-reddit-subcountry-geo.utils';
@@ -70,7 +73,8 @@ function redditConversionPixelRefusal(raw: unknown, enabled: boolean): RedditCon
  * and per-campaign pixel checks): each feature refused, never dropped, while this deployment cannot send it, and held to
  * campaign-service's rules, in its PreflightCreate order (bidding and its target cost or cost cap, conversion event, custom audiences, exclusions,
  * sub-country geo and its exclusions (D12), placements, gender/languages/dayparting, budget type, video, carousel, uploaded image, one ad per variant, then
- * the comments, display URL and attribution window, #7477, and the third-party trackers, D14). The pixel comes last: campaign-service does not pre-check it. The first refusal wins.
+ * the comments, display URL and attribution window, #7477, the third-party trackers, D14, the negative keywords, cs#901, and
+ * the per-ad-group budgets and spend cap, cs#902). The pixel comes last: campaign-service does not pre-check it. The first refusal wins.
  *
  * Only for a create that selects `reddit-ads`: campaign-service pre-checks and dispatches only the selected platforms, so
  * a `redditConfig` beside other platforms is never read there, and a Reddit draft must never block another platform's
@@ -95,6 +99,9 @@ export function redditCreateConfigRefusal(platforms: readonly unknown[], raw: un
     redditAdPerVariantRefusal(raw, can.adPerVariant) ??
     redditPostOptionsRefusal(raw, can) ??
     redditEventTrackersRefusal(raw, can.eventTrackers) ??
+    redditNegativeKeywordsRefusal(raw, can.negativeKeywords) ??
+    redditAdGroupBudgetsRefusal(raw, can.adGroupBudgets) ??
+    redditSpendCapRefusal(raw, can.spendCap) ??
     redditConversionPixelRefusal(raw, can.conversionPixel)
   );
 }

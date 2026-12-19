@@ -40,6 +40,9 @@ describe('redditDraftFields', () => {
     delivery: { budgetType: 'daily', placements: ['FEED'], platforms: ['DESKTOP', 'MOBILE_WEB'], expandTargeting: false },
     postOptions: { allowComments: true, displayUrl: 'https://events.example.org', attributionWindow: 'SEVEN_DAY_CLICKS' },
     eventTrackers: [{ type: 'VIEW', url: 'https://px.example.org/v' }],
+    negativeKeywords: ['jobs'],
+    adGroupBudgets: { enabled: true, communitiesUsd: 20 },
+    spendCapUsd: 300,
     editedVariants: [{ headline: 'Edited headline', body: 'Brief body' }, { headline: 'Second' }],
   };
 
@@ -79,6 +82,9 @@ describe('redditDraftFields', () => {
       redditExpandTargeting: false,
       redditPostOptions: { allowComments: true, displayUrl: 'https://events.example.org', attributionWindow: 'SEVEN_DAY_CLICKS' },
       redditEventTrackers: [{ type: 'VIEW', url: 'https://px.example.org/v' }],
+      redditNegativeKeywords: ['jobs'],
+      redditAdGroupBudgets: { enabled: true, communitiesUsd: 20 },
+      redditSpendCapUsd: 300,
       redditEditedVariants: [{ headline: 'Edited headline', body: 'Brief body' }, { headline: 'Second' }],
     });
   });
@@ -362,6 +368,9 @@ describe('redditBriefReset', () => {
       delivery: { budgetType: 'lifetime', placements: ['FEED', 'COMMENTS_PAGE'], platforms: ['DESKTOP', 'MOBILE_NATIVE', 'MOBILE_WEB'], expandTargeting: true },
       postOptions: { allowComments: false, displayUrl: '', attributionWindow: 'SEVEN_DAY_CLICKS_ONE_DAY_VIEW' },
       eventTrackers: [],
+      negativeKeywords: [],
+      adGroupBudgets: { enabled: false, communitiesUsd: null },
+      spendCapUsd: null,
       budgetUsd: DEFAULT_REDDIT_BUDGET_USD,
       variants: [],
       subreddits: [],

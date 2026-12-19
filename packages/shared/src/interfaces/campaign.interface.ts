@@ -48,6 +48,7 @@ import type {
   MONITOR_DATE_RANGE_OPTIONS,
   REDDIT_ATTRIBUTION_WINDOWS,
   REDDIT_EVENT_TRACKER_TYPES,
+  REDDIT_ADGROUP_BUDGET_KEYS,
   REDDIT_BUDGET_TYPES,
   REDDIT_CALL_TO_ACTIONS,
   REDDIT_CONVERSION_EVENTS,
@@ -950,6 +951,12 @@ export interface RedditCreateRefusalInput {
   postOptionsRefusal: string | null;
   /** Why the third-party trackers would be refused (`redditEventTrackersDraftRefusal`, D14), or `null`. */
   eventTrackersRefusal: string | null;
+  /** Why the negative keywords would be refused, or are held while this deployment cannot send them (`redditNegativeKeywordsDraftRefusal`, cs#901), or `null`. */
+  negativeKeywordsRefusal: string | null;
+  /** Why the per-ad-group budgets would be refused, or are held (`redditAdGroupBudgetsDraftRefusal`, cs#902), or `null`. */
+  adGroupBudgetsRefusal: string | null;
+  /** Why the spend cap would be refused, or is held (`redditSpendCapDraftRefusal`, cs#902), or `null`. */
+  spendCapRefusal: string | null;
   /** Why the gender, languages or schedule break campaign-service's rules (`redditDemographicsDraftRefusal`, #6108 row 9), or `null`. */
   demographicsRefusal: string | null;
   /** Why the variants break campaign-service's one ad per variant rules (`redditAdPerVariantRefusal`), or `null`. */
@@ -1056,6 +1063,12 @@ export interface RedditCreateConfigCapabilities {
   eventTrackers: boolean;
   /** D12: `redditConfig.excludedSubCountryGeoTargets`. */
   excludedSubCountryGeo: boolean;
+  /** cs#901: `redditConfig.negativeKeywords`. */
+  negativeKeywords: boolean;
+  /** cs#902: `redditConfig.adGroupBudgets`. */
+  adGroupBudgets: boolean;
+  /** cs#902: `redditConfig.spendCap`. */
+  spendCap: boolean;
 }
 
 /** The three inputs needed to author a promoted post, once a creator has decided to author one. */
@@ -2313,6 +2326,12 @@ export interface CampaignImplementationDraft {
   redditPostOptions?: RedditPostOptionsDraft;
   /** The Reddit third-party trackers (D14), carried only when non-empty and kept whatever the capability says. */
   redditEventTrackers?: RedditEventTracker[];
+  /** The Reddit negative keywords (cs#901), carried only when non-empty and kept whatever the capability says. */
+  redditNegativeKeywords?: string[];
+  /** The Reddit per-ad-group budgets (cs#902), carried only while turned on and kept whatever the capability says. */
+  redditAdGroupBudgets?: RedditAdGroupBudgetsDraft;
+  /** The Reddit campaign spend cap (cs#902), carried only when set and kept whatever the capability says. */
+  redditSpendCapUsd?: number;
   /**
    * The Meta ad image, on the same terms as the Reddit image fields above: a pasted URL, or an
    * upload made for ONE brief (its asset id, file name and brief), plus an upload still in flight
@@ -4315,6 +4334,20 @@ export interface RedditCampaignCreateRequest {
    */
   eventTrackers?: RedditEventTracker[];
   /**
+   * Negative keywords (cs#901): 1 to 60, each `matchType` `Broad`, sent as the excluded keywords of the keyword ad group.
+   * Only on a create with `keywords` and no `subreddits`, none also a keyword. Only while
+   * `CampaignListResult.redditNegativeKeywordsAtCreateEnabled` (`redditNegativeKeywordsRefusal`).
+   */
+  negativeKeywords?: RedditNegativeKeyword[];
+  /**
+   * Per-ad-group budgets (cs#902), turning campaign budget optimization off: `{communities, keywords}` on a create with
+   * both subreddits and keywords, else `{adGroup}`, totalling `budgetUsd`. Never with `attributionWindow`, `schedule` or a
+   * target cost or cost cap. Only while `CampaignListResult.redditAdGroupBudgetsEnabled` (`redditAdGroupBudgetsRefusal`).
+   */
+  adGroupBudgets?: RedditAdGroupBudgets;
+  /** The campaign's spend cap in the ad account's currency (cs#902). Only while `CampaignListResult.redditSpendCapEnabled`. */
+  spendCap?: number;
+  /**
    * Gender, language and dayparting targeting (#6108 row 9, campaign-service #549). `gender` omitted is every gender;
    * `languages` omitted or empty is every language; `schedule` omitted or empty is any time, and otherwise replaces every
    * ad group's schedule (at most `REDDIT_MAX_SCHEDULE_WINDOWS` windows, in the campaign's time zone). Only while
@@ -5238,6 +5271,9 @@ export type RedditDraftSnapshot = Pick<
   | 'redditPostOptions'
   | 'redditExcludedSubCountryGeoTargets'
   | 'redditEventTrackers'
+  | 'redditNegativeKeywords'
+  | 'redditAdGroupBudgets'
+  | 'redditSpendCapUsd'
 >;
 
 /** The Reddit values `redditDraftFields` snapshots into the draft (#5980): the typed fields, the pixel and the image upload slot. */
@@ -5284,6 +5320,12 @@ export interface RedditDraftState {
   postOptions: RedditPostOptionsDraft;
   /** The third-party trackers (D14), kept whatever the capability says. */
   eventTrackers: RedditEventTracker[];
+  /** The negative keywords (cs#901), kept whatever the capability says. */
+  negativeKeywords: string[];
+  /** The per-ad-group budgets (cs#902), kept whatever the capability says. */
+  adGroupBudgets: RedditAdGroupBudgetsDraft;
+  /** The campaign spend cap (cs#902), or `null` for none, kept whatever the capability says. */
+  spendCapUsd: number | null;
   /** The ad variants once the operator edited them (#6108 row 6), else `null`: unedited variants stay the brief's, out of the draft. */
   editedVariants: RedditAdVariant[] | null;
 }
@@ -5331,6 +5373,12 @@ export interface RedditDraftRestore {
   postOptions?: RedditPostOptionsDraft;
   /** The third-party trackers (D14); absent when the draft carries none. */
   eventTrackers?: RedditEventTracker[];
+  /** The negative keywords (cs#901); absent when the draft carries none. */
+  negativeKeywords?: string[];
+  /** The per-ad-group budgets (cs#902); absent when the draft carries none. */
+  adGroupBudgets?: RedditAdGroupBudgetsDraft;
+  /** The campaign spend cap (cs#902); absent when the draft carries none. */
+  spendCapUsd?: number;
   /** The ad variants as edited, set over the brief's seed; absent when the draft carries none. */
   editedVariants?: RedditAdVariant[];
 }
@@ -5371,6 +5419,12 @@ export interface RedditBriefReset extends RedditBriefSeed {
   postOptions: RedditPostOptionsDraft;
   /** No third-party trackers (D14). */
   eventTrackers: RedditEventTracker[];
+  /** No negative keywords (cs#901). */
+  negativeKeywords: string[];
+  /** Per-ad-group budgets off (cs#902). */
+  adGroupBudgets: RedditAdGroupBudgetsDraft;
+  /** No spend cap (cs#902). */
+  spendCapUsd: number | null;
   budgetUsd: number;
 }
 
@@ -5597,6 +5651,49 @@ export type RedditEventTrackerType = (typeof REDDIT_EVENT_TRACKER_TYPES)[number]
 export interface RedditEventTracker {
   type: RedditEventTrackerType;
   url: string;
+}
+
+/** One Reddit negative keyword as a create sends it (cs#901): its text, and always the `Broad` match type. */
+export interface RedditNegativeKeyword {
+  text: string;
+  matchType: string;
+}
+
+/** An `adGroupBudgets` key (`REDDIT_ADGROUP_BUDGET_KEYS`, cs#902). */
+export type RedditAdGroupBudgetKey = (typeof REDDIT_ADGROUP_BUDGET_KEYS)[number];
+
+/** Reddit per-ad-group budgets as a create sends them (cs#902), in the ad account's currency: split keys or `adGroup`. */
+export type RedditAdGroupBudgets = Partial<Record<RedditAdGroupBudgetKey, number>>;
+
+/**
+ * The Implement tab's per-ad-group budgets (cs#902): whether campaign budget optimization is turned off, and the
+ * communities ad group's share of the budget on a split create (the keywords ad group gets the rest); `null` until set.
+ */
+export interface RedditAdGroupBudgetsDraft {
+  enabled: boolean;
+  communitiesUsd: number | null;
+}
+
+/** What decides the per-ad-group budgets a create sends and whether Create is held for them (cs#902). */
+export interface RedditAdGroupBudgetsContext {
+  /** `CampaignListResult.redditAdGroupBudgetsEnabled`: `null` until answered. */
+  enabled: boolean | null;
+  /** Whether the create makes the split Communities and Keywords ad groups (`redditSplitsAdGroups`). */
+  split: boolean;
+  budgetUsd: number;
+}
+
+/** The create choices per-ad-group budgets cannot be sent with (cs#902), as the request carries them. */
+export type RedditAdGroupBudgetsConflictInput = Pick<RedditCampaignCreateRequest, 'attributionWindow' | 'schedule'> & {
+  bidding?: { strategy?: string };
+};
+
+/** The flight a per-ad-group budget must clear Reddit's $5 daily floor over (cs#902), as `redditBudgetFloorWarning` reads it. */
+export interface RedditAdGroupBudgetsFlight {
+  budgetType: RedditBudgetType;
+  startDate: string;
+  endDate: string;
+  nowMs: number;
 }
 
 /** The `redditConfig` keys a Reddit create carries for the delivery choices (#6108 row 5); each omitted at its default. */
@@ -11709,6 +11806,15 @@ export interface CampaignListResult {
    */
   redditEventTrackersEnabled?: boolean;
   redditExcludedSubCountryGeoEnabled?: boolean;
+  /**
+   * Whether a Reddit create may carry `redditConfig.negativeKeywords` (cs#901), `adGroupBudgets` and `spendCap` (cs#902):
+   * the campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_NEGATIVE_KEYWORDS_AT_CREATE`,
+   * `_ADGROUP_BUDGETS` and `_SPEND_CAP`, which follow campaign-service's `REDDIT_NEGATIVE_KEYWORDS_AT_CREATE_ENABLED`,
+   * `REDDIT_ADGROUP_BUDGETS_ENABLED` and `REDDIT_SPEND_CAP_ENABLED`. Optional, so a BFF that predates them reads as unanswered.
+   */
+  redditNegativeKeywordsAtCreateEnabled?: boolean;
+  redditAdGroupBudgetsEnabled?: boolean;
+  redditSpendCapEnabled?: boolean;
   /**
    * Whether a Reddit create that authors its post makes one ad per variant (#6108 row 6): the campaign-service create path
    * AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_PER_VARIANT`, which follows campaign-service's own

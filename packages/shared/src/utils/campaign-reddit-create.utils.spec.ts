@@ -27,6 +27,9 @@ const OFF: RedditCreateConfigCapabilities = {
   attributionWindow: false,
   eventTrackers: false,
   excludedSubCountryGeo: false,
+  negativeKeywords: false,
+  adGroupBudgets: false,
+  spendCap: false,
 };
 
 const ON: RedditCreateConfigCapabilities = {
@@ -49,6 +52,9 @@ const ON: RedditCreateConfigCapabilities = {
   attributionWindow: true,
   eventTrackers: true,
   excludedSubCountryGeo: true,
+  negativeKeywords: true,
+  adGroupBudgets: true,
+  spendCap: true,
 };
 
 const ASSET = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
@@ -72,6 +78,9 @@ const HELD: [string, Record<string, unknown>, string][] = [
   ['a display URL', { displayUrl: 'https://events.example.org' }, 'redditConfig.displayUrl'],
   ['an attribution window', { attributionWindow: 'SEVEN_DAY_CLICKS' }, 'redditConfig.attributionWindow'],
   ['a third-party tracker (D14)', { eventTrackers: [{ type: 'CLICK', url: 'https://t.example.org' }] }, 'redditConfig.eventTrackers'],
+  ['a negative keyword (cs#901)', { keywords: ['kubernetes'], negativeKeywords: [{ text: 'jobs', matchType: 'Broad' }] }, 'redditConfig.negativeKeywords'],
+  ['per-ad-group budgets (cs#902)', { budgetUsd: 50, adGroupBudgets: { adGroup: 50 } }, 'redditConfig.adGroupBudgets'],
+  ['a spend cap (cs#902)', { spendCap: 100 }, 'redditConfig.spendCap'],
   ['a per-campaign pixel', { conversionPixelId: 't2_pixel1' }, 'redditConfig.conversionPixelId'],
 ];
 
