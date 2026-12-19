@@ -67,7 +67,8 @@ describe('buildCreativePerformanceTable', () => {
     expect(buildCreativePerformanceTable(read({ window_start: 'x', window_end: '2027-01-05' })).windowLabel).toBe('x – 2027-01-05 (UTC)');
   });
 
-  it('treats a missing creatives list as empty', () => {
-    expect(buildCreativePerformanceTable(read({ creatives: undefined as never })).rows).toEqual([]);
+  it('refuses a read with no creatives list rather than calling it empty', () => {
+    expect(() => buildCreativePerformanceTable(read({ creatives: undefined as never }))).toThrow();
+    expect(buildCreativePerformanceTable(read({ creatives: [] })).rows).toEqual([]);
   });
 });

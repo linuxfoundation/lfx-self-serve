@@ -22,9 +22,13 @@ import { linkedInCurrencyCode } from './campaign-linkedin-monitor.utils';
  * column names the ad account's currency, or says it was not reported.
  */
 export function buildCreativePerformanceTable(read: CampaignServiceCreativePerformance): CreativePerformanceTable {
+  // An answer of the wrong shape is a failed read, never "no creative delivered", which only a real empty list may say.
+  if (!read || !Array.isArray(read.creatives)) {
+    throw new Error('The creative performance read carried no creatives list');
+  }
   const code = linkedInCurrencyCode(read.currency);
   return {
-    rows: (Array.isArray(read.creatives) ? read.creatives : []).map(creativeRow),
+    rows: read.creatives.map(creativeRow),
     spendLabel: code === null ? 'Spend (currency not reported)' : `Spend (${code})`,
     windowLabel: windowLabel(read.window_start, read.window_end),
   };

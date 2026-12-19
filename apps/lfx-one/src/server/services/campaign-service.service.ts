@@ -4347,12 +4347,13 @@ export class CampaignServiceClient {
         });
       }
     }
-    const query = days === undefined ? '' : `?days=${encodeURIComponent(String(days))}`;
+    // `days` goes in the proxy's query argument, as `getCampaignMetrics` sends `window`: the proxy refuses a path holding `?`.
     return this.microserviceProxy.proxyRequest<CampaignServiceCreativePerformance>(
       req,
       'LFX_V2_CAMPAIGN_SERVICE',
-      `/projects/${encodePathSegment(projectSlug)}/briefs/${encodePathSegment(briefId)}/campaigns/${encodePathSegment(campaignId)}/creative-performance${query}`,
-      'GET'
+      `/projects/${encodePathSegment(projectSlug)}/briefs/${encodePathSegment(briefId)}/campaigns/${encodePathSegment(campaignId)}/creative-performance`,
+      'GET',
+      days === undefined ? undefined : { days }
     );
   }
 

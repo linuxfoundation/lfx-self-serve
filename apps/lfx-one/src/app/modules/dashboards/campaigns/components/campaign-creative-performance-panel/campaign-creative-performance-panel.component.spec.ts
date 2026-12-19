@@ -64,6 +64,13 @@ describe('CampaignCreativePerformancePanelComponent (#7535)', () => {
     expect(el('optimization-creative-performance-table-c-1')).toBeNull();
   });
 
+  it('shows an answer with no creatives list as a failed read, never as no creatives', () => {
+    getCampaignCreativePerformance.mockReturnValue(of({ ...READ, creatives: undefined }));
+    click();
+    expect(el('optimization-creative-performance-error-c-1')).not.toBeNull();
+    expect(el('optimization-creative-performance-empty-c-1')).toBeNull();
+  });
+
   it('on a deployment without the read, says so quietly and withdraws the button, with no error', () => {
     getCampaignCreativePerformance.mockReturnValue(
       throwError(() => new HttpErrorResponse({ status: 404, error: { error: 'Route not found', code: CAMPAIGN_CREATIVE_PERFORMANCE_NOT_SERVED_CODE } }))

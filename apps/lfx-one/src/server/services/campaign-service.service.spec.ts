@@ -8512,8 +8512,8 @@ describe('CampaignServiceClient.getCampaignCreativePerformance (#7535)', () => {
   });
 
   it.each([
-    ['no days, leaving the window to campaign-service', undefined, ''],
-    ['days as a query parameter', 14, '?days=14'],
+    ['no days, leaving the window to campaign-service', undefined, undefined],
+    ['days as a query argument, never in the path (the proxy refuses a path holding ?)', 14, { days: 14 }],
   ])('GETs the encoded per-campaign path with %s', async (_label, days, query) => {
     proxyRequest.mockResolvedValue({ campaign_id: 'c?1', creatives: [] });
 
@@ -8522,8 +8522,9 @@ describe('CampaignServiceClient.getCampaignCreativePerformance (#7535)', () => {
     expect(proxyRequest).toHaveBeenCalledWith(
       req,
       'LFX_V2_CAMPAIGN_SERVICE',
-      `/projects/a%20b/briefs/b%2F1/campaigns/c%3F1/creative-performance${query}`,
-      'GET'
+      '/projects/a%20b/briefs/b%2F1/campaigns/c%3F1/creative-performance',
+      'GET',
+      query
     );
   });
 
