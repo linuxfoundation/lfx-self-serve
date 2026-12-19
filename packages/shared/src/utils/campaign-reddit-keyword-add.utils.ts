@@ -29,15 +29,45 @@ import { redditKeywordAddRefusal, redditKeywordEntry } from './campaign-reddit-k
  */
 
 /**
+ * The code points whose simple-fold orbit the upper/lower walk in {@link redditKeywordFoldKey} gets wrong, each with the
+ * lowest member of its orbit as Go's `unicode.SimpleFold` gives it (Go 1.27, Unicode 17, the version campaign-service
+ * builds with). Found by comparing the walk with Go over every code point:
+ * - dotless `ı` (U+0131) uppercases to `I`, but simple folding keeps it alone;
+ * - `ι`, `Ι` and `ι` (U+1FBE) fold with the combining ypogegrammeni U+0345, which no mapping reaches from them;
+ * - `μ` and `Μ` fold with the micro sign `µ` (U+00B5);
+ * - `ΐ`/`ΰ` (U+1FD3, U+1FE3) fold with U+0390/U+03B0, whose upper cases expand;
+ * - Cyrillic `Ꙋ`/`ꙋ` fold with U+1C88, and `ﬆ` (U+FB06) with `ﬅ` (U+FB05).
+ */
+const REDDIT_KEYWORD_FOLD_EXCEPTIONS: ReadonlyMap<number, number> = new Map([
+  [0x0131, 0x0131],
+  [0x0399, 0x0345],
+  [0x03b9, 0x0345],
+  [0x1fbe, 0x0345],
+  [0x039c, 0x00b5],
+  [0x03bc, 0x00b5],
+  [0x1fd3, 0x0390],
+  [0x1fe3, 0x03b0],
+  [0xa64a, 0x1c88],
+  [0xa64b, 0x1c88],
+  [0xfb06, 0xfb05],
+]);
+
+/**
  * The key campaign-service compares keywords by (`textfold.Key`): each code point replaced by the lowest member of its
  * Unicode simple case-folding orbit, so `σ`, `ς` and `Σ` are one keyword, as are `k`, `K` and the Kelvin sign. JS has
  * no simple folding, so the orbit is reached through single-code-point upper and lower mappings (a mapping that
- * expands, like `ß` to `SS`, is full folding and is skipped, as simple folding skips it).
+ * expands, like `ß` to `SS`, is full folding and is skipped, as simple folding skips it). Those mappings miss a few
+ * orbits; {@link REDDIT_KEYWORD_FOLD_EXCEPTIONS} answers for those code points.
  */
 export function redditKeywordFoldKey(keyword: string): string {
   const single = (s: string): string | null => ([...s].length === 1 ? s : null);
   let out = '';
   for (const ch of keyword) {
+    const exception = REDDIT_KEYWORD_FOLD_EXCEPTIONS.get(ch.codePointAt(0) ?? 0);
+    if (exception !== undefined) {
+      out += String.fromCodePoint(exception);
+      continue;
+    }
     const orbit = [ch];
     for (const next of [single(ch.toUpperCase()), single(ch.toLowerCase())]) {
       if (next === null) continue;

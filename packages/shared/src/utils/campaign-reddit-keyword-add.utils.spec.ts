@@ -170,4 +170,16 @@ describe('redditKeywordAddHeld', () => {
     expect(redditKeywordAddHeld(['k8s'], '\u212A8s')).toBe(true);
     expect(redditKeywordAddHeld(['straße'], 'STRASSE')).toBe(false);
   });
+
+  it('folds the orbits upper and lower case miss, as Go unicode.SimpleFold does (#7504)', () => {
+    // Micro sign and Greek mu are one keyword; dotless ı stays apart from i and I.
+    expect(redditKeywordAddHeld(['\u00B5m'], 'μm')).toBe(true);
+    expect(redditKeywordAddHeld(['ΜM'], '\u00B5m')).toBe(true);
+    expect(redditKeywordAddHeld(['i'], '\u0131')).toBe(false);
+    expect(redditKeywordAddHeld(['I'], '\u0131')).toBe(false);
+    expect(redditKeywordAddHeld(['\u0131'], '\u0131')).toBe(true);
+    // Iota folds with U+0345 and U+1FBE.
+    expect(redditKeywordAddHeld(['ι'], '\u1FBE')).toBe(true);
+    expect(redditKeywordAddHeld(['Ι'], '\u0345')).toBe(true);
+  });
 });
