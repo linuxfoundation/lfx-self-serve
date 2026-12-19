@@ -74,6 +74,8 @@ export function redditDisplayUrlShapeRefusal(value: string): string | null {
   const url = parsedUrl(display);
   if (url === null || url.hostname === '') return 'The display URL must be a full web address, such as https://events.example.org.';
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return 'The display URL must start with http:// or https://.';
+  // `new URL` also reads `http:host` and `https:\\host`, which Go's url.Parse leaves without a host.
+  if (!/^https?:\/\//i.test(display)) return 'The display URL must be a full web address, such as https://events.example.org.';
   if (url.username !== '' || url.password !== '') return 'The display URL must not contain a user name or password.';
   return null;
 }

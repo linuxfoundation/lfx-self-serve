@@ -899,7 +899,7 @@ export interface RedditCreateRefusalInput {
   deliveryRefusal: string | null;
   /** Why the gender, languages or schedule cannot be sent yet (`redditDemographicsBlock`, #6108 row 9), or `null`. */
   demographicsBlock: string | null;
-  /** Why the comments, display URL or attribution window break campaign-service's rules (`redditPostOptionsDraftRefusal`, #7477), or `null`. */
+  /** Why the display URL would be refused: a shape campaign-service rejects, or off the registration URL's domain (`redditPostOptionsDraftRefusal`, #7477); else `null`. */
   postOptionsRefusal: string | null;
   /** Why the gender, languages or schedule break campaign-service's rules (`redditDemographicsDraftRefusal`, #6108 row 9), or `null`. */
   demographicsRefusal: string | null;

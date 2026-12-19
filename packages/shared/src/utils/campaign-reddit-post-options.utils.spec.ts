@@ -40,6 +40,7 @@ describe('redditPostOptionsRefusal', () => {
     ['a relative display URL', { displayUrl: 'events.example.org' }, ALL_ON, 'redditConfig.displayUrl'],
     ['a display URL with credentials', { displayUrl: 'https://u:p@events.example.org' }, ALL_ON, 'redditConfig.displayUrl'],
     ['an ftp display URL', { displayUrl: 'ftp://events.example.org' }, ALL_ON, 'redditConfig.displayUrl'],
+    ['a display URL with no //', { displayUrl: 'http:events.example.org' }, ALL_ON, 'redditConfig.displayUrl'],
     ['a display URL beside a postUrl', { displayUrl: 'https://events.example.org', postUrl: 'https://redd.it/x' }, ALL_ON, 'redditConfig.displayUrl'],
     ['a case variant of displayUrl', { displayURL: 'https://events.example.org' }, ALL_ON, 'redditConfig.displayUrl'],
     ['a window, any case, on conversions', { attributionWindow: ' seven_day_clicks ', objective: 'conversions' }, ALL_ON, null],
@@ -64,6 +65,8 @@ describe('redditDisplayUrlShapeRefusal and redditDisplayUrlOnDestinationDomain',
     ['https', 'https://events.example.org/kubecon', true],
     ['http, trimmed', '  http://events.example.org ', true],
     ['no scheme', 'events.example.org', false],
+    ['scheme without //', 'http:events.example.org', false],
+    ['backslashes after the scheme', 'https:\\\\events.example.org', false],
     ['over 2048 characters', `https://events.example.org/${'a'.repeat(2048)}`, false],
   ])('shape: %s', (_name, value, ok) => {
     expect(redditDisplayUrlShapeRefusal(value) === null).toBe(ok);

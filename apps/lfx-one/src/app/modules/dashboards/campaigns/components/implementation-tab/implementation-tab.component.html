@@ -6871,8 +6871,6 @@
               </div>
             }
 
-            <!-- A video post from stored assets (#6108 row 8): only while this deployment sends one
-                 (LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_VIDEO); picked from, and uploaded into, the brief's library. -->
             <!-- Comments, display URL and attribution window (#7477), each only where offered; every control starts on
                  campaign-service's default, which the request leaves out. -->
             <lfx-reddit-post-options
@@ -6882,6 +6880,8 @@
               [postOptions]="redditPostOptions()"
               (postOptionsChange)="onRedditPostOptionsChange($event)"
               data-testid="implementation-reddit-post-options" />
+            <!-- A video post from stored assets (#6108 row 8): only while this deployment sends one
+                 (LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_VIDEO); picked from, and uploaded into, the brief's library. -->
             @if (redditVideoAvailable()) {
               <lfx-reddit-video-post
                 [videoPost]="redditVideoPost()"
