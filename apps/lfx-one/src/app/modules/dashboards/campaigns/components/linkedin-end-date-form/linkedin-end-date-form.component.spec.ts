@@ -66,6 +66,8 @@ describe('LinkedInEndDateFormComponent', () => {
     expect(q('optimization-campaign-li-end-date-retry-advice-c-1')!.textContent).toContain(LINKEDIN_SCHEDULE_UPDATE_VERIFY_ADVICE);
     const retryButton = (): HTMLButtonElement => q('optimization-campaign-li-end-date-retry-c-1')!.querySelector('button') as HTMLButtonElement;
     expect(retryButton().getAttribute('aria-describedby')).toBe('campaign-li-end-date-retry-advice-c-1');
+    // Its accessible name starts with the visible label, so voice control can say "Retry 2020-01-01" (#7478).
+    expect(retryButton().getAttribute('aria-label')).toBe('Retry 2020-01-01, the unconfirmed end date for KubeCon EU');
     fixture.componentRef.setInput('outcome', { state: 'unconfirmed', message: `Not confirmed. ${LINKEDIN_SCHEDULE_UPDATE_VERIFY_ADVICE}` });
     fixture.detectChanges();
     expect(q('optimization-campaign-li-end-date-retry-advice-c-1')).toBeNull();
