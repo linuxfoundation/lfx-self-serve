@@ -153,6 +153,25 @@ describe('PlatformAudienceComponent', () => {
 
     expect(getPlatformAudience).toHaveBeenLastCalledWith('tlf', 'reddit-ads', 'last_30_days', ['date']);
     expect(q('platform-audience-breakdown-trend')!.getAttribute('aria-pressed')).toBe('true');
+    expect(q('platform-audience-breakdown-ads')).toBeNull();
+  });
+
+  it('offers Reddit results by ad group and by ad only when the read says this deployment has them (#7494)', () => {
+    getPlatformAudience.mockReturnValue(
+      of({
+        window: 'last_30_days',
+        bucket_count: 1,
+        adResultsEnabled: true,
+        buckets: [{ dimension: 'ad_group', value: '142154364526', impressions: 10, clicks: 1, cost_micros: 0, ctr: 0.1 }],
+      })
+    );
+    render('reddit-ads', 'Reddit');
+
+    q('platform-audience-breakdown-ads')!.click();
+    fixture.detectChanges();
+
+    expect(getPlatformAudience).toHaveBeenLastCalledWith('tlf', 'reddit-ads', 'last_30_days', ['ad_group', 'ad']);
+    expect(q('platform-audience-section-ad_group')!.textContent).toContain('142154364526');
   });
 
   it('states a 409 (Reddit mixed provenance, a campaign cap or a malformed id: campaign-service does not say which) with every cause and both remedies', () => {

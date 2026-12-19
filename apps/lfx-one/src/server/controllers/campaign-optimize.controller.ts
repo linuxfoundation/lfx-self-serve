@@ -4,6 +4,8 @@
 import {
   ADOPT_PLATFORM_CAMPAIGN_ID_PATTERN,
   CAMPAIGN_ADOPT_PLATFORMS,
+  CAMPAIGN_AUDIENCE_NOT_ENABLED_CODE,
+  CAMPAIGN_AUDIENCE_NOT_ENABLED_MESSAGE,
   CAMPAIGN_AUDIENCE_PLATFORMS_PENDING_UPSTREAM,
   CAMPAIGN_AUDIENCE_WINDOWS,
   CAMPAIGN_ETAG_HEADER_PATTERN,
@@ -34,10 +36,10 @@ import type {
   MetaAdSetStatusRequest,
   RedditKeywordsWindow,
 } from '@lfx-one/shared/interfaces';
-import { redditAudienceDimensionsFromQuery } from '@lfx-one/shared/utils/campaign-reddit-audience.utils';
+import { redditAudienceDimensionsFromQuery, redditAudienceReadsAdResults } from '@lfx-one/shared/utils/campaign-reddit-audience.utils';
 import type { NextFunction, Request, Response } from 'express';
 
-import { ResourceNotFoundError, ServiceValidationError } from '../errors';
+import { InvalidRequestError, ResourceNotFoundError, ServiceValidationError } from '../errors';
 import { isServerFeatureEnabled, ServerFeatureFlag } from '../helpers/server-feature-flag.helper';
 import { toRedditKeywordMetricsResponse } from '../services/campaign-insights-mapper';
 import { CampaignOptimizeService } from '../services/campaign-optimize.service';
@@ -96,12 +98,26 @@ export class CampaignOptimizeController {
       next(fieldError('dimensions', 'dimensions must be 1 to 3 distinct Reddit audience breakdowns', operation, req));
       return;
     }
+    // Results by ad group and by ad (#7494) only where this deployment reads them; the panel does not offer them otherwise.
+    // Refused with campaign-service's own "not enabled" code, so a panel served by a pod with the flag off during a
+    // rollout says the read is not enabled rather than offering a retry that cannot help.
+    const adResultsEnabled = platform === 'reddit-ads' && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditAdResults);
+    if (!adResultsEnabled && redditAudienceReadsAdResults(dimensions)) {
+      next(
+        new InvalidRequestError(CAMPAIGN_AUDIENCE_NOT_ENABLED_MESSAGE, CAMPAIGN_AUDIENCE_NOT_ENABLED_CODE, {
+          operation,
+          service: 'campaign_optimize_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
 
     const startTime = logger.startOperation(req, operation, { platform, window, dimensions });
     try {
       const data = await this.optimizeService.getPlatformAudience(req, projectSlug, platform, window, dimensions);
       logger.success(req, operation, startTime, { platform, buckets: data.bucket_count });
-      res.json(data);
+      res.json(platform === 'reddit-ads' ? { ...data, adResultsEnabled } : data);
     } catch (error) {
       next(error);
     }

@@ -13,6 +13,7 @@ import {
 } from '@lfx-one/shared/constants';
 import type {
   CampaignServicePlatformAudienceMap,
+  CampaignServiceRedditAdsAudience,
   PlatformAudienceErrorKind,
   PlatformAudiencePanelPlatform,
   PlatformAudienceView,
@@ -20,7 +21,7 @@ import type {
   RedditAudienceBreakdown,
   RedditAudienceBreakdownOption,
 } from '@lfx-one/shared/interfaces';
-import { linkedInSpendUnit, redditAudienceBreakdownDimensions, toPlatformAudienceView } from '@lfx-one/shared/utils';
+import { linkedInSpendUnit, redditAudienceBreakdownDimensions, redditAudienceBreakdownOptions, toPlatformAudienceView } from '@lfx-one/shared/utils';
 import { ButtonComponent } from '@components/button/button.component';
 import { CampaignService } from '@services/campaign.service';
 import { platformAudienceErrorKind, platformAudienceErrorMessage } from '@shared/utils/campaign-audience-error.utils';
@@ -59,6 +60,8 @@ export class PlatformAudienceComponent {
   protected readonly errorKind = signal<PlatformAudienceErrorKind | null>(null);
   /** The Reddit breakdown set the operator picked (#866, #879); the first is campaign-service's default. */
   protected readonly pickedBreakdown = signal<RedditAudienceBreakdown>(REDDIT_AUDIENCE_BREAKDOWN_OPTIONS[0].value);
+  /** Whether a Reddit read said this deployment reads results by ad group and by ad (#7494); kept across reads. */
+  protected readonly redditAdResultsEnabled = signal(false);
   /** Bumped by Refresh and Retry. */
   protected readonly reloadToken = signal(0);
   protected readonly data = signal<CampaignServicePlatformAudienceMap[PlatformAudiencePanelPlatform] | null>(null);
@@ -67,9 +70,9 @@ export class PlatformAudienceComponent {
 
   protected readonly windowOptions: Signal<readonly PlatformAudienceWindowOption[]> = computed(() => PLATFORM_AUDIENCE_WINDOW_OPTIONS[this.platform()]);
   protected readonly selectedWindow: Signal<string> = computed(() => this.pickedWindow() ?? PLATFORM_AUDIENCE_DEFAULT_WINDOWS[this.platform()]);
-  /** Reddit alone reads breakdowns on request (#866, #879); other platforms offer no choice. */
+  /** Reddit alone reads breakdowns on request (#866, #879, #7494); other platforms offer no choice. */
   protected readonly breakdownOptions: Signal<readonly RedditAudienceBreakdownOption[]> = computed(() =>
-    this.platform() === 'reddit-ads' ? REDDIT_AUDIENCE_BREAKDOWN_OPTIONS : []
+    this.platform() === 'reddit-ads' ? redditAudienceBreakdownOptions(this.redditAdResultsEnabled()) : []
   );
   protected readonly selectedDimensions: Signal<readonly string[]> = computed(() =>
     this.platform() === 'reddit-ads' ? redditAudienceBreakdownDimensions(this.pickedBreakdown()) : []
@@ -145,6 +148,9 @@ export class PlatformAudienceComponent {
         takeUntilDestroyed()
       )
       .subscribe(({ data, kind }) => {
+        if (data !== null && this.platform() === 'reddit-ads') {
+          this.redditAdResultsEnabled.set((data as CampaignServiceRedditAdsAudience).adResultsEnabled === true);
+        }
         this.data.set(data);
         this.errorKind.set(kind);
         this.state.set(data !== null ? 'loaded' : 'error');
