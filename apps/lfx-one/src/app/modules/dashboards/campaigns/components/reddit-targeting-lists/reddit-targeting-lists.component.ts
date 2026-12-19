@@ -4,7 +4,7 @@
 import { Component, computed, input, model, signal, Signal } from '@angular/core';
 import { REDDIT_TARGETING_LIST_LIMITS, REDDIT_TARGETING_LISTS } from '@lfx-one/shared/constants';
 import type { RedditTargetingListKey, RedditTargetingListState, RedditTargetingListsDraft, RedditTargetingSearchChoice } from '@lfx-one/shared/interfaces';
-import { redditTargetingListAddRefusal, redditTargetingListEntry, redditTargetingListHeld } from '@lfx-one/shared/utils';
+import { redditTargetingListAddRefusal, redditTargetingListEntry, redditTargetingListHeld, redditTargetingListHeldEntry } from '@lfx-one/shared/utils';
 import { UiComboboxComponent } from '@shared/uikit/combobox/combobox.component';
 
 import { RedditTargetingSearchComponent } from '../reddit-targeting-search/reddit-targeting-search.component';
@@ -54,9 +54,14 @@ export class RedditTargetingListsComponent {
     box.writeValue(null);
   }
 
-  /** Adds an interest picked from the search under the same rules, keeping its label for the chip. */
+  /**
+   * Adds an interest picked from the search under the same rules, keeping its label for the chip. The label is keyed by
+   * the entry the list holds, which may differ in case from the search's id (`redditTargetingListHeldEntry`).
+   */
   protected onPick(choice: RedditTargetingSearchChoice): void {
-    if (this.add('interests', choice.entry)) this.names.update((names) => ({ ...names, [choice.entry]: choice.label }));
+    if (!this.add('interests', choice.entry)) return;
+    const held = redditTargetingListHeldEntry(this.lists().interests, 'interests', choice.entry) ?? choice.entry;
+    this.names.update((names) => ({ ...names, [held]: choice.label }));
   }
 
   protected onRemove(key: RedditTargetingListKey, entry: string): void {
