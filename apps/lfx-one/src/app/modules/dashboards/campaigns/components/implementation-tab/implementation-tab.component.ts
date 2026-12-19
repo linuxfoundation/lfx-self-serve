@@ -983,6 +983,7 @@ import {
   googleCountdownHeadlineWidth,
   googleCountdownPayload,
   googleCountdownRefusal,
+  googleCountdownWindowWarning,
 } from '@lfx-one/shared/utils/campaign-google-countdown.utils';
 import { googleDemandGenVideoSeedSource } from '@lfx-one/shared/utils/campaign-google-demand-gen-video-seed.utils';
 import { googleBriefBusinessNames } from '@lfx-one/shared/utils/campaign-google-business-name.utils';
@@ -2862,16 +2863,22 @@ export class ImplementationTabComponent implements OnInit {
    */
   protected readonly googleCountdownDaysText = signal<string>('');
   /**
-   * Reset whenever the days box is removed or re-shown (the countdown turned off, or Search left), because the box
-   * is then rebuilt from `googleCountdownDaysText`, so half-typed text no longer on screen never holds Create.
+   * The days box that last reported half-typed text, or `null`. Reset whenever the box is removed or re-shown (the
+   * countdown turned off, or Search left), and counted only while that same element is the one on screen
+   * (`googleCountdownDaysInput`): Angular rebuilds the box from `googleCountdownDaysText`, so half-typed text no
+   * longer on screen never holds Create, even when nothing read this while the box was gone.
    */
-  private readonly googleCountdownDaysBad = linkedSignal<boolean, boolean>({
+  private readonly googleCountdownDaysBadInput = linkedSignal<boolean, EventTarget | null>({
     source: () => this.googleCountdownShown() && this.googleCountdownOn(),
-    computation: () => false,
+    computation: () => null,
   });
+  private readonly googleCountdownDaysInput = viewChild<ElementRef<HTMLInputElement>>('countdownDays');
   /** The days before the event: `null` for blank (the default), `NaN` for a box that is not a number. */
   private readonly googleCountdownDaysBefore = computed<number | null>(() => {
-    if (this.googleCountdownDaysBad()) return Number.NaN;
+    const bad = this.googleCountdownDaysBadInput();
+    // With no rendered box (a template-free state test) the report stands; with one, only for that same element.
+    const shown = this.googleCountdownDaysInput()?.nativeElement;
+    if (bad !== null && (shown === undefined || shown === bad)) return Number.NaN;
     const text = this.googleCountdownDaysText();
     return text === '' ? null : Number(text);
   });
@@ -6737,6 +6744,17 @@ export class ImplementationTabComponent implements OnInit {
       ? googleCountdownPayload(this.googleCountdownOn(), this.googleCountdownDate(), this.googleCountdownText(), daysBefore)
       : null;
   });
+  /**
+   * A note, never holding Create, when the campaign ends before the countdown first shows (`googleCountdownWindowWarning`).
+   * Read through `campaignFormRevision` because the end date is a form control.
+   */
+  protected readonly googleCountdownWindowWarning: Signal<string | null> = computed(() => {
+    const request = this.googleCountdownRequest();
+    if (request === null) return null;
+    void this.campaignFormRevision();
+    const end = this.campaignForm.get('endDate')?.value;
+    return googleCountdownWindowWarning(request.eventStartDate, request.daysBefore ?? null, typeof end === 'string' ? end : '');
+  });
   /** The shared countdown refusal, or `null`; `canSubmit` blocks on it (`initGoogleCountdownError`). */
   protected readonly googleCountdownError: Signal<string | null> = this.initGoogleCountdownError();
   /**
@@ -7673,10 +7691,10 @@ export class ImplementationTabComponent implements OnInit {
     const input = event.target as HTMLInputElement;
     // Half-typed text such as `1e` or `-` reads as `''`: held as not a number, and the text left as typed.
     if (input.validity?.badInput) {
-      this.googleCountdownDaysBad.set(true);
+      this.googleCountdownDaysBadInput.set(input);
       return;
     }
-    this.googleCountdownDaysBad.set(false);
+    this.googleCountdownDaysBadInput.set(null);
     this.googleCountdownDaysText.set(input.value.trim());
   }
 

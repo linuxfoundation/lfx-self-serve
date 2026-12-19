@@ -8,6 +8,7 @@ import {
   googleCountdownHeadlineWidth,
   googleCountdownPayload,
   googleCountdownRefusal,
+  googleCountdownWindowWarning,
   googleCountdownWire,
 } from './campaign-google-countdown.utils';
 
@@ -132,5 +133,21 @@ describe('googleCountdownWire', () => {
     expect(googleCountdownWire(null)).toBeNull();
     // Explicit defaults are left out, as the tab's payload leaves them out: the same request either way.
     expect(googleCountdownWire({ eventStartDate: '2027-03-10', text: 'Starts in {COUNTDOWN}', daysBefore: 5 })).toEqual({ eventStartDate: '2027-03-10' });
+  });
+});
+
+describe('googleCountdownWindowWarning', () => {
+  it.each<[string, string, number | null, string, string | null]>([
+    ['ends before the default window', '2027-03-23', null, '2027-03-10', 'first shows on 2027-03-18'],
+    ['ends the day the window opens', '2027-03-23', null, '2027-03-18', null],
+    ['ends the day before it opens', '2027-03-23', 5, '2027-03-17', 'first shows on 2027-03-18'],
+    ['a longer lead reaches it', '2027-03-23', 14, '2027-03-10', null],
+    ['window across a month', '2027-03-02', 5, '2027-02-20', 'first shows on 2027-02-25'],
+    ['no end date yet', '2027-03-23', null, '', null],
+    ['bad lead left to the refusal', '2027-03-23', Number.NaN, '2027-03-10', null],
+  ])('%s', (_, start, days, end, want) => {
+    const got = googleCountdownWindowWarning(start, days, end);
+    if (want === null) expect(got).toBeNull();
+    else expect(got).toContain(want);
   });
 });

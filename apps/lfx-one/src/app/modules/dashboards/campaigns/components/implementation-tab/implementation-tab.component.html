@@ -3278,6 +3278,7 @@
                     data-testid="implementation-countdown-date" />
                   <label class="flex items-center gap-2" for="implementation-countdown-days">Start showing</label>
                   <input
+                    #countdownDays
                     id="implementation-countdown-days"
                     type="number"
                     min="1"
@@ -3291,6 +3292,8 @@
                 </div>
                 @if (googleCountdownError(); as message) {
                   <p role="alert" class="text-xs text-red-600" data-testid="implementation-countdown-error">{{ message }}</p>
+                } @else if (googleCountdownWindowWarning(); as note) {
+                  <p class="text-xs text-amber-700" data-testid="implementation-countdown-window-warning">{{ note }}</p>
                 }
               }
             </div>

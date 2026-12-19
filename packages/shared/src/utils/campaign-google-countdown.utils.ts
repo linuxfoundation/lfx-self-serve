@@ -170,3 +170,21 @@ export function googleCountdownWire(countdown: unknown): GoogleHeadlineCountdown
   if (c['global'] === true) out.global = true;
   return out;
 }
+
+/**
+ * A non-blocking note when the campaign ends before the countdown first shows, or `null`. Google Ads shows the
+ * countdown headline only from `daysBefore` days before the event (default 5), so a campaign whose end date (`YYYY-MM-DD`)
+ * falls before that never serves it. Anything not a valid date, or a lead that is not a whole number of days, gives no note:
+ * `googleCountdownRefusal` names those.
+ */
+export function googleCountdownWindowWarning(eventStartDate: string, daysBefore: number | null, campaignEndDate: string): string | null {
+  const start = googleAdsTrimSpace(eventStartDate);
+  const end = googleAdsTrimSpace(campaignEndDate);
+  if (!ISO_DATE.test(start) || !isCalendarDate(start) || !ISO_DATE.test(end) || !isCalendarDate(end)) return null;
+  const days = daysBefore ?? GOOGLE_COUNTDOWN_DEFAULT_DAYS_BEFORE;
+  if (!Number.isSafeInteger(days) || days < 1) return null;
+  const [y, m, d] = start.split('-').map(Number);
+  const firstShown = new Date(Date.UTC(y, m - 1, d - days)).toISOString().slice(0, 10);
+  if (end >= firstShown) return null;
+  return `The campaign ends on ${end}, before the countdown first shows on ${firstShown} (${days} days before ${start}), so Google Ads will never show the countdown headline. Extend the campaign or show the countdown earlier.`;
+}
