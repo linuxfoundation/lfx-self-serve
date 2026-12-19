@@ -896,6 +896,53 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     expect(sent).not.toHaveProperty('allowComments');
   });
 
+  // Negative keywords (cs#901), per-ad-group budgets and the spend cap (cs#902): the rules are in
+  // `campaign-reddit-negative-keywords.utils.spec.ts`, `campaign-reddit-adgroup-budgets.utils.spec.ts` and
+  // `campaign-reddit-spend-cap.utils.spec.ts`; this tests the wiring, driven through each editor's binding.
+  it('carries negative keywords, per-ad-group budgets and a spend cap through a tab round-trip and into the request', async () => {
+    const mountWithBudgets = async (
+      draft: CampaignImplementationDraft | null
+    ): Promise<{ fixture: ComponentFixture<ImplementationTabComponent>; latest: () => CampaignImplementationDraft | null }> => {
+      const mounted = await mount(draft);
+      // Targeting resolution makes the communities editable, so the test can clear them: negatives need a create without any.
+      for (const name of ['redditNegativeKeywordsEnabled', 'redditAdGroupBudgetsEnabled', 'redditSpendCapEnabled', 'redditTargetingResolutionEnabled'])
+        mounted.fixture.componentRef.setInput(name, true);
+      at(mounted.fixture).selectedPlatforms.set(['reddit-ads']);
+      mounted.fixture.detectChanges();
+      await mounted.fixture.whenStable();
+      return mounted;
+    };
+    const first = await mountWithBudgets(null);
+    first.fixture.debugElement.query(By.css('lfx-reddit-targeting-lists')).triggerEventHandler('listsChange', { subreddits: [], interests: [] });
+    first.fixture.debugElement.query(By.css('lfx-reddit-keywords')).triggerEventHandler('keywordsChange', ['kubernetes']);
+    first.fixture.detectChanges();
+    first.fixture.debugElement.query(By.css('lfx-reddit-negative-keywords')).triggerEventHandler('negativesChange', ['jobs']);
+    const options = first.fixture.debugElement.query(By.css('lfx-reddit-budget-options'));
+    options.triggerEventHandler('adGroupBudgetsChange', { enabled: true, communitiesUsd: null });
+    options.triggerEventHandler('spendCapUsdChange', 900);
+    first.fixture.detectChanges();
+    const draft = first.latest();
+    first.fixture.destroy();
+
+    const second = await mountWithBudgets(draft);
+    // Flag off: the control hides behind a notice, and the held value holds Create rather than being dropped.
+    makeSubmittable(second.fixture);
+    second.fixture.componentRef.setInput('redditSpendCapEnabled', false);
+    second.fixture.detectChanges();
+    expect(second.fixture.nativeElement.querySelector('[data-testid="reddit-budget-options-spend-cap-held"]')).not.toBeNull();
+    expect(at(second.fixture).createBlockedReason()).toContain('spend cap');
+    second.fixture.componentRef.setInput('redditSpendCapEnabled', true);
+
+    const sent = submitReddit(second.fixture);
+    expect(sent).toMatchObject({
+      subreddits: [],
+      keywords: ['kubernetes'],
+      negativeKeywords: [{ text: 'jobs', matchType: 'Broad' }],
+      adGroupBudgets: { adGroup: sent['budgetUsd'] },
+      spendCap: 900,
+    });
+  });
+
   // Editable Reddit ad variants (#6108 row 6): the rules are in `campaign-reddit-ad-variants.utils.spec.ts`; this tests the
   // wiring, driven through the editor's binding so a handler that never emits fails here.
   async function mountWithAdPerVariant(

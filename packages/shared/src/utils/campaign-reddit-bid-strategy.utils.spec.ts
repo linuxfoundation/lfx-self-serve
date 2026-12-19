@@ -120,6 +120,9 @@ describe('the create route (redditCreateConfigRefusal)', () => {
     attributionWindow: false,
     eventTrackers: false,
     excludedSubCountryGeo: false,
+    negativeKeywords: false,
+    adGroupBudgets: false,
+    spendCap: false,
   });
 
   it.each<[string, boolean, string | null]>([

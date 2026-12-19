@@ -8,7 +8,9 @@ import {
   DEFAULT_REDDIT_DELIVERY,
   DEFAULT_REDDIT_OBJECTIVE,
   DEFAULT_REDDIT_POST_OPTIONS,
+  DEFAULT_REDDIT_ADGROUP_BUDGETS,
   DEFAULT_REDDIT_TARGETING_EXCLUSIONS,
+  REDDIT_SPEND_CAP_UNREADABLE,
 } from '../constants/campaign.constants';
 import type {
   CampaignBriefOutput,
@@ -27,6 +29,7 @@ import { redditDeliveryDraftFields, redditDeliveryFromDraft } from './campaign-r
 import { emptyRedditDemographicsDraft, redditDemographicsFromDraft, redditDemographicsHeld } from './campaign-reddit-demographics.utils';
 import { redditGeoTargetsFromDraft } from './campaign-reddit-geo-targets.utils';
 import { redditPostOptionsFromDraft, redditPostOptionsHeld } from './campaign-reddit-post-options.utils';
+import { redditAdGroupBudgetsFromDraft, redditNegativeKeywordsFromDraft, redditSpendCapFromDraft } from './campaign-reddit-create-controls-draft.utils';
 import { redditEventTrackersFromDraft } from './campaign-reddit-event-trackers.utils';
 import { redditExcludedSubCountryGeoFromDraft } from './campaign-reddit-subcountry-exclusions.utils';
 import { redditSubCountryGeoFromDraft } from './campaign-reddit-subcountry-geo.utils';
@@ -105,6 +108,11 @@ export function redditDraftFields(state: RedditDraftState): RedditDraftSnapshot 
     // Only once one differs from its default (#7477), so a draft that never used them is unchanged.
     ...(redditPostOptionsHeld(state.postOptions) ? { redditPostOptions: { ...state.postOptions } } : {}),
     ...(state.eventTrackers.length > 0 ? { redditEventTrackers: state.eventTrackers.map((tracker) => ({ ...tracker })) } : {}),
+    // Only once used (cs#901, cs#902), so a draft that never used them is unchanged.
+    ...(state.negativeKeywords.length > 0 ? { redditNegativeKeywords: [...state.negativeKeywords] } : {}),
+    ...(state.adGroupBudgets.enabled ? { redditAdGroupBudgets: { ...state.adGroupBudgets } } : {}),
+    // A box holding text that is not a number is kept as held, never as no cap: only clearing the box removes the cap.
+    ...(state.spendCapUsd === null ? {} : { redditSpendCapUsd: Number.isFinite(state.spendCapUsd) ? state.spendCapUsd : REDDIT_SPEND_CAP_UNREADABLE }),
     ...(state.editedVariants ? { redditEditedVariants: state.editedVariants.map((variant) => ({ ...variant })) } : {}),
   };
 }
@@ -187,6 +195,12 @@ export function redditDraftRestore(draft: RedditDraftSnapshot): RedditDraftResto
   if (postOptions !== undefined) restore.postOptions = postOptions;
   const eventTrackers = redditEventTrackersFromDraft(draft.redditEventTrackers);
   if (eventTrackers !== undefined) restore.eventTrackers = eventTrackers;
+  const negativeKeywords = redditNegativeKeywordsFromDraft(draft.redditNegativeKeywords);
+  if (negativeKeywords !== undefined) restore.negativeKeywords = negativeKeywords;
+  const adGroupBudgets = redditAdGroupBudgetsFromDraft(draft.redditAdGroupBudgets);
+  if (adGroupBudgets !== undefined) restore.adGroupBudgets = adGroupBudgets;
+  const spendCapUsd = redditSpendCapFromDraft(draft.redditSpendCapUsd);
+  if (spendCapUsd !== undefined) restore.spendCapUsd = spendCapUsd;
   const editedVariants = redditAdVariantsFromDraft(draft.redditEditedVariants);
   if (editedVariants !== undefined) restore.editedVariants = editedVariants;
   return restore;
@@ -230,6 +244,9 @@ export function redditBriefReset(): RedditBriefReset {
     },
     postOptions: { ...DEFAULT_REDDIT_POST_OPTIONS },
     eventTrackers: [],
+    negativeKeywords: [],
+    adGroupBudgets: { ...DEFAULT_REDDIT_ADGROUP_BUDGETS },
+    spendCapUsd: null,
     budgetUsd: DEFAULT_REDDIT_BUDGET_USD,
     variants: [],
     subreddits: [],

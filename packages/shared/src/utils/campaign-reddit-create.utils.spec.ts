@@ -27,6 +27,9 @@ const OFF: RedditCreateConfigCapabilities = {
   attributionWindow: false,
   eventTrackers: false,
   excludedSubCountryGeo: false,
+  negativeKeywords: false,
+  adGroupBudgets: false,
+  spendCap: false,
 };
 
 const ON: RedditCreateConfigCapabilities = {
@@ -49,6 +52,9 @@ const ON: RedditCreateConfigCapabilities = {
   attributionWindow: true,
   eventTrackers: true,
   excludedSubCountryGeo: true,
+  negativeKeywords: true,
+  adGroupBudgets: true,
+  spendCap: true,
 };
 
 const ASSET = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
@@ -72,6 +78,9 @@ const HELD: [string, Record<string, unknown>, string][] = [
   ['a display URL', { displayUrl: 'https://events.example.org' }, 'redditConfig.displayUrl'],
   ['an attribution window', { attributionWindow: 'SEVEN_DAY_CLICKS' }, 'redditConfig.attributionWindow'],
   ['a third-party tracker (D14)', { eventTrackers: [{ type: 'CLICK', url: 'https://t.example.org' }] }, 'redditConfig.eventTrackers'],
+  ['a negative keyword (cs#901)', { keywords: ['kubernetes'], negativeKeywords: [{ text: 'jobs', matchType: 'Broad' }] }, 'redditConfig.negativeKeywords'],
+  ['per-ad-group budgets (cs#902)', { budgetUsd: 50, adGroupBudgets: { adGroup: 50 } }, 'redditConfig.adGroupBudgets'],
+  ['a spend cap (cs#902)', { spendCap: 100 }, 'redditConfig.spendCap'],
   ['a per-campaign pixel', { conversionPixelId: 't2_pixel1' }, 'redditConfig.conversionPixelId'],
 ];
 
@@ -95,8 +104,70 @@ describe('redditCreateConfigRefusal', () => {
     ['a gender before a budget type', { gender: 'FEMALE', budgetType: 'daily' }, 'redditConfig.gender'],
     ['bidding before a conversion event', { bidding: null, objective: 'conversions', conversionEvent: 'LEAD' }, 'redditConfig.bidding'],
     ['an uploaded image before a pixel', { imageAssetId: ASSET, conversionPixelId: 't2_pixel1' }, 'redditConfig.imageAssetId'],
+    // cs#902: the ad-group budgets and spend cap right after the budget type, before the video.
+    ['a budget type before ad-group budgets', { budgetType: 'daily', adGroupBudgets: { adGroup: 50 } }, 'redditConfig.budgetType'],
+    ['ad-group budgets before a spend cap', { adGroupBudgets: { adGroup: 50 }, spendCap: 100 }, 'redditConfig.adGroupBudgets'],
+    ['a spend cap before a video', { spendCap: 100, videoAssetId: ASSET }, 'redditConfig.spendCap'],
+    // campaign-service's PreflightCreate (reddit_asset.go): the attribution window and display URL right after the
+    // conversion event, then the trackers, all before the targeting, the budgets and the spend cap.
+    [
+      'a conversion event before an attribution window',
+      { objective: 'conversions', conversionEvent: 'LEAD', attributionWindow: 'SEVEN_DAY_CLICKS' },
+      'redditConfig.conversionEvent',
+    ],
+    [
+      'an attribution window before a display URL',
+      { attributionWindow: 'SEVEN_DAY_CLICKS', displayUrl: 'https://e.example.org' },
+      'redditConfig.attributionWindow',
+    ],
+    [
+      'a display URL before trackers',
+      { displayUrl: 'https://e.example.org', eventTrackers: [{ type: 'CLICK', url: 'https://t.example.org' }] },
+      'redditConfig.displayUrl',
+    ],
+    [
+      'trackers before custom audiences',
+      { eventTrackers: [{ type: 'CLICK', url: 'https://t.example.org' }], customAudienceIds: ['t2_a'] },
+      'redditConfig.eventTrackers',
+    ],
+    [
+      'an attribution window before ad-group budgets',
+      { attributionWindow: 'SEVEN_DAY_CLICKS', adGroupBudgets: { adGroup: 50 } },
+      'redditConfig.attributionWindow',
+    ],
+    ['an attribution window before a spend cap', { attributionWindow: 'SEVEN_DAY_CLICKS', spendCap: 100 }, 'redditConfig.attributionWindow'],
+    // cs#901: the negatives' shape among the raw shape checks, their rules after the sub-country exclusions.
+    [
+      'a mistyped negative list before a conversion event',
+      { objective: 'conversions', conversionEvent: 'LEAD', negativeKeywords: null },
+      'redditConfig.negativeKeywords',
+    ],
+    [
+      'excluded regions before negative keywords',
+      { excludedSubCountryGeoTargets: ['US-CA'], keywords: ['k'], negativeKeywords: [{ text: 'j', matchType: 'Broad' }] },
+      'redditConfig.excludedSubCountryGeoTargets',
+    ],
+    [
+      'negative keywords before placements',
+      { keywords: ['k'], negativeKeywords: [{ text: 'j', matchType: 'Broad' }], placements: ['FEED'] },
+      'redditConfig.negativeKeywords',
+    ],
+    [
+      'negative keywords before a spend cap',
+      { keywords: ['k'], negativeKeywords: [{ text: 'j', matchType: 'Broad' }], spendCap: 100 },
+      'redditConfig.negativeKeywords',
+    ],
+    // #7477: comments between the placements and the gender.
+    ['placements before comments', { placements: ['FEED'], allowComments: true }, 'redditConfig.placements'],
+    ['comments before a gender', { allowComments: true, gender: 'FEMALE' }, 'redditConfig.allowComments'],
   ])('keeps campaign-service order: %s', (_name, config, field) => {
     expect(redditCreateConfigRefusal(['reddit-ads'], { budgetUsd: 50, ...config }, OFF)?.field).toBe(field);
+  });
+
+  // cs#902 review: a mistyped attribution window beside ad-group budgets is the window's 400, never a throw (500).
+  it('refuses an attribution window that is not text beside ad-group budgets, with every flag on', () => {
+    const config = { budgetUsd: 100, adGroupBudgets: { adGroup: 100 }, attributionWindow: 7 };
+    expect(redditCreateConfigRefusal(['reddit-ads'], config, ON)?.field).toBe('redditConfig.attributionWindow');
   });
 
   it('refuses a pixel that is not text even with every flag on', () => {
