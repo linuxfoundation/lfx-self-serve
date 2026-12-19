@@ -2830,6 +2830,19 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleDescriptionPins = signal<string[]>([]);
   protected readonly googleHeadlinePinFields = GOOGLE_RSA_HEADLINE_PIN_FIELDS;
   protected readonly googleDescriptionPinFields = GOOGLE_RSA_DESCRIPTION_PIN_FIELDS;
+  /**
+   * The countdown toggle and its settings (G12, #7529). Off by default and, unlike the pins, not kept in the
+   * draft, so a tab switch turns it off.
+   */
+  protected readonly googleCountdownOn = signal(false);
+  protected readonly googleCountdownText = signal<string>(GOOGLE_COUNTDOWN_DEFAULT_TEXT);
+  protected readonly googleCountdownDaysBefore = signal<number>(GOOGLE_COUNTDOWN_DEFAULT_DAYS_BEFORE);
+  /**
+   * The date the countdown runs to: the brief's event start date, until the operator changes it or the brief's
+   * dates change, which re-seed it.
+   */
+  protected readonly googleCountdownDate = linkedSignal<string>(() => campaignEventStartDate(this.briefData()?.eventDetails?.dates) ?? '');
+  protected readonly googleCountdownMarker = GOOGLE_COUNTDOWN_MARKER;
   protected readonly googlePinFieldLabels = GOOGLE_RSA_PIN_FIELD_LABELS;
   protected readonly briefHsToken = signal<string | null>(null);
   protected readonly selectedPlatforms = signal<CampaignPlatform[]>(['google-ads']);
@@ -6640,13 +6653,6 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleSearchAdsAvailable = computed(() => this.googleChannelIn(GOOGLE_CHANNELS_WITH_SEARCH_ADS));
   /** The countdown toggle is offered on a Search create, on an explicit yes from the deployment (G12, #7529). */
   protected readonly googleCountdownAvailable = computed(() => this.googleCountdownEnabled() === true && this.googleSearchAdsAvailable());
-  /** The countdown toggle and its settings (G12). Off by default; not kept in the draft, as the pins are not. */
-  protected readonly googleCountdownOn = signal(false);
-  protected readonly googleCountdownText = signal<string>(GOOGLE_COUNTDOWN_DEFAULT_TEXT);
-  protected readonly googleCountdownDaysBefore = signal<number>(GOOGLE_COUNTDOWN_DEFAULT_DAYS_BEFORE);
-  /** The date the countdown runs to: the brief's event start date until the operator changes it. */
-  protected readonly googleCountdownDate = linkedSignal<string>(() => campaignEventStartDate(this.briefData()?.eventDetails?.dates) ?? '');
-  protected readonly googleCountdownMarker = GOOGLE_COUNTDOWN_MARKER;
   /** The countdown headline's width as Google counts it, the countdown as 8 (`googleCountdownHeadlineWidth`). */
   protected readonly googleCountdownWidth = computed(() => googleCountdownHeadlineWidth(this.googleCountdownText()));
   /** The `headlineCountdown` the create sends, or `null` when the toggle is off or not offered. */
@@ -6655,22 +6661,8 @@ export class ImplementationTabComponent implements OnInit {
       ? googleCountdownPayload(this.googleCountdownOn(), this.googleCountdownDate(), this.googleCountdownText(), this.googleCountdownDaysBefore())
       : null
   );
-  /**
-   * The shared countdown refusal, or `null`; `canSubmit` blocks on it. Judged against every ad the headline is
-   * added to: the first ad's lines as sent, then each further ad's. Read through `campaignFormRevision` because
-   * the copy controls are not signals.
-   */
-  protected readonly googleCountdownError: Signal<string | null> = computed(() => {
-    const request = this.googleCountdownRequest();
-    if (request === null) return null;
-    void this.campaignFormRevision();
-    // Each ad as the request sends it: its headlines, and its headline pins, which can leave the countdown no position.
-    const firstHeadlines = this.googleSentCopyLines('headlines');
-    const extraAds = this.googleAdditionalSearchAds().map((ad) => googleAdditionalSearchAdRequest(ad));
-    const ads = [firstHeadlines, ...extraAds.map((ad) => ad.headlines)];
-    const pins = [googleRsaPinsPayload(firstHeadlines, this.googleHeadlinePins()), ...extraAds.map((ad) => ad.headlinePins ?? [])];
-    return googleCountdownRefusal(request, this.todayDate, ads, pins);
-  });
+  /** The shared countdown refusal, or `null`; `canSubmit` blocks on it (`initGoogleCountdownError`). */
+  protected readonly googleCountdownError: Signal<string | null> = this.initGoogleCountdownError();
   /**
    * Whether the keyword bid column shows and its bids are sent (G8): Search on the campaign-service road,
    * under Manual CPC, the one strategy that bids a keyword's own CPC, with keywords to bid.
@@ -15393,6 +15385,25 @@ export class ImplementationTabComponent implements OnInit {
       if (!this.googleSearchAdsAvailable()) return null;
       const ads = this.googleAdditionalSearchAds();
       return googleAdditionalSearchAdsRefusal(ads) ?? googleAdditionalSearchAdsPinsRefusal(ads.map((ad) => googleAdditionalSearchAdRequest(ad)));
+    });
+  }
+
+  /**
+   * The countdown judged by the shared rule campaign-service applies (`resolveHeadlineCountdown`,
+   * `applyHeadlineCountdown`), against every ad the headline is added to, each as the request sends it: its
+   * headlines and its headline pins, the first ad first. Read through `campaignFormRevision` because the copy
+   * controls are not signals.
+   */
+  private initGoogleCountdownError(): Signal<string | null> {
+    return computed(() => {
+      const request = this.googleCountdownRequest();
+      if (request === null) return null;
+      void this.campaignFormRevision();
+      const firstHeadlines = this.googleSentCopyLines('headlines');
+      const extraAds = this.googleAdditionalSearchAds().map((ad) => googleAdditionalSearchAdRequest(ad));
+      const ads = [firstHeadlines, ...extraAds.map((ad) => ad.headlines)];
+      const pins = [googleRsaPinsPayload(firstHeadlines, this.googleHeadlinePins()), ...extraAds.map((ad) => ad.headlinePins ?? [])];
+      return googleCountdownRefusal(request, this.todayDate, ads, pins);
     });
   }
 

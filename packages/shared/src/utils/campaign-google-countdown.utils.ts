@@ -23,7 +23,8 @@ import { googleAdsTextWeight } from './campaign-google-search-ads.utils';
  * text has `{COUNTDOWN}`.
  *
  * The refusal mirrors `resolveHeadlineCountdown` and `applyHeadlineCountdown` (`ad_countdown.go`), in
- * their order. One judge for the Implement tab, which holds Create on it, and the BFF, which refuses the
+ * their order, ad by ad. It is stricter in one place: an explicit `daysBefore` of 0, which campaign-service
+ * reads as its default of 5, is refused, so the tab never shows a number it does not send. One judge for the Implement tab, which holds Create on it, and the BFF, which refuses the
  * create with the same sentence.
  */
 
@@ -32,10 +33,11 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 /**
  * The width Google counts the countdown headline at, the number the counter beside it shows: the text
  * around `{COUNTDOWN}` by Google's display width (CJK and full-width count double), plus the 8 characters
- * Google's help page says a countdown can render as. The customizer tag itself does not count.
+ * Google's help page says a countdown can render as. The customizer tag itself does not count. A blank
+ * text counts as the default campaign-service sends in its place.
  */
 export function googleCountdownHeadlineWidth(text: string): number {
-  const trimmed = googleAdsTrimSpace(text);
+  const trimmed = googleAdsTrimSpace(text) || GOOGLE_COUNTDOWN_DEFAULT_TEXT;
   const marker = trimmed.includes(GOOGLE_COUNTDOWN_MARKER);
   const rest = marker ? trimmed.replace(GOOGLE_COUNTDOWN_MARKER, '') : trimmed;
   return googleAdsTextWeight(rest) + (marker ? GOOGLE_COUNTDOWN_RENDERED_WIDTH : 0);
@@ -85,8 +87,7 @@ export function googleCountdownRefusal(
   if (date <= today) {
     return `The Google Ads countdown event start date ${date} is not after today (${today} UTC). A countdown to a date already reached never shows, so turn the countdown off.`;
   }
-  const days = (c['daysBefore'] as number | undefined) ?? 0;
-  if (days < 0) return 'The Google Ads countdown days before the event must be positive.';
+  if (c['daysBefore'] !== undefined && (c['daysBefore'] as number) < 1) return 'The Google Ads countdown days before the event must be 1 or more.';
 
   const text = googleAdsTrimSpace((c['text'] as string | undefined) ?? '') || GOOGLE_COUNTDOWN_DEFAULT_TEXT;
   const markers = text.split(GOOGLE_COUNTDOWN_MARKER).length - 1;
@@ -100,13 +101,14 @@ export function googleCountdownRefusal(
   }
 
   const label = (i: number): string => (adHeadlines.length > 1 ? `Ad ${i + 1}` : 'The ad');
-  const pinnedOut = adHeadlines.findIndex((_, i) => pinsFillEveryHeadlinePosition(adHeadlinePins[i]));
-  if (pinnedOut >= 0) {
-    return `${label(pinnedOut)} pins a headline to each of positions 1, 2 and 3, so Google Ads would never show the countdown headline. Unpin a position or turn the countdown off.`;
-  }
-  const full = adHeadlines.findIndex((lines) => sentHeadlineCount(lines) >= GOOGLE_ADS_MAX_SEARCH_HEADLINES);
-  if (full >= 0) {
-    return `${label(full)} already has ${GOOGLE_ADS_MAX_SEARCH_HEADLINES} headlines, the most Google Ads allows, so the countdown headline does not fit. Remove a headline or turn the countdown off.`;
+  // Ad by ad, pins before the count, as `applyHeadlineCountdown` judges each ad in turn.
+  for (const [i, lines] of adHeadlines.entries()) {
+    if (pinsFillEveryHeadlinePosition(adHeadlinePins[i])) {
+      return `${label(i)} pins a headline to each of positions 1, 2 and 3, so Google Ads would never show the countdown headline. Unpin a position or turn the countdown off.`;
+    }
+    if (sentHeadlineCount(lines) >= GOOGLE_ADS_MAX_SEARCH_HEADLINES) {
+      return `${label(i)} already has ${GOOGLE_ADS_MAX_SEARCH_HEADLINES} headlines, the most Google Ads allows, so the countdown headline does not fit. Remove a headline or turn the countdown off.`;
+    }
   }
   return null;
 }

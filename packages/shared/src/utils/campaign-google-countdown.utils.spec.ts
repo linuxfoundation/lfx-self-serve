@@ -23,6 +23,8 @@ describe('googleCountdownHeadlineWidth', () => {
     ['开源峰会开幕倒计时还有{COUNTDOWN}', 30],
     // No marker: plain width, as cs would refuse it for the marker anyway.
     ['Starts soon', 11],
+    // Blank counts as the default text campaign-service sends in its place.
+    ['  ', 18],
   ])('%s is %i wide', (text, width) => {
     expect(googleCountdownHeadlineWidth(text)).toBe(width);
   });
@@ -59,7 +61,10 @@ describe('googleCountdownRefusal', () => {
     ['not a calendar date', { eventStartDate: '2027-02-30' }, three, 'not a valid YYYY-MM-DD date'],
     ['today', { eventStartDate: today }, three, 'is not after today (2026-12-20 UTC)'],
     ['tomorrow', { eventStartDate: '2026-12-21' }, three, null],
-    ['negative days', { eventStartDate: '2027-03-10', daysBefore: -1 }, three, 'must be positive'],
+    ['negative days', { eventStartDate: '2027-03-10', daysBefore: -1 }, three, 'must be 1 or more'],
+    // 0 is campaign-service's spelling of its default 5, never a number the operator chose.
+    ['zero days', { eventStartDate: '2027-03-10', daysBefore: 0 }, three, 'must be 1 or more'],
+    ['one day', { eventStartDate: '2027-03-10', daysBefore: 1 }, three, null],
     ['no marker', { eventStartDate: '2027-03-10', text: 'Starts soon' }, three, 'exactly once'],
     ['two markers', { eventStartDate: '2027-03-10', text: '{COUNTDOWN} {COUNTDOWN}' }, three, 'exactly once'],
     ['stray brace', { eventStartDate: '2027-03-10', text: '{KeyWord} {COUNTDOWN}' }, three, 'outside {COUNTDOWN}'],
@@ -86,6 +91,14 @@ describe('googleCountdownRefusal', () => {
       ],
     ],
     ['second ad full', { eventStartDate: '2027-03-10' }, [['A', 'B', 'C'], Array.from({ length: 16 }, (_, i) => `H${i}`)], 'Ad 2 already has 15 headlines'],
+    // Ad by ad, as campaign-service judges them: ad 1's count is named before ad 2's pins.
+    [
+      'first ad full before second ad pinned',
+      { eventStartDate: '2027-03-10' },
+      [Array.from({ length: 15 }, (_, i) => `H${i}`), ['A', 'B', 'C']],
+      'Ad 1 already has 15 headlines',
+      [[], ['A', 'B', 'C'].map((text, i) => ({ text, pinnedField: `HEADLINE_${i + 1}` }))],
+    ],
   ])('%s', (_, countdown, ads, want, pins) => {
     const got = googleCountdownRefusal(countdown, today, ads, pins);
     if (want === null) expect(got).toBeNull();
