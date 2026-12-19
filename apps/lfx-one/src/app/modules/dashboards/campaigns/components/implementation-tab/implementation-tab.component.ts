@@ -471,6 +471,8 @@ import type {
   RedditAdVariantsCheck,
   RedditBriefSeed,
   RedditCallToAction,
+  RedditBidStrategyDraft,
+  RedditBidStrategyInput,
   RedditConversionEvent,
   RedditCustomAudiencesDraft,
   RedditBudgetCopy,
@@ -731,6 +733,9 @@ import {
   redditSubCountryGeoDraftRefusal,
   redditCreatePreview,
   redditSubCountryGeoField,
+  redditBidStrategyRefusal,
+  redditBidStrategyShown,
+  redditBiddingWithStrategy,
   redditDemographicsCapability,
   emptyRedditDemographicsDraft,
   redditDemographicsBlock,
@@ -961,6 +966,7 @@ import { MetaAudienceTargetingComponent } from '../meta-audience-targeting/meta-
 import { RedditCustomAudiencesComponent } from '../reddit-custom-audiences/reddit-custom-audiences.component';
 import { RedditTargetingExclusionsComponent } from '../reddit-targeting-exclusions/reddit-targeting-exclusions.component';
 import { RedditSubCountryGeoComponent } from '../reddit-subcountry-geo/reddit-subcountry-geo.component';
+import { RedditBidStrategyComponent } from '../reddit-bid-strategy/reddit-bid-strategy.component';
 import { RedditDemographicsComponent } from '../reddit-demographics/reddit-demographics.component';
 import { RedditKeywordsComponent } from '../reddit-keywords/reddit-keywords.component';
 import { RedditGeoTargetsComponent } from '../reddit-geo-targets/reddit-geo-targets.component';
@@ -1080,6 +1086,7 @@ let linkedInVariantKeySequence = 0;
     RedditCustomAudiencesComponent,
     RedditTargetingExclusionsComponent,
     RedditSubCountryGeoComponent,
+    RedditBidStrategyComponent,
     RedditDemographicsComponent,
     RedditKeywordsComponent,
     RedditGeoTargetsComponent,
@@ -1369,6 +1376,11 @@ export class ImplementationTabComponent implements OnInit {
   public readonly redditSubCountryGeoEnabled = input<boolean | null>(null);
   /** @see redditSubCountryGeoEnabled — an explicit yes, never a `null`. */
   protected readonly redditSubCountryGeoAvailable = computed<boolean>(() => redditSubCountryGeoCapability(this.redditSubCountryGeoEnabled()));
+  /**
+   * Whether this deployment lets a Reddit create bid with a target cost or a cost cap (`CampaignListResult.redditBidStrategiesEnabled`,
+   * D11). `null` until the parent has an answer, which hides the picker unless a strategy is already held.
+   */
+  public readonly redditBidStrategiesEnabled = input<boolean | null>(null);
   /**
    * Whether this deployment sends Reddit gender, language and dayparting targeting (`CampaignListResult.redditDemographicsEnabled`,
    * #6108 row 9). `null` until the parent has an answer, which hides the editor and sends none of the three.
@@ -3062,6 +3074,19 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly redditSentExcludedGeoTargets = computed<string[]>(
     () => redditTargetingExclusionsField(this.redditTargetingExclusions(), this.redditTargetingExclusionsEnabled()).excludedGeoTargets ?? []
   );
+  /** The Reddit target cost or cost cap (D11), kept whatever the capability says; only the request is gated. */
+  protected readonly redditBidStrategy = signal<RedditBidStrategyDraft>(redditBriefReset().bidStrategy);
+  /** What the strategy rules read: the draft, the capability, the Bidding control's choice and the objective. */
+  private readonly redditBidStrategyInput = computed<RedditBidStrategyInput>(() => ({
+    draft: this.redditBidStrategy(),
+    enabled: this.redditBidStrategiesEnabled(),
+    baseStrategy: this.biddingDrafts()['reddit-ads']?.strategy ?? 'automatic',
+    objective: this.redditObjective(),
+  }));
+  /** Whether the strategy picker is shown: offered, or a strategy is held so it can be cleared (`redditBidStrategyShown`). */
+  protected readonly redditBidStrategyShown = computed<boolean>(() => redditBidStrategyShown(this.redditBidStrategyInput()));
+  /** Why the held strategy cannot be sent, or `null`; holds Create (`redditBidStrategyRefusal`). */
+  protected readonly redditBidStrategyRefusal = computed<string | null>(() => redditBidStrategyRefusal(this.redditBidStrategyInput()));
   /** Why the locations cannot be sent with the geo targets and excluded countries the create sends, or `null`; holds Create. */
   protected readonly redditSubCountryGeoRefusal = computed<string | null>(() =>
     redditSubCountryGeoDraftRefusal(
@@ -5821,6 +5846,7 @@ export class ImplementationTabComponent implements OnInit {
           // The locations count too: a create that replaces every country with locations sends no geo targets (#6108 row 7).
           geoTargetCount: this.redditSentGeoTargets().length + (this.redditSubCountryGeoAvailable() ? this.redditSubCountryGeoTargets().length : 0),
           subCountryGeoRefusal: this.redditSubCountryGeoRefusal(),
+          bidStrategyRefusal: this.redditBidStrategyRefusal(),
           videoGoalError: this.redditVideoGoalError(),
           videoPostError: this.redditVideoPostError(),
           // Read only while a video post is chosen (#6108 row 8), so a create without one never reads the library.
@@ -7515,6 +7541,12 @@ export class ImplementationTabComponent implements OnInit {
   /** The gender, languages and schedule, kept in the draft (#6108 row 9). */
   protected onRedditDemographicsChange(demographics: RedditDemographicsDraft): void {
     this.redditDemographics.set(demographics);
+    this.emitDraft();
+  }
+
+  /** A target cost or cost cap change (#7480): saved to the draft at once, so a tab switch keeps it, or keeps it cleared. */
+  protected onRedditBidStrategyChange(bidStrategy: RedditBidStrategyDraft): void {
+    this.redditBidStrategy.set(bidStrategy);
     this.emitDraft();
   }
 
@@ -10218,7 +10250,8 @@ export class ImplementationTabComponent implements OnInit {
               // creator never reads it and the create route refuses it there (#3484).
               ...(this.redditConversionPixelAvailable() && this.redditConversionPixelId() ? { conversionPixelId: this.redditConversionPixelId() } : {}),
               project: this.briefData()?.eventDetails?.themes?.[0] || undefined,
-              ...this.biddingField('reddit-ads'),
+              // The Bidding control's choice, or the target cost or cost cap over it once one is held and sendable (D11).
+              ...redditBiddingWithStrategy(this.biddingField('reddit-ads'), this.redditBidStrategyInput()),
             },
           }
         : {}),
@@ -12427,6 +12460,7 @@ export class ImplementationTabComponent implements OnInit {
     if (redditRestore.customAudiences !== undefined) this.redditCustomAudiences.set(redditRestore.customAudiences);
     if (redditRestore.targetingExclusions !== undefined) this.redditTargetingExclusions.set(redditRestore.targetingExclusions);
     if (redditRestore.subCountryGeoTargets !== undefined) this.redditSubCountryGeoTargets.set(redditRestore.subCountryGeoTargets);
+    if (redditRestore.bidStrategy !== undefined) this.redditBidStrategy.set(redditRestore.bidStrategy);
     if (redditRestore.demographics !== undefined) this.redditDemographics.set(redditRestore.demographics);
     if (redditRestore.delivery !== undefined) this.redditDelivery.set(redditRestore.delivery);
     if (redditRestore.editedTargetingLists !== undefined) this.redditEditedTargetingLists.set(redditRestore.editedTargetingLists);
@@ -13185,6 +13219,7 @@ export class ImplementationTabComponent implements OnInit {
         customAudiences: this.redditCustomAudiences(),
         targetingExclusions: this.redditTargetingExclusions(),
         subCountryGeoTargets: this.redditSubCountryGeoTargets(),
+        bidStrategy: this.redditBidStrategy(),
         demographics: this.redditDemographics(),
         editedTargetingLists: this.redditEditedTargetingLists(),
         editedKeywords: this.redditEditedKeywords(),
@@ -13252,6 +13287,7 @@ export class ImplementationTabComponent implements OnInit {
     this.redditCustomAudiences.set(redditReset.customAudiences);
     this.redditTargetingExclusions.set(redditReset.targetingExclusions);
     this.redditSubCountryGeoTargets.set(redditReset.subCountryGeoTargets);
+    this.redditBidStrategy.set(redditReset.bidStrategy);
     this.redditDemographics.set(redditReset.demographics);
     this.redditDelivery.set(redditReset.delivery);
     this.redditEditedTargetingLists.set(null);

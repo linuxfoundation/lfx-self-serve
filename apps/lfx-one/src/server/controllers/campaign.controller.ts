@@ -597,6 +597,7 @@ import {
   canSetRedditCustomAudiences,
   canSetRedditTargetingExclusions,
   canSetRedditSubCountryGeo,
+  canSetRedditBidStrategies,
   canSetRedditPlacements,
   canSetRedditBudgetType,
   canSetRedditAdPerVariant,
@@ -1602,6 +1603,7 @@ export class CampaignController {
       // campaign-service requires (403), and never on a check that failed (503).
       const redditConfigRefused = redditCreateConfigRefusal(platforms, body?.redditConfig, {
         bidding: canCreateWithBidding(),
+        bidStrategies: canSetRedditBidStrategies(),
         conversionEvent: canSetRedditConversionEvent(),
         customAudiences: canSetRedditCustomAudiences(),
         targetingExclusions: canSetRedditTargetingExclusions(),

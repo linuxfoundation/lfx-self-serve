@@ -19,6 +19,7 @@ import type {
   RedditDraftState,
 } from '../interfaces/campaign.interface';
 import { redditAdVariantsFromDraft } from './campaign-reddit-ad-variants.utils';
+import { emptyRedditBidStrategyDraft, redditBidStrategyFromDraft, redditBidStrategyHeld } from './campaign-reddit-bid-strategy.utils';
 import { redditConversionEventFromDraft } from './campaign-reddit-conversion-event.utils';
 import { redditCustomAudienceIdsFromDraft } from './campaign-reddit-custom-audiences.utils';
 import { redditDeliveryDraftFields, redditDeliveryFromDraft } from './campaign-reddit-delivery.utils';
@@ -65,6 +66,8 @@ export function redditDraftFields(state: RedditDraftState): RedditDraftSnapshot 
     redditExcludedGeoTargets: [...state.targetingExclusions.excludedGeoTargets],
     // Only once a location is added (#6108 row 7), so a draft that never used them is unchanged.
     ...(state.subCountryGeoTargets.length > 0 ? { redditSubCountryGeoTargets: [...state.subCountryGeoTargets] } : {}),
+    // Only once a target cost or cost cap is chosen (D11), so a draft that never used one is unchanged.
+    ...(redditBidStrategyHeld(state.bidStrategy) ? { redditBidStrategy: { ...state.bidStrategy } } : {}),
     // Only once a gender, language or window is set (#6108 row 9), so a draft that never used them is unchanged.
     ...(redditDemographicsHeld(state.demographics)
       ? {
@@ -136,6 +139,9 @@ export function redditDraftRestore(draft: RedditDraftSnapshot): RedditDraftResto
   // The regions, cities and DMAs (#6108 row 7) when they are an array, keeping only its strings.
   const subCountryGeoTargets = redditSubCountryGeoFromDraft(draft.redditSubCountryGeoTargets);
   if (subCountryGeoTargets !== undefined) restore.subCountryGeoTargets = subCountryGeoTargets;
+  // The target cost or cost cap (D11) when it is an object, an unknown strategy or amount read as unset.
+  const bidStrategy = redditBidStrategyFromDraft(draft.redditBidStrategy);
+  if (bidStrategy !== undefined) restore.bidStrategy = bidStrategy;
   // The gender, languages and schedule (#6108 row 9) when they are an object, each unreadable value at its default.
   const demographics = redditDemographicsFromDraft(draft.redditDemographics);
   if (demographics !== undefined) restore.demographics = demographics;
@@ -160,7 +166,8 @@ export function redditDraftRestore(draft: RedditDraftSnapshot): RedditDraftResto
  * default, and the lists seeded only from Reddit copy emptied, so a brief without any opens on none. The pixel form and
  * the uploaded image are not here: the form is reset in place, and the image is scoped to its brief. The video post's
  * picks (#6108 row 8) are cleared: they belong to the brief they were picked from, and a held one changes what is sent.
- * The gender, languages and schedule (#6108 row 9) go back to every gender, every language and any time.
+ * The gender, languages and schedule (#6108 row 9) go back to every gender, every language and any time, and the
+ * target cost or cost cap (D11) to none.
  */
 export function redditBriefReset(): RedditBriefReset {
   return {
@@ -181,6 +188,7 @@ export function redditBriefReset(): RedditBriefReset {
     },
     subCountryGeoTargets: [],
     demographics: emptyRedditDemographicsDraft(),
+    bidStrategy: emptyRedditBidStrategyDraft(),
     delivery: {
       ...DEFAULT_REDDIT_DELIVERY,
       placements: [...DEFAULT_REDDIT_DELIVERY.placements],

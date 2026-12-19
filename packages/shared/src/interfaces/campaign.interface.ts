@@ -53,6 +53,7 @@ import type {
   REDDIT_GENDERS,
   REDDIT_LANGUAGES,
   REDDIT_PLACEMENTS,
+  REDDIT_BID_STRATEGIES,
   REDDIT_SELECTABLE_OBJECTIVES,
   REDDIT_VIDEO_GOALS,
   TWITTER_GOAL_WEBSITE_CONVERSIONS,
@@ -505,6 +506,35 @@ export type CampaignDeliveryType = 'paid-marketing' | 'email' | 'survey' | 'news
 
 export type RedditObjective = 'awareness' | 'traffic' | 'conversions' | 'video_views';
 
+/** A Reddit campaign bid strategy (D11, lfx-v2-campaign-service#883) — see `REDDIT_BID_STRATEGIES`. */
+export type RedditBidStrategy = (typeof REDDIT_BID_STRATEGIES)[number];
+
+/** The Reddit bid strategy as edited: `null` is "No target", the default; `amount` is `null` until a number is entered. */
+export interface RedditBidStrategyDraft {
+  strategy: RedditBidStrategy | null;
+  amount: number | null;
+}
+
+/** What `redditBidStrategyRefusal` and `redditBiddingWithStrategy` read: the strategy draft and what it depends on. */
+export interface RedditBidStrategyInput {
+  draft: RedditBidStrategyDraft;
+  /** `CampaignListResult.redditBidStrategiesEnabled`: `null` until a read has answered. */
+  enabled: boolean | null;
+  /** The Reddit Bidding control's choice: a strategy needs Automatic. */
+  baseStrategy: CampaignBiddingStrategy;
+  objective: RedditObjective;
+}
+
+/**
+ * `redditConfig.bidding`: {@link CampaignBiddingConfig}, or a Reddit bid strategy with its amount (D11,
+ * lfx-v2-campaign-service#883). `bidAmount` is the max CPC for `manual`, and the target cost or cost cap per result, in
+ * the ad account's currency, for `targetCost` and `costCap`. Only while `CampaignListResult.redditBidStrategiesEnabled`.
+ */
+export interface RedditBiddingConfig {
+  strategy: CampaignBiddingStrategy | RedditBidStrategy;
+  bidAmount?: number;
+}
+
 /** An objective the picker currently offers — a subset of `RedditObjective`, see that constant. */
 export type SelectableRedditObjective = (typeof REDDIT_SELECTABLE_OBJECTIVES)[number];
 
@@ -903,6 +933,8 @@ export interface RedditCreateRefusalInput {
   targetingExclusionsRefusal: string | null;
   /** Why the regions, cities and DMAs break campaign-service's rules (`redditSubCountryGeoDraftRefusal`, #6108 row 7), or `null`. */
   subCountryGeoRefusal: string | null;
+  /** Why the target cost or cost cap cannot be sent (`redditBidStrategyRefusal`, D11), or `null`. */
+  bidStrategyRefusal: string | null;
   /** Why the placements or devices cannot be sent (`redditDeliveryRefusal`), or `null`. */
   deliveryRefusal: string | null;
   /** Why the gender, languages or schedule cannot be sent yet (`redditDemographicsBlock`, #6108 row 9), or `null`. */
@@ -991,6 +1023,8 @@ export interface RedditBriefBudgetSeedInput {
  */
 export interface RedditCreateConfigCapabilities {
   bidding: boolean;
+  /** `targetCost` and `costCap` as `bidding.strategy` (D11). */
+  bidStrategies: boolean;
   conversionEvent: boolean;
   customAudiences: boolean;
   targetingExclusions: boolean;
@@ -2194,6 +2228,11 @@ export interface CampaignImplementationDraft {
    * Kept whatever the capability says, and carried only when non-empty; only the REQUEST is gated on the capability.
    */
   redditSubCountryGeoTargets?: string[];
+  /**
+   * The Reddit target cost or cost cap (D11). Kept whatever the capability says, and carried only once a strategy is
+   * chosen; only the REQUEST is gated on the capability.
+   */
+  redditBidStrategy?: RedditBidStrategyDraft;
   /**
    * The Reddit gender, languages and schedule (#6108 row 9). Kept whatever the capability says, and carried only once one
    * is set; only the REQUEST is gated on the capability.
@@ -4170,8 +4209,8 @@ export interface RedditCampaignCreateRequest {
   gender?: RedditGender;
   languages?: RedditLanguage[];
   schedule?: RedditScheduleWindow[];
-  /** Optional bidding choice (#3299) — see {@link CampaignBiddingConfig}. Omitted means automatic. */
-  bidding?: CampaignBiddingConfig;
+  /** Optional bidding choice (#3299, D11) — see {@link RedditBiddingConfig}. Omitted means automatic. */
+  bidding?: RedditBiddingConfig;
 }
 
 export interface RedditCampaignCreateResult {
@@ -5022,6 +5061,7 @@ export type RedditDraftSnapshot = Pick<
   | 'redditExcludedSubreddits'
   | 'redditExcludedGeoTargets'
   | 'redditSubCountryGeoTargets'
+  | 'redditBidStrategy'
   | 'redditDemographics'
   | 'redditEditedSubreddits'
   | 'redditEditedInterests'
@@ -5059,6 +5099,8 @@ export interface RedditDraftState {
   subCountryGeoTargets: string[];
   /** The gender, languages and schedule (#6108 row 9), kept whatever the capability says. */
   demographics: RedditDemographicsDraft;
+  /** The target cost or cost cap (D11), kept whatever the capability says. */
+  bidStrategy: RedditBidStrategyDraft;
   /** The subreddits and interests once the operator edited them, else `null`: an unedited list stays the brief's, out of the draft. */
   editedTargetingLists: RedditTargetingListsDraft | null;
   /** The keywords once the operator edited them (#7419), else `null`: unedited keywords stay the brief's, out of the draft. */
@@ -5093,6 +5135,8 @@ export interface RedditDraftRestore {
   subCountryGeoTargets?: string[];
   /** The gender, languages and schedule (#6108 row 9); absent when the draft carries none. */
   demographics?: RedditDemographicsDraft;
+  /** The target cost or cost cap (D11); absent when the draft carries none. */
+  bidStrategy?: RedditBidStrategyDraft;
   /** Both lists as edited, set over the brief's seed; absent when the draft carries neither. */
   editedTargetingLists?: RedditTargetingListsDraft;
   /** The keywords as edited (#7419), set over the brief's seed; absent when the draft carries none. */
@@ -5129,6 +5173,8 @@ export interface RedditBriefReset extends RedditBriefSeed {
   subCountryGeoTargets: string[];
   /** Every gender, every language, any time (#6108 row 9). */
   demographics: RedditDemographicsDraft;
+  /** No target cost or cost cap (D11). */
+  bidStrategy: RedditBidStrategyDraft;
   delivery: RedditDeliveryDraft;
   budgetUsd: number;
 }
@@ -11310,6 +11356,13 @@ export interface CampaignListResult {
    * `REDDIT_SUBCOUNTRY_GEO_ENABLED`. Optional, so a BFF that predates it reads as unanswered.
    */
   redditSubCountryGeoEnabled?: boolean;
+  /**
+   * Whether a Reddit create may bid with a target cost or a cost cap (`redditConfig.bidding.strategy` `targetCost` or
+   * `costCap`, D11): the campaign-service create path, the bidding capability AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_BID_STRATEGIES`, which follows campaign-service's own `REDDIT_BID_STRATEGIES_ENABLED`.
+   * Optional, so a BFF that predates it reads as unanswered.
+   */
+  redditBidStrategiesEnabled?: boolean;
   /**
    * Whether a Google create may carry `geoTargetType` (#6557): the campaign-service create path AND
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE`, which says the deployed campaign-service accepts

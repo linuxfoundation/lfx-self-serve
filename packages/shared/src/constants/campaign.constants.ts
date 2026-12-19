@@ -111,6 +111,7 @@ import type {
   RedditTargetingExclusionListView,
   RedditTargetingExclusionsDraft,
   RedditTargetingListView,
+  RedditBidStrategy,
   RedditObjective,
   RedditObjectiveParams,
   RedditVideoGoal,
@@ -5181,6 +5182,22 @@ export const DEFAULT_REDDIT_OBJECTIVE: RedditObjective = 'conversions';
  * the same reason, as `META_SELECTABLE_OBJECTIVES` and `META_OBJECTIVE_LABELS`.
  */
 export const REDDIT_SELECTABLE_OBJECTIVES = ['awareness', 'traffic', 'conversions', 'video_views'] as const;
+
+/**
+ * Reddit's campaign bid strategies (D11, linuxfoundation/lfx-v2-campaign-service#883), sent as `redditConfig.bidding.strategy`
+ * with `bidAmount`, spelled exactly as campaign-service takes them: `targetCost` is Reddit's TARGET_CPX, `costCap` its
+ * MAXIMIZE_VOLUME. Both sit on top of automatic bidding.
+ */
+export const REDDIT_BID_STRATEGIES = ['targetCost', 'costCap'] as const;
+
+/** The objectives a Reddit bid strategy may go with (`reddit.ResolveCampaignBidStrategy`): campaign-service refuses Video Views. */
+export const REDDIT_BID_STRATEGY_OBJECTIVES: readonly RedditObjective[] = ['awareness', 'traffic', 'conversions'];
+
+/** The Reddit bid strategy choices, with what each does, in picker order. */
+export const REDDIT_BID_STRATEGY_OPTIONS: readonly { value: RedditBidStrategy; label: string; description: string }[] = [
+  { value: 'targetCost', label: 'Target cost', description: 'Reddit aims for this average cost per result.' },
+  { value: 'costCap', label: 'Cost cap', description: 'Reddit gets as many results as it can without paying more than this per result.' },
+];
 
 /**
  * The call-to-action button labels Reddit accepts on a promoted post.
