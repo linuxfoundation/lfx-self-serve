@@ -9509,6 +9509,9 @@ export const GOOGLE_DESCRIPTION_PROMPT_CEILING_MARGIN = 2;
 /** The most tokens the one call that rewrites over-long Google descriptions may answer with (#7088). */
 export const GOOGLE_DESCRIPTION_REWRITE_MAX_TOKENS = 1024;
 
+/** The most tokens the one call that rewrites generated Reddit headlines with no whole sentence in the limit may answer with (#7476). */
+export const REDDIT_HEADLINE_REWRITE_MAX_TOKENS = 512;
+
 /** The most tokens the one call that writes the drafted sitelinks' description lines may answer with (#7093). */
 export const GOOGLE_SITELINK_DESCRIPTION_MAX_TOKENS = 1024;
 

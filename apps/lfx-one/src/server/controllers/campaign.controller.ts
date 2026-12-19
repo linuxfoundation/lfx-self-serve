@@ -45,6 +45,7 @@ import {
 } from '@lfx-one/shared/utils/campaign-linkedin-targeting-lookup.utils';
 import { linkedInConfigNamesLeadGenForm, linkedInLeadForms, linkedInLeadGenRefusal } from '@lfx-one/shared/utils/campaign-linkedin-lead-gen.utils';
 import { linkedInConfigNamesConversions, linkedInConversionRules, linkedInObjectiveRefusal } from '@lfx-one/shared/utils/campaign-linkedin-objective.utils';
+import { linkedInScheduleEndDateShapeRefusal } from '@lfx-one/shared/utils/campaign-linkedin-schedule-update.utils';
 import { linkedInTargetingNamesSegments, linkedInTargetingRefusal } from '@lfx-one/shared/utils/campaign-linkedin-targeting.utils';
 import { linkedInTargetingUpdateGeoUrns, linkedInTargetingUpdateRefusal } from '@lfx-one/shared/utils/campaign-linkedin-targeting-update.utils';
 import { redditCreateConfigRefusal } from '@lfx-one/shared/utils/campaign-reddit-create.utils';
@@ -90,7 +91,7 @@ import {
   googleSearchAdPathsRefusal,
 } from '@lfx-one/shared/utils/campaign-google-search-ads.utils';
 import { googleKeywordBidsRefusal } from '@lfx-one/shared/utils/campaign-google-keyword-bids.utils';
-import { googleRsaPinsRefusal } from '@lfx-one/shared/utils/campaign-google-rsa-pins.utils';
+import { googleAdditionalSearchAdsPinsRefusal, googleRsaPinsRefusal } from '@lfx-one/shared/utils/campaign-google-rsa-pins.utils';
 import {
   GOOGLE_CREATIVE_WIRE_FIELDS,
   GOOGLE_DEMAND_GEN_VIDEO_WIRE_FIELDS,
@@ -230,6 +231,7 @@ import type {
   GoogleAdsRadiusUnit,
   GoogleCampaignChannel,
   GoogleRsaTextPin,
+  CampaignSearchAdRequest,
   GoogleCreativeImageRef,
   GoogleCreativeWireFields,
   GoogleDisplayAudienceLists,
@@ -265,6 +267,8 @@ import type {
   MetaCreateControls,
   MetaPixelsResult,
   MetaPublisherBlockListsResult,
+  LinkedInScheduleUpdateRequest,
+  LinkedInScheduleUpdateResult,
 } from '@lfx-one/shared/interfaces';
 import {
   EMAIL_SECONDARY_LINK_LIMIT,
@@ -561,6 +565,7 @@ import {
   canSetLinkedInVariantCopy,
   canSetLinkedInVideoAds,
   canSetLinkedInTargetCost,
+  canUpdateLinkedInSchedule,
   canSearchGoogleGeoTargets,
   canSetGoogleGeoTargetType,
   canSetMetaAudienceTargeting,
@@ -6961,6 +6966,80 @@ export class CampaignController {
   }
 
   /**
+   * Change a live LinkedIn campaign's end date through campaign-service's `update-campaign-schedule`
+   * (linuxfoundation/lfx-v2-campaign-service#877, LinkedIn brief row L20, #7462), for the Optimize tab.
+   *
+   * Behind `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE` (404 while off), validated like the bid change. The
+   * end date is refused here only when it is not a date (`linkedInScheduleEndDateShapeRefusal`: a `YYYY-MM-DD` calendar
+   * date), as campaign-service refuses it before resolving credentials. A past date is NOT refused here: campaign-service
+   * records an end LinkedIn already holds without a write, even once it has passed, which is how a retry repairs its
+   * record after an unconfirmed change, and it refuses any other past date itself. Everything that
+   * depends on the campaign (LinkedIn only, its start, the lifetime floor, an ended or adopted campaign, its own gate)
+   * is decided upstream, and its status and message reach the caller unchanged through `apiErrorHandler`.
+   */
+  public async updateCampaignSchedule(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_schedule_update';
+    if (!canUpdateLinkedInSchedule()) {
+      next(this.monitorDisabledError(operation));
+      return;
+    }
+    const campaignId = req.params['campaignId'];
+    const context = { operation, service: 'campaign_controller' };
+
+    if (!campaignId || !isCampaignServiceJobId(campaignId)) {
+      next(ServiceValidationError.forField('campaignId', 'campaignId must be a campaign UUID', { ...context, path: req.path }));
+      return;
+    }
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      next(ServiceValidationError.forField('body', 'request body must be a JSON object', context));
+      return;
+    }
+
+    const body = req.body as Partial<LinkedInScheduleUpdateRequest>;
+    const endDateRefusal = linkedInScheduleEndDateShapeRefusal(body.endDate);
+    if (endDateRefusal !== null) {
+      next(ServiceValidationError.forField('endDate', endDateRefusal, context));
+      return;
+    }
+    const endDate = (body.endDate as string).trim();
+
+    // Refused rather than defaulted, as for the bid: a guessed brief addresses a route that 404s, and a missing
+    // If-Match is a 428 upstream.
+    const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
+    const briefId = typeof body.briefId === 'string' ? body.briefId.trim() : '';
+    const etag = typeof body.etag === 'string' ? body.etag.trim() : '';
+    if (!projectSlug) {
+      next(ServiceValidationError.forField('project', 'project is required', context));
+      return;
+    }
+    if (!briefId) {
+      next(ServiceValidationError.forField('briefId', 'briefId is required to change a campaign end date', context));
+      return;
+    }
+    if (!etag) {
+      next(ServiceValidationError.forField('etag', 'etag is required so a concurrent edit cannot be overwritten', context));
+      return;
+    }
+    // Same reason as the bid change: an etag fetch cannot send as a header would surface as an UNCONFIRMED write
+    // although nothing left the BFF.
+    if (!CAMPAIGN_ETAG_HEADER_PATTERN.test(etag)) {
+      next(ServiceValidationError.forField('etag', 'etag must be a valid HTTP header value', context));
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, endDate });
+    try {
+      const campaign = await this.campaignServiceClient.updateCampaignSchedule(req, { projectSlug, briefId, campaignId, endDate, etag });
+      // `etag` and `serviceStatus` come from the ROW; `endDate` echoes the request, which LinkedIn confirmed.
+      const result: LinkedInScheduleUpdateResult = { campaignId, endDate, etag: campaign.etag, serviceStatus: campaign.status };
+      logger.success(req, operation, startTime, { campaignId, endDate });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * Change a campaign's budget through campaign-service's `update-campaign-budget`, for the
    * Optimize tab.
    *
@@ -9407,6 +9486,9 @@ export class CampaignController {
     if (descriptionRefusal) return { field: 'descriptions', message: descriptionRefusal };
     const adsRefusal = googleAdditionalSearchAdsRefusal(raw['additionalSearchAds']);
     if (adsRefusal) return { field: 'additionalSearchAds', message: adsRefusal };
+    // The further ads' own pins (#7469), each judged on that ad's lines.
+    const adsPinsRefusal = googleAdditionalSearchAdsPinsRefusal(raw['additionalSearchAds']);
+    if (adsPinsRefusal) return { field: 'additionalSearchAds', message: adsPinsRefusal };
     const negativesRefusal = googleCreateNegativeKeywordsRefusal(raw['negativeKeywords']);
     if (negativesRefusal) return { field: 'negativeKeywords', message: negativesRefusal };
     // The first ad's pins (G11), on the lines it sends, and each keyword's own bid (G8) under the plan's strategy.
@@ -9720,7 +9802,8 @@ export class CampaignController {
         : {
             ads: [
               { ...ad(body.headlines, body.descriptions, body.path1, body.path2), ...this.googleRsaPins(body) },
-              ...extra.map((entry) => ad(entry?.headlines, entry?.descriptions, entry?.path1, entry?.path2)),
+              // Each further ad with its own pins (#7469); an ad never inherits the first ad's.
+              ...extra.map((entry) => ({ ...ad(entry?.headlines, entry?.descriptions, entry?.path1, entry?.path2), ...this.googleRsaPins(entry) })),
             ],
           };
     out['adGroups'] =
@@ -9734,19 +9817,23 @@ export class CampaignController {
   }
 
   /**
-   * The first responsive search ad's pins (G11, lfx-v2-campaign-service#872), spread-ready: each list
-   * only when it has an entry, trimmed, so a create with no pins is the request it was before.
-   * `createCampaign` names every pin refusal first (`googleRsaPinsRefusal`).
+   * One responsive search ad's pins (G11, lfx-v2-campaign-service#872) — the first ad's on the body, or a
+   * further ad's on its entry (#7469) — spread-ready: each list only when it has an entry, trimmed, so a
+   * create with no pins is the request it was before. `createCampaign` names every pin refusal first
+   * (`googleRsaPinsRefusal`, `googleAdditionalSearchAdsPinsRefusal`).
    */
-  private googleRsaPins(body: CampaignCreateRequest): { headlinePins?: GoogleRsaTextPin[]; descriptionPins?: GoogleRsaTextPin[] } {
+  private googleRsaPins(source: Pick<CampaignSearchAdRequest, 'headlinePins' | 'descriptionPins'> | null | undefined): {
+    headlinePins?: GoogleRsaTextPin[];
+    descriptionPins?: GoogleRsaTextPin[];
+  } {
     const clean = (list: unknown): GoogleRsaTextPin[] =>
       Array.isArray(list)
         ? list
             .filter((p): p is GoogleRsaTextPin => typeof p?.text === 'string' && typeof p?.pinnedField === 'string')
             .map((p) => ({ text: googleAdsTrimSpace(p.text), pinnedField: p.pinnedField.trim().toUpperCase() }))
         : [];
-    const headlinePins = clean(body.headlinePins);
-    const descriptionPins = clean(body.descriptionPins);
+    const headlinePins = clean(source?.headlinePins);
+    const descriptionPins = clean(source?.descriptionPins);
     return { ...(headlinePins.length > 0 ? { headlinePins } : {}), ...(descriptionPins.length > 0 ? { descriptionPins } : {}) };
   }
 

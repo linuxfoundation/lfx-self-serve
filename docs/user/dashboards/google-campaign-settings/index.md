@@ -289,14 +289,16 @@ The lists apply to the whole campaign, including any ad group added later, for e
 - Type a max CPC bid beside a keyword to bid that amount on it, in the ad account's currency, from 0.01 to 100000. Leave it blank to bid the ad group's bid.
 - The table appears only under Manual CPC, because Google Ads ignores a keyword's own bid under every other strategy. Bids are not sent when you choose another strategy.
 - A keyword listed twice with the same match type, even in different capitals, has one row.
-- Bids are cleared when the brief's keywords are filled in again, and are not kept when you leave the tab.
+- Bids stay when you leave the tab and come back. Each bid belongs to its keyword, so a bid on a keyword the brief no longer lists is not sent.
 
-**Pinned lines.** Beside each headline and description of ad 1, a picker pins the line to a position of the ad. Headlines take **Position 1**, **Position 2** or **Position 3**; descriptions take **Position 1** or **Position 2**. **Any position**, the default, lets Google Ads show the line anywhere.
+**Pinned lines.** Beside each headline and description of ad 1, and of ads 2 and 3 under **More ads**, a picker pins the line to a position of its own ad. Headlines take **Position 1**, **Position 2** or **Position 3**; descriptions take **Position 1** or **Position 2**. **Any position**, the default, lets Google Ads show the line anywhere.
 
 - Several lines can share a position; Google Ads rotates them.
 - Every position must still be fillable: by a line pinned to it, or by a different line left at **Any position**. For example, pinning all three headlines to Position 1 leaves Positions 2 and 3 empty, so a message appears under the section and **Create Campaign** stays unavailable until you unpin a line or add another.
 - The same text pinned to two positions is refused; keep one pin.
-- Pins are cleared when the copy is filled in again from the brief or a draft, and are not kept when you leave the tab. Lines on ads 2 and 3 under **More ads** can't be pinned here.
+- Each ad's pins are checked against that ad's own lines. A message about ad 2 or ad 3 appears under **More ads** and starts with the ad's number.
+- A pin follows its line: removing a line removes its pin, and the lines below keep theirs.
+- Pins stay when you leave the tab and come back. Ad 1's pins are cleared when its copy is filled in again from a new brief.
 
 ## Images, logo and business name (Search only)
 

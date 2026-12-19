@@ -83,11 +83,13 @@ export function toPlatformAudienceView<P extends PlatformAudiencePanelPlatform>(
       // LinkedIn reports cost in the ad account's own currency, named by account_currency (#825), and every counter as an estimate.
       view.currency = readCurrency(linkedIn.account_currency);
       view.approximate = linkedIn.approximate !== false;
-      // Values arrive as LinkedIn URNs or size tokens (#7383); each is shown by its LinkedIn name where one is known.
+      // Values arrive as LinkedIn URNs or size tokens (#7383); each is shown by its LinkedIn name where one is known,
+      // campaign-service's value_name first for industry and country (#7483).
       pending = bucketsOf(linkedIn).map((bucket) => {
         const section = String(bucket.dimension);
         const raw = labelOf(bucket.value);
-        return { section, label: raw === PLATFORM_AUDIENCE_UNKNOWN_LABEL ? raw : linkedInAudienceValueLabel(section, raw), counters: bucket };
+        const label = raw === PLATFORM_AUDIENCE_UNKNOWN_LABEL ? raw : linkedInAudienceValueLabel(section, raw, bucket.value_name);
+        return { section, label, counters: bucket };
       });
       break;
     }

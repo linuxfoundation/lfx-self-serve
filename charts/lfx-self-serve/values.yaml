@@ -1092,6 +1092,17 @@ environment:
   LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_TRAFFIC_MANUAL_BID:
     value:
 
+  # LinkedIn end-date change on Optimize (#7462, LinkedIn brief row L20): `PATCH /api/campaigns/:campaignId/schedule`,
+  # proxied to campaign-service's `update-campaign-schedule` (linuxfoundation/lfx-v2-campaign-service#877), and the
+  # **Change end date** control on LinkedIn rows of the Optimize tab.
+  #
+  # REQUIRES campaign-service v1.0.72 or later DEPLOYED with `LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED` on: otherwise every
+  # change is answered with campaign-service's 400 naming that flag (the panel says the change is not turned on yet). Off
+  # (the default), the route answers 404 and the control is hidden. A write lever only, so turning it off strands nothing.
+  # Order: set campaign-service's flag and pass its paused probe, THEN this. Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE:
+    value:
+
   # Offers Meta ad set audience targeting on the Implement tab (#5905), sent as
   # `metaConfig.targeting`: age range, gender and Advantage+ audience for every campaign manager, and
   # included/excluded custom audiences (picked from `GET /api/campaigns/meta/custom-audiences`) only for

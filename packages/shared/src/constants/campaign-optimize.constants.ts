@@ -896,6 +896,8 @@ export const META_AD_SET_BLOCKED_STALE_REASON = 'This campaign changed since the
 
 /** Why the budget editor cannot submit while an ad-set change of the same row is in flight. */
 export const CAMPAIGN_BUDGET_BLOCKED_AD_SET_REASON = 'An ad set change of this campaign is still in progress. Change the budget once it finishes.';
+/** A LinkedIn targeting or end-date change in flight (#7478): named generically, since a LinkedIn campaign has no ad sets. */
+export const CAMPAIGN_BUDGET_BLOCKED_OTHER_CHANGE_REASON = 'Another change to this campaign is still in progress. Change the budget once it finishes.';
 
 /** What the panel says after a 412. The ad sets are re-read; the campaign's version needs a list refresh. */
 export const META_AD_SET_CONFLICT_MESSAGE =

@@ -145,8 +145,14 @@ export type LinkedInAudienceWindow = (typeof LINKEDIN_AUDIENCE_WINDOWS)[number];
  */
 export interface CampaignServiceLinkedInAdsAudienceBucket {
   dimension: LinkedInAudienceDimension;
-  /** LinkedIn's pivot value VERBATIM: a URN such as `urn:li:function:8`, never resolved to a name. */
+  /** LinkedIn's pivot value VERBATIM: a URN such as `urn:li:function:8`, never replaced by a name. */
   value: string;
+  /**
+   * LinkedIn's display name for an industry or country `value` (lfx-v2-campaign-service#887). ABSENT on the other
+   * dimensions, while campaign-service's `LINKEDIN_ADS_AUDIENCE_VALUE_NAMES_ENABLED` is off, when LinkedIn does not name
+   * the URN, or when its lookup failed.
+   */
+  value_name?: string;
   impressions: number;
   clicks: number;
   /** Micro-units of the ad account's own currency (`costInLocalCurrency`), named by the read's `account_currency`. */

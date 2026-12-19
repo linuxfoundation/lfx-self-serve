@@ -40,6 +40,7 @@ import {
   CAMPAIGN_NEWSLETTER_SUGGESTION_KINDS,
   LINKEDIN_CHAR_LIMITS,
   REDDIT_GENERATED_HEADLINE_MAX_CHARS,
+  REDDIT_HEADLINE_REWRITE_MAX_TOKENS,
   SOCIAL_AD_MIN_VARIANTS,
   TWITTER_GENERATED_TWEET_MAX_CHARS,
 } from '@lfx-one/shared/constants';
@@ -102,6 +103,11 @@ import {
   googleDescriptionsToRewrite,
 } from '@lfx-one/shared/utils/campaign-google-description-rewrite.utils';
 import { describedGoogleSitelinks, googleSitelinkDescriptionPrompt } from '@lfx-one/shared/utils/campaign-google-sitelink-descriptions.utils';
+import {
+  acceptedRedditHeadlineRewrites,
+  redditHeadlineRewritePrompt,
+  redditHeadlinesToRewrite,
+} from '@lfx-one/shared/utils/campaign-reddit-headline-rewrite.utils';
 import {
   keywordHistoryLowPerformers,
   keywordHistoryPromptBlock,
@@ -768,7 +774,7 @@ REDDIT COPY RULES:
 - Plain and specific, no marketing jargon, no ALL CAPS, no hype
 - Every headline names the event by its name: an image post shows only the headline, so one that does not gets the name put at its start
 - Give the event dates only where they fit alongside the call to action. Any date must be one of the event's own dates; another day is removed
-- Write complete sentences that end inside the limit: text over it is cut back to its last complete sentence
+- Write each headline as one complete sentence that ends inside the limit. Count its characters: a headline with no complete sentence inside the limit is rewritten once and otherwise left out, not cut
 - NEVER use em-dashes (—) or en-dashes (–) — use commas or periods`;
 
 /**
@@ -2257,6 +2263,7 @@ export class CampaignProxyService {
 
           withoutUnplannedGoogleCopy(structured, googleTypes);
           await rewriteGoogleDescriptions(req, structured, signal);
+          await rewriteRedditHeadlines(req, structured, signal);
           await rewriteGoogleCopyRuleBreaks(req, structured, eventDetails ? googleBriefEventFacts(eventDetails) : undefined, body.programType, signal);
           truncateAdCopy(
             structured,
@@ -2546,6 +2553,7 @@ export class CampaignProxyService {
           const structured = JSON.parse(text) as Record<string, unknown>;
           withoutUnplannedGoogleCopy(structured, googleTypes);
           await rewriteGoogleDescriptions(req, structured, signal);
+          await rewriteRedditHeadlines(req, structured, signal);
           await rewriteGoogleCopyRuleBreaks(
             req,
             structured,
@@ -3377,6 +3385,68 @@ async function rewriteGoogleDescriptions(req: Request, structured: Record<string
   for (const rewrite of acceptedGoogleDescriptionRewrites(targets, answer)) {
     const found = lines[rewrite.list];
     if (found) found[rewrite.index] = rewrite.text;
+  }
+}
+
+/**
+ * Send the generated Reddit headlines whose first sentence runs past {@link REDDIT_GENERATED_HEADLINE_MAX_CHARS} back to
+ * the model once, in one call, to be rewritten as one sentence that fits (#7476). `checkRedditGeneratedVariants` leaves
+ * such a headline out rather than ship a word-cut fragment, so without this a brief whose every headline was one long
+ * sentence came back with no Reddit copy. Runs before {@link truncateAdCopy}, so a rewrite gets the same date and
+ * event-name checks as any other headline.
+ *
+ * Every `reddit_promoted` block is read, top-level and the older nesting under `platforms`, as `truncateAdCopy` reads them.
+ * A rewrite is kept only when it fits and ends as a full sentence ({@link acceptedRedditHeadlineRewrites}). When nothing
+ * needs it no call is made; when the call fails or its answer cannot be read, the headlines stay as they are and the
+ * check leaves them out as before. The counts are logged, never the copy, so an empty Reddit list can be told apart:
+ * the model wrote none, or every headline was too long and the rewrite did not save it.
+ */
+async function rewriteRedditHeadlines(req: Request, structured: Record<string, unknown>, signal: AbortSignal): Promise<void> {
+  const nested = structured['platforms'];
+  const sources = [structured, nested !== null && typeof nested === 'object' && !Array.isArray(nested) ? (nested as Record<string, unknown>) : undefined];
+  // The model's own arrays, so an accepted rewrite lands in the copy the brief returns.
+  const variantLists = sources.flatMap((source) => {
+    const block = source?.['reddit_promoted'];
+    const variants = block !== null && typeof block === 'object' && !Array.isArray(block) ? (block as Record<string, unknown>)['variants'] : undefined;
+    return Array.isArray(variants) ? [variants] : [];
+  });
+  for (const variants of variantLists) {
+    const targets = redditHeadlinesToRewrite(variants);
+    if (targets.length === 0) continue;
+
+    let reply: string;
+    try {
+      const { system, user } = redditHeadlineRewritePrompt(targets);
+      reply = await aiChat(system, user, signal, REDDIT_HEADLINE_REWRITE_MAX_TOKENS);
+    } catch (error) {
+      if (signal.aborted) return;
+      logger.warning(req, 'campaign_brief_reddit_headline_rewrite', 'Reddit headline rewrite failed, keeping the generated headlines', {
+        err: error,
+        variants: variants.length,
+        overLimit: targets.length,
+      });
+      continue;
+    }
+    // Parsed apart from the call, and logged without the error: a JSON.parse error quotes part of the answer, which is copy.
+    let answer: unknown;
+    try {
+      answer = JSON.parse(stripJsonFences(reply));
+    } catch {
+      logger.warning(req, 'campaign_brief_reddit_headline_rewrite', 'Reddit headline rewrite answer was not JSON, keeping the generated headlines', {
+        variants: variants.length,
+        overLimit: targets.length,
+      });
+      continue;
+    }
+    const accepted = acceptedRedditHeadlineRewrites(targets, answer);
+    for (const rewrite of accepted) {
+      variants[rewrite.index] = { ...(variants[rewrite.index] as Record<string, unknown>), headline: rewrite.text };
+    }
+    logger.info(req, 'campaign_brief_reddit_headline_rewrite', 'Rewrote generated Reddit headlines whose first sentence ran past the limit', {
+      variants: variants.length,
+      overLimit: targets.length,
+      rewritten: accepted.length,
+    });
   }
 }
 

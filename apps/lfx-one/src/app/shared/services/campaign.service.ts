@@ -106,6 +106,9 @@ import {
   GoogleAdsGeoTargetSearchOptions,
   GoogleAdsGeoTargetSearchResult,
   LinkedInGeoSearchResult,
+  LinkedInScheduleUpdateParams,
+  LinkedInScheduleUpdateRequest,
+  LinkedInScheduleUpdateResult,
   LinkedInAudiencesResult,
   LinkedInConversionsResult,
   LinkedInLeadFormsResult,
@@ -1183,6 +1186,19 @@ export class CampaignService {
       { platform, status, briefId, etag },
       { params: new HttpParams().set('project', projectSlug) }
     );
+  }
+
+  /**
+   * Change a live LinkedIn campaign's end date (#7462). The bid change's sibling on the same row and validator: the
+   * row's etag goes upstream as `If-Match`, and the response carries the row's NEW etag. Errors propagate unhandled so
+   * the caller can tell a refusal from a 412 and from an outcome nobody could confirm.
+   */
+  public updateCampaignSchedule(params: LinkedInScheduleUpdateParams): Observable<LinkedInScheduleUpdateResult> {
+    const { projectSlug, briefId, campaignId, endDate, etag } = params;
+    const body: LinkedInScheduleUpdateRequest = { briefId, etag, endDate };
+    return this.http.patch<LinkedInScheduleUpdateResult>(`/api/campaigns/${encodeURIComponent(campaignId)}/schedule`, body, {
+      params: new HttpParams().set('project', projectSlug),
+    });
   }
 
   /**

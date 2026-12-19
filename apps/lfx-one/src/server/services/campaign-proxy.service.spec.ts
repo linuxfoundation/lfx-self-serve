@@ -893,6 +893,8 @@ describe('CampaignProxyService Google extensions', () => {
       ruleRewrite?: string | string[];
       failRuleRewrite?: boolean;
       rewrite?: string;
+      /** What the Reddit headline rewrite call answers (#7476). */
+      redditRewrite?: string;
       sitelinkDescriptions?: string;
       failSitelinkDescriptions?: boolean;
     } = {}
@@ -948,6 +950,9 @@ describe('CampaignProxyService Google extensions', () => {
             text: async () => JSON.stringify({ choices: [{ message: { content: overrides.sitelinkDescriptions } }] }),
             body: null,
           };
+        }
+        if (overrides.redditRewrite !== undefined && String(init?.body ?? '').includes('You shorten Reddit ad headlines')) {
+          return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: overrides.redditRewrite } }] }), body: null };
         }
         if (overrides.rewrite !== undefined && String(init?.body ?? '').includes('You shorten Google Ads descriptions')) {
           return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: overrides.rewrite } }] }), body: null };
@@ -1415,6 +1420,25 @@ describe('CampaignProxyService Google extensions', () => {
       // One long sentence has no whole sentence to cut back to, so the fitting drops it: the ad keeps its minimum without it.
       expect(kept).toEqual(descriptions.slice(1));
     });
+  });
+
+  // A Reddit headline with no whole sentence inside 100 characters is sent back once (#7476), instead of only being left out.
+  it('keeps the rewrite of a Reddit headline whose one sentence runs past the limit (#7476)', async () => {
+    const over = `Join KubeCon EU 2026 in Amsterdam to meet the maintainers of the cloud native projects you run in production every day`;
+    const rewritten = 'Meet the maintainers of the cloud native projects you run at KubeCon EU 2026.';
+    stubStream({ copy: JSON.stringify({ reddit_promoted: { variants: [{ headline: over }] } }), redditRewrite: JSON.stringify([rewritten]) });
+    const events = await drain(
+      service.streamBrief(
+        req,
+        { url: 'https://events.example.com/kubecon-eu-2026', platforms: ['reddit-ads'] },
+        new AbortController().signal
+      ) as AsyncGenerator<{
+        type: string;
+        data: unknown;
+      }>
+    );
+    const copy = events.find((e) => e.type === 'copy_structured')?.data as Record<string, Record<string, unknown>>;
+    expect(copy['reddit_promoted']['variants']).toEqual([{ headline: rewritten }]);
   });
 
   describe('rewriting Google lines that break the ad copy rules (#7096)', () => {
