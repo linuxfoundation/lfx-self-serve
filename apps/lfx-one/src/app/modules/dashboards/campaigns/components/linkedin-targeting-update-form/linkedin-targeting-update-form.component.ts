@@ -32,7 +32,6 @@ import {
   linkedInGeoSearchQueryRefusal,
   linkedInGeoSearchQueryText,
   linkedInSegmentsOwnerKey,
-  linkedInTargetingDraftSummary,
   linkedInTargetingUpdateChangeRefusal,
   linkedInTargetingUpdateReadStale,
   linkedInTargetingUpdateStartFromRead,
@@ -102,8 +101,6 @@ export class LinkedInTargetingUpdateFormComponent implements OnInit {
   protected readonly refusal = computed(() => linkedInTargetingUpdateChangeRefusal({ draft: this.draft(), geoTargets: this.geoTargets() }));
   /** Why the read cannot be sent back (campaign-service's reason, or a facet this editor cannot show), or `''`. */
   protected readonly notEditableReason = computed(() => this.read().start?.notEditableReason ?? '');
-  /** The live targeting as text, shown instead of the editor when it cannot be changed: an inert editor is hidden from screen readers. */
-  protected readonly readOnlySummary = computed(() => linkedInTargetingDraftSummary(this.draft()));
   protected readonly locationLabels = computed(
     () =>
       this.geoTargets()

@@ -27,7 +27,6 @@ import type {
   LinkedInLocationFacet,
   LinkedInTargeting,
   LinkedInTargetingEditorFacet,
-  LinkedInTargetingDraft,
   LinkedInTargetingFacetPicks,
   LinkedInTargetingSummarySection,
   LinkedInTargetingUpdateChange,
@@ -241,6 +240,7 @@ export function linkedInTargetingUpdateStartFromRead(read: unknown, segmentsOwne
     version,
     locationFacet: locationFacet as LinkedInLocationFacet,
     staffExclusions: staffUrns.map((urn) => ({ urn, name: linkedInTargetingValueName('employers', urn) })),
+    summary: linkedInTargetingReadSummary(targeting.include as Record<string, string[]>[], exclude as Record<string, string[]>),
     notEditableReason,
   };
 }
@@ -257,22 +257,28 @@ export function linkedInTargetingUpdateReadStale(readVersion: number, latestEtag
 
 const FACET_LABELS: ReadonlyMap<string, string> = new Map(LINKEDIN_TARGETING_EDITOR_FACETS.map((facet) => [facet.key, facet.label]));
 
-function summaryFacets(picks: LinkedInTargetingFacetPicks): { label: string; values: string }[] {
-  return Object.entries(picks)
-    .filter(([, values]) => Array.isArray(values) && values.length > 0)
-    .map(([facet, values]) => ({ label: FACET_LABELS.get(facet) ?? facet, values: (values ?? []).map((value) => value.name).join(', ') }));
+/** One record's facets as text: the editor's label and value names, or LinkedIn's own facet key and the URNs as they came. */
+function summaryFacets(record: Record<string, string[]>): { label: string; values: string }[] {
+  return Object.entries(record)
+    .filter(([, urns]) => urns.length > 0)
+    .map(([facet, urns]) => {
+      const known = EDITOR_FACETS.has(facet);
+      const values = urns.map((urn) => (known ? linkedInTargetingValueName(facet as LinkedInTargetingEditorFacet, urn) : urn));
+      return { label: FACET_LABELS.get(facet) ?? facet, values: values.join(', ') };
+    });
 }
 
 /**
- * The targeting the panel shows as text when it cannot be changed (#7505): each include clause, then the exclusions.
- * The editor is not shown then, because its controls would be inert and an inert subtree is hidden from screen readers.
+ * The live targeting as text, for the panel to show when it cannot be changed (#7505): each include clause, then the
+ * exclusions. Built from the read itself, not the editor's draft, so a facet the editor does not offer is listed too. The
+ * editor is not shown then, because its controls would be inert and an inert subtree is hidden from screen readers.
  */
-export function linkedInTargetingDraftSummary(draft: LinkedInTargetingDraft): LinkedInTargetingSummarySection[] {
-  const sections: LinkedInTargetingSummarySection[] = draft.clauses
+export function linkedInTargetingReadSummary(include: Record<string, string[]>[], exclude: Record<string, string[]>): LinkedInTargetingSummarySection[] {
+  const sections: LinkedInTargetingSummarySection[] = include
     .map(summaryFacets)
     .filter((facets) => facets.length > 0)
     .map((facets, index) => ({ heading: `Must match clause ${index + 1}`, facets }));
-  const exclude = summaryFacets(draft.exclude);
-  if (exclude.length > 0) sections.push({ heading: 'Excluded', facets: exclude });
+  const excluded = summaryFacets(exclude);
+  if (excluded.length > 0) sections.push({ heading: 'Excluded', facets: excluded });
   return sections;
 }

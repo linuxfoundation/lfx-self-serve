@@ -52,7 +52,7 @@
     @if (notEditableReason() !== '') {
       <!-- Text, not an inert editor: inert would hide the live targeting from screen readers. -->
       <div class="flex flex-col gap-2" [attr.data-testid]="'optimization-campaign-li-targeting-read-only-' + campaignId()">
-        @for (section of readOnlySummary(); track section.heading) {
+        @for (section of start.summary; track section.heading) {
           <div class="flex flex-col gap-1">
             <span class="text-xs font-medium text-gray-700">{{ section.heading }}</span>
             <ul class="flex flex-col gap-0.5">

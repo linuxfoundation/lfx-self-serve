@@ -14,7 +14,7 @@ import {
 import type { LinkedInTargetingUpdateChange } from '../interfaces/campaign.interface';
 import {
   emptyLinkedInTargetingUpdateChange,
-  linkedInTargetingDraftSummary,
+  linkedInTargetingReadSummary,
   linkedInTargetingUpdateBlockedReason,
   linkedInTargetingUpdateChangeRefusal,
   linkedInTargetingUpdateGeoRefusal,
@@ -170,6 +170,7 @@ describe('linkedInTargetingUpdateStartFromRead', () => {
       version: 3,
       locationFacet: 'profileLocations',
       staffExclusions: [{ urn: 'urn:li:organization:208777', name: 'Company #208777' }],
+      summary: expect.any(Array),
       notEditableReason: '',
     });
   });
@@ -224,10 +225,13 @@ describe('linkedInTargetingUpdateReadStale', () => {
   });
 });
 
-describe('linkedInTargetingDraftSummary', () => {
-  it('lists each clause with a value, numbered without the empty ones, then the exclusions, by facet label and value name', () => {
-    const draft = linkedInTargetingUpdateStartFromRead(READ, 'tlf|')!.change.draft;
-    expect(linkedInTargetingDraftSummary({ ...draft, clauses: [{}, ...draft.clauses] })).toEqual([
+describe('linkedInTargetingReadSummary', () => {
+  it('lists each clause with a value, then the exclusions, keeping facets the editor does not offer', () => {
+    expect(
+      linkedInTargetingReadSummary([{}, { skills: ['urn:li:skill:17'], seniorities: ['urn:li:seniority:4'] }, { ageRanges: ['urn:li:ageRange:(25,34)'] }], {
+        audienceMatchingSegments: ['urn:li:adSegment:5'],
+      })
+    ).toEqual([
       {
         heading: 'Must match clause 1',
         facets: [
@@ -235,7 +239,7 @@ describe('linkedInTargetingDraftSummary', () => {
           { label: 'Seniorities', values: 'Senior' },
         ],
       },
-      { heading: 'Must match clause 2', facets: [{ label: 'Interface languages', values: 'English' }] },
+      { heading: 'Must match clause 2', facets: [{ label: 'ageRanges', values: 'urn:li:ageRange:(25,34)' }] },
       { heading: 'Excluded', facets: [{ label: 'Matched audiences', values: 'Matched audience #5' }] },
     ]);
   });

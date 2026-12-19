@@ -12677,6 +12677,8 @@ export interface LinkedInTargetingUpdateStart {
   locationFacet: LinkedInLocationFacet;
   /** The staff employer exclusions, shown read-only. */
   staffExclusions: LinkedInTargetingEntity[];
+  /** The live targeting as text, every facet included: shown in place of the editor when the read cannot be changed. */
+  summary: LinkedInTargetingSummarySection[];
   /** Why Save is held, or `''` when the read can be edited and sent back. */
   notEditableReason: string;
 }
