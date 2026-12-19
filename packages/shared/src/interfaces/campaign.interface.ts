@@ -11733,6 +11733,13 @@ export interface CampaignListResult {
    */
   redditScheduleUpdateEnabled?: boolean;
   /**
+   * Whether Google Ads rows on the Optimize tab offer **Change end date**, with an optional start date (#7548):
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_SCHEDULE_UPDATE`, which follows campaign-service's own
+   * `GOOGLE_ADS_SCHEDULE_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#925). Optional, so a BFF that predates
+   * it reads as off.
+   */
+  googleScheduleUpdateEnabled?: boolean;
+  /**
    * Whether Reddit rows on the Optimize tab offer **Change targeting** (#7525):
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_UPDATE`, which follows campaign-service's own
    * `REDDIT_TARGETING_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#909, #912). Optional, so a BFF that

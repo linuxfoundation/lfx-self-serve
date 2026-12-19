@@ -9,12 +9,13 @@ import type { CampaignSchedulePlatform, LinkedInScheduleUpdateChange, LinkedInSc
 import {
   campaignScheduleEarliestEndDate,
   campaignScheduleEndDateRefusal,
+  campaignScheduleStartDateRefusal,
   campaignScheduleUpdateCopy,
   linkedInScheduleUpdateTodayUtc,
 } from '@lfx-one/shared/utils';
 
 /**
- * The inline end-date editor for one LinkedIn or Reddit row on the Optimize tab (#7462, #7515).
+ * The inline end-date editor for one LinkedIn, Reddit or Google Ads row on the Optimize tab (#7462, #7515, #7548).
  *
  * The bid editor's sibling, split the same way: this component owns the field only, and the parent owns the request,
  * the row's ETag and every outcome. The date is checked with the rules campaign-service applies before it reads the
@@ -23,6 +24,9 @@ import {
  * `platform` picks the wording and the earliest date (`campaignScheduleUpdateCopy`): LinkedIn runs the campaign through
  * its end date, so today (UTC) is the earliest; Reddit stops it at 00:00 UTC of its end date, so tomorrow (UTC) is. The
  * date picked is the date sent and recorded on both. Named for LinkedIn, where it began; LinkedIn rows keep their DOM ids.
+ *
+ * Google Ads (#7548) adds an optional start date (`copy().startFieldLabel`): empty keeps the start, and campaign-service
+ * refuses a new one once the campaign has started (the row does not record its start, so that is campaign-service's call).
  */
 @Component({
   selector: 'lfx-linkedin-end-date-form',
@@ -43,11 +47,16 @@ export class LinkedInEndDateFormComponent {
   public readonly outcome = input<LinkedInScheduleUpdateOutcome | null>(null);
   /** The date of the row's last unconfirmed change, kept by the parent: re-sending it is a retry, allowed even once past. */
   public readonly retryEndDate = input<string | null>(null);
+  /** The start date sent with that unconfirmed change (Google Ads), re-sent with it on retry; `null` when none was. */
+  public readonly retryStartDate = input<string | null>(null);
 
   public readonly submitEndDate = output<LinkedInScheduleUpdateChange>();
   public readonly cancelEdit = output<void>();
 
-  public readonly form = new FormGroup({ endDate: new FormControl<string>('', { nonNullable: true }) });
+  public readonly form = new FormGroup({
+    endDate: new FormControl<string>('', { nonNullable: true }),
+    startDate: new FormControl<string>('', { nonNullable: true }),
+  });
 
   protected readonly copy = computed(() => campaignScheduleUpdateCopy(this.platform()));
   /**
@@ -67,10 +76,26 @@ export class LinkedInEndDateFormComponent {
   });
   /** Today in UTC, the day campaign-service counts in. Refreshed on focus, so a panel left open past UTC midnight does not offer yesterday. */
   protected readonly todayUtc = signal(linkedInScheduleUpdateTodayUtc(new Date()));
-  /** The earliest date the picker offers: today (LinkedIn) or tomorrow (Reddit) in UTC. */
+  /**
+   * Retry's label: the kept end date, and the kept start before it when one was sent (Google Ads), so the button shows
+   * everything it re-sends even after the panel was closed and its start field emptied.
+   */
+  protected readonly retryLabel = computed(() => {
+    const start = this.retryStartDate();
+    return start === null ? `Retry ${this.retryEndDate() ?? ''}` : `Retry ${start} to ${this.retryEndDate() ?? ''}`;
+  });
+  /** Retry's accessible name, starting with its visible label so voice control can say it (#7478). */
+  protected readonly retryAriaLabel = computed(
+    () => `${this.retryLabel()}, the unconfirmed ${this.retryStartDate() === null ? 'end date' : 'dates'} for ${this.campaignName()}`
+  );
+  /** The earliest date the pickers offer: today (LinkedIn), tomorrow (Reddit) or yesterday (Google Ads) in UTC. */
   protected readonly minDate = computed(() => campaignScheduleEarliestEndDate(this.platform(), this.todayUtc()));
   /** The field's refusal, shown once a save was tried. */
   protected readonly fieldError = signal('');
+  /** The start field's refusal (Google Ads), shown once a save was tried. */
+  protected readonly startFieldError = signal('');
+  /** Whether the panel offers a start date: only where the platform can move a start that has not come (Google Ads). */
+  protected readonly offersStartDate = computed(() => this.copy().startFieldLabel !== '');
 
   protected readonly ids = computed(() => {
     const id = this.campaignId();
@@ -82,6 +107,8 @@ export class LinkedInEndDateFormComponent {
       error: `campaign-${key}-end-date-error-${id}`,
       outcome: `campaign-${key}-end-date-outcome-${id}`,
       retryAdvice: `campaign-${key}-end-date-retry-advice-${id}`,
+      startField: `campaign-${key}-start-date-${id}`,
+      startError: `campaign-${key}-start-date-error-${id}`,
     };
   });
 
@@ -104,6 +131,7 @@ export class LinkedInEndDateFormComponent {
   /** A refusal describes the value it refused: once the date changes, it no longer applies. */
   protected clearFieldError(): void {
     this.fieldError.set('');
+    this.startFieldError.set('');
   }
 
   /** Re-send the row's unconfirmed date as is, past or not: campaign-service then records the end the platform holds. */
@@ -113,7 +141,9 @@ export class LinkedInEndDateFormComponent {
       return;
     }
     this.fieldError.set('');
-    this.submitEndDate.emit({ endDate: retryDate });
+    this.startFieldError.set('');
+    const retryStart = this.retryStartDate();
+    this.submitEndDate.emit(retryStart === null ? { endDate: retryDate } : { endDate: retryDate, startDate: retryStart });
   }
 
   protected submit(): void {
@@ -124,9 +154,12 @@ export class LinkedInEndDateFormComponent {
     this.refreshMinDate();
     const refusal = campaignScheduleEndDateRefusal(this.platform(), value, this.todayUtc(), this.retryEndDate());
     this.fieldError.set(refusal ?? '');
-    if (refusal !== null) {
+    const startValue = this.offersStartDate() ? this.form.controls.startDate.value.trim() : '';
+    const startRefusal = startValue === '' ? null : campaignScheduleStartDateRefusal(startValue, this.todayUtc(), value);
+    this.startFieldError.set(startRefusal ?? '');
+    if (refusal !== null || startRefusal !== null) {
       return;
     }
-    this.submitEndDate.emit({ endDate: value.trim() });
+    this.submitEndDate.emit(startValue === '' ? { endDate: value.trim() } : { endDate: value.trim(), startDate: startValue });
   }
 }

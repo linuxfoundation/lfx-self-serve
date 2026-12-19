@@ -9,7 +9,7 @@
   [attr.data-testid]="'optimization-campaign-' + ids().key + '-end-date-form-' + campaignId()">
   <div class="flex flex-col gap-1">
     <label class="text-xs font-medium text-gray-700" [for]="ids().field">{{ copy().fieldLabel }}</label>
-    <!-- A native date input, like the Implement tab's flight dates: it yields the plain YYYY-MM-DD string campaign-service
+    <!-- Native date inputs (this and the Google Ads start below), like the Implement tab's flight dates: each yields the plain YYYY-MM-DD string campaign-service
          takes, counted in UTC. `lfx-calendar` yields a local-time Date, which would shift the day across time zones. -->
     <input
       type="date"
@@ -23,11 +23,32 @@
       [attr.inert]="pending() ? '' : null"
       class="w-48 rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
       [attr.data-testid]="'optimization-campaign-' + ids().key + '-end-date-input-' + campaignId()" />
+    @if (offersStartDate()) {
+      <!-- Google Ads only (#7548): an optional new start, for a campaign that has not started. -->
+      <label class="text-xs font-medium text-gray-700" [for]="ids().startField">{{ copy().startFieldLabel }}</label>
+      <input
+        type="date"
+        [id]="ids().startField"
+        formControlName="startDate"
+        [min]="minDate()"
+        (focus)="refreshMinDate()"
+        (input)="clearFieldError()"
+        [attr.aria-describedby]="startFieldError() !== '' ? ids().note + ' ' + ids().startError : ids().note"
+        [attr.aria-invalid]="startFieldError() !== '' ? 'true' : null"
+        [attr.inert]="pending() ? '' : null"
+        class="w-48 rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+        [attr.data-testid]="'optimization-campaign-' + ids().key + '-start-date-input-' + campaignId()" />
+    }
     <p class="text-xs text-gray-600" [id]="ids().note">{{ copy().note }}</p>
     <!-- Mounted before any save, so the refusal is announced even while focus stays on Save. -->
     <div aria-live="polite" aria-atomic="true">
       @if (fieldError(); as message) {
         <p class="text-xs text-red-600" [id]="ids().error" [attr.data-testid]="'optimization-campaign-' + ids().key + '-end-date-error-' + campaignId()">
+          {{ message }}
+        </p>
+      }
+      @if (startFieldError(); as message) {
+        <p class="text-xs text-red-600" [id]="ids().startError" [attr.data-testid]="'optimization-campaign-' + ids().key + '-start-date-error-' + campaignId()">
           {{ message }}
         </p>
       }
@@ -80,10 +101,10 @@
     @if (retryEndDate(); as retryDate) {
       <!-- The picker offers no past day, so a retry of an unconfirmed date that has since passed is its own button. -->
       <lfx-button
-        [label]="'Retry ' + retryDate"
+        [label]="retryLabel()"
         size="small"
         severity="secondary"
-        [ariaLabel]="'Retry ' + retryDate + ', the unconfirmed end date for ' + campaignName()"
+        [ariaLabel]="retryAriaLabel()"
         [ariaDescribedBy]="retryDescribedBy()"
         [disabled]="pending() || blockedReason() !== ''"
         (onClick)="retry()"

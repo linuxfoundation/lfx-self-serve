@@ -60,6 +60,8 @@ export class OptimizationWriteStateService {
   public readonly bidOutcome = signal<Partial<Record<string, CampaignBidOutcome>>>({});
   public readonly scheduleOutcome = signal<Partial<Record<string, LinkedInScheduleUpdateOutcome>>>({});
   public readonly scheduleRetryDate = signal<Partial<Record<string, string>>>({});
+  /** The start date sent with a row's unconfirmed Google Ads date change (#7548), re-sent with it on retry. */
+  public readonly scheduleRetryStartDate = signal<Partial<Record<string, string>>>({});
   public readonly linkedInTargetingOutcome = signal<Partial<Record<string, LinkedInTargetingUpdateOutcome>>>({});
   public readonly redditTargetingOutcome = signal<Partial<Record<string, RedditTargetingUpdateOutcome>>>({});
   public readonly redditTargetingSaves = signal<Partial<Record<string, number>>>({});
