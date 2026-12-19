@@ -361,6 +361,11 @@ router.get('/:campaignId/metrics', (req, res, next) => campaignController.getCam
 // check. Takes `?project=&briefId=`. Behind LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS — 404 while it is off.
 // No fixed `/<segment>/ad-strength` route exists for this one to shadow.
 router.get('/:campaignId/ad-strength', (req, res, next) => campaignController.getCampaignAdStrength(req, res, next));
+// One LinkedIn campaign's performance per creative (`get-campaign-creative-performance`, #7535): the
+// Optimize tab's per-row creative table. Takes `?project=&briefId=` and an optional `?days=`. Behind
+// LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS — 404 while it is off. No fixed `/<segment>/creative-performance`
+// route exists for this one to shadow.
+router.get('/:campaignId/creative-performance', (req, res, next) => campaignController.getCampaignCreativePerformance(req, res, next));
 // Abandon one campaign whose create was left unresolved (`abandon-campaign`, #7148): the Implement tab's
 // "Already created" row. Query `?project=`, body `{ briefId, etag }`. Behind LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS.
 // No fixed `/<segment>/abandon` POST exists for this one to shadow.

@@ -1,0 +1,75 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import {
+  CAMPAIGN_CREATIVE_PERFORMANCE_MONTHS as MONTHS,
+  CAMPAIGN_CREATIVE_PERFORMANCE_NOT_MEASURED as CREATIVE_PERFORMANCE_NOT_MEASURED,
+} from '../constants/campaign-creative-performance.constants';
+import type {
+  CampaignServiceCreativePerformance,
+  CampaignServiceCreativePerformanceRow,
+  CreativePerformanceTable,
+  CreativePerformanceTableRow,
+} from '../interfaces/campaign.interface';
+import { linkedInCurrencyCode } from './campaign-linkedin-monitor.utils';
+
+// Deliberately NOT exported from the utils barrel, like its constants: import it by path.
+
+/**
+ * One LinkedIn campaign's performance per creative (lfx-v2-campaign-service#917) as the Optimize tab's
+ * creative table shows it. Rows keep campaign-service's order (spend, then impressions, descending).
+ * A count LinkedIn did not report reads "Not measured", never 0; spend has no currency symbol, and its
+ * column names the ad account's currency, or says it was not reported.
+ */
+export function buildCreativePerformanceTable(read: CampaignServiceCreativePerformance): CreativePerformanceTable {
+  // An answer of the wrong shape is a failed read, never "no creative delivered", which only a real empty list may say.
+  if (!read || !Array.isArray(read.creatives)) {
+    throw new Error('The creative performance read carried no creatives list');
+  }
+  const code = linkedInCurrencyCode(read.currency);
+  return {
+    rows: read.creatives.map(creativeRow),
+    spendLabel: code === null ? 'Spend (currency not reported)' : `Spend (${code})`,
+    windowLabel: windowLabel(read.window_start, read.window_end),
+  };
+}
+
+function creativeRow(row: CampaignServiceCreativePerformanceRow): CreativePerformanceTableRow {
+  return {
+    creativeId: row.creative_id,
+    impressions: countText(row.impressions),
+    clicks: countText(row.clicks),
+    ctr: finite(row.ctr) ? `${row.ctr.toFixed(2)}%` : CREATIVE_PERFORMANCE_NOT_MEASURED,
+    spend: finite(row.spend) ? row.spend.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : CREATIVE_PERFORMANCE_NOT_MEASURED,
+    conversions: countText(row.conversions),
+    leads: countText(row.leads),
+  };
+}
+
+function finite(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function countText(value: unknown): string {
+  return finite(value) && value >= 0 ? value.toLocaleString('en-US') : CREATIVE_PERFORMANCE_NOT_MEASURED;
+}
+
+/** "20 Nov – 19 Dec 2026 (UTC)"; the raw dates when either is not a `YYYY-MM-DD` day. */
+function windowLabel(start: string, end: string): string {
+  const s = dayParts(start);
+  const e = dayParts(end);
+  if (s === null || e === null) {
+    return `${start} – ${end} (UTC)`;
+  }
+  const head = s.year === e.year ? `${s.day} ${MONTHS[s.month - 1]}` : `${s.day} ${MONTHS[s.month - 1]} ${s.year}`;
+  return `${head} – ${e.day} ${MONTHS[e.month - 1]} ${e.year} (UTC)`;
+}
+
+function dayParts(value: string): { year: number; month: number; day: number } | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(typeof value === 'string' ? value : '');
+  if (!match) {
+    return null;
+  }
+  const month = Number(match[2]);
+  return month >= 1 && month <= 12 ? { year: Number(match[1]), month, day: Number(match[3]) } : null;
+}

@@ -1,0 +1,79 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-1" [attr.data-testid]="'optimization-creative-performance-' + campaignId()">
+  <div class="flex flex-wrap items-center gap-2">
+    @if (canRead() && state().status !== 'unavailable') {
+      <button
+        type="button"
+        (click)="load()"
+        [disabled]="state().status === 'loading'"
+        [attr.aria-busy]="state().status === 'loading' ? 'true' : null"
+        [attr.aria-label]="buttonLabel() + ' for ' + campaignName()"
+        class="rounded-md border border-gray-300 bg-white px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+        [attr.data-testid]="'optimization-creative-performance-load-' + campaignId()">
+        @if (state().status === 'loading') {
+          <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
+        }
+        {{ buttonLabel() }}
+      </button>
+    }
+    <!-- Always rendered so the polite region exists before the text it announces. -->
+    <span class="text-xs" role="status" aria-live="polite">
+      @switch (state().status) {
+        @case ('loading') {
+          <span class="text-gray-500" [attr.data-testid]="'optimization-creative-performance-loading-' + campaignId()">Reading creatives from LinkedIn…</span>
+        }
+        @case ('unavailable') {
+          <span class="text-gray-500" [attr.data-testid]="'optimization-creative-performance-unavailable-' + campaignId()">{{ state().message }}</span>
+        }
+        @case ('error') {
+          <span class="text-red-600" [attr.data-testid]="'optimization-creative-performance-error-' + campaignId()">{{ state().message }}</span>
+        }
+      }
+    </span>
+  </div>
+
+  @if (state().status === 'ready' && state().table; as table) {
+    @if (table.rows.length === 0) {
+      <p class="text-xs text-gray-600" [attr.data-testid]="'optimization-creative-performance-empty-' + campaignId()">
+        No creative delivered in {{ table.windowLabel }}.
+      </p>
+    } @else {
+      <div class="overflow-x-auto">
+        <table class="min-w-full text-xs" [attr.data-testid]="'optimization-creative-performance-table-' + campaignId()">
+          <caption class="pb-1 text-left text-xs text-gray-500">
+            Performance by creative,
+            {{
+              table.windowLabel
+            }}. Creatives that did not deliver are not listed.
+          </caption>
+          <thead>
+            <tr class="text-gray-500">
+              <th scope="col" class="px-2 py-1 text-left font-medium">Creative</th>
+              <th scope="col" class="px-2 py-1 text-right font-medium">Impressions</th>
+              <th scope="col" class="px-2 py-1 text-right font-medium">Clicks</th>
+              <th scope="col" class="px-2 py-1 text-right font-medium">CTR</th>
+              <th scope="col" class="px-2 py-1 text-right font-medium">{{ table.spendLabel }}</th>
+              <th scope="col" class="px-2 py-1 text-right font-medium">Conv.</th>
+              <th scope="col" class="px-2 py-1 text-right font-medium">Leads</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-100 text-gray-700">
+            @for (row of table.rows; track row.creativeId) {
+              <tr [attr.data-testid]="'optimization-creative-performance-row-' + row.creativeId">
+                <th scope="row" class="px-2 py-1 text-left font-normal">{{ row.creativeId }}</th>
+                <td class="px-2 py-1 text-right">{{ row.impressions }}</td>
+                <td class="px-2 py-1 text-right">{{ row.clicks }}</td>
+                <td class="px-2 py-1 text-right">{{ row.ctr }}</td>
+                <td class="px-2 py-1 text-right">{{ row.spend }}</td>
+                <td class="px-2 py-1 text-right">{{ row.conversions }}</td>
+                <td class="px-2 py-1 text-right">{{ row.leads }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  }
+</div>

@@ -8506,6 +8506,39 @@ describe('CampaignServiceClient.getCampaignAdStrength (#7137)', () => {
   });
 });
 
+describe('CampaignServiceClient.getCampaignCreativePerformance (#7535)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    ['no days, leaving the window to campaign-service', undefined, undefined],
+    ['days as a query argument, never in the path (the proxy refuses a path holding ?)', 14, { days: 14 }],
+  ])('GETs the encoded per-campaign path with %s', async (_label, days, query) => {
+    proxyRequest.mockResolvedValue({ campaign_id: 'c?1', creatives: [] });
+
+    await new CampaignServiceClient().getCampaignCreativePerformance(req, 'a b', 'b/1', 'c?1', days);
+
+    expect(proxyRequest).toHaveBeenCalledWith(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      '/projects/a%20b/briefs/b%2F1/campaigns/c%3F1/creative-performance',
+      'GET',
+      query
+    );
+  });
+
+  it.each([
+    ['no project', '', 'b-1', 'c-1'],
+    ['no brief id', 'cncf', '', 'c-1'],
+    ['no campaign id', 'cncf', 'b-1', ''],
+  ])('refuses a request with %s without calling the proxy', async (_label, slug, brief, campaign) => {
+    await expect(new CampaignServiceClient().getCampaignCreativePerformance(req, slug, brief, campaign)).rejects.toBeInstanceOf(ServiceValidationError);
+
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});
+
 describe('CampaignServiceClient.abandonCampaign (#7148)', () => {
   beforeEach(() => {
     vi.clearAllMocks();

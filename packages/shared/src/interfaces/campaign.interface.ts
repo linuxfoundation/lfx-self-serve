@@ -13238,6 +13238,73 @@ export interface CampaignAdStrengthPanelState {
   message: string;
 }
 
+/**
+ * One LinkedIn creative's delivery over the window (lfx-v2-campaign-service#917). Counts LinkedIn did
+ * not report are ABSENT, never 0; `spend` is absent when LinkedIn's value was null or would not parse.
+ */
+export interface CampaignServiceCreativePerformanceRow {
+  /** LinkedIn's numeric creative id (the tail of `urn:li:sponsoredCreative:<id>`). */
+  creative_id: string;
+  impressions: number;
+  clicks: number;
+  /** Click-through rate in PERCENT, the account monitor rows' unit. */
+  ctr: number;
+  /** In the ad account's own currency, named by the read's `currency`. */
+  spend?: number;
+  conversions?: number;
+  leads?: number;
+  lead_form_opens?: number;
+}
+
+/**
+ * campaign-service's `get-campaign-creative-performance` (lfx-v2-campaign-service#917): one LinkedIn
+ * campaign's performance per creative over the trailing `days`. A creative that did not deliver is
+ * absent (LinkedIn omits it).
+ */
+export interface CampaignServiceCreativePerformance {
+  campaign_id: string;
+  platform_campaign_id: string;
+  platform: string;
+  days: number;
+  window_start: string;
+  window_end: string;
+  /** ISO 4217 code of `spend`; absent when the ad account's currency could not be read. */
+  currency?: string;
+  read_at: string;
+  creatives: CampaignServiceCreativePerformanceRow[];
+}
+
+/** One row of the creative table, every figure already as display text. */
+export interface CreativePerformanceTableRow {
+  creativeId: string;
+  impressions: string;
+  clicks: string;
+  ctr: string;
+  /** "Not measured" when LinkedIn reported no spend, never 0. */
+  spend: string;
+  conversions: string;
+  leads: string;
+}
+
+/** The creative table for one campaign: its rows plus what they cover. */
+export interface CreativePerformanceTable {
+  rows: CreativePerformanceTableRow[];
+  /** "Spend (EUR)", or "Spend (currency not reported)". */
+  spendLabel: string;
+  /** "1 Dec – 30 Dec 2026 (UTC)" style caption of the window read. */
+  windowLabel: string;
+}
+
+/**
+ * The creative table's state on one Optimize-tab LinkedIn row. `unavailable` is a deployment whose
+ * campaign-service does not serve the read yet: the panel says so quietly and offers no button.
+ */
+export interface CampaignCreativePerformancePanelState {
+  status: 'idle' | 'loading' | 'ready' | 'error' | 'unavailable';
+  table: CreativePerformanceTable | null;
+  message: string;
+}
+
 /** One campaign's measurement, as campaign-service reports it. */
 export interface CampaignServiceCampaignMetrics {
   campaign_id: string;
