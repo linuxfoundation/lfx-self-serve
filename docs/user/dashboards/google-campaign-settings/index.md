@@ -1,6 +1,6 @@
 ---
 title: Google campaign settings
-description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display optimized targeting, Display ad copy checks, Display bidding, conversion actions, audience segments, Search partners, display paths, keyword bids, pinned headlines and descriptions, more ads, event and topic keyword ad groups, negative keywords, shared negative keyword lists, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes, audience signals and final URL expansion, Search ad images, business logo and business name, ad extensions, a Search lead form and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, review the brief's Google targeting, and set the brief's registration URL and HubSpot UTM token.
+description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display optimized targeting, Display ad copy checks, Display bidding, conversion actions, audience segments, Search partners, display paths, keyword bids, pinned headlines and descriptions, a countdown to the event, more ads, event and topic keyword ad groups, negative keywords, shared negative keyword lists, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes, audience signals and final URL expansion, Search ad images, business logo and business name, ad extensions, a Search lead form and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, review the brief's Google targeting, and set the brief's registration URL and HubSpot UTM token.
 audience: [executive-director]
 product_area: Dashboards
 tags:
@@ -18,6 +18,7 @@ tags:
     display path,
     keyword bids,
     pinning,
+    countdown,
     responsive search ads,
     negative keywords,
     shared negative keyword lists,
@@ -45,7 +46,7 @@ tags:
     utm,
     targeting,
   ]
-last_updated: '2026-12-18'
+last_updated: '2026-12-19'
 intercom_collection: Dashboards
 ---
 
@@ -299,6 +300,17 @@ The lists apply to the whole campaign, including any ad group added later, for e
 - Each ad's pins are checked against that ad's own lines. A message about ad 2 or ad 3 appears under **More ads** and starts with the ad's number.
 - A pin follows its line: removing a line removes its pin, and the lines below keep theirs.
 - Pins stay when you leave the tab and come back. Ad 1's pins are cleared when its copy is filled in again from a new brief.
+
+## Countdown to the event (Search only)
+
+Once this option is turned on for your deployment, **Count down to the event** appears below the headlines on a Search campaign. Tick it to add one headline that counts down to the event, such as "Starts in 3 days". It is off by default.
+
+- **The headline.** Write `{COUNTDOWN}` where the countdown goes; it starts as **Starts in {COUNTDOWN}**. Google Ads shows the countdown in days, hours or minutes. Keep `{COUNTDOWN}` exactly once, and don't use any other `{` or `}`, because Google Ads reads braces as its own codes.
+- **The counter** beside it counts the way Google Ads does: the countdown counts as 8 characters, whatever the date, and the rest of the text counts as usual, with CJK and full-width characters counting double. It must fit in 30.
+- **Event starts** is filled in from the brief's event dates. Change it if the brief has no dates or the wrong ones. It must be after today; a countdown to a date already passed never shows. The countdown runs to the start of that day.
+- **Start showing … days before** is when the countdown first appears. Leave it at 5, Google Ads' default, or pick another number of days.
+- The headline is added to every ad, ads 2 and 3 under **More ads** included, on top of the ad's own headlines. It is never pinned, so each ad keeps at least three headlines without a countdown and keeps serving after the date, when Google Ads stops showing the countdown headline. An ad that already has 15 headlines has no room for it, and an ad that pins a headline to each of Positions 1, 2 and 3 would never show it, because Google Ads shows only pinned lines in a pinned position. Either way a message appears and **Create Campaign** stays unavailable until you remove a headline, unpin a position or turn the countdown off.
+- The countdown is not kept when you leave the tab.
 
 ## Images, logo and business name (Search only)
 
