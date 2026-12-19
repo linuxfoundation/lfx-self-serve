@@ -8,9 +8,9 @@ import {
   GOOGLE_FREQUENCY_CAP_MIN,
   GOOGLE_FREQUENCY_CAP_TIME_UNIT_LABELS,
   GOOGLE_FREQUENCY_CAP_TIME_UNITS,
-} from '@lfx-one/shared/constants';
+} from '@lfx-one/shared/constants/campaign-google-frequency-cap.constants';
 import type { GoogleAdsFrequencyCap } from '@lfx-one/shared/interfaces';
-import { googleFrequencyCapInputError } from '@lfx-one/shared/utils';
+import { googleFrequencyCapInputError } from '@lfx-one/shared/utils/campaign-google-frequency-cap.utils';
 import { UiCheckboxComponent } from '@shared/uikit/checkbox/checkbox.component';
 import { UiOptionComponent } from '@shared/uikit/select/option.component';
 import { UiSelectComponent } from '@shared/uikit/select/select.component';
