@@ -49,6 +49,7 @@ import {
   JOB_LOST_MESSAGE,
   MAX_GOOGLE_NEGATIVE_KEYWORD_TEXT_LENGTH,
   MAX_NEGATIVE_KEYWORDS_PER_REQUEST,
+  LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED,
 } from '@lfx-one/shared/constants';
 import { readFileSync } from 'node:fs';
 
@@ -4515,6 +4516,46 @@ describe('CampaignServiceClient.updateCampaignTargeting (#7404)', () => {
   });
 });
 
+/** The LinkedIn end-date write (#7462): the bid write's wire facts, with its own path, body and unconfirmed message. */
+describe('CampaignServiceClient.updateCampaignSchedule', () => {
+  const args = { projectSlug: 'tlf', briefId: 'b-1', campaignId: 'c-1', endDate: '2027-03-31', etag: '"3"' };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('PATCHes the schedule path with end_date as the BODY, the etag as If-Match, and keeps the fresh ETag', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse({ id: 'c-1', platform: 'linkedin-ads', status: 'active', version: 4 }, { etag: '"4"' }));
+
+    const result = await new CampaignServiceClient().updateCampaignSchedule(req, args);
+
+    const call = proxyRequestWithResponse.mock.calls[0];
+    expect(call[2]).toBe('/projects/tlf/briefs/b-1/campaigns/c-1/schedule');
+    expect(call[3]).toBe('PATCH');
+    expect(call[4]).toBeUndefined();
+    expect(call[5]).toEqual({ end_date: '2027-03-31' });
+    expect(call[6]).toEqual({ 'If-Match': '"3"' });
+    expect(result.etag).toBe('"4"');
+  });
+
+  it("passes campaign-service's 400 through, and reports an unanswered failure as an unconfirmed END-DATE change", async () => {
+    const gate =
+      'the requested end date is not accepted: LinkedIn end-date updates are disabled on this deployment (LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED is not "true")';
+    proxyRequestWithResponse.mockRejectedValueOnce(new MicroserviceError(gate, 400, 'UPSTREAM', { errorBody: { code: '400', message: gate } }));
+    const refused = (await new CampaignServiceClient().updateCampaignSchedule(req, args).catch((e: unknown) => e)) as MicroserviceError;
+    expect(refused.toResponse()['error']).toBe(gate);
+
+    proxyRequestWithResponse.mockRejectedValueOnce(
+      new MicroserviceError('The request could not be completed. Please try again.', 503, 'NETWORK_ERROR', {
+        originalError: new Error('socket hang up'),
+        transportFailure: true,
+      })
+    );
+    const lost = (await new CampaignServiceClient().updateCampaignSchedule(req, args).catch((e: unknown) => e)) as MicroserviceError;
+    expect(lost.toResponse()['error']).toBe(LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED);
+  });
+});
+
 /**
  * The bid write is the budget write's sibling: the same wire facts, the same split between
  * upstream's own answers (passed through) and unanswered failures (rewritten as unconfirmed),
@@ -5065,6 +5106,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       linkedInBoostEnabled: false,
       linkedInDeliveryOptionsEnabled: false,
       linkedInTrafficManualBidEnabled: false,
+      linkedInScheduleUpdateEnabled: false,
       microsoftAssetUploadEnabled: false,
       // OFF with every flag off: bidding needs the create cutover AND its own flag (#3299).
       biddingEnabled: false,
@@ -6155,6 +6197,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       linkedInBoostEnabled: false,
       linkedInDeliveryOptionsEnabled: false,
       linkedInTrafficManualBidEnabled: false,
+      linkedInScheduleUpdateEnabled: false,
       microsoftAssetUploadEnabled: false,
       // OFF with every flag off: bidding needs the create cutover AND its own flag (#3299).
       biddingEnabled: false,
