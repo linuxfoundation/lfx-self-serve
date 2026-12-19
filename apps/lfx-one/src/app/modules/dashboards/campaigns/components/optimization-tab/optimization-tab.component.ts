@@ -346,7 +346,7 @@ export class OptimizationTabComponent implements OnInit {
    */
   public readonly redditScheduleUpdateEnabled = input(false);
   /**
-   * Whether Google Ads rows offer **Change dates** (`CampaignListResult.googleScheduleUpdateEnabled`, #7548): the BFF
+   * Whether Google Ads rows offer **Change end date**, with an optional start date (`CampaignListResult.googleScheduleUpdateEnabled`, #7548): the BFF
    * answers 404 for a Google Ads date change while its flag is off.
    */
   public readonly googleScheduleUpdateEnabled = input(false);
@@ -2385,11 +2385,11 @@ export class OptimizationTabComponent implements OnInit {
           this.messageService.add({
             severity: 'success',
             // Neutral on delivery and on whether the platform was written: a retry may only record an end it already held.
-            summary: `End date saved for ${campaignName}`,
+            summary: result.startDate === undefined ? `End date saved for ${campaignName}` : `Dates saved for ${campaignName}`,
             detail:
               result.startDate === undefined
-                ? `The campaign's end date on ${copy.platformName} is ${result.endDate} (UTC).`
-                : `The campaign's flight on ${copy.platformName} runs ${result.startDate} to ${result.endDate}.`,
+                ? `The campaign's end date on ${copy.platformName} is ${result.endDate} (${copy.dateZone}).`
+                : `The campaign's flight on ${copy.platformName} runs ${result.startDate} to ${result.endDate} (${copy.dateZone}).`,
             life: 5000,
           });
           if (dispatchedIn !== this.writeState.contextGeneration) {

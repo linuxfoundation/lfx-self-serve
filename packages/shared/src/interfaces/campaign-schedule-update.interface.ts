@@ -46,6 +46,8 @@ export interface CampaignScheduleUpdateCopy {
   conflictMessage: string;
   /** The advice every unconfirmed outcome ends with. */
   verifyAdvice: string;
+  /** The time zone the platform counts its dates in, as the success toast names it. */
+  dateZone: string;
   /** The wording for a change nobody answered. */
   outcomeUnconfirmed: string;
   /** The short key in the panel's DOM ids and `data-testid`s (`li` keeps LinkedIn's existing ones). */

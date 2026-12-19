@@ -527,6 +527,7 @@ import {
   LINKEDIN_SCHEDULE_UPDATE_PLATFORM,
   REDDIT_SCHEDULE_UPDATE_PLATFORM,
   GOOGLE_SCHEDULE_UPDATE_PLATFORM,
+  GOOGLE_SCHEDULE_UPDATE_START_INVALID_MESSAGE,
 } from '@lfx-one/shared/constants';
 import { CAMPAIGN_CREATIVE_PERFORMANCE_NOT_SERVED_CODE } from '@lfx-one/shared/constants/campaign-creative-performance.constants';
 
@@ -7250,14 +7251,14 @@ export class CampaignController {
     const endDate = (body.endDate as string).trim();
     // A start moves only on Google Ads (#7548); campaign-service would refuse it anyway, but say so before the write.
     let startDate: string | undefined;
-    if (body.startDate !== undefined && body.startDate !== '') {
+    // Absent, empty or blank keeps the start.
+    if (body.startDate !== undefined && !(typeof body.startDate === 'string' && body.startDate.trim() === '')) {
       if (platform !== GOOGLE_SCHEDULE_UPDATE_PLATFORM) {
         next(ServiceValidationError.forField('startDate', 'startDate can be changed for Google Ads campaigns only', context));
         return;
       }
-      const startDateRefusal = linkedInScheduleEndDateShapeRefusal(body.startDate);
-      if (startDateRefusal !== null) {
-        next(ServiceValidationError.forField('startDate', startDateRefusal, context));
+      if (linkedInScheduleEndDateShapeRefusal(body.startDate) !== null) {
+        next(ServiceValidationError.forField('startDate', GOOGLE_SCHEDULE_UPDATE_START_INVALID_MESSAGE, context));
         return;
       }
       startDate = (body.startDate as string).trim();
@@ -7314,7 +7315,7 @@ export class CampaignController {
         etag: campaign.etag,
         serviceStatus: campaign.status,
       };
-      logger.success(req, operation, startTime, { campaignId, endDate, platform });
+      logger.success(req, operation, startTime, { campaignId, endDate, startDate, platform });
       res.json(result);
     } catch (error) {
       next(error);

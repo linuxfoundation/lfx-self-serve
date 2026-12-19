@@ -3270,11 +3270,12 @@ export class CampaignServiceClient {
    * The bid change's sibling, with the same wire facts: a DISPATCHING write that campaign-service sends to the platform
    * first and persists only once the platform confirms, `If-Match` required (428 missing, 412 stale), and the fresh ETag taken off
    * the response header. `end_date` is `YYYY-MM-DD`; a LinkedIn campaign runs through 23:59:59.999 UTC of that day, and
-   * a Reddit campaign (and every ad group it recorded) stops at 00:00 UTC of it. `params.platform` is not sent:
+   * a Reddit campaign (and every ad group it recorded) stops at 00:00 UTC of it; a Google Ads campaign runs through the
+   * end of it in the ad account's time zone, and may also take `start_date` (#925). `params.platform` is not sent:
    * campaign-service routes by the row's own platform. It only picks the unconfirmed wording.
    *
-   * Upstream owns every refusal (its per-platform gates `LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED` and
-   * `REDDIT_SCHEDULE_UPDATE_ENABLED`, a past date or one not after the start, each platform's lifetime floor, an ended,
+   * Upstream owns every refusal (its per-platform gates `LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED`,
+   * `REDDIT_SCHEDULE_UPDATE_ENABLED` and `GOOGLE_ADS_SCHEDULE_UPDATE_ENABLED`, a start change once a campaign started, a past date or one not after the start, each platform's lifetime floor, an ended,
    * archived, adopted or daily-capped lifetime campaign) and its message passes through
    * untouched. A failure nobody answered is rewritten as the platform's `outcomeUnconfirmed`, as for the bid.
    */

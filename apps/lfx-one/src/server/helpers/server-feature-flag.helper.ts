@@ -911,7 +911,7 @@ export enum ServerFeatureFlag {
   /**
    * Google Ads flight-date change on Optimize (#7548): the same `PATCH /api/campaigns/:campaignId/schedule` for a request
    * whose `platform` is `google-ads`, with an optional `startDate`, proxied to the Google Ads arm of campaign-service's
-   * `update-campaign-schedule` (linuxfoundation/lfx-v2-campaign-service#925), and the **Change dates** control on Google
+   * `update-campaign-schedule` (linuxfoundation/lfx-v2-campaign-service#925), and the **Change end date** control (with an optional start date) on Google
    * Ads rows of the Optimize tab.
    *
    * REQUIRES campaign-service with #925 DEPLOYED with `GOOGLE_ADS_SCHEDULE_UPDATE_ENABLED` on, since campaign-service

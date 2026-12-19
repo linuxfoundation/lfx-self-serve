@@ -22,6 +22,7 @@ import {
 import {
   GOOGLE_SCHEDULE_UPDATE_CS_DISABLED_MESSAGE,
   GOOGLE_SCHEDULE_UPDATE_END_BEFORE_START_MESSAGE,
+  GOOGLE_SCHEDULE_UPDATE_START_INVALID_MESSAGE,
   GOOGLE_SCHEDULE_UPDATE_START_PAST_MESSAGE,
   GOOGLE_SCHEDULE_UPDATE_UNPROVISIONED_REASON,
 } from '../constants/campaign-google-schedule.constants';
@@ -151,6 +152,12 @@ describe('campaignScheduleUpdateReadableMessage', () => {
       'The campaign has already started, so Google Ads does not allow its start date to change; send only the end date.',
     ],
     [
+      "campaign-service's start_date named in words",
+      GG,
+      'the requested dates are not accepted: start_date 2099-02-30 must be a calendar date, YYYY-MM-DD',
+      'Start date 2099-02-30 must be a calendar date, YYYY-MM-DD.',
+    ],
+    [
       "campaign-service's newer 400 lead-in, dropped for Reddit too (#925)",
       RD,
       "the requested dates are not accepted: the longer flight puts the lifetime budget under Reddit's $5-a-day minimum",
@@ -179,7 +186,8 @@ describe('campaignScheduleStartDateRefusal', () => {
     ['the same day as the end', '2027-01-31', '2027-01-31', null],
     ['yesterday', '2026-12-17', '2027-01-31', GOOGLE_SCHEDULE_UPDATE_START_PAST_MESSAGE],
     ['after the end', '2027-02-01', '2027-01-31', GOOGLE_SCHEDULE_UPDATE_END_BEFORE_START_MESSAGE],
-    ['not a calendar day', '2027-02-30', '2027-03-31', LINKEDIN_SCHEDULE_UPDATE_INVALID_MESSAGE],
+    ['not a calendar day', '2027-02-30', '2027-03-31', GOOGLE_SCHEDULE_UPDATE_START_INVALID_MESSAGE],
+    ['blank keeps the start', '  ', '2027-03-31', null],
   ])('%s', (_label, raw, endDate, expected) => {
     expect(campaignScheduleStartDateRefusal(raw, TODAY, endDate)).toBe(expected);
   });

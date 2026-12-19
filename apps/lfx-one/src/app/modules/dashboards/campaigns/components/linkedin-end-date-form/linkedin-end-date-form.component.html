@@ -9,7 +9,7 @@
   [attr.data-testid]="'optimization-campaign-' + ids().key + '-end-date-form-' + campaignId()">
   <div class="flex flex-col gap-1">
     <label class="text-xs font-medium text-gray-700" [for]="ids().field">{{ copy().fieldLabel }}</label>
-    <!-- A native date input, like the Implement tab's flight dates: it yields the plain YYYY-MM-DD string campaign-service
+    <!-- Native date inputs (this and the Google Ads start below), like the Implement tab's flight dates: each yields the plain YYYY-MM-DD string campaign-service
          takes, counted in UTC. `lfx-calendar` yields a local-time Date, which would shift the day across time zones. -->
     <input
       type="date"

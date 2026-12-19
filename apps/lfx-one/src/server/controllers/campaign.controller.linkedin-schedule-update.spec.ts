@@ -154,6 +154,15 @@ describe('CampaignController.updateCampaignSchedule', () => {
     expect(res.json).toHaveBeenCalledWith({ campaignId: CAMPAIGN_ID, endDate: '2099-03-31', startDate: '2099-03-01', etag: '"4"', serviceStatus: 'active' });
   });
 
+  it('keeps the start when a Google Ads request sends a blank start date', async () => {
+    gate.google = true;
+    svcUpdate.mockResolvedValueOnce({ id: CAMPAIGN_ID, platform: 'google-ads', status: 'active', etag: '"4"' });
+
+    await new CampaignController().updateCampaignSchedule(buildReq({ ...BODY, platform: 'google-ads', startDate: '  ' }), buildRes(), vi.fn());
+
+    expect(svcUpdate.mock.calls[0][1]).not.toHaveProperty('startDate');
+  });
+
   it.each<[string, Record<string, unknown>, boolean, string | number]>([
     ['a Google Ads change while its flag is off', { platform: 'google-ads' }, false, 404],
     ['a Google Ads start that is not a day', { platform: 'google-ads', startDate: '2099-02-30' }, true, 'startDate'],

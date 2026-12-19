@@ -7,6 +7,7 @@ import { REDDIT_SCHEDULE_UPDATE_PLATFORM } from '../constants/campaign-reddit-sc
 import {
   GOOGLE_SCHEDULE_UPDATE_END_BEFORE_START_MESSAGE,
   GOOGLE_SCHEDULE_UPDATE_PLATFORM,
+  GOOGLE_SCHEDULE_UPDATE_START_INVALID_MESSAGE,
   GOOGLE_SCHEDULE_UPDATE_START_PAST_MESSAGE,
 } from '../constants/campaign-google-schedule.constants';
 import { CAMPAIGN_SCHEDULE_UPDATE_COPY } from '../constants/campaign-schedule-update.constants';
@@ -105,8 +106,8 @@ export function campaignScheduleUpdateWithVerifyAdvice(platform: CampaignSchedul
  */
 export function campaignScheduleStartDateRefusal(raw: unknown, todayUtc: string, endDate: string): string | null {
   if (typeof raw !== 'string' || raw.trim() === '') return null;
-  const shapeRefusal = linkedInScheduleEndDateShapeRefusal(raw);
-  if (shapeRefusal !== null) return shapeRefusal;
+  // The end date's shape rule, with the start's own wording.
+  if (linkedInScheduleEndDateShapeRefusal(raw) !== null) return GOOGLE_SCHEDULE_UPDATE_START_INVALID_MESSAGE;
   const startDate = raw.trim();
   // All are YYYY-MM-DD, so string order is date order.
   if (startDate < todayUtc) return GOOGLE_SCHEDULE_UPDATE_START_PAST_MESSAGE;

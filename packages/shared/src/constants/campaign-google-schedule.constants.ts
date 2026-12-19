@@ -31,6 +31,9 @@ export const GOOGLE_SCHEDULE_UPDATE_NOTE =
 export const GOOGLE_SCHEDULE_UPDATE_PAST_MESSAGE =
   "Choose today or a later date. Google Ads runs the campaign through the end of this day in the ad account's time zone.";
 
+/** The start date is not a calendar date. */
+export const GOOGLE_SCHEDULE_UPDATE_START_INVALID_MESSAGE = 'Enter the start date as a real date (YYYY-MM-DD), or leave it empty.';
+
 /** The start date is before today (UTC). */
 export const GOOGLE_SCHEDULE_UPDATE_START_PAST_MESSAGE = 'Choose today or a later start date, or leave the start empty to keep it.';
 
