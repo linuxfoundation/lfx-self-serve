@@ -748,7 +748,8 @@ export const CAMPAIGN_ADOPT_EXPLAINER =
   'Adopting records this campaign under the brief so LFX One can read and pause it. Nothing is created or changed on the ad platform. An adopted campaign cannot be resumed or have its bid changed from LFX One.';
 
 /**
- * Each documented `adopt-campaign` refusal mapped to an actionable message, by HTTP status.
+ * Each documented `adopt-campaign` refusal mapped to an actionable message, by HTTP status, plus `impersonating` for
+ * the BFF's IMPERSONATION_READ_ONLY 403, chosen by its code (#7508).
  * `{platform}` is replaced with the platform's label. A 400 or 409 also shows campaign-service's own
  * sentence under the message, because each covers several reasons only that sentence tells apart.
  * The "already bound to another brief" 409 applies on every platform since campaign-service #328

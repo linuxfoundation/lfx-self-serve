@@ -18,10 +18,10 @@ import {
   CAMPAIGN_LIVE_METRICS_READ_FALLBACK,
   CAMPAIGN_LIVE_METRICS_UNSUPPORTED_MESSAGE,
   CAMPAIGN_SETTINGS_READ_CONFLICT_FALLBACK,
-  IMPERSONATION_READ_ONLY_ERROR_CODE,
   CAMPAIGN_SETTINGS_READ_ERRORS,
   CAMPAIGN_SETTINGS_READ_FALLBACK,
   ERROR_CODES,
+  IMPERSONATION_READ_ONLY_ERROR_CODE,
 } from '@lfx-one/shared/constants';
 import type { CampaignAdoptFailure, CampaignLiveMetricsState } from '@lfx-one/shared/interfaces';
 
@@ -121,6 +121,8 @@ export function campaignActResolveErrorMessage(error: unknown): string {
  * answer (400 malformed or unapproved, 404 proven absent, 409 slot taken / bound elsewhere / foreign
  * account / no usable connection, 503 not verifiable) says what to do next. A 400 or 409 also keeps
  * campaign-service's own sentence as `detail`, because only it says WHICH of those reasons applied.
+ * The BFF's impersonation refusal (a 403 with code `IMPERSONATION_READ_ONLY`, #7508) is decided by that code before
+ * the status map, and gets `CAMPAIGN_ADOPT_FAILURE_COPY.impersonating` rather than the 403's permission copy.
  */
 export function campaignAdoptFailure(error: unknown, platformLabel: string): CampaignAdoptFailure {
   const outcome = classifyCampaignWriteFailure(error, {
