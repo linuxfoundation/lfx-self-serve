@@ -76,6 +76,13 @@ describe('walkDocsSource front matter', () => {
 });
 
 describe('walkDocsSource variants', () => {
+  it('skips a variant of the root landing, like the root index.md itself', () => {
+    writeFileSync(join(sourceRoot, 'index.md'), '# Root\n');
+    writeFileSync(join(sourceRoot, 'index.meetings-redesign.md'), '# Root variant\n');
+
+    expect(walkDocsSource({ sourceRoot, repoRoot })).toEqual([]);
+  });
+
   it('reads index.<flag>.md as a variant of the article at the same slug, after the base file', () => {
     const dir = join(sourceRoot, 'meetings', 'dashboard');
     mkdirSync(dir, { recursive: true });

@@ -133,6 +133,8 @@ describe('resolveSsrFlags', () => {
     expect(isFlagEnabled).toHaveBeenCalledWith(req, MEETINGS_REDESIGN_FLAG, false, { key: 'pat', name: 'Pat Viewer', email: 'pat@example.org' });
     isFlagEnabled.mockClear();
 
+    expect(await resolveSsrFlags(request('/docs/Meetings/Dashboard/'), user)).toEqual({ meetingsRedesign: true });
+    isFlagEnabled.mockClear();
     expect(await resolveSsrFlags(request('/docs/meetings/dashboard'), null)).toEqual({});
     expect(await resolveSsrFlags(request('/docs/votes/faq'), user)).toEqual({});
     expect(await resolveSsrFlags(request('/docs'), user)).toEqual({});

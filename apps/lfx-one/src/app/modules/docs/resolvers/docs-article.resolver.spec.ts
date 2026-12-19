@@ -25,6 +25,7 @@ const variant = (flag: string): NonNullable<DocsArticle['variants']>[number] => 
 const ARTICLE = {
   slug: 'meetings/dashboard',
   url: '/docs/meetings/dashboard',
+  topic: 'meetings',
   title: 'Dashboard',
   description: 'Old description',
   bodyHtml: '<p>old</p>',
@@ -39,7 +40,12 @@ describe('docsArticleResolver', () => {
   let signedIn: boolean;
   let featureFlags: { getFlagOverride: ReturnType<typeof vi.fn>; providerReady: () => boolean; getBooleanFlag: ReturnType<typeof vi.fn> };
 
-  const resolve = async (platform: 'server' | 'browser', context: ServerRequestContext | null = null, before?: () => void): Promise<DocsArticle | null> => {
+  const resolve = async (
+    platform: 'server' | 'browser',
+    context: ServerRequestContext | null = null,
+    before?: () => void,
+    path = 'meetings/Dashboard'
+  ): Promise<DocsArticle | null> => {
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       providers: [
@@ -51,7 +57,7 @@ describe('docsArticleResolver', () => {
       ],
     });
     before?.();
-    const route = { url: [new UrlSegment('meetings', {}), new UrlSegment('Dashboard', {})] } as unknown as ActivatedRouteSnapshot;
+    const route = { url: path.split('/').map((segment) => new UrlSegment(segment, {})) } as unknown as ActivatedRouteSnapshot;
     return TestBed.runInInjectionContext(() => docsArticleResolver(route, {} as RouterStateSnapshot)) as Promise<DocsArticle | null> | DocsArticle | null;
   };
 
@@ -99,6 +105,14 @@ describe('docsArticleResolver', () => {
     flagOn = true;
     signedIn = false;
     expect((await resolve('browser'))?.title).toBe('Dashboard');
+  });
+
+  it("never shows a variant whose flag is listed for another topic than the article's", async () => {
+    article = { ...ARTICLE, slug: 'votes/faq', url: '/docs/votes/faq', topic: 'votes' } as DocsArticle;
+    const signedInWithFlag: ServerRequestContext = { auth: { authenticated: true, user: null }, flags: { meetingsRedesign: true } };
+
+    expect((await resolve('browser', null, undefined, 'votes/faq'))?.title).toBe('Dashboard');
+    expect((await resolve('server', signedInWithFlag, undefined, 'votes/faq'))?.title).toBe('Dashboard');
   });
 
   it('never shows a variant whose flag is not listed in DOCS_VARIANT_FLAGS', async () => {

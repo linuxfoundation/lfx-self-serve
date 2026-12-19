@@ -87,8 +87,8 @@ function walk(dir, sourceRoot, repoRoot, records) {
     }
 
     const repoRelative = toPosix(relative(repoRoot, absPath));
-    // Skip the VitePress-only root index — research R8.
-    if (repoRelative === toPosix(relative(repoRoot, join(sourceRoot, 'index.md')))) {
+    // Skip the VitePress-only root index — research R8 — and any variant of it.
+    if (dir === sourceRoot || repoRelative === toPosix(relative(repoRoot, join(sourceRoot, 'index.md')))) {
       continue;
     }
 

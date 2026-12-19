@@ -31,7 +31,7 @@ export async function resolveSsrFlags(req: Request, user: User | null): Promise<
   const publicCalendar = segments.length === 3 && segments[0] === 'projects' && segments[2] === 'calendar';
   if (segments[0] === 'docs') {
     // Signed-out readers, crawlers and Intercom always get an article's main text.
-    const gate = DOCS_VARIANT_FLAGS.find((entry) => entry.topic === segments[1]);
+    const gate = DOCS_VARIANT_FLAGS.find((entry) => entry.topic === segments[1]?.toLowerCase());
     return gate && user ? { [gate.serverFlag]: await evaluateForUser(req, user, gate.flag) } : {};
   }
   if (segments[0] === 'profile' || segments[0] === 'account') {

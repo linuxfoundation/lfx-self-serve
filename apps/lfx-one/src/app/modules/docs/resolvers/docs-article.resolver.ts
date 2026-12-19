@@ -5,7 +5,7 @@ import { isPlatformServer } from '@angular/common';
 import { inject, makeStateKey, PLATFORM_ID, REQUEST, REQUEST_CONTEXT, TransferState } from '@angular/core';
 import { ResolveFn, UrlSegment } from '@angular/router';
 import { DOCS_VARIANT_FLAGS } from '@lfx-one/shared/constants';
-import type { DocsArticle, DocsArticleVariant, MeetingPageRedesignDecision, ServerRequestContext } from '@lfx-one/shared/interfaces';
+import type { DocsArticle, DocsArticleVariant, DocsVariantFlag, MeetingPageRedesignDecision, ServerRequestContext } from '@lfx-one/shared/interfaces';
 import { mirrorOverridesToCookie, readCookieOverride, resolveFlag } from '@shared/guards/meeting-page-redesign.guard';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { UserService } from '@services/user.service';
@@ -59,7 +59,7 @@ export const docsArticleResolver: ResolveFn<DocsArticle | null> = (route) => {
   if (isPlatformServer(platformId)) {
     const request = inject(REQUEST, { optional: true });
     const signedIn = !!reqContext?.auth?.authenticated;
-    const variant = article.variants.find((entry) => signedIn && serverFlag(entry, reqContext, request));
+    const variant = article.variants.find((entry) => signedIn && serverFlag(article.topic, entry, reqContext, request));
     transferState.set(DOCS_ARTICLE_VARIANT_KEY, { id: `${slug}\0${variant?.flag ?? ''}`, enabled: !!variant });
     return withVariant(article, variant);
   }
@@ -76,23 +76,29 @@ export const docsArticleResolver: ResolveFn<DocsArticle | null> = (route) => {
   if (!inject(UserService).authenticated()) {
     return article;
   }
-  return pickVariant(inject(FeatureFlagService), article.variants).then((variant) => withVariant(article, variant));
+  return pickVariant(inject(FeatureFlagService), article).then((variant) => withVariant(article, variant));
 };
 
 /** The server's answer for a variant's flag: a non-production QA cookie first, else the request's LaunchDarkly evaluation. */
-function serverFlag(variant: DocsArticleVariant, context: ServerRequestContext | null, request: Request | null): boolean {
-  const gate = DOCS_VARIANT_FLAGS.find((entry) => entry.flag === variant.flag);
+function serverFlag(topic: string, variant: DocsArticleVariant, context: ServerRequestContext | null, request: Request | null): boolean {
+  const gate = variantGate(topic, variant);
   if (!gate) return false;
   return readCookieOverride(request, gate.flag) ?? context?.flags?.[gate.serverFlag] ?? false;
 }
 
-/** The first variant whose listed flag is on in the browser; flags must be listed in `DOCS_VARIANT_FLAGS`. */
-async function pickVariant(featureFlagService: FeatureFlagService, variants: DocsArticleVariant[]): Promise<DocsArticleVariant | undefined> {
+/** The first variant whose flag is listed for the article's topic and on in the browser. */
+async function pickVariant(featureFlagService: FeatureFlagService, article: DocsArticle): Promise<DocsArticleVariant | undefined> {
+  const variants = article.variants ?? [];
   for (const variant of variants) {
-    if (!DOCS_VARIANT_FLAGS.some((entry) => entry.flag === variant.flag)) continue;
+    if (!variantGate(article.topic, variant)) continue;
     if (await resolveFlag(featureFlagService, variant.flag, 'docsArticleResolver')) return variant;
   }
   return undefined;
+}
+
+/** The `DOCS_VARIANT_FLAGS` entry for a variant: its flag, listed under the article's topic, which the server evaluates for. */
+function variantGate(topic: string, variant: DocsArticleVariant): DocsVariantFlag | undefined {
+  return DOCS_VARIANT_FLAGS.find((entry) => entry.flag === variant.flag && entry.topic === topic);
 }
 
 function withVariant(article: DocsArticle, variant: DocsArticleVariant | undefined): DocsArticle {
