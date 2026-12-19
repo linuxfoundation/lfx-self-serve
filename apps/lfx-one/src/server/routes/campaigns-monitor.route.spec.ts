@@ -59,7 +59,6 @@ vi.mock('../services/campaign-metrics.service', () => ({
   CampaignMetricsService: class {
     public getMonitorData = readMonitor;
   },
-  LinkedInMetricsService: class {},
   RedditMetricsService: class {},
   MetaMetricsService: class {},
 }));

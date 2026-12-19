@@ -459,7 +459,8 @@ export const CAMPAIGN_PACING_THRESHOLDS = {
  *                              the rule needs strictly more. Exists because a click-through rate
  *                              over a handful of impressions is noise.
  *
- * LinkedIn has no impression floor today and instead requires `ctr > 0`; the two are not
+ * LinkedIn's rule (the BFF's legacy monitor read, removed in #7528) had no impression floor and
+ * instead required `ctr > 0`; the entry is kept as the record of it. The two are not
  * equivalent, and the difference is visible on any campaign whose CTR is genuinely low on thin
  * volume. One click on 400 impressions is 0.25%: under LinkedIn's rule that clears `ctr > 0` and
  * sits below `lowCtrPct`, so it alerts on a sample of 400; under Meta's it never reaches the

@@ -3825,7 +3825,7 @@ export class CampaignController {
    * The two are NOT interchangeable. The monitor routes are account- or project-scoped — every
    * campaign in the ad account, or every campaign recorded for the project — while this is BRIEF-scoped. A consumer swapping one for the other narrows
    * what an operator sees, which is why `brief` is required rather than defaulted. Because the
-   * Google Ads, Meta, Reddit and X accounts (and LinkedIn's legacy allowlist account) are shared by
+   * Google Ads, Meta, Reddit and X accounts are shared by
    * every foundation, those account monitors are root-only — see `requireSharedAccountMonitorAccess`
    * (lfx-self-serve-ops#54) — except the campaign-service arms of the Google Ads and LinkedIn monitors,
    * which read only the project's own campaigns and are left to campaign-service's project check (#4837).
@@ -4999,9 +4999,8 @@ export class CampaignController {
     const config = getLinkedInConfig();
 
     // With the cutover on, the picker offers the project's OWN connection's account (#2519), which
-    // need not be in the configured list — and the legacy fallback to the first configured account
-    // would silently swap it for one campaign-service then refuses as not this connection's. So
-    // the id is checked by shape instead, and campaign-service decides whether it is this project's.
+    // need not be in the configured list, so the id is checked by shape rather than against that
+    // list, and campaign-service decides whether it is this project's.
     if (isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMonitor)) {
       // A read whose account came from a legacy picker was picked on a pod with the flag OFF; see `refuseLegacyReadOnCutover`.
       if (this.refuseLegacyReadOnCutover(req, next, 'linkedin_monitor')) {
@@ -8263,8 +8262,7 @@ export class CampaignController {
    * after reporting a 403 `MONITOR_SHARED_ACCOUNT_RESTRICTED_CODE` (lfx-self-serve-ops#54).
    *
    * `requireCampaignManager` authorises the caller for the ONE project it names, but an account
-   * monitor on a shared account (Google Ads' legacy account-wide read, Meta, Reddit, X, and LinkedIn's
-   * legacy allowlist account)
+   * monitor on a shared account (Google Ads' legacy account-wide read, Meta, Reddit and X)
    * returns every foundation's campaigns. Only a cross-foundation principal may see that: a ROOT
    * writer, or a holder of ROOT `global_marketing_ops`. LF staff membership is not enough. Both checks
    * are request-cached and fail closed, and the refusal runs before any upstream call. A ROOT writer
@@ -8325,9 +8323,9 @@ export class CampaignController {
    *
    * The marker means the tab learned its account — or that the panel exists at all — from a pod
    * with the cutover ON. The flag is per pod, so during a rolling change the follow-up read can
-   * land here, where the legacy path would serve LinkedIn's DEFAULT account under the picked one's
-   * name, refuse Reddit's or Meta's as off the allowlist, or answer the campaign-service-only routes
-   * with a 404 the HubSpot panel would read as "no connection". None of that may be shown, so the
+   * land here, where the legacy path would refuse Reddit's or Meta's account as off the allowlist,
+   * or the campaign-service-only routes (LinkedIn's among them since #7528) would answer with a 404
+   * the panel would read as "no connection". None of that may be shown, so the
    * read is refused with a fixed message instead, and no legacy fallback runs. Unmarked requests
    * (a legacy picker) are untouched.
    */

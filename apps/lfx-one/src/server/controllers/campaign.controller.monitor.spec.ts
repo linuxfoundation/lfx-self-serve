@@ -196,7 +196,7 @@ describe.each([
 
     await new CampaignController()[name](buildReq({ accountKey: account, days: '14', project: 'tlf' }), res, vi.fn());
 
-    expect(legacy ?? vi.fn()).toHaveBeenCalledWith(expect.anything(), account, 14);
+    expect(legacy).toHaveBeenCalledWith(expect.anything(), account, 14);
     expect(svc).not.toHaveBeenCalled();
     expect(res.json).toHaveBeenCalledWith(legacyData);
   });
@@ -208,7 +208,8 @@ describe.each([
 
     await new CampaignController()[name](buildReq({ accountKey: account, days: '365', project: ' tlf ' }), res, vi.fn());
 
-    expect(legacy ?? vi.fn()).not.toHaveBeenCalled();
+    // LinkedIn has no legacy read since #7528, so there is nothing to assert for it.
+    if (legacy) expect(legacy).not.toHaveBeenCalled();
     expect(svc).toHaveBeenCalledWith(expect.anything(), 'tlf', account, 90, undefined);
     const body = vi.mocked(res.json).mock.calls[0][0] as Record<string, unknown>;
     expect(body['accountLabel']).toBe(label);
@@ -253,7 +254,8 @@ describe.each([
     await new CampaignController()[name](buildReq({ accountKey: 'act_999', project: 'tlf' }), buildRes(), next);
 
     expect(nextError(next)).toBeInstanceOf(ServiceValidationError);
-    expect(legacy ?? vi.fn()).not.toHaveBeenCalled();
+    // LinkedIn has no legacy read since #7528, so there is nothing to assert for it.
+    if (legacy) expect(legacy).not.toHaveBeenCalled();
     expect(svc).not.toHaveBeenCalled();
   });
 
@@ -1414,7 +1416,8 @@ describe('CampaignController monitor reads during a mixed rollout', () => {
     const error = nextError(next) as MicroserviceError;
     expect(error.statusCode).toBe(409);
     expect(error.toResponse()).toMatchObject({ code: 'MONITOR_CUTOVER_MISMATCH', error: 'The monitor is switching data sources; refresh in a moment.' });
-    expect(legacy ?? vi.fn()).not.toHaveBeenCalled();
+    // LinkedIn has no legacy read since #7528, so there is nothing to assert for it.
+    if (legacy) expect(legacy).not.toHaveBeenCalled();
     expect(svc).not.toHaveBeenCalled();
     expect(res.json).not.toHaveBeenCalled();
   });
@@ -1466,7 +1469,8 @@ describe('CampaignController monitor reads during a mixed rollout', () => {
     expect(error.statusCode).toBe(409);
     expect(error.toResponse()).toMatchObject({ code: 'MONITOR_CUTOVER_LEGACY_MISMATCH', error: 'The monitor is switching data sources; refresh in a moment.' });
     expect(svc).not.toHaveBeenCalled();
-    expect(legacy ?? vi.fn()).not.toHaveBeenCalled();
+    // LinkedIn has no legacy read since #7528, so there is nothing to assert for it.
+    if (legacy) expect(legacy).not.toHaveBeenCalled();
     expect(res.json).not.toHaveBeenCalled();
   });
 
