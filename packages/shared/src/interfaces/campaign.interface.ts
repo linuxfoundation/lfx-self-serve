@@ -2706,6 +2706,11 @@ export interface CampaignImplementationDraft {
   googleSearchPartners?: boolean;
   /** The Display optimized targeting and Performance Max final URL expansion toggles (#7421), held on the same rule. */
   googleDisplayOptimizedTargeting?: boolean;
+  /**
+   * The Display frequency cap as the operator set it (#7531), `null` for none. Held while the deployment does not send
+   * it (`CampaignListResult.googleFrequencyCapEnabled`), and restored only when `isGoogleFrequencyCap` accepts it.
+   */
+  googleFrequencyCap?: GoogleAdsFrequencyCap | null;
   googlePerformanceMaxFinalUrlExpansion?: boolean;
   /**
    * The create-time negative keywords as TYPED — the editor's raw text, one keyword per line — and
@@ -7832,6 +7837,15 @@ export type GoogleAdsGender = (typeof GOOGLE_ADS_GENDERS)[number];
 /** Who a Google campaign's targeted locations reach. Derived from {@link GOOGLE_ADS_GEO_TARGET_TYPES}. */
 export type GoogleAdsGeoTargetType = (typeof GOOGLE_ADS_GEO_TARGET_TYPES)[number];
 
+/**
+ * A Google Display frequency cap (#7531, campaign-service `googleAdsConfig.frequencyCap`): at most `impressions` ads of
+ * the campaign shown to one person per `timeUnit`. `impressions` is a whole number from 1 to 1000.
+ */
+export interface GoogleAdsFrequencyCap {
+  impressions: number;
+  timeUnit: 'day' | 'week' | 'month';
+}
+
 /** A household income range the Implementation tab offers. Derived from {@link GOOGLE_ADS_INCOME_RANGES}. */
 export type GoogleAdsIncomeRange = (typeof GOOGLE_ADS_INCOME_RANGES)[number];
 
@@ -8325,6 +8339,12 @@ export interface CampaignCreateRequest {
    * it, and refuses any other value by name (`googleGeoTargetTypeRefusal`).
    */
   geoTargetType?: GoogleAdsGeoTargetType;
+  /**
+   * The Display campaign's frequency cap (`googleAdsConfig.frequencyCap`, lfx-v2-campaign-service#920). Display only.
+   * Only while `CampaignListResult.googleFrequencyCapEnabled`: the create route refuses it otherwise, never dropping it,
+   * and refuses a bad range, unit or channel by name (`googleFrequencyCapRefusal`).
+   */
+  googleFrequencyCap?: GoogleAdsFrequencyCap;
   /**
    * Websites a Display campaign must never appear on, as bare domains (`example.com`), attached
    * upstream as campaign-level negative placement criteria (campaign-service v1.0.31,
@@ -11774,6 +11794,13 @@ export interface CampaignListResult {
    * only on an explicit yes. Optional, so a BFF that predates it reads as unanswered.
    */
   googleGeoTargetTypeEnabled?: boolean;
+  /**
+   * Whether a Google Display create may carry a frequency cap (#7531): the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_FREQUENCY_CAP`, which says the deployed campaign-service accepts it with
+   * `GOOGLE_ADS_FREQUENCY_CAP_ENABLED` on (lfx-v2-campaign-service#920). The Implement tab offers the input only on an
+   * explicit yes. Optional, so a BFF that predates it reads as unanswered.
+   */
+  googleFrequencyCapEnabled?: boolean;
   /**
    * Whether campaign-service resolves a Reddit create's `subreddits` and `interests` before creating anything (#6108 row 4):
    * the campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_RESOLUTION`, which follows
