@@ -1,13 +1,11 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { REDDIT_ENTITY_STATUS_UNCONFIRMED_CODE } from '@lfx-one/shared/constants/campaign-reddit-entity-status.constants';
 import type { CampaignServiceRedditEntities } from '@lfx-one/shared/interfaces';
 import { CampaignService } from '@services/campaign.service';
-import { of, throwError } from 'rxjs';
+import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RedditEntitiesPanelComponent } from './reddit-entities-panel.component';
@@ -17,7 +15,6 @@ import { RedditEntitiesPanelComponent } from './reddit-entities-panel.component'
 describe('RedditEntitiesPanelComponent', () => {
   let fixture: ComponentFixture<RedditEntitiesPanelComponent>;
   const listRedditEntities = vi.fn();
-  const updateRedditEntityStatus = vi.fn();
 
   const list: CampaignServiceRedditEntities = {
     campaign_id: 'c-1',
@@ -41,10 +38,9 @@ describe('RedditEntitiesPanelComponent', () => {
 
   beforeEach(async () => {
     listRedditEntities.mockReset().mockReturnValue(of(list));
-    updateRedditEntityStatus.mockReset();
     await TestBed.configureTestingModule({
       imports: [RedditEntitiesPanelComponent],
-      providers: [provideNoopAnimations(), { provide: CampaignService, useValue: { listRedditEntities, updateRedditEntityStatus } }],
+      providers: [provideNoopAnimations(), { provide: CampaignService, useValue: { listRedditEntities } }],
     }).compileComponents();
     fixture = TestBed.createComponent(RedditEntitiesPanelComponent);
     fixture.componentRef.setInput('projectSlug', 'tlf');
@@ -63,24 +59,23 @@ describe('RedditEntitiesPanelComponent', () => {
     expect(el('reddit-entity-note-a_2')?.textContent).toContain('Reddit did not answer.');
   });
 
-  it('sends nothing until confirmed, then sends with the read ETag, hands the new one up and reads again', () => {
-    const etags: string[] = [];
-    fixture.componentInstance.etagChanged.subscribe((etag) => etags.push(etag));
-    updateRedditEntityStatus.mockReturnValue(
-      of({ campaign_id: 'c-1', entity: 'ad_group', entity_id: 'g_1', requested_status: 'PAUSED', outcome: 'APPLIED', deliberately_paused: true, etag: '"6"' })
-    );
+  it('emits nothing until confirmed, then hands the change to the tab; a re-read drops an open confirmation', () => {
+    const requests: string[] = [];
+    fixture.componentInstance.changeRequested.subscribe((request) => requests.push(`${request.kind}:${request.id}:${request.status}`));
 
     click('reddit-entity-action-g_1-PAUSED');
     click('reddit-entity-confirm-cancel');
     expect(el('reddit-entity-confirm-g_1')).toBeNull();
     click('reddit-entity-action-g_1-PAUSED');
-    expect(updateRedditEntityStatus).not.toHaveBeenCalled();
+    expect(requests).toEqual([]);
     click('reddit-entity-confirm-yes');
+    expect(requests).toEqual(['ad_group:g_1:PAUSED']);
 
-    expect(updateRedditEntityStatus).toHaveBeenCalledWith('tlf', 'c-1', 'ad_group', 'g_1', { briefId: 'b-1', status: 'PAUSED', etag: '"5"' });
-    expect(etags).toEqual(['"6"', '"5"']);
+    click('reddit-entity-action-a_1-ACTIVE');
+    fixture.componentRef.setInput('reloadToken', 1);
+    fixture.detectChanges();
     expect(listRedditEntities).toHaveBeenCalledTimes(2);
-    expect(el('reddit-entities-outcome-applied')?.textContent).toContain('now paused');
+    expect(el('reddit-entity-confirm-a_1')).toBeNull();
   });
 
   it('says so when LFX recorded no ad groups or ads', () => {
@@ -91,25 +86,26 @@ describe('RedditEntitiesPanelComponent', () => {
     expect(el('reddit-entities-empty')).not.toBeNull();
   });
 
-  it("reads the list again when the row's validator moves while nothing is in flight, so a change is not sent with a dead ETag", () => {
-    fixture.componentRef.setInput('rowEtag', '"5"');
+  it("shows the tab's change in flight and its outcome, and disables a direction the campaign state refuses, with its reason", () => {
+    fixture.componentRef.setInput('pending', {
+      id: 'g_1',
+      kind: 'ad_group',
+      name: 'Kubernetes fans',
+      status: 'PAUSED',
+      clearRecord: false,
+      question: '',
+      confirmLabel: '',
+    });
+    fixture.componentRef.setInput('outcome', { state: 'unconfirmed', message: 'Check Reddit Ads Manager.', entityId: 'g_1', tone: 'text-amber-700' });
     fixture.detectChanges();
-    expect(listRedditEntities).toHaveBeenCalledTimes(1);
-
-    fixture.componentRef.setInput('rowEtag', '"9"');
-    fixture.detectChanges();
-    expect(listRedditEntities).toHaveBeenCalledTimes(2);
-  });
-
-  it('says an unconfirmed change may or may not have reached Reddit, and reads again', () => {
-    updateRedditEntityStatus.mockReturnValue(
-      throwError(() => new HttpErrorResponse({ status: 503, error: { error: 'x', code: REDDIT_ENTITY_STATUS_UNCONFIRMED_CODE } }))
-    );
-
-    click('reddit-entity-action-a_1-ACTIVE');
-    click('reddit-entity-confirm-yes');
-
+    expect((el('reddit-entity-action-g_1-PAUSED') as HTMLButtonElement).disabled).toBe(true);
     expect(el('reddit-entities-outcome-unconfirmed')?.textContent).toContain('Reddit Ads Manager');
-    expect(listRedditEntities).toHaveBeenCalledTimes(2);
+
+    fixture.componentRef.setInput('pending', null);
+    fixture.componentRef.setInput('eligibility', { pause: true, resume: false, reason: 'Needs reconciliation.' });
+    fixture.detectChanges();
+    expect((el('reddit-entity-action-g_1-PAUSED') as HTMLButtonElement).disabled).toBe(false);
+    expect((el('reddit-entity-action-a_1-ACTIVE') as HTMLButtonElement).disabled).toBe(true);
+    expect(el('reddit-entities-eligibility')?.textContent).toContain('Needs reconciliation.');
   });
 });

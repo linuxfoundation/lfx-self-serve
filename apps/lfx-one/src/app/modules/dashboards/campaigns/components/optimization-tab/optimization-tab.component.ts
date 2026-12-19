@@ -68,6 +68,8 @@ import type {
   OptimizeReportBackedPanelState,
   RedditAccountOption,
   RedditActionItem,
+  RedditEntityPanelRequest,
+  RedditEntityRowOutcome,
   RedditKeywordNegativeTarget,
   RedditMonitorResponse,
   ReportBackedMonitorPlatform,
@@ -155,10 +157,17 @@ import {
   monitorAccountPickerOptions,
   monitorAccountPickerSelection,
 } from '@lfx-one/shared/utils';
+import { REDDIT_ENTITIES_BLOCKED_STALE_REASON } from '@lfx-one/shared/constants/campaign-reddit-entity-status.constants';
 import {
   redditEntitiesBlockedReason,
   redditEntitiesOffered as redditEntitiesOfferedFor,
   redditEntitiesUnavailableReason,
+  redditEntityCampaignEligibility,
+  redditEntityDirectionAllowed,
+  redditEntityFailureOutcome,
+  redditEntityOutcomeTone,
+  redditEntitySuccessOutcome,
+  redditEntityValidatorAfter,
 } from '@lfx-one/shared/utils/campaign-reddit-entity-status.utils';
 import { AdsCurrencyPipe, AdsPctPipe, EventLabelPipe, PacingClassPipe, PriorityClassPipe, QualityScoreClassPipe } from '@pipes/campaign-optimization.pipe';
 import { metaAdFailureOutcome, metaAdSetFailureOutcome, metaAdSetWriteLeftValidatorKnown } from '@shared/utils/campaign-ad-set-error.utils';
@@ -167,7 +176,13 @@ import { linkedInScheduleUpdateFailureOutcome } from '@shared/utils/campaign-lin
 import { linkedInTargetingUpdateFailureOutcome } from '@shared/utils/campaign-linkedin-targeting-update-error.utils';
 import { campaignBudgetFailureOutcome } from '@shared/utils/campaign-budget-error.utils';
 import { isDailyOnlyBudgetPlatform, readCampaignBudgetPacing } from '@shared/utils/campaign-budget-pacing.utils';
-import { classifyCampaignWriteFailure, isCampaignResumeRefusal, isImpersonationReadOnlyRefusal } from '@shared/utils/campaign-write-error.utils';
+import {
+  classifyCampaignWriteFailure,
+  isBffErrorEnvelope,
+  isCampaignResumeRefusal,
+  isImpersonationReadOnlyRefusal,
+  readCampaignWriteErrorMessage,
+} from '@shared/utils/campaign-write-error.utils';
 import { extractErrorMessage } from '@shared/utils/http-error.utils';
 import { CampaignLinkedInBidCurrencyService } from '@services/campaign-linkedin-bid-currency.service';
 import { CampaignKeywordTargetingService } from '@services/campaign-keyword-targeting.service';
@@ -444,9 +459,15 @@ export class OptimizationTabComponent implements OnInit {
    * row's other writes wait while it is out.
    */
   protected readonly adSetsPanelOpen = signal<Record<string, boolean>>({});
-  /** Which Reddit rows have their ad-group panel open (#7524), and which have a change from it in flight. */
+  /**
+   * Reddit ad-group and ad state (#7524), per campaign id: which panels are open, the change in flight, how the last one
+   * ended, and a token bumped after every change so the panel re-reads. The change is the ad-set change's sibling and
+   * is sent HERE, not by the panel, so its lock, outcome and validator survive the panel (a list refresh or Close).
+   */
   protected readonly redditEntitiesPanelOpen = signal<Record<string, boolean>>({});
-  protected readonly redditEntityPending = signal<Record<string, boolean>>({});
+  protected readonly redditEntityPending = signal<Partial<Record<string, RedditEntityPanelRequest>>>({});
+  protected readonly redditEntityOutcome = signal<Partial<Record<string, RedditEntityRowOutcome>>>({});
+  protected readonly redditEntitiesReload = signal<Partial<Record<string, number>>>({});
   /** The ad-set change in flight (which ad set, which action), per campaign id. One per campaign at a time. */
   protected readonly adSetPending = signal<Partial<Record<string, MetaAdSetPendingChange>>>({});
   /** How the campaign's last ad-set change ended; replaced when a new one is dispatched. */
@@ -534,6 +555,7 @@ export class OptimizationTabComponent implements OnInit {
     const budgetPending = this.budgetPending();
     const bidPending = this.bidPending();
     const adSetPending = this.adSetPending();
+    const redditEntityPending = this.redditEntityPending();
     const linkedInTargetingPending = this.linkedInTargetingPending();
     const schedulePending = this.schedulePending();
     const rows = this.campaignRows();
@@ -557,6 +579,9 @@ export class OptimizationTabComponent implements OnInit {
       }
       if (adSetPending[row.campaign.id]) {
         working.push(`Changing an ad set of ${row.campaign.campaign_name}`);
+      }
+      if (redditEntityPending[row.campaign.id]) {
+        working.push(`Changing an ad group or ad of ${row.campaign.campaign_name}`);
       }
       if (linkedInTargetingPending[row.campaign.id]) {
         working.push(`Changing the targeting of ${row.campaign.campaign_name}`);
@@ -903,7 +928,7 @@ export class OptimizationTabComponent implements OnInit {
       const adSetsUnavailableReason = adSetsOffered ? this.adSetsUnavailableReasonFor(campaign, status) : '';
       const adSetBusy = adSetPending[campaign.id] !== undefined;
       const redditEntitiesOffered = redditEntitiesOfferedFor(redditEntityStatusEnabled, campaign.platform);
-      const redditEntityBusy = !!redditEntityPending[campaign.id];
+      const redditEntityBusy = redditEntityPending[campaign.id] !== undefined;
       // One flag for "another targeting or end-date lever is out on this row" (LinkedIn targeting, or a LinkedIn or Reddit
       // end date), each blocking the other writes.
       const scheduleBusy = !!schedulePending[campaign.id];
@@ -972,6 +997,7 @@ export class OptimizationTabComponent implements OnInit {
           conflicted,
           pendingDirection !== undefined || !!budgetPending[campaign.id] || !!bidPending[campaign.id] || adSetBusy || linkedInTargetingBusy
         ),
+        redditEntityEligibility: redditEntityCampaignEligibility(status),
         negativeKeywordsPlatform: negativeKeywordsOffered ? (campaign.platform as NegativeKeywordCampaignPlatform) : null,
         keywordTargetingOffered,
         keywordTargetingAvailable: keywordTargetingOffered && keywordTargetingUnavailableReason === '',
@@ -1646,16 +1672,92 @@ export class OptimizationTabComponent implements OnInit {
     this.redditEntitiesPanelOpen.update((open) => this.omitKeys(open, [campaignId]));
   }
 
-  /** A Reddit entity change moved the row's validator: adopt it, as the Meta ad-set change does. */
-  protected adoptRedditEntityEtag(campaignId: string, etag: string): void {
-    this.toggledEtag.update((e) => ({ ...e, [campaignId]: etag }));
-    if (this.listReadInFlight) {
-      this.etagsWrittenDuringRead.add(campaignId);
+  /**
+   * Pause or resume one Reddit ad group or ad (#7524), or clear LFX's pause of it: the change the panel confirmed.
+   *
+   * Built like the Meta ad-set change, on the same row state: the row's freshest validator goes out as `If-Match`
+   * (never the panel's list ETag), one write per row at a time, and the pending change and its outcome are kept here,
+   * so a list refresh or a closed panel neither strands the row nor drops an "unconfirmed, check Reddit Ads Manager"
+   * result. What the answer means for the validator is `redditEntityValidatorAfter`: a confirmed change's ETag is
+   * adopted, a 412 marks the row conflicted, and an unknown or partial outcome HOLDS the row until campaign-service's
+   * own row is read (`holdUnknownValidator`), so the row's other writes never send a dead validator. NEVER retried;
+   * the panel re-reads its list after every answer.
+   */
+  protected changeRedditEntityStatus(row: CampaignRow, request: RedditEntityPanelRequest): void {
+    const campaign = row.campaign;
+    const id = campaign.id;
+    if (this.rowWriteInFlight(id)) {
+      return;
     }
-  }
+    const settle = (outcome: { state: RedditEntityRowOutcome['state']; message: string }): RedditEntityRowOutcome => ({
+      ...outcome,
+      entityId: request.id,
+      tone: redditEntityOutcomeTone(outcome.state),
+    });
+    // The panel disables these; reaching here means the DOM and the computed disagreed, so nothing is sent.
+    if (row.conflicted) {
+      this.redditEntityOutcome.update((o) => ({ ...o, [id]: settle({ state: 'conflict', message: REDDIT_ENTITIES_BLOCKED_STALE_REASON }) }));
+      return;
+    }
+    if (!redditEntityDirectionAllowed(row.redditEntityEligibility, request.status)) {
+      this.redditEntityOutcome.update((o) => ({ ...o, [id]: settle({ state: 'failed', message: row.redditEntityEligibility.reason }) }));
+      return;
+    }
+    const etag = this.toggledEtag()[id] ?? campaign.etag ?? '';
+    if (etag === '') {
+      this.redditEntityOutcome.update((o) => ({ ...o, [id]: settle({ state: 'failed', message: 'This campaign cannot be changed until it is re-indexed.' }) }));
+      return;
+    }
 
-  protected setRedditEntityPending(campaignId: string, pending: boolean): void {
-    this.redditEntityPending.update((p) => (pending ? { ...p, [campaignId]: true } : this.omitKeys(p, [campaignId])));
+    this.redditEntityPending.update((p) => ({ ...p, [id]: request }));
+    this.redditEntityOutcome.update((o) => this.omitKeys(o, [id]));
+    const dispatchedIn = this.contextGeneration;
+    const campaignName = campaign.campaign_name;
+    const finish = (outcome: RedditEntityRowOutcome, httpStatus: number, answerEtag: string | null): void => {
+      this.announceRedditEntityOutcome(campaignName, request, outcome);
+      if (dispatchedIn !== this.contextGeneration) {
+        return;
+      }
+      this.redditEntityPending.update((p) => this.omitKeys(p, [id]));
+      this.redditEntityOutcome.update((o) => ({ ...o, [id]: outcome }));
+      this.redditEntitiesReload.update((tokens) => ({ ...tokens, [id]: (tokens[id] ?? 0) + 1 }));
+      const effect = redditEntityValidatorAfter(outcome.state, httpStatus);
+      if (effect === 'adopt' && answerEtag !== null) {
+        this.toggledEtag.update((e) => ({ ...e, [id]: answerEtag }));
+        if (this.listReadInFlight) {
+          this.etagsWrittenDuringRead.add(id);
+        }
+      } else if (effect === 'conflict') {
+        this.conflictedCampaignIds.update((ids) => new Set(ids).add(id));
+      } else if (effect === 'hold' || effect === 'adopt') {
+        // `adopt` without an ETag: the version may have moved, so it is unknown too.
+        this.holdUnknownValidator(id, etag);
+      }
+    };
+
+    // `take(1)`, not `takeUntilDestroyed`: a tab switch must not abort a write on a live campaign; the toast carries the outcome.
+    this.campaignService
+      .updateRedditEntityStatus(this.projectSlug(), id, request.kind, request.id, { briefId: this.briefId(), status: request.status, etag })
+      .pipe(take(1))
+      .subscribe({
+        next: (result) => {
+          const outcome = redditEntitySuccessOutcome(request, result);
+          const answerEtag = typeof result?.etag === 'string' && result.etag !== '' ? result.etag : null;
+          finish(settle(outcome), 200, answerEtag);
+        },
+        error: (err: unknown) => {
+          const httpStatus = err instanceof HttpErrorResponse ? err.status : 0;
+          const body: unknown = err instanceof HttpErrorResponse ? err.error : undefined;
+          const enveloped = isBffErrorEnvelope(body);
+          const outcome = redditEntityFailureOutcome({
+            status: httpStatus,
+            code: enveloped ? (body as { code: string }).code : null,
+            message: readCampaignWriteErrorMessage(body) ?? null,
+            enveloped,
+          });
+          finish(settle(outcome), httpStatus, null);
+        },
+      });
   }
 
   /**
@@ -3174,6 +3276,8 @@ export class OptimizationTabComponent implements OnInit {
         this.adSetPending.set({});
         this.redditEntitiesPanelOpen.set({});
         this.redditEntityPending.set({});
+        this.redditEntityOutcome.set({});
+        this.redditEntitiesReload.set({});
         this.adSetOutcome.set({});
         this.adSetsReload.set({});
         this.validatorHolds.clear();
@@ -3455,6 +3559,8 @@ export class OptimizationTabComponent implements OnInit {
     this.bidOutcome.update((outcomes) => this.omitKeys(outcomes, bidConflictOutcomes));
     const adSetConflictOutcomes = clearable.filter((id) => this.adSetOutcome()[id]?.state === 'conflict');
     this.adSetOutcome.update((outcomes) => this.omitKeys(outcomes, adSetConflictOutcomes));
+    const redditEntityConflictOutcomes = clearable.filter((id) => this.redditEntityOutcome()[id]?.state === 'conflict');
+    this.redditEntityOutcome.update((outcomes) => this.omitKeys(outcomes, redditEntityConflictOutcomes));
     const targetingConflictOutcomes = clearable.filter((id) => this.linkedInTargetingOutcome()[id]?.state === 'conflict');
     this.linkedInTargetingOutcome.update((outcomes) => this.omitKeys(outcomes, targetingConflictOutcomes));
     const scheduleConflictOutcomes = clearable.filter((id) => this.scheduleOutcome()[id]?.state === 'conflict');
@@ -3891,6 +3997,30 @@ export class OptimizationTabComponent implements OnInit {
    * so the banner offers Refresh and its writes wait, and ask campaign-service for the row at once.
    * `preWriteEtag` is the etag the write was sent with: the index releases the hold only past it.
    */
+  /** A Reddit ad-group or ad change's toast, which outlives the tab: sticky unless it took. */
+  private announceRedditEntityOutcome(campaignName: string, request: RedditEntityPanelRequest, outcome: RedditEntityRowOutcome): void {
+    const noun = request.kind === 'ad_group' ? 'Ad group' : 'Ad';
+    if (outcome.state === 'applied' || outcome.state === 'already') {
+      this.messageService.add({ severity: 'success', summary: `${noun} changed in ${campaignName}`, detail: outcome.message, life: 5000 });
+      return;
+    }
+    if (outcome.state === 'unconfirmed' || outcome.state === 'partial') {
+      this.messageService.add({
+        severity: 'warn',
+        summary: `${noun} change not confirmed: ${request.name} (${campaignName})`,
+        detail: outcome.message,
+        sticky: true,
+      });
+      return;
+    }
+    // `failed` stays neutral, as for ad sets: the detail (campaign-service's own sentence) says what happened.
+    const summary =
+      outcome.state === 'conflict'
+        ? `${noun} not changed: ${request.name} (${campaignName})`
+        : `${noun} change needs attention: ${request.name} (${campaignName})`;
+    this.messageService.add({ severity: 'error', summary, detail: outcome.message, sticky: true });
+  }
+
   private holdUnknownValidator(campaignId: string, preWriteEtag: string): void {
     this.validatorHolds.set(campaignId, { id: ++this.holdSequence, preWriteEtag, readStarted: false, latestRead: 0 });
     this.conflictedCampaignIds.update((ids) => {

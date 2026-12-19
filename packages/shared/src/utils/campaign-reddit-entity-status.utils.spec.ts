@@ -8,25 +8,35 @@ import {
   REDDIT_ENTITIES_BLOCKED_BUSY_REASON,
   REDDIT_ENTITIES_BLOCKED_STALE_REASON,
   REDDIT_ENTITIES_UNPROVISIONED_REASON,
+  REDDIT_ENTITY_CHANGE_BLOCKED_CAMPAIGN_STATE_REASON,
   REDDIT_ENTITY_MESSAGES,
   REDDIT_ENTITY_PAUSE_RECORD_MARKER,
   REDDIT_ENTITY_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
   REDDIT_ENTITY_PAUSE_RECORD_UNCONFIRMED_CODE,
+  REDDIT_ENTITY_RESUME_BLOCKED_DEGRADED_REASON,
   REDDIT_ENTITY_STATUS_OUTCOME_UNCONFIRMED,
   REDDIT_ENTITY_STATUS_UNCONFIRMED_CODE,
   REDDIT_ENTITY_STATUS_UNCONFIRMED_OUTCOME,
 } from '../constants/campaign-reddit-entity-status.constants';
-import type { CampaignServiceRedditEntities, CampaignServiceRedditEntity } from '../interfaces/campaign-reddit-entity-status.interface';
+import type {
+  CampaignServiceRedditEntities,
+  CampaignServiceRedditEntity,
+  RedditEntityCampaignEligibility,
+} from '../interfaces/campaign-reddit-entity-status.interface';
 import {
   isRedditEntityId,
   redditEntitiesBlockedReason,
   redditEntitiesOffered,
   redditEntitiesUnavailableReason,
   redditEntityActions,
+  redditEntityCampaignEligibility,
   redditEntityConfirmCopy,
+  redditEntityDirectionAllowed,
   redditEntityFailureOutcome,
+  redditEntityOutcomeTone,
   redditEntityStatusPathSegment,
   redditEntitySuccessOutcome,
+  redditEntityValidatorAfter,
   toRedditEntityRows,
 } from './campaign-reddit-entity-status.utils';
 
@@ -87,6 +97,24 @@ describe('isRedditEntityId / redditEntityStatusPathSegment', () => {
   });
 });
 
+const BOTH: RedditEntityCampaignEligibility = { pause: true, resume: true, reason: '' };
+
+describe('redditEntityCampaignEligibility / redditEntityDirectionAllowed', () => {
+  it.each([
+    ['active', 'active', true, true, ''],
+    ['paused, any case', 'PAUSED', true, true, ''],
+    ['created', 'created', true, true, ''],
+    ['created_degraded: pause only', 'created_degraded', true, false, REDDIT_ENTITY_RESUME_BLOCKED_DEGRADED_REASON],
+    ['pending', 'pending', false, false, REDDIT_ENTITY_CHANGE_BLOCKED_CAMPAIGN_STATE_REASON],
+    ['unconfirmed', 'unconfirmed', false, false, REDDIT_ENTITY_CHANGE_BLOCKED_CAMPAIGN_STATE_REASON],
+    ['not a string', 7, false, false, REDDIT_ENTITY_CHANGE_BLOCKED_CAMPAIGN_STATE_REASON],
+  ])('%s', (_label, status, pause, resume, reason) => {
+    const eligibility = redditEntityCampaignEligibility(status);
+    expect(eligibility).toEqual({ pause, resume, reason });
+    expect([redditEntityDirectionAllowed(eligibility, 'PAUSED'), redditEntityDirectionAllowed(eligibility, 'ACTIVE')]).toEqual([pause, resume]);
+  });
+});
+
 describe('redditEntityActions', () => {
   it.each([
     ['active', entity(), ['PAUSED'], false],
@@ -98,13 +126,31 @@ describe('redditEntityActions', () => {
     ['unknown', entity({ read_state: 'unknown' }), [], true],
     ['conflict', entity({ read_state: 'conflict' }), [], true],
   ])('%s', (_label, input, statuses, hasNote) => {
-    const { actions, note } = redditEntityActions(input);
+    const { actions, note } = redditEntityActions(input, BOTH);
     expect(actions.map((action) => action.status)).toEqual(statuses);
+    expect(actions.every((action) => action.blockedReason === '')).toBe(true);
     expect(note !== '').toBe(hasNote);
   });
 
+  // created_degraded: campaign-service accepts PAUSED only, so Resume and Clear LFX pause are disabled with its reason.
+  it.each([
+    ['active', entity(), [['PAUSED', '']]],
+    ['paused', entity({ configured_status: 'PAUSED' }), [['ACTIVE', REDDIT_ENTITY_RESUME_BLOCKED_DEGRADED_REASON]]],
+    [
+      'active but held by LFX',
+      entity({ deliberately_paused: true }),
+      [
+        ['PAUSED', ''],
+        ['ACTIVE', REDDIT_ENTITY_RESUME_BLOCKED_DEGRADED_REASON],
+      ],
+    ],
+  ])('created_degraded, %s', (_label, input, expected) => {
+    const { actions } = redditEntityActions(input, redditEntityCampaignEligibility('created_degraded'));
+    expect(actions.map((action) => [action.status, action.blockedReason])).toEqual(expected);
+  });
+
   it("shows campaign-service's own reason for an entry it could not read", () => {
-    expect(redditEntityActions(entity({ read_state: 'unknown', reason: 'Reddit did not answer.' })).note).toBe('Reddit did not answer.');
+    expect(redditEntityActions(entity({ read_state: 'unknown', reason: 'Reddit did not answer.' }), BOTH).note).toBe('Reddit did not answer.');
   });
 });
 
@@ -123,7 +169,7 @@ describe('toRedditEntityRows', () => {
         entity({ id: 'a2', kind: 'ad', parent_ad_group_id: 'g2' }),
       ],
     };
-    const rows = toRedditEntityRows(data);
+    const rows = toRedditEntityRows(data, BOTH);
     expect(rows.map((row) => [row.entity.id, row.nested])).toEqual([
       ['g1', false],
       ['a1', true],
@@ -136,9 +182,9 @@ describe('toRedditEntityRows', () => {
   });
 
   it('reads nothing from no answer, or from one whose entities are not a list', () => {
-    expect(toRedditEntityRows(null)).toEqual([]);
+    expect(toRedditEntityRows(null, BOTH)).toEqual([]);
     // @ts-expect-error -- a malformed wire answer: `entities` is not an array
-    expect(toRedditEntityRows({ campaign_id: 'c', read_at: '', entity_count: 0, truncated: false, entities: 'x' })).toEqual([]);
+    expect(toRedditEntityRows({ campaign_id: 'c', read_at: '', entity_count: 0, truncated: false, entities: 'x' }, BOTH)).toEqual([]);
   });
 });
 
@@ -207,6 +253,22 @@ describe('redditEntityFailureOutcome', () => {
     const outcome = redditEntityFailureOutcome(env(409, 'CONFLICT', message));
     expect(outcome.state).toBe(state);
     expect(outcome.message.toLowerCase()).toContain(message.slice(4, 30).toLowerCase());
+  });
+});
+
+describe('redditEntityValidatorAfter / redditEntityOutcomeTone', () => {
+  it.each([
+    ['applied', 200, 'adopt', 'text-emerald-700'],
+    ['already', 200, 'adopt', 'text-emerald-700'],
+    ['conflict', 412, 'conflict', 'text-amber-700'],
+    ['unconfirmed', 0, 'hold', 'text-amber-700'],
+    ['partial', 409, 'hold', 'text-amber-700'],
+    ['failed', 500, 'hold', 'text-red-600'],
+    ['failed', 409, 'keep', 'text-red-600'],
+    ['failed', 400, 'keep', 'text-red-600'],
+  ] as const)('%s (%s)', (state, httpStatus, effect, tone) => {
+    expect(redditEntityValidatorAfter(state, httpStatus)).toBe(effect);
+    expect(redditEntityOutcomeTone(state)).toBe(tone);
   });
 });
 

@@ -61,6 +61,7 @@ import type {
   TWITTER_GOAL_WEBSITE_CONVERSIONS,
 } from '../constants/campaign.constants';
 import type { KeywordTargetingPlatform, MetaAdSetCampaignEligibility } from './campaign-optimize.interface';
+import type { RedditEntityCampaignEligibility } from './campaign-reddit-entity-status.interface';
 import type { CampaignSchedulePlatform } from './campaign-schedule-update.interface';
 
 // ---------------------------------------------------------------------------
@@ -10922,6 +10923,8 @@ export interface CampaignRow {
   redditEntitiesUnavailableReason: string;
   /** Why an open Reddit ad-group panel cannot change anything RIGHT NOW (stale validator, another write in flight), or `''`. */
   redditEntitiesBlockedReason: string;
+  /** Which directions campaign-service accepts for this campaign's ad groups and ads in its current state (`redditEntityCampaignEligibility`). */
+  redditEntityEligibility: RedditEntityCampaignEligibility;
   /** The row's platform when it is offered negative keywords, which decides what the editor offers and sends; `null` otherwise. */
   negativeKeywordsPlatform: NegativeKeywordCampaignPlatform | null;
   /** Whether the row shows the keyword-targeting control at all: Reddit and X campaigns (`KEYWORD_TARGETING_CAMPAIGN_PLATFORMS`). */

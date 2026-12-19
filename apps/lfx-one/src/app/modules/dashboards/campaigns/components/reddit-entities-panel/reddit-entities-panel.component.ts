@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { DatePipe } from '@angular/common';
-import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, effect, inject, input, output, Signal, signal, untracked } from '@angular/core';
+import { Component, computed, inject, input, output, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { ButtonComponent } from '@components/button/button.component';
 import { TagComponent } from '@components/tag/tag.component';
@@ -15,31 +14,27 @@ import {
 import type {
   CampaignServiceRedditEntities,
   RedditEntityAction,
-  RedditEntityChangeOutcome,
+  RedditEntityCampaignEligibility,
   RedditEntityDisplayRow,
   RedditEntityPanelRequest,
+  RedditEntityRowOutcome,
 } from '@lfx-one/shared/interfaces';
-import {
-  redditEntityConfirmCopy,
-  redditEntityFailureOutcome,
-  redditEntitySuccessOutcome,
-  toRedditEntityRows,
-} from '@lfx-one/shared/utils/campaign-reddit-entity-status.utils';
+import { redditEntityConfirmCopy, toRedditEntityRows } from '@lfx-one/shared/utils/campaign-reddit-entity-status.utils';
 import { CampaignService } from '@services/campaign.service';
-import { isBffErrorEnvelope, readCampaignWriteErrorMessage } from '@shared/utils/campaign-write-error.utils';
 import { extractErrorMessage } from '@shared/utils/http-error.utils';
-import { catchError, EMPTY, map, of, switchMap, take } from 'rxjs';
+import { catchError, EMPTY, map, of, switchMap } from 'rxjs';
 
 /**
  * A Reddit campaign's recorded ad groups, with their ads nested, on the Optimize tab (#7524): each with Reddit's
  * status, a **Paused by LFX** marker where campaign-service holds it paused on purpose, and Pause or Resume behind a
  * confirmation step. An entity campaign-service could not read, or found elsewhere, is shown read-only with its reason.
  *
- * Owns its READ and its WRITE, unlike the Meta ad-set panel: the list read answers with the campaign row's ETag, which
- * is the levers' If-Match, so no other row state is needed. Every change, confirmed or not, is followed by a re-read
- * (a new ETag), and is never retried. The row's validator moves with it: `etagChanged` hands each new one to the parent
- * so its own writes on the row stay current, and `pendingChange` lets it hold them while a change is out. The rules
- * (which action an entity offers, the copy, how an answer reads) are in `campaign-reddit-entity-status.utils`.
+ * Owns its READ and the confirmation step only, like the Meta ad-set panel. A confirmed change is emitted
+ * (`changeRequested`) and the Optimize tab sends it through the row's guarded write path: the row's validator, its
+ * one-write-at-a-time rule, its holds after an unknown outcome. The tab keeps the change in flight (`pending`) and how
+ * it ended (`outcome`), so both outlive this panel, and bumps `reloadToken` after every change so the list is read
+ * again. The list's own ETag is never used for a write or handed to the row. The rules (which action an entity offers
+ * in the campaign's state, the copy) are in `campaign-reddit-entity-status.utils`.
  */
 @Component({
   selector: 'lfx-reddit-entities-panel',
@@ -53,20 +48,20 @@ export class RedditEntitiesPanelComponent {
   public readonly briefId = input.required<string>();
   public readonly campaignId = input.required<string>();
   public readonly campaignName = input.required<string>();
-  /** Why nothing can be changed right now (another write on the row, a stale row), or `''`. */
+  /** Why nothing can be changed right now (another write on the row, a stale or held validator), or `''`. */
   public readonly blockedReason = input('');
-  /**
-   * The row's freshest validator. Another write on the row (a pause, budget or bid change) moves it, and the list's own
-   * ETag is then dead: a change sent with it is a certain 412. So when it moves while nothing is in flight, the list is
-   * read again for a current one.
-   */
-  public readonly rowEtag = input('');
+  /** Which directions campaign-service accepts in the campaign's state; a refused one is disabled with its reason. */
+  public readonly eligibility = input<RedditEntityCampaignEligibility>({ pause: true, resume: true, reason: '' });
+  /** The change the tab has in flight for this campaign, or `null`. */
+  public readonly pending = input<RedditEntityPanelRequest | null>(null);
+  /** How the campaign's last change ended, kept by the tab. */
+  public readonly outcome = input<RedditEntityRowOutcome | null>(null);
+  /** Bumped by the tab after every change, confirmed or not: the list is read again. */
+  public readonly reloadToken = input(0);
 
   public readonly closePanel = output<void>();
-  /** The campaign row's new validator, after a change or the re-read that follows it. */
-  public readonly etagChanged = output<string>();
-  /** Whether a change is in flight, so the row holds its other writes. */
-  public readonly pendingChange = output<boolean>();
+  /** A confirmed change, for the tab to send. */
+  public readonly changeRequested = output<RedditEntityPanelRequest>();
 
   protected readonly heldLabel = REDDIT_ENTITY_HELD_LABEL;
   protected readonly heldTooltip = REDDIT_ENTITY_HELD_TOOLTIP;
@@ -75,24 +70,19 @@ export class RedditEntitiesPanelComponent {
   protected readonly data = signal<CampaignServiceRedditEntities | null>(null);
   protected readonly errorMessage = signal('');
   protected readonly confirming = signal<RedditEntityPanelRequest | null>(null);
-  protected readonly pending = signal<RedditEntityPanelRequest | null>(null);
-  protected readonly outcome = signal<(RedditEntityChangeOutcome & { tone: string }) | null>(null);
-  protected readonly rows: Signal<RedditEntityDisplayRow[]> = computed(() => toRedditEntityRows(this.data()));
+  protected readonly rows: Signal<RedditEntityDisplayRow[]> = computed(() => toRedditEntityRows(this.data(), this.eligibility()));
   /** Whether no action may be pressed right now. */
   protected readonly locked: Signal<boolean> = computed(() => this.pending() !== null || this.blockedReason() !== '' || this.state() === 'loading');
 
-  private readonly reload = signal(0);
-  /** Set by a change so the re-read that follows it hands its validator to the parent. */
-  private adoptNextReadEtag = false;
+  private readonly retries = signal(0);
 
   public constructor() {
     this.initLoad();
-    this.initRowEtagFollow();
   }
 
   /** The first click on an action: asks for confirmation; nothing is sent yet. */
   protected ask(row: RedditEntityDisplayRow, action: RedditEntityAction): void {
-    if (this.locked()) {
+    if (this.locked() || action.blockedReason !== '') {
       return;
     }
     const clearRecord = action.status === 'ACTIVE' && row.entity.configured_status === 'ACTIVE';
@@ -104,50 +94,18 @@ export class RedditEntitiesPanelComponent {
     this.confirming.set(null);
   }
 
-  /** Sends the confirmed change with the list's ETag as If-Match, then re-reads whatever the answer. */
+  /** Hands the confirmed change to the tab, which sends it. */
   protected confirm(): void {
     const request = this.confirming();
     if (request === null || this.locked()) {
       return;
     }
     this.confirming.set(null);
-    const etag = this.data()?.etag ?? '';
-    if (etag === '') {
-      this.settle({ state: 'conflict', message: REDDIT_ENTITY_MESSAGES.stale });
-      return;
-    }
-    this.pending.set(request);
-    this.pendingChange.emit(true);
-    this.outcome.set(null);
-    // `take(1)`, not `takeUntilDestroyed`: closing the panel must not abort a write on a live campaign.
-    this.campaignService
-      .updateRedditEntityStatus(this.projectSlug(), this.campaignId(), request.kind, request.id, { briefId: this.briefId(), status: request.status, etag })
-      .pipe(take(1))
-      .subscribe({
-        next: (result) => {
-          const outcome = redditEntitySuccessOutcome(request, result);
-          if (outcome.state !== 'unconfirmed' && typeof result?.etag === 'string' && result.etag !== '') {
-            this.etagChanged.emit(result.etag);
-          }
-          this.settle(outcome);
-        },
-        error: (err: unknown) => {
-          const body: unknown = err instanceof HttpErrorResponse ? err.error : undefined;
-          const enveloped = isBffErrorEnvelope(body);
-          this.settle(
-            redditEntityFailureOutcome({
-              status: err instanceof HttpErrorResponse ? err.status : 0,
-              code: enveloped ? (body as { code: string }).code : null,
-              message: readCampaignWriteErrorMessage(body) ?? null,
-              enveloped,
-            })
-          );
-        },
-      });
+    this.changeRequested.emit(request);
   }
 
   protected retry(): void {
-    this.reload.update((n) => n + 1);
+    this.retries.update((n) => n + 1);
   }
 
   protected close(): void {
@@ -156,41 +114,24 @@ export class RedditEntitiesPanelComponent {
     }
   }
 
-  private settle(outcome: RedditEntityChangeOutcome): void {
-    let tone = 'text-amber-700';
-    if (outcome.state === 'applied' || outcome.state === 'already') {
-      tone = 'text-emerald-700';
-    } else if (outcome.state === 'failed') {
-      tone = 'text-red-600';
-    }
-    this.outcome.set({ ...outcome, tone });
-    if (this.pending() !== null) {
-      this.pending.set(null);
-      this.pendingChange.emit(false);
-    }
-    this.adoptNextReadEtag = true;
-    this.reload.update((n) => n + 1);
-  }
-
-  /** Re-reads when the row's validator moves away from the list's, unless a change or a read is already out. */
-  private initRowEtagFollow(): void {
-    effect(() => {
-      const rowEtag = this.rowEtag();
-      untracked(() => {
-        const listEtag = this.data()?.etag;
-        if (rowEtag === '' || listEtag === undefined || rowEtag === listEtag || this.pending() !== null || this.state() === 'loading') {
-          return;
-        }
-        this.reload.update((n) => n + 1);
-      });
-    });
-  }
-
-  /** One read per (campaign, reload). `switchMap`, so a superseded read never lands over a newer one. */
+  /**
+   * One read per (campaign, reload token, retry). `switchMap`, so a superseded read never lands over a newer one. Every
+   * read clears an open confirmation: it was asked against the old list, and the entity may have changed since (a
+   * "Clear LFX pause" confirmed against a list where Reddit now reports it PAUSED would be a real resume).
+   */
   private initLoad(): void {
-    toObservable(computed(() => ({ projectSlug: this.projectSlug(), briefId: this.briefId(), campaignId: this.campaignId(), reload: this.reload() })))
+    toObservable(
+      computed(() => ({
+        projectSlug: this.projectSlug(),
+        briefId: this.briefId(),
+        campaignId: this.campaignId(),
+        reloadToken: this.reloadToken(),
+        retries: this.retries(),
+      }))
+    )
       .pipe(
         switchMap(({ projectSlug, briefId, campaignId }) => {
+          this.confirming.set(null);
           if (projectSlug === '' || briefId === '' || campaignId === '') {
             this.state.set('idle');
             return EMPTY;
@@ -212,10 +153,6 @@ export class RedditEntitiesPanelComponent {
         }
         this.data.set(data);
         this.state.set('loaded');
-        if (this.adoptNextReadEtag && typeof data.etag === 'string' && data.etag !== '') {
-          this.etagChanged.emit(data.etag);
-        }
-        this.adoptNextReadEtag = false;
       });
   }
 }

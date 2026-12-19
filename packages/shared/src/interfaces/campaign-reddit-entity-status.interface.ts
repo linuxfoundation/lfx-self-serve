@@ -71,7 +71,23 @@ export interface RedditEntityStatusRequest {
 export interface RedditEntityAction {
   status: RedditEntityRequestedStatus;
   label: string;
+  /** Why campaign-service refuses this direction while the CAMPAIGN is in its current state, or `''` (see `RedditEntityCampaignEligibility`). */
+  blockedReason: string;
 }
+
+/**
+ * Which directions campaign-service accepts for a Reddit campaign's ad groups and ads in its current state
+ * (`redditEntityCampaignEligibility`): both while toggleable, PAUSE only under `created_degraded`, none otherwise.
+ */
+export interface RedditEntityCampaignEligibility {
+  pause: boolean;
+  resume: boolean;
+  /** Why a refused direction is refused, or `''` when both are allowed. */
+  reason: string;
+}
+
+/** What a settled change means for the campaign row's validator (`redditEntityValidatorAfter`). */
+export type RedditEntityValidatorEffect = 'adopt' | 'conflict' | 'hold' | 'keep';
 
 /** One row of the panel: an ad group, or an ad nested under one. */
 export interface RedditEntityDisplayRow {
@@ -91,6 +107,13 @@ export interface RedditEntityDisplayRow {
 export interface RedditEntityChangeOutcome {
   state: 'applied' | 'already' | 'unconfirmed' | 'partial' | 'conflict' | 'failed';
   message: string;
+}
+
+/** A settled change, kept by the Optimize tab per campaign so it outlives the panel: its outcome and the entity it was for. */
+export interface RedditEntityRowOutcome extends RedditEntityChangeOutcome {
+  entityId: string;
+  /** The text colour class for `state` (`redditEntityOutcomeTone`). */
+  tone: string;
 }
 
 /** The change the operator picked on the panel and is confirming, or that is in flight. */

@@ -1,18 +1,20 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { CAMPAIGN_UNAVAILABLE_REASONS } from '../constants/campaign.constants';
+import { CAMPAIGN_UNAVAILABLE_REASONS, RESUMABLE_CAMPAIGN_STATUSES } from '../constants/campaign.constants';
 import {
   REDDIT_ENTITIES_ADOPTED_REASON,
   REDDIT_ENTITIES_BLOCKED_BUSY_REASON,
   REDDIT_ENTITIES_BLOCKED_STALE_REASON,
   REDDIT_ENTITIES_UNPROVISIONED_REASON,
+  REDDIT_ENTITY_CHANGE_BLOCKED_CAMPAIGN_STATE_REASON,
   REDDIT_ENTITY_DISABLED_MARKER,
   REDDIT_ENTITY_ID_PATTERN,
   REDDIT_ENTITY_MESSAGES,
   REDDIT_ENTITY_PARTIAL_CONFLICT_MARKER,
   REDDIT_ENTITY_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
   REDDIT_ENTITY_PAUSE_RECORD_UNCONFIRMED_CODE,
+  REDDIT_ENTITY_RESUME_BLOCKED_DEGRADED_REASON,
   REDDIT_ENTITY_STATUS_OUTCOME_UNCONFIRMED,
   REDDIT_ENTITY_STATUS_PLATFORM,
   REDDIT_ENTITY_STATUS_UNCONFIRMED_CODE,
@@ -24,10 +26,12 @@ import type {
   CampaignServiceRedditEntity,
   CampaignServiceRedditEntityStatusChange,
   RedditEntityAction,
+  RedditEntityCampaignEligibility,
   RedditEntityChangeOutcome,
   RedditEntityDisplayRow,
   RedditEntityKind,
   RedditEntityRequestedStatus,
+  RedditEntityValidatorEffect,
 } from '../interfaces/campaign-reddit-entity-status.interface';
 
 // Rules for pausing or resuming one Reddit ad group or ad from Optimize (#7524). Not re-exported from the utils
@@ -77,13 +81,47 @@ export function isRedditEntityId(value: unknown): value is string {
 }
 
 /**
+ * Which directions campaign-service accepts for a Reddit campaign in `campaignStatus`, mirroring
+ * `ToggleRedditEntityStatus` (internal/service/reddit_entity_status.go):
+ *
+ *   allowed = CampaignStatusToggleable(status) || (status == created_degraded && direction == PAUSED)
+ *
+ * Toggleable (`created`, `active`, `paused`, as `RESUMABLE_CAMPAIGN_STATUSES`): both. `created_degraded`: PAUSE only.
+ * Anything else, an unknown status included: neither (fails closed). Compared case-insensitively.
+ */
+export function redditEntityCampaignEligibility(campaignStatus: unknown): RedditEntityCampaignEligibility {
+  const status = typeof campaignStatus === 'string' ? campaignStatus.toLowerCase() : '';
+  if (RESUMABLE_CAMPAIGN_STATUSES.has(status)) {
+    return { pause: true, resume: true, reason: '' };
+  }
+  if (status === 'created_degraded') {
+    return { pause: true, resume: false, reason: REDDIT_ENTITY_RESUME_BLOCKED_DEGRADED_REASON };
+  }
+  return { pause: false, resume: false, reason: REDDIT_ENTITY_CHANGE_BLOCKED_CAMPAIGN_STATE_REASON };
+}
+
+/** Whether `eligibility` allows sending `status` (Clear LFX pause sends ACTIVE, so it is a resume here). */
+export function redditEntityDirectionAllowed(eligibility: RedditEntityCampaignEligibility, status: RedditEntityRequestedStatus): boolean {
+  return status === 'PAUSED' ? eligibility.pause : eligibility.resume;
+}
+
+/**
  * What one entity offers. Only an entity campaign-service READ from Reddit can be changed: an `unknown` or `conflict`
  * entry is read-only with its reason, and an archived or deleted one cannot change. ACTIVE offers **Pause**, PAUSED
  * **Resume**. An ACTIVE entity LFX still holds paused (campaign-service refuses a campaign resume until it is settled)
  * also offers **Clear LFX pause**, which sends ACTIVE: nothing is sent to Reddit, and the record is cleared.
+ * A direction the campaign's state refuses (`eligibility`) is still shown, disabled, with the reason.
  */
-export function redditEntityActions(entity: CampaignServiceRedditEntity): { actions: RedditEntityAction[]; note: string } {
+export function redditEntityActions(
+  entity: CampaignServiceRedditEntity,
+  eligibility: RedditEntityCampaignEligibility
+): { actions: RedditEntityAction[]; note: string } {
   const noun = KIND_NOUN[entity.kind] ?? 'entity';
+  const action = (status: RedditEntityRequestedStatus, label: string): RedditEntityAction => ({
+    status,
+    label,
+    blockedReason: redditEntityDirectionAllowed(eligibility, status) ? '' : eligibility.reason,
+  });
   if (entity.read_state !== 'read') {
     const fallback =
       entity.read_state === 'conflict'
@@ -95,16 +133,13 @@ export function redditEntityActions(entity: CampaignServiceRedditEntity): { acti
     case 'ACTIVE':
       if (entity.deliberately_paused === true) {
         return {
-          actions: [
-            { status: 'PAUSED', label: 'Pause' },
-            { status: 'ACTIVE', label: 'Clear LFX pause' },
-          ],
+          actions: [action('PAUSED', 'Pause'), action('ACTIVE', 'Clear LFX pause')],
           note: `LFX holds this ${noun} paused, but Reddit reports it active. Pause it again, or clear the pause, before resuming the campaign.`,
         };
       }
-      return { actions: [{ status: 'PAUSED', label: 'Pause' }], note: '' };
+      return { actions: [action('PAUSED', 'Pause')], note: '' };
     case 'PAUSED':
-      return { actions: [{ status: 'ACTIVE', label: 'Resume' }], note: '' };
+      return { actions: [action('ACTIVE', 'Resume')], note: '' };
     case 'ARCHIVED':
     case 'DELETED':
       return { actions: [], note: `This ${noun} is ${entity.configured_status.toLowerCase()} on Reddit, so its status cannot be changed.` };
@@ -117,7 +152,7 @@ export function redditEntityActions(entity: CampaignServiceRedditEntity): { acti
  * The panel's rows: each ad group, then its ads nested under it, in the order listed. An ad whose ad group is not
  * listed comes last, nested under no group, so nothing the read returned is hidden.
  */
-export function toRedditEntityRows(data: CampaignServiceRedditEntities | null): RedditEntityDisplayRow[] {
+export function toRedditEntityRows(data: CampaignServiceRedditEntities | null, eligibility: RedditEntityCampaignEligibility): RedditEntityDisplayRow[] {
   const entities = Array.isArray(data?.entities) ? data.entities.filter((entity) => entity && typeof entity.id === 'string') : [];
   const groups = entities.filter((entity) => entity.kind === 'ad_group');
   const ads = entities.filter((entity) => entity.kind === 'ad');
@@ -127,7 +162,7 @@ export function toRedditEntityRows(data: CampaignServiceRedditEntities | null): 
     name: typeof entity.name === 'string' && entity.name.trim() !== '' ? entity.name : entity.id,
     nested,
     statusLabel: redditEntityStatusLabel(entity),
-    ...redditEntityActions(entity),
+    ...redditEntityActions(entity, eligibility),
   });
   const rows: RedditEntityDisplayRow[] = [];
   for (const group of groups) {
@@ -244,6 +279,35 @@ export function redditEntityFailureOutcome(failure: {
     return { state: 'failed', message: REDDIT_ENTITY_MESSAGES.forbidden };
   }
   return { state: 'failed', message: message === null ? REDDIT_ENTITY_MESSAGES.failedFallback : sentence(message) };
+}
+
+/** The outcome's text colour: green when it took, red when it definitely did not, amber when it needs a look. */
+export function redditEntityOutcomeTone(state: RedditEntityChangeOutcome['state']): string {
+  if (state === 'applied' || state === 'already') {
+    return 'text-emerald-700';
+  }
+  return state === 'failed' ? 'text-red-600' : 'text-amber-700';
+}
+
+/**
+ * What a settled change means for the campaign row's validator, so the row's other writes never send a dead one:
+ * - `adopt`: a confirmed change; the answer's ETag is the row's version now.
+ * - `conflict`: a 412/428; nothing changed, but this view's validator is refused, so the row waits for a refresh.
+ * - `hold`: unconfirmed, partially applied, or any 5xx; the version may have moved, so the row is held until
+ *   campaign-service's own row is read (`holdUnknownValidator`).
+ * - `keep`: a definite refusal; nothing changed and the validator still holds.
+ */
+export function redditEntityValidatorAfter(state: RedditEntityChangeOutcome['state'], httpStatus: number): RedditEntityValidatorEffect {
+  if (state === 'applied' || state === 'already') {
+    return 'adopt';
+  }
+  if (state === 'conflict') {
+    return 'conflict';
+  }
+  if (state === 'unconfirmed' || state === 'partial' || httpStatus >= 500) {
+    return 'hold';
+  }
+  return 'keep';
 }
 
 /** campaign-service's lower-case clause as a sentence. */

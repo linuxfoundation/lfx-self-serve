@@ -96,6 +96,12 @@ export const REDDIT_ENTITIES_ADOPTED_REASON = 'This campaign was adopted, so its
 export const REDDIT_ENTITIES_BLOCKED_BUSY_REASON = 'Another change to this campaign is in progress. Wait for it to finish.';
 export const REDDIT_ENTITIES_BLOCKED_STALE_REASON = 'This campaign changed since it was loaded. Refresh the list before changing an ad group or ad.';
 
+/** Why a direction is refused in the campaign's state, mirroring campaign-service's 409s (`reddit_entity_status.go`). */
+export const REDDIT_ENTITY_RESUME_BLOCKED_DEGRADED_REASON =
+  "This campaign still needs reconciliation, so its ad groups and ads can't be resumed here. They can still be paused to stop any spend.";
+export const REDDIT_ENTITY_CHANGE_BLOCKED_CAMPAIGN_STATE_REASON =
+  "This campaign is still provisioning or needs reconciliation, so its ad groups and ads can't be changed here until its status is resolved.";
+
 /** The marker beside an entity LFX holds paused on purpose, and what it means. */
 export const REDDIT_ENTITY_HELD_LABEL = 'Paused by LFX';
 export const REDDIT_ENTITY_HELD_TOOLTIP = 'Paused here on purpose: resuming the campaign leaves it paused until it is resumed here.';

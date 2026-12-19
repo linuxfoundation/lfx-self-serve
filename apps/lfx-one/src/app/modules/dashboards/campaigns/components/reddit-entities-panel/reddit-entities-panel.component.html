@@ -29,6 +29,12 @@
     }
   </div>
 
+  @if (eligibility().reason) {
+    <p class="text-xs text-gray-500" [id]="'reddit-entities-eligibility-' + campaignId()" data-testid="reddit-entities-eligibility">
+      {{ eligibility().reason }}
+    </p>
+  }
+
   @if (blockedReason()) {
     <p class="text-xs text-gray-500" data-testid="reddit-entities-blocked">{{ blockedReason() }}</p>
   }
@@ -103,7 +109,9 @@
                       <button
                         type="button"
                         (click)="ask(row, action)"
-                        [disabled]="locked()"
+                        [disabled]="locked() || action.blockedReason !== ''"
+                        [attr.title]="action.blockedReason || null"
+                        [attr.aria-describedby]="action.blockedReason ? 'reddit-entities-eligibility-' + campaignId() : null"
                         [attr.aria-label]="action.label + ' ' + row.name"
                         [attr.aria-busy]="pending()?.id === row.entity.id && pending()?.status === action.status ? 'true' : null"
                         class="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"

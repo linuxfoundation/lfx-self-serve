@@ -755,9 +755,11 @@
                   [campaignId]="row.campaign.id"
                   [campaignName]="row.campaign.campaign_name"
                   [blockedReason]="row.redditEntitiesBlockedReason"
-                  [rowEtag]="row.latestEtag ?? ''"
-                  (etagChanged)="adoptRedditEntityEtag(row.campaign.id, $event)"
-                  (pendingChange)="setRedditEntityPending(row.campaign.id, $event)"
+                  [eligibility]="row.redditEntityEligibility"
+                  [pending]="redditEntityPending()[row.campaign.id] ?? null"
+                  [outcome]="redditEntityOutcome()[row.campaign.id] ?? null"
+                  [reloadToken]="redditEntitiesReload()[row.campaign.id] ?? 0"
+                  (changeRequested)="changeRedditEntityStatus(row, $event)"
                   (closePanel)="cancelRedditEntitiesPanel(row.campaign.id)" />
               }
             </li>
