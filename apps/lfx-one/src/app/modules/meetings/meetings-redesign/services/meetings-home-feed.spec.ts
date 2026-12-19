@@ -60,7 +60,10 @@ describe('MeetingsHomeFeed', () => {
       getProjectPastMeetingsForHome: vi.fn(() => of({ meetings: [ended('m-1:1'), running('m-2:1')], pageToken: 'next' })),
       getRollupFilterOptions: vi.fn(() =>
         of({
-          projects: [{ uid: 'project-2', name: 'Child', slug: 'child' }],
+          projects: [
+            { uid: 'project-1', name: 'Parent', slug: 'parent' },
+            { uid: 'project-2', name: 'Child', slug: 'child' },
+          ],
           groups: [
             { uid: 'c-1', name: 'TSC', category: 'Technical Steering Committee', project_uid: 'project-1' },
             { uid: 'c-2', name: 'Child WG', category: null, project_uid: 'project-2' },
@@ -89,7 +92,7 @@ describe('MeetingsHomeFeed', () => {
     expect(userService['getUserPastMeetings']).toHaveBeenCalledWith({ includeArtifactsAndAttendance: true });
   });
 
-  it('reads only the active project in a project lens, keyed on viewer and project', async () => {
+  it("rolls up the active project's tree in a project lens, keyed on viewer and project", async () => {
     const feed = inject();
 
     expect(feed).toBeInstanceOf(ProjectMeetingsHomeFeed);
@@ -99,26 +102,38 @@ describe('MeetingsHomeFeed', () => {
     expect(feed.key()).not.toBe(key);
 
     await expect(firstValueFrom(feed.upcoming())).resolves.toEqual([{ id: 'm-1' }]);
-    expect(meetingService.getProjectMeetingsForHome).toHaveBeenCalledWith('project-2', { includeSubProjects: false });
+    expect(meetingService.getProjectMeetingsForHome).toHaveBeenCalledWith('project-2', { includeSubProjects: true });
     await firstValueFrom(feed.past('weekly', MEETINGS_HOME_NO_PAST_FILTERS, 'cursor'));
-    expect(meetingService.getProjectPastMeetingsForHome).toHaveBeenCalledWith('project-2', 'weekly', 'cursor', undefined, { includeSubProjects: false }, []);
+    expect(meetingService.getProjectPastMeetingsForHome).toHaveBeenCalledWith(
+      'project-2',
+      'weekly',
+      'cursor',
+      undefined,
+      { includeSubProjects: true, committeeUid: null, groupType: null },
+      []
+    );
   });
 
-  it("sends a project's past filters, taking the roll-up query limited to the project for group filters", async () => {
+  it("sends a project's past filters on its roll-up, narrowed to the picked project", async () => {
     const feed = inject();
 
     await firstValueFrom(feed.past('', { ...MEETINGS_HOME_NO_PAST_FILTERS, meetingType: 'Board' }));
-    expect(meetingService.getProjectPastMeetingsForHome).toHaveBeenLastCalledWith('project-1', '', undefined, undefined, { includeSubProjects: false }, [
-      'meeting_type:Board',
-    ]);
+    expect(meetingService.getProjectPastMeetingsForHome).toHaveBeenLastCalledWith(
+      'project-1',
+      '',
+      undefined,
+      undefined,
+      { includeSubProjects: true, committeeUid: null, groupType: null },
+      ['meeting_type:Board']
+    );
 
-    await firstValueFrom(feed.past('', { ...MEETINGS_HOME_NO_PAST_FILTERS, committeeUid: 'c-1', groupType: 'Working Group' }, 'cursor'));
+    await firstValueFrom(feed.past('', { projectUid: 'project-2', committeeUid: 'c-1', groupType: 'Working Group', meetingType: null }, 'cursor'));
     expect(meetingService.getProjectPastMeetingsForHome).toHaveBeenLastCalledWith(
       'project-1',
       '',
       'cursor',
       undefined,
-      { includeSubProjects: true, rootOnly: true, committeeUid: 'c-1', groupType: 'Working Group' },
+      { includeSubProjects: true, projectUids: ['project-2'], committeeUid: 'c-1', groupType: 'Working Group' },
       []
     );
   });
@@ -139,12 +154,11 @@ describe('MeetingsHomeFeed', () => {
     );
   });
 
-  it("reads a project's own groups from the roll-up filter options", async () => {
-    await expect(firstValueFrom(inject().filterOptions())).resolves.toEqual({
-      projects: [{ uid: 'project-2', name: 'Child', slug: 'child' }],
-      groups: [{ uid: 'c-1', name: 'TSC', category: 'Technical Steering Committee', project_uid: 'project-1' }],
-      complete: true,
-    });
+  it("reads a project's whole roll-up, sub-project groups included", async () => {
+    const options = await firstValueFrom(inject().filterOptions());
+
+    expect(options.projects.map((project) => project.uid)).toEqual(['project-1', 'project-2']);
+    expect(options.groups.map((group) => group.uid)).toEqual(['c-1', 'c-2']);
     expect(meetingService.getRollupFilterOptions).toHaveBeenCalledWith('project-1');
   });
 
@@ -167,7 +181,7 @@ describe('MeetingsHomeFeed', () => {
     expect(meetingService.getProjectMeetingsForHome).toHaveBeenCalledWith('project-1', { includeSubProjects: true });
   });
 
-  it('names the project on rows across projects and on a foundation, not on one project', () => {
+  it('names the project on rows across projects, on a foundation and on a project with sub-projects, not on one project', async () => {
     lens.set('me');
     expect(inject().showsProject()).toBe(true);
     TestBed.resetTestingModule();
@@ -175,8 +189,48 @@ describe('MeetingsHomeFeed', () => {
     const feed = inject();
 
     expect(feed.showsProject()).toBe(false);
+    await firstValueFrom(feed.filterOptions());
+    expect(feed.showsProject()).toBe(true);
+
+    meetingService.getRollupFilterOptions.mockReturnValueOnce(
+      of({ projects: [{ uid: 'project-1', name: 'Parent', slug: 'parent' }], groups: [], complete: true })
+    );
+    await firstValueFrom(feed.filterOptions());
+    expect(feed.showsProject()).toBe(false);
     foundation.set(true);
     expect(feed.showsProject()).toBe(true);
+  });
+
+  it('names the project when upcoming rows span projects, even if the roll-up options failed', async () => {
+    meetingService.getRollupFilterOptions.mockReturnValueOnce(of({ projects: [], groups: [], complete: false }));
+    meetingService.getProjectMeetingsForHome.mockReturnValueOnce(
+      of([
+        { id: 'm-1', project_uid: 'project-1' },
+        { id: 'm-2', project_uid: 'project-2' },
+      ])
+    );
+    const feed = inject();
+    await firstValueFrom(feed.filterOptions());
+    expect(feed.showsProject()).toBe(false);
+
+    await firstValueFrom(feed.upcoming());
+
+    expect(feed.showsProject()).toBe(true);
+  });
+
+  it('names the project when past pages span projects, and forgets them on another project', async () => {
+    meetingService.getRollupFilterOptions.mockReturnValue(of({ projects: [], groups: [], complete: false }));
+    meetingService.getProjectPastMeetingsForHome.mockReturnValueOnce(of({ meetings: [{ ...ended('m-1:1'), project_uid: 'project-1' }] }));
+    meetingService.getProjectPastMeetingsForHome.mockReturnValueOnce(of({ meetings: [{ ...ended('m-3:1'), project_uid: 'project-3' }] }));
+    const feed = inject();
+
+    await firstValueFrom(feed.past('', MEETINGS_HOME_NO_PAST_FILTERS));
+    expect(feed.showsProject()).toBe(false);
+    await firstValueFrom(feed.past('', MEETINGS_HOME_NO_PAST_FILTERS, 'next'));
+    expect(feed.showsProject()).toBe(true);
+
+    projectUid.set('project-9');
+    expect(feed.showsProject()).toBe(false);
   });
 
   it('leaves meetings still running out of the past feed', async () => {
