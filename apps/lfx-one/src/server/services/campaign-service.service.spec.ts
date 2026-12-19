@@ -52,6 +52,7 @@ import {
   LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED,
   REDDIT_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED,
 } from '@lfx-one/shared/constants';
+import { REDDIT_TARGETING_UPDATE_OUTCOME_UNCONFIRMED } from '@lfx-one/shared/constants/campaign-reddit-targeting-update.constants';
 import { readFileSync } from 'node:fs';
 
 import type { Request } from 'express';
@@ -4517,6 +4518,42 @@ describe('CampaignServiceClient.updateCampaignTargeting (#7404)', () => {
   });
 });
 
+describe('CampaignServiceClient.updateRedditCampaignTargeting (#7525)', () => {
+  const redditTargeting = { communities: ['kubernetes'], interests: [] };
+  const args = { projectSlug: 'tlf', briefId: 'b-1', campaignId: 'c-1', redditTargeting, etag: '"3"' };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('PATCHes the targeting path with reddit_targeting as the BODY and the etag as If-Match, and returns the fresh ETag', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse({ id: 'c-1', status: 'active', version: 4, etag: 'stale' }, { etag: '"4"' }));
+
+    const result = await new CampaignServiceClient().updateRedditCampaignTargeting(req, args);
+
+    const call = proxyRequestWithResponse.mock.calls[0];
+    expect(call[2]).toBe('/projects/tlf/briefs/b-1/campaigns/c-1/targeting');
+    expect(call[3]).toBe('PATCH');
+    expect(call[4]).toBeUndefined();
+    expect(call[5]).toEqual({ reddit_targeting: redditTargeting });
+    expect(call[6]).toEqual({ 'If-Match': '"3"' });
+    expect(result.etag).toBe('"4"');
+  });
+
+  it('reports a transport failure as an unconfirmed Reddit targeting change', async () => {
+    proxyRequestWithResponse.mockRejectedValueOnce(
+      new MicroserviceError('The request could not be completed. Please try again.', 503, 'NETWORK_ERROR', {
+        originalError: new Error('socket hang up'),
+        transportFailure: true,
+      })
+    );
+
+    const caught = (await new CampaignServiceClient().updateRedditCampaignTargeting(req, args).catch((e: unknown) => e)) as MicroserviceError;
+
+    expect(caught.toResponse()['error']).toBe(REDDIT_TARGETING_UPDATE_OUTCOME_UNCONFIRMED);
+  });
+});
+
 /** The read the targeting panel opens on (#7505): the update's path, GET, no body, the ETag off the header. */
 describe('CampaignServiceClient.getCampaignTargeting (#7505)', () => {
   beforeEach(() => {
@@ -5155,6 +5192,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       linkedInLocationFacetEnabled: false,
       linkedInScheduleUpdateEnabled: false,
       redditScheduleUpdateEnabled: false,
+      redditTargetingUpdateEnabled: false,
       redditEntityStatusEnabled: false,
       redditKeywordAddEnabled: false,
       microsoftAssetUploadEnabled: false,
@@ -6292,6 +6330,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       linkedInLocationFacetEnabled: false,
       linkedInScheduleUpdateEnabled: false,
       redditScheduleUpdateEnabled: false,
+      redditTargetingUpdateEnabled: false,
       redditEntityStatusEnabled: false,
       redditKeywordAddEnabled: false,
       microsoftAssetUploadEnabled: false,

@@ -73,6 +73,16 @@ export class CampaignKeywordTargetingService {
   /** How many removals and adds of each campaign (by `campaignKeywordWriteKey`) have settled: a change means a revision read is stale. */
   public readonly settledWrites: Signal<Record<string, number>> = this.settled.asReadonly();
 
+  /**
+   * Counts a write that changed the campaign's ad-group targeting outside this service (a Reddit targeting change,
+   * #7525) as settled: Reddit's revision fingerprints the whole ad-group targeting, so every open keyword panel and
+   * negative-keyword editor of the campaign reads its revision again.
+   */
+  public invalidateRevision(projectSlug: string, campaignId: string): void {
+    const writeKey = campaignKeywordWriteKey(projectSlug, campaignId);
+    this.settled.update((all) => ({ ...all, [writeKey]: (all[writeKey] ?? 0) + 1 }));
+  }
+
   /** Sends one removal, unless one is already in flight for the campaign. Sent once: never retried, never cancelled. */
   public remove(submission: KeywordTargetingRemovalSubmission): void {
     const { projectSlug, briefId, campaignId, campaignName, platform, request, sent } = submission;
