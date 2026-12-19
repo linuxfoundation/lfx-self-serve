@@ -302,7 +302,8 @@ export default {
       '2xl': '1440px',
     },
     extend: {
-      colors: { ...lfxColors, ui: uiColors },
+      // Third-party brand fill (the group page's Discord channel tile); no palette scale carries it.
+      colors: { ...lfxColors, ui: uiColors, discord: '#5865F2' },
       borderRadius: uiVarMap(uiTokens.radius.tokens, 'radius-', 'ui-'),
       height: uiVarMap(uiTokens.height.tokens, 'height-', 'ui-'),
       transitionDuration: uiMotion('duration-'),

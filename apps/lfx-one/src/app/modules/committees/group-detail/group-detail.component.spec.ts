@@ -47,6 +47,12 @@ interface GroupDetailState {
   deleteSurvey: (survey: Survey) => void;
   deletingSurvey: () => boolean;
   shownSurveys: () => Survey[];
+  subscribeToCalendar: () => void;
+  infoRef: { closed: Subject<void>; close: () => void } | null;
+  description: () => { nativeElement: { scrollHeight: number; clientHeight: number } } | undefined;
+  descriptionClamped: () => boolean;
+  descriptionExpanded: { set: (value: boolean) => void };
+  measureDescription: () => void;
 }
 
 /** State-only: builds the page in an injection context, without rendering the v1 tabs it embeds. */
@@ -180,10 +186,10 @@ describe('GroupDetailComponent', () => {
     });
   });
 
-  it('renames Overview to Activity and orders the tabs like the design, with counts only when above zero', () => {
+  it('renames Overview to Activity, drops About and orders the tabs like the design, with counts only when above zero', () => {
     const tabs = state(create()).tabItems();
 
-    expect(tabs.map((t) => t.label)).toEqual(['Activity', 'Members', 'Meetings', 'Surveys', 'Documents', 'About']);
+    expect(tabs.map((t) => t.label)).toEqual(['Activity', 'Members', 'Meetings', 'Surveys', 'Documents']);
     expect(tabs.find((t) => t.value === 'documents')?.count).toBe(3);
     expect(tabs.find((t) => t.value === 'meetings')?.count).toBeUndefined();
   });
@@ -197,6 +203,61 @@ describe('GroupDetailComponent', () => {
 
     expect(page.upcomingMeetingsFiltered().length).toBe(1);
     expect(page.tabItems().find((t) => t.value === 'meetings')?.count).toBeUndefined();
+  });
+
+  it('opens a dialog from the info drawer only once it has closed, and drops it when the group changes', () => {
+    const page = state(create());
+    page.subscribeToCalendar();
+    expect(openDialog).toHaveBeenCalledTimes(1);
+
+    const closed = new Subject<void>();
+    page.infoRef = { closed, close: vi.fn() };
+    page.subscribeToCalendar();
+    expect(openDialog).toHaveBeenCalledTimes(1);
+    closed.next();
+    expect(openDialog).toHaveBeenCalledTimes(2);
+
+    page.infoRef = { closed, close: vi.fn() };
+    page.subscribeToCalendar();
+    paramMap.next(convertToParamMap({ id: 'group-2' }));
+    closed.next();
+    expect(openDialog).toHaveBeenCalledTimes(2);
+  });
+
+  it('marks the description clamped only when it overflows two lines', () => {
+    const page = state(create({ description: 'A long description' }));
+    page.description = () => ({ nativeElement: { scrollHeight: 40, clientHeight: 40 } });
+    page.measureDescription();
+    expect(page.descriptionClamped()).toBe(false);
+
+    page.description = () => ({ nativeElement: { scrollHeight: 60, clientHeight: 40 } });
+    page.measureDescription();
+    expect(page.descriptionClamped()).toBe(true);
+
+    // Expanded text no longer overflows, but the toggle stays to collapse it again.
+    page.descriptionExpanded.set(true);
+    page.description = () => ({ nativeElement: { scrollHeight: 60, clientHeight: 60 } });
+    page.measureDescription();
+    expect(page.descriptionClamped()).toBe(true);
+  });
+
+  it('closes the subscribe dialog when the route moves to another group', () => {
+    const page = state(create());
+    const ref = { onClose: new Subject<void>(), onDestroy: new Subject<void>(), close: vi.fn() };
+    openDialog.mockReturnValueOnce(ref);
+    page.subscribeToCalendar();
+    paramMap.next(convertToParamMap({ id: 'group-2' }));
+    expect(ref.close).toHaveBeenCalled();
+  });
+
+  it('forgets a subscribe dialog dismissed with X or Escape, which only destroys it', () => {
+    const page = state(create());
+    const ref = { onClose: new Subject<void>(), onDestroy: new Subject<void>(), close: vi.fn() };
+    openDialog.mockReturnValueOnce(ref);
+    page.subscribeToCalendar();
+    ref.onDestroy.next();
+    paramMap.next(convertToParamMap({ id: 'group-2' }));
+    expect(ref.close).not.toHaveBeenCalled();
   });
 
   it("shows the group's own type in its class colour", () => {
