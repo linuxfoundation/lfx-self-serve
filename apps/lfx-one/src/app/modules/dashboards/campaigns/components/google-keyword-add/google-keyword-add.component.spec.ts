@@ -6,6 +6,8 @@ import { TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CampaignKeywordTargetingService } from '@services/campaign-keyword-targeting.service';
 import { CampaignNegativeKeywordsService } from '@services/campaign-negative-keywords.service';
+import type { GoogleKeywordAddState } from '@lfx-one/shared/interfaces';
+import { campaignNegativeKeywordsKey } from '@shared/utils/campaign-negative-keywords.utils';
 import { ConfirmationService } from 'primeng/api';
 
 import { GoogleKeywordAddComponent } from './google-keyword-add.component';
@@ -17,6 +19,8 @@ class StateOnlyGoogleKeywordAdd extends GoogleKeywordAddComponent {
   public readonly exposedCanAdd = this.canAdd;
   public readonly exposedNeedsAdGroup = this.needsAdGroup;
   public readonly exposedHeldReason = this.heldReason;
+  public readonly exposedOutcomeTarget = this.outcomeTarget;
+  public readonly exposedRequestedTarget = this.requestedTarget;
   public stage(text: string): void {
     this.form.controls['draft'].setValue(text);
     this.stageDraft();
@@ -38,11 +42,13 @@ class StateOnlyGoogleKeywordAdd extends GoogleKeywordAddComponent {
 describe('GoogleKeywordAddComponent', () => {
   const addGoogle = vi.fn();
 
+  const googleAdditions = signal<Record<string, GoogleKeywordAddState>>({});
+
   function create(adGroups: { id: string; name: string }[], keywordActionRunning = false): StateOnlyGoogleKeywordAdd {
     TestBed.configureTestingModule({
       imports: [StateOnlyGoogleKeywordAdd],
       providers: [
-        { provide: CampaignKeywordTargetingService, useValue: { googleAdditions: signal({}), pendingWrites: signal({}), addGoogle } },
+        { provide: CampaignKeywordTargetingService, useValue: { googleAdditions, pendingWrites: signal({}), addGoogle } },
         { provide: CampaignNegativeKeywordsService, useValue: { pendingWrites: signal({}), reservations: signal({}) } },
       ],
     });
@@ -54,6 +60,7 @@ describe('GoogleKeywordAddComponent', () => {
     fixture.componentRef.setInput('adGroups', adGroups);
     fixture.componentRef.setInput('keywordActionRunning', keywordActionRunning);
     const component = fixture.componentInstance;
+    fixtureRef = fixture;
     // Accept the confirmation at once.
     const confirmation = fixture.debugElement.injector.get(ConfirmationService);
     vi.spyOn(confirmation, 'confirm').mockImplementation((c) => {
@@ -63,7 +70,39 @@ describe('GoogleKeywordAddComponent', () => {
     return component;
   }
 
-  beforeEach(() => addGoogle.mockReset());
+  let fixtureRef: { componentRef: { setInput(name: string, value: unknown): void } } | null = null;
+
+  beforeEach(() => {
+    addGoogle.mockReset();
+    googleAdditions.set({});
+  });
+
+  it('keeps a picked ad group after a reload names fewer, and sends it', () => {
+    const component = create([
+      { id: '10', name: 'Event' },
+      { id: '11', name: 'Topics' },
+    ]);
+    component.pickAdGroup('11');
+    // The template reads the ad groups on every render; read them once here as it would before the reload.
+    expect(component.exposedNeedsAdGroup()).toBe(false);
+    fixtureRef?.componentRef.setInput('adGroups', [{ id: '10', name: 'Event' }]);
+    component.stage('ebpf');
+    component.confirm();
+    expect(addGoogle).toHaveBeenCalledWith(expect.objectContaining({ adGroupId: '11' }));
+  });
+
+  it('names no destination for a whole-add failure that asked for none', () => {
+    const component = create([]);
+    const failed: GoogleKeywordAddState = {
+      pending: false,
+      outcomeRows: [],
+      batchOutcome: { state: 'failed', message: 'Pick the ad group.' },
+      sent: [{ text: 'ebpf', matchType: 'Phrase', cpcBid: null }],
+    };
+    googleAdditions.set({ [campaignNegativeKeywordsKey('tlf', 'b-1', 'c-1')]: failed });
+    expect(component.exposedOutcomeTarget()).toBe('');
+    expect(component.exposedRequestedTarget()).toBe('');
+  });
 
   it('holds the add until an ad group is chosen when the campaign has several, then sends to it', () => {
     const component = create([

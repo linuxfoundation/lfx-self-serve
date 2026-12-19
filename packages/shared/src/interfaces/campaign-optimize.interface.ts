@@ -1360,8 +1360,13 @@ export interface GoogleKeywordAddState {
   batchOutcome: RedditKeywordAddBatchOutcome | null;
   /** The keywords sent, in order. */
   sent: GoogleKeywordAddEntry[];
-  /** The ad group named in the request; absent when campaign-service chose the campaign's only one. */
+  /**
+   * The ad group: while pending or after a whole-add failure, the one the request named; after an answer, the one
+   * campaign-service says it added to. Absent when neither names one.
+   */
   adGroupId?: string;
+  /** The campaign's Google id, so a pause or removal of its keywords can wait for this add whatever brief is open. */
+  platformCampaignId?: string;
 }
 
 /** One Google add, as the panel hands it to `CampaignKeywordTargetingService`. */
@@ -1371,6 +1376,8 @@ export interface GoogleKeywordAddSubmission {
   campaignId: string;
   campaignName: string;
   adGroupId?: string;
+  /** The campaign's Google id (`platform_campaign_id`), kept with the add's state. */
+  platformCampaignId?: string;
   entries: GoogleKeywordAddEntry[];
 }
 

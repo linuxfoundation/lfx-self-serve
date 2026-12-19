@@ -792,6 +792,7 @@
                   [campaignId]="row.campaign.id"
                   [campaignName]="row.campaign.campaign_name"
                   [adGroups]="googleKeywordAddAdGroupsByCampaign()[row.campaign.platform_campaign_id ?? ''] ?? []"
+                  [platformCampaignId]="row.campaign.platform_campaign_id ?? undefined"
                   [keywordActionRunning]="!!googleKeywordActionRunning()[row.campaign.platform_campaign_id ?? '']"
                   (closePanel)="closeGoogleKeywordAdd(row.campaign.id)" />
               }
@@ -1441,7 +1442,9 @@
           <button
             type="button"
             (click)="bulkKeywordAction(wastedKeywords(), 'pause')"
-            class="flex items-center gap-1.5 rounded-md border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-100"
+            [disabled]="wastedKeywordsHeld()"
+            [attr.title]="wastedKeywordsHeld() ? 'Wait: keywords are being added to a campaign in this list.' : null"
+            class="flex items-center gap-1.5 rounded-md border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
             data-testid="optimization-bulk-pause-wasted">
             <i class="fa-light fa-pause" aria-hidden="true"></i>
             Pause All ({{ wastedKeywords().length }})
@@ -1549,7 +1552,9 @@
           <button
             type="button"
             (click)="bulkKeywordAction(lowQualityKeywords(), 'pause')"
-            class="flex items-center gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-700 hover:bg-amber-100"
+            [disabled]="lowQualityKeywordsHeld()"
+            [attr.title]="lowQualityKeywordsHeld() ? 'Wait: keywords are being added to a campaign in this list.' : null"
+            class="flex items-center gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-700 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
             data-testid="optimization-bulk-pause-low-qs">
             <i class="fa-light fa-pause" aria-hidden="true"></i>
             Pause All ({{ lowQualityKeywords().length }})

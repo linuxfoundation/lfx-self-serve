@@ -82,6 +82,17 @@ export class CampaignKeywordTargetingService {
   public readonly additions: Signal<Record<string, RedditKeywordAddState>> = this.addState.asReadonly();
   /** The latest Google keyword add per (project, brief, campaign) key (G28, #7543). */
   public readonly googleAdditions: Signal<Record<string, GoogleKeywordAddState>> = this.googleAddState.asReadonly();
+  /**
+   * The Google campaigns (by Google id) with an add running, from every (project, brief) key: a pause or removal of their
+   * keywords waits for it even after the open brief or the campaign list changes.
+   */
+  public readonly googleAddsPendingByPlatformId: Signal<Record<string, true>> = computed(() => {
+    const out: Record<string, true> = {};
+    for (const addition of Object.values(this.googleAddState())) {
+      if (addition.pending && addition.platformCampaignId) out[addition.platformCampaignId] = true;
+    }
+    return out;
+  });
   /** How many removals and adds of each campaign (by `campaignKeywordWriteKey`) have settled: a change means a revision read is stale. */
   public readonly settledWrites: Signal<Record<string, number>> = this.settled.asReadonly();
 
@@ -181,14 +192,15 @@ export class CampaignKeywordTargetingService {
    * never retried, never cancelled. The answer is positional over `entries`.
    */
   public addGoogle(submission: GoogleKeywordAddSubmission): void {
-    const { projectSlug, briefId, campaignId, campaignName, adGroupId, entries } = submission;
+    const { projectSlug, briefId, campaignId, campaignName, adGroupId, platformCampaignId, entries } = submission;
     const key = campaignNegativeKeywordsKey(projectSlug, briefId, campaignId);
     const writeKey = campaignKeywordWriteKey(projectSlug, campaignId);
     if (this.pendingWrites()[writeKey]) {
       return;
     }
     const target = adGroupId ? { adGroupId } : {};
-    this.googleAddState.update((all) => ({ ...all, [key]: { pending: true, outcomeRows: [], batchOutcome: null, sent: entries, ...target } }));
+    const kept = { sent: entries, ...(platformCampaignId ? { platformCampaignId } : {}) };
+    this.googleAddState.update((all) => ({ ...all, [key]: { pending: true, outcomeRows: [], batchOutcome: null, ...kept, ...target } }));
     const settle = (entry: GoogleKeywordAddState): void => {
       if (this.inScope(key)) {
         this.googleAddState.update((all) => ({ ...all, [key]: entry }));
@@ -204,7 +216,8 @@ export class CampaignKeywordTargetingService {
       .subscribe({
         next: (result) => {
           const rows = googleKeywordAddOutcomeRows(entries, result);
-          settle({ pending: false, outcomeRows: rows, batchOutcome: null, sent: entries, ...target });
+          const answered = result.ad_group_id || adGroupId;
+          settle({ pending: false, outcomeRows: rows, batchOutcome: null, ...kept, ...(answered ? { adGroupId: answered } : {}) });
           this.announceOutcome(campaignName, rows, summarizeGoogleKeywordAdd(rows), 'Keywords of');
         },
         error: (err: unknown) => {
@@ -213,7 +226,7 @@ export class CampaignKeywordTargetingService {
           const enveloped = isBffErrorEnvelope(body);
           const code = enveloped ? (body as { code: string }).code : null;
           const outcome = classifyGoogleKeywordAddFailure(status, code, enveloped);
-          settle({ pending: false, outcomeRows: [], batchOutcome: outcome, sent: entries, ...target });
+          settle({ pending: false, outcomeRows: [], batchOutcome: outcome, ...kept, ...target });
           this.messageService.add({
             severity: outcome.state === 'unconfirmed' ? 'warn' : 'error',
             summary: outcome.state === 'unconfirmed' ? `Keyword add not confirmed for ${campaignName}` : `Keywords not added to ${campaignName}`,

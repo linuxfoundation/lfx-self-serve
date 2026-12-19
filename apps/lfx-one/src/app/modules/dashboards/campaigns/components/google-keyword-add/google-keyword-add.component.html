@@ -17,14 +17,14 @@
     Google Search campaigns only. A max CPC bid applies only to a campaign that bids Manual CPC; leave it empty to use the ad group's bid.
   </p>
 
-  @if (adGroups().length > 0) {
+  @if (knownAdGroups().length > 0) {
     <div class="flex flex-col gap-1 text-xs">
       <span class="font-medium text-gray-700" [id]="'google-keyword-add-ad-group-label-' + campaignId()">Ad group</span>
       <lfx-select
         [form]="form"
         control="adGroup"
         [options]="adGroupOptions()"
-        [placeholder]="adGroups().length > 1 ? 'Choose an ad group' : 'The campaign\'s only ad group'"
+        [placeholder]="knownAdGroups().length > 1 ? 'Choose an ad group' : 'The campaign\'s only ad group'"
         [showClear]="true"
         [ariaLabelledBy]="'google-keyword-add-ad-group-label-' + campaignId()"
         styleClass="w-full"
@@ -114,7 +114,9 @@
         }
       </ul>
     }
-    <p class="text-xs text-gray-600">{{ outcomeTarget() }}</p>
+    @if (requestedTarget(); as target) {
+      <p class="text-xs text-gray-600">{{ target }}</p>
+    }
   }
   @if (outcomeRows().length > 0) {
     <div class="flex flex-col gap-1" [attr.data-testid]="'google-keyword-add-results-' + campaignId()">

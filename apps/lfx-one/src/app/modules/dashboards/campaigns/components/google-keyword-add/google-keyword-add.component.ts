@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, DestroyRef, inject, input, output, Signal, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, input, linkedSignal, output, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { FormControl, FormRecord } from '@angular/forms';
 import { ButtonComponent } from '@components/button/button.component';
@@ -57,6 +57,8 @@ export class GoogleKeywordAddComponent {
    * refuses.
    */
   public readonly adGroups = input<GoogleKeywordAddAdGroupOption[]>([]);
+  /** The campaign's Google id, kept with the add so the Optimize tab's keyword pause and removal wait for it. */
+  public readonly platformCampaignId = input<string | undefined>(undefined);
   /** A pause or removal of one of this campaign's keywords is running on the Optimize tab. */
   public readonly keywordActionRunning = input(false);
   public readonly closePanel = output<void>();
@@ -75,7 +77,21 @@ export class GoogleKeywordAddComponent {
   /** Each staged row's id, in the order of `staged`. */
   protected readonly rowIds = signal<number[]>([]);
   protected readonly selectedAdGroup = signal('');
-  protected readonly adGroupOptions = computed(() => this.adGroups().map((group) => ({ label: group.name, value: group.id })));
+  /**
+   * Every ad group the keyword report has named for this campaign while the panel is open. A reload that names fewer
+   * (another date range, a refresh) does not take a choice away or drop a picked group.
+   */
+  protected readonly knownAdGroups = linkedSignal<GoogleKeywordAddAdGroupOption[], GoogleKeywordAddAdGroupOption[]>({
+    source: this.adGroups,
+    computation: (groups, previous) => {
+      const known = [...(previous?.value ?? [])];
+      for (const group of groups) {
+        if (!known.some((seen) => seen.id === group.id)) known.push(group);
+      }
+      return known;
+    },
+  });
+  protected readonly adGroupOptions = computed(() => this.knownAdGroups().map((group) => ({ label: group.name, value: group.id })));
   private nextRowId = 0;
   protected readonly notSentReason = signal('');
   private awaiting: { key: string; sent: GoogleKeywordAddEntry[] } | null = null;
@@ -89,17 +105,21 @@ export class GoogleKeywordAddComponent {
   protected readonly outcomeSummary = computed(() => summarizeGoogleKeywordAdd(this.outcomeRows()));
   /** The keywords the latest add sent, shown with a whole-add failure so the user knows what to check. */
   protected readonly sentEntries = computed(() => this.addition()?.sent ?? []);
-  /** Where the latest add went, named beside its outcome. */
+  /** Where an answered add went (campaign-service's `ad_group_id`, or the one asked for), named beside its results. */
   protected readonly outcomeTarget = computed(() => {
     const addition = this.addition();
-    if (!addition) return '';
-    if (!addition.adGroupId) return "Sent to the campaign's only ad group.";
-    const name = this.adGroups().find((group) => group.id === addition.adGroupId)?.name;
-    return name ? `Sent to the ${name} ad group.` : `Sent to ad group ${addition.adGroupId}.`;
+    if (!addition || addition.batchOutcome !== null || addition.pending) return '';
+    return addition.adGroupId ? `Sent to the ${this.adGroupLabel(addition.adGroupId)}.` : "Sent to the campaign's only ad group.";
+  });
+  /** The ad group a whole-add failure asked for; empty when it named none, since none was then established. */
+  protected readonly requestedTarget = computed(() => {
+    const addition = this.addition();
+    if (!addition || addition.batchOutcome === null || !addition.adGroupId) return '';
+    return `Asked for the ${this.adGroupLabel(addition.adGroupId)}.`;
   });
   /** The ad group sent: the one picked, or none (campaign-service uses the campaign's only ad group, or refuses). */
-  protected readonly adGroupId = computed(() => (this.adGroups().some((group) => group.id === this.selectedAdGroup()) ? this.selectedAdGroup() : ''));
-  protected readonly needsAdGroup = computed(() => this.adGroups().length > 1 && this.adGroupId() === '');
+  protected readonly adGroupId = computed(() => (this.knownAdGroups().some((group) => group.id === this.selectedAdGroup()) ? this.selectedAdGroup() : ''));
+  protected readonly needsAdGroup = computed(() => this.knownAdGroups().length > 1 && this.adGroupId() === '');
   /** Another keyword write of this campaign (a pause, a removal, an add or a negative add) is running. */
   protected readonly heldReason = computed(() => {
     const writeKey = campaignKeywordWriteKey(this.projectSlug(), this.campaignId());
@@ -175,7 +195,7 @@ export class GoogleKeywordAddComponent {
     this.notSentReason.set('');
     const entries = googleKeywordAddRequestEntries(this.staged());
     const adGroupId = this.adGroupId();
-    const adGroupName = this.adGroups().find((group) => group.id === adGroupId)?.name;
+    const adGroupName = this.knownAdGroups().find((group) => group.id === adGroupId)?.name;
     const count = entries.length === 1 ? '1 keyword' : `${entries.length} keywords`;
     this.confirmationService.confirm({
       key: `google-keyword-add-${this.campaignId()}`,
@@ -201,8 +221,14 @@ export class GoogleKeywordAddComponent {
       campaignId: this.campaignId(),
       campaignName: this.campaignName(),
       ...(adGroupId ? { adGroupId } : {}),
+      ...(this.platformCampaignId() ? { platformCampaignId: this.platformCampaignId() } : {}),
       entries,
     });
+  }
+
+  private adGroupLabel(id: string): string {
+    const name = this.knownAdGroups().find((group) => group.id === id)?.name;
+    return name ? `${name} ad group` : `ad group ${id}`;
   }
 
   private updateEntry(id: number, patch: Partial<GoogleKeywordAddEntry>): void {

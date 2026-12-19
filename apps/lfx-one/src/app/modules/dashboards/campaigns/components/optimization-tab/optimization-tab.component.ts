@@ -1080,26 +1080,16 @@ export class OptimizationTabComponent implements OnInit {
     }
     return out;
   });
-  /** Google campaigns (by Google id) with a keyword pause or removal running: their **Add keywords** waits (G28). */
-  protected readonly googleKeywordActionRunning = computed(() => {
-    const running = this.actionInProgress();
-    const out: Record<string, boolean> = {};
-    for (const keyword of this.keywordsData()?.keywords ?? []) {
-      if (running[keywordActionKey('google-ads', keyword.adGroupId, keyword.criterionId)]) out[keyword.campaignId] = true;
-    }
-    return out;
-  });
-  /** Google campaigns (by Google id) with an **Add keywords** running: their keyword pause and removal wait (G28). */
-  protected readonly googleKeywordAddPending = computed(() => {
-    const additions = this.keywordTargetingService.googleAdditions();
-    const out: Record<string, boolean> = {};
-    for (const row of this.campaignRows() ?? []) {
-      const googleId = row.campaign.platform_campaign_id;
-      if (row.campaign.platform !== 'google-ads' || !googleId) continue;
-      if (additions[campaignNegativeKeywordsKey(this.projectSlug(), this.briefId(), row.campaign.id)]?.pending) out[googleId] = true;
-    }
-    return out;
-  });
+  /**
+   * How many keyword pauses and removals are running per Google campaign (by Google id), counted when each is sent and
+   * released when it settles, so a reload of the keyword report cannot drop the hold. Their **Add keywords** waits (G28).
+   */
+  protected readonly googleKeywordActionRunning = signal<Record<string, number>>({});
+  /** Google campaigns (by Google id) with an **Add keywords** running, whatever brief or list is loaded (G28). */
+  protected readonly googleKeywordAddPending = this.keywordTargetingService.googleAddsPendingByPlatformId;
+  /** Whether **Pause All** must wait: a keyword in the selection belongs to a campaign with an add running (G28). */
+  protected readonly wastedKeywordsHeld = computed(() => this.wastedKeywords().some((kw) => !!this.googleKeywordAddPending()[kw.campaignId]));
+  protected readonly lowQualityKeywordsHeld = computed(() => this.lowQualityKeywords().some((kw) => !!this.googleKeywordAddPending()[kw.campaignId]));
   /**
    * True when the keyword set was capped upstream, so "no wasted keywords" covers only the
    * returned slice.
@@ -2747,6 +2737,7 @@ export class OptimizationTabComponent implements OnInit {
   ): void {
     // An **Add keywords** to the same Google campaign is running (G28): one keyword write at a time.
     if (platform === 'google-ads' && this.googleKeywordAddPending()[kw.campaignId]) return;
+    if (platform === 'google-ads') this.holdGoogleKeywordAdd([kw.campaignId]);
     // The project this request is sent from: a removal is recorded only if the page is still there.
     const sentFrom = this.projectSlug();
     const key = keywordActionKey(platform, kw.adGroupId, kw.criterionId);
@@ -2772,6 +2763,7 @@ export class OptimizationTabComponent implements OnInit {
       .subscribe({
         next: (res) => {
           this.actionInProgress.update((map) => ({ ...map, [key]: false }));
+          if (platform === 'google-ads') this.releaseGoogleKeywordAdd([kw.campaignId]);
           const result = res.results[0];
           const outcome: KeywordActionOutcome = { ...this.positionalOutcome(result), action };
           this.actionResults.update((map) => ({
@@ -2788,6 +2780,7 @@ export class OptimizationTabComponent implements OnInit {
         },
         error: (err) => {
           this.actionInProgress.update((map) => ({ ...map, [key]: false }));
+          if (platform === 'google-ads') this.releaseGoogleKeywordAdd([kw.campaignId]);
           const outcome: KeywordActionOutcome = { ...this.toTransportOutcome(err), action };
           this.actionResults.update((map) => ({
             ...map,
@@ -2798,10 +2791,11 @@ export class OptimizationTabComponent implements OnInit {
       });
   }
 
-  protected bulkKeywordAction(selection: KeywordMetrics[], action: KeywordActionType): void {
-    // A keyword of a Google campaign with an **Add keywords** running is left out (G28): its row says why.
-    const keywords = selection.filter((kw) => !this.googleKeywordAddPending()[kw.campaignId]);
-    if (keywords.length === 0) return;
+  protected bulkKeywordAction(keywords: KeywordMetrics[], action: KeywordActionType): void {
+    // A campaign in the selection has an **Add keywords** running (G28): nothing is sent, and the button says why.
+    if (keywords.length === 0 || keywords.some((kw) => !!this.googleKeywordAddPending()[kw.campaignId])) return;
+    const campaignIds = keywords.map((kw) => kw.campaignId);
+    this.holdGoogleKeywordAdd(campaignIds);
     const items = keywords.map((kw) => ({ campaignId: kw.campaignId, adGroupId: kw.adGroupId, criterionId: kw.criterionId, action }));
     const keys = keywords.map((kw) => `${kw.adGroupId}-${kw.criterionId}`);
 
@@ -2825,6 +2819,7 @@ export class OptimizationTabComponent implements OnInit {
             for (const key of keys) updated[key] = false;
             return updated;
           });
+          this.releaseGoogleKeywordAdd(campaignIds);
           this.actionResults.update((map) => {
             const updated = { ...map };
             for (let i = 0; i < keys.length; i++) {
@@ -2864,6 +2859,7 @@ export class OptimizationTabComponent implements OnInit {
             for (const key of keys) updated[key] = false;
             return updated;
           });
+          this.releaseGoogleKeywordAdd(campaignIds);
           // Classified the same way as the single-keyword path. A dropped, timed-out or 5xx bulk
           // response says NOTHING about whether the mutations applied -- and it covers every
           // keyword in the selection, so rendering "Failed" here invites an operator to re-run a
@@ -2903,6 +2899,27 @@ export class OptimizationTabComponent implements OnInit {
    * Matched case-insensitively on the WORD, not a full sentence, so a wording tweak upstream
    * cannot silently re-collapse the states.
    */
+
+  /** Counts a Google keyword pause or removal per campaign it touches, holding their **Add keywords** (G28). */
+  private holdGoogleKeywordAdd(googleCampaignIds: readonly string[]): void {
+    this.googleKeywordActionRunning.update((running) => {
+      const next = { ...running };
+      for (const id of googleCampaignIds) next[id] = (next[id] ?? 0) + 1;
+      return next;
+    });
+  }
+
+  private releaseGoogleKeywordAdd(googleCampaignIds: readonly string[]): void {
+    this.googleKeywordActionRunning.update((running) => {
+      const next = { ...running };
+      for (const id of googleCampaignIds) {
+        const left = (next[id] ?? 0) - 1;
+        if (left > 0) next[id] = left;
+        else delete next[id];
+      }
+      return next;
+    });
+  }
 
   /** Whether any write on the row is in flight: one write per row at a time, so each sends the freshest validator. */
   private rowWriteInFlight(id: string): boolean {
