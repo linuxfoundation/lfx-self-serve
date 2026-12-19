@@ -416,6 +416,16 @@ router.post('/:campaignId/keyword-targeting/removals', blockDuringImpersonation,
 router.post('/:campaignId/keyword-targeting/additions', blockDuringImpersonation, (req, res, next) =>
   optimizeController.addRedditKeywordTargeting(req, res, next)
 );
+// Reddit only (#7524); 404 while LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ENTITY_STATUS is off. The list's `etag` is the
+// If-Match the two levers take from the body. A 503 that may have reached Reddit answers REDDIT_ENTITY_STATUS_UNCONFIRMED.
+// The levers are refused while impersonating, like every live-campaign write.
+router.get('/:campaignId/reddit-entities', (req, res, next) => optimizeController.listRedditEntities(req, res, next));
+router.post('/:campaignId/reddit-ad-groups/:entityId/status', blockDuringImpersonation, (req, res, next) =>
+  optimizeController.updateRedditEntityStatus(req, res, next, 'ad_group')
+);
+router.post('/:campaignId/reddit-ads/:entityId/status', blockDuringImpersonation, (req, res, next) =>
+  optimizeController.updateRedditEntityStatus(req, res, next, 'ad')
+);
 
 // --- Audience Builder ------------------------------------------------------
 //

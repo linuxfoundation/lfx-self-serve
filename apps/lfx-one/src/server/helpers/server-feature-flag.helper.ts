@@ -878,6 +878,18 @@ export enum ServerFeatureFlag {
   CampaignServiceRedditKeywordAdd = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_KEYWORD_ADD',
 
   /**
+   * Pausing or resuming ONE Reddit ad group or ad on Optimize (#7524): `GET /api/campaigns/:campaignId/reddit-entities`
+   * and `POST /api/campaigns/:campaignId/reddit-{ad-groups|ads}/:entityId/status`, proxied to campaign-service's
+   * `list-reddit-entities` (linuxfoundation/lfx-v2-campaign-service#911) and `toggle-reddit-ad-group-status` /
+   * `toggle-reddit-ad-status` (#908), and the **Ad groups** control on Reddit rows of the Optimize tab.
+   *
+   * REQUIRES a campaign-service release carrying #908 and #911 DEPLOYED with `REDDIT_ENTITY_STATUS_ENABLED` on, since
+   * campaign-service answers every read and change with a 400 otherwise. Off (the default), the routes answer 404 and the
+   * control is hidden. A write lever only, so turning it off strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceRedditEntityStatus = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ENTITY_STATUS',
+
+  /**
    * Offers Meta ad set audience targeting on the Implement tab (#5905), sent as `metaConfig.targeting`:
    * age range, gender and Advantage+ audience to every campaign manager, and included/excluded custom
    * audiences (picked from `GET /api/campaigns/meta/custom-audiences`) only to a caller holding

@@ -155,6 +155,11 @@ import {
   monitorAccountPickerOptions,
   monitorAccountPickerSelection,
 } from '@lfx-one/shared/utils';
+import {
+  redditEntitiesBlockedReason,
+  redditEntitiesOffered as redditEntitiesOfferedFor,
+  redditEntitiesUnavailableReason,
+} from '@lfx-one/shared/utils/campaign-reddit-entity-status.utils';
 import { AdsCurrencyPipe, AdsPctPipe, EventLabelPipe, PacingClassPipe, PriorityClassPipe, QualityScoreClassPipe } from '@pipes/campaign-optimization.pipe';
 import { metaAdFailureOutcome, metaAdSetFailureOutcome, metaAdSetWriteLeftValidatorKnown } from '@shared/utils/campaign-ad-set-error.utils';
 import { campaignBidFailureOutcome } from '@shared/utils/campaign-bid-error.utils';
@@ -182,6 +187,7 @@ import { CampaignSettingsDrawerComponent } from '../campaign-settings-drawer/cam
 import { LinkedInEndDateFormComponent } from '../linkedin-end-date-form/linkedin-end-date-form.component';
 import { LinkedInTargetingUpdateFormComponent } from '../linkedin-targeting-update-form/linkedin-targeting-update-form.component';
 import { MetaAdSetsPanelComponent } from '../meta-ad-sets-panel/meta-ad-sets-panel.component';
+import { RedditEntitiesPanelComponent } from '../reddit-entities-panel/reddit-entities-panel.component';
 import { MicrosoftKeywordsTableComponent } from '../microsoft-keywords-table/microsoft-keywords-table.component';
 import { RedditKeywordsTableComponent } from '../reddit-keywords-table/reddit-keywords-table.component';
 
@@ -201,6 +207,7 @@ import { RedditKeywordsTableComponent } from '../reddit-keywords-table/reddit-ke
     LinkedInEndDateFormComponent,
     LinkedInTargetingUpdateFormComponent,
     MetaAdSetsPanelComponent,
+    RedditEntitiesPanelComponent,
     MicrosoftKeywordsTableComponent,
     NgTemplateOutlet,
     PacingClassPipe,
@@ -314,6 +321,11 @@ export class OptimizationTabComponent implements OnInit {
   public readonly redditScheduleUpdateEnabled = input(false);
   /** Whether a Reddit row's keyword-targeting panel offers **Add keywords** (`CampaignListResult.redditKeywordAddEnabled`, #7495). */
   public readonly redditKeywordAddEnabled = input(false);
+  /**
+   * Whether Reddit rows offer **Ad groups**, to pause or resume one ad group or ad (`CampaignListResult.redditEntityStatusEnabled`,
+   * #7524): the BFF answers 404 for its read and levers while the flag is off.
+   */
+  public readonly redditEntityStatusEnabled = input(false);
 
   /**
    * Per-campaign toggle state, keyed by campaign id.
@@ -432,6 +444,9 @@ export class OptimizationTabComponent implements OnInit {
    * row's other writes wait while it is out.
    */
   protected readonly adSetsPanelOpen = signal<Record<string, boolean>>({});
+  /** Which Reddit rows have their ad-group panel open (#7524), and which have a change from it in flight. */
+  protected readonly redditEntitiesPanelOpen = signal<Record<string, boolean>>({});
+  protected readonly redditEntityPending = signal<Record<string, boolean>>({});
   /** The ad-set change in flight (which ad set, which action), per campaign id. One per campaign at a time. */
   protected readonly adSetPending = signal<Partial<Record<string, MetaAdSetPendingChange>>>({});
   /** How the campaign's last ad-set change ended; replaced when a new one is dispatched. */
@@ -832,6 +847,8 @@ export class OptimizationTabComponent implements OnInit {
     const linkedInTargetingEnabled = this.linkedInTargetingEnabled();
     const schedulePending = this.schedulePending();
     const scheduleFlags = { linkedIn: this.linkedInScheduleUpdateEnabled(), reddit: this.redditScheduleUpdateEnabled() };
+    const redditEntityStatusEnabled = this.redditEntityStatusEnabled();
+    const redditEntityPending = this.redditEntityPending();
     const deploymentDisabled = !this.statusToggleEnabled();
     return rows.map((campaign) => {
       // Normalized HERE, once, rather than inside each consumer. `status` feeds three of them —
@@ -885,6 +902,8 @@ export class OptimizationTabComponent implements OnInit {
       const adSetsOffered = campaign.platform === META_AD_SETS_CAMPAIGN_PLATFORM;
       const adSetsUnavailableReason = adSetsOffered ? this.adSetsUnavailableReasonFor(campaign, status) : '';
       const adSetBusy = adSetPending[campaign.id] !== undefined;
+      const redditEntitiesOffered = redditEntitiesOfferedFor(redditEntityStatusEnabled, campaign.platform);
+      const redditEntityBusy = !!redditEntityPending[campaign.id];
       // One flag for "another targeting or end-date lever is out on this row" (LinkedIn targeting, or a LinkedIn or Reddit
       // end date), each blocking the other writes.
       const scheduleBusy = !!schedulePending[campaign.id];
@@ -943,7 +962,14 @@ export class OptimizationTabComponent implements OnInit {
         // Busy only while ANOTHER write is out: the panel itself shows its own pending ad set.
         adSetsBlockedReason: this.adSetsBlockedReasonFor(
           conflicted,
-          pendingDirection !== undefined || !!budgetPending[campaign.id] || !!bidPending[campaign.id] || linkedInTargetingBusy
+          pendingDirection !== undefined || !!budgetPending[campaign.id] || !!bidPending[campaign.id] || linkedInTargetingBusy || redditEntityBusy
+        ),
+        redditEntitiesOffered,
+        redditEntitiesUnavailableReason: redditEntitiesOffered ? redditEntitiesUnavailableReason(campaign, status) : '',
+        // Busy only while ANOTHER write is out: the panel shows its own change in flight.
+        redditEntitiesBlockedReason: redditEntitiesBlockedReason(
+          conflicted,
+          pendingDirection !== undefined || !!budgetPending[campaign.id] || !!bidPending[campaign.id] || adSetBusy || linkedInTargetingBusy
         ),
         negativeKeywordsPlatform: negativeKeywordsOffered ? (campaign.platform as NegativeKeywordCampaignPlatform) : null,
         keywordTargetingOffered,
@@ -1590,6 +1616,40 @@ export class OptimizationTabComponent implements OnInit {
     }
     this.returnFocusToDisclosure(`campaign-ad-sets-edit-${campaignId}`, `campaign-ad-sets-panel-${campaignId}`);
     this.closeAdSetsPanel(campaignId);
+  }
+
+  /** Opens or closes one Reddit row's ad-group panel (#7524). A change in flight keeps it open. */
+  protected toggleRedditEntitiesPanel(row: CampaignRow): void {
+    const id = row.campaign.id;
+    if (this.redditEntitiesPanelOpen()[id]) {
+      this.cancelRedditEntitiesPanel(id);
+      return;
+    }
+    if (row.redditEntitiesUnavailableReason !== '') {
+      return;
+    }
+    this.redditEntitiesPanelOpen.update((open) => ({ ...open, [id]: true }));
+  }
+
+  /** The panel's Close: closes it and returns focus to the row's "Ad groups" disclosure. */
+  protected cancelRedditEntitiesPanel(campaignId: string): void {
+    if (this.redditEntityPending()[campaignId]) {
+      return;
+    }
+    this.returnFocusToDisclosure(`campaign-reddit-entities-edit-${campaignId}`, `campaign-reddit-entities-panel-${campaignId}`);
+    this.redditEntitiesPanelOpen.update((open) => this.omitKeys(open, [campaignId]));
+  }
+
+  /** A Reddit entity change moved the row's validator: adopt it, as the Meta ad-set change does. */
+  protected adoptRedditEntityEtag(campaignId: string, etag: string): void {
+    this.toggledEtag.update((e) => ({ ...e, [campaignId]: etag }));
+    if (this.listReadInFlight) {
+      this.etagsWrittenDuringRead.add(campaignId);
+    }
+  }
+
+  protected setRedditEntityPending(campaignId: string, pending: boolean): void {
+    this.redditEntityPending.update((p) => (pending ? { ...p, [campaignId]: true } : this.omitKeys(p, [campaignId])));
   }
 
   /**
@@ -2490,7 +2550,8 @@ export class OptimizationTabComponent implements OnInit {
       this.bidPending()[id] ||
       this.adSetPending()[id] ||
       this.linkedInTargetingPending()[id] ||
-      this.schedulePending()[id]
+      this.schedulePending()[id] ||
+      this.redditEntityPending()[id]
     );
   }
 

@@ -24,6 +24,8 @@ const {
   getKeywordTargeting,
   removeKeywordTargeting,
   addRedditKeywordTargeting,
+  listRedditEntities,
+  updateRedditEntityStatus,
   listAdoptableBriefs,
   isServerFeatureEnabled,
   logger,
@@ -41,6 +43,8 @@ const {
   getKeywordTargeting: vi.fn(),
   removeKeywordTargeting: vi.fn(),
   addRedditKeywordTargeting: vi.fn(),
+  listRedditEntities: vi.fn(),
+  updateRedditEntityStatus: vi.fn(),
   listAdoptableBriefs: vi.fn(),
   isServerFeatureEnabled: vi.fn<(flag: unknown) => boolean>(() => false),
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
@@ -61,6 +65,8 @@ vi.mock('../services/campaign-optimize.service', () => ({
     public getKeywordTargeting = getKeywordTargeting;
     public removeKeywordTargeting = removeKeywordTargeting;
     public addRedditKeywordTargeting = addRedditKeywordTargeting;
+    public listRedditEntities = listRedditEntities;
+    public updateRedditEntityStatus = updateRedditEntityStatus;
     public listAdoptableBriefs = listAdoptableBriefs;
   },
 }));
@@ -507,6 +513,57 @@ describe('CampaignOptimizeController.updateMetaAdSetStatus', () => {
 
     expectFieldError(next, field);
     expect(updateMetaAdSetStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignOptimizeController Reddit entity status (#7524)', () => {
+  const params = { campaignId: CAMPAIGN, entityId: 'g_1' };
+  const body = { briefId: BRIEF, status: 'PAUSED', etag: '"7"' };
+  const flagOn = (): void => {
+    isServerFeatureEnabled.mockImplementation((flag) => flag === ServerFeatureFlag.CampaignServiceRedditEntityStatus);
+  };
+
+  it('answers 404 for the list and the levers while the flag is off', async () => {
+    await controller.listRedditEntities(buildReq({ params, query: { project: 'tlf', briefId: BRIEF } }), res, next);
+    await controller.updateRedditEntityStatus(buildReq({ params, body }), res, next, 'ad');
+
+    expect(vi.mocked(next).mock.calls.map((call) => (call[0] as unknown) instanceof ResourceNotFoundError)).toEqual([true, true]);
+    expect(listRedditEntities).not.toHaveBeenCalled();
+    expect(updateRedditEntityStatus).not.toHaveBeenCalled();
+  });
+
+  it('reads the list, and sends one lever with its kind and the etag for If-Match', async () => {
+    flagOn();
+    listRedditEntities.mockResolvedValue({ entity_count: 0, truncated: false, entities: [], etag: '"7"' });
+    updateRedditEntityStatus.mockResolvedValue({ outcome: 'APPLIED', deliberately_paused: true, etag: '"8"' });
+
+    await controller.listRedditEntities(buildReq({ params, query: { project: 'tlf', briefId: BRIEF } }), res, next);
+    await controller.updateRedditEntityStatus(buildReq({ params, body }), res, next, 'ad_group');
+
+    expect(listRedditEntities).toHaveBeenCalledWith(expect.anything(), { projectSlug: 'tlf', briefId: BRIEF, campaignId: CAMPAIGN });
+    expect(updateRedditEntityStatus).toHaveBeenCalledWith(expect.anything(), {
+      projectSlug: 'tlf',
+      briefId: BRIEF,
+      campaignId: CAMPAIGN,
+      kind: 'ad_group',
+      entityId: 'g_1',
+      status: 'PAUSED',
+      etag: '"7"',
+    });
+    expect(res.json).toHaveBeenLastCalledWith({ outcome: 'APPLIED', deliberately_paused: true, etag: '"8"' });
+  });
+
+  it.each([
+    ['entityId', { ...params, entityId: '../x' }, body],
+    ['status', params, { ...body, status: 'paused' }],
+    ['etag', params, { ...body, etag: '' }],
+    ['briefId', params, { ...body, briefId: 'b-1' }],
+  ])('refuses a bad %s before any round trip', async (field, p, b) => {
+    flagOn();
+    await controller.updateRedditEntityStatus(buildReq({ params: p, body: b }), res, next, 'ad');
+
+    expectFieldError(next, field);
+    expect(updateRedditEntityStatus).not.toHaveBeenCalled();
   });
 });
 

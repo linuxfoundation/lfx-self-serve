@@ -428,6 +428,15 @@
                       >{{ row.adSetsUnavailableReason }}</span
                     >
                   }
+                  <!-- Why a Reddit row's ad-group panel cannot be opened (not on Reddit yet, adopted, or removed). -->
+                  @if (row.redditEntitiesOffered && row.redditEntitiesUnavailableReason) {
+                    <span
+                      class="text-xs text-gray-500"
+                      [id]="'campaign-reddit-entities-unavailable-' + row.campaign.id"
+                      [attr.data-testid]="'optimization-campaign-reddit-entities-unavailable-' + row.campaign.id"
+                      >{{ row.redditEntitiesUnavailableReason }}</span
+                    >
+                  }
                 </div>
                 <div class="flex shrink-0 flex-wrap items-center justify-end gap-2">
                   <!-- Opens the live-settings drift drawer: a read, so it is offered for every row. -->
@@ -568,6 +577,25 @@
                       Ad sets
                     </button>
                   }
+                  <!-- Reddit rows only, where the deployment allows it (#7524): pause or resume one ad group or ad. -->
+                  @if (row.redditEntitiesOffered) {
+                    <button
+                      type="button"
+                      (click)="toggleRedditEntitiesPanel(row)"
+                      [id]="'campaign-reddit-entities-edit-' + row.campaign.id"
+                      [disabled]="
+                        (row.redditEntitiesUnavailableReason !== '' && !redditEntitiesPanelOpen()[row.campaign.id]) ||
+                        (!!redditEntityPending()[row.campaign.id] && !!redditEntitiesPanelOpen()[row.campaign.id])
+                      "
+                      [attr.aria-expanded]="row.redditEntitiesUnavailableReason === '' ? !!redditEntitiesPanelOpen()[row.campaign.id] : null"
+                      [attr.aria-controls]="redditEntitiesPanelOpen()[row.campaign.id] ? 'campaign-reddit-entities-panel-' + row.campaign.id : null"
+                      [attr.aria-describedby]="row.redditEntitiesUnavailableReason === '' ? null : 'campaign-reddit-entities-unavailable-' + row.campaign.id"
+                      [attr.aria-label]="'Ad groups of ' + row.campaign.campaign_name"
+                      class="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                      [attr.data-testid]="'optimization-campaign-reddit-entities-' + row.campaign.id">
+                      Ad groups
+                    </button>
+                  }
                   <!--
                     The accessible name NAMES THE CAMPAIGN. The visible text is just "Pause", which is
                     unambiguous beside its row and useless out of context — a screen-reader user moving
@@ -590,6 +618,7 @@
                       budgetPending()[row.campaign.id] ||
                       bidPending()[row.campaign.id] ||
                       !!adSetPending()[row.campaign.id] ||
+                      !!redditEntityPending()[row.campaign.id] ||
                       !!linkedInTargetingPending()[row.campaign.id] ||
                       !!schedulePending()[row.campaign.id] ||
                       row.action === 'unavailable' ||
@@ -717,6 +746,18 @@
                   [eligibility]="row.adSetEligibility"
                   (toggleAdSet)="changeMetaAdSetStatus(row, $event)"
                   (closePanel)="cancelAdSetsPanel(row.campaign.id)" />
+              }
+              @if (redditEntitiesPanelOpen()[row.campaign.id]) {
+                <lfx-reddit-entities-panel
+                  [id]="'campaign-reddit-entities-panel-' + row.campaign.id"
+                  [projectSlug]="projectSlug()"
+                  [briefId]="briefId()"
+                  [campaignId]="row.campaign.id"
+                  [campaignName]="row.campaign.campaign_name"
+                  [blockedReason]="row.redditEntitiesBlockedReason"
+                  (etagChanged)="adoptRedditEntityEtag(row.campaign.id, $event)"
+                  (pendingChange)="setRedditEntityPending(row.campaign.id, $event)"
+                  (closePanel)="cancelRedditEntitiesPanel(row.campaign.id)" />
               }
             </li>
           }

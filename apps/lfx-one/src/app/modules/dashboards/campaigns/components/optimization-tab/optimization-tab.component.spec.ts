@@ -72,6 +72,7 @@ import { CampaignLiveMetricsComponent } from '../campaign-live-metrics/campaign-
 import { CampaignNegativeKeywordsFormComponent } from '../campaign-negative-keywords-form/campaign-negative-keywords-form.component';
 import { MetaAdSetsPanelComponent } from '../meta-ad-sets-panel/meta-ad-sets-panel.component';
 import { MicrosoftKeywordsTableComponent } from '../microsoft-keywords-table/microsoft-keywords-table.component';
+import { RedditEntitiesPanelComponent } from '../reddit-entities-panel/reddit-entities-panel.component';
 import { RedditKeywordsTableComponent } from '../reddit-keywords-table/reddit-keywords-table.component';
 import { OptimizationTabComponent } from './optimization-tab.component';
 
@@ -4933,6 +4934,7 @@ describe('OptimizationTabComponent — Meta ad sets (#3299)', () => {
             ),
             getCampaignRecord,
             updateCampaignStatus,
+            listRedditEntities: vi.fn().mockReturnValue(NEVER),
             getMonitorData: vi.fn().mockReturnValue(of(null)),
             getKeywords: vi.fn().mockReturnValue(of({ keywords: [] })),
             getMicrosoftKeywords: vi.fn().mockReturnValue(of(null)),
@@ -4972,6 +4974,42 @@ describe('OptimizationTabComponent — Meta ad sets (#3299)', () => {
     (q(`meta-ad-set-toggle-${id}`) as HTMLButtonElement).click();
     fixture.detectChanges();
   }
+
+  /** #7524: the panel's rules and its own read and write are tested in the shared utils spec and the panel's spec. */
+  it('offers Ad groups on Reddit rows only while its flag is on, withheld with its reason for an adopted campaign', () => {
+    const reddit = (over: Partial<CampaignIndexDoc> = {}): CampaignIndexDoc =>
+      doc({ id: 'r-1', platform: 'reddit-ads', platform_campaign_id: 't2_1', ...over });
+    render([doc(), reddit(), reddit({ id: 'r-2', adopted: true })]);
+    expect(q('optimization-campaign-reddit-entities-r-1')).toBeNull();
+
+    fixture.componentRef.setInput('redditEntityStatusEnabled', true);
+    fixture.detectChanges();
+
+    expect(q('optimization-campaign-reddit-entities-c-1')).toBeNull();
+    expect((q('optimization-campaign-reddit-entities-r-2') as HTMLButtonElement).disabled).toBe(true);
+    expect(q('optimization-campaign-reddit-entities-unavailable-r-2')!.textContent).toContain('adopted');
+    (q('optimization-campaign-reddit-entities-r-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(q('reddit-entities-panel-r-1')).not.toBeNull();
+  });
+
+  it("adopts the Reddit panel's new validator for the row's next write, and holds the row's writes while its change is out", () => {
+    fixture.componentRef.setInput('redditEntityStatusEnabled', true);
+    render([doc({ platform: 'reddit-ads', platform_campaign_id: 't2_1' })]);
+    (q('optimization-campaign-reddit-entities-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const panel = fixture.debugElement.query(By.directive(RedditEntitiesPanelComponent)).componentInstance as RedditEntitiesPanelComponent;
+
+    panel.pendingChange.emit(true);
+    fixture.detectChanges();
+    expect((q('optimization-campaign-toggle-c-1') as HTMLButtonElement).disabled).toBe(true);
+
+    panel.etagChanged.emit('"8"');
+    panel.pendingChange.emit(false);
+    fixture.detectChanges();
+    (q('optimization-campaign-toggle-c-1') as HTMLButtonElement).click();
+    expect(updateCampaignStatus).toHaveBeenCalledWith(expect.objectContaining({ etag: '"8"' }));
+  });
 
   it('offers the ad-set panel on Meta rows only', () => {
     render([doc(), doc({ id: 'c-2', platform: 'google-ads' })]);

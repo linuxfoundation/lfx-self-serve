@@ -1383,6 +1383,15 @@ export function canUpdateRedditSchedule(): boolean {
 }
 
 /**
+ * Whether one Reddit ad group or ad may be paused or resumed from the Optimize tab (#7524):
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ENTITY_STATUS`, which follows campaign-service's own `REDDIT_ENTITY_STATUS_ENABLED`
+ * (linuxfoundation/lfx-v2-campaign-service#908, #911). No create-path condition.
+ */
+export function canChangeRedditEntityStatus(): boolean {
+  return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditEntityStatus);
+}
+
+/**
  * Whether a live Reddit campaign's keyword-targeting panel on Optimize offers **Add keywords** (#7495):
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_KEYWORD_ADD`, which follows campaign-service's own `REDDIT_KEYWORD_ADD_ENABLED`
  * (cs#891). No create-path condition: the lever addresses a campaign-service row by UUID.
@@ -1765,6 +1774,7 @@ export class CampaignServiceClient {
         linkedInLocationFacetEnabled: canSetLinkedInLocationFacet(),
         linkedInScheduleUpdateEnabled: canUpdateLinkedInSchedule(),
         redditScheduleUpdateEnabled: canUpdateRedditSchedule(),
+        redditEntityStatusEnabled: canChangeRedditEntityStatus(),
         redditKeywordAddEnabled: canAddRedditKeywords(),
         microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
         biddingEnabled: canCreateWithBidding(),
@@ -1896,6 +1906,7 @@ export class CampaignServiceClient {
       linkedInLocationFacetEnabled: canSetLinkedInLocationFacet(),
       linkedInScheduleUpdateEnabled: canUpdateLinkedInSchedule(),
       redditScheduleUpdateEnabled: canUpdateRedditSchedule(),
+      redditEntityStatusEnabled: canChangeRedditEntityStatus(),
       redditKeywordAddEnabled: canAddRedditKeywords(),
       microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
       biddingEnabled: canCreateWithBidding(),

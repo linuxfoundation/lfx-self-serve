@@ -49,6 +49,7 @@ export * from './campaign.interface';
 export * from './campaign-email-hero-image.interface';
 export * from './campaign-survey-audience.interface';
 export * from './campaign-optimize.interface';
+export * from './campaign-reddit-entity-status.interface';
 export * from './campaign-keyword-history.interface';
 export * from './campaign-linkedin-schedule.interface';
 export * from './campaign-schedule-update.interface';

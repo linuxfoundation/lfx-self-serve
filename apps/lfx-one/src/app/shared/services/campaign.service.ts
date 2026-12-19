@@ -180,6 +180,11 @@ import type {
   MonitorAccountSource,
   RedditKeywordMetricsResponse,
   RedditKeywordsWindow,
+  CampaignServiceRedditEntities,
+  CampaignServiceRedditEntityStatusChange,
+  RedditEntityKind,
+  RedditEntityRequestedStatus,
+  RedditEntityStatusRequest,
 } from '@lfx-one/shared/interfaces';
 import { libraryUploadRole, redditPixelsQueryParams } from '@lfx-one/shared/utils';
 import { extractErrorMessage, isTransientHttpError, retryTransientHttpError, serverAuthoredMessage } from '@shared/utils/http-error.utils';
@@ -1772,6 +1777,32 @@ export class CampaignService {
     return this.http.post<CampaignServiceMetaAdStatusChange>(
       `/api/campaigns/${encodeURIComponent(campaignId)}/meta-ad-sets/${encodeURIComponent(adSetId)}/ads/${encodeURIComponent(adId)}/status`,
       body,
+      { params: new HttpParams().set('project', projectSlug) }
+    );
+  }
+
+  /**
+   * A Reddit campaign's recorded ad groups and ads with their status (#7524). `etag` is the campaign row's version: the
+   * If-Match for `updateRedditEntityStatus`.
+   */
+  public listRedditEntities(projectSlug: string, briefId: string, campaignId: string): Observable<CampaignServiceRedditEntities> {
+    const params = new HttpParams().set('project', projectSlug).set('briefId', briefId);
+    return this.http.get<CampaignServiceRedditEntities>(`/api/campaigns/${encodeURIComponent(campaignId)}/reddit-entities`, { params });
+  }
+
+  /** Pause or resume ONE Reddit ad group or ad (#7524). Never retried: `ALREADY_IN_STATE` means nothing was sent. */
+  public updateRedditEntityStatus(
+    projectSlug: string,
+    campaignId: string,
+    kind: RedditEntityKind,
+    entityId: string,
+    body: { briefId: string; status: RedditEntityRequestedStatus; etag: string }
+  ): Observable<CampaignServiceRedditEntityStatusChange> {
+    const segment = kind === 'ad_group' ? 'reddit-ad-groups' : 'reddit-ads';
+    const request: RedditEntityStatusRequest = body;
+    return this.http.post<CampaignServiceRedditEntityStatusChange>(
+      `/api/campaigns/${encodeURIComponent(campaignId)}/${segment}/${encodeURIComponent(entityId)}/status`,
+      request,
       { params: new HttpParams().set('project', projectSlug) }
     );
   }
