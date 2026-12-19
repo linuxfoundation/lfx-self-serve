@@ -52,13 +52,13 @@ export function redditNegativeKeywordTextRefusal(raw: string): string | null {
 
 /**
  * Why negative keywords cannot go with this targeting, or `null`: campaign-service excludes them on the keyword ad group
- * of a create with keywords and NO subreddits, so a create without keywords, or with subreddits, is refused.
+ * of a create with keywords and NO subreddits, so a create without keywords, then one with subreddits, is refused.
  */
 export function redditNegativeKeywordsTargetingRefusal(subreddits: readonly string[], keywords: readonly string[]): string | null {
+  if (!keywords.some((keyword) => compareKey(keyword) !== '')) return 'Negative keywords need keywords to exclude from. Add a keyword first.';
   if (redditEffectiveSubreddits(subreddits).length > 0) {
     return 'Negative keywords need a create with keywords and no communities. Remove the communities, or the negative keywords.';
   }
-  if (!keywords.some((keyword) => compareKey(keyword) !== '')) return 'Negative keywords need keywords to exclude from. Add a keyword first.';
   return null;
 }
 
@@ -80,11 +80,11 @@ export function redditNegativeKeywordHeld(held: readonly string[], raw: string):
 }
 
 /**
- * Why the create route refuses `raw`'s negative keywords, or `null`, in campaign-service's order: a case variant of the
- * key, whatever the flag; a value that is not a list of `{text, matchType}` text pairs (`null` included); an empty list;
- * the field while this deployment cannot send it (`enabled`), refused, never dropped; then 1 to 60 entries, each text,
- * the `Broad` match type (any case), no repeat; then `keywords` present, no `subreddits`, and no negative that is also a
- * keyword. Absent, nothing is checked.
+ * Why the create route refuses `raw`'s negative keywords, or `null`, in campaign-service's order (`checkRedditNegativeKeywords`):
+ * a case variant of the key, whatever the flag; a value that is not a list of `{text, matchType}` text pairs (`null`
+ * included); an empty list; the field while this deployment cannot send it (`enabled`), refused, never dropped; then
+ * `keywords` present and no `subreddits`; then the batch: 1 to 60 entries, each text, the `Broad` match type (any case),
+ * no repeat; then no negative that is also a keyword. Absent, nothing is checked.
  */
 export function redditNegativeKeywordsRefusal(raw: unknown, enabled: boolean): RedditConfigRefusal | null {
   const config = plainRecord(raw);
@@ -100,6 +100,10 @@ export function redditNegativeKeywordsRefusal(raw: unknown, enabled: boolean): R
   if (entries.some((entry) => entry === null || typeof entry['text'] !== 'string' || typeof entry['matchType'] !== 'string')) return { field, message: SHAPE };
   if (entries.length === 0) return { field, message: 'An empty negative keyword list is refused. Omit it to exclude no keywords.' };
   if (!enabled) return { field, message: 'Reddit negative keywords at create are not enabled on this deployment. Remove them and create again.' };
+  const strings = (list: unknown): string[] => (Array.isArray(list) ? list.filter((entry): entry is string => typeof entry === 'string') : []);
+  const keywords = strings(config['keywords']);
+  const targeting = redditNegativeKeywordsTargetingRefusal(strings(config['subreddits']), keywords);
+  if (targeting !== null) return { field, message: targeting };
   if (entries.length > REDDIT_MAX_NEGATIVE_KEYWORDS) return { field, message: `Add at most ${REDDIT_MAX_NEGATIVE_KEYWORDS} negative keywords.` };
   const seen = new Set<string>();
   const keys: string[] = [];
@@ -114,10 +118,6 @@ export function redditNegativeKeywordsRefusal(raw: unknown, enabled: boolean): R
     seen.add(key);
     keys.push(key);
   }
-  const subreddits = Array.isArray(config['subreddits']) ? config['subreddits'].filter((entry): entry is string => typeof entry === 'string') : [];
-  const keywords = Array.isArray(config['keywords']) ? config['keywords'].filter((entry): entry is string => typeof entry === 'string') : [];
-  const targeting = redditNegativeKeywordsTargetingRefusal(subreddits, keywords);
-  if (targeting !== null) return { field, message: targeting };
   const positives = new Set(keywords.map(compareKey));
   const overlap = keys.findIndex((key) => positives.has(key));
   if (overlap >= 0) return { field, message: `Negative keyword ${overlap + 1} is also a keyword. A keyword cannot be both targeted and excluded.` };

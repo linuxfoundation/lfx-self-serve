@@ -72,9 +72,10 @@ function redditConversionPixelRefusal(raw: unknown, enabled: boolean): RedditCon
  * Why the create route refuses `redditConfig`, or `null` (#6108 rows 1-3 and 5-9, plus the older bidding, uploaded image
  * and per-campaign pixel checks): each feature refused, never dropped, while this deployment cannot send it, and held to
  * campaign-service's rules, in its PreflightCreate order (bidding and its target cost or cost cap, conversion event, custom audiences, exclusions,
- * sub-country geo and its exclusions (D12), placements, gender/languages/dayparting, budget type, video, carousel, uploaded image, one ad per variant, then
- * the comments, display URL and attribution window, #7477, the third-party trackers, D14, the negative keywords, cs#901, and
- * the per-ad-group budgets and spend cap, cs#902). The pixel comes last: campaign-service does not pre-check it. The first refusal wins.
+ * sub-country geo and its exclusions (D12), placements, gender/languages/dayparting, budget type, the per-ad-group
+ * budgets and spend cap (cs#902), video, carousel, uploaded image, one ad per variant, then the comments, display URL and
+ * attribution window, #7477, the third-party trackers, D14, and the negative keywords, cs#901). The pixel comes last:
+ * campaign-service does not pre-check it. The first refusal wins.
  *
  * Only for a create that selects `reddit-ads`: campaign-service pre-checks and dispatches only the selected platforms, so
  * a `redditConfig` beside other platforms is never read there, and a Reddit draft must never block another platform's
@@ -93,6 +94,9 @@ export function redditCreateConfigRefusal(platforms: readonly unknown[], raw: un
     redditPlacementsRefusal(raw, can.placements) ??
     redditDemographicsRefusal(raw, can.demographics) ??
     redditBudgetTypeRefusal(raw, can.budgetType) ??
+    // campaign-service checks the per-ad-group budgets and spend cap right after the budget type (cs#902).
+    redditAdGroupBudgetsRefusal(raw, can.adGroupBudgets) ??
+    redditSpendCapRefusal(raw, can.spendCap) ??
     redditVideoRefusal(raw, can.video, can.adPerVariant) ??
     redditCarouselRefusal(raw, can.carousel, can.adPerVariant) ??
     redditImageAssetRefusal(raw, can.imageAsset) ??
@@ -100,8 +104,6 @@ export function redditCreateConfigRefusal(platforms: readonly unknown[], raw: un
     redditPostOptionsRefusal(raw, can) ??
     redditEventTrackersRefusal(raw, can.eventTrackers) ??
     redditNegativeKeywordsRefusal(raw, can.negativeKeywords) ??
-    redditAdGroupBudgetsRefusal(raw, can.adGroupBudgets) ??
-    redditSpendCapRefusal(raw, can.spendCap) ??
     redditConversionPixelRefusal(raw, can.conversionPixel)
   );
 }

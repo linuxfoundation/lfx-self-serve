@@ -104,6 +104,16 @@ describe('redditCreateConfigRefusal', () => {
     ['a gender before a budget type', { gender: 'FEMALE', budgetType: 'daily' }, 'redditConfig.gender'],
     ['bidding before a conversion event', { bidding: null, objective: 'conversions', conversionEvent: 'LEAD' }, 'redditConfig.bidding'],
     ['an uploaded image before a pixel', { imageAssetId: ASSET, conversionPixelId: 't2_pixel1' }, 'redditConfig.imageAssetId'],
+    // cs#902: the ad-group budgets and spend cap right after the budget type, before the video and the post options.
+    ['a budget type before ad-group budgets', { budgetType: 'daily', adGroupBudgets: { adGroup: 50 } }, 'redditConfig.budgetType'],
+    ['ad-group budgets before a spend cap', { adGroupBudgets: { adGroup: 50 }, spendCap: 100 }, 'redditConfig.adGroupBudgets'],
+    ['a spend cap before a video', { spendCap: 100, videoAssetId: ASSET }, 'redditConfig.spendCap'],
+    ['a spend cap before an attribution window', { spendCap: 100, attributionWindow: 'SEVEN_DAY_CLICKS' }, 'redditConfig.spendCap'],
+    [
+      'trackers before negative keywords',
+      { eventTrackers: [{ type: 'CLICK', url: 'https://t.example.org' }], keywords: ['k'], negativeKeywords: [{ text: 'j', matchType: 'Broad' }] },
+      'redditConfig.eventTrackers',
+    ],
   ])('keeps campaign-service order: %s', (_name, config, field) => {
     expect(redditCreateConfigRefusal(['reddit-ads'], { budgetUsd: 50, ...config }, OFF)?.field).toBe(field);
   });

@@ -12,8 +12,9 @@ import { UiInputComponent } from '@shared/uikit/input/input.component';
  * Reddit per-ad-group budgets and the campaign spend cap on the Implement tab (cs#902), under the budget box. Per-ad-group
  * budgets turn campaign budget optimization off: on a create with both communities and keywords the operator sets the
  * communities ad group's share and the keywords ad group gets the rest, so the two always add up to the budget; any other
- * create gives its one ad group the whole budget. The toggle is disabled, with the reason, while the create holds a choice
- * that needs campaign budget optimization (`conflict`: an attribution window, a schedule, a target cost or cost cap).
+ * create gives its one ad group the whole budget. While the create holds a choice that needs campaign budget optimization
+ * (`conflict`: an attribution window, a schedule, a target cost or cost cap) the reason shows under the toggle, and the
+ * toggle is disabled while off; while on it stays enabled so it can be switched off, and the parent holds Create.
  * Each control shows only while this deployment sends it (`*Offered`); a draft value held while it cannot shows a notice
  * and a way to clear it instead. The parent owns both values, keeps them in the draft and holds Create on the refusals.
  */
@@ -28,7 +29,7 @@ export class RedditBudgetOptionsComponent {
   /** Whether the create makes the split Communities and Keywords ad groups (`redditSplitsAdGroups`). */
   public readonly split = input(false);
   public readonly budgetUsd = input(0);
-  /** Why per-ad-group budgets cannot go with the create's other choices (`redditAdGroupBudgetsConflict`), or `null`. */
+  /** Why per-ad-group budgets cannot go with the create's other choices (`redditAdGroupBudgetsConflict`), or `null`; disables the toggle while off. */
   public readonly conflict = input<string | null>(null);
   public readonly adGroupBudgetsRefusal = input<string | null>(null);
   public readonly spendCapRefusal = input<string | null>(null);

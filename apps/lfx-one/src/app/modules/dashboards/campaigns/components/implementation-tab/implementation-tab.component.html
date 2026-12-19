@@ -7085,7 +7085,8 @@
             <lfx-reddit-keywords [keywords]="redditEffectiveKeywords()" (keywordsChange)="onRedditKeywordsChange($event)" />
           </div>
           <!-- Negative keywords (cs#901): only on an explicit yes (LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_NEGATIVE_KEYWORDS_AT_CREATE),
-               or while a draft holds some it cannot send. Disabled, with the reason, without keywords or beside communities. -->
+               or while a draft holds some it cannot send. Without keywords or beside communities it says why, and the box is
+               disabled while none are held; held negatives stay editable so they can be removed. -->
           @if (redditNegativeKeywordsEnabled() === true || redditNegativeKeywords().length > 0) {
             <div class="mb-4">
               <lfx-reddit-negative-keywords

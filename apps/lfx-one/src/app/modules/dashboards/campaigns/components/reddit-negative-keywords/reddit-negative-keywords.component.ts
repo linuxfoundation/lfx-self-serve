@@ -11,8 +11,9 @@ import { UiComboboxComponent } from '@shared/uikit/combobox/combobox.component';
  * Reddit negative keywords on the Implement tab (cs#901), sent as `redditConfig.negativeKeywords` with the `Broad` match
  * type, since Reddit has no match types. Styled as `lfx-reddit-keywords`. The parent owns the list, keeps it in the draft
  * and holds Create on `refusal`. While this deployment cannot send them (`offered` false), a held list shows only a
- * notice and Remove; while the targeting cannot take them (`unavailable`: no keywords, or communities beside them), the
- * box is disabled and says why. The rules are `campaign-reddit-negative-keywords.utils.ts`'s.
+ * notice and Remove. While the targeting cannot take them (`unavailable`: no keywords, or communities beside them), the
+ * line under the box says why, and the box is disabled while none are held; held negatives stay editable so they can be
+ * removed. The rules are `campaign-reddit-negative-keywords.utils.ts`'s.
  */
 @Component({
   selector: 'lfx-reddit-negative-keywords',
@@ -25,7 +26,7 @@ export class RedditNegativeKeywordsComponent {
   public readonly keywords = input<string[]>([]);
   /** Whether this deployment sends negative keywords (`redditNegativeKeywordsEnabled === true`). */
   public readonly offered = input(false);
-  /** Why the targeting cannot take negative keywords (`redditNegativeKeywordsTargetingRefusal`), or `null`. */
+  /** Why the targeting cannot take negative keywords (`redditNegativeKeywordsTargetingRefusal`), or `null`; disables the box while none are held. */
   public readonly unavailable = input<string | null>(null);
   /** Why the held list would be refused (`redditNegativeKeywordsDraftRefusal`), or `null`. */
   public readonly refusal = input<string | null>(null);

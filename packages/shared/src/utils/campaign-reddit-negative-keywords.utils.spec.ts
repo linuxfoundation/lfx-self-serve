@@ -71,6 +71,11 @@ describe('redditNegativeKeywordsRefusal (create route)', () => {
     // cs#901 review: campaign-service refuses negatives on a split create (subreddits beside keywords).
     ['subreddits beside the keywords', withKeywords([broad('jobs')], { subreddits: ['kubernetes'] }), true, 'no communities'],
     ['a negative that is also a keyword', withKeywords([broad('jobs'), broad('Service  Mesh')]), true, 'Negative keyword 2 is also a keyword'],
+    // campaign-service's order: the gate, then keywords, then no subreddits, then the batch, then the overlap; the first wins.
+    ['every rule broken at once, without the flag', { subreddits: ['k8s'], negativeKeywords: [broad('a..b'), broad('a..b')] }, false, 'not enabled'],
+    ['no keywords, beside subreddits and a bad batch', { subreddits: ['k8s'], negativeKeywords: [broad('a..b')] }, true, 'need keywords'],
+    ['subreddits, beside a bad batch', withKeywords([broad('a..b')], { subreddits: ['k8s'] }), true, 'no communities'],
+    ['a bad batch, beside an overlap', withKeywords([broad('kubernetes'), broad('a..b')]), true, 'Negative keyword 2:'],
   ])('refuses %s', (_name, raw, enabled, message) => {
     const refusal = redditNegativeKeywordsRefusal(raw, enabled);
     expect(refusal?.field).toBe(FIELD);
