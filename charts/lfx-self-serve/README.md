@@ -712,8 +712,9 @@ which also reaches people searching for or interested in those locations, on eve
 
 `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_COUNTDOWN` is of the same kind: is the deployed campaign-service a release
 that includes [campaign-service #916](https://github.com/linuxfoundation/lfx-v2-campaign-service/issues/916), with its
-own `GOOGLE_ADS_COUNTDOWN_ENABLED` set to `"true"`? Keep it **off until both are true**, and keep the create pipeline
-on. Off (the default), the Implement tab offers no countdown toggle and a create request carrying
+own `GOOGLE_ADS_COUNTDOWN_ENABLED` set to `"true"`? That upstream flag goes on only after the Google Ads `validateOnly`
+probe in [campaign-service #923](https://github.com/linuxfoundation/lfx-v2-campaign-service/pull/923) passes. Keep this
+one **off until both are true**, and keep the create pipeline on. Off (the default), the Implement tab offers no countdown toggle and a create request carrying
 `headlineCountdown` is refused with a 400. On, a Search create can add one headline that counts down to the event.
 
 `LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_CREATE` is an eleventh, and unlike the Bidding kind it waits on no

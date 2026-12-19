@@ -977,7 +977,12 @@ import {
   googleRsaPinsPayload,
   googleRsaPinsRefusal,
 } from '@lfx-one/shared/utils/campaign-google-rsa-pins.utils';
-import { googleCountdownHeadlineWidth, googleCountdownPayload, googleCountdownRefusal } from '@lfx-one/shared/utils/campaign-google-countdown.utils';
+import {
+  googleCountdownDisabledRefusal,
+  googleCountdownHeadlineWidth,
+  googleCountdownPayload,
+  googleCountdownRefusal,
+} from '@lfx-one/shared/utils/campaign-google-countdown.utils';
 import { googleDemandGenVideoSeedSource } from '@lfx-one/shared/utils/campaign-google-demand-gen-video-seed.utils';
 import { googleBriefBusinessNames } from '@lfx-one/shared/utils/campaign-google-business-name.utils';
 import { campaignAbandonEtag } from '@lfx-one/shared/utils/campaign-abandon.utils';
@@ -2836,7 +2841,19 @@ export class ImplementationTabComponent implements OnInit {
    */
   protected readonly googleCountdownOn = signal(false);
   protected readonly googleCountdownText = signal<string>(GOOGLE_COUNTDOWN_DEFAULT_TEXT);
-  protected readonly googleCountdownDaysBefore = signal<number>(GOOGLE_COUNTDOWN_DEFAULT_DAYS_BEFORE);
+  /**
+   * The days-before box exactly as typed (blank is Google's default of 5), and whether the box holds text that is
+   * not a number (`validity.badInput`, where `value` reads `''`), which holds Create rather than sending the default.
+   */
+  protected readonly googleCountdownDaysText = signal<string>('');
+  private readonly googleCountdownDaysBad = signal(false);
+  /** The days before the event: `null` for blank (the default), `NaN` for a box that is not a number. */
+  private readonly googleCountdownDaysBefore = computed<number | null>(() => {
+    if (this.googleCountdownDaysBad()) return Number.NaN;
+    const text = this.googleCountdownDaysText();
+    return text === '' ? null : Number(text);
+  });
+  protected readonly googleCountdownDefaultDaysBefore = GOOGLE_COUNTDOWN_DEFAULT_DAYS_BEFORE;
   /**
    * The date the countdown runs to: the brief's event start date, until the operator changes it or the brief's
    * start date itself changes, which re-seeds it. Linked to the derived date string, not the brief object, so a
@@ -3167,6 +3184,8 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly redditBudgetCopy = computed<RedditBudgetCopy>(() => redditBudgetCopy(this.redditDelivery(), this.redditDeliveryCapabilities()));
   /** Now, ticking at each UTC midnight, where a Reddit flight's start and end fall (`redditNextFlightDayChangeMs`). */
   private readonly redditFlightClockMs: Signal<number> = this.initFlightClock(redditNextFlightDayChangeMs);
+  /** Now, ticking at each UTC midnight, where the countdown date stops being after today (G12). */
+  private readonly googleCountdownClockMs: Signal<number> = this.initFlightClock(redditNextFlightDayChangeMs);
   /** The warning under the budget box when the budget is under Reddit's $5 daily minimum for the flight (cs#703), else `null`. */
   protected readonly redditBudgetFloorWarning = computed<string | null>(() => {
     void this.redditFlightClockMs();
@@ -6653,13 +6672,19 @@ export class ImplementationTabComponent implements OnInit {
    * upstream takes them on.
    */
   protected readonly googleSearchAdsAvailable = computed(() => this.googleChannelIn(GOOGLE_CHANNELS_WITH_SEARCH_ADS));
-  /** The countdown toggle is offered on a Search create, on an explicit yes from the deployment (G12, #7529). */
-  protected readonly googleCountdownAvailable = computed(() => this.googleCountdownEnabled() === true && this.googleSearchAdsAvailable());
+  /**
+   * The countdown toggle is offered on a Search create, on an explicit yes from the deployment (G12, #7529). Once
+   * turned on it stays shown, checked, if a capability refresh then says no, so Create is held on the refusal
+   * rather than creating without the headline the operator chose.
+   */
+  protected readonly googleCountdownShown = computed(
+    () => this.googleSearchAdsAvailable() && (this.googleCountdownEnabled() === true || this.googleCountdownOn())
+  );
   /** The countdown headline's width as Google counts it, the countdown as 8 (`googleCountdownHeadlineWidth`). */
   protected readonly googleCountdownWidth = computed(() => googleCountdownHeadlineWidth(this.googleCountdownText()));
   /** The `headlineCountdown` the create sends, or `null` when the toggle is off or not offered. */
   protected readonly googleCountdownRequest = computed(() =>
-    this.googleCountdownAvailable()
+    this.googleSearchAdsAvailable()
       ? googleCountdownPayload(this.googleCountdownOn(), this.googleCountdownDate(), this.googleCountdownText(), this.googleCountdownDaysBefore())
       : null
   );
@@ -7582,8 +7607,8 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /** The countdown toggle and its settings (G12). */
-  protected onGoogleCountdownToggle(event: Event): void {
-    this.googleCountdownOn.set((event.target as HTMLInputElement).checked);
+  protected onGoogleCountdownToggle(on: boolean): void {
+    this.googleCountdownOn.set(on);
   }
 
   protected onGoogleCountdownText(event: Event): void {
@@ -7596,8 +7621,14 @@ export class ImplementationTabComponent implements OnInit {
 
   /** A blank box is Google's default; anything else is sent as typed, so a fraction is refused by name. */
   protected onGoogleCountdownDays(event: Event): void {
-    const raw = (event.target as HTMLInputElement).value.trim();
-    this.googleCountdownDaysBefore.set(raw === '' ? GOOGLE_COUNTDOWN_DEFAULT_DAYS_BEFORE : Number(raw));
+    const input = event.target as HTMLInputElement;
+    // Half-typed text such as `1e` or `-` reads as `''`: held as not a number, and the text left as typed.
+    if (input.validity?.badInput) {
+      this.googleCountdownDaysBad.set(true);
+      return;
+    }
+    this.googleCountdownDaysBad.set(false);
+    this.googleCountdownDaysText.set(input.value.trim());
   }
 
   /** The pin picked beside headline `index` (G11); `''` unpins it. */
@@ -15400,14 +15431,17 @@ export class ImplementationTabComponent implements OnInit {
     return computed(() => {
       const request = this.googleCountdownRequest();
       if (request === null) return null;
+      const disabled = googleCountdownDisabledRefusal(request, this.googleCountdownEnabled() === true);
+      if (disabled !== null) return disabled;
       void this.campaignFormRevision();
       const firstHeadlines = this.googleSentCopyLines('headlines');
       const extraAds = this.googleAdditionalSearchAds().map((ad) => googleAdditionalSearchAdRequest(ad));
       const ads = [firstHeadlines, ...extraAds.map((ad) => ad.headlines)];
       const pins = [googleRsaPinsPayload(firstHeadlines, this.googleHeadlinePins()), ...extraAds.map((ad) => ad.headlinePins ?? [])];
-      // Today read at each evaluation, not the tab's opening date, so a tab left open past UTC midnight judges
-      // the date against the day it is now, as the BFF will.
-      return googleCountdownRefusal(request, new Date().toISOString().slice(0, 10), ads, pins);
+      // Today from a clock that ticks at UTC midnight, so a tab left open overnight re-judges the date, and holds
+      // Create, without an edit, as the BFF would refuse it.
+      const today = new Date(this.googleCountdownClockMs()).toISOString().slice(0, 10);
+      return googleCountdownRefusal(request, today, ads, pins);
     });
   }
 

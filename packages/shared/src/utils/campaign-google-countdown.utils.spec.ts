@@ -63,6 +63,9 @@ describe('googleCountdownRefusal', () => {
     ['tomorrow', { eventStartDate: '2026-12-21' }, three, null],
     ['negative days', { eventStartDate: '2027-03-10', daysBefore: -1 }, three, 'must be 1 or more'],
     // 0 is campaign-service's spelling of its default 5, never a number the operator chose.
+    // Not a safe integer: campaign-service decodes it into a Go int and would fail with a generic decode error.
+    ['days too large to send', { eventStartDate: '2027-03-10', daysBefore: 1e21 }, three, 'whole number'],
+    ['days not a number', { eventStartDate: '2027-03-10', daysBefore: Number.NaN }, three, 'whole number'],
     ['zero days', { eventStartDate: '2027-03-10', daysBefore: 0 }, three, 'must be 1 or more'],
     ['one day', { eventStartDate: '2027-03-10', daysBefore: 1 }, three, null],
     ['no marker', { eventStartDate: '2027-03-10', text: 'Starts soon' }, three, 'exactly once'],

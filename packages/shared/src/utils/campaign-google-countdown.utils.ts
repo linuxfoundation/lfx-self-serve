@@ -85,7 +85,7 @@ export function googleCountdownRefusal(
   if ((c['text'] !== undefined && typeof c['text'] !== 'string') || (c['eventStartDate'] !== undefined && typeof c['eventStartDate'] !== 'string')) {
     return 'The Google Ads countdown headline text and event start date must be text.';
   }
-  if (c['daysBefore'] !== undefined && !Number.isInteger(c['daysBefore'])) return 'The Google Ads countdown days before the event must be a whole number.';
+  if (c['daysBefore'] !== undefined && !Number.isSafeInteger(c['daysBefore'])) return 'The Google Ads countdown days before the event must be a whole number.';
   if (c['global'] !== undefined && typeof c['global'] !== 'boolean') return 'The Google Ads countdown global setting must be true or false.';
 
   const date = googleAdsTrimSpace((c['eventStartDate'] as string | undefined) ?? '');
@@ -165,7 +165,7 @@ export function googleCountdownWire(countdown: unknown): GoogleHeadlineCountdown
   const out: GoogleHeadlineCountdown = { eventStartDate: googleAdsTrimSpace(typeof c['eventStartDate'] === 'string' ? c['eventStartDate'] : '') };
   const text = googleAdsTrimSpace(typeof c['text'] === 'string' ? c['text'] : '');
   if (text !== '' && text !== GOOGLE_COUNTDOWN_DEFAULT_TEXT) out.text = text;
-  if (Number.isInteger(c['daysBefore']) && c['daysBefore'] !== 0 && c['daysBefore'] !== GOOGLE_COUNTDOWN_DEFAULT_DAYS_BEFORE)
+  if (Number.isSafeInteger(c['daysBefore']) && c['daysBefore'] !== 0 && c['daysBefore'] !== GOOGLE_COUNTDOWN_DEFAULT_DAYS_BEFORE)
     out.daysBefore = c['daysBefore'] as number;
   if (c['global'] === true) out.global = true;
   return out;

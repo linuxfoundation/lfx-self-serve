@@ -318,12 +318,13 @@ describe('ImplementationTabComponent google bidding', () => {
 
   it('sends the countdown only on an explicit yes from the deployment, and holds Create until it has a date (G12)', STATE_ONLY, () => {
     const c = seedChannel(fixture, { includeSearch: true });
-    const toggle = (checked: boolean) => c['onGoogleCountdownToggle']({ target: { checked } } as unknown as Event);
-    toggle(true);
+    const toggle = (on: boolean) => c['onGoogleCountdownToggle'](on);
     // Unanswered: no toggle offered, nothing sent, nothing held.
+    expect(c['googleCountdownShown']()).toBe(false);
     expect(c['googleSearchAdsPayload']()).not.toHaveProperty('headlineCountdown');
 
     fixture.componentRef.setInput('googleCountdownEnabled', true);
+    toggle(true);
     // The brief states no dates, so the date is blank and Create is held on it.
     expect(c['googleCountdownError']()).toContain('needs the event start date');
     expect(c['canSubmit']()).toBe(false);
@@ -332,6 +333,18 @@ describe('ImplementationTabComponent google bidding', () => {
     c['onGoogleCountdownDays']({ target: { value: '7' } } as unknown as Event);
     expect(c['googleCountdownError']()).toBeNull();
     expect(c['googleSearchAdsPayload']().headlineCountdown).toEqual({ eventStartDate: '2099-03-10', daysBefore: 7 });
+
+    // Half-typed days (`validity.badInput`, value '') hold Create instead of sending the default.
+    c['onGoogleCountdownDays']({ target: { value: '', validity: { badInput: true } } } as unknown as Event);
+    expect(c['googleCountdownError']()).toContain('whole number');
+    c['onGoogleCountdownDays']({ target: { value: '', validity: { badInput: false } } } as unknown as Event);
+    expect(c['googleCountdownError']()).toBeNull();
+
+    // A capability refresh that says no keeps the checked toggle shown and holds Create on the refusal.
+    fixture.componentRef.setInput('googleCountdownEnabled', false);
+    expect(c['googleCountdownShown']()).toBe(true);
+    expect(c['googleCountdownError']()).toContain('cannot add a Google Ads countdown headline');
+    expect(c['canSubmit']()).toBe(false);
 
     toggle(false);
     expect(c['googleSearchAdsPayload']()).not.toHaveProperty('headlineCountdown');

@@ -308,8 +308,9 @@ Once this option is turned on for your deployment, **Count down to the event** a
 - **The headline.** Write `{COUNTDOWN}` where the countdown goes; it starts as **Starts in {COUNTDOWN}**. Google Ads shows the countdown in days, hours or minutes. Keep `{COUNTDOWN}` exactly once, and don't use any other `{` or `}`, because Google Ads reads braces as its own codes.
 - **The counter** beside it counts the way Google Ads does: the countdown counts as 8 characters, whatever the date, and the rest of the text counts as usual, with CJK and full-width characters counting double. It must fit in 30.
 - **Event starts** is filled in from the brief's event dates. Change it if the brief has no dates or the wrong ones. It must be after today, by the date in UTC; a countdown to a date already passed never shows. The countdown runs to the start of that day.
-- **Start showing … days before** is when the countdown first appears. Leave it at 5, Google Ads' default, or pick another number of days, 1 or more.
+- **Start showing … days before** is when the countdown first appears. Leave it blank for Google Ads' default of 5, or enter another number of days, 1 or more.
 - The headline is added to every ad, ads 2 and 3 under **More ads** included, on top of the ad's own headlines. It is never pinned, so each ad keeps at least three headlines without a countdown and keeps serving after the date, when Google Ads stops showing the countdown headline. An ad that already has 15 headlines has no room for it, and an ad that pins a headline to each of Positions 1, 2 and 3 would never show it, because Google Ads shows only pinned lines in a pinned position. Either way a message appears and **Create Campaign** stays unavailable until you remove a headline, unpin a position or turn the countdown off.
+- If your deployment stops offering the countdown while it is ticked, it stays ticked with a message, and **Create Campaign** stays unavailable until you turn it off.
 - The countdown is not kept when you leave the tab.
 
 ## Images, logo and business name (Search only)
