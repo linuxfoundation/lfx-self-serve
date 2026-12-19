@@ -1117,12 +1117,15 @@ export const KEYWORD_TARGETING_READ_ERROR_MESSAGES: Readonly<Record<'conflict' |
  * A removal's DOCUMENTED refusals (`KEYWORD_LEVER_DEFINITE_FAILURE_STATUSES`), in fixed words.
  * Nothing was removed. Every other failure is reported as unconfirmed.
  */
-export const KEYWORD_TARGETING_REMOVAL_ERROR_MESSAGES: Readonly<Record<'conflict' | 'refusedReddit' | 'refused' | 'forbidden' | 'notFound', string>> = {
+export const KEYWORD_TARGETING_REMOVAL_ERROR_MESSAGES: Readonly<
+  Record<'conflict' | 'refusedReddit' | 'refused' | 'forbidden' | 'impersonating' | 'notFound', string>
+> = {
   conflict:
     'Nothing was removed: the keyword targeting changed since it was read, or this campaign cannot take the change right now. The targeting has been reloaded; review it and try again.',
   refusedReddit: 'Nothing was removed: the request was refused. Keyword changes on Reddit campaigns may not be switched on yet.',
   refused: 'Nothing was removed: the request was refused.',
   forbidden: "Nothing was removed: you don't have access to change this campaign.",
+  impersonating: 'Nothing was removed: keyword changes are unavailable while impersonating another user. Stop impersonating to make this change.',
   notFound: 'Nothing was removed: this campaign could not be found.',
 };
 
