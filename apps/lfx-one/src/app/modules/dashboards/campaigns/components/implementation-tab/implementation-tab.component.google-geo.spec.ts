@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImplementationTabComponent } from './implementation-tab.component';
 import {
   configureGoogleTab,
+  GOOGLE_BASE_DRAFT,
   restoreGoogleDraft,
   seedChannel,
   stubCreativeLibraryUpload,
@@ -697,5 +698,61 @@ describe('ImplementationTabComponent google location targeting mode', () => {
     fixture.detectChanges();
     expect(notice()).toBeNull();
     expect(c['createBlockedReason']() ?? '').not.toContain('Presence or interest');
+  });
+});
+
+/**
+ * The Display frequency cap (#7531): wiring only. The rules are table rows in
+ * `campaign-google-frequency-cap.utils.spec.ts`. It sits beside the location targeting mode because both are
+ * capability-flagged Google settings, and this file's test count keeps the per-test budget (#5980).
+ */
+describe('ImplementationTabComponent google display frequency cap', () => {
+  let fixture: ComponentFixture<ImplementationTabComponent>;
+  const query = (id: string) => fixture.nativeElement.querySelector(`[data-testid="${id}"]`);
+
+  beforeEach(async () => {
+    await configureGoogleTab();
+    fixture = TestBed.createComponent(tabComponentUnderTest());
+    fixture.detectChanges();
+    await fixture.whenStable();
+  });
+
+  it('offers, sends, holds and restores the Display frequency cap (#7531)', () => {
+    const c = seedChannel(fixture, { includeDisplay: true });
+    // Offered only on an explicit yes.
+    expect(c['googleFrequencyCapAvailable']()).toBe(false);
+    fixture.componentRef.setInput('googleFrequencyCapEnabled', true);
+    fixture.detectChanges();
+    expect(query('implementation-google-frequency-cap-section')).not.toBeNull();
+    c['onGoogleFrequencyCapChange']({ impressions: 4, timeUnit: 'week' });
+    expect(c['googleTargetingPayload']()).toMatchObject({ googleFrequencyCap: { impressions: 4, timeUnit: 'week' } });
+    expect(c['googleFrequencyCapHeldWarning']()).toBe('');
+
+    // Turned off while a cap is held: nothing sent, the notice says why and holds Create, and Remove frees it.
+    fixture.componentRef.setInput('googleFrequencyCapEnabled', false);
+    fixture.detectChanges();
+    expect(c['googleTargetingPayload']()).not.toHaveProperty('googleFrequencyCap');
+    expect(query('implementation-google-frequency-cap-held')?.textContent).toContain('not available on this deployment');
+    expect(c['createBlockedReason']()).toBe('Google Ads: resolve the frequency cap notice.');
+    c['onGoogleFrequencyCapChange'](null);
+    expect(c['createBlockedReason']() ?? '').not.toContain('frequency cap');
+
+    // A half-typed cap in a draft comes back with its error and holds Create, rather than turning into none.
+    fixture.componentRef.setInput('googleFrequencyCapEnabled', true);
+    fixture.componentRef.setInput('draft', { ...GOOGLE_BASE_DRAFT, googleFrequencyCap: { impressions: 0, timeUnit: 'day' } });
+    c['applyDraft']();
+    // The base draft's channel flags land with it; Display is put back so the cap is offered.
+    c['campaignForm'].patchValue({ includeSearch: false, includeDisplay: true });
+    expect(c['googleFrequencyCap']()).toEqual({ impressions: 0, timeUnit: 'day' });
+    expect(c['googleFrequencyCapError']()).toContain('from 1 to 1,000');
+    expect(c['createBlockedReason']()).toBe('Google Ads: fix the frequency cap.');
+    c['onGoogleFrequencyCapChange']({ impressions: 5, timeUnit: 'day' });
+    expect(c['createBlockedReason']() ?? '').not.toContain('frequency cap');
+
+    // Off Display the cap is held quietly, as optimized targeting is: kept in the draft, not sent, not blocking.
+    c['campaignForm'].patchValue({ includeDisplay: false, includeSearch: true });
+    expect(c['googleFrequencyCap']()).toEqual({ impressions: 5, timeUnit: 'day' });
+    expect(c['googleTargetingPayload']()).not.toHaveProperty('googleFrequencyCap');
+    expect(c['createBlockedReason']() ?? '').not.toContain('frequency cap');
   });
 });

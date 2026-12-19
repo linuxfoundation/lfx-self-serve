@@ -725,6 +725,18 @@ environment:
   LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE:
     value:
 
+  # Google Display frequency cap (G13, #7531, linuxfoundation/lfx-v2-campaign-service#920): offers "Limit how often one
+  # person sees the ads" on a Display create, at most N impressions per person per day, week or month, sent as
+  # `googleAdsConfig.frequencyCap`.
+  #
+  # A CAPABILITY flag, like GOOGLE_GEO_TARGET_TYPE: REQUIRES a campaign-service release with #920 DEPLOYED with
+  # GOOGLE_ADS_FREQUENCY_CAP_ENABLED on (otherwise it refuses the field) and the create pipeline on. Off (the default),
+  # the tab offers no cap and the create route refuses `googleFrequencyCap` with a 400, never dropping it. A field only,
+  # so turning it back off strands nothing. Order: deploy that campaign-service release with its flag on, THEN set this.
+  # Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_FREQUENCY_CAP:
+    value:
+
   # Offers an image UPLOAD in the Reddit section of the create flow (decision D3): the operator
   # picks a PNG/JPEG (up to 10 MB), it is stored by campaign-service against the brief, and the
   # create sends its id as `redditConfig.imageAssetId` instead of a pasted `imageUrl`. The pasted

@@ -371,6 +371,7 @@ import type {
   GoogleConversionGoalNote,
   GoogleConversionActionPickerOption,
   GoogleAdsGender,
+  GoogleAdsFrequencyCap,
   GoogleAdsGeoTargetType,
   GoogleAdsIncomeRange,
   GoogleAdsObservedDemographic,
@@ -983,6 +984,11 @@ import {
   campaignsToCheckForUpstreamRemoval,
 } from '@lfx-one/shared/utils/campaign-upstream-removal.utils';
 import { googleChannelSettingsFields } from '@lfx-one/shared/utils/campaign-google-channel-settings.utils';
+import {
+  googleFrequencyCapFromDraft,
+  googleFrequencyCapHeldMessage,
+  googleFrequencyCapInputError,
+} from '@lfx-one/shared/utils/campaign-google-frequency-cap.utils';
 import { googleDisplayCopyPolicyProblem } from '@lfx-one/shared/utils/campaign-google-display-copy-policy.utils';
 
 import { CampaignAbandonControlComponent } from '../campaign-abandon-control/campaign-abandon-control.component';
@@ -1025,6 +1031,7 @@ import { MetaPixelPickerComponent } from '../meta-pixel-picker/meta-pixel-picker
 import { MetaCarouselEditorComponent } from '../meta-carousel-editor/meta-carousel-editor.component';
 import { CampaignGoogleDemographicsPanelComponent } from '../campaign-google-demographics-panel/campaign-google-demographics-panel.component';
 import { CampaignGoogleExclusionsPanelComponent } from '../campaign-google-exclusions-panel/campaign-google-exclusions-panel.component';
+import { CampaignGoogleFrequencyCapComponent } from '../campaign-google-frequency-cap/campaign-google-frequency-cap.component';
 import { CampaignGoogleGeoTargetTypeComponent } from '../campaign-google-geo-target-type/campaign-google-geo-target-type.component';
 import { CampaignGoogleLeadFormEditorComponent } from '../campaign-google-lead-form-editor/campaign-google-lead-form-editor.component';
 import { CampaignGoogleSearchAdsPanelComponent } from '../campaign-google-search-ads-panel/campaign-google-search-ads-panel.component';
@@ -1151,6 +1158,7 @@ let linkedInVariantKeySequence = 0;
     MetaCarouselEditorComponent,
     CampaignGoogleDemographicsPanelComponent,
     CampaignGoogleExclusionsPanelComponent,
+    CampaignGoogleFrequencyCapComponent,
     CampaignGoogleGeoTargetTypeComponent,
     CampaignGoogleLeadFormEditorComponent,
     CampaignGoogleSearchAdsPanelComponent,
@@ -2017,6 +2025,13 @@ export class ImplementationTabComponent implements OnInit {
    * choice and send none, because the create route refuses the field while the flag is off.
    */
   public readonly googleGeoTargetTypeEnabled = input<boolean | null>(null);
+
+  /**
+   * Whether this deployment sends a Google Display frequency cap (`CampaignListResult.googleFrequencyCapEnabled`, behind
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_FREQUENCY_CAP`, #7531). `null` (unanswered) and `false` offer no cap and send
+   * none, because the create route refuses the field while the flag is off.
+   */
+  public readonly googleFrequencyCapEnabled = input<boolean | null>(null);
 
   /**
    * Where the create-capability read stands — what tells "still checking" from "the check failed"
@@ -3834,6 +3849,27 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleDisplayOptimizedTargeting = signal(false);
   protected readonly googlePerformanceMaxFinalUrlExpansion = signal(false);
   protected readonly googleDisplayOptimizedTargetingAvailable = computed(() => this.googleChannelIn(['display']));
+  /**
+   * The Display frequency cap (#7531), edited in `lfx-campaign-google-frequency-cap`, `null` for none. Offered and sent
+   * only on Display with the capability's explicit yes; a held cap that cannot be sent holds Create
+   * (`googleFrequencyCapHeldWarning`), since leaving it out would show the ads more often than asked.
+   */
+  protected readonly googleFrequencyCap = signal<GoogleAdsFrequencyCap | null>(null);
+  protected readonly googleFrequencyCapAvailable = computed(() => this.googleFrequencyCapEnabled() === true && this.googleChannelIn(['display']));
+  /** Why the cap as edited cannot be sent, or `null`; only while the input shows. */
+  protected readonly googleFrequencyCapError = computed(() =>
+    this.googleFrequencyCapAvailable() ? googleFrequencyCapInputError(this.googleFrequencyCap()) : null
+  );
+  /**
+   * Why a held cap cannot be sent, or `''`; quiet off Display, where no cap is offered or sent. Keyed on the channel the
+   * create resolves to (`resolveGoogleChannel`), not `googleChannelIn`, so it also speaks on the legacy road, where
+   * `googleBiddingChannel` is `null` and the cap would otherwise be dropped in silence.
+   */
+  protected readonly googleFrequencyCapHeldWarning = computed(() =>
+    this.resolveGoogleChannel() === 'display'
+      ? (googleFrequencyCapHeldMessage(this.googleFrequencyCap(), this.googleFrequencyCapEnabled(), this.googleFrequencyCapAvailable()) ?? '')
+      : ''
+  );
   protected readonly googlePerformanceMaxFinalUrlExpansionAvailable = computed(() => this.googleChannelIn(['performance-max']));
   /**
    * The account's shared negative keyword lists picked for the Search campaign (#6837), as resource names. The picker
@@ -5987,6 +6023,9 @@ export class ImplementationTabComponent implements OnInit {
     if (googleSelected && this.googleLocationsCapabilityBlock() !== null) return 'Google Ads: resolve the location targeting notice.';
     // A held "Presence or interest" the request cannot carry (#6557): leaving it out would narrow the campaign.
     if (googleSelected && this.googleGeoTargetTypeHeldWarning() !== '') return 'Google Ads: resolve the "Presence or interest" notice.';
+    // A held Display frequency cap the request cannot carry, or one as edited that campaign-service would refuse (#7531).
+    if (googleSelected && this.googleFrequencyCapHeldWarning() !== '') return 'Google Ads: resolve the frequency cap notice.';
+    if (googleSelected && this.googleFrequencyCapError() !== null) return 'Google Ads: fix the frequency cap.';
     // Countries and postal ids together over upstream's cap (`GOOGLE_ADS_MAX_GEO_TARGETS`) — see `googleGeoTargetsOverCap`.
     if (googleSelected && this.googleGeoTargetsOverCap()) return 'Google Ads: too many locations are targeted. Remove some.';
     // An end date before the start, which Google refuses (#4848); the message is under End Date.
@@ -9230,6 +9269,11 @@ export class ImplementationTabComponent implements OnInit {
 
   protected onGoogleSearchPartnersChange(searchPartners: boolean): void {
     this.googleSearchPartners.set(searchPartners);
+    this.emitDraft();
+  }
+
+  protected onGoogleFrequencyCapChange(cap: GoogleAdsFrequencyCap | null): void {
+    this.googleFrequencyCap.set(cap);
     this.emitDraft();
   }
 
@@ -12608,6 +12652,8 @@ export class ImplementationTabComponent implements OnInit {
     if (draft.googleKeywordBids !== undefined) this.googleKeywordBids.set({ ...draft.googleKeywordBids });
     if (draft.googleSearchPartners !== undefined) this.googleSearchPartners.set(draft.googleSearchPartners === true);
     if (draft.googleDisplayOptimizedTargeting !== undefined) this.googleDisplayOptimizedTargeting.set(draft.googleDisplayOptimizedTargeting === true);
+    // A stored draft is not trusted to hold a cap: anything not a cap's shape is none; a half-typed one is kept with its error (#7531).
+    if (draft.googleFrequencyCap !== undefined) this.googleFrequencyCap.set(googleFrequencyCapFromDraft(draft.googleFrequencyCap));
     if (draft.googlePerformanceMaxFinalUrlExpansion !== undefined) {
       this.googlePerformanceMaxFinalUrlExpansion.set(draft.googlePerformanceMaxFinalUrlExpansion === true);
     }
@@ -13359,6 +13405,7 @@ export class ImplementationTabComponent implements OnInit {
       googleKeywordBids: { ...this.googleKeywordBids() },
       googleSearchPartners: this.googleSearchPartners(),
       googleDisplayOptimizedTargeting: this.googleDisplayOptimizedTargeting(),
+      googleFrequencyCap: this.googleFrequencyCap(),
       googlePerformanceMaxFinalUrlExpansion: this.googlePerformanceMaxFinalUrlExpansion(),
       googleNegativeKeywordsText: this.googleNegativeKeywordsText(),
       googleNegativeKeywordMatchType: this.googleNegativeKeywordMatchType(),
@@ -14086,6 +14133,7 @@ export class ImplementationTabComponent implements OnInit {
     this.googleAdditionalSearchAds.set([]);
     this.googleSearchPartners.set(false);
     this.googleDisplayOptimizedTargeting.set(false);
+    this.googleFrequencyCap.set(null);
     this.googlePerformanceMaxFinalUrlExpansion.set(false);
     this.googleNegativeKeywordsText.set('');
     this.googleNegativeKeywordMatchType.set(CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES['google-ads'].defaultMatchType);
@@ -16761,6 +16809,9 @@ export class ImplementationTabComponent implements OnInit {
         performanceMaxFinalUrlExpansion: this.googlePerformanceMaxFinalUrlExpansion(),
       })
     );
+    // The Display frequency cap (#7531), only while the input shows; the BFF sends it as `googleAdsConfig.frequencyCap`.
+    const frequencyCap = this.googleFrequencyCap();
+    if (this.googleFrequencyCapAvailable() && frequencyCap !== null) payload.googleFrequencyCap = { ...frequencyCap };
     return payload;
   }
 

@@ -5152,6 +5152,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditTargetingLookupEnabled: false,
       redditBidStrategiesEnabled: false,
       googleGeoTargetTypeEnabled: false,
+      googleFrequencyCapEnabled: false,
       redditTargetingResolutionEnabled: false,
       redditPlacementsEnabled: false,
       redditBudgetTypeEnabled: false,
@@ -5959,6 +5960,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
   it.each([
     ['redditSubCountryGeoEnabled', ServerFeatureFlag.CampaignServiceRedditSubCountryGeo],
     ['googleGeoTargetTypeEnabled', ServerFeatureFlag.CampaignServiceGoogleGeoTargetType],
+    ['googleFrequencyCapEnabled', ServerFeatureFlag.CampaignServiceGoogleFrequencyCap],
     ['redditPlacementsEnabled', ServerFeatureFlag.CampaignServiceRedditPlacements],
     ['redditBudgetTypeEnabled', ServerFeatureFlag.CampaignServiceRedditDailyBudget],
     ['redditDemographicsEnabled', ServerFeatureFlag.CampaignServiceRedditGenderLanguageDayparting],
@@ -6290,6 +6292,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditTargetingLookupEnabled: false,
       redditBidStrategiesEnabled: false,
       googleGeoTargetTypeEnabled: false,
+      googleFrequencyCapEnabled: false,
       redditTargetingResolutionEnabled: false,
       redditPlacementsEnabled: false,
       redditBudgetTypeEnabled: false,

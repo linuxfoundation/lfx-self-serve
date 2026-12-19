@@ -343,6 +343,19 @@ export enum ServerFeatureFlag {
   CampaignServiceGoogleGeoTargetType = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE',
 
   /**
+   * Google Display frequency cap (G13, #7531, linuxfoundation/lfx-v2-campaign-service#920): accept `googleFrequencyCap`,
+   * sent as `googleAdsConfig.frequencyCap` — at most N impressions per person per day, week or month, Display only.
+   *
+   * A CAPABILITY flag, like `CampaignServiceGoogleGeoTargetType`: it says the DEPLOYED campaign-service includes #920
+   * with `GOOGLE_ADS_FREQUENCY_CAP_ENABLED` on. Otherwise campaign-service refuses the field, so every create that
+   * carries it would fail. Only meaningful on the campaign-service create path (`cutoverOwnsCreate`). Off (the
+   * default), the Implement tab offers no cap and the create route refuses the field with a 400, never dropping it,
+   * since dropping it would show the ads more often than asked. A request field only, so flipping it back strands
+   * nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceGoogleFrequencyCap = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_FREQUENCY_CAP',
+
+  /**
    * Offers an image UPLOAD in the Reddit section of the create flow, sent as
    * `redditConfig.imageAssetId` instead of a pasted `imageUrl` (decision D3).
    *
