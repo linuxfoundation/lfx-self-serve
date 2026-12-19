@@ -1139,6 +1139,26 @@ export class OptimizationTabComponent implements OnInit {
     }
     return out;
   });
+  /** Google campaigns (by Google id) with a keyword pause or removal running: their **Add keywords** waits (G28). */
+  protected readonly googleKeywordActionRunning = computed(() => {
+    const running = this.actionInProgress();
+    const out: Record<string, boolean> = {};
+    for (const keyword of this.keywordsData()?.keywords ?? []) {
+      if (running[keywordActionKey('google-ads', keyword.adGroupId, keyword.criterionId)]) out[keyword.campaignId] = true;
+    }
+    return out;
+  });
+  /** Google campaigns (by Google id) with an **Add keywords** running: their keyword pause and removal wait (G28). */
+  protected readonly googleKeywordAddPending = computed(() => {
+    const additions = this.keywordTargetingService.googleAdditions();
+    const out: Record<string, boolean> = {};
+    for (const row of this.campaignRows() ?? []) {
+      const googleId = row.campaign.platform_campaign_id;
+      if (row.campaign.platform !== 'google-ads' || !googleId) continue;
+      if (additions[campaignNegativeKeywordsKey(this.projectSlug(), this.briefId(), row.campaign.id)]?.pending) out[googleId] = true;
+    }
+    return out;
+  });
   protected readonly keywordsPartial = computed(() => this.keywordsData()?.truncated === true);
   /**
    * Completeness was never established: `truncated` is absent, which the contract defines as
@@ -2781,6 +2801,8 @@ export class OptimizationTabComponent implements OnInit {
     action: KeywordActionType,
     platform: KeywordActionPlatform = 'google-ads'
   ): void {
+    // An **Add keywords** to the same Google campaign is running (G28): one keyword write at a time.
+    if (platform === 'google-ads' && this.googleKeywordAddPending()[kw.campaignId]) return;
     // The project this request is sent from: a removal is recorded only if the page is still there.
     const sentFrom = this.projectSlug();
     const key = keywordActionKey(platform, kw.adGroupId, kw.criterionId);
@@ -2832,7 +2854,10 @@ export class OptimizationTabComponent implements OnInit {
       });
   }
 
-  protected bulkKeywordAction(keywords: KeywordMetrics[], action: KeywordActionType): void {
+  protected bulkKeywordAction(selection: KeywordMetrics[], action: KeywordActionType): void {
+    // A keyword of a Google campaign with an **Add keywords** running is left out (G28): its row says why.
+    const keywords = selection.filter((kw) => !this.googleKeywordAddPending()[kw.campaignId]);
+    if (keywords.length === 0) return;
     const items = keywords.map((kw) => ({ campaignId: kw.campaignId, adGroupId: kw.adGroupId, criterionId: kw.criterionId, action }));
     const keys = keywords.map((kw) => `${kw.adGroupId}-${kw.criterionId}`);
 

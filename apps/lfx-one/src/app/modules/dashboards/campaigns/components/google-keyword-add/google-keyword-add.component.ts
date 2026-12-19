@@ -48,8 +48,14 @@ export class GoogleKeywordAddComponent {
   public readonly briefId = input.required<string>();
   public readonly campaignId = input.required<string>();
   public readonly campaignName = input.required<string>();
-  /** The campaign's ad groups from the keyword read; empty lets campaign-service use the campaign's only one. */
+  /**
+   * The ad groups the Optimize keyword read shows for this campaign. That read is a performance slice and can miss a
+   * group, so none is ever chosen for the user: with none picked, campaign-service uses the campaign's only ad group or
+   * refuses.
+   */
   public readonly adGroups = input<GoogleKeywordAddAdGroupOption[]>([]);
+  /** A pause or removal of one of this campaign's keywords is running on the Optimize tab. */
+  public readonly keywordActionRunning = input(false);
   public readonly closePanel = output<void>();
 
   protected readonly matchTypes = GOOGLE_KEYWORD_MATCH_TYPES;
@@ -68,17 +74,24 @@ export class GoogleKeywordAddComponent {
   protected readonly outcomeRows = computed(() => this.addition()?.outcomeRows ?? []);
   protected readonly batchOutcome = computed(() => this.addition()?.batchOutcome ?? null);
   protected readonly outcomeSummary = computed(() => summarizeGoogleKeywordAdd(this.outcomeRows()));
-  /** The ad group sent: the one picked, or the only one known, or none (campaign-service decides). */
-  protected readonly adGroupId = computed(() => {
-    const groups = this.adGroups();
-    if (groups.length === 1) return groups[0].id;
-    return groups.some((group) => group.id === this.selectedAdGroup()) ? this.selectedAdGroup() : '';
+  /** The keywords the latest add sent, shown with a whole-add failure so the user knows what to check. */
+  protected readonly sentEntries = computed(() => this.addition()?.sent ?? []);
+  /** Where the latest add went, named beside its outcome. */
+  protected readonly outcomeTarget = computed(() => {
+    const addition = this.addition();
+    if (!addition) return '';
+    if (!addition.adGroupId) return "Sent to the campaign's only ad group.";
+    const name = this.adGroups().find((group) => group.id === addition.adGroupId)?.name;
+    return name ? `Sent to the ${name} ad group.` : `Sent to ad group ${addition.adGroupId}.`;
   });
+  /** The ad group sent: the one picked, or none (campaign-service uses the campaign's only ad group, or refuses). */
+  protected readonly adGroupId = computed(() => (this.adGroups().some((group) => group.id === this.selectedAdGroup()) ? this.selectedAdGroup() : ''));
   protected readonly needsAdGroup = computed(() => this.adGroups().length > 1 && this.adGroupId() === '');
-  /** Another keyword write of this campaign (a removal, an add or a negative add) is running. */
+  /** Another keyword write of this campaign (a pause, a removal, an add or a negative add) is running. */
   protected readonly heldReason = computed(() => {
     const writeKey = campaignKeywordWriteKey(this.projectSlug(), this.campaignId());
     const busy =
+      this.keywordActionRunning() ||
       (!!this.targetingService.pendingWrites()[writeKey] && !this.adding()) ||
       !!this.negativeKeywordsService.pendingWrites()[writeKey] ||
       !!this.negativeKeywordsService.reservations()[writeKey];

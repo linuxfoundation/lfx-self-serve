@@ -236,16 +236,21 @@ export function googleKeywordAddConflictFor(upstreamMessage: unknown): { code: s
 
 /**
  * What stays staged once an add settles: only an entry the answer confirms (`APPLIED` or `ALREADY_PRESENT`, by
- * {@link googleKeywordAddKey}) leaves the editor. A failure of the whole add keeps every one.
+ * {@link googleKeywordAddKey}) and still holding the bid it was sent with leaves the editor, so a bid changed while the
+ * add ran stays to be sent. A failure of the whole add keeps every one.
  */
 export function googleKeywordAddStagedAfter(staged: readonly GoogleKeywordAddEntry[], settled: GoogleKeywordAddState): GoogleKeywordAddEntry[] {
   if (settled.pending || settled.batchOutcome !== null) return [...staged];
+  const sentBids = new Map(settled.sent.map((entry) => [googleKeywordAddKey(entry), bidMicros(entry.cpcBid)]));
   const confirmed = new Set(
     settled.outcomeRows
       .filter((row) => row.outcome === 'APPLIED' || row.outcome === 'ALREADY_PRESENT')
       .map((row) => googleKeywordAddKey({ text: row.keyword, matchType: row.matchType }))
   );
-  return staged.filter((entry) => !confirmed.has(googleKeywordAddKey(entry)));
+  return staged.filter((entry) => {
+    const key = googleKeywordAddKey(entry);
+    return !(confirmed.has(key) && sentBids.get(key) === bidMicros(entry.cpcBid));
+  });
 }
 
 /**

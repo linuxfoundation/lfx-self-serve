@@ -792,6 +792,7 @@
                   [campaignId]="row.campaign.id"
                   [campaignName]="row.campaign.campaign_name"
                   [adGroups]="googleKeywordAddAdGroupsByCampaign()[row.campaign.platform_campaign_id ?? ''] ?? []"
+                  [keywordActionRunning]="!!googleKeywordActionRunning()[row.campaign.platform_campaign_id ?? '']"
                   (closePanel)="closeGoogleKeywordAdd(row.campaign.id)" />
               }
               @if (targetingPanelOpen()[row.campaign.id] && row.keywordTargetingPlatform; as targetingPlatform) {
@@ -1505,6 +1506,8 @@
                         </span>
                       } @else if (actionInProgress()[kw.adGroupId + '-' + kw.criterionId]) {
                         <i class="fa-light fa-spinner-third fa-spin text-gray-400" aria-hidden="true"></i>
+                      } @else if (googleKeywordAddPending()[kw.campaignId]) {
+                        <span class="text-xs text-gray-500">Wait: keywords are being added to this campaign.</span>
                       } @else {
                         <div class="flex items-center justify-center gap-1">
                           <button
@@ -1603,6 +1606,8 @@
                         </span>
                       } @else if (actionInProgress()[kw.adGroupId + '-' + kw.criterionId]) {
                         <i class="fa-light fa-spinner-third fa-spin text-gray-400" aria-hidden="true"></i>
+                      } @else if (googleKeywordAddPending()[kw.campaignId]) {
+                        <span class="text-xs text-gray-500">Wait: keywords are being added to this campaign.</span>
                       } @else {
                         <div class="flex items-center justify-center gap-1">
                           <button

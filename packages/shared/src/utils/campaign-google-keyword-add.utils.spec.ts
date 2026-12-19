@@ -112,6 +112,14 @@ describe('the answer', () => {
     const after = googleKeywordAddStagedAfter([...sent, e('new one')], { pending: false, outcomeRows: rows, batchOutcome: null, sent });
     expect(after).toEqual([e('ebpf', 'Broad'), e('new one')]);
   });
+
+  it('keeps a confirmed keyword whose bid was changed while the add ran', () => {
+    const sentWithBid = [e('kubecon', 'Exact', 1)];
+    const rows = googleKeywordAddOutcomeRows(sentWithBid, { ...answer, results: [{ keyword: 'kubecon', match_type: 'Exact', outcome: 'APPLIED' }] });
+    const settled = { pending: false, outcomeRows: rows, batchOutcome: null, sent: sentWithBid };
+    expect(googleKeywordAddStagedAfter([e('kubecon', 'Exact', 2)], settled)).toEqual([e('kubecon', 'Exact', 2)]);
+    expect(googleKeywordAddStagedAfter([e('kubecon', 'Exact', 1.0)], settled)).toEqual([]);
+  });
 });
 
 describe('googleKeywordAdditionInput', () => {

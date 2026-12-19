@@ -16,6 +16,7 @@ import { GoogleKeywordAddComponent } from './google-keyword-add.component';
 class StateOnlyGoogleKeywordAdd extends GoogleKeywordAddComponent {
   public readonly exposedCanAdd = this.canAdd;
   public readonly exposedNeedsAdGroup = this.needsAdGroup;
+  public readonly exposedHeldReason = this.heldReason;
   public stage(text: string): void {
     this.draft.set(text);
     this.stageDraft();
@@ -31,7 +32,7 @@ class StateOnlyGoogleKeywordAdd extends GoogleKeywordAddComponent {
 describe('GoogleKeywordAddComponent', () => {
   const addGoogle = vi.fn();
 
-  function create(adGroups: { id: string; name: string }[]): StateOnlyGoogleKeywordAdd {
+  function create(adGroups: { id: string; name: string }[], keywordActionRunning = false): StateOnlyGoogleKeywordAdd {
     TestBed.configureTestingModule({
       imports: [StateOnlyGoogleKeywordAdd],
       providers: [
@@ -45,6 +46,7 @@ describe('GoogleKeywordAddComponent', () => {
     fixture.componentRef.setInput('campaignId', 'c-1');
     fixture.componentRef.setInput('campaignName', 'KubeCon Search');
     fixture.componentRef.setInput('adGroups', adGroups);
+    fixture.componentRef.setInput('keywordActionRunning', keywordActionRunning);
     const component = fixture.componentInstance;
     // Accept the confirmation at once.
     const confirmation = fixture.debugElement.injector.get(ConfirmationService);
@@ -73,10 +75,17 @@ describe('GoogleKeywordAddComponent', () => {
     );
   });
 
-  it('sends no ad group when none is known, leaving the choice to campaign-service', () => {
-    const component = create([]);
+  it('sends no ad group unless one is picked, even when the report shows only one, leaving the choice to campaign-service', () => {
+    const component = create([{ id: '10', name: 'Event' }]);
     component.stage('ebpf');
     component.confirm();
     expect(addGoogle).toHaveBeenCalledWith(expect.not.objectContaining({ adGroupId: expect.anything() }));
+  });
+
+  it("holds the add while a pause or removal of one of the campaign's keywords runs", () => {
+    const component = create([], true);
+    component.stage('ebpf');
+    expect(component.exposedHeldReason()).not.toBe('');
+    expect(component.exposedCanAdd()).toBe(false);
   });
 });

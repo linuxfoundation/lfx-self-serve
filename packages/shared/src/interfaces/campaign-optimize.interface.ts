@@ -1360,6 +1360,8 @@ export interface GoogleKeywordAddState {
   batchOutcome: RedditKeywordAddBatchOutcome | null;
   /** The keywords sent, in order. */
   sent: GoogleKeywordAddEntry[];
+  /** The ad group named in the request; absent when campaign-service chose the campaign's only one. */
+  adGroupId?: string;
 }
 
 /** One Google add, as the panel hands it to `CampaignKeywordTargetingService`. */

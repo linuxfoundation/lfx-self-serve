@@ -187,7 +187,8 @@ export class CampaignKeywordTargetingService {
     if (this.pendingWrites()[writeKey]) {
       return;
     }
-    this.googleAddState.update((all) => ({ ...all, [key]: { pending: true, outcomeRows: [], batchOutcome: null, sent: entries } }));
+    const target = adGroupId ? { adGroupId } : {};
+    this.googleAddState.update((all) => ({ ...all, [key]: { pending: true, outcomeRows: [], batchOutcome: null, sent: entries, ...target } }));
     const settle = (entry: GoogleKeywordAddState): void => {
       if (this.inScope(key)) {
         this.googleAddState.update((all) => ({ ...all, [key]: entry }));
@@ -198,12 +199,12 @@ export class CampaignKeywordTargetingService {
     };
 
     this.campaignService
-      .addGoogleKeywords(projectSlug, campaignId, { briefId, ...(adGroupId ? { adGroupId } : {}), entries })
+      .addGoogleKeywords(projectSlug, campaignId, { briefId, ...target, entries })
       .pipe(take(1))
       .subscribe({
         next: (result) => {
           const rows = googleKeywordAddOutcomeRows(entries, result);
-          settle({ pending: false, outcomeRows: rows, batchOutcome: null, sent: entries });
+          settle({ pending: false, outcomeRows: rows, batchOutcome: null, sent: entries, ...target });
           this.announceOutcome(campaignName, rows, summarizeGoogleKeywordAdd(rows), 'Keywords of');
         },
         error: (err: unknown) => {
@@ -212,7 +213,7 @@ export class CampaignKeywordTargetingService {
           const enveloped = isBffErrorEnvelope(body);
           const code = enveloped ? (body as { code: string }).code : null;
           const outcome = classifyGoogleKeywordAddFailure(status, code, enveloped);
-          settle({ pending: false, outcomeRows: [], batchOutcome: outcome, sent: entries });
+          settle({ pending: false, outcomeRows: [], batchOutcome: outcome, sent: entries, ...target });
           this.messageService.add({
             severity: outcome.state === 'unconfirmed' ? 'warn' : 'error',
             summary: outcome.state === 'unconfirmed' ? `Keyword add not confirmed for ${campaignName}` : `Keywords not added to ${campaignName}`,
