@@ -425,6 +425,13 @@ export interface GoogleDescriptionRewriteTarget {
   maxWidth: number;
 }
 
+/** A generated Reddit headline to send back to the model: the index of its variant and what it says (#7476). */
+export interface RedditHeadlineRewriteTarget {
+  /** Its variant's index in the brief's `reddit_promoted.variants`. */
+  index: number;
+  text: string;
+}
+
 /** A line of the brief's Google copy that breaks an ad copy rule and is sent back to be rewritten, up to `GOOGLE_COPY_RULE_REWRITE_ATTEMPTS` times (#7096, #7145). */
 export interface GoogleCopyRuleRewriteTarget {
   /** The copy the line is in: the Search ad's or the Demand Gen ad's. */
