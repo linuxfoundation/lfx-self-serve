@@ -151,6 +151,98 @@ describe('ProjectGithubRepositoriesComponent (#6711)', () => {
       expect(unenforceGithubRepository).toHaveBeenCalledWith(PROJECT_UID, 'r-here');
     });
 
+    it('keeps the switches locked after a write until the reloaded list arrives, then unenforces by the new id', () => {
+      const { component, fixture } = mount(organization({ repositories: [FREE] }));
+
+      component['onToggle'](component['rows']()[0], true);
+      lastConfirmation().accept?.();
+      confirm.mockClear();
+
+      expect(component['locked']()).toBe(true);
+      component['onToggle'](component['rows']()[0], false);
+      expect(confirm).not.toHaveBeenCalled();
+      expect(unenforceGithubRepository).not.toHaveBeenCalled();
+
+      const enforcedFree = { ...FREE, repositoryId: 'r-free', enforced: true, ownership: 'this-project' as const, claGroupId: CLA_GROUP_ID };
+      fixture.componentRef.setInput('githubOrg', organization({ repositories: [enforcedFree] }));
+      fixture.componentRef.setInput('listRevision', 1);
+
+      expect(component['locked']()).toBe(false);
+      component['onToggle'](component['rows']()[0], false);
+      lastConfirmation().accept?.();
+      expect(unenforceGithubRepository).toHaveBeenCalledWith(PROJECT_UID, 'r-free');
+    });
+
+    it('keeps the organization written to locked across a switch to another organization and back, until its own rows reload', () => {
+      const pending = new Subject<void>();
+      enforceGithubRepositories.mockReturnValueOnce(pending);
+      const orgA = organization({ repositories: [FREE] });
+      const orgB = organization({ organizationName: 'synthetic-other', repositories: [HERE] });
+      const { component, fixture } = mount(orgA);
+
+      component['onToggle'](component['rows']()[0], true);
+      lastConfirmation().accept?.();
+      fixture.componentRef.setInput('githubOrg', orgB);
+      pending.next();
+      pending.complete();
+
+      expect(component['locked']()).toBe(false);
+
+      fixture.componentRef.setInput('githubOrg', orgA);
+      confirm.mockClear();
+      expect(component['locked']()).toBe(true);
+      component['onToggle'](component['rows']()[0], false);
+      expect(confirm).not.toHaveBeenCalled();
+      expect(unenforceGithubRepository).not.toHaveBeenCalled();
+
+      fixture.componentRef.setInput('githubOrg', organization({ repositories: [{ ...FREE, repositoryId: 'r-free', enforced: true }] }));
+      fixture.componentRef.setInput('listRevision', 1);
+      expect(component['locked']()).toBe(false);
+    });
+
+    it('stays locked when a list that was already loading lands during the write, until the reload after the write', () => {
+      const pending = new Subject<void>();
+      enforceGithubRepositories.mockReturnValueOnce(pending);
+      const { component, fixture } = mount(organization({ repositories: [FREE] }));
+
+      component['onToggle'](component['rows']()[0], true);
+      lastConfirmation().accept?.();
+      fixture.componentRef.setInput('githubOrg', organization({ repositories: [FREE] }));
+      fixture.componentRef.setInput('listRevision', 1);
+      pending.next();
+      pending.complete();
+
+      expect(component['locked']()).toBe(true);
+
+      fixture.componentRef.setInput('githubOrg', organization({ repositories: [{ ...FREE, repositoryId: 'r-free', enforced: true }] }));
+      fixture.componentRef.setInput('listRevision', 2);
+      expect(component['locked']()).toBe(false);
+    });
+
+    it('never sends an unenforce without a repository id, and asks for a reload instead', () => {
+      const pending = repo({ enforced: true, ownership: 'this-project', claGroupId: CLA_GROUP_ID });
+      const { component, changed } = mount(organization({ repositories: [pending] }));
+
+      component['onToggle'](component['rows']()[0], false);
+      lastConfirmation().accept?.();
+
+      expect(unenforceGithubRepository).not.toHaveBeenCalled();
+      expect(changed).toHaveBeenCalledTimes(1);
+      expect(component['locked']()).toBe(true);
+    });
+
+    it('unenforces by the id in the latest list when it lands while the confirmation is open', () => {
+      const pending = repo({ enforced: true, ownership: 'this-project', claGroupId: CLA_GROUP_ID });
+      const { component, fixture } = mount(organization({ repositories: [pending] }));
+
+      component['onToggle'](component['rows']()[0], false);
+      fixture.componentRef.setInput('githubOrg', organization({ repositories: [{ ...pending, repositoryId: 'r-fresh' }] }));
+      lastConfirmation().accept?.();
+
+      expect(unenforceGithubRepository).toHaveBeenCalledTimes(1);
+      expect(unenforceGithubRepository).toHaveBeenCalledWith(PROJECT_UID, 'r-fresh');
+    });
+
     it('sends nothing and rebuilds the rows when the confirmation is cancelled', () => {
       const { component } = mount();
       const before = component['rows']();
@@ -427,6 +519,30 @@ describe('ProjectGithubRepositoriesComponent (#6711)', () => {
       const { query } = await render(organization({ configureUrl: null }));
 
       expect(query('project-github-repos-configure')).toBeNull();
+    });
+
+    it('turns the header switch off as soon as the reloaded rows show the only repository unenforced', async () => {
+      const fixture = TestBed.createComponent(ProjectGithubRepositoriesComponent);
+      fixture.componentRef.setInput('projectUid', PROJECT_UID);
+      fixture.componentRef.setInput('projectName', 'Synthetic Project');
+      fixture.componentRef.setInput('claGroupId', CLA_GROUP_ID);
+      fixture.componentRef.setInput('githubOrg', organization({ repositories: [HERE] }));
+      fixture.componentRef.setInput('canEnforce', true);
+      const settle = async (): Promise<void> => {
+        fixture.detectChanges();
+        await fixture.whenStable();
+        fixture.detectChanges();
+      };
+      const header = (): HTMLInputElement | null =>
+        (fixture.nativeElement as HTMLElement).querySelector('[data-test="project-github-repos-enforce-all"] input');
+      await settle();
+      expect(header()?.checked).toBe(true);
+
+      const unenforced = { ...HERE, repositoryId: '', enforced: false, ownership: 'available' as const, claGroupId: null };
+      fixture.componentRef.setInput('githubOrg', organization({ repositories: [unenforced] }));
+      await settle();
+
+      expect(header()?.checked).toBe(false);
     });
 
     it('says the app is not installed, with no repository table', async () => {
