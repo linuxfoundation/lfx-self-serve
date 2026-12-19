@@ -6,6 +6,7 @@ import {
   REDDIT_TARGETING_READ_FAILURE_FALLBACK,
   REDDIT_TARGETING_UPDATE_CONFLICT_MESSAGE,
   REDDIT_TARGETING_UPDATE_OUTCOME_UNCONFIRMED,
+  REDDIT_TARGETING_UPDATE_VERSION_MISSING_MESSAGE,
 } from '@lfx-one/shared/constants/campaign-reddit-targeting-update.constants';
 import { describe, expect, it } from 'vitest';
 
@@ -22,9 +23,9 @@ describe('redditTargetingUpdateFailureOutcome', () => {
       { state: 'conflict', message: REDDIT_TARGETING_UPDATE_CONFLICT_MESSAGE },
     ],
     [
-      'a 428',
+      'a 428 as a definite failure, not a conflict',
       httpError(428, { error: 'If-Match required', code: 'PRECONDITION_REQUIRED' }),
-      { state: 'conflict', message: REDDIT_TARGETING_UPDATE_CONFLICT_MESSAGE },
+      { state: 'failed', message: REDDIT_TARGETING_UPDATE_VERSION_MISSING_MESSAGE },
     ],
     ["campaign-service's 400, verbatim", httpError(400, { error: 'unknown interest', code: 'BAD_REQUEST' }), { state: 'failed', message: 'unknown interest' }],
     ['a partially applied 503, verbatim', httpError(503, { error: PARTIAL, code: 'SERVICE_UNAVAILABLE' }), { state: 'unconfirmed', message: PARTIAL }],

@@ -368,16 +368,12 @@ export class OptimizationTabComponent implements OnInit {
    * and the row's other writes wait, as for a LinkedIn targeting change.
    */
   protected readonly redditTargetingPending = signal<Record<string, boolean>>({});
-  /** The last failed or unconfirmed Reddit targeting change per row, kept here so a list refresh that rebuilds the panel keeps it. */
-  protected readonly redditTargetingOutcome = signal<Partial<Record<string, RedditTargetingUpdateOutcome>>>({});
   /**
-   * The outcome each Reddit panel shows: the kept one, but a conflict only while its row is still conflicted, so it goes
-   * once Refresh campaigns has proved the row moved on.
+   * The last failed or unconfirmed Reddit targeting change per row, kept here so a list refresh that rebuilds the panel
+   * keeps it. A conflict lasts only while its row is conflicted: it is dropped wherever the row leaves
+   * `conflictedCampaignIds` (`dropRedditTargetingConflicts`), so it can never come back over a later hold reason (#7537).
    */
-  protected readonly redditTargetingOutcomes = computed<Partial<Record<string, RedditTargetingUpdateOutcome>>>(() => {
-    const conflicted = this.conflictedCampaignIds();
-    return Object.fromEntries(Object.entries(this.redditTargetingOutcome()).filter(([id, outcome]) => outcome?.state !== 'conflict' || conflicted.has(id)));
-  });
+  protected readonly redditTargetingOutcome = signal<Partial<Record<string, RedditTargetingUpdateOutcome>>>({});
   /** How many Reddit targeting changes have landed per row: the open panel reloads the live targeting when it moves. */
   protected readonly redditTargetingSaves = signal<Partial<Record<string, number>>>({});
   /**
@@ -2133,7 +2129,8 @@ export class OptimizationTabComponent implements OnInit {
 
   /**
    * Clears a Reddit row's kept outcome when its panel reloads the live targeting, except a conflict: a targeting read
-   * re-reads neither the row's status nor its validator, so only Refresh campaigns ends it (`redditTargetingOutcomes`).
+   * re-reads neither the row's status nor its validator, so only the row leaving the conflicted set ends it (Refresh
+   * campaigns, a released validator hold, or a complete list without the row; see `dropRedditTargetingConflicts`).
    */
   protected dismissRedditTargetingOutcome(campaignId: string): void {
     if (this.redditTargetingOutcome()[campaignId]?.state === 'conflict') {
@@ -2209,6 +2206,11 @@ export class OptimizationTabComponent implements OnInit {
           this.afterRowWriteSettled(id);
           if (result.etag) {
             this.toggledEtag.update((e) => ({ ...e, [id]: result.etag as string }));
+            // The status confirmed at that version goes with it, as on a toggle: another manager may have resumed or
+            // paused the campaign since this tab read it (#7537).
+            if (result.serviceStatus) {
+              this.toggledStatus.update((t) => ({ ...t, [id]: result.serviceStatus }));
+            }
             if (this.listReadInFlight) {
               this.etagsWrittenDuringRead.add(id);
             }
@@ -3658,6 +3660,7 @@ export class OptimizationTabComponent implements OnInit {
         // both successful and complete. Intersecting rather than deleting per id keeps this
         // total: any conflicted id absent from a trustworthy full list goes, however it got there.
         if (!this.campaignsPossiblyStale()) {
+          const unlisted = [...this.conflictedCampaignIds()].filter((id) => !(id in delivered));
           this.conflictedCampaignIds.update((ids) => {
             const stillListed = new Set<string>();
             for (const id of ids) {
@@ -3670,6 +3673,7 @@ export class OptimizationTabComponent implements OnInit {
             // it on every delivery.
             return stillListed.size === ids.size ? ids : stillListed;
           });
+          this.dropRedditTargetingConflicts(unlisted);
           // A held row that a complete list no longer carries is gone: nothing is left to hold.
           for (const id of [...this.validatorHolds.keys()]) {
             if (!(id in delivered)) {
@@ -3826,6 +3830,7 @@ export class OptimizationTabComponent implements OnInit {
     this.redditEntityOutcome.update((outcomes) => this.omitKeys(outcomes, redditEntityConflictOutcomes));
     const targetingConflictOutcomes = clearable.filter((id) => this.linkedInTargetingOutcome()[id]?.state === 'conflict');
     this.linkedInTargetingOutcome.update((outcomes) => this.omitKeys(outcomes, targetingConflictOutcomes));
+    this.dropRedditTargetingConflicts(clearable);
     const scheduleConflictOutcomes = clearable.filter((id) => this.scheduleOutcome()[id]?.state === 'conflict');
     this.scheduleOutcome.update((outcomes) => this.omitKeys(outcomes, scheduleConflictOutcomes));
   }
@@ -4365,6 +4370,20 @@ export class OptimizationTabComponent implements OnInit {
       next.delete(campaignId);
       return next;
     });
+    this.dropRedditTargetingConflicts([campaignId]);
+  }
+
+  /**
+   * Drops the kept Reddit targeting conflict of rows that just left `conflictedCampaignIds`; any other outcome stays, as
+   * for the other levers.
+   */
+  private dropRedditTargetingConflicts(campaignIds: string[]): void {
+    this.redditTargetingOutcome.update((o) =>
+      this.omitKeys(
+        o,
+        campaignIds.filter((id) => o[id]?.state === 'conflict')
+      )
+    );
   }
 
   /**
