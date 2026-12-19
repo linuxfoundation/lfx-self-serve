@@ -106,6 +106,7 @@ import {
 import { googleDemandGenAdGroupsRefusal, googleDemandGenAdsRefusal } from '@lfx-one/shared/utils/campaign-google-demand-gen-ad-groups.utils';
 import { googleDisplayAdGroupsRefusal } from '@lfx-one/shared/utils/campaign-google-display-ad-groups.utils';
 import { googleChannelSettingsFields, googleChannelSettingsRefusal } from '@lfx-one/shared/utils/campaign-google-channel-settings.utils';
+import { googleFrequencyCapField, googleFrequencyCapRefusal } from '@lfx-one/shared/utils/campaign-google-frequency-cap.utils';
 import {
   googleDisplayAudiencesCarried,
   googleDisplayAudiencesRefusal,
@@ -583,6 +584,7 @@ import {
   canUpdateRedditSchedule,
   canSearchGoogleGeoTargets,
   canSetGoogleGeoTargetType,
+  canSetGoogleFrequencyCap,
   canSetMetaAudienceTargeting,
   canSetMetaCallToAction,
   canSetMetaConversionEvent,
@@ -2013,6 +2015,17 @@ export class CampaignController {
         const geoTargetTypeRefused = googleGeoTargetTypeRefusal(body?.geoTargetType, canSetGoogleGeoTargetType());
         if (geoTargetTypeRefused !== null) {
           next(ServiceValidationError.forField('geoTargetType', geoTargetTypeRefused, { operation: 'campaign_create', service: 'campaign_controller' }));
+          return;
+        }
+      }
+
+      // The Display frequency cap (#7531), on the same terms: refused, never dropped, while this deployment cannot send
+      // it (dropping it would show the ads more often than asked), and a bad range, unit or channel refused by name, as
+      // campaign-service's preflight refuses it. The rules are table rows in `campaign-google-frequency-cap.utils.spec.ts`.
+      if (googleImplied) {
+        const frequencyCapRefused = googleFrequencyCapRefusal(body?.googleFrequencyCap, canSetGoogleFrequencyCap(), googleChannel);
+        if (frequencyCapRefused !== null) {
+          next(ServiceValidationError.forField('googleFrequencyCap', frequencyCapRefused, { operation: 'campaign_create', service: 'campaign_controller' }));
           return;
         }
       }
@@ -9531,6 +9544,8 @@ export class CampaignController {
         // Display optimized targeting and Performance Max final URL expansion (#7421): only `true`, only on
         // their own channel; omitted is today's behaviour.
         ...googleChannelSettingsFields(selectedChannels[0], body),
+        // The Display frequency cap (#7531): only on Display; `createCampaign` names every refusal first.
+        ...googleFrequencyCapField(selectedChannels[0], body?.googleFrequencyCap),
       };
     }
 
