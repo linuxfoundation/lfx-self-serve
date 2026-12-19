@@ -4255,7 +4255,9 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
   });
 
   /** #7525: the tab owns the Reddit write; the rules are table-tested in campaign-reddit-targeting-update.utils.spec.ts. */
-  it("sends a Reddit panel's change with its read ETag, then hands the panel the FRESH etag and a reload", () => {
+  it("sends a Reddit panel's change with its read ETag, then hands the panel the FRESH etag, the confirmed status and a reload", () => {
+    // Another manager paused the campaign since the list was read: the row adopts the status confirmed with the new ETag (#7537).
+    updateRedditCampaignTargeting.mockReturnValue(of({ campaignId: 'c-1', etag: '"4"', serviceStatus: 'paused' }));
     fixture.componentRef.setInput('redditTargetingUpdateEnabled', true);
     render([doc({ platform: 'reddit-ads' })]);
     (q('optimization-campaign-rd-targeting-edit-c-1') as HTMLButtonElement).click();
@@ -4274,6 +4276,7 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
     expect(form.rowEtag()).toBe('"4"');
     expect(form.savedCount()).toBe(1);
     expect(form.pending()).toBe(false);
+    expect(q('optimization-campaign-toggle-c-1')!.textContent).toContain('Resume');
     // Reddit's keyword revision fingerprints the whole ad-group targeting, so open keyword panels re-read it.
     expect(Object.values(TestBed.inject(CampaignKeywordTargetingService).settledWrites())).toEqual([1]);
   });
