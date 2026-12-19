@@ -27,8 +27,8 @@ export class RedditTargetingListsComponent {
   public readonly lookupEnabled = input<boolean>(false);
   public readonly projectSlug = input<string>('');
 
-  /** The labels of interests picked from the search this session: one added by id (a shared name) reads as its name. */
-  private readonly names = signal<Record<string, string>>({});
+  /** The labels of interests picked from the search, by id, so their chips read as names; the parent keeps them in the draft. */
+  public readonly names = model<Record<string, string>>({});
 
   /** Why the last typed entry was not added, or `null`. */
   protected readonly addError = signal<string | null>(null);

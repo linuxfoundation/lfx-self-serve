@@ -13,10 +13,13 @@ import {
 
 import {
   redditLocationOptionLabel,
+  redditLocationPickName,
   redditLocationSearchCountries,
   redditTargetingSearchChoices,
   redditTargetingSearchEmptyMessage,
   redditTargetingSearchFailure,
+  redditTargetingSearchNamesFromDraft,
+  redditTargetingSearchNamesHeld,
   redditTargetingSearchOptions,
   redditTargetingSearchQuery,
   redditTargetingSearchRefusal,
@@ -93,7 +96,21 @@ describe('redditTargetingSearchOptions', () => {
 });
 
 describe('redditTargetingSearchChoices', () => {
-  it('adds a location by its id, labelled with its name and kind', () => {
+  it('adds a location by its id, labelled with its name and kind, and its id too when another reads the same', () => {
+    expect(
+      redditTargetingSearchChoices('location', [
+        { id: 'US:4744709', name: 'Alexandria', kind: 'city', country: 'US' },
+        { id: 'US:4314550', name: 'alexandria', kind: 'city', country: 'US' },
+        { id: 'US-VA', name: 'Alexandria', kind: 'region', country: 'US' },
+      ])
+    ).toEqual([
+      { id: 'US:4744709', label: 'Alexandria · city (US:4744709)', entry: 'US:4744709' },
+      { id: 'US:4314550', label: 'alexandria · city (US:4314550)', entry: 'US:4314550' },
+      { id: 'US-VA', label: 'Alexandria · region', entry: 'US-VA' },
+    ]);
+  });
+
+  it('adds a single location by its id, labelled with its name and kind', () => {
     expect(redditTargetingSearchChoices('location', [{ id: '511', name: 'Washington DC', kind: 'dma', country: 'US' }])).toEqual([
       { id: '511', label: 'Washington DC · DMA', entry: '511' },
     ]);
@@ -146,5 +163,35 @@ describe('redditTargetingSearchFailure and redditTargetingSearchEmptyMessage', (
     [false, null, REDDIT_TARGETING_SEARCH_NO_MATCH_MESSAGE],
   ])('pending %s, failure %j reads %j', (pending, failure, expected) => {
     expect(redditTargetingSearchEmptyMessage(pending, failure)).toBe(expected);
+  });
+});
+
+describe('redditTargetingSearchNamesFromDraft', () => {
+  it.each<[string, unknown, Record<string, string> | undefined]>([
+    [
+      'an object, keeping string names under non-blank ids',
+      { 'US-CA': 'California · region', '': 'Blank', t5_1: 7, t5_2: ' ' },
+      { 'US-CA': 'California · region' },
+    ],
+    ['an array', ['US-CA'], undefined],
+    ['a string', 'US-CA', undefined],
+    ['nothing', undefined, undefined],
+  ])('reads %s', (_case, raw, expected) => {
+    expect(redditTargetingSearchNamesFromDraft(raw)).toEqual(expected);
+  });
+});
+
+describe('redditLocationPickName', () => {
+  it.each([
+    [{ id: 'US:1', label: 'Alexandria · city (US:1)', entry: 'US:1' }, 'Alexandria · city'],
+    [{ id: 'US-VA', label: 'Virginia · region', entry: 'US-VA' }, 'Virginia · region'],
+  ])('keeps %o as %s', (choice, expected) => {
+    expect(redditLocationPickName(choice)).toBe(expected);
+  });
+});
+
+describe('redditTargetingSearchNamesHeld', () => {
+  it('keeps the names of held ids only, never an inherited key', () => {
+    expect(redditTargetingSearchNamesHeld({ 'US-CA': 'California', 'US-TX': 'Texas' }, ['US-CA', 'toString'])).toEqual({ 'US-CA': 'California' });
   });
 });

@@ -6936,6 +6936,8 @@
                 [lookupEnabled]="redditTargetingLookupEnabled() === true"
                 [projectSlug]="activeFoundationSlug()"
                 [geoTargets]="redditEffectiveGeoTargets()"
+                [names]="redditTargetingSearchNames()"
+                (namesChange)="onRedditTargetingSearchNamesChange($event)"
                 (locationsChange)="onRedditSubCountryGeoChange($event)" />
             </div>
           }
@@ -6987,6 +6989,8 @@
                 [lists]="redditTargetingLists()"
                 [lookupEnabled]="redditTargetingLookupEnabled() === true"
                 [projectSlug]="activeFoundationSlug()"
+                [names]="redditTargetingSearchNames()"
+                (namesChange)="onRedditTargetingSearchNamesChange($event)"
                 (listsChange)="onRedditTargetingListsChange($event)" />
             </div>
           } @else {

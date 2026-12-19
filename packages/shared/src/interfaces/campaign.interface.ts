@@ -2235,6 +2235,11 @@ export interface CampaignImplementationDraft {
    */
   redditSubCountryGeoTargets?: string[];
   /**
+   * The names of the Reddit locations and interests picked from the search (D24), by the id the draft holds, so a restored
+   * chip reads as a name. Carried only for ids still held.
+   */
+  redditTargetingSearchNames?: Record<string, string>;
+  /**
    * The Reddit target cost or cost cap (D11). Kept whatever the capability says, and carried only once a strategy is
    * chosen; only the REQUEST is gated on the capability.
    */
@@ -5136,6 +5141,7 @@ export type RedditDraftSnapshot = Pick<
   | 'redditExcludedSubreddits'
   | 'redditExcludedGeoTargets'
   | 'redditSubCountryGeoTargets'
+  | 'redditTargetingSearchNames'
   | 'redditBidStrategy'
   | 'redditDemographics'
   | 'redditEditedSubreddits'
@@ -5173,6 +5179,8 @@ export interface RedditDraftState {
   targetingExclusions: RedditTargetingExclusionsDraft;
   /** The regions, cities and DMAs to target (#6108 row 7), kept whatever the capability says. */
   subCountryGeoTargets: string[];
+  /** The names of the locations and interests picked from the search (D24), by id. */
+  targetingSearchNames: Record<string, string>;
   /** The gender, languages and schedule (#6108 row 9), kept whatever the capability says. */
   demographics: RedditDemographicsDraft;
   /** The target cost or cost cap (D11), kept whatever the capability says. */
@@ -5211,6 +5219,8 @@ export interface RedditDraftRestore {
   targetingExclusions?: RedditTargetingExclusionsDraft;
   /** The regions, cities and DMAs (#6108 row 7); absent when the draft carries none. */
   subCountryGeoTargets?: string[];
+  /** The picked locations' and interests' names (D24); absent when the draft carries none. */
+  targetingSearchNames?: Record<string, string>;
   /** The gender, languages and schedule (#6108 row 9); absent when the draft carries none. */
   demographics?: RedditDemographicsDraft;
   /** The target cost or cost cap (D11); absent when the draft carries none. */
@@ -5251,6 +5261,8 @@ export interface RedditBriefReset extends RedditBriefSeed {
   customAudiences: RedditCustomAudiencesDraft;
   targetingExclusions: RedditTargetingExclusionsDraft;
   subCountryGeoTargets: string[];
+  /** No picked names (D24). */
+  targetingSearchNames: Record<string, string>;
   /** Every gender, every language, any time (#6108 row 9). */
   demographics: RedditDemographicsDraft;
   /** No target cost or cost cap (D11). */

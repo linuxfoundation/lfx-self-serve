@@ -3077,6 +3077,8 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly redditTargetingExclusions = signal<RedditTargetingExclusionsDraft>(redditBriefReset().targetingExclusions);
   /** The Reddit regions, cities and DMAs to target (#6108 row 7), kept whatever the capability says; only the request is gated. */
   protected readonly redditSubCountryGeoTargets = signal<string[]>(redditBriefReset().subCountryGeoTargets);
+  /** The names of the Reddit locations and interests picked from the search (D24), by id, kept in the draft for their chips. */
+  protected readonly redditTargetingSearchNames = signal<Record<string, string>>(redditBriefReset().targetingSearchNames);
   /** The geo targets a Reddit create sends: each location's country dropped while the locations are sent (`redditGeoTargetsBesideSubCountry`). */
   protected readonly redditSentGeoTargets = computed<string[]>(() =>
     redditGeoTargetsBesideSubCountry(this.redditEffectiveGeoTargets(), this.redditSubCountryGeoTargets(), this.redditSubCountryGeoEnabled())
@@ -7586,6 +7588,12 @@ export class ImplementationTabComponent implements OnInit {
   /** The regions, cities and DMAs, kept in the draft (#6108 row 7). */
   protected onRedditSubCountryGeoChange(locations: string[]): void {
     this.redditSubCountryGeoTargets.set(locations);
+    this.emitDraft();
+  }
+
+  /** The names of the locations and interests picked from the search (D24), kept in the draft. */
+  protected onRedditTargetingSearchNamesChange(names: Record<string, string>): void {
+    this.redditTargetingSearchNames.set(names);
     this.emitDraft();
   }
 
@@ -12516,6 +12524,7 @@ export class ImplementationTabComponent implements OnInit {
     if (redditRestore.customAudiences !== undefined) this.redditCustomAudiences.set(redditRestore.customAudiences);
     if (redditRestore.targetingExclusions !== undefined) this.redditTargetingExclusions.set(redditRestore.targetingExclusions);
     if (redditRestore.subCountryGeoTargets !== undefined) this.redditSubCountryGeoTargets.set(redditRestore.subCountryGeoTargets);
+    if (redditRestore.targetingSearchNames !== undefined) this.redditTargetingSearchNames.set(redditRestore.targetingSearchNames);
     if (redditRestore.bidStrategy !== undefined) this.redditBidStrategy.set(redditRestore.bidStrategy);
     if (redditRestore.demographics !== undefined) this.redditDemographics.set(redditRestore.demographics);
     if (redditRestore.delivery !== undefined) this.redditDelivery.set(redditRestore.delivery);
@@ -13276,6 +13285,7 @@ export class ImplementationTabComponent implements OnInit {
         customAudiences: this.redditCustomAudiences(),
         targetingExclusions: this.redditTargetingExclusions(),
         subCountryGeoTargets: this.redditSubCountryGeoTargets(),
+        targetingSearchNames: this.redditTargetingSearchNames(),
         bidStrategy: this.redditBidStrategy(),
         demographics: this.redditDemographics(),
         editedTargetingLists: this.redditEditedTargetingLists(),
@@ -13345,6 +13355,7 @@ export class ImplementationTabComponent implements OnInit {
     this.redditCustomAudiences.set(redditReset.customAudiences);
     this.redditTargetingExclusions.set(redditReset.targetingExclusions);
     this.redditSubCountryGeoTargets.set(redditReset.subCountryGeoTargets);
+    this.redditTargetingSearchNames.set(redditReset.targetingSearchNames);
     this.redditBidStrategy.set(redditReset.bidStrategy);
     this.redditDemographics.set(redditReset.demographics);
     this.redditDelivery.set(redditReset.delivery);

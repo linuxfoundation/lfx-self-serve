@@ -93,12 +93,18 @@ export function redditTargetingSearchOptions(
 /**
  * The popup rows for an answer, each with what a pick adds: always the option's id, which the create takes as-is
  * (campaign-service refuses an interest name another interest shares, and a pair can straddle the list's cut-off).
- * A location reads as its name and kind (`Virginia · region`); an interest as its name, with its id when another
- * option here shares that name ignoring case.
+ * A location reads as its name and kind (`Virginia · region`), an interest as its name; either with its id too when
+ * another option here reads the same, ignoring case.
  */
 export function redditTargetingSearchChoices(type: RedditTargetingSearchType, options: readonly RedditTargetingSearchOption[]): RedditTargetingSearchChoice[] {
   if (type === 'location') {
-    return options.map((option) => ({ id: option.id, label: redditLocationOptionLabel(option), entry: option.id }));
+    const labels = new Map<string, number>();
+    for (const option of options)
+      labels.set(redditLocationOptionLabel(option).toLowerCase(), (labels.get(redditLocationOptionLabel(option).toLowerCase()) ?? 0) + 1);
+    return options.map((option) => {
+      const label = redditLocationOptionLabel(option);
+      return { id: option.id, label: (labels.get(label.toLowerCase()) ?? 0) > 1 ? `${label} (${option.id})` : label, entry: option.id };
+    });
   }
   const names = new Map<string, number>();
   for (const option of options) names.set(option.name.toLowerCase(), (names.get(option.name.toLowerCase()) ?? 0) + 1);
@@ -140,4 +146,29 @@ export function redditTargetingSearchEmptyMessage(pending: boolean, failure: str
 /** The hint under a truncated answer, or `null`. */
 export function redditTargetingSearchTruncatedHint(truncated: boolean): string | null {
   return truncated ? REDDIT_TARGETING_SEARCH_TRUNCATED_MESSAGE : null;
+}
+
+/** The picked names a draft carries (D24) when they are an object, keeping only non-blank string names under non-blank ids. */
+export function redditTargetingSearchNamesFromDraft(raw: unknown): Record<string, string> | undefined {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [id, name] of Object.entries(raw)) {
+    if (id.trim() !== '' && typeof name === 'string' && name.trim() !== '') out[id] = name;
+  }
+  return out;
+}
+
+/** The picked names for the ids still held, so a removed pick's name leaves the draft with it. */
+export function redditTargetingSearchNamesHeld(names: Readonly<Record<string, string>>, held: readonly string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const id of held) {
+    if (Object.hasOwn(names, id)) out[id] = names[id];
+  }
+  return out;
+}
+
+/** The name a picked location keeps for its chip: its row's label without the id a same-named row added, since the chip shows the id. */
+export function redditLocationPickName(choice: RedditTargetingSearchChoice): string {
+  const suffix = ` (${choice.id})`;
+  return choice.label.endsWith(suffix) ? choice.label.slice(0, -suffix.length) : choice.label;
 }

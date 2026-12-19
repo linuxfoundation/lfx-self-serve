@@ -4,7 +4,13 @@
 import { Component, computed, input, model, signal, Signal } from '@angular/core';
 import { REDDIT_MAX_SUBCOUNTRY_GEO_TARGETS } from '@lfx-one/shared/constants';
 import type { MetaCustomAudienceChipView, RedditTargetingSearchChoice } from '@lfx-one/shared/interfaces';
-import { redditLocationSearchCountries, redditSubCountryGeoAddRefusal, redditSubCountryGeoEntry, redditSubCountryGeoLabel } from '@lfx-one/shared/utils';
+import {
+  redditLocationPickName,
+  redditLocationSearchCountries,
+  redditSubCountryGeoAddRefusal,
+  redditSubCountryGeoEntry,
+  redditSubCountryGeoLabel,
+} from '@lfx-one/shared/utils';
 import { UiComboboxComponent } from '@shared/uikit/combobox/combobox.component';
 
 import { RedditTargetingSearchComponent } from '../reddit-targeting-search/reddit-targeting-search.component';
@@ -43,8 +49,8 @@ export class RedditSubCountryGeoComponent {
     const countries = this.countries();
     return picked !== null && countries.includes(picked) ? picked : (countries[0] ?? null);
   });
-  /** The names of locations picked from the search this session, so their chips read as names, not ids. */
-  private readonly names = signal<Record<string, string>>({});
+  /** The names of locations picked from the search, by id, so their chips read as names; the parent keeps them in the draft. */
+  public readonly names = model<Record<string, string>>({});
 
   /** Why the last typed id was not added, or `null`. */
   protected readonly addError = signal<string | null>(null);
@@ -63,7 +69,7 @@ export class RedditSubCountryGeoComponent {
 
   /** Adds a location picked from the search under the same rules, keeping its name for the chip. */
   protected onPick(choice: RedditTargetingSearchChoice): void {
-    if (this.add(choice.entry)) this.names.update((names) => ({ ...names, [choice.entry]: choice.label }));
+    if (this.add(choice.entry)) this.names.update((names) => ({ ...names, [choice.entry]: redditLocationPickName(choice) }));
   }
 
   protected onCountry(country: string): void {
