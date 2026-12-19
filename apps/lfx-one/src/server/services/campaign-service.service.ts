@@ -51,7 +51,7 @@ import {
   LINKEDIN_AD_ACCOUNT_ID_PATTERN,
   CAMPAIGN_BRIEF_STORED_COPY_FIELDS,
   CAMPAIGN_BRIEF_TYPED_COPY,
-  LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED,
+  LINKEDIN_SCHEDULE_UPDATE_PLATFORM,
   REDDIT_TARGETING_SEARCH_LIMIT,
 } from '@lfx-one/shared/constants';
 import { encodePathSegment } from '../helpers/url-validation';
@@ -65,6 +65,7 @@ import { metaTargetingSearchAllowed } from '@lfx-one/shared/utils/campaign-meta-
 import { canonicalHttpUrl } from '@lfx-one/shared/utils/url.utils';
 import { restoreGoogleStructuredSnippets } from '@lfx-one/shared/utils/campaign-google-extensions.utils';
 import { isCreativeAssetRole } from '@lfx-one/shared/utils/campaign-creative-asset-role.utils';
+import { campaignScheduleUpdateCopy } from '@lfx-one/shared/utils/campaign-schedule-update.utils';
 import {
   briefMergeRefusal,
   briefPlatformOverlap,
@@ -1373,6 +1374,15 @@ export function canUpdateLinkedInSchedule(): boolean {
 }
 
 /**
+ * Whether a live Reddit campaign's end date may be changed from the Optimize tab (#7515):
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SCHEDULE_UPDATE`, which follows campaign-service's own
+ * `REDDIT_SCHEDULE_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#903). No create-path condition.
+ */
+export function canUpdateRedditSchedule(): boolean {
+  return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditScheduleUpdate);
+}
+
+/**
  * Whether a live Reddit campaign's keyword-targeting panel on Optimize offers **Add keywords** (#7495):
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_KEYWORD_ADD`, which follows campaign-service's own `REDDIT_KEYWORD_ADD_ENABLED`
  * (cs#891). No create-path condition: the lever addresses a campaign-service row by UUID.
@@ -1754,6 +1764,7 @@ export class CampaignServiceClient {
         linkedInEngagementEnabled: canSetLinkedInEngagement(),
         linkedInLocationFacetEnabled: canSetLinkedInLocationFacet(),
         linkedInScheduleUpdateEnabled: canUpdateLinkedInSchedule(),
+        redditScheduleUpdateEnabled: canUpdateRedditSchedule(),
         redditKeywordAddEnabled: canAddRedditKeywords(),
         microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
         biddingEnabled: canCreateWithBidding(),
@@ -1884,6 +1895,7 @@ export class CampaignServiceClient {
       linkedInEngagementEnabled: canSetLinkedInEngagement(),
       linkedInLocationFacetEnabled: canSetLinkedInLocationFacet(),
       linkedInScheduleUpdateEnabled: canUpdateLinkedInSchedule(),
+      redditScheduleUpdateEnabled: canUpdateRedditSchedule(),
       redditKeywordAddEnabled: canAddRedditKeywords(),
       microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
       biddingEnabled: canCreateWithBidding(),
@@ -3166,16 +3178,19 @@ export class CampaignServiceClient {
   }
 
   /**
-   * Change a live LinkedIn campaign's END DATE (`update-campaign-schedule`, linuxfoundation/lfx-v2-campaign-service#877,
-   * LinkedIn brief row L20), then campaign-service records it on the row.
+   * Change a live LinkedIn or Reddit campaign's END DATE (`update-campaign-schedule`; LinkedIn brief row L20,
+   * linuxfoundation/lfx-v2-campaign-service#877; Reddit, #903), then campaign-service records it on the row.
    *
-   * The bid change's sibling, with the same wire facts: a DISPATCHING write that campaign-service sends to LinkedIn first
-   * and persists only once LinkedIn confirms, `If-Match` required (428 missing, 412 stale), and the fresh ETag taken off
-   * the response header. `end_date` is `YYYY-MM-DD`; the campaign runs through 23:59:59.999 UTC of that day.
+   * The bid change's sibling, with the same wire facts: a DISPATCHING write that campaign-service sends to the platform
+   * first and persists only once the platform confirms, `If-Match` required (428 missing, 412 stale), and the fresh ETag taken off
+   * the response header. `end_date` is `YYYY-MM-DD`; a LinkedIn campaign runs through 23:59:59.999 UTC of that day, and
+   * a Reddit campaign (and every ad group it recorded) stops at 00:00 UTC of it. `params.platform` is not sent:
+   * campaign-service routes by the row's own platform. It only picks the unconfirmed wording.
    *
-   * Upstream owns every refusal (its `LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED` gate, a past date or one not after the start,
-   * the lifetime floor, an ended, archived, adopted or daily-capped lifetime campaign) and its message passes through
-   * untouched. A failure nobody answered is rewritten as `LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED`, as for the bid.
+   * Upstream owns every refusal (its per-platform gates `LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED` and
+   * `REDDIT_SCHEDULE_UPDATE_ENABLED`, a past date or one not after the start, each platform's lifetime floor, an ended,
+   * archived, adopted or daily-capped lifetime campaign) and its message passes through
+   * untouched. A failure nobody answered is rewritten as the platform's `outcomeUnconfirmed`, as for the bid.
    */
   public async updateCampaignSchedule(req: Request, params: LinkedInScheduleUpdateParams): Promise<CampaignServiceCampaign> {
     const path =
@@ -3202,7 +3217,8 @@ export class CampaignServiceClient {
       );
       return { ...response.data, etag: readEtag(response) ?? response.data.etag };
     } catch (error) {
-      throw asUnconfirmedWriteFailure(error, 'update_campaign_schedule', LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED);
+      const unconfirmed = campaignScheduleUpdateCopy(params.platform ?? LINKEDIN_SCHEDULE_UPDATE_PLATFORM).outcomeUnconfirmed;
+      throw asUnconfirmedWriteFailure(error, 'update_campaign_schedule', unconfirmed);
     }
   }
 

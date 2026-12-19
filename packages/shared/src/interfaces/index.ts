@@ -51,6 +51,7 @@ export * from './campaign-survey-audience.interface';
 export * from './campaign-optimize.interface';
 export * from './campaign-keyword-history.interface';
 export * from './campaign-linkedin-schedule.interface';
+export * from './campaign-schedule-update.interface';
 
 // Permissions interfaces
 export * from './permissions.interface';

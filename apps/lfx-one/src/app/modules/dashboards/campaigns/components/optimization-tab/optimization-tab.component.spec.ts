@@ -4090,11 +4090,37 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
     form.submitEndDate.emit({ endDate: '2099-03-31' });
     fixture.detectChanges();
 
-    expect(updateCampaignSchedule).toHaveBeenCalledWith({ projectSlug: 'tlf', briefId: 'b-1', campaignId: 'c-1', endDate: '2099-03-31', etag: '"3"' });
+    expect(updateCampaignSchedule).toHaveBeenCalledWith({
+      projectSlug: 'tlf',
+      briefId: 'b-1',
+      campaignId: 'c-1',
+      endDate: '2099-03-31',
+      etag: '"3"',
+      platform: 'linkedin-ads',
+    });
     expect(q('optimization-campaign-li-end-date-form-c-1')).toBeNull();
 
     changeBid(2);
     expect(updateCampaignBid).toHaveBeenLastCalledWith(expect.objectContaining({ etag: '"4"' }));
+  });
+
+  /** #7515: Reddit rows behind their own flag; the Reddit date rule is table-tested in campaign-schedule-update.utils.spec.ts. */
+  it("offers Change end date on Reddit rows behind Reddit's own flag, and sends the Reddit platform to the panel and request", () => {
+    fixture.componentRef.setInput('linkedInScheduleUpdateEnabled', true);
+    render([doc({ platform: 'reddit-ads' })]);
+    expect(q('optimization-campaign-rd-end-date-edit-c-1')).toBeNull();
+
+    fixture.componentRef.setInput('redditScheduleUpdateEnabled', true);
+    fixture.detectChanges();
+    (q('optimization-campaign-rd-end-date-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const form = fixture.debugElement.query(By.directive(LinkedInEndDateFormComponent)).componentInstance as LinkedInEndDateFormComponent;
+    expect(form.platform()).toBe('reddit-ads');
+    form.submitEndDate.emit({ endDate: '2099-04-01' });
+    fixture.detectChanges();
+
+    expect(updateCampaignSchedule).toHaveBeenCalledWith(expect.objectContaining({ campaignId: 'c-1', endDate: '2099-04-01', platform: 'reddit-ads' }));
+    expect(q('optimization-campaign-rd-end-date-form-c-1')).toBeNull();
   });
 
   it('names an end-date change in flight as another change, not an ad set change, on the budget editor', () => {

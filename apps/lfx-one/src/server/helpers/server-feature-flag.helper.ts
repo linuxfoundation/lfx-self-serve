@@ -854,6 +854,18 @@ export enum ServerFeatureFlag {
   CampaignServiceLinkedInScheduleUpdate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE',
 
   /**
+   * Reddit end-date change on Optimize (#7515): the same `PATCH /api/campaigns/:campaignId/schedule` for a request whose
+   * `platform` is `reddit-ads`, proxied to the Reddit arm of campaign-service's `update-campaign-schedule`
+   * (linuxfoundation/lfx-v2-campaign-service#903), and the **Change end date** control on Reddit rows of the Optimize tab.
+   *
+   * REQUIRES campaign-service with #903 DEPLOYED with `REDDIT_SCHEDULE_UPDATE_ENABLED` on, since campaign-service answers
+   * every Reddit change with a 400 naming that flag otherwise. Off (the default), the route answers 404 for a Reddit
+   * change and the control is hidden on Reddit rows; LinkedIn's flag alone governs LinkedIn rows. A write lever, not a
+   * create field, so flipping it back strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceRedditScheduleUpdate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SCHEDULE_UPDATE',
+
+  /**
    * Reddit keyword add on Optimize (#7495): `POST /api/campaigns/:campaignId/keyword-targeting/additions`, proxied to
    * campaign-service's `add-keyword-targeting` (linuxfoundation/lfx-v2-campaign-service#891), and the **Add keywords**
    * control in a Reddit row's keyword-targeting panel.

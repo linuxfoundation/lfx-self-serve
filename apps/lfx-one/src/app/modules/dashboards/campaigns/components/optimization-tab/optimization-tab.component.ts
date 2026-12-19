@@ -124,10 +124,8 @@ import {
   TOGGLEABLE_CAMPAIGN_PLATFORMS,
   campaignResumeAdoptedReason,
   campaignToggleAction,
-  LINKEDIN_SCHEDULE_UPDATE_CONFLICT_MESSAGE,
   LINKEDIN_SCHEDULE_UPDATE_NOT_INDEXED_MESSAGE,
   LINKEDIN_SCHEDULE_UPDATE_NOT_OFFERED_MESSAGE,
-  LINKEDIN_SCHEDULE_UPDATE_PLATFORM,
   LINKEDIN_TARGETING_UPDATE_CONFLICT_MESSAGE,
   LINKEDIN_TARGETING_UPDATE_FAILURE_FALLBACK,
   LINKEDIN_TARGETING_UPDATE_PLATFORM,
@@ -145,8 +143,10 @@ import {
   isGoogleDisplayTableCampaign,
   keywordActionKey,
   keywordIdentityKey,
+  campaignScheduleUpdateCopy,
+  campaignScheduleUpdatePlatform,
+  campaignScheduleUpdateUnavailableReason,
   linkedInScheduleUpdateBlockedReason,
-  linkedInScheduleUpdateUnavailableReason,
   linkedInTargetingUpdateBlockedReason,
   linkedInTargetingUpdatePayload,
   linkedInTargetingUpdateUnavailableReason,
@@ -307,6 +307,11 @@ export class OptimizationTabComponent implements OnInit {
    * answers 404 while its flag is off.
    */
   public readonly linkedInScheduleUpdateEnabled = input(false);
+  /**
+   * Whether Reddit rows offer **Change end date** (`CampaignListResult.redditScheduleUpdateEnabled`, #7515): the BFF
+   * answers 404 for a Reddit end-date change while its flag is off.
+   */
+  public readonly redditScheduleUpdateEnabled = input(false);
   /** Whether a Reddit row's keyword-targeting panel offers **Add keywords** (`CampaignListResult.redditKeywordAddEnabled`, #7495). */
   public readonly redditKeywordAddEnabled = input(false);
 
@@ -372,19 +377,19 @@ export class OptimizationTabComponent implements OnInit {
   protected readonly confirmedBid = signal<Partial<Record<string, CampaignConfirmedBid>>>({});
 
   /**
-   * LinkedIn end-date state, per campaign id (#7462): the targeting change's sibling write on the same row, sharing its
-   * validator (`toggledEtag`), its 412 handling and its one-write-at-a-time rule.
+   * End-date state of LinkedIn (#7462) and Reddit (#7515) rows, per campaign id: the targeting change's sibling write on
+   * the same row, sharing its validator (`toggledEtag`), its 412 handling and its one-write-at-a-time rule.
    */
-  protected readonly linkedInScheduleEditorOpen = signal<Record<string, boolean>>({});
-  protected readonly linkedInSchedulePending = signal<Record<string, boolean>>({});
+  protected readonly scheduleEditorOpen = signal<Record<string, boolean>>({});
+  protected readonly schedulePending = signal<Record<string, boolean>>({});
   /** The last non-success end-date outcome per row; cleared when a new change is dispatched. */
-  protected readonly linkedInScheduleOutcome = signal<Partial<Record<string, LinkedInScheduleUpdateOutcome>>>({});
+  protected readonly scheduleOutcome = signal<Partial<Record<string, LinkedInScheduleUpdateOutcome>>>({});
   /**
    * The end date of the row's last UNCONFIRMED change, kept here rather than in the panel so it survives a close and
    * reopen: re-sending it is a retry, which the panel lets through even once the date has passed (campaign-service then
-   * records the end LinkedIn already holds without writing).
+   * records the end the platform already holds without writing).
    */
-  protected readonly linkedInScheduleRetryDate = signal<Partial<Record<string, string>>>({});
+  protected readonly scheduleRetryDate = signal<Partial<Record<string, string>>>({});
 
   /**
    * LinkedIn targeting-change state, per campaign id (#7404): the bid editor's sibling write on the same row, sharing
@@ -515,7 +520,7 @@ export class OptimizationTabComponent implements OnInit {
     const bidPending = this.bidPending();
     const adSetPending = this.adSetPending();
     const linkedInTargetingPending = this.linkedInTargetingPending();
-    const linkedInSchedulePending = this.linkedInSchedulePending();
+    const schedulePending = this.schedulePending();
     const rows = this.campaignRows();
     if (rows === null) {
       return '';
@@ -541,7 +546,7 @@ export class OptimizationTabComponent implements OnInit {
       if (linkedInTargetingPending[row.campaign.id]) {
         working.push(`Changing the targeting of ${row.campaign.campaign_name}`);
       }
-      if (linkedInSchedulePending[row.campaign.id]) {
+      if (schedulePending[row.campaign.id]) {
         working.push(`Changing the end date of ${row.campaign.campaign_name}`);
       }
     }
@@ -825,8 +830,8 @@ export class OptimizationTabComponent implements OnInit {
     const adSetPending = this.adSetPending();
     const linkedInTargetingPending = this.linkedInTargetingPending();
     const linkedInTargetingEnabled = this.linkedInTargetingEnabled();
-    const linkedInSchedulePending = this.linkedInSchedulePending();
-    const linkedInScheduleEnabled = this.linkedInScheduleUpdateEnabled();
+    const schedulePending = this.schedulePending();
+    const scheduleFlags = { linkedIn: this.linkedInScheduleUpdateEnabled(), reddit: this.redditScheduleUpdateEnabled() };
     const deploymentDisabled = !this.statusToggleEnabled();
     return rows.map((campaign) => {
       // Normalized HERE, once, rather than inside each consumer. `status` feeds three of them —
@@ -880,11 +885,12 @@ export class OptimizationTabComponent implements OnInit {
       const adSetsOffered = campaign.platform === META_AD_SETS_CAMPAIGN_PLATFORM;
       const adSetsUnavailableReason = adSetsOffered ? this.adSetsUnavailableReasonFor(campaign, status) : '';
       const adSetBusy = adSetPending[campaign.id] !== undefined;
-      // One flag for "another LinkedIn lever is out on this row": targeting or end date, each blocking the other writes.
-      const linkedInScheduleBusy = !!linkedInSchedulePending[campaign.id];
-      const linkedInTargetingBusy = !!linkedInTargetingPending[campaign.id] || linkedInScheduleBusy;
-      const linkedInScheduleOffered = linkedInScheduleEnabled && campaign.platform === LINKEDIN_SCHEDULE_UPDATE_PLATFORM;
-      const linkedInScheduleUnavailableReason = linkedInScheduleOffered ? linkedInScheduleUpdateUnavailableReason(campaign, status) : '';
+      // One flag for "another targeting or end-date lever is out on this row" (LinkedIn targeting, or a LinkedIn or Reddit
+      // end date), each blocking the other writes.
+      const scheduleBusy = !!schedulePending[campaign.id];
+      const linkedInTargetingBusy = !!linkedInTargetingPending[campaign.id] || scheduleBusy;
+      const schedulePlatform = campaignScheduleUpdatePlatform(campaign.platform, scheduleFlags);
+      const scheduleUnavailableReason = schedulePlatform === null ? '' : campaignScheduleUpdateUnavailableReason(schedulePlatform, campaign, status);
       const linkedInTargetingOffered = linkedInTargetingEnabled && campaign.platform === LINKEDIN_TARGETING_UPDATE_PLATFORM;
       const linkedInTargetingUnavailableReason = linkedInTargetingOffered ? linkedInTargetingUpdateUnavailableReason(campaign, status) : '';
       const keywordTargetingOffered = typeof campaign.platform === 'string' && KEYWORD_TARGETING_CAMPAIGN_PLATFORMS.has(campaign.platform);
@@ -949,11 +955,12 @@ export class OptimizationTabComponent implements OnInit {
         latestEtag: latestEtags[campaign.id] ?? campaign.etag,
         linkedInTargetingBlockedReason: linkedInTargetingUpdateBlockedReason(
           conflicted,
-          pendingDirection !== undefined || !!budgetPending[campaign.id] || !!bidPending[campaign.id] || adSetBusy || linkedInScheduleBusy
+          pendingDirection !== undefined || !!budgetPending[campaign.id] || !!bidPending[campaign.id] || adSetBusy || scheduleBusy
         ),
-        linkedInScheduleOffered,
-        linkedInScheduleUnavailableReason,
-        linkedInScheduleBlockedReason: linkedInScheduleUpdateBlockedReason(
+        schedulePlatform,
+        scheduleDomKey: schedulePlatform === null ? '' : campaignScheduleUpdateCopy(schedulePlatform).domKey,
+        scheduleUnavailableReason,
+        scheduleBlockedReason: linkedInScheduleUpdateBlockedReason(
           conflicted,
           pendingDirection !== undefined || !!budgetPending[campaign.id] || !!bidPending[campaign.id] || adSetBusy || !!linkedInTargetingPending[campaign.id]
         ),
@@ -1926,88 +1933,93 @@ export class OptimizationTabComponent implements OnInit {
       });
   }
 
-  /** Opens or closes one LinkedIn row's end-date panel (#7462). A change in flight keeps it open. */
-  protected toggleLinkedInScheduleEditor(row: CampaignRow): void {
+  /** Opens or closes one LinkedIn or Reddit row's end-date panel (#7462, #7515). A change in flight keeps it open. */
+  protected toggleScheduleEditor(row: CampaignRow): void {
     const id = row.campaign.id;
-    if (this.linkedInSchedulePending()[id]) {
+    if (this.schedulePending()[id]) {
       return;
     }
-    if (this.linkedInScheduleEditorOpen()[id]) {
-      this.linkedInScheduleEditorOpen.update((open) => this.omitKeys(open, [id]));
+    if (this.scheduleEditorOpen()[id]) {
+      this.scheduleEditorOpen.update((open) => this.omitKeys(open, [id]));
       return;
     }
-    if (!row.linkedInScheduleOffered || row.linkedInScheduleUnavailableReason !== '') {
+    if (row.schedulePlatform === null || row.scheduleUnavailableReason !== '') {
       return;
     }
-    this.linkedInScheduleEditorOpen.update((open) => ({ ...open, [id]: true }));
+    this.scheduleEditorOpen.update((open) => ({ ...open, [id]: true }));
   }
 
   /** The panel's Cancel: closes it and returns focus to the row's disclosure button. */
-  protected cancelLinkedInScheduleEditor(campaignId: string): void {
-    if (this.linkedInSchedulePending()[campaignId]) {
+  protected cancelScheduleEditor(row: CampaignRow): void {
+    const campaignId = row.campaign.id;
+    if (this.schedulePending()[campaignId]) {
       return;
     }
-    this.returnFocusToDisclosure(`campaign-li-end-date-edit-${campaignId}`, `campaign-li-end-date-panel-${campaignId}`);
-    this.linkedInScheduleEditorOpen.update((open) => this.omitKeys(open, [campaignId]));
+    const key = row.scheduleDomKey;
+    this.returnFocusToDisclosure(`campaign-${key}-end-date-edit-${campaignId}`, `campaign-${key}-end-date-panel-${campaignId}`);
+    this.scheduleEditorOpen.update((open) => this.omitKeys(open, [campaignId]));
   }
 
   /**
-   * Changes a LinkedIn campaign's end date (#7462), built like the targeting change on the same row state: the row's
-   * freshest validator goes as If-Match, the fresh one comes back into `toggledEtag`, a 412 marks the row conflicted, and
-   * a response that outlives its (project, brief) writes nothing but the toast.
+   * Changes a LinkedIn (#7462) or Reddit (#7515) campaign's end date, built like the targeting change on the same row
+   * state: the row's freshest validator goes as If-Match, the fresh one comes back into `toggledEtag`, a 412 marks the
+   * row conflicted, and a response that outlives its (project, brief) writes nothing but the toast.
    */
-  protected changeLinkedInSchedule(row: CampaignRow, change: LinkedInScheduleUpdateChange): void {
+  protected changeSchedule(row: CampaignRow, change: LinkedInScheduleUpdateChange): void {
     const campaign = row.campaign;
     const id = campaign.id;
     if (this.rowWriteInFlight(id)) {
       return;
     }
-    if (!row.linkedInScheduleOffered || row.linkedInScheduleUnavailableReason !== '') {
-      this.linkedInScheduleOutcome.update((o) => ({
+    const platform = row.schedulePlatform;
+    if (platform === null || row.scheduleUnavailableReason !== '') {
+      this.scheduleOutcome.update((o) => ({
         ...o,
-        [id]: { state: 'failed', message: row.linkedInScheduleUnavailableReason || LINKEDIN_SCHEDULE_UPDATE_NOT_OFFERED_MESSAGE },
+        [id]: { state: 'failed', message: row.scheduleUnavailableReason || LINKEDIN_SCHEDULE_UPDATE_NOT_OFFERED_MESSAGE },
       }));
       return;
     }
+    const copy = campaignScheduleUpdateCopy(platform);
+    const key = row.scheduleDomKey;
     if (row.conflicted) {
-      this.linkedInScheduleOutcome.update((o) => ({ ...o, [id]: { state: 'conflict', message: LINKEDIN_SCHEDULE_UPDATE_CONFLICT_MESSAGE } }));
+      this.scheduleOutcome.update((o) => ({ ...o, [id]: { state: 'conflict', message: copy.conflictMessage } }));
       return;
     }
     const etag = this.toggledEtag()[id] ?? campaign.etag ?? '';
     if (etag === '') {
-      this.linkedInScheduleOutcome.update((o) => ({ ...o, [id]: { state: 'failed', message: LINKEDIN_SCHEDULE_UPDATE_NOT_INDEXED_MESSAGE } }));
+      this.scheduleOutcome.update((o) => ({ ...o, [id]: { state: 'failed', message: LINKEDIN_SCHEDULE_UPDATE_NOT_INDEXED_MESSAGE } }));
       return;
     }
 
-    this.linkedInSchedulePending.update((p) => ({ ...p, [id]: true }));
-    this.linkedInScheduleOutcome.update((o) => this.omitKeys(o, [id]));
+    this.schedulePending.update((p) => ({ ...p, [id]: true }));
+    this.scheduleOutcome.update((o) => this.omitKeys(o, [id]));
     const dispatchedIn = this.contextGeneration;
     const campaignName = campaign.campaign_name;
 
     // `take(1)`, not `takeUntilDestroyed`, for the toggle's reason: a tab switch must not abort a write against live
     // spend. The toast carries the outcome past the component.
     this.campaignService
-      .updateCampaignSchedule({ projectSlug: this.projectSlug(), briefId: this.briefId(), campaignId: id, endDate: change.endDate, etag })
+      .updateCampaignSchedule({ projectSlug: this.projectSlug(), briefId: this.briefId(), campaignId: id, endDate: change.endDate, etag, platform })
       .pipe(take(1))
       .subscribe({
         next: (result) => {
           this.messageService.add({
             severity: 'success',
-            // Neutral on delivery and on whether LinkedIn was written: a retry may only record an end LinkedIn already held.
+            // Neutral on delivery and on whether the platform was written: a retry may only record an end it already held.
             summary: `End date saved for ${campaignName}`,
-            detail: `The campaign's end date on LinkedIn is ${result.endDate} (UTC).`,
+            detail: `The campaign's end date on ${copy.platformName} is ${result.endDate} (UTC).`,
             life: 5000,
           });
           if (dispatchedIn !== this.contextGeneration) {
             return;
           }
-          this.linkedInSchedulePending.update((p) => this.omitKeys(p, [id]));
-          this.linkedInScheduleRetryDate.update((r) => this.omitKeys(r, [id]));
+          this.schedulePending.update((p) => this.omitKeys(p, [id]));
+          this.scheduleRetryDate.update((r) => this.omitKeys(r, [id]));
           // A save can land after a tab switch destroyed this view; there is then no disclosure to focus.
           if (!this.destroyRef.destroyed) {
-            this.returnFocusToDisclosure(`campaign-li-end-date-edit-${id}`, `campaign-li-end-date-panel-${id}`);
+            this.returnFocusToDisclosure(`campaign-${key}-end-date-edit-${id}`, `campaign-${key}-end-date-panel-${id}`);
           }
-          this.linkedInScheduleEditorOpen.update((open) => this.omitKeys(open, [id]));
+          this.scheduleEditorOpen.update((open) => this.omitKeys(open, [id]));
           // The change bumped the row's version upstream; the next write on the row needs this one.
           if (result.etag) {
             this.toggledEtag.update((e) => ({ ...e, [id]: result.etag as string }));
@@ -2017,10 +2029,10 @@ export class OptimizationTabComponent implements OnInit {
           }
         },
         error: (err: unknown) => {
-          const outcome = linkedInScheduleUpdateFailureOutcome(err);
+          const outcome = linkedInScheduleUpdateFailureOutcome(err, platform);
           this.messageService.add({
             severity: outcome.state === 'failed' ? 'error' : 'warn',
-            // A 412 can follow a LinkedIn write (campaign-service's row write lost a version race), so it is not "not changed".
+            // A 412 can follow a platform write (campaign-service's row write lost a version race), so it is not "not changed".
             summary: outcome.state === 'failed' ? `End date not changed for ${campaignName}` : `End date change not confirmed for ${campaignName}`,
             detail: outcome.message,
             sticky: true,
@@ -2028,19 +2040,19 @@ export class OptimizationTabComponent implements OnInit {
           if (dispatchedIn !== this.contextGeneration) {
             return;
           }
-          this.linkedInSchedulePending.update((p) => this.omitKeys(p, [id]));
-          this.linkedInScheduleOutcome.update((o) => ({ ...o, [id]: outcome }));
+          this.schedulePending.update((p) => this.omitKeys(p, [id]));
+          this.scheduleOutcome.update((o) => ({ ...o, [id]: outcome }));
           // The inert field and disabled buttons can drop focus to the page during the save: put it back on the field,
           // but only if it is still lost and the panel is still open.
           const active = this.document.activeElement;
-          if (!this.destroyRef.destroyed && this.linkedInScheduleEditorOpen()[id] && (!active || active === this.document.body)) {
-            this.focusAfterRender(`campaign-li-end-date-${id}`);
+          if (!this.destroyRef.destroyed && this.scheduleEditorOpen()[id] && (!active || active === this.document.body)) {
+            this.focusAfterRender(`campaign-${key}-end-date-${id}`);
           }
-          // The latest attempt that may have reached LinkedIn is the one to retry: an unconfirmed outcome, or a 412,
-          // which can also follow a LinkedIn write. Kept through later definite refusals (a busy 409 during
+          // The latest attempt that may have reached the platform is the one to retry: an unconfirmed outcome, or a 412,
+          // which can also follow a platform write. Kept through later definite refusals (a busy 409 during
           // campaign-service's cooldown): only a success or a context switch settles it.
           if (outcome.state === 'unconfirmed' || outcome.state === 'conflict') {
-            this.linkedInScheduleRetryDate.update((r) => ({ ...r, [id]: change.endDate }));
+            this.scheduleRetryDate.update((r) => ({ ...r, [id]: change.endDate }));
           }
           if (outcome.state === 'conflict') {
             this.conflictedCampaignIds.update((ids) => {
@@ -2478,7 +2490,7 @@ export class OptimizationTabComponent implements OnInit {
       this.bidPending()[id] ||
       this.adSetPending()[id] ||
       this.linkedInTargetingPending()[id] ||
-      this.linkedInSchedulePending()[id]
+      this.schedulePending()[id]
     );
   }
 
@@ -3082,10 +3094,10 @@ export class OptimizationTabComponent implements OnInit {
         this.bidOutcome.set({});
         this.confirmedBid.set({});
         this.linkedInTargetingEditorOpen.set({});
-        this.linkedInScheduleEditorOpen.set({});
-        this.linkedInSchedulePending.set({});
-        this.linkedInScheduleOutcome.set({});
-        this.linkedInScheduleRetryDate.set({});
+        this.scheduleEditorOpen.set({});
+        this.schedulePending.set({});
+        this.scheduleOutcome.set({});
+        this.scheduleRetryDate.set({});
         this.linkedInTargetingPending.set({});
         this.linkedInTargetingOutcome.set({});
         // Negative-keyword requests are keyed by (project, brief, campaign) in the root service, and
@@ -3376,8 +3388,8 @@ export class OptimizationTabComponent implements OnInit {
     this.adSetOutcome.update((outcomes) => this.omitKeys(outcomes, adSetConflictOutcomes));
     const targetingConflictOutcomes = clearable.filter((id) => this.linkedInTargetingOutcome()[id]?.state === 'conflict');
     this.linkedInTargetingOutcome.update((outcomes) => this.omitKeys(outcomes, targetingConflictOutcomes));
-    const scheduleConflictOutcomes = clearable.filter((id) => this.linkedInScheduleOutcome()[id]?.state === 'conflict');
-    this.linkedInScheduleOutcome.update((outcomes) => this.omitKeys(outcomes, scheduleConflictOutcomes));
+    const scheduleConflictOutcomes = clearable.filter((id) => this.scheduleOutcome()[id]?.state === 'conflict');
+    this.scheduleOutcome.update((outcomes) => this.omitKeys(outcomes, scheduleConflictOutcomes));
   }
 
   /** Opens one row's budget editor for a finding (leaving it open if it already is) and focuses it. */

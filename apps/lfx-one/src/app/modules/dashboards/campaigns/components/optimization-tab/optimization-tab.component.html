@@ -410,13 +410,13 @@
                       >{{ row.linkedInTargetingUnavailableReason }}</span
                     >
                   }
-                  <!-- Why a LinkedIn row's end date cannot be changed (not on LinkedIn yet, adopted, or removed). -->
-                  @if (row.linkedInScheduleOffered && row.linkedInScheduleUnavailableReason) {
+                  <!-- Why a LinkedIn or Reddit row's end date cannot be changed (not on the platform yet, adopted, or removed). -->
+                  @if (row.schedulePlatform !== null && row.scheduleUnavailableReason) {
                     <span
                       class="text-xs text-gray-500"
-                      [id]="'campaign-li-end-date-unavailable-' + row.campaign.id"
-                      [attr.data-testid]="'optimization-campaign-li-end-date-unavailable-' + row.campaign.id"
-                      >{{ row.linkedInScheduleUnavailableReason }}</span
+                      [id]="'campaign-' + row.scheduleDomKey + '-end-date-unavailable-' + row.campaign.id"
+                      [attr.data-testid]="'optimization-campaign-' + row.scheduleDomKey + '-end-date-unavailable-' + row.campaign.id"
+                      >{{ row.scheduleUnavailableReason }}</span
                     >
                   }
                   <!-- Why a Meta row's ad-set panel cannot be opened (never created on Meta, or removed). -->
@@ -496,27 +496,29 @@
                     </button>
                   }
                   <!--
-                    LinkedIn rows only (#7462): move the campaign's end date. Like the budget disclosure,
+                    LinkedIn (#7462) and Reddit (#7515) rows: move the campaign's end date. Like the budget disclosure,
                     `aria-disabled` (not `disabled`) for an unavailable row, so a panel left open when a refresh
                     makes the row unavailable can hand focus back here on Cancel.
                   -->
-                  @if (row.linkedInScheduleOffered) {
+                  @if (row.schedulePlatform !== null) {
                     <button
                       type="button"
-                      (click)="toggleLinkedInScheduleEditor(row)"
-                      [id]="'campaign-li-end-date-edit-' + row.campaign.id"
-                      [disabled]="linkedInSchedulePending()[row.campaign.id]"
-                      [attr.aria-disabled]="row.linkedInScheduleUnavailableReason !== '' && !linkedInScheduleEditorOpen()[row.campaign.id] ? 'true' : null"
+                      (click)="toggleScheduleEditor(row)"
+                      [id]="'campaign-' + row.scheduleDomKey + '-end-date-edit-' + row.campaign.id"
+                      [disabled]="schedulePending()[row.campaign.id]"
+                      [attr.aria-disabled]="row.scheduleUnavailableReason !== '' && !scheduleEditorOpen()[row.campaign.id] ? 'true' : null"
                       [attr.aria-expanded]="
-                        row.linkedInScheduleUnavailableReason === '' || linkedInScheduleEditorOpen()[row.campaign.id]
-                          ? !!linkedInScheduleEditorOpen()[row.campaign.id]
-                          : null
+                        row.scheduleUnavailableReason === '' || scheduleEditorOpen()[row.campaign.id] ? !!scheduleEditorOpen()[row.campaign.id] : null
                       "
-                      [attr.aria-controls]="linkedInScheduleEditorOpen()[row.campaign.id] ? 'campaign-li-end-date-panel-' + row.campaign.id : null"
-                      [attr.aria-describedby]="row.linkedInScheduleUnavailableReason === '' ? null : 'campaign-li-end-date-unavailable-' + row.campaign.id"
+                      [attr.aria-controls]="
+                        scheduleEditorOpen()[row.campaign.id] ? 'campaign-' + row.scheduleDomKey + '-end-date-panel-' + row.campaign.id : null
+                      "
+                      [attr.aria-describedby]="
+                        row.scheduleUnavailableReason === '' ? null : 'campaign-' + row.scheduleDomKey + '-end-date-unavailable-' + row.campaign.id
+                      "
                       [attr.aria-label]="'Change end date for ' + row.campaign.campaign_name"
                       class="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-                      [attr.data-testid]="'optimization-campaign-li-end-date-edit-' + row.campaign.id">
+                      [attr.data-testid]="'optimization-campaign-' + row.scheduleDomKey + '-end-date-edit-' + row.campaign.id">
                       Change end date
                     </button>
                   }
@@ -589,7 +591,7 @@
                       bidPending()[row.campaign.id] ||
                       !!adSetPending()[row.campaign.id] ||
                       !!linkedInTargetingPending()[row.campaign.id] ||
-                      !!linkedInSchedulePending()[row.campaign.id] ||
+                      !!schedulePending()[row.campaign.id] ||
                       row.action === 'unavailable' ||
                       row.conflicted
                     "
@@ -666,17 +668,18 @@
                   (submitTargeting)="changeLinkedInTargeting(row, $event)"
                   (cancelEdit)="cancelLinkedInTargetingEditor(row.campaign.id)" />
               }
-              @if (row.linkedInScheduleOffered && linkedInScheduleEditorOpen()[row.campaign.id]) {
+              @if (scheduleEditorOpen()[row.campaign.id] && row.schedulePlatform; as schedulePlatform) {
                 <lfx-linkedin-end-date-form
-                  [id]="'campaign-li-end-date-panel-' + row.campaign.id"
+                  [id]="'campaign-' + row.scheduleDomKey + '-end-date-panel-' + row.campaign.id"
+                  [platform]="schedulePlatform"
                   [campaignId]="row.campaign.id"
                   [campaignName]="row.campaign.campaign_name"
-                  [pending]="!!linkedInSchedulePending()[row.campaign.id]"
-                  [blockedReason]="row.linkedInScheduleUnavailableReason || row.linkedInScheduleBlockedReason"
-                  [outcome]="linkedInScheduleOutcome()[row.campaign.id] ?? null"
-                  [retryEndDate]="linkedInScheduleRetryDate()[row.campaign.id] ?? null"
-                  (submitEndDate)="changeLinkedInSchedule(row, $event)"
-                  (cancelEdit)="cancelLinkedInScheduleEditor(row.campaign.id)" />
+                  [pending]="!!schedulePending()[row.campaign.id]"
+                  [blockedReason]="row.scheduleUnavailableReason || row.scheduleBlockedReason"
+                  [outcome]="scheduleOutcome()[row.campaign.id] ?? null"
+                  [retryEndDate]="scheduleRetryDate()[row.campaign.id] ?? null"
+                  (submitEndDate)="changeSchedule(row, $event)"
+                  (cancelEdit)="cancelScheduleEditor(row)" />
               }
               @if (negativesEditorOpen()[row.campaign.id] && row.negativeKeywordsPlatform; as negativesPlatform) {
                 <lfx-campaign-negative-keywords-form

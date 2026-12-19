@@ -1,0 +1,49 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+// ---------------------------------------------------------------------------
+// End-date change on Optimize, per platform: LinkedIn (#7462) and Reddit (#7515). Both are campaign-service's
+// `update-campaign-schedule`; the platforms differ in how the end date is counted and in their wording.
+// ---------------------------------------------------------------------------
+
+/** The platforms whose end date the Optimize tab can change after launch. campaign-service refuses every other one. */
+export type CampaignSchedulePlatform = 'linkedin-ads' | 'reddit-ads';
+
+/** Which platforms' end-date change this deployment turns on (`CampaignListResult` flags). */
+export interface CampaignScheduleUpdateFlags {
+  linkedIn: boolean;
+  reddit: boolean;
+}
+
+/** The per-platform wording and date rule of the end-date panel and its outcomes. */
+export interface CampaignScheduleUpdateCopy {
+  /** The platform's own name, as in "The campaign's end date on Reddit". */
+  platformName: string;
+  /** The field's visible label. */
+  fieldLabel: string;
+  /** What the panel says before anything is sent: how the platform counts the date and what is left alone. */
+  note: string;
+  /**
+   * Days after today (UTC) of the earliest date the panel accepts: 0 where the platform runs the campaign through the
+   * end date (LinkedIn), 1 where it stops at 00:00 UTC of it (Reddit), so today's has already passed.
+   */
+  earliestOffsetDays: number;
+  /** The refusal of a date before the earliest. */
+  pastMessage: string;
+  /** Why a row not yet on the platform cannot change its end date. */
+  unprovisionedReason: string;
+  /** Why an adopted row cannot change its end date. */
+  adoptedReason: string;
+  /** campaign-service's deployment gate for this platform, which its gate-off 400 names. */
+  csFlag: string;
+  /** That gate-off 400, in plain words. */
+  csDisabledMessage: string;
+  /** What a 412 tells the operator. */
+  conflictMessage: string;
+  /** The advice every unconfirmed outcome ends with. */
+  verifyAdvice: string;
+  /** The wording for a change nobody answered. */
+  outcomeUnconfirmed: string;
+  /** The short key in the panel's DOM ids and `data-testid`s (`li` keeps LinkedIn's existing ones). */
+  domKey: string;
+}

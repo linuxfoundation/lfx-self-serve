@@ -50,6 +50,7 @@ import {
   MAX_GOOGLE_NEGATIVE_KEYWORD_TEXT_LENGTH,
   MAX_NEGATIVE_KEYWORDS_PER_REQUEST,
   LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED,
+  REDDIT_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED,
 } from '@lfx-one/shared/constants';
 import { readFileSync } from 'node:fs';
 
@@ -4573,6 +4574,20 @@ describe('CampaignServiceClient.updateCampaignSchedule', () => {
     const lost = (await new CampaignServiceClient().updateCampaignSchedule(req, args).catch((e: unknown) => e)) as MicroserviceError;
     expect(lost.toResponse()['error']).toBe(LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED);
   });
+
+  it("reports an unanswered Reddit change in Reddit's words (#7515), and does not send the platform", async () => {
+    proxyRequestWithResponse.mockRejectedValueOnce(
+      new MicroserviceError('The request could not be completed. Please try again.', 503, 'NETWORK_ERROR', {
+        originalError: new Error('socket hang up'),
+        transportFailure: true,
+      })
+    );
+    const lost = (await new CampaignServiceClient()
+      .updateCampaignSchedule(req, { ...args, platform: 'reddit-ads' })
+      .catch((e: unknown) => e)) as MicroserviceError;
+    expect(lost.toResponse()['error']).toBe(REDDIT_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED);
+    expect(proxyRequestWithResponse.mock.calls[0][5]).toEqual({ end_date: '2027-03-31' });
+  });
 });
 
 /**
@@ -5136,6 +5151,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       linkedInEngagementEnabled: false,
       linkedInLocationFacetEnabled: false,
       linkedInScheduleUpdateEnabled: false,
+      redditScheduleUpdateEnabled: false,
       redditKeywordAddEnabled: false,
       microsoftAssetUploadEnabled: false,
       // OFF with every flag off: bidding needs the create cutover AND its own flag (#3299).
@@ -6265,6 +6281,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       linkedInEngagementEnabled: false,
       linkedInLocationFacetEnabled: false,
       linkedInScheduleUpdateEnabled: false,
+      redditScheduleUpdateEnabled: false,
       redditKeywordAddEnabled: false,
       microsoftAssetUploadEnabled: false,
       // OFF with every flag off: bidding needs the create cutover AND its own flag (#3299).

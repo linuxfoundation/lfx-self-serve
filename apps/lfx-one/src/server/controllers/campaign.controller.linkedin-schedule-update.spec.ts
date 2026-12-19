@@ -8,10 +8,10 @@ import { MicroserviceError, ServiceValidationError } from '../errors';
 
 // The Optimize tab's LinkedIn end-date change (#7462, campaign-service `update-campaign-schedule`). The date rules are
 // table rows in `campaign-linkedin-schedule-update.utils.spec.ts`; these prove the route is gated, applies them, and
-// passes the upstream answer on.
+// passes the upstream answer on. Reddit (#7515) shares the route behind its own flag, picked by the body's `platform`.
 const { svcUpdate, gate, logger } = vi.hoisted(() => ({
   svcUpdate: vi.fn(),
-  gate: { on: true },
+  gate: { on: true, reddit: false },
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
 }));
 
@@ -20,6 +20,7 @@ vi.mock('../services/campaign-service.service', async (importOriginal) => {
   return {
     ...actual,
     canUpdateLinkedInSchedule: () => gate.on,
+    canUpdateRedditSchedule: () => gate.reddit,
     CampaignServiceClient: class {
       public updateCampaignSchedule = svcUpdate;
     },
@@ -50,11 +51,24 @@ const nextError = (next: NextFunction): unknown => vi.mocked(next).mock.calls[0]
 describe('CampaignController.updateCampaignSchedule', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    svcUpdate.mockReset();
     gate.on = true;
+    gate.reddit = false;
   });
 
   it('answers 404 while the deployment flag is off, before any upstream call', async () => {
     gate.on = false;
+    const next = vi.fn();
+
+    await new CampaignController().updateCampaignSchedule(buildReq(BODY), buildRes(), next);
+
+    expect(svcUpdate).not.toHaveBeenCalled();
+    expect((nextError(next) as MicroserviceError).statusCode).toBe(404);
+  });
+
+  it("answers 404 for a LinkedIn change while only Reddit's flag is on", async () => {
+    gate.on = false;
+    gate.reddit = true;
     const next = vi.fn();
 
     await new CampaignController().updateCampaignSchedule(buildReq(BODY), buildRes(), next);
@@ -75,6 +89,7 @@ describe('CampaignController.updateCampaignSchedule', () => {
       campaignId: CAMPAIGN_ID,
       endDate: '2099-03-31',
       etag: '"3"',
+      platform: 'linkedin-ads',
     });
     expect(res.json).toHaveBeenCalledWith({ campaignId: CAMPAIGN_ID, endDate: '2099-03-31', etag: '"4"', serviceStatus: 'active' });
   });
@@ -87,7 +102,27 @@ describe('CampaignController.updateCampaignSchedule', () => {
     expect(svcUpdate).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ endDate: '2020-01-01' }));
   });
 
+  it.each<[string, boolean, boolean, number | null]>([
+    ['Reddit flag off, LinkedIn on: 404', true, false, 404],
+    ['Reddit flag on, LinkedIn off: forwarded', false, true, null],
+  ])("a Reddit change follows Reddit's own flag: %s", async (_label, linkedIn, reddit, status) => {
+    gate.on = linkedIn;
+    gate.reddit = reddit;
+    svcUpdate.mockResolvedValue({ id: CAMPAIGN_ID, platform: 'reddit-ads', status: 'active', etag: '"4"' });
+    const next = vi.fn();
+
+    await new CampaignController().updateCampaignSchedule(buildReq({ ...BODY, platform: 'reddit-ads' }), buildRes(), next);
+
+    if (status === null) {
+      expect(svcUpdate).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ platform: 'reddit-ads', endDate: '2099-03-31' }));
+    } else {
+      expect(svcUpdate).not.toHaveBeenCalled();
+      expect((nextError(next) as MicroserviceError).statusCode).toBe(status);
+    }
+  });
+
   it.each<[string, Request, string]>([
+    ['a platform without an end-date change', buildReq({ ...BODY, platform: 'meta-ads' }), 'platform'],
     ['a non-UUID id', buildReq(BODY, 'abc'), 'campaignId'],
     ['a day that does not exist', buildReq({ ...BODY, endDate: '2099-02-30' }), 'endDate'],
     ['no etag', buildReq({ ...BODY, etag: '' }), 'etag'],

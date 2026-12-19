@@ -1206,13 +1206,13 @@ export class CampaignService {
   }
 
   /**
-   * Change a live LinkedIn campaign's end date (#7462). The bid change's sibling on the same row and validator: the
+   * Change a live LinkedIn (#7462) or Reddit (#7515) campaign's end date. The bid change's sibling on the same row and validator: the
    * row's etag goes upstream as `If-Match`, and the response carries the row's NEW etag. Errors propagate unhandled so
    * the caller can tell a refusal from a 412 and from an outcome nobody could confirm.
    */
   public updateCampaignSchedule(params: LinkedInScheduleUpdateParams): Observable<LinkedInScheduleUpdateResult> {
-    const { projectSlug, briefId, campaignId, endDate, etag } = params;
-    const body: LinkedInScheduleUpdateRequest = { briefId, etag, endDate };
+    const { projectSlug, briefId, campaignId, endDate, etag, platform } = params;
+    const body: LinkedInScheduleUpdateRequest = platform === undefined ? { briefId, etag, endDate } : { briefId, etag, endDate, platform };
     return this.http.patch<LinkedInScheduleUpdateResult>(`/api/campaigns/${encodeURIComponent(campaignId)}/schedule`, body, {
       params: new HttpParams().set('project', projectSlug),
     });
