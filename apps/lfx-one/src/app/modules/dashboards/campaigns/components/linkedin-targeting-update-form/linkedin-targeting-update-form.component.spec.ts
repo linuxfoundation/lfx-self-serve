@@ -7,7 +7,7 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { LINKEDIN_TARGETING_READ_FAILURE_FALLBACK, LINKEDIN_TARGETING_UPDATE_BLOCKED_PREFILL_STALE_REASON } from '@lfx-one/shared/constants';
 import type { CampaignServiceLinkedInTargetingRead, LinkedInTargetingUpdateSubmission } from '@lfx-one/shared/interfaces';
 import { CampaignService } from '@services/campaign.service';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { LinkedInTargetingUpdateFormComponent } from './linkedin-targeting-update-form.component';
@@ -78,12 +78,15 @@ describe('LinkedInTargetingUpdateFormComponent', () => {
     });
   });
 
-  it("says why a read that can't be sent back is held, and locks its fields and Save", () => {
+  it("says why a read that can't be sent back is held, shows it as text, and locks Save", () => {
     getCampaignTargeting.mockReturnValue(of({ ...READ, editable: false, not_editable_reason: 'LinkedIn targeting updates are disabled on this deployment' }));
     fixture.detectChanges();
 
     expect(q('optimization-campaign-li-targeting-not-editable-c-1')!.textContent).toContain('LinkedIn targeting updates are disabled on this deployment.');
-    expect(q('optimization-campaign-li-targeting-fields-c-1')!.hasAttribute('inert')).toBe(true);
+    // As text, not an inert editor, so screen readers keep it.
+    expect(q('optimization-campaign-li-targeting-read-only-c-1')!.textContent).toContain('Skills: Skill #17');
+    expect(q('optimization-campaign-li-targeting-read-only-c-1')!.textContent).toContain('United States');
+    expect(q('linkedin-targeting-editor')).toBeNull();
     expect(button('optimization-campaign-li-targeting-submit-c-1')!.disabled).toBe(true);
     save();
     expect(submitted).not.toHaveBeenCalled();
@@ -101,6 +104,20 @@ describe('LinkedInTargetingUpdateFormComponent', () => {
     fixture.detectChanges();
 
     expect(getCampaignTargeting).toHaveBeenCalledTimes(2);
+    expect(q('linkedin-targeting-editor')).not.toBeNull();
+  });
+
+  it('ignores an older read that answers after a newer one', () => {
+    const older = new Subject<CampaignServiceLinkedInTargetingRead>();
+    getCampaignTargeting.mockReturnValueOnce(older);
+    fixture.detectChanges();
+    (fixture.componentInstance as unknown as { loadLiveTargeting(): void }).loadLiveTargeting();
+    fixture.detectChanges();
+
+    older.next({ ...READ, editable: false });
+    fixture.detectChanges();
+
+    expect(q('optimization-campaign-li-targeting-not-editable-c-1')).toBeNull();
     expect(q('linkedin-targeting-editor')).not.toBeNull();
   });
 

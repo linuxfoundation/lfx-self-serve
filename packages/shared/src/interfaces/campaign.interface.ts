@@ -12681,6 +12681,12 @@ export interface LinkedInTargetingUpdateStart {
   notEditableReason: string;
 }
 
+/** One section of the read-only targeting summary (#7505): its heading, and each facet's label with its values' names. */
+export interface LinkedInTargetingSummarySection {
+  heading: string;
+  facets: { label: string; values: string }[];
+}
+
 /** The targeting panel's read of the live targeting: `start` only once loaded, `failure` only once failed. */
 export interface LinkedInTargetingReadState {
   status: 'loading' | 'failed' | 'loaded';

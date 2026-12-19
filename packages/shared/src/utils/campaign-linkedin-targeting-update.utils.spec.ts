@@ -14,6 +14,7 @@ import {
 import type { LinkedInTargetingUpdateChange } from '../interfaces/campaign.interface';
 import {
   emptyLinkedInTargetingUpdateChange,
+  linkedInTargetingDraftSummary,
   linkedInTargetingUpdateBlockedReason,
   linkedInTargetingUpdateChangeRefusal,
   linkedInTargetingUpdateGeoRefusal,
@@ -202,6 +203,11 @@ describe('linkedInTargetingUpdateStartFromRead', () => {
     ['an unknown location facet', { ...READ, location_facet: 'nearby' }],
     ['no include clauses', { ...READ, targeting: { exclude: {} } }],
     ['a clause that is not an object', { ...READ, targeting: { include: [['urn:li:skill:17']] } }],
+    [
+      'an exclusion that is not a list, which the editor would drop',
+      { ...READ, targeting: { include: [SKILL], exclude: { employers: 'urn:li:organization:1' } } },
+    ],
+    ['a clause value that is not a list', { ...READ, targeting: { include: [{ skills: 'urn:li:skill:17' }] } }],
   ])('refuses a read with %s, so no editor opens on it', (_label, read) => {
     expect(linkedInTargetingUpdateStartFromRead(read, 'tlf|')).toBeNull();
   });
@@ -215,6 +221,23 @@ describe('linkedInTargetingUpdateReadStale', () => {
     ['the row version is unreadable', undefined, false],
   ])('%s', (_label, latestEtag, expected) => {
     expect(linkedInTargetingUpdateReadStale(3, latestEtag)).toBe(expected);
+  });
+});
+
+describe('linkedInTargetingDraftSummary', () => {
+  it('lists each clause with a value, numbered without the empty ones, then the exclusions, by facet label and value name', () => {
+    const draft = linkedInTargetingUpdateStartFromRead(READ, 'tlf|')!.change.draft;
+    expect(linkedInTargetingDraftSummary({ ...draft, clauses: [{}, ...draft.clauses] })).toEqual([
+      {
+        heading: 'Must match clause 1',
+        facets: [
+          { label: 'Skills', values: 'Skill #17' },
+          { label: 'Seniorities', values: 'Senior' },
+        ],
+      },
+      { heading: 'Must match clause 2', facets: [{ label: 'Interface languages', values: 'English' }] },
+      { heading: 'Excluded', facets: [{ label: 'Matched audiences', values: 'Matched audience #5' }] },
+    ]);
   });
 });
 

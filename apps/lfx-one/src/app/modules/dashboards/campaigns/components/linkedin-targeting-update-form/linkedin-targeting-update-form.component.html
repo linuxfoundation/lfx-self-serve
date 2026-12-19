@@ -49,75 +49,93 @@
       </div>
     }
 
-    <!-- Inert while a save is in flight (the request carries the values submitted) or while the read cannot be sent back. -->
-    <div
-      class="flex flex-col gap-3"
-      [attr.inert]="pending() || notEditableReason() !== '' ? '' : null"
-      [attr.data-testid]="'optimization-campaign-li-targeting-fields-' + campaignId()">
-      <!-- The create-time editor: its facets, search and rules. Ad segments are withheld (LINKEDIN_TARGETING_UPDATE_SEGMENTS_WITHHELD). -->
-      <lfx-linkedin-targeting-editor
-        [projectSlug]="projectSlug()"
-        [segmentsOwner]="segmentsOwner()"
-        [idPrefix]="ids().editor"
-        [segmentsWithheld]="segmentsWithheld"
-        [(draft)]="draft" />
-
-      <div class="flex flex-col gap-2">
-        <label class="text-xs font-medium text-gray-700" [for]="ids().geo">Locations</label>
-        <p class="text-xs text-gray-600" [attr.data-testid]="'optimization-campaign-li-targeting-location-facet-' + campaignId()">
-          Matched by: {{ locationFacetLabels[start.locationFacet] }}
-        </p>
-        <div class="flex flex-wrap gap-2">
-          @for (geo of geoTargets(); track geo.urn) {
-            <span class="inline-flex items-center gap-1 rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700">
-              {{ geo.label }}
-              <button
-                type="button"
-                (click)="removeGeoTarget(geo.urn)"
-                class="ml-0.5 text-blue-600 hover:text-blue-800"
-                [attr.aria-label]="'Remove ' + geo.label"
-                [attr.data-testid]="'optimization-campaign-li-targeting-geo-remove-' + geo.urn">
-                <i class="fa-light fa-xmark text-xs" aria-hidden="true"></i>
-              </button>
-            </span>
-          }
-          @if (geoTargets().length === 0) {
-            <span class="text-xs text-gray-400">No locations selected. Search for one below.</span>
-          }
-        </div>
-        <lfx-autocomplete
-          [form]="geoSearchForm"
-          control="location"
-          [inputId]="ids().geo"
-          [suggestions]="geoSearchOptions()"
-          optionLabel="label"
-          optionDisabled="disabled"
-          placeholder="Search a country, region or city"
-          [minLength]="geoSearchMinLength"
-          [delay]="0"
-          [forceSelection]="true"
-          [invalid]="geoSearchFailed()"
-          styleClass="w-72"
-          [dataTestId]="'optimization-campaign-li-targeting-geo-search-' + campaignId()"
-          (completeMethod)="onGeoSearch($event)"
-          (onSelect)="onGeoSearchSelect($event)"
-          (onClear)="onGeoSearchClear()"
-          (input)="onGeoSearchInput($event)"
-          class="block">
-          <ng-template #item let-option>
-            <span class="text-xs text-gray-900"
-              >{{ option.label }}
-              @if (option.disabled) {
-                <span class="text-xs text-gray-500">· already added</span>
+    @if (notEditableReason() !== '') {
+      <!-- Text, not an inert editor: inert would hide the live targeting from screen readers. -->
+      <div class="flex flex-col gap-2" [attr.data-testid]="'optimization-campaign-li-targeting-read-only-' + campaignId()">
+        @for (section of readOnlySummary(); track section.heading) {
+          <div class="flex flex-col gap-1">
+            <span class="text-xs font-medium text-gray-700">{{ section.heading }}</span>
+            <ul class="flex flex-col gap-0.5">
+              @for (facet of section.facets; track facet.label) {
+                <li class="text-xs text-gray-700">{{ facet.label }}: {{ facet.values }}</li>
               }
-            </span>
-          </ng-template>
-          <ng-template #empty>
-            <span class="text-xs text-gray-500">{{ geoSearchEmptyMessage() }}</span>
-          </ng-template>
-        </lfx-autocomplete>
+            </ul>
+          </div>
+        }
+        <div class="flex flex-col gap-1">
+          <span class="text-xs font-medium text-gray-700">Locations</span>
+          <p class="text-xs text-gray-700">{{ locationLabels() }}</p>
+          <p class="text-xs text-gray-600">Matched by: {{ locationFacetLabels[start.locationFacet] }}</p>
+        </div>
       </div>
-    </div>
+    } @else {
+      <!-- Inert while a save is in flight: the request carries the values submitted, and success closes the panel. -->
+      <div class="flex flex-col gap-3" [attr.inert]="pending() ? '' : null" [attr.data-testid]="'optimization-campaign-li-targeting-fields-' + campaignId()">
+        <!-- The create-time editor: its facets, search and rules. Ad segments are withheld (LINKEDIN_TARGETING_UPDATE_SEGMENTS_WITHHELD). -->
+        <lfx-linkedin-targeting-editor
+          [projectSlug]="projectSlug()"
+          [segmentsOwner]="segmentsOwner()"
+          [idPrefix]="ids().editor"
+          [segmentsWithheld]="segmentsWithheld"
+          [(draft)]="draft" />
+
+        <div class="flex flex-col gap-2">
+          <label class="text-xs font-medium text-gray-700" [for]="ids().geo">Locations</label>
+          <p class="text-xs text-gray-600" [attr.data-testid]="'optimization-campaign-li-targeting-location-facet-' + campaignId()">
+            Matched by: {{ locationFacetLabels[start.locationFacet] }}
+          </p>
+          <div class="flex flex-wrap gap-2">
+            @for (geo of geoTargets(); track geo.urn) {
+              <span class="inline-flex items-center gap-1 rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700">
+                {{ geo.label }}
+                <button
+                  type="button"
+                  (click)="removeGeoTarget(geo.urn)"
+                  class="ml-0.5 text-blue-600 hover:text-blue-800"
+                  [attr.aria-label]="'Remove ' + geo.label"
+                  [attr.data-testid]="'optimization-campaign-li-targeting-geo-remove-' + geo.urn">
+                  <i class="fa-light fa-xmark text-xs" aria-hidden="true"></i>
+                </button>
+              </span>
+            }
+            @if (geoTargets().length === 0) {
+              <span class="text-xs text-gray-400">No locations selected. Search for one below.</span>
+            }
+          </div>
+          <lfx-autocomplete
+            [form]="geoSearchForm"
+            control="location"
+            [inputId]="ids().geo"
+            [suggestions]="geoSearchOptions()"
+            optionLabel="label"
+            optionDisabled="disabled"
+            placeholder="Search a country, region or city"
+            [minLength]="geoSearchMinLength"
+            [delay]="0"
+            [forceSelection]="true"
+            [invalid]="geoSearchFailed()"
+            styleClass="w-72"
+            [dataTestId]="'optimization-campaign-li-targeting-geo-search-' + campaignId()"
+            (completeMethod)="onGeoSearch($event)"
+            (onSelect)="onGeoSearchSelect($event)"
+            (onClear)="onGeoSearchClear()"
+            (input)="onGeoSearchInput($event)"
+            class="block">
+            <ng-template #item let-option>
+              <span class="text-xs text-gray-900"
+                >{{ option.label }}
+                @if (option.disabled) {
+                  <span class="text-xs text-gray-500">· already added</span>
+                }
+              </span>
+            </ng-template>
+            <ng-template #empty>
+              <span class="text-xs text-gray-500">{{ geoSearchEmptyMessage() }}</span>
+            </ng-template>
+          </lfx-autocomplete>
+        </div>
+      </div>
+    }
 
     <!-- Read-only: campaign-service merges the staff exclusions back into every update. -->
     @if (start.staffExclusions.length > 0) {

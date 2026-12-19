@@ -32,6 +32,7 @@ import {
   linkedInGeoSearchQueryRefusal,
   linkedInGeoSearchQueryText,
   linkedInSegmentsOwnerKey,
+  linkedInTargetingDraftSummary,
   linkedInTargetingUpdateChangeRefusal,
   linkedInTargetingUpdateReadStale,
   linkedInTargetingUpdateStartFromRead,
@@ -39,7 +40,7 @@ import {
 import { CampaignService } from '@services/campaign.service';
 import { linkedInTargetingReadFailureMessage } from '@shared/utils/campaign-linkedin-targeting-update-error.utils';
 import { AutoCompleteCompleteEvent, AutoCompleteSelectEvent } from 'primeng/autocomplete';
-import { catchError, map, of, startWith, switchMap, timer } from 'rxjs';
+import { catchError, map, of, startWith, Subscription, switchMap, timer } from 'rxjs';
 
 import { LinkedInTargetingEditorComponent } from '../linkedin-targeting-editor/linkedin-targeting-editor.component';
 
@@ -101,6 +102,14 @@ export class LinkedInTargetingUpdateFormComponent implements OnInit {
   protected readonly refusal = computed(() => linkedInTargetingUpdateChangeRefusal({ draft: this.draft(), geoTargets: this.geoTargets() }));
   /** Why the read cannot be sent back (campaign-service's reason, or a facet this editor cannot show), or `''`. */
   protected readonly notEditableReason = computed(() => this.read().start?.notEditableReason ?? '');
+  /** The live targeting as text, shown instead of the editor when it cannot be changed: an inert editor is hidden from screen readers. */
+  protected readonly readOnlySummary = computed(() => linkedInTargetingDraftSummary(this.draft()));
+  protected readonly locationLabels = computed(
+    () =>
+      this.geoTargets()
+        .map((geo) => geo.label)
+        .join(', ') || 'None'
+  );
   /**
    * Why Save is held, or `''`: the read has not loaded, it cannot be sent back, the parent's reason (a conflict, another
    * write in flight), or a write on the row since the read, so Save would send an old audience.
@@ -128,6 +137,8 @@ export class LinkedInTargetingUpdateFormComponent implements OnInit {
   });
 
   private readonly geoSearchState: Signal<LinkedInGeoSearchState> = this.initGeoSearchState();
+  /** The read in flight, cancelled by a newer one so an older answer can never replace it. */
+  private readSubscription: Subscription | null = null;
   protected readonly geoSearchOptions = computed(() => linkedInGeoSearchOptions(this.geoSearchState().locations, this.geoTargets()));
   protected readonly geoSearchFailed = computed(() => this.geoSearchState().failed);
   protected readonly geoSearchEmptyMessage = computed(() => {
@@ -143,8 +154,9 @@ export class LinkedInTargetingUpdateFormComponent implements OnInit {
 
   /** Reads the campaign's live targeting and opens the editor on it; a failure leaves no editor, only the reason and a retry. */
   protected loadLiveTargeting(): void {
+    this.readSubscription?.unsubscribe();
     this.read.set({ status: 'loading', start: null, failure: null });
-    this.campaignService
+    this.readSubscription = this.campaignService
       .getCampaignTargeting(this.projectSlug(), this.briefId(), this.campaignId())
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({

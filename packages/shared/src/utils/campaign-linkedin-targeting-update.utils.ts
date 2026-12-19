@@ -27,7 +27,9 @@ import type {
   LinkedInLocationFacet,
   LinkedInTargeting,
   LinkedInTargetingEditorFacet,
+  LinkedInTargetingDraft,
   LinkedInTargetingFacetPicks,
+  LinkedInTargetingSummarySection,
   LinkedInTargetingUpdateChange,
   LinkedInTargetingUpdateStart,
 } from '../interfaces/campaign.interface';
@@ -210,6 +212,10 @@ export function linkedInTargetingUpdateStartFromRead(read: unknown, segmentsOwne
   const exclude: Record<string, unknown> = targeting.exclude === undefined ? {} : targeting.exclude;
   if (!isFacetRecord(exclude)) return null;
 
+  // A facet whose value is not a list of URNs would be dropped from the editor, and a save would then replace the live
+  // audience without it: such a read is refused whole, as a malformed one is.
+  if (![...targeting.include, exclude].every((record) => Object.values(record).every(isUrnList))) return null;
+
   const clauses = targeting.include.map(picksOf);
   const excludePicks = picksOf(exclude);
   const facets = [...targeting.include.flatMap((clause) => Object.keys(clause)), ...Object.keys(exclude)];
@@ -247,4 +253,26 @@ export function linkedInTargetingUpdateStartFromRead(read: unknown, segmentsOwne
 export function linkedInTargetingUpdateReadStale(readVersion: number, latestEtag: string | null | undefined): boolean {
   const latest = campaignEtagVersion(latestEtag);
   return latest !== null && latest > readVersion;
+}
+
+const FACET_LABELS: ReadonlyMap<string, string> = new Map(LINKEDIN_TARGETING_EDITOR_FACETS.map((facet) => [facet.key, facet.label]));
+
+function summaryFacets(picks: LinkedInTargetingFacetPicks): { label: string; values: string }[] {
+  return Object.entries(picks)
+    .filter(([, values]) => Array.isArray(values) && values.length > 0)
+    .map(([facet, values]) => ({ label: FACET_LABELS.get(facet) ?? facet, values: (values ?? []).map((value) => value.name).join(', ') }));
+}
+
+/**
+ * The targeting the panel shows as text when it cannot be changed (#7505): each include clause, then the exclusions.
+ * The editor is not shown then, because its controls would be inert and an inert subtree is hidden from screen readers.
+ */
+export function linkedInTargetingDraftSummary(draft: LinkedInTargetingDraft): LinkedInTargetingSummarySection[] {
+  const sections: LinkedInTargetingSummarySection[] = draft.clauses
+    .map(summaryFacets)
+    .filter((facets) => facets.length > 0)
+    .map((facets, index) => ({ heading: `Must match clause ${index + 1}`, facets }));
+  const exclude = summaryFacets(draft.exclude);
+  if (exclude.length > 0) sections.push({ heading: 'Excluded', facets: exclude });
+  return sections;
 }
