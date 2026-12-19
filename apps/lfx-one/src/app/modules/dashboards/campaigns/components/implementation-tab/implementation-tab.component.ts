@@ -452,6 +452,7 @@ import type {
   LinkedInConversionsState,
   LinkedInObjectiveDraft,
   LinkedInDeliveryOptionsDraft,
+  LinkedInLocationFacet,
   LinkedInTargetCostOfferInput,
   LinkedInTextAdDraft,
   LinkedInCarouselCardDraft,
@@ -674,6 +675,13 @@ import {
   linkedInTargetCostOffered,
   linkedInTargetCostPending,
   emptyLinkedInDeliveryOptionsDraft,
+  linkedInEngagementChosen,
+  linkedInEngagementOffered,
+  linkedInObjectiveManualBidRefusal,
+  linkedInLocationFacetChoice,
+  linkedInLocationFacetCreateRefusal,
+  linkedInLocationFacetForCreate,
+  linkedInLocationFacetShown,
   linkedInAudienceNetworkOffered,
   linkedInDeliveryOptionsCreateRefusal,
   linkedInDeliveryOptionsForCreate,
@@ -1595,6 +1603,21 @@ export class ImplementationTabComponent implements OnInit {
 
   /** @see linkedInTrafficManualBidEnabled — an explicit yes, never a `null`. */
   protected readonly linkedInTrafficManualBidAvailable = computed<boolean>(() => this.linkedInTrafficManualBidEnabled() === true);
+
+  /**
+   * Whether a LinkedIn create may name the Engagement objective for image, video and carousel ads
+   * (`CampaignListResult.linkedInEngagementEnabled`, linuxfoundation/lfx-v2-campaign-service#836).
+   */
+  public readonly linkedInEngagementEnabled = input<boolean | null>(null);
+
+  /** @see linkedInEngagementEnabled — an explicit yes, never a `null`. */
+  protected readonly linkedInEngagementAvailable = computed<boolean>(() => this.linkedInEngagementEnabled() === true);
+
+  /**
+   * Whether a LinkedIn create may target permanent location only
+   * (`CampaignListResult.linkedInLocationFacetEnabled`, linuxfoundation/lfx-v2-campaign-service#837).
+   */
+  public readonly linkedInLocationFacetEnabled = input<boolean | null>(null);
 
   /** The calls to action the variant editor offers. */
   protected readonly linkedInCallToActionOptions = LINKEDIN_CALL_TO_ACTION_OPTIONS;
@@ -2779,22 +2802,32 @@ export class ImplementationTabComponent implements OnInit {
   /**
    * Whether the objective picker offers the target cost now (`linkedInTargetCostOffered`); hidden, a typed one is not sent.
    * Never with lead generation (campaign-service#664): a target cost on a MAX_LEAD campaign is not documented or probed.
-   * Nor with a document ad (campaign-service#665), for the same reason on its MAX_REACH engagement campaign.
+   * Nor with a document ad (campaign-service#665), for the same reason on its MAX_REACH engagement campaign, nor with the
+   * Engagement objective (campaign-service#836), which campaign-service creates with no target cost.
    */
   protected readonly linkedInTargetCostShown = computed<boolean>(
-    () => linkedInTargetCostOffered(this.linkedInTargetCostOfferInput()) && !this.linkedInLeadGenSelected() && !this.linkedInDocumentSelected()
+    () =>
+      linkedInTargetCostOffered(this.linkedInTargetCostOfferInput()) &&
+      !this.linkedInLeadGenSelected() &&
+      !this.linkedInDocumentSelected() &&
+      !this.linkedInEngagementSelected()
   );
   /** A typed target cost while the capability is unread holds Create (`linkedInTargetCostPending`) rather than being dropped. */
-  private readonly linkedInTargetCostAwaitingCapability = computed<boolean>(() =>
-    linkedInTargetCostPending(this.linkedInTargetCostOfferInput(), this.linkedInObjectiveDraft())
+  // Never while Engagement is chosen (campaign-service#836): it takes no target cost, so a retained one is not sent.
+  private readonly linkedInTargetCostAwaitingCapability = computed<boolean>(
+    () => !this.linkedInEngagementSelected() && linkedInTargetCostPending(this.linkedInTargetCostOfferInput(), this.linkedInObjectiveDraft())
   );
   /** The target cost field is on screen while it is offered, and while a typed one waits on the capability, so it can be cleared. */
   protected readonly linkedInTargetCostFieldShown = computed<boolean>(() => this.linkedInTargetCostShown() || this.linkedInTargetCostAwaitingCapability());
-  /** The objective picker is mounted while it shows the objective (either capability offers one) or the target cost field. */
+  /** Whether the objective picker offers Engagement now (campaign-service#836): offered, for an image, video or carousel ad. */
+  protected readonly linkedInEngagementOffered = computed<boolean>(() => linkedInEngagementOffered(this.linkedInEngagementAvailable(), this.linkedInFormat()));
+  /** The objective picker is mounted while it shows the objective (a capability offers one) or the target cost field. */
   protected readonly linkedInObjectivePickerShown = computed<boolean>(
     () =>
-      linkedInObjectiveShown(this.linkedInObjectiveDraft(), this.linkedInConversionsAvailable() || this.linkedInLeadGenAvailable()) ||
-      this.linkedInTargetCostFieldShown()
+      linkedInObjectiveShown(
+        this.linkedInObjectiveDraft(),
+        this.linkedInConversionsAvailable() || this.linkedInLeadGenAvailable() || this.linkedInEngagementOffered()
+      ) || this.linkedInTargetCostFieldShown()
   );
   /** An events brief (#6881): its LinkedIn objective defaults to Website conversions when it can (`linkedInEventDefaultObjective`). */
   protected readonly linkedInEventBrief = computed<boolean>(() => this.briefData()?.programType === 'events');
@@ -2840,6 +2873,14 @@ export class ImplementationTabComponent implements OnInit {
    * form's button replaces it), and a manual bid is refused in the Bidding control.
    */
   protected readonly linkedInLeadGenSelected = computed<boolean>(() => linkedInLeadGenChosen(this.linkedInObjectiveDraft()));
+  /** Engagement is the chosen objective (campaign-service#836), offered or not: no target cost, and Manual is refused. */
+  protected readonly linkedInEngagementSelected = computed<boolean>(() => linkedInEngagementChosen(this.linkedInObjectiveDraft()));
+  /** The location facet chosen (campaign-service#837): `'locations'` (recent or permanent) is the default and sends nothing. */
+  protected readonly linkedInLocationFacet = signal<LinkedInLocationFacet>('locations');
+  /** The choice shows on an explicit yes, and while permanent location only is held, so it can be set back. */
+  protected readonly linkedInLocationFacetShown = computed<boolean>(() =>
+    linkedInLocationFacetShown(this.linkedInLocationFacet(), this.linkedInLocationFacetEnabled())
+  );
   /** The Audience Expansion and Audience Network toggles as set (campaign-service#667), carried in the draft. */
   protected readonly linkedInDeliveryOptions = signal<LinkedInDeliveryOptionsDraft>(emptyLinkedInDeliveryOptionsDraft());
   /** The Audience Network goes with neither Text Ads nor lead generation; then a new opt-in is blocked and it is not sent. */
@@ -7676,6 +7717,12 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
+  /** The location facet chosen (campaign-service#837). */
+  protected onLinkedInLocationFacetChange(value: unknown): void {
+    this.linkedInLocationFacet.set(linkedInLocationFacetChoice(value));
+    this.emitDraft();
+  }
+
   /** A delivery option toggled (campaign-service#667). */
   protected onLinkedInDeliveryOptionChange(option: keyof LinkedInDeliveryOptionsDraft, checked: boolean): void {
     this.linkedInDeliveryOptions.update((options) => ({ ...options, [option]: checked }));
@@ -10089,7 +10136,15 @@ export class ImplementationTabComponent implements OnInit {
               // The objective and conversion rules (#5764 rows 2 and 4), only when chosen, so a create without a
               // choice sends what it always did and the bidding decides.
               // Lead generation (campaign-service#664) sends its form and button on its own capability.
-              ...linkedInObjectiveFieldsForCreate(this.linkedInObjectiveDraft(), this.linkedInConversionsAvailable(), this.linkedInLeadGenAvailable()),
+              // Engagement (campaign-service#836) sends its objective on its own capability.
+              ...linkedInObjectiveFieldsForCreate(
+                this.linkedInObjectiveDraft(),
+                this.linkedInConversionsAvailable(),
+                this.linkedInLeadGenAvailable(),
+                this.linkedInEngagementAvailable()
+              ),
+              // Permanent location only (campaign-service#837), only when chosen and offered; the default sends nothing.
+              ...linkedInLocationFacetForCreate(this.linkedInLocationFacet(), this.linkedInLocationFacetEnabled()),
               // Audience Expansion and the Audience Network (campaign-service#667), only when on and offered.
               ...linkedInDeliveryOptionsForCreate(this.linkedInDeliveryOptions(), this.linkedInDeliveryOptionsEnabled(), this.linkedInAudienceNetworkOffered()),
             },
@@ -11808,6 +11863,8 @@ export class ImplementationTabComponent implements OnInit {
       textAdsUnavailable: this.linkedInFormat() === 'text' && !this.linkedInTextAdsAvailable(),
       // Text Ads beside lead generation (campaign-service#664): change the format, before the Text Ads checks ask for a manual bid.
       textAdsWithLeadGen: this.linkedInFormat() === 'text' && this.linkedInLeadGenSelected(),
+      // Text Ads beside Engagement (campaign-service#836): change the objective or format, never "add a manual bid".
+      textAdsWithEngagement: this.linkedInFormat() === 'text' && this.linkedInEngagementSelected(),
       // Likewise video ads (#5764 row 18); while chosen, every ad needs its video for this brief.
       videoAdsUnavailable: this.linkedInFormat() === 'video' && !this.linkedInVideoAdsAvailable(),
       // Likewise a carousel (campaign-service#665).
@@ -11879,6 +11936,7 @@ export class ImplementationTabComponent implements OnInit {
           leadGenAvailable: this.linkedInLeadGenAvailable(),
           format: this.linkedInFormatSent(),
           trafficManualBidAvailable: this.linkedInTrafficManualBidAvailable(),
+          engagementAvailable: this.linkedInEngagementAvailable(),
         }),
       // The target cost (campaign-service#674): held while offered and refused; hidden, it is not sent and holds nothing.
       targetCostRefusal: linkedInTargetCostCreateRefusal(
@@ -11892,6 +11950,8 @@ export class ImplementationTabComponent implements OnInit {
         this.linkedInDeliveryOptionsEnabled(),
         this.linkedInAudienceNetworkOffered()
       ),
+      // Permanent location only (campaign-service#837): held while it cannot be sent, never dropped.
+      locationFacetRefusal: linkedInLocationFacetCreateRefusal(this.linkedInLocationFacet(), this.linkedInLocationFacetEnabled()),
       // Text Ads replace the variant checks while chosen (#5764 row 19); they need a manual bid.
       ...(this.linkedInTextAdsSelected()
         ? {
@@ -12414,6 +12474,7 @@ export class ImplementationTabComponent implements OnInit {
     const linkedInLeadGenSeedPending = linkedInLeadGenGoalSeedPendingFromDraft(draft);
     if (linkedInLeadGenSeedPending !== null) this.linkedInLeadGenGoalSeedPending.set(linkedInLeadGenSeedPending);
     if (linkedInRestore.deliveryOptions) this.linkedInDeliveryOptions.set(linkedInRestore.deliveryOptions);
+    if (linkedInRestore.locationFacet) this.linkedInLocationFacet.set(linkedInRestore.locationFacet);
     // The LinkedIn upload, on the Meta upload's terms above, for the variant it was chosen for.
     this.linkedInImageUploadVariantKey.set(linkedInRestore.uploadVariantKey);
     if (linkedInRestore.failedUpload) this.failLinkedInImageUpload(linkedInRestore.failedUpload.message, linkedInRestore.failedUpload.briefId);
@@ -13099,6 +13160,7 @@ export class ImplementationTabComponent implements OnInit {
         targetingDraft: this.linkedInTargetingDraft(),
         objectiveDraft: this.linkedInObjectiveDraft(),
         deliveryOptions: this.linkedInDeliveryOptions(),
+        locationFacet: this.linkedInLocationFacet(),
       }),
       // Snapshotted whatever `redditCreativeAvailable()` says — see the draft interface for why a
       // capability must not decide what the draft remembers. A failed upload is kept with its brief
@@ -13579,6 +13641,7 @@ export class ImplementationTabComponent implements OnInit {
     this.linkedInTargetingDraft.set(emptyLinkedInTargetingDraft());
     this.linkedInObjectiveDraft.set(emptyLinkedInObjectiveDraft());
     this.linkedInDeliveryOptions.set(emptyLinkedInDeliveryOptionsDraft());
+    this.linkedInLocationFacet.set('locations');
     this.campaignForm.patchValue({
       linkedInAccountId: untracked(() => this.linkedInAccounts())[0]?.accountId ?? '',
       linkedInGeoTargets: [],
@@ -18315,9 +18378,12 @@ export class ImplementationTabComponent implements OnInit {
       // X's manual bid may not exceed the daily budget (`twitterBidPlan`).
       case 'twitter-ads':
         return { dailyBudget: this.twitterBudgetAmount() };
-      // A lead gen create optimises for leads with automatic bidding only (campaign-service#664).
-      case 'linkedin-ads':
-        return this.linkedInLeadGenSelected() ? { manualRefusal: 'Lead generation campaigns take automatic bidding only. Choose Automatic.' } : {};
+      // A lead gen create optimises for leads, and an Engagement create for engagement clicks, with automatic bidding only
+      // (campaign-service#664, #836).
+      case 'linkedin-ads': {
+        const manualRefusal = linkedInObjectiveManualBidRefusal(this.linkedInObjectiveDraft().objective);
+        return manualRefusal === null ? {} : { manualRefusal };
+      }
       default:
         return {};
     }

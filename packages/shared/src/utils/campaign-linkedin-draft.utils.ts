@@ -16,6 +16,7 @@ import { LINKEDIN_AD_FORMAT_CHOICES } from '../constants/campaign.constants';
 import { linkedInCarouselCardsFromStored } from './campaign-linkedin-carousel-form.utils';
 import { linkedInDeliveryOptionsDraftFromStored } from './campaign-linkedin-delivery-options-form.utils';
 import { linkedInDocumentDraftFromStored } from './campaign-linkedin-document-form.utils';
+import { linkedInLocationFacetChoice } from './campaign-linkedin-location-facet.utils';
 import { linkedInObjectiveDraftFromStored } from './campaign-linkedin-objective-form.utils';
 import { linkedInTargetingDraftFromStored } from './campaign-linkedin-targeting-form.utils';
 
@@ -69,6 +70,7 @@ export function linkedInDraftFields(
   | 'linkedInTargetingDraft'
   | 'linkedInObjectiveDraft'
   | 'linkedInDeliveryOptions'
+  | 'linkedInLocationFacet'
 > {
   return {
     linkedInBudgetUsd: state.budgetUsd,
@@ -90,6 +92,7 @@ export function linkedInDraftFields(
     linkedInTargetingDraft: structuredClone(state.targetingDraft),
     linkedInObjectiveDraft: { ...state.objectiveDraft, conversions: [...state.objectiveDraft.conversions] },
     linkedInDeliveryOptions: { ...state.deliveryOptions },
+    linkedInLocationFacet: state.locationFacet,
   };
 }
 
@@ -147,6 +150,9 @@ export function linkedInDraftRestore(draft: LinkedInDraftSnapshot): LinkedInDraf
   // The delivery options (campaign-service#667): present-only, so an older draft keeps both off.
   const deliveryOptions = linkedInDeliveryOptionsDraftFromStored(draft.linkedInDeliveryOptions);
   if (deliveryOptions) restore.deliveryOptions = deliveryOptions;
+  // The location facet (campaign-service#837): present-only, so an older draft keeps the default; anything but
+  // permanent location only restores as the default.
+  if (draft.linkedInLocationFacet !== undefined) restore.locationFacet = linkedInLocationFacetChoice(draft.linkedInLocationFacet);
   if (draft.linkedInImageUploadPendingName) {
     restore.pendingUpload = { name: draft.linkedInImageUploadPendingName, briefId: draft.linkedInImageUploadPendingBriefId ?? '' };
   }

@@ -1,6 +1,6 @@
 ---
 title: LinkedIn budget, targeting and ad variants
-description: Set a LinkedIn budget and an optional daily cap beside a lifetime budget, search for the locations a LinkedIn campaign targets, see and narrow what a LinkedIn targeting profile targets, edit each ad variant's intro text, headline, name and description, add or remove variants, give each variant its own image on the Campaigns page's Implement tab, and change a live campaign's targeting and end date on the Optimize tab.
+description: Set a LinkedIn budget and an optional daily cap beside a lifetime budget, search for the locations a LinkedIn campaign targets and choose recent or permanent location, choose the Engagement objective for image, video and carousel ads, see and narrow what a LinkedIn targeting profile targets, edit each ad variant's intro text, headline, name and description, add or remove variants, give each variant its own image on the Campaigns page's Implement tab, and change a live campaign's targeting and end date on the Optimize tab.
 audience: [executive-director]
 product_area: Dashboards
 tags:
@@ -16,6 +16,8 @@ tags:
     manual bidding,
     website visits,
     website conversions,
+    engagement,
+    permanent location,
     event campaigns,
     lifetime budget,
     targeting,
@@ -92,6 +94,14 @@ Where your deployment supports it, you can choose **Website visits** as the **Ca
 
 Leave the objective on **Set by bidding (default)** and a manual bid still creates a website conversions campaign, as before. Where your deployment doesn't support it, website visits with a manual bid keeps **Create** disabled with "The traffic objective takes automatic bidding only"; choose automatic bidding or the website conversions objective to continue.
 
+## Engagement for image, video and carousel ads
+
+Where your deployment supports it, the **Campaign objective** offers **Engagement** for single image, video and carousel ads. An Engagement campaign optimizes for clicks and social actions on the ad (likes, comments and shares) rather than website visits, and LinkedIn charges it per thousand impressions. The campaign name says "Engagement".
+
+- It takes automatic bidding only. With **Engagement** chosen, a manual bid shows "Engagement campaigns take automatic bidding only. Choose Automatic." under the LinkedIn bidding choice, and **Create** stays disabled until you choose automatic bidding or another objective.
+- It takes no target cost, so the **Target cost (USD)** box is hidden and nothing is sent while Engagement is chosen.
+- It isn't offered for text ads or boosted posts. A document ad is already an engagement ad with **Engagement (default)**, so it isn't offered as a separate choice there. If you switch to one of those formats with **Engagement** chosen, **Create** stays disabled with the reason; choose another objective or format.
+
 ## Delivery options
 
 Where your deployment supports them, **Delivery options** has two checkboxes under the LinkedIn bidding choice. Both are off by default, and a campaign created with both off is set up the same way as before.
@@ -111,6 +121,17 @@ The LinkedIn section starts with the locations the brief recommends. For an even
 A campaign needs at least one location. While the list is empty, **Create** stays disabled with "LinkedIn Ads: add at least one location."
 
 The campaign name includes a region taken from the first location: NA, EMEA, APAC, India or LATAM. A city or state counts as the country it is in, so a Madrid event whose first location is Spain or Madrid is named EMEA. The first location is named "Global" when it names no country, such as a metropolitan area or a whole region like "Europe", or when it is in a country the campaign service has no region for.
+
+### Recent or permanent location
+
+Where your deployment supports it, **Location match** under the location search chooses which members the locations reach:
+
+- **Recent or permanent location (default)**: members whose profile location is in the chosen places, or who are or were recently there. This is how every LinkedIn campaign was created before, and choosing it sends nothing new.
+- **Permanent location only**: only members whose profile location is in the chosen places, leaving out members who are only visiting. Use it for a local audience, for example an event's host city.
+
+The choice applies to the targeting profile and to custom targeting alike, and it is saved with your draft. If you chose **Permanent location only** and the campaign settings are still loading, **Create** waits until they load, so the campaign never goes out reaching recent visitors too. Where your deployment doesn't support it, **Create** stays disabled with "permanent-location targeting is not available right now"; choose **Recent or permanent location** to continue.
+
+When LinkedIn already has a campaign of the same name for this event, that campaign is not switched to permanent location only: the campaign service stops before adding ads to it so its targeting can be checked in LinkedIn Campaign Manager.
 
 When the event name has no year, the campaign name adds the event's year from the brief, so "KubeCon Europe" becomes "KubeCon Europe 2027". If the brief gives no year, none is added. Each brief also gets its own campaign group in LinkedIn Campaign Manager, whose name ends with a short code from the brief, so next year's campaign never reuses this year's.
 
