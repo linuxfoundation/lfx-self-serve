@@ -784,10 +784,14 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     expect(first.latest()).not.toHaveProperty('redditSubCountryGeoTargets');
     first.fixture.debugElement.query(By.css('lfx-reddit-subcountry-geo')).triggerEventHandler('locationsChange', ['US-CA', '662']);
     expect(first.latest()).toMatchObject({ redditSubCountryGeoTargets: ['US-CA', '662'] });
+    // A name picked from the search (D24) rides the draft, so the restored chip reads as a name.
+    first.fixture.debugElement.query(By.css('lfx-reddit-subcountry-geo')).triggerEventHandler('namesChange', { 'US-CA': 'California · region' });
+    expect(first.latest()).toMatchObject({ redditTargetingSearchNames: { 'US-CA': 'California · region' } });
     const draft = first.latest();
     first.fixture.destroy();
 
     const second = await mountWithSubCountryGeo(draft, true);
+    expect(second.fixture.debugElement.query(By.css('lfx-reddit-subcountry-geo')).componentInstance.names()).toEqual({ 'US-CA': 'California · region' });
     expect(submitReddit(second.fixture)).toMatchObject({ geoTargets: [], subCountryGeoTargets: ['US-CA', '662'] });
     second.fixture.destroy();
     createCampaign.mockClear();

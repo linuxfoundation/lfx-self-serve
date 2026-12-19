@@ -5078,6 +5078,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditConversionEventEnabled: false,
       redditTargetingExclusionsEnabled: false,
       redditSubCountryGeoEnabled: false,
+      redditTargetingLookupEnabled: false,
       redditBidStrategiesEnabled: false,
       googleGeoTargetTypeEnabled: false,
       redditTargetingResolutionEnabled: false,
@@ -5874,7 +5875,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     }
   });
 
-  /** Reddit placements, budget type and pixel list (#6108 row 5), one ad per variant (row 6), regions, cities and DMAs (row 7), and demographics (row 9), Google's location targeting mode (#6557), and Reddit target cost and cost cap (#7480): the cutover and each one's own flag. */
+  /** Reddit placements, budget type and pixel list (#6108 row 5), one ad per variant (row 6), regions, cities and DMAs (row 7), and demographics (row 9), Google's location targeting mode (#6557), Reddit target cost and cost cap (#7480), and the Reddit targeting search (D24): the cutover and each one's own flag. */
   it.each([
     ['redditSubCountryGeoEnabled', ServerFeatureFlag.CampaignServiceRedditSubCountryGeo],
     ['googleGeoTargetTypeEnabled', ServerFeatureFlag.CampaignServiceGoogleGeoTargetType],
@@ -5887,6 +5888,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     ['redditAllowCommentsEnabled', ServerFeatureFlag.CampaignServiceRedditAllowComments],
     ['redditDisplayUrlEnabled', ServerFeatureFlag.CampaignServiceRedditDisplayUrl],
     ['redditAttributionWindowEnabled', ServerFeatureFlag.CampaignServiceRedditAttributionWindow],
+    ['redditTargetingLookupEnabled', ServerFeatureFlag.CampaignServiceRedditTargetingLookup],
   ] as const)('reports %s from the cutover and %s', async (field, own) => {
     const read = async (cutover: boolean, enabled: boolean): Promise<boolean | undefined> => {
       isServerFeatureEnabled.mockImplementation((flag: unknown) => (flag === own ? enabled : cutover));
@@ -6200,6 +6202,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditConversionEventEnabled: false,
       redditTargetingExclusionsEnabled: false,
       redditSubCountryGeoEnabled: false,
+      redditTargetingLookupEnabled: false,
       redditBidStrategiesEnabled: false,
       googleGeoTargetTypeEnabled: false,
       redditTargetingResolutionEnabled: false,
@@ -7441,6 +7444,37 @@ describe('CampaignServiceClient.searchMetaTargetingOptions', () => {
       type: 'interest',
       query: 'kubernetes',
     });
+  });
+});
+
+describe('CampaignServiceClient.searchRedditTargeting', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("GETs the project's Reddit targeting search with the country for a location, without it for an interest, the project encoded", async () => {
+    const answer = { type: 'location', options: [], option_count: 0, truncated: false };
+    proxyRequest.mockResolvedValue(answer);
+    const client = new CampaignServiceClient();
+
+    expect(await client.searchRedditTargeting(req, 'lf/ai', 'location', 'virg', 'US')).toBe(answer);
+    expect(proxyRequest).toHaveBeenLastCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/reddit-ads/targeting-search', 'GET', {
+      type: 'location',
+      query: 'virg',
+      country: 'US',
+      limit: 25,
+    });
+    await client.searchRedditTargeting(req, 'lf/ai', 'interest', 'tech');
+    expect(proxyRequest).toHaveBeenLastCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/reddit-ads/targeting-search', 'GET', {
+      type: 'interest',
+      query: 'tech',
+      limit: 25,
+    });
+  });
+
+  it('refuses a search without a project before any upstream call', async () => {
+    await expect(new CampaignServiceClient().searchRedditTargeting(req, '', 'interest', 'tech')).rejects.toThrow('Validation failed for project');
+    expect(proxyRequest).not.toHaveBeenCalled();
   });
 });
 

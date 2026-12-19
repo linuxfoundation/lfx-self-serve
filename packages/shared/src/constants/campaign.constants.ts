@@ -5768,6 +5768,25 @@ export const REDDIT_TARGETING_EXCLUSION_LIMITS = { excludedSubreddits: 100, excl
 /** A subreddit name campaign-service accepts (`subredditNameRE`): 2 to 21 ASCII letters, digits or underscores. */
 export const REDDIT_SUBREDDIT_NAME_PATTERN = /^[A-Za-z0-9_]{2,21}$/;
 
+/** What the Reddit targeting search (D24, linuxfoundation/lfx-v2-campaign-service#875) looks up: geolocations in one country, or interests. */
+export const REDDIT_TARGETING_SEARCH_TYPES = ['location', 'interest'] as const;
+
+/** campaign-service's query bound for the Reddit targeting search, counted in code points after trimming (`NormalizeTargetingSearch`). */
+export const REDDIT_TARGETING_QUERY_MAX_LENGTH = 100;
+
+/** How many options the picker asks for; campaign-service's default, within its 1–100. */
+export const REDDIT_TARGETING_SEARCH_LIMIT = 25;
+
+/** Keystrokes settle this long before a search is sent: a location query is two Reddit calls on a shared rate limit. */
+export const REDDIT_TARGETING_SEARCH_DEBOUNCE_MS = 300;
+
+export const REDDIT_TARGETING_SEARCH_UNAVAILABLE_MESSAGE = 'Reddit targeting search is not available on this deployment.';
+export const REDDIT_TARGETING_SEARCH_BUSY_MESSAGE = "Reddit targeting search isn't available right now. Wait a few seconds, then search again.";
+export const REDDIT_TARGETING_SEARCH_FAILED_MESSAGE = "Reddit search didn't answer. Search again.";
+export const REDDIT_TARGETING_SEARCH_PENDING_MESSAGE = 'Searching…';
+export const REDDIT_TARGETING_SEARCH_NO_MATCH_MESSAGE = 'Nothing matches. Try another word.';
+export const REDDIT_TARGETING_SEARCH_TRUNCATED_MESSAGE = 'More matched than are shown. Type more to narrow the list.';
+
 /** The create field a Reddit sub-country location refusal names (#6108 row 7). */
 export const REDDIT_SUBCOUNTRY_GEO_FIELD = 'redditConfig.subCountryGeoTargets';
 

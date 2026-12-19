@@ -134,6 +134,8 @@ import {
   MetaPublisherBlockListsResult,
   MetaTargetingSearchResult,
   MetaTargetingSearchType,
+  RedditTargetingSearchResult,
+  RedditTargetingSearchType,
   LinkedInAccount,
   LinkedInCreateAccountResult,
   LinkedInMonitorResponse,
@@ -964,6 +966,18 @@ export class CampaignService {
     // Strict encoding: the default codec leaves `+` bare, which Express reads as a space, so `C++` would search `C`.
     const params = strictHttpParams().set('project', projectSlug).set('type', type).set('query', query);
     return this.http.get<MetaTargetingSearchResult>('/api/campaigns/meta/targeting-search', { params });
+  }
+
+  /**
+   * Reddit regions, cities and DMAs in `country` (`location`), or Reddit interests (`interest`), matching `query`, for
+   * the Implement tab's Reddit pickers (D24). A 404 while the search is off on this deployment, and a 503 when Reddit
+   * is busy or refuses the read.
+   */
+  public searchRedditTargeting(projectSlug: string, type: RedditTargetingSearchType, query: string, country?: string): Observable<RedditTargetingSearchResult> {
+    // Strict encoding, as for the Meta search: the default codec leaves `+` bare, which Express reads as a space.
+    let params = strictHttpParams().set('project', projectSlug).set('type', type).set('query', query);
+    if (country !== undefined) params = params.set('country', country);
+    return this.http.get<RedditTargetingSearchResult>('/api/campaigns/reddit/targeting-search', { params });
   }
 
   /**

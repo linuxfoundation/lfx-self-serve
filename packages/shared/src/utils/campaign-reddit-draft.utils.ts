@@ -28,6 +28,7 @@ import { emptyRedditDemographicsDraft, redditDemographicsFromDraft, redditDemogr
 import { redditGeoTargetsFromDraft } from './campaign-reddit-geo-targets.utils';
 import { redditPostOptionsFromDraft, redditPostOptionsHeld } from './campaign-reddit-post-options.utils';
 import { redditSubCountryGeoFromDraft } from './campaign-reddit-subcountry-geo.utils';
+import { redditTargetingSearchNamesFromDraft, redditTargetingSearchNamesHeld } from './campaign-reddit-targeting-search.utils';
 import { redditTargetingExclusionsFromDraft } from './campaign-reddit-targeting-exclusions.utils';
 import { redditKeywordsFromDraft } from './campaign-reddit-keywords.utils';
 import { redditBriefInterestSeed, redditTargetingListFromDraft } from './campaign-reddit-targeting-lists.utils';
@@ -45,6 +46,11 @@ import { redditCarouselCardsFromDraft } from './campaign-reddit-carousel.utils';
  * stays, and keeps holding Create, across a tab switch.
  */
 export function redditDraftFields(state: RedditDraftState): RedditDraftSnapshot {
+  // The picked names (D24) only for the locations and interests still held, and only once there is one.
+  const searchNames = redditTargetingSearchNamesHeld(state.targetingSearchNames, [
+    ...state.subCountryGeoTargets,
+    ...(state.editedTargetingLists?.interests ?? []),
+  ]);
   return {
     redditBudgetUsd: state.budgetUsd,
     redditObjective: state.objective,
@@ -71,6 +77,7 @@ export function redditDraftFields(state: RedditDraftState): RedditDraftSnapshot 
     redditExcludedGeoTargets: [...state.targetingExclusions.excludedGeoTargets],
     // Only once a location is added (#6108 row 7), so a draft that never used them is unchanged.
     ...(state.subCountryGeoTargets.length > 0 ? { redditSubCountryGeoTargets: [...state.subCountryGeoTargets] } : {}),
+    ...(Object.keys(searchNames).length > 0 ? { redditTargetingSearchNames: searchNames } : {}),
     // Only once a target cost or cost cap is chosen (D11), so a draft that never used one is unchanged.
     ...(redditBidStrategyHeld(state.bidStrategy) ? { redditBidStrategy: { ...state.bidStrategy } } : {}),
     // Only once a gender, language or window is set (#6108 row 9), so a draft that never used them is unchanged.
@@ -149,6 +156,9 @@ export function redditDraftRestore(draft: RedditDraftSnapshot): RedditDraftResto
   // The regions, cities and DMAs (#6108 row 7) when they are an array, keeping only its strings.
   const subCountryGeoTargets = redditSubCountryGeoFromDraft(draft.redditSubCountryGeoTargets);
   if (subCountryGeoTargets !== undefined) restore.subCountryGeoTargets = subCountryGeoTargets;
+  // The picked locations' and interests' names (D24) when they are an object.
+  const targetingSearchNames = redditTargetingSearchNamesFromDraft(draft.redditTargetingSearchNames);
+  if (targetingSearchNames !== undefined) restore.targetingSearchNames = targetingSearchNames;
   // The target cost or cost cap (D11) when it is an object, an unknown strategy or amount read as unset.
   const bidStrategy = redditBidStrategyFromDraft(draft.redditBidStrategy);
   if (bidStrategy !== undefined) restore.bidStrategy = bidStrategy;
@@ -201,6 +211,7 @@ export function redditBriefReset(): RedditBriefReset {
       excludedGeoTargets: [...DEFAULT_REDDIT_TARGETING_EXCLUSIONS.excludedGeoTargets],
     },
     subCountryGeoTargets: [],
+    targetingSearchNames: {},
     demographics: emptyRedditDemographicsDraft(),
     bidStrategy: emptyRedditBidStrategyDraft(),
     delivery: {

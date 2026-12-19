@@ -30,6 +30,7 @@ describe('redditDraftFields', () => {
     customAudiences: { customAudienceIds: ['aud_in'], excludedCustomAudienceIds: ['aud_out'] },
     targetingExclusions: { excludedSubreddits: ['politics'], excludedGeoTargets: ['CA'] },
     subCountryGeoTargets: ['US-CA', '662'],
+    targetingSearchNames: {},
     bidStrategy: { strategy: 'costCap', amount: 2.5 },
     demographics: { gender: 'FEMALE', languages: ['EN'], schedule: [{ startDay: 1, startHour: 9, endDay: 1, endHour: 17 }] },
     editedTargetingLists: { subreddits: ['kubernetes'], interests: ['technology_v3'] },
@@ -101,6 +102,14 @@ describe('redditDraftFields', () => {
 
   it('leaves the regions, cities and DMAs out until one is added, so an unused draft is unchanged', () => {
     expect(redditDraftFields({ ...state, subCountryGeoTargets: [] })).not.toHaveProperty('redditSubCountryGeoTargets');
+  });
+
+  it('round-trips the picked names (D24) for the locations and interests still held, dropping a removed pick', () => {
+    const names = { 'US-CA': 'California · region', technology_v3: 'Technology', 'US-TX': 'Texas · region' };
+    const fields = redditDraftFields({ ...state, targetingSearchNames: names });
+    expect(fields.redditTargetingSearchNames).toEqual({ 'US-CA': 'California · region', technology_v3: 'Technology' });
+    expect(redditDraftRestore(fields).targetingSearchNames).toEqual({ 'US-CA': 'California · region', technology_v3: 'Technology' });
+    expect(redditDraftFields({ ...state, targetingSearchNames: { 'US-TX': 'Texas · region' } })).not.toHaveProperty('redditTargetingSearchNames');
   });
 
   it('leaves the target cost or cost cap out until one is chosen (D11)', () => {
@@ -342,6 +351,7 @@ describe('redditBriefReset', () => {
       customAudiences: { customAudienceIds: [], excludedCustomAudienceIds: [] },
       targetingExclusions: { excludedSubreddits: [], excludedGeoTargets: [] },
       subCountryGeoTargets: [],
+      targetingSearchNames: {},
       demographics: { gender: '', languages: [], schedule: [] },
       bidStrategy: { strategy: null, amount: null },
       delivery: { budgetType: 'lifetime', placements: ['FEED', 'COMMENTS_PAGE'], platforms: ['DESKTOP', 'MOBILE_NATIVE', 'MOBILE_WEB'], expandTargeting: true },
