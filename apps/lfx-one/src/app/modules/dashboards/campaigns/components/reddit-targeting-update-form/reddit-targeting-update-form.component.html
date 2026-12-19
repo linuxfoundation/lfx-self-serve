@@ -38,125 +38,135 @@
       </div>
     </div>
   } @else if (read().start; as start) {
+    <!-- Nothing editable: every member still shows read-only with its reason; only Save and the confirm step go. -->
     @if (start.notEditableReason) {
       <p class="text-xs text-amber-800" role="status" [attr.data-testid]="'reddit-targeting-update-not-editable-' + campaignId()">
         {{ start.notEditableReason }}
       </p>
-    } @else {
-      <!-- Inert while the change is in flight: an edit then would not be what was sent. -->
-      <div class="flex flex-col gap-3" [attr.inert]="pending() ? '' : null" [attr.data-testid]="'reddit-targeting-update-editors-' + campaignId()">
-        <lfx-reddit-targeting-lists
-          [(lists)]="lists"
-          [(names)]="interestNames"
-          [locked]="lockedLists()"
-          [lookupEnabled]="lookupEnabled()"
-          [projectSlug]="projectSlug()"
-          note="Reddit checks each community and interest when the change is saved, and names any it doesn't know."
-          [attr.data-testid]="'reddit-targeting-update-lists-' + campaignId()" />
+    }
+    <!-- Inert while the change is in flight: an edit then would not be what was sent. -->
+    <div class="flex flex-col gap-3" [attr.inert]="pending() ? '' : null" [attr.data-testid]="'reddit-targeting-update-editors-' + campaignId()">
+      <lfx-reddit-targeting-lists
+        [(lists)]="lists"
+        [(names)]="interestNames"
+        [locked]="lockedLists()"
+        [lookupEnabled]="lookupEnabled()"
+        [projectSlug]="projectSlug()"
+        note="Reddit checks each community and interest when the change is saved, and names any it doesn't know."
+        [attr.data-testid]="'reddit-targeting-update-lists-' + campaignId()" />
 
-        <div class="flex flex-col gap-2" [attr.data-testid]="'reddit-targeting-update-geolocations-' + campaignId()">
-          @if (start.members.geolocations.editable) {
-            <lfx-reddit-geo-targets
-              label="Locations"
-              [(geoTargets)]="geolocations"
-              [sent]="geolocations()"
-              [excluded]="excludedGeolocations()"
-              emptyNote="Keep at least one location: Reddit cannot clear them." />
-            <p class="text-xs text-gray-500" [attr.data-testid]="'reddit-targeting-update-geolocations-note-' + campaignId()">{{ locationsNote }}</p>
-          } @else {
-            <p class="text-xs font-medium text-gray-700">Locations</p>
-            <p class="text-xs text-gray-900">{{ start.draft.geolocations.join(', ') || 'None' }}</p>
-            <p class="text-xs text-gray-600">{{ start.members.geolocations.reason }}</p>
-          }
-          @if (start.members.geolocations.warning; as warning) {
-            <p class="text-xs text-amber-700" [attr.data-testid]="'reddit-targeting-update-geolocations-differ-' + campaignId()">{{ warning }}</p>
-          }
-        </div>
-
-        <div class="flex flex-col gap-2" [attr.data-testid]="'reddit-targeting-update-excluded-' + campaignId()">
-          @if (start.members.excluded_geolocations.editable) {
-            <lfx-reddit-geo-targets label="Excluded locations" [(geoTargets)]="excludedGeolocations" [sent]="excludedGeolocations()" [emptyNote]="null" />
-            <p class="text-xs text-gray-500" [attr.data-testid]="'reddit-targeting-update-excluded-note-' + campaignId()">{{ locationsNote }}</p>
-          } @else {
-            <p class="text-xs font-medium text-gray-700">Excluded locations</p>
-            <p class="text-xs text-gray-900">{{ start.draft.excludedGeolocations.join(', ') || 'None' }}</p>
-            <p class="text-xs text-gray-600">{{ start.members.excluded_geolocations.reason }}</p>
-          }
-          @if (start.members.excluded_geolocations.warning; as warning) {
-            <p class="text-xs text-amber-700" [attr.data-testid]="'reddit-targeting-update-excluded-differ-' + campaignId()">{{ warning }}</p>
-          }
-        </div>
+      <div class="flex flex-col gap-2" [attr.data-testid]="'reddit-targeting-update-geolocations-' + campaignId()">
+        @if (start.members.geolocations.editable) {
+          <lfx-reddit-geo-targets
+            label="Locations"
+            [(geoTargets)]="geolocations"
+            [sent]="geolocations()"
+            [excluded]="excludedGeolocations()"
+            emptyNote="Keep at least one location: Reddit cannot clear them." />
+          <p class="text-xs text-gray-500" [attr.data-testid]="'reddit-targeting-update-geolocations-note-' + campaignId()">{{ locationsNote }}</p>
+        } @else {
+          <p class="text-xs font-medium text-gray-700">Locations</p>
+          <p class="text-xs text-gray-900">{{ start.draft.geolocations.join(', ') || 'None' }}</p>
+          <p class="text-xs text-gray-600">{{ start.members.geolocations.reason }}</p>
+        }
+        @if (start.members.geolocations.warning; as warning) {
+          <p class="text-xs text-amber-700" [attr.data-testid]="'reddit-targeting-update-geolocations-differ-' + campaignId()">{{ warning }}</p>
+        }
       </div>
 
-      @if (attempted() && refusal(); as reason) {
-        <p role="alert" class="text-xs text-red-600" [attr.data-testid]="'reddit-targeting-update-refusal-' + campaignId()">{{ reason }}</p>
-      }
-      @if (outcome(); as result) {
-        <p
-          role="alert"
-          class="text-xs"
-          [class.text-amber-800]="result.state !== 'failed'"
-          [class.text-red-600]="result.state === 'failed'"
-          [attr.data-testid]="'reddit-targeting-update-outcome-' + campaignId()">
-          {{ result.message }}
-        </p>
-        @if (result.state === 'conflict') {
-          <div>
-            <lfx-button
-              label="Reload targeting"
-              size="small"
-              severity="secondary"
-              (onClick)="reload()"
-              [attr.data-testid]="'reddit-targeting-update-reload-' + campaignId()" />
-          </div>
+      <div class="flex flex-col gap-2" [attr.data-testid]="'reddit-targeting-update-excluded-' + campaignId()">
+        @if (start.members.excluded_geolocations.editable) {
+          <lfx-reddit-geo-targets label="Excluded locations" [(geoTargets)]="excludedGeolocations" [sent]="excludedGeolocations()" [emptyNote]="null" />
+          <p class="text-xs text-gray-500" [attr.data-testid]="'reddit-targeting-update-excluded-note-' + campaignId()">{{ locationsNote }}</p>
+        } @else {
+          <p class="text-xs font-medium text-gray-700">Excluded locations</p>
+          <p class="text-xs text-gray-900">{{ start.draft.excludedGeolocations.join(', ') || 'None' }}</p>
+          <p class="text-xs text-gray-600">{{ start.members.excluded_geolocations.reason }}</p>
         }
-      }
+        @if (start.members.excluded_geolocations.warning; as warning) {
+          <p class="text-xs text-amber-700" [attr.data-testid]="'reddit-targeting-update-excluded-differ-' + campaignId()">{{ warning }}</p>
+        }
+      </div>
+    </div>
 
-      @if (heldReason() && outcome()?.state !== 'conflict') {
-        <p class="text-xs text-amber-800" role="status" [attr.data-testid]="'reddit-targeting-update-held-' + campaignId()">{{ heldReason() }}</p>
-      }
-
-      @if (confirming()) {
-        <div
-          class="flex flex-col gap-2 rounded-md border border-amber-200 bg-amber-50 p-2"
-          [attr.data-testid]="'reddit-targeting-update-confirm-' + campaignId()">
-          <p class="text-xs text-gray-900">Change {{ changedLabels().join(', ') }} of {{ campaignName() }} on Reddit?</p>
-          <p class="text-xs text-amber-800">{{ confirmWarning }}</p>
-          <div class="flex items-center gap-2">
-            <lfx-button
-              label="Change targeting"
-              size="small"
-              (onClick)="confirm()"
-              [attr.data-testid]="'reddit-targeting-update-confirm-submit-' + campaignId()" />
-            <lfx-button
-              label="Back"
-              size="small"
-              severity="secondary"
-              [text]="true"
-              (onClick)="confirming.set(false)"
-              [attr.data-testid]="'reddit-targeting-update-confirm-back-' + campaignId()" />
-          </div>
+    @if (attempted() && refusal(); as reason) {
+      <p role="alert" class="text-xs text-red-600" [attr.data-testid]="'reddit-targeting-update-refusal-' + campaignId()">{{ reason }}</p>
+    }
+    @if (outcome(); as result) {
+      <p
+        role="alert"
+        class="text-xs"
+        [class.text-amber-800]="result.state !== 'failed'"
+        [class.text-red-600]="result.state === 'failed'"
+        [attr.data-testid]="'reddit-targeting-update-outcome-' + campaignId()">
+        {{ result.message }}
+      </p>
+      @if (result.state === 'conflict') {
+        <div>
+          <lfx-button
+            label="Reload targeting"
+            size="small"
+            severity="secondary"
+            (onClick)="reload()"
+            [attr.data-testid]="'reddit-targeting-update-reload-' + campaignId()" />
         </div>
-      } @else {
+      }
+    }
+
+    @if (heldReason() && outcome()?.state !== 'conflict') {
+      <p class="text-xs text-amber-800" role="status" [attr.data-testid]="'reddit-targeting-update-held-' + campaignId()">{{ heldReason() }}</p>
+    }
+
+    @if (start.notEditableReason) {
+      <div class="flex items-center gap-2">
+        <lfx-button
+          label="Close"
+          size="small"
+          severity="secondary"
+          [text]="true"
+          (onClick)="cancelEdit.emit()"
+          [attr.data-testid]="'reddit-targeting-update-cancel-' + campaignId()" />
+      </div>
+    } @else if (confirming()) {
+      <div
+        class="flex flex-col gap-2 rounded-md border border-amber-200 bg-amber-50 p-2"
+        [attr.data-testid]="'reddit-targeting-update-confirm-' + campaignId()">
+        <p class="text-xs text-gray-900">Change {{ changedLabels().join(', ') }} of {{ campaignName() }} on Reddit?</p>
+        <p class="text-xs text-amber-800">{{ confirmWarning }}</p>
         <div class="flex items-center gap-2">
           <lfx-button
-            label="Save"
+            label="Change targeting"
             size="small"
-            [loading]="pending()"
-            [disabled]="pending() || heldReason() !== ''"
-            [ariaLabel]="'Save the targeting of ' + campaignName()"
-            (onClick)="review()"
-            [attr.data-testid]="'reddit-targeting-update-save-' + campaignId()" />
+            (onClick)="confirm()"
+            [attr.data-testid]="'reddit-targeting-update-confirm-submit-' + campaignId()" />
           <lfx-button
-            label="Cancel"
+            label="Back"
             size="small"
             severity="secondary"
             [text]="true"
-            [disabled]="pending()"
-            (onClick)="cancelEdit.emit()"
-            [attr.data-testid]="'reddit-targeting-update-cancel-' + campaignId()" />
+            (onClick)="confirming.set(false)"
+            [attr.data-testid]="'reddit-targeting-update-confirm-back-' + campaignId()" />
         </div>
-      }
+      </div>
+    } @else {
+      <div class="flex items-center gap-2">
+        <lfx-button
+          label="Save"
+          size="small"
+          [loading]="pending()"
+          [disabled]="pending() || heldReason() !== ''"
+          [ariaLabel]="'Save the targeting of ' + campaignName()"
+          (onClick)="review()"
+          [attr.data-testid]="'reddit-targeting-update-save-' + campaignId()" />
+        <lfx-button
+          label="Cancel"
+          size="small"
+          severity="secondary"
+          [text]="true"
+          [disabled]="pending()"
+          (onClick)="cancelEdit.emit()"
+          [attr.data-testid]="'reddit-targeting-update-cancel-' + campaignId()" />
+      </div>
     }
   }
 </div>

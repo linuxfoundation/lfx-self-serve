@@ -166,6 +166,7 @@ import { redditTargetingUpdateFailureOutcome } from '@shared/utils/campaign-redd
 import {
   REDDIT_TARGETING_UPDATE_CONFLICT_MESSAGE,
   REDDIT_TARGETING_UPDATE_FAILURE_FALLBACK,
+  REDDIT_TARGETING_UPDATE_KEYWORD_BUSY_REASON,
   REDDIT_TARGETING_UPDATE_PLATFORM,
 } from '@lfx-one/shared/constants/campaign-reddit-targeting-update.constants';
 import { redditTargetingUpdateUnavailableReason } from '@lfx-one/shared/utils/campaign-reddit-targeting-update.utils';
@@ -358,8 +359,10 @@ export class OptimizationTabComponent implements OnInit {
     );
   });
   /**
-   * Why each Reddit row's targeting Save waits (`''` when it does not): the row is conflicted, or another write on it
-   * (status, budget, bid, ad sets, LinkedIn targeting or end date) is still in flight.
+   * Why each Reddit row's targeting Save waits (`''` when it does not): the row is conflicted, another write on it
+   * (status, budget, bid, ad sets, LinkedIn targeting or end date) is still in flight, or a keyword write of the campaign
+   * is held or in flight (`CampaignNegativeKeywordsService.isWriteHeld`): it takes the same ad-group targeting lock
+   * upstream, so the two would collide with a 409.
    */
   protected readonly redditTargetingBlockedReasons = computed<Partial<Record<string, string>>>(() => {
     const reasons = this.redditTargetingReasons();
@@ -372,16 +375,21 @@ export class OptimizationTabComponent implements OnInit {
       this.linkedInTargetingPending(),
       this.schedulePending(),
     ];
+    const projectSlug = this.projectSlug();
+    const ownPending = this.redditTargetingPending();
     return Object.fromEntries(
       rows
         .filter((row) => reasons[row.campaign.id] !== undefined)
-        .map((row) => [
-          row.campaign.id,
-          linkedInTargetingUpdateBlockedReason(
+        .map((row) => {
+          const id = row.campaign.id;
+          const rowReason = linkedInTargetingUpdateBlockedReason(
             row.conflicted,
-            pending.some((p) => !!p[row.campaign.id])
-          ),
-        ])
+            pending.some((p) => !!p[id])
+          );
+          // While this row's own change is out, the hold it took on the keyword levers is its own, not a reason.
+          const keywordHeld = !ownPending[id] && this.negativeKeywordsService.isWriteHeld(projectSlug, id);
+          return [id, rowReason || (keywordHeld ? REDDIT_TARGETING_UPDATE_KEYWORD_BUSY_REASON : '')];
+        })
     );
   });
 
@@ -1940,6 +1948,36 @@ export class OptimizationTabComponent implements OnInit {
     this.redditTargetingEditorOpen.update((open) => this.omitKeys(open, [campaignId]));
   }
 
+  /**
+   * The Reddit panel read the live targeting: campaign-service's answer is the row's current version, so after a 412 the
+   * row is no longer conflicted and its next write needs this ETag. Only for a successful read (the panel never reports
+   * a read that started or failed), and not while another write on the row is out or a hold keeps its validator unknown,
+   * nor when the row already knows a newer version than the read.
+   */
+  protected redditTargetingRead(row: CampaignRow, etag: string): void {
+    const id = row.campaign.id;
+    if (this.rowWriteInFlight(id) || this.validatorHolds.has(id)) {
+      return;
+    }
+    const read = campaignEtagVersion(etag);
+    const latest = campaignEtagVersion(row.latestEtag);
+    if (read === null || (latest !== null && latest > read)) {
+      return;
+    }
+    this.conflictedCampaignIds.update((ids) => {
+      if (!ids.has(id)) {
+        return ids;
+      }
+      const next = new Set(ids);
+      next.delete(id);
+      return next;
+    });
+    this.toggledEtag.update((e) => ({ ...e, [id]: etag }));
+    if (this.listReadInFlight) {
+      this.etagsWrittenDuringRead.add(id);
+    }
+  }
+
   /** Clears a Reddit row's kept outcome when its panel reloads the live targeting. */
   protected dismissRedditTargetingOutcome(campaignId: string): void {
     this.redditTargetingOutcome.update((o) => this.omitKeys(o, [campaignId]));
@@ -1970,6 +2008,13 @@ export class OptimizationTabComponent implements OnInit {
       this.redditTargetingOutcome.update((o) => ({ ...o, [id]: { state: 'failed', message: REDDIT_TARGETING_UPDATE_FAILURE_FALLBACK } }));
       return;
     }
+    const projectSlug = this.projectSlug();
+    // Holds the campaign on every keyword lever (negatives, keyword add and removal all read the reservation) for the
+    // write's life, and refuses while one of them is out: both take Reddit's ad-group targeting lock.
+    if (!this.negativeKeywordsService.reserve(projectSlug, id)) {
+      this.redditTargetingOutcome.update((o) => ({ ...o, [id]: { state: 'failed', message: REDDIT_TARGETING_UPDATE_KEYWORD_BUSY_REASON } }));
+      return;
+    }
 
     this.redditTargetingPending.update((p) => ({ ...p, [id]: true }));
     this.redditTargetingOutcome.update((o) => this.omitKeys(o, [id]));
@@ -1979,7 +2024,7 @@ export class OptimizationTabComponent implements OnInit {
     // `take(1)`, not `takeUntilDestroyed`: a tab switch must not abort a write against live spend.
     this.campaignService
       .updateRedditCampaignTargeting({
-        projectSlug: this.projectSlug(),
+        projectSlug,
         briefId: this.briefId(),
         campaignId: id,
         etag: submission.etag,
@@ -1994,6 +2039,8 @@ export class OptimizationTabComponent implements OnInit {
             detail: 'Reddit now targets the communities, interests and locations you saved.',
             life: 5000,
           });
+          // Released whatever the context: the hold is keyed by (project, campaign), not by this tab.
+          this.negativeKeywordsService.release(projectSlug, id);
           if (dispatchedIn !== this.contextGeneration) {
             return;
           }
@@ -2014,6 +2061,7 @@ export class OptimizationTabComponent implements OnInit {
             detail: outcome.message,
             sticky: true,
           });
+          this.negativeKeywordsService.release(projectSlug, id);
           if (dispatchedIn !== this.contextGeneration) {
             return;
           }

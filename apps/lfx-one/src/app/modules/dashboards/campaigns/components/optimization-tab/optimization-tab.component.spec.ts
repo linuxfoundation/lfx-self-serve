@@ -4273,6 +4273,50 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
     expect(form.pending()).toBe(false);
   });
 
+  it('refuses a second Reddit targeting change while the row has a write out, and holds the keyword levers meanwhile', () => {
+    const response = new Subject<unknown>();
+    updateRedditCampaignTargeting.mockReturnValue(response);
+    fixture.componentRef.setInput('redditTargetingUpdateEnabled', true);
+    render([doc({ platform: 'reddit-ads' })]);
+    (q('optimization-campaign-rd-targeting-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const form = fixture.debugElement.query(By.directive(RedditTargetingUpdateFormComponent)).componentInstance as RedditTargetingUpdateFormComponent;
+    const keywords = TestBed.inject(CampaignNegativeKeywordsService);
+    form.submitTargeting.emit({ redditTargeting: { interests: [] }, etag: '"3"' });
+    form.submitTargeting.emit({ redditTargeting: { interests: [] }, etag: '"3"' });
+    fixture.detectChanges();
+
+    expect(updateRedditCampaignTargeting).toHaveBeenCalledTimes(1);
+    expect(keywords.isWriteHeld('tlf', 'c-1')).toBe(true);
+
+    response.next({ campaignId: 'c-1', etag: '"4"', serviceStatus: 'created' });
+    response.complete();
+    fixture.detectChanges();
+    expect(keywords.isWriteHeld('tlf', 'c-1')).toBe(false);
+  });
+
+  it("marks the row conflicted on a Reddit 412 and clears it once the panel's reload reads the live targeting", () => {
+    updateRedditCampaignTargeting.mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 412, error: { error: 'etag mismatch', code: 'PRECONDITION_FAILED' } }))
+    );
+    fixture.componentRef.setInput('redditTargetingUpdateEnabled', true);
+    render([doc({ platform: 'reddit-ads' })]);
+    (q('optimization-campaign-rd-targeting-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const form = fixture.debugElement.query(By.directive(RedditTargetingUpdateFormComponent)).componentInstance as RedditTargetingUpdateFormComponent;
+    form.submitTargeting.emit({ redditTargeting: { interests: [] }, etag: '"3"' });
+    fixture.detectChanges();
+
+    expect(form.pending()).toBe(false);
+    expect(form.outcome()?.state).toBe('conflict');
+    expect(form.blockedReason()).not.toBe('');
+
+    form.readLoaded.emit('"5"');
+    fixture.detectChanges();
+    expect(form.blockedReason()).toBe('');
+    expect(form.rowEtag()).toBe('"5"');
+  });
+
   it('frees the row when the brief changes while a targeting change is in flight', () => {
     updateCampaignTargeting.mockReturnValue(new Subject());
     fixture.componentRef.setInput('linkedInTargetingEnabled', true);

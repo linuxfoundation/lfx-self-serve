@@ -63,6 +63,9 @@ export const REDDIT_TARGETING_UPDATE_NO_CHANGE = 'Nothing has changed. Change a 
 export const REDDIT_TARGETING_UPDATE_CONFLICT_MESSAGE =
   'The campaign changed since this panel read its targeting. Reload the targeting, then make the change again.';
 
+/** A keyword add or removal, or a negative keyword write, of the campaign is in flight: it holds the same ad-group lock. */
+export const REDDIT_TARGETING_UPDATE_KEYWORD_BUSY_REASON = 'A keyword change to this campaign is still in progress. Change the targeting once it finishes.';
+
 /** A change nobody confirmed (no answer, a 503, a partial write). */
 export const REDDIT_TARGETING_UPDATE_OUTCOME_UNCONFIRMED =
   "The targeting change was not confirmed, and part of it may have been applied. Check the campaign's targeting in Reddit Ads Manager before trying again.";

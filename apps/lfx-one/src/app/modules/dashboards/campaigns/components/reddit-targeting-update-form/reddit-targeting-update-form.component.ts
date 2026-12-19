@@ -75,6 +75,8 @@ export class RedditTargetingUpdateFormComponent implements OnInit {
 
   /** Save was confirmed: the changed members and the read's ETag, for the parent to send. */
   public readonly submitTargeting = output<RedditTargetingUpdateSubmission>();
+  /** A read of the live targeting LOADED, with its ETag: the parent reconciles the row (a 412 conflict ends there). */
+  public readonly readLoaded = output<string>();
   /** The panel reads the targeting again, so the parent's kept outcome no longer describes what is shown. */
   public readonly dismissOutcome = output<void>();
   public readonly cancelEdit = output<void>();
@@ -155,7 +157,8 @@ export class RedditTargetingUpdateFormComponent implements OnInit {
 
   /** Save: checks the change, then shows the confirm step. */
   protected review(): void {
-    if (this.pending() || this.heldReason() !== '' || this.read().start === null) return;
+    const start = this.read().start;
+    if (this.pending() || this.heldReason() !== '' || start === null || start.notEditableReason !== '') return;
     this.attempted.set(true);
     if (this.refusal() !== null) return;
     this.confirming.set(true);
@@ -164,7 +167,7 @@ export class RedditTargetingUpdateFormComponent implements OnInit {
   /** The confirm step's Change targeting: hands the changed members and the read's ETag to the parent, once. */
   protected confirm(): void {
     const start = this.read().start;
-    if (this.pending() || this.heldReason() !== '' || start === null || this.refusal() !== null) return;
+    if (this.pending() || this.heldReason() !== '' || start === null || start.notEditableReason !== '' || this.refusal() !== null) return;
     this.confirming.set(false);
     this.submitTargeting.emit({ redditTargeting: redditTargetingUpdateBody(start, this.draft()), etag: start.etag });
   }
@@ -200,5 +203,6 @@ export class RedditTargetingUpdateFormComponent implements OnInit {
     this.geolocations.set([...start.draft.geolocations]);
     this.excludedGeolocations.set([...start.draft.excludedGeolocations]);
     this.read.set({ status: 'loaded', start, message: '' });
+    this.readLoaded.emit(start.etag);
   }
 }
