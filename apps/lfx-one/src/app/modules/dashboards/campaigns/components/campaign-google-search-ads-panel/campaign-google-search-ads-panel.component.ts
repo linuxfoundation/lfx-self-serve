@@ -22,9 +22,6 @@ import { UiOptionComponent } from '@shared/uikit/select/option.component';
 import { UiSelectComponent } from '@shared/uikit/select/select.component';
 import { UiTextareaComponent } from '@shared/uikit/textarea/textarea.component';
 
-/** Each copy list's parallel pin list on a further ad (#7469). */
-const PIN_FIELDS_OF = { headlines: 'headlinePinFields', descriptions: 'descriptionPinFields' } as const;
-
 /**
  * The Google Search campaign's networks, its ads beyond the first ad's copy, and its create-time
  * negative keywords, on the Implement tab (#4991).
@@ -65,6 +62,8 @@ export class CampaignGoogleSearchAdsPanelComponent {
   protected readonly headlinePinFields = GOOGLE_RSA_HEADLINE_PIN_FIELDS;
   protected readonly descriptionPinFields = GOOGLE_RSA_DESCRIPTION_PIN_FIELDS;
   protected readonly pinFieldLabels = GOOGLE_RSA_PIN_FIELD_LABELS;
+  /** Each copy list's parallel pin list on a further ad (#7469). */
+  private readonly pinFieldsOf = { headlines: 'headlinePinFields', descriptions: 'descriptionPinFields' } as const;
 
   /** Whether another ad fits: the first ad plus this list, against Google's per-ad-group limit. */
   protected readonly canAddAd: Signal<boolean> = computed(() => this.additionalAds().length + 1 < this.maxAds);
@@ -99,7 +98,7 @@ export class CampaignGoogleSearchAdsPanelComponent {
 
   protected removeLine(index: number, field: 'headlines' | 'descriptions', line: number): void {
     // The pins follow their lines, so the line below the removed one keeps its own pin.
-    const pins = PIN_FIELDS_OF[field];
+    const pins = this.pinFieldsOf[field];
     this.updateAd(index, (ad) => ({
       ...ad,
       [field]: ad[field].filter((_, i) => i !== line),
@@ -109,7 +108,7 @@ export class CampaignGoogleSearchAdsPanelComponent {
 
   /** The pin picked beside one line of a further ad (#7469); `''` unpins it. Kept parallel to the lines by index. */
   protected setPin(index: number, field: 'headlines' | 'descriptions', line: number, value: string | null): void {
-    const pins = PIN_FIELDS_OF[field];
+    const pins = this.pinFieldsOf[field];
     this.updateAd(index, (ad) => {
       const current = ad[pins] ?? [];
       return { ...ad, [pins]: Array.from({ length: Math.max(current.length, line + 1) }, (_, i) => (i === line ? (value ?? '') : (current[i] ?? ''))) };
