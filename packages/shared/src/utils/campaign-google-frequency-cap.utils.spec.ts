@@ -3,7 +3,13 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { googleFrequencyCapField, googleFrequencyCapHeldMessage, googleFrequencyCapRefusal, isGoogleFrequencyCap } from './campaign-google-frequency-cap.utils';
+import {
+  googleFrequencyCapField,
+  googleFrequencyCapFromDraft,
+  googleFrequencyCapHeldMessage,
+  googleFrequencyCapRefusal,
+  isGoogleFrequencyCap,
+} from './campaign-google-frequency-cap.utils';
 
 describe('googleFrequencyCapRefusal', () => {
   const cap = { impressions: 3, timeUnit: 'day' };
@@ -23,7 +29,7 @@ describe('googleFrequencyCapRefusal', () => {
     ["Google's enum spelling", { impressions: 3, timeUnit: 'DAY' }, true, 'display', 'per day, week or month'],
     ['Demand Gen, until campaign-service takes it', cap, true, 'demand-gen', 'only on Display campaigns, not on Demand Gen campaigns'],
     ['Search', cap, true, 'search', 'only on Display campaigns'],
-    ['no channel', cap, true, undefined, 'not on this campaigns'],
+    ['no channel', cap, true, undefined, 'only on Display campaigns. Remove'],
   ])('%s', (_label, value, enabled, channel, expected) => {
     const refusal = googleFrequencyCapRefusal(value, enabled, channel);
     if (expected === null) expect(refusal).toBeNull();
@@ -58,6 +64,31 @@ describe('isGoogleFrequencyCap', () => {
     ['3/day', false],
   ])('%o is %s', (value, expected) => {
     expect(isGoogleFrequencyCap(value)).toBe(expected);
+  });
+});
+
+describe('googleFrequencyCapFromDraft', () => {
+  it.each([
+    [
+      { impressions: 3, timeUnit: 'week' },
+      { impressions: 3, timeUnit: 'week' },
+    ],
+    // Half-typed or out of range is kept, so the input shows its error and Create waits.
+    [
+      { impressions: 0, timeUnit: 'day' },
+      { impressions: 0, timeUnit: 'day' },
+    ],
+    [
+      { impressions: 2.5, timeUnit: 'month' },
+      { impressions: 2.5, timeUnit: 'month' },
+    ],
+    [{ impressions: 3, timeUnit: 'hour' }, null],
+    [{ impressions: '3', timeUnit: 'day' }, null],
+    [{ impressions: Number.NaN, timeUnit: 'day' }, null],
+    [null, null],
+    ['3/day', null],
+  ])('restores %o as %o', (value, expected) => {
+    expect(googleFrequencyCapFromDraft(value)).toEqual(expected);
   });
 });
 

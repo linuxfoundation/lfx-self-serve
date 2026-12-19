@@ -586,6 +586,9 @@ import {
   googleExcludedGeoListRefusal,
   googleExcludedPlacementsRefusal,
   googleGeoLabelsFor,
+  googleFrequencyCapFromDraft,
+  googleFrequencyCapHeldMessage,
+  googleFrequencyCapInputError,
   googleGeoTargetTypeField,
   googleGeoTargetTypeHeldMessage,
   googleImageAdHeadlineSource,
@@ -984,7 +987,6 @@ import {
   campaignsToCheckForUpstreamRemoval,
 } from '@lfx-one/shared/utils/campaign-upstream-removal.utils';
 import { googleChannelSettingsFields } from '@lfx-one/shared/utils/campaign-google-channel-settings.utils';
-import { googleFrequencyCapHeldMessage, googleFrequencyCapInputError, isGoogleFrequencyCap } from '@lfx-one/shared/utils/campaign-google-frequency-cap.utils';
 import { googleDisplayCopyPolicyProblem } from '@lfx-one/shared/utils/campaign-google-display-copy-policy.utils';
 
 import { CampaignAbandonControlComponent } from '../campaign-abandon-control/campaign-abandon-control.component';
@@ -3856,9 +3858,13 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleFrequencyCapError = computed(() =>
     this.googleFrequencyCapAvailable() ? googleFrequencyCapInputError(this.googleFrequencyCap()) : null
   );
-  /** Why a held cap cannot be sent, or `''`; quiet off Display, where no cap is offered or sent. */
+  /**
+   * Why a held cap cannot be sent, or `''`; quiet off Display, where no cap is offered or sent. Keyed on the channel the
+   * create resolves to (`resolveGoogleChannel`), not `googleChannelIn`, so it also speaks on the legacy road, where
+   * `googleBiddingChannel` is `null` and the cap would otherwise be dropped in silence.
+   */
   protected readonly googleFrequencyCapHeldWarning = computed(() =>
-    this.googleChannelIn(['display'])
+    this.resolveGoogleChannel() === 'display'
       ? (googleFrequencyCapHeldMessage(this.googleFrequencyCap(), this.googleFrequencyCapEnabled(), this.googleFrequencyCapAvailable()) ?? '')
       : ''
   );
@@ -12644,9 +12650,8 @@ export class ImplementationTabComponent implements OnInit {
     if (draft.googleKeywordBids !== undefined) this.googleKeywordBids.set({ ...draft.googleKeywordBids });
     if (draft.googleSearchPartners !== undefined) this.googleSearchPartners.set(draft.googleSearchPartners === true);
     if (draft.googleDisplayOptimizedTargeting !== undefined) this.googleDisplayOptimizedTargeting.set(draft.googleDisplayOptimizedTargeting === true);
-    // Only a cap campaign-service accepts: a stored draft is not trusted to hold one (#7531).
-    if (draft.googleFrequencyCap !== undefined)
-      this.googleFrequencyCap.set(isGoogleFrequencyCap(draft.googleFrequencyCap) ? { ...draft.googleFrequencyCap } : null);
+    // A stored draft is not trusted to hold a cap: anything not a cap's shape is none; a half-typed one is kept with its error (#7531).
+    if (draft.googleFrequencyCap !== undefined) this.googleFrequencyCap.set(googleFrequencyCapFromDraft(draft.googleFrequencyCap));
     if (draft.googlePerformanceMaxFinalUrlExpansion !== undefined) {
       this.googlePerformanceMaxFinalUrlExpansion.set(draft.googlePerformanceMaxFinalUrlExpansion === true);
     }

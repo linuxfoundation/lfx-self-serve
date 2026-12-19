@@ -51,9 +51,10 @@ export function googleFrequencyCapRefusal(value: unknown, enabled: boolean, chan
   }
   if (!isGoogleFrequencyCapTimeUnit(cap['timeUnit'])) return 'Google Ads frequency cap must be per day, week or month.';
   if (!googleChannelTakesFrequencyCap(channel)) {
-    const shown = typeof channel === 'string' ? (GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel as GoogleCampaignChannel] ?? channel) : 'this';
     const own = GOOGLE_CAMPAIGN_CHANNEL_LABELS.display;
-    return `Google Ads takes a frequency cap only on ${own} campaigns, not on ${shown} campaigns. Remove the frequency cap or pick ${own}, then create again.`;
+    const shown = typeof channel === 'string' ? (GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel as GoogleCampaignChannel] ?? channel) : null;
+    const not = shown === null ? '' : `, not on ${shown} campaigns`;
+    return `Google Ads takes a frequency cap only on ${own} campaigns${not}. Remove the frequency cap or pick ${own}, then create again.`;
   }
   return null;
 }
@@ -81,6 +82,20 @@ export function googleFrequencyCapHeldMessage(cap: GoogleAdsFrequencyCap | null,
     return 'Frequency caps are not available on this deployment, so this campaign cannot limit how often one person sees its ads. Remove the frequency cap to create it.';
   }
   return 'Could not confirm that a frequency cap can be sent. Create waits for it; remove the frequency cap to create the campaign without one.';
+}
+
+/**
+ * The cap a stored draft holds, as the Implement tab restores it, or `null` for none (#7531). A cap with a known unit is
+ * kept even when its impressions are out of range or half-typed (0, 2.5), so the input shows it with its error and
+ * Create waits, rather than the cap the operator meant to set turning silently into no cap. Anything that is not a
+ * cap's shape at all is no cap.
+ */
+export function googleFrequencyCapFromDraft(value: unknown): GoogleAdsFrequencyCap | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const cap = value as Record<string, unknown>;
+  const impressions = cap['impressions'];
+  if (!isGoogleFrequencyCapTimeUnit(cap['timeUnit']) || typeof impressions !== 'number' || !Number.isFinite(impressions)) return null;
+  return { impressions, timeUnit: cap['timeUnit'] };
 }
 
 /** Why the cap as edited cannot be sent, or `null`: the shape checks of {@link googleFrequencyCapRefusal} alone. */

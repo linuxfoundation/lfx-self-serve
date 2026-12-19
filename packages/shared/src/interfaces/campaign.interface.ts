@@ -61,6 +61,7 @@ import type {
   REDDIT_VIDEO_GOALS,
   TWITTER_GOAL_WEBSITE_CONVERSIONS,
 } from '../constants/campaign.constants';
+import type { GOOGLE_FREQUENCY_CAP_TIME_UNITS } from '../constants/campaign-google-frequency-cap.constants';
 import type { KeywordTargetingPlatform, MetaAdSetCampaignEligibility } from './campaign-optimize.interface';
 import type { RedditEntityCampaignEligibility } from './campaign-reddit-entity-status.interface';
 import type { CampaignSchedulePlatform } from './campaign-schedule-update.interface';
@@ -7843,8 +7844,11 @@ export type GoogleAdsGeoTargetType = (typeof GOOGLE_ADS_GEO_TARGET_TYPES)[number
  */
 export interface GoogleAdsFrequencyCap {
   impressions: number;
-  timeUnit: 'day' | 'week' | 'month';
+  timeUnit: GoogleAdsFrequencyCapTimeUnit;
 }
+
+/** A frequency cap's time unit. Derived from {@link GOOGLE_FREQUENCY_CAP_TIME_UNITS}. */
+export type GoogleAdsFrequencyCapTimeUnit = (typeof GOOGLE_FREQUENCY_CAP_TIME_UNITS)[number];
 
 /** A household income range the Implementation tab offers. Derived from {@link GOOGLE_ADS_INCOME_RANGES}. */
 export type GoogleAdsIncomeRange = (typeof GOOGLE_ADS_INCOME_RANGES)[number];
