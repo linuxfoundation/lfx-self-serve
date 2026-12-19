@@ -5193,6 +5193,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       linkedInScheduleUpdateEnabled: false,
       redditScheduleUpdateEnabled: false,
       redditTargetingUpdateEnabled: false,
+      redditEntityStatusEnabled: false,
       redditKeywordAddEnabled: false,
       microsoftAssetUploadEnabled: false,
       // OFF with every flag off: bidding needs the create cutover AND its own flag (#3299).
@@ -6330,6 +6331,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       linkedInScheduleUpdateEnabled: false,
       redditScheduleUpdateEnabled: false,
       redditTargetingUpdateEnabled: false,
+      redditEntityStatusEnabled: false,
       redditKeywordAddEnabled: false,
       microsoftAssetUploadEnabled: false,
       // OFF with every flag off: bidding needs the create cutover AND its own flag (#3299).

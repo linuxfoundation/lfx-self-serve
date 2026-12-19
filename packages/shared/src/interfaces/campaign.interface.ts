@@ -62,6 +62,7 @@ import type {
   TWITTER_GOAL_WEBSITE_CONVERSIONS,
 } from '../constants/campaign.constants';
 import type { KeywordTargetingPlatform, MetaAdSetCampaignEligibility } from './campaign-optimize.interface';
+import type { RedditEntityCampaignEligibility } from './campaign-reddit-entity-status.interface';
 import type { CampaignSchedulePlatform } from './campaign-schedule-update.interface';
 
 // ---------------------------------------------------------------------------
@@ -11016,6 +11017,14 @@ export interface CampaignRow {
   adSetsBlockedReason: string;
   /** Which ad-set directions the campaign's own state allows (`metaAdSetCampaignEligibility`); the read panel stays available either way. */
   adSetEligibility: MetaAdSetCampaignEligibility;
+  /** Whether the row shows the Reddit **Ad groups** control at all (#7524): Reddit campaigns, with the flag on. */
+  redditEntitiesOffered: boolean;
+  /** Why that control is disabled (`redditEntitiesUnavailableReason`) when offered but not available, else `''`. */
+  redditEntitiesUnavailableReason: string;
+  /** Why an open Reddit ad-group panel cannot change anything RIGHT NOW (stale validator, another write in flight), or `''`. */
+  redditEntitiesBlockedReason: string;
+  /** Which directions campaign-service accepts for this campaign's ad groups and ads in its current state (`redditEntityCampaignEligibility`). */
+  redditEntityEligibility: RedditEntityCampaignEligibility;
   /** The row's platform when it is offered negative keywords, which decides what the editor offers and sends; `null` otherwise. */
   negativeKeywordsPlatform: NegativeKeywordCampaignPlatform | null;
   /** Whether the row shows the keyword-targeting control at all: Reddit and X campaigns (`KEYWORD_TARGETING_CAMPAIGN_PLATFORMS`). */
@@ -11627,6 +11636,12 @@ export interface CampaignListResult {
    * predates it reads as off.
    */
   redditTargetingUpdateEnabled?: boolean;
+  /**
+   * Whether Reddit rows on the Optimize tab offer **Ad groups**, to pause or resume one ad group or ad (#7524):
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ENTITY_STATUS`, which follows campaign-service's own `REDDIT_ENTITY_STATUS_ENABLED`
+   * (linuxfoundation/lfx-v2-campaign-service#908, #911). Optional, so a BFF that predates it reads as off.
+   */
+  redditEntityStatusEnabled?: boolean;
   /**
    * Whether a Reddit row's keyword-targeting panel on the Optimize tab offers **Add keywords** (#7495):
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_KEYWORD_ADD`, which follows campaign-service's own `REDDIT_KEYWORD_ADD_ENABLED`

@@ -10,7 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 /**
  * Router-level coverage for the live-campaign writes: the keyword writes (#7502) and the create, status, budget, bid,
- * targeting, abandon, adopt and Meta ad-set/ad status writes (#7508). Each must refuse an impersonated caller before
+ * targeting, abandon, adopt and Meta ad-set/ad status writes (#7508), and the Reddit ad-group/ad status writes (#7524). Each must refuse an impersonated caller before
  * its controller runs, so no change reaches an ad platform under the impersonated manager's access. The controllers
  * are stubbed; the real `blockDuringImpersonation` and the app's error handler answer.
  */
@@ -31,6 +31,7 @@ const handlers = vi.hoisted(() => {
     adoptCampaign: ok(),
     updateMetaAdSetStatus: ok(),
     updateMetaAdStatus: ok(),
+    updateRedditEntityStatus: ok(),
   };
 });
 
@@ -53,6 +54,7 @@ vi.mock('../controllers/campaign-optimize.controller', () => ({
     public adoptCampaign = handlers.adoptCampaign;
     public updateMetaAdSetStatus = handlers.updateMetaAdSetStatus;
     public updateMetaAdStatus = handlers.updateMetaAdStatus;
+    public updateRedditEntityStatus = handlers.updateRedditEntityStatus;
   },
 }));
 vi.mock('../controllers/audience-builder.controller', () => ({ AudienceBuilderController: class {} }));
@@ -140,6 +142,8 @@ describe.each<{ method: 'POST' | 'PATCH'; path: string; handler: keyof typeof ha
   { method: 'POST', path: '/adopt', handler: 'adoptCampaign' },
   { method: 'POST', path: `/${campaignId}/meta-ad-sets/as-1/status`, handler: 'updateMetaAdSetStatus' },
   { method: 'POST', path: `/${campaignId}/meta-ad-sets/as-1/ads/ad-1/status`, handler: 'updateMetaAdStatus' },
+  { method: 'POST', path: `/${campaignId}/reddit-ad-groups/g_1/status`, handler: 'updateRedditEntityStatus' },
+  { method: 'POST', path: `/${campaignId}/reddit-ads/a_1/status`, handler: 'updateRedditEntityStatus' },
 ])('$method /api/campaigns$path', ({ method, path, handler }) => {
   it('refuses an impersonated caller with 403 IMPERSONATION_READ_ONLY before the controller runs, and admits anyone else', async () => {
     impersonating = true;

@@ -35,6 +35,10 @@ import {
 } from '@lfx-one/shared/constants';
 import type {
   CampaignAdoptableBrief,
+  CampaignServiceRedditEntities,
+  CampaignServiceRedditEntityStatusChange,
+  RedditEntityKind,
+  RedditEntityRequestedStatus,
   CampaignAdoptPlatform,
   CampaignAudiencePlatform,
   CampaignLeverUnconfirmedOutcome,
@@ -61,7 +65,16 @@ import type {
   RedditAudienceDimension,
   RedditKeywordsWindow,
 } from '@lfx-one/shared/interfaces';
+import {
+  REDDIT_ENTITIES_READ_FAILURES,
+  REDDIT_ENTITY_DISABLED_MARKER,
+  REDDIT_ENTITY_PAUSE_RECORD_MARKER,
+  REDDIT_ENTITY_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
+  REDDIT_ENTITY_PAUSE_RECORD_UNCONFIRMED_CODE,
+  REDDIT_ENTITY_STATUS_UNCONFIRMED_OUTCOME,
+} from '@lfx-one/shared/constants/campaign-reddit-entity-status.constants';
 import { withAdoptedMarker } from '@lfx-one/shared/utils/campaign-optimize.utils';
+import { redditEntityStatusPathSegment } from '@lfx-one/shared/utils/campaign-reddit-entity-status.utils';
 import { redditKeywordAddAnswerReadable, redditKeywordAddConflictFor } from '@lfx-one/shared/utils/campaign-reddit-keyword-add.utils';
 import type { Request } from 'express';
 
@@ -529,6 +542,73 @@ export class CampaignOptimizeService {
   }
 
   /**
+   * A Reddit campaign's recorded ad groups and ads (`list-reddit-entities`, cs#911), each with Reddit's configured status
+   * and whether LFX holds it paused on purpose. A read. The response's ETag header (the campaign row's version when it was
+   * read) is carried in the body as `etag` for reference only: the Optimize tab sends each lever its row's own validator,
+   * never this one. A failure is answered with a fixed
+   * sentence (`asRedditEntitiesReadFailure`), never campaign-service's own, which names its env var.
+   */
+  public async listRedditEntities(req: Request, ref: CampaignServiceCampaignTarget): Promise<CampaignServiceRedditEntities> {
+    const operation = 'list_reddit_entities';
+    logger.debug(req, operation, 'Reading Reddit ad groups and ads from campaign-service', { campaign_id: ref.campaignId });
+    try {
+      const response = await this.microserviceProxy.proxyRequestWithResponse<CampaignServiceRedditEntities>(
+        req,
+        'LFX_V2_CAMPAIGN_SERVICE',
+        `${campaignPath(ref)}/reddit-entities`,
+        'GET'
+      );
+      return { ...response.data, etag: readEtag(response) ?? undefined };
+    } catch (error) {
+      throw asRedditEntitiesReadFailure(error, operation);
+    }
+  }
+
+  /**
+   * Pause or resume ONE ad group or ad of a Reddit campaign (`toggle-reddit-ad-group-status` / `toggle-reddit-ad-status`,
+   * cs#908). Guarded like the Meta levers: the campaign row's ETag goes as `If-Match` (428 without it, 412 when stale),
+   * and the answer's ETag header is the row's version after the call (new when the deliberate-pause record changed).
+   *
+   * Failures are classified by `asLeverFailure` with the Reddit marker: a write that may have reached Reddit becomes
+   * `REDDIT_ENTITY_STATUS_UNCONFIRMED`. After that, an answered 503 saying Reddit holds the status but the pause record
+   * "could not be confirmed" (or failed) becomes `REDDIT_ENTITY_PAUSE_RECORD_UNCONFIRMED`: partially applied. Every
+   * other answer, a 409 included, keeps campaign-service's own fixed sentence.
+   */
+  public async updateRedditEntityStatus(
+    req: Request,
+    params: CampaignServiceCampaignTarget & { kind: RedditEntityKind; entityId: string; status: RedditEntityRequestedStatus; etag: string }
+  ): Promise<CampaignServiceRedditEntityStatusChange> {
+    const operation = params.kind === 'ad_group' ? 'update_reddit_ad_group_status' : 'update_reddit_ad_status';
+    const path = `${campaignPath(params)}/${redditEntityStatusPathSegment(params.kind)}/${encodePathSegment(params.entityId)}/status`;
+    logger.debug(req, operation, 'Sending a Reddit entity status change to campaign-service', {
+      campaign_id: params.campaignId,
+      entity_id: params.entityId,
+      status: params.status,
+    });
+    try {
+      const response = await this.microserviceProxy.proxyRequestWithResponse<CampaignServiceRedditEntityStatusChange>(
+        req,
+        'LFX_V2_CAMPAIGN_SERVICE',
+        path,
+        'POST',
+        undefined,
+        { status: params.status },
+        { 'If-Match': params.etag }
+      );
+      return { ...response.data, etag: readEtag(response) ?? response.data.etag };
+    } catch (error) {
+      const failure = asLeverFailure(error, operation, REDDIT_ENTITY_STATUS_UNCONFIRMED_OUTCOME);
+      if (failure === error && error instanceof MicroserviceError && error.statusCode === 503 && upstreamAnswered(error)) {
+        const upstreamMessage = (error.errorBody as { message?: unknown } | undefined)?.message;
+        if (typeof upstreamMessage === 'string' && REDDIT_ENTITY_PAUSE_RECORD_MARKER.test(upstreamMessage)) {
+          throw rewrap(error, operation, REDDIT_ENTITY_PAUSE_RECORD_UNCONFIRMED_CODE, REDDIT_ENTITY_PAUSE_RECORD_OUTCOME_UNCONFIRMED);
+        }
+      }
+      throw failure;
+    }
+  }
+
+  /**
    * Sends one ad-set or ad status change with the row's ETag as `If-Match`, and classifies its
    * failure: `asLeverFailure` first, then an answered 503 that says only the deliberate-pause record
    * "could not be confirmed" becomes `kind.recordCode`, so the UI asks for it to be re-read.
@@ -665,6 +745,36 @@ export function asAudienceReadFailure(error: unknown, operation: string): unknow
     }
   }
   return rewrap(error, operation, getCodeForStatus(error.statusCode), CAMPAIGN_AUDIENCE_FAILED_MESSAGE);
+}
+
+/**
+ * The error a failed Reddit entity list read should surface, in fixed words so campaign-service's sentence (which names
+ * its env var on a flag-off 400) never reaches the browser. Only campaign-service's own answer earns a specific code:
+ * 400 is the flag off (`REDDIT_ENTITY_DISABLED_MARKER`) or not a Reddit campaign, 404 a missing campaign or Reddit connection, 409 a
+ * campaign or connection that cannot be read together. Everything else keeps its status and the code that status maps
+ * to, with a generic message.
+ */
+export function asRedditEntitiesReadFailure(error: unknown, operation: string): unknown {
+  if (!(error instanceof MicroserviceError)) {
+    return error;
+  }
+  if (upstreamAnswered(error)) {
+    const upstreamMessage = (error.errorBody as { message?: unknown } | undefined)?.message;
+    switch (error.statusCode) {
+      case 400: {
+        const known =
+          typeof upstreamMessage === 'string' && REDDIT_ENTITY_DISABLED_MARKER.test(upstreamMessage)
+            ? REDDIT_ENTITIES_READ_FAILURES.disabled
+            : REDDIT_ENTITIES_READ_FAILURES.refused;
+        return rewrap(error, operation, known.code, known.message);
+      }
+      case 404:
+        return rewrap(error, operation, REDDIT_ENTITIES_READ_FAILURES.notFound.code, REDDIT_ENTITIES_READ_FAILURES.notFound.message);
+      case 409:
+        return rewrap(error, operation, REDDIT_ENTITIES_READ_FAILURES.conflict.code, REDDIT_ENTITIES_READ_FAILURES.conflict.message);
+    }
+  }
+  return rewrap(error, operation, getCodeForStatus(error.statusCode), REDDIT_ENTITIES_READ_FAILURES.failed.message);
 }
 
 function rewrap(error: MicroserviceError, operation: string, code: string, clientMessage: string): MicroserviceError {
