@@ -60,6 +60,7 @@ export const REDDIT_ENTITY_PARTIAL_CONFLICT_MARKER =
 /** Fixed sentences for the panel, by outcome. */
 export const REDDIT_ENTITY_MESSAGES = {
   stale: 'This campaign changed since it was loaded, so nothing was changed. Select Refresh campaigns, then try again.',
+  versionMissing: 'Nothing was changed because the campaign version did not reach the service. Try again in a moment.',
   disabled: 'Pausing or resuming one Reddit ad group or ad is not turned on for this deployment yet.',
   forbidden: 'You do not have permission to change this campaign. Nothing was changed.',
   impersonating: 'Changes are unavailable while impersonating another user. Nothing was changed.',

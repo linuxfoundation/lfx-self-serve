@@ -286,7 +286,9 @@ export function redditEntitySuccessOutcome(
  * A failed lever in the panel's words.
  * - Not the BFF's envelope (no answer, a gateway page), or `REDDIT_ENTITY_STATUS_UNCONFIRMED`: unconfirmed.
  * - `REDDIT_ENTITY_PAUSE_RECORD_UNCONFIRMED`, or a 409 saying Reddit's status DID change: partially applied.
- * - 412/428: the campaign changed since the read; nothing was changed.
+ * - 412: the campaign changed since the read; nothing was changed.
+ * - 428: If-Match never reached campaign-service, so the version need not have moved: a definite failure, not a conflict
+ *   (a conflict holds the row until Refresh campaigns sees a newer version, which may never come).
  * - Any other answer is definite, in campaign-service's own sentence where it gave one (its 409 reasons name the remedy).
  */
 export function redditEntityFailureOutcome(failure: {
@@ -303,8 +305,11 @@ export function redditEntityFailureOutcome(failure: {
   if (code === REDDIT_ENTITY_PAUSE_RECORD_UNCONFIRMED_CODE) {
     return { state: 'partial', message: REDDIT_ENTITY_PAUSE_RECORD_OUTCOME_UNCONFIRMED };
   }
-  if (status === 412 || status === 428) {
+  if (status === 412) {
     return { state: 'conflict', message: REDDIT_ENTITY_MESSAGES.stale };
+  }
+  if (status === 428) {
+    return { state: 'failed', message: REDDIT_ENTITY_MESSAGES.versionMissing };
   }
   if (status === 409 && message !== null && REDDIT_ENTITY_PARTIAL_CONFLICT_MARKER.test(message)) {
     return { state: 'partial', message: `${sentence(message)} ${REDDIT_ENTITY_VERIFY_ADVICE}` };
@@ -335,7 +340,7 @@ export function redditEntityOutcomeTone(state: RedditEntityChangeOutcome['state'
 /**
  * What a settled change means for the campaign row's validator, so the row's other writes never send a dead one:
  * - `adopt`: a confirmed change; the answer's ETag is the row's version now.
- * - `conflict`: a 412/428; nothing changed, but this view's validator is refused, so the row waits for a refresh.
+ * - `conflict`: a 412; nothing changed, but this view's validator is refused, so the row waits for a refresh.
  * - `hold`: unconfirmed, partially applied, or any 5xx; the version may have moved, so the row is held until
  *   campaign-service's own row is read (`holdUnknownValidator`).
  * - `keep`: a definite refusal; nothing changed and the validator still holds.
