@@ -19,6 +19,7 @@ import {
   redditKeywordAddRequestKeywords,
   redditKeywordAddShown,
   redditKeywordAddStagedAfter,
+  redditKeywordFoldKey,
   summarizeRedditKeywordAdd,
 } from './campaign-reddit-keyword-add.utils';
 
@@ -181,5 +182,22 @@ describe('redditKeywordAddHeld', () => {
     // Iota folds with U+0345 and U+1FBE.
     expect(redditKeywordAddHeld(['ι'], '\u1FBE')).toBe(true);
     expect(redditKeywordAddHeld(['Ι'], '\u0345')).toBe(true);
+  });
+
+  // Every exception entry, so a typo in one of the table's values fails here.
+  it.each([
+    ['\u0131', '\u0131'],
+    ['\u0399', '\u0345'],
+    ['\u03B9', '\u0345'],
+    ['\u1FBE', '\u0345'],
+    ['\u039C', '\u00B5'],
+    ['\u03BC', '\u00B5'],
+    ['\u1FD3', '\u0390'],
+    ['\u1FE3', '\u03B0'],
+    ['\uA64A', '\u1C88'],
+    ['\uA64B', '\u1C88'],
+    ['\uFB06', '\uFB05'],
+  ])('folds %s to %s', (input, key) => {
+    expect(redditKeywordFoldKey(input)).toBe(key);
   });
 });
