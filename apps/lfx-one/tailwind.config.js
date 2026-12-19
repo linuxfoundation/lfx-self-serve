@@ -66,6 +66,7 @@ import {
   MENTORSHIP_TERM_ROW_STATUS_BADGE_CLASSES,
   MONITOR_PLATFORM_BUTTON_COLORS,
   ORG_KEY_CONTACT_ROLE_PILL_CLASSES,
+  META_AD_RANKING_CLASSES,
   ORG_KEY_CONTACT_ROLE_PILL_FALLBACK,
   ORG_MEETINGS_KPI_ICON_CLASS,
   ORG_TRAINING_STAT_TILES,
@@ -271,6 +272,8 @@ export default {
     // only by appearing literally elsewhere, which is not a property to depend on — spread the source
     // map so the palette cannot drift from the safelist.
     ...Object.values(ORG_KEY_CONTACT_ROLE_PILL_CLASSES).flatMap((classes) => classes.split(' ')),
+    // Meta ad rankings (lfx-v2-campaign-service#919): the tone is picked at runtime in @lfx-one/shared.
+    ...Object.values(META_AD_RANKING_CLASSES),
     ...ORG_KEY_CONTACT_ROLE_PILL_FALLBACK.split(' '),
     // Google Monitor status and Ad Strength approval badges (#7398): tone classes picked at runtime from @lfx-one/shared.
     ...Object.values(GOOGLE_STATUS_TONE_CLASSES).flatMap((classes) => classes.split(' ')),

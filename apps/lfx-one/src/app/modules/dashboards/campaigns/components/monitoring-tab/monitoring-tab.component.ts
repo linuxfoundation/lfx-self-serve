@@ -2438,7 +2438,7 @@ export class MonitoringTabComponent implements OnInit {
     return this.withReviewBadgeClass(linkedInCreativeReviewBadge(camp.creativeReview));
   }
 
-  /** A LinkedIn (#874) or Reddit (#862) review badge with its classes; null stays null. */
+  /** A LinkedIn (#874), Reddit (#862) or Meta (#919) review badge with its classes; null stays null. */
   private withReviewBadgeClass(badge: CampaignAdReviewBadge | null): AccountMonitorCampaignRowView['reviewBadge'] {
     return badge ? { ...badge, className: this.reviewBadgeClass(badge.tone) } : null;
   }

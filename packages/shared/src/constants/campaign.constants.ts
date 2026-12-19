@@ -1047,6 +1047,20 @@ export const REDDIT_AD_REVIEW_MAX_REASONS = 5;
  */
 export const META_AD_REVIEW_MAX_REASONS = 2;
 
+/**
+ * How many review reasons and delivery issues one ad's row in the Optimize Meta ads list names before it says how
+ * many more there are (#919). Each takes its own line there, so it names more than the Monitor badge's one line.
+ */
+export const META_AD_ROW_MAX_REASONS = 3;
+
+/** The text colour of a Meta ad ranking (#919) by tone; safelisted in tailwind.config.js, which does not scan shared. */
+export const META_AD_RANKING_CLASSES = {
+  above: 'text-green-700',
+  average: 'text-gray-700',
+  below: 'text-amber-700',
+  none: 'text-gray-500',
+} as const;
+
 /** What to do about a Meta ad, by its review state (#919). Mirrors campaign-service's action items. */
 export const META_AD_REVIEW_ACTIONS = {
   disapproved: "Edit the ad to meet Meta's advertising standards for the reason given and resubmit it, or request another review, in Meta Ads Manager.",

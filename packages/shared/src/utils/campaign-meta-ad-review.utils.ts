@@ -1,7 +1,14 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { META_AD_NOT_RANKED, META_AD_RANKING_LABELS, META_AD_REVIEW_ACTIONS, META_AD_REVIEW_MAX_REASONS } from '../constants/campaign.constants';
+import {
+  META_AD_NOT_RANKED,
+  META_AD_RANKING_CLASSES,
+  META_AD_RANKING_LABELS,
+  META_AD_REVIEW_ACTIONS,
+  META_AD_REVIEW_MAX_REASONS,
+  META_AD_ROW_MAX_REASONS,
+} from '../constants/campaign.constants';
 import type { CampaignAdReviewBadge, MetaAdReview } from '../interfaces/campaign.interface';
 import type {
   CampaignServiceMetaAd,
@@ -138,7 +145,7 @@ export function metaAdReviewView(ad: Pick<CampaignServiceMetaAd, 'effective_stat
     });
   const issueLines = (Array.isArray(ad.issues) ? ad.issues : []).map(issueLine).filter((l) => l !== '');
   const cap = (lines: string[]): string[] => {
-    const shown = lines.slice(0, META_AD_REVIEW_MAX_REASONS + 1);
+    const shown = lines.slice(0, META_AD_ROW_MAX_REASONS);
     return lines.length > shown.length ? [...shown, `and ${lines.length - shown.length} more`] : shown;
   };
   switch (ad.effective_status) {
@@ -171,16 +178,16 @@ export function metaAdReviewView(ad: Pick<CampaignServiceMetaAd, 'effective_stat
 /** One ranking in words. An absent one reads "Not ranked"; an unknown token is shown in words, in grey. */
 function ranking(name: string, value: unknown): MetaAdRankingView {
   if (typeof value !== 'string' || value === '') {
-    return { name, label: META_AD_NOT_RANKED, className: 'text-gray-500' };
+    return { name, label: META_AD_NOT_RANKED, className: META_AD_RANKING_CLASSES.none };
   }
   const label = META_AD_RANKING_LABELS[value] ?? adReviewReasonLabel(value);
-  let className = 'text-gray-500';
+  let className: string = META_AD_RANKING_CLASSES.none;
   if (value === 'ABOVE_AVERAGE') {
-    className = 'text-green-700';
+    className = META_AD_RANKING_CLASSES.above;
   } else if (value === 'AVERAGE') {
-    className = 'text-gray-700';
+    className = META_AD_RANKING_CLASSES.average;
   } else if (value.startsWith('BELOW_AVERAGE')) {
-    className = 'text-amber-700';
+    className = META_AD_RANKING_CLASSES.below;
   }
   return { name, label, className };
 }
