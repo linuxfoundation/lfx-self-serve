@@ -4,10 +4,12 @@
 import { REDDIT_CAROUSEL_HEADLINE_MAX, REDDIT_CAROUSEL_MAX_CARDS, REDDIT_CAROUSEL_MIN_CARDS } from '../constants/campaign.constants';
 import type {
   CreativeAssetLibraryState,
+  CreativeAssetQueueItem,
   RedditCampaignCreateRequest,
   RedditCarouselCardDraft,
   RedditCarouselCardView,
   RedditConfigRefusal,
+  RedditObjective,
   RedditVideoPostOption,
 } from '../interfaces/campaign.interface';
 import { storedCreativeAssetLabel } from './campaign-google-creative.utils';
@@ -185,26 +187,71 @@ function imageProblem(card: RedditCarouselCardDraft, library: CreativeAssetLibra
   return '';
 }
 
-/** The stored images a card's picker offers, a held image the library does not list kept by id, and a first "No image" option while one is held. */
-function imageOptions(library: CreativeAssetLibraryState, held: string): RedditVideoPostOption[] {
-  const options = library.assets.map((asset) => ({ value: asset.id, label: storedCreativeAssetLabel(asset) }));
+/**
+ * The file names this session uploaded into `briefId`'s library, by stored asset id: same-size images otherwise share a
+ * metadata label, so a picker could not tell them apart.
+ */
+export function creativeUploadNamesByAsset(queue: readonly CreativeAssetQueueItem[], briefId: string): Record<string, string> {
+  const names: Record<string, string> = {};
+  for (const item of queue) if (briefId !== '' && item.briefId === briefId && item.assetId !== '') names[item.assetId] = item.name;
+  return names;
+}
+
+/**
+ * The stored images a card's picker offers, each named by its uploaded file when known (`uploadNames`) and its metadata
+ * label otherwise, a held image the library does not list kept by id, and a first "No image" option while one is held.
+ */
+function imageOptions(library: CreativeAssetLibraryState, held: string, uploadNames: Readonly<Record<string, string>>): RedditVideoPostOption[] {
+  const options = library.assets.map((asset) => {
+    const label = storedCreativeAssetLabel(asset);
+    const name = uploadNames[asset.id];
+    return { value: asset.id, label: name ? `${name} (${label})` : label };
+  });
   if (held !== '' && !library.assets.some((asset) => asset.id === held)) options.unshift({ value: held, label: `Stored image ${held.slice(0, 8)}` });
   if (held !== '') options.unshift({ value: '', label: 'No image (choose again)' });
   return options;
 }
 
-/** Each card as the editor shows it. */
+/** Why a card's headline cannot be sent, or `''`, as the create's refusal reads it. */
+function headlineError(headline: string): string {
+  const text = goTrimSpace(headline);
+  if (text === '') return 'Enter a headline.';
+  return [...text].length > REDDIT_CAROUSEL_HEADLINE_MAX ? `Keep it to ${REDDIT_CAROUSEL_HEADLINE_MAX} characters.` : '';
+}
+
+/** Why a card's link cannot be sent, or `''`, as the create's refusal reads it. */
+function destinationUrlError(destinationUrl: string): string {
+  const text = goTrimSpace(destinationUrl);
+  if (text === '') return 'Enter a link.';
+  const problem = destinationProblem(text);
+  return problem === null ? '' : `This link ${problem}.`;
+}
+
+/** Each card as the editor shows it, with each field's own error. */
 export function redditCarouselCardViews(
   cards: readonly RedditCarouselCardDraft[],
   library: CreativeAssetLibraryState,
-  briefId: string
+  briefId: string,
+  uploadNames: Readonly<Record<string, string>> = {}
 ): RedditCarouselCardView[] {
   return cards.map((card, index) => ({
     ...card,
     position: index + 1,
-    imageOptions: imageOptions(library, card.imageAssetId),
+    imageOptions: imageOptions(library, card.imageAssetId, uploadNames),
     imageProblem: imageProblem(card, library, briefId),
+    headlineError: headlineError(card.headline),
+    destinationUrlError: destinationUrlError(card.destinationUrl),
   }));
+}
+
+/**
+ * Why a carousel cannot go with `objective`, or `null`: Video Views promotes a video, which a carousel cannot carry, so
+ * no carousel is offered for it and cards already made wait (kept) until the objective or the carousel changes.
+ */
+export function redditCarouselObjectiveProblem(objective: RedditObjective | null): string | null {
+  return objective === 'video_views'
+    ? 'Video Views promotes a video, so it cannot send a carousel. Choose another objective, or stop using the carousel.'
+    : null;
 }
 
 /**
@@ -229,7 +276,7 @@ export function redditCarouselField(
 
 /**
  * Why a carousel create waits, or `null`; nothing without cards. In order: cards kept from a draft while this deployment
- * cannot send a carousel (Create would drop them); no brief id (the images are the
+ * cannot send a carousel (Create would drop them); an objective a carousel cannot serve; no brief id (the images are the
  * saved brief's); a picked image the editor marks; then the request the tab would send (`config`: its post, image,
  * video, variants and cards), checked by `redditCarouselRefusal` as the create route will.
  */
@@ -239,12 +286,15 @@ export function redditCarouselCreateRefusal(
   library: CreativeAssetLibraryState,
   briefId: string,
   config: Record<string, unknown>,
-  adPerVariantEnabled: boolean
+  adPerVariantEnabled: boolean,
+  objective: RedditObjective | null = null
 ): string | null {
   if (cards.length === 0) return null;
   if (!redditCarouselCapability(enabled)) {
     return 'This draft holds a carousel, which this deployment cannot send now. Remove the carousel to create without it.';
   }
+  const objectiveProblem = redditCarouselObjectiveProblem(objective);
+  if (objectiveProblem !== null) return objectiveProblem;
   if (briefId === '') return 'Save the brief to send its carousel.';
   const misfit = redditCarouselCardViews(cards, library, briefId).find((view) => view.imageProblem !== '');
   if (misfit) return `Card ${misfit.position}: ${misfit.imageProblem}`;

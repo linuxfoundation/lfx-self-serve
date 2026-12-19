@@ -6896,6 +6896,8 @@
                 [library]="googleCreativeLibrary()"
                 [briefId]="briefPersistence().briefId ?? ''"
                 [destinationUrl]="campaignForm.controls.registrationUrl.value"
+                [uploadNames]="redditCarouselUploadNames()"
+                [blockedReason]="redditCarouselObjectiveProblem() ?? ''"
                 (start)="onRedditCarouselStart()"
                 (upload)="onCarouselImageUpload($event)"
                 data-testid="implementation-reddit-carousel" />

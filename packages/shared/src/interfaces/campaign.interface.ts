@@ -3983,6 +3983,10 @@ export interface RedditCarouselCardView extends RedditCarouselCardDraft {
   position: number;
   imageOptions: RedditVideoPostOption[];
   imageProblem: string;
+  /** Why the headline cannot be sent, or `''`; bound to the field so it is marked invalid. */
+  headlineError: string;
+  /** Why the link cannot be sent, or `''`; bound to the field so it is marked invalid. */
+  destinationUrlError: string;
 }
 
 export interface RedditBriefCopy {

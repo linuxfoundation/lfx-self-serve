@@ -631,6 +631,7 @@ import {
   linkedInDailyCapField,
   linkedInEffectiveAccount,
   correctLinkedInGeoTargets,
+  creativeUploadNamesByAsset,
   linkedInTargetingAfterRemovals,
   linkedInTargetingEdit,
   linkedInTargetingEmptyWarning,
@@ -764,6 +765,7 @@ import {
   redditVideoPostField,
   redditVideoPostWithout,
   redditCarouselCapability,
+  redditCarouselObjectiveProblem,
   redditCarouselChosen,
   redditCarouselCreateRefusal,
   redditCarouselField,
@@ -1467,6 +1469,12 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly redditCarouselAvailable = computed<boolean>(() => redditCarouselCapability(this.redditCarouselEnabled()));
   /** The carousel's cards (#7481), empty while none is started, kept whatever the capability says; only the request is gated on it. */
   protected readonly redditCarouselCards = signal<RedditCarouselCardDraft[]>([]);
+  /** Why the objective rules a carousel out, or `null` (`redditCarouselObjectiveProblem`): Video Views needs a video. */
+  protected readonly redditCarouselObjectiveProblem = computed(() => redditCarouselObjectiveProblem(this.redditObjective()));
+  /** This session's uploaded file names for the open brief, so same-size images are told apart in each card's picker. */
+  protected readonly redditCarouselUploadNames = computed(() =>
+    creativeUploadNamesByAsset(this.campaignService.creativeAssetUploadQueue(), this.briefPersistence().briefId ?? '')
+  );
   /** Whether this create is a carousel: offered, and started (`redditCarouselChosen`). */
   protected readonly redditCarouselSelected = computed<boolean>(() => redditCarouselChosen(this.redditCarouselCards(), this.redditCarouselEnabled()));
   /** The carousel's request field: nothing unless chosen, and only images picked for the open brief (`redditCarouselField`). */
@@ -5821,7 +5829,8 @@ export class ImplementationTabComponent implements OnInit {
                   this.googleCreativeLibrary(),
                   this.briefPersistence().briefId ?? '',
                   { ...this.redditAdVariantsConfig(), ...this.redditVideoPostFields(), ...this.redditCarouselFields() },
-                  this.redditAdVariantsAvailable()
+                  this.redditAdVariantsAvailable(),
+                  this.redditObjective()
                 )
               : null,
           conversionEventBlock: this.redditConversionEventBlock()?.message ?? null,

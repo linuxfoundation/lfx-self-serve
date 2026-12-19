@@ -909,7 +909,7 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
         videos: [{ id: VIDEO, byteSize: 4096, checksum: 'ab'.repeat(32) }],
         documents: [],
       });
-    Object.assign(TestBed.inject(CampaignService), { creativeVideoDeleting: () => null, listCreativeAssets });
+    Object.assign(TestBed.inject(CampaignService), { creativeVideoDeleting: () => null, listCreativeAssets, creativeAssetUploadQueue: () => [] });
     const mountWithVideo = async (draft: CampaignImplementationDraft | null, enabled: boolean) => {
       const mounted = await mount(draft);
       mounted.fixture.componentRef.setInput('briefPersistence', { status: 'saved', briefId: 'b-1', message: null, approved: true });
@@ -960,7 +960,7 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
         videos: [],
         documents: [],
       });
-    Object.assign(TestBed.inject(CampaignService), { creativeVideoDeleting: () => null, listCreativeAssets });
+    Object.assign(TestBed.inject(CampaignService), { creativeVideoDeleting: () => null, listCreativeAssets, creativeAssetUploadQueue: () => [] });
     const mountWithCarousel = async (draft: CampaignImplementationDraft | null, enabled: boolean) => {
       const mounted = await mount(draft);
       mounted.fixture.componentRef.setInput('briefPersistence', { status: 'saved', briefId: 'b-1', message: null, approved: true });

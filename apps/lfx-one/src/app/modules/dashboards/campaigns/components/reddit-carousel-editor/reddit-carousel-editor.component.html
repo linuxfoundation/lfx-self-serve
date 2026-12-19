@@ -2,20 +2,27 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 @if (cards().length === 0) {
-  <div class="flex flex-col gap-1" data-testid="reddit-carousel-editor-off">
-    <lfx-button
-      class="self-start"
-      label="Use a carousel instead"
-      icon="fa-light fa-images"
-      size="small"
-      severity="secondary"
-      [outlined]="true"
-      (onClick)="start.emit()"
-      data-testid="reddit-carousel-editor-start" />
-    <p class="text-xs text-gray-500">One ad of {{ minCards }} to {{ maxCards }} swipeable cards, each with its own image, headline and link.</p>
-  </div>
+  <!-- No carousel is offered where it could never be sent (redditCarouselObjectiveProblem). -->
+  @if (blockedReason() === '') {
+    <div class="flex flex-col gap-1" data-testid="reddit-carousel-editor-off">
+      <lfx-button
+        class="self-start"
+        label="Use a carousel instead"
+        icon="fa-light fa-images"
+        size="small"
+        severity="secondary"
+        [outlined]="true"
+        (onClick)="start.emit()"
+        data-testid="reddit-carousel-editor-start" />
+      <p class="text-xs text-gray-500">One ad of {{ minCards }} to {{ maxCards }} swipeable cards, each with its own image, headline and link.</p>
+    </div>
+  }
 } @else {
   <fieldset class="flex flex-col gap-3" aria-describedby="reddit-carousel-hint" data-testid="reddit-carousel-editor">
+    @if (blockedReason() !== '') {
+      <!-- Kept, not discarded: the operator changes the objective or stops using the carousel. -->
+      <p class="text-xs text-red-600" role="status" data-testid="reddit-carousel-editor-blocked">{{ blockedReason() }}</p>
+    }
     <legend class="float-left text-xs font-medium text-gray-700">Carousel cards ({{ cards().length }}/{{ maxCards }})</legend>
     <p id="reddit-carousel-hint" class="text-xs text-gray-500">
       One ad of {{ minCards }} to {{ maxCards }} swipeable cards. Each card needs a stored image, a headline of at most {{ headlineMax }} characters and a link.
@@ -60,6 +67,7 @@
           label="Headline"
           size="small"
           [value]="view.headline"
+          [error]="view.headlineError"
           (valueChange)="onTextChange(view.key, 'headline', $event)"
           [attr.data-testid]="'reddit-carousel-editor-headline-' + i" />
         <!-- data-dd-privacy="mask": a link may carry a signed URL or a token in its query; keep it out of Session Replay. -->
@@ -68,6 +76,7 @@
           size="small"
           placeholder="https://"
           [value]="view.destinationUrl"
+          [error]="view.destinationUrlError"
           (valueChange)="onTextChange(view.key, 'destinationUrl', $event)"
           hint="Tracking parameters are added for you."
           data-dd-privacy="mask"

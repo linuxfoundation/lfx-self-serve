@@ -43,4 +43,14 @@ describe('RedditCarouselEditorComponent', () => {
     f.nativeElement.querySelector('[data-testid="reddit-carousel-editor-start"] button').click();
     expect(started).toBe(1);
   });
+
+  it("binds each field's error, and offers no start where the objective rules a carousel out", () => {
+    f.componentRef.setInput('blockedReason', 'Video Views promotes a video.');
+    f.detectChanges();
+    expect(f.nativeElement.querySelector('[data-testid="reddit-carousel-editor-blocked"]')?.textContent).toContain('Video Views promotes a video.');
+    expect(f.nativeElement.querySelector('[data-testid="reddit-carousel-editor-headline-0"] input')?.getAttribute('aria-invalid')).toBe('true');
+    c()['stop']();
+    f.detectChanges();
+    expect(all('reddit-carousel-editor-start')).toBe(0);
+  });
 });

@@ -30,6 +30,10 @@ export class RedditCarouselEditorComponent {
   public readonly briefId = input('');
   /** Where a new card links: the registration page. */
   public readonly destinationUrl = input('');
+  /** File names this session uploaded into the brief's library, by stored asset id (`creativeUploadNamesByAsset`). */
+  public readonly uploadNames = input<Readonly<Record<string, string>>>({});
+  /** Why a carousel cannot be sent with the current objective, or `''`: no start is offered, and kept cards say why. */
+  public readonly blockedReason = input('');
   /** Files chosen to upload into the brief's library; the parent queues them, and they are offered once stored. */
   public readonly upload = output<File[]>();
   /** Asks the parent to start a carousel (it seeds the cards from the variants). */
@@ -39,7 +43,9 @@ export class RedditCarouselEditorComponent {
   protected readonly minCards = REDDIT_CAROUSEL_MIN_CARDS;
   protected readonly headlineMax = REDDIT_CAROUSEL_HEADLINE_MAX;
   protected readonly imageAccept = CREATIVE_ASSET_MIME_TYPES.join(',');
-  protected readonly views = computed<RedditCarouselCardView[]>(() => redditCarouselCardViews(this.cards(), this.library(), this.briefId()));
+  protected readonly views = computed<RedditCarouselCardView[]>(() =>
+    redditCarouselCardViews(this.cards(), this.library(), this.briefId(), this.uploadNames())
+  );
   /** Before the brief is saved the parent could not queue a chosen file, so no upload is offered. */
   protected readonly canUpload = computed(() => this.briefId() !== '');
   protected readonly imagesNote = computed(() => linkedInCarouselImagesNote(this.library()));

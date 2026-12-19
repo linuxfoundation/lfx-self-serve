@@ -5,11 +5,13 @@ import { describe, expect, it } from 'vitest';
 
 import type { CreativeAssetLibraryState, RedditCarouselCardDraft, StoredCreativeAsset } from '../interfaces/campaign.interface';
 import {
+  creativeUploadNamesByAsset,
   redditCarouselCardsFromDraft,
   redditCarouselCardViews,
   redditCarouselChosen,
   redditCarouselCreateRefusal,
   redditCarouselField,
+  redditCarouselObjectiveProblem,
   redditCarouselRefusal,
   redditCarouselStart,
 } from './campaign-reddit-carousel.utils';
@@ -181,6 +183,43 @@ describe('the Implement tab helpers', () => {
     expect(redditCarouselCreateRefusal([draft(A, 'b1')], enabled, ready(A), 'b1', {}, false)).toBe(
       'This draft holds a carousel, which this deployment cannot send now. Remove the carousel to create without it.'
     );
+  });
+
+  it.each<[string, string, string, string, string]>([
+    ['valid fields', 'Join us', URL1, '', ''],
+    ['blank fields', ' ', '', 'Enter a headline.', 'Enter a link.'],
+    ['a long headline and a relative link', 'é'.repeat(181), '/p', 'Keep it to 180 characters.', 'This link must be an absolute http or https URL.'],
+    ['credentials in the link', 'h', 'https://u@events.example/p', '', 'This link must not contain a user name or password.'],
+  ])('marks each field of a card with %s', (_name, headline, destinationUrl, headlineError, destinationUrlError) => {
+    const [view] = redditCarouselCardViews([{ ...draft(A, 'b1'), headline, destinationUrl }], ready(A), 'b1');
+    expect([view.headlineError, view.destinationUrlError]).toEqual([headlineError, destinationUrlError]);
+  });
+
+  it("names a picked image by this brief's uploaded file, falling back to its metadata", () => {
+    const item = (briefId: string, assetId: string, name: string) => ({
+      id: name,
+      briefId,
+      projectSlug: 'p',
+      name,
+      byteSize: 1,
+      status: 'uploaded' as const,
+      refusal: null,
+      message: '',
+      assetId,
+    });
+    const names = creativeUploadNamesByAsset([item('b1', A, 'hero.png'), item('b2', B, 'other.png'), item('b1', '', 'failed.png')], 'b1');
+    expect(names).toEqual({ [A]: 'hero.png' });
+    const [view] = redditCarouselCardViews([draft('', '')], ready(A, B), 'b1', names);
+    expect(view.imageOptions.map((option) => option.label)).toEqual([expect.stringMatching(/^hero\.png \(.+\)$/), expect.not.stringContaining('other.png')]);
+  });
+
+  it.each<[string, 'video_views' | 'traffic' | null, string | null]>([
+    ['Video Views', 'video_views', 'Video Views promotes a video, so it cannot send a carousel. Choose another objective, or stop using the carousel.'],
+    ['Traffic', 'traffic', null],
+    ['no objective', null, null],
+  ])('offers a carousel for %s only when a carousel can serve it, and holds Create on kept cards otherwise', (_name, objective, expected) => {
+    expect(redditCarouselObjectiveProblem(objective)).toBe(expected);
+    expect(redditCarouselCreateRefusal([draft(A, 'b1'), draft(B, 'b1', 'card-2')], true, ready(A, B), 'b1', two(), false, objective)).toBe(expected);
   });
 
   it('restores stored cards as text, dropping repeats and keyless entries', () => {
