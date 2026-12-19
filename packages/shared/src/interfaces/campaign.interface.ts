@@ -4853,6 +4853,52 @@ export interface MetaDeliveryFlags {
   frequencyCap: boolean;
 }
 
+/** What the Reddit targeting search looks up (D24): geolocations in one country, or interests. */
+export type RedditTargetingSearchType = 'location' | 'interest';
+
+/** What a Reddit location option is, read by campaign-service from its id's shape. */
+export type RedditTargetingLocationKind = 'country' | 'region' | 'dma' | 'city';
+
+/** One option of the Reddit targeting search, as the BFF serves it: `id` is exactly what the create takes. */
+export interface RedditTargetingSearchOption {
+  id: string;
+  name: string;
+  /** Locations only. */
+  kind?: RedditTargetingLocationKind;
+  /** Locations only: the ISO 3166-1 alpha-2 country the location is in. */
+  country?: string;
+}
+
+/** The BFF's answer for a Reddit targeting search. `truncated`: more matched than are listed, so the query should be narrowed. */
+export interface RedditTargetingSearchResult {
+  type: RedditTargetingSearchType;
+  options: RedditTargetingSearchOption[];
+  truncated: boolean;
+}
+
+/** One row of the Reddit targeting search popup: what a pick adds (`entry`) and the label it is shown with. */
+export interface RedditTargetingSearchChoice {
+  id: string;
+  label: string;
+  entry: string;
+}
+
+/** The Reddit targeting search box's state: the last answer, whether one is pending, and why the last one failed. */
+export interface RedditTargetingSearchState {
+  choices: RedditTargetingSearchChoice[];
+  truncated: boolean;
+  pending: boolean;
+  failure: string | null;
+}
+
+/** campaign-service's raw answer for `search-reddit-ads-targeting` (snake_case, as on the wire). */
+export interface CampaignServiceRedditTargetingSearch {
+  type?: string;
+  options?: { id?: unknown; name?: unknown; kind?: unknown; country?: unknown; region?: unknown; dma?: unknown }[];
+  option_count?: number;
+  truncated?: boolean;
+}
+
 /** campaign-service's raw answer for `search-meta-targeting-options` (snake_case, as on the wire). */
 export interface CampaignServiceMetaTargetingSearch {
   type?: string;
@@ -11450,6 +11496,13 @@ export interface CampaignListResult {
    * `REDDIT_SUBCOUNTRY_GEO_ENABLED`. Optional, so a BFF that predates it reads as unanswered.
    */
   redditSubCountryGeoEnabled?: boolean;
+  /**
+   * Whether the Reddit targeting search answers (D24): the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_LOOKUP`, which follows campaign-service's own
+   * `REDDIT_TARGETING_LOOKUP_ENABLED`. The Implement tab offers location search beside the regions, cities and DMAs, and
+   * interest search beside the interests, only on an explicit yes. Optional, so a BFF that predates it reads as unanswered.
+   */
+  redditTargetingLookupEnabled?: boolean;
   /**
    * Whether a Reddit create may bid with a target cost or a cost cap (`redditConfig.bidding.strategy` `targetCost` or
    * `costCap`, D11): the campaign-service create path, the bidding capability AND

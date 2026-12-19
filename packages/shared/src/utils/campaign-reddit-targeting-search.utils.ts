@@ -1,0 +1,140 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import {
+  REDDIT_TARGETING_QUERY_MAX_LENGTH,
+  REDDIT_TARGETING_SEARCH_BUSY_MESSAGE,
+  REDDIT_TARGETING_SEARCH_FAILED_MESSAGE,
+  REDDIT_TARGETING_SEARCH_NO_MATCH_MESSAGE,
+  REDDIT_TARGETING_SEARCH_PENDING_MESSAGE,
+  REDDIT_TARGETING_SEARCH_TRUNCATED_MESSAGE,
+  REDDIT_TARGETING_SEARCH_TYPES,
+  REDDIT_TARGETING_SEARCH_UNAVAILABLE_MESSAGE,
+} from '../constants/campaign.constants';
+import type {
+  CampaignServiceRedditTargetingSearch,
+  RedditTargetingLocationKind,
+  RedditTargetingSearchChoice,
+  RedditTargetingSearchOption,
+  RedditTargetingSearchType,
+} from '../interfaces/campaign.interface';
+
+/**
+ * The Reddit targeting search (D24, linuxfoundation/lfx-v2-campaign-service#875): Reddit regions, cities and DMAs, and
+ * Reddit interests, picked by name instead of typed as ids. The BFF's `GET /api/campaigns/reddit/targeting-search` and
+ * the Implement tab's `lfx-reddit-targeting-search` box both read these rules.
+ */
+
+/** The location kinds a pick may add: a whole country goes to the geo targets, never to the regions, cities and DMAs. */
+const SUB_COUNTRY_KINDS: readonly RedditTargetingLocationKind[] = ['region', 'dma', 'city'];
+
+// eslint-disable-next-line no-control-regex -- matching control characters is the point.
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/;
+
+/** Narrows a search type the BFF serves. */
+export function isRedditTargetingSearchType(value: unknown): value is RedditTargetingSearchType {
+  return typeof value === 'string' && (REDDIT_TARGETING_SEARCH_TYPES as readonly string[]).includes(value);
+}
+
+/**
+ * Why a search cannot be sent, or `null`, as campaign-service checks it: a known type; for a location, a two-letter
+ * country (refused for an interest); and a query of 1 to 100 characters after trimming, counted in code points, with no
+ * control character. The message never repeats the query.
+ */
+export function redditTargetingSearchRefusal(type: unknown, country: unknown, query: unknown): string | null {
+  if (!isRedditTargetingSearchType(type)) return `The search type must be one of ${REDDIT_TARGETING_SEARCH_TYPES.join(', ')}.`;
+  if (type === 'location' && (typeof country !== 'string' || !/^[A-Za-z]{2}$/.test(country.trim()))) return 'A location search needs a two-letter country.';
+  if (type === 'interest' && country !== undefined && country !== '') return 'An interest search takes no country.';
+  const trimmed = typeof query === 'string' ? query.trim() : '';
+  const length = [...trimmed].length;
+  if (length < 1 || length > REDDIT_TARGETING_QUERY_MAX_LENGTH || CONTROL_CHARACTERS.test(trimmed)) {
+    return `Search with 1–${REDDIT_TARGETING_QUERY_MAX_LENGTH} characters, on one line.`;
+  }
+  return null;
+}
+
+/** What the box sends for a typed query: trimmed and cut to the upstream maximum (in code points), or `''`, meaning "do not search". */
+export function redditTargetingSearchQuery(raw: string): string {
+  const query = [...raw.trim()].slice(0, REDDIT_TARGETING_QUERY_MAX_LENGTH).join('').trim();
+  return redditTargetingSearchRefusal('interest', undefined, query) === null ? query : '';
+}
+
+/**
+ * The options the BFF serves from campaign-service's answer: each with a non-blank string id and name. A location keeps
+ * only a region, city or DMA (a whole country belongs in the geo targets), with its kind and upper-cased country; an
+ * interest keeps neither. An option repeating an earlier id is dropped.
+ */
+export function redditTargetingSearchOptions(
+  type: RedditTargetingSearchType,
+  raw: CampaignServiceRedditTargetingSearch['options']
+): RedditTargetingSearchOption[] {
+  const seen = new Set<string>();
+  const out: RedditTargetingSearchOption[] = [];
+  for (const option of raw ?? []) {
+    const id = typeof option?.id === 'string' ? option.id.trim() : '';
+    const name = typeof option?.name === 'string' ? option.name.trim() : '';
+    if (id === '' || name === '' || seen.has(id)) continue;
+    if (type === 'interest') {
+      seen.add(id);
+      out.push({ id, name });
+      continue;
+    }
+    const kind = option.kind as RedditTargetingLocationKind;
+    if (!SUB_COUNTRY_KINDS.includes(kind)) continue;
+    seen.add(id);
+    const country = typeof option.country === 'string' && /^[A-Za-z]{2}$/.test(option.country) ? option.country.toUpperCase() : undefined;
+    out.push(country === undefined ? { id, name, kind } : { id, name, kind, country });
+  }
+  return out;
+}
+
+/**
+ * The popup rows for an answer, each with what a pick adds. A location adds its id, labelled with its name and kind
+ * (`Virginia · region`). An interest adds its name, which campaign-service resolves and the chip can show, unless
+ * another option shares that name ignoring case: then its id, since campaign-service refuses a shared name.
+ */
+export function redditTargetingSearchChoices(type: RedditTargetingSearchType, options: readonly RedditTargetingSearchOption[]): RedditTargetingSearchChoice[] {
+  if (type === 'location') {
+    return options.map((option) => ({ id: option.id, label: redditLocationOptionLabel(option), entry: option.id }));
+  }
+  const names = new Map<string, number>();
+  for (const option of options) names.set(option.name.toLowerCase(), (names.get(option.name.toLowerCase()) ?? 0) + 1);
+  return options.map((option) => {
+    const shared = (names.get(option.name.toLowerCase()) ?? 0) > 1;
+    return { id: option.id, label: shared ? `${option.name} (${option.id})` : option.name, entry: shared ? option.id : option.name };
+  });
+}
+
+/** A location option as its row reads: its name and kind, a DMA spelled out (`New York · DMA`). */
+export function redditLocationOptionLabel(option: RedditTargetingSearchOption): string {
+  const kind = option.kind === 'dma' ? 'DMA' : option.kind;
+  return kind === undefined ? option.name : `${option.name} · ${kind}`;
+}
+
+/** The countries a location search may look in: the geo targets' two-letter codes, upper-cased, de-duplicated, in order. */
+export function redditLocationSearchCountries(geoTargets: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const code of geoTargets) {
+    const upper = code.trim().toUpperCase();
+    if (/^[A-Z]{2}$/.test(upper) && !out.includes(upper)) out.push(upper);
+  }
+  return out;
+}
+
+/** What a failed search tells the user, from its HTTP status (`0` when there is none): never the query. */
+export function redditTargetingSearchFailure(status: number): string {
+  if (status === 503) return REDDIT_TARGETING_SEARCH_BUSY_MESSAGE;
+  if (status === 404) return REDDIT_TARGETING_SEARCH_UNAVAILABLE_MESSAGE;
+  return REDDIT_TARGETING_SEARCH_FAILED_MESSAGE;
+}
+
+/** What the popup says while it has no rows: searching, the failure, or that nothing matched. */
+export function redditTargetingSearchEmptyMessage(pending: boolean, failure: string | null): string {
+  if (pending) return REDDIT_TARGETING_SEARCH_PENDING_MESSAGE;
+  return failure ?? REDDIT_TARGETING_SEARCH_NO_MATCH_MESSAGE;
+}
+
+/** The hint under a truncated answer, or `null`. */
+export function redditTargetingSearchTruncatedHint(truncated: boolean): string | null {
+  return truncated ? REDDIT_TARGETING_SEARCH_TRUNCATED_MESSAGE : null;
+}

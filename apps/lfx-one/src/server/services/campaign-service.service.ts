@@ -52,6 +52,7 @@ import {
   CAMPAIGN_BRIEF_STORED_COPY_FIELDS,
   CAMPAIGN_BRIEF_TYPED_COPY,
   LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED,
+  REDDIT_TARGETING_SEARCH_LIMIT,
 } from '@lfx-one/shared/constants';
 import { encodePathSegment } from '../helpers/url-validation';
 import { normalizeTwitterWebEventTag, twitterWebsiteConversionsDeployment } from '@lfx-one/shared/utils/campaign-twitter-event-goal.utils';
@@ -186,7 +187,9 @@ import type {
   StoredCreativeVideo,
   CampaignServiceLinkedInTargetingEntities,
   CampaignServiceMetaTargetingSearch,
+  CampaignServiceRedditTargetingSearch,
   MetaTargetingSearchType,
+  RedditTargetingSearchType,
   NewsletterBriefNoteLinks,
   LinkedInScheduleUpdateParams,
 } from '@lfx-one/shared/interfaces';
@@ -844,6 +847,21 @@ export function canSetRedditBidStrategies(): boolean {
  */
 export function canResolveRedditTargeting(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditTargetingResolution);
+}
+
+/**
+ * Whether the Reddit targeting search answers at all (D24, campaign-service #875): the campaign-service create path AND
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_LOOKUP`, which follows campaign-service's own
+ * `REDDIT_TARGETING_LOOKUP_ENABLED`. Served as `redditTargetingLookupEnabled`.
+ */
+export function canSearchRedditTargeting(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditTargetingLookup);
+}
+
+/** Whether a Reddit targeting search of `type` may be sent: the search, and the list its options fill (locations the sub-country list, interests the resolved interests). */
+export function canSearchRedditTargetingType(type: RedditTargetingSearchType): boolean {
+  if (!canSearchRedditTargeting()) return false;
+  return type === 'location' ? canSetRedditSubCountryGeo() : canResolveRedditTargeting();
 }
 
 /**
@@ -1665,6 +1683,7 @@ export class CampaignServiceClient {
         redditConversionEventEnabled: canSetRedditConversionEvent(),
         redditTargetingExclusionsEnabled: canSetRedditTargetingExclusions(),
         redditSubCountryGeoEnabled: canSetRedditSubCountryGeo(),
+        redditTargetingLookupEnabled: canSearchRedditTargeting(),
         redditBidStrategiesEnabled: canSetRedditBidStrategies(),
         googleGeoTargetTypeEnabled: canSetGoogleGeoTargetType(),
         redditTargetingResolutionEnabled: canResolveRedditTargeting(),
@@ -1790,6 +1809,7 @@ export class CampaignServiceClient {
       redditConversionEventEnabled: canSetRedditConversionEvent(),
       redditTargetingExclusionsEnabled: canSetRedditTargetingExclusions(),
       redditSubCountryGeoEnabled: canSetRedditSubCountryGeo(),
+      redditTargetingLookupEnabled: canSearchRedditTargeting(),
       redditBidStrategiesEnabled: canSetRedditBidStrategies(),
       googleGeoTargetTypeEnabled: canSetGoogleGeoTargetType(),
       redditTargetingResolutionEnabled: canResolveRedditTargeting(),
@@ -4950,6 +4970,34 @@ export class CampaignServiceClient {
       `/projects/${encodePathSegment(projectSlug)}/meta-ads/targeting-search`,
       'GET',
       { type, query }
+    );
+  }
+
+  /**
+   * Reddit's targeting taxonomy for the Implement tab's Reddit pickers (D24): `search-reddit-ads-targeting`
+   * (linuxfoundation/lfx-v2-campaign-service#875). `location` searches regions, cities and DMAs in `country`; `interest`
+   * searches interests (cached upstream for 10 minutes). Upstream answers it on `campaign_manager` of the path project,
+   * with the same credentials a create uses, and never logs the query. Failures are left to the caller.
+   */
+  public async searchRedditTargeting(
+    req: Request,
+    projectSlug: string,
+    type: RedditTargetingSearchType,
+    query: string,
+    country?: string
+  ): Promise<CampaignServiceRedditTargetingSearch> {
+    if (projectSlug === '') {
+      throw ServiceValidationError.forField('project', 'A targeting search requires the project it is made for.', {
+        operation: 'search_reddit_targeting',
+        service: 'campaign_service_client',
+      });
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceRedditTargetingSearch>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/reddit-ads/targeting-search`,
+      'GET',
+      country === undefined ? { type, query, limit: REDDIT_TARGETING_SEARCH_LIMIT } : { type, query, country, limit: REDDIT_TARGETING_SEARCH_LIMIT }
     );
   }
 

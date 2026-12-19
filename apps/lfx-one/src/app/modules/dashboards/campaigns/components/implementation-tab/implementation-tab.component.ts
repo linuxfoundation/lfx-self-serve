@@ -1390,6 +1390,11 @@ export class ImplementationTabComponent implements OnInit {
    */
   public readonly redditBidStrategiesEnabled = input<boolean | null>(null);
   /**
+   * Whether this deployment searches Reddit's own locations and interests (`CampaignListResult.redditTargetingLookupEnabled`,
+   * D24): on, the regions box and the interests box search instead of taking typed ids and names. Only an explicit yes.
+   */
+  public readonly redditTargetingLookupEnabled = input<boolean | null>(null);
+  /**
    * Whether this deployment sends Reddit gender, language and dayparting targeting (`CampaignListResult.redditDemographicsEnabled`,
    * #6108 row 9). `null` until the parent has an answer, which hides the editor and sends none of the three.
    */

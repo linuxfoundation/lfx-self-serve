@@ -290,6 +290,7 @@ router.get('/google/geo-targets', (req, res, next) => campaignController.searchG
 // targeting (#5904 row 4; campaign-service #612). Each kind answers only while its own flag is on (404 otherwise). Meta
 // taxonomy, so not root-only: `requireCampaignManager` above is the gate, as campaign-service's.
 router.get('/meta/targeting-search', (req, res, next) => campaignController.searchMetaTargetingOptions(req, res, next));
+router.get('/reddit/targeting-search', (req, res, next) => campaignController.searchRedditTargeting(req, res, next));
 // LinkedIn locations for the Implement tab's location search (#5545; campaign-service #643). Unflagged upstream and
 // public location data, so not root-only: `requireCampaignManager` above is the gate, as campaign-service's.
 router.get('/linkedin/geo-targets', (req, res, next) => campaignController.searchLinkedInGeoTargets(req, res, next));

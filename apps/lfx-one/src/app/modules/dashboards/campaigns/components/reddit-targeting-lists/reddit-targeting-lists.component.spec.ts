@@ -3,6 +3,7 @@
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import type { RedditTargetingListsDraft } from '@lfx-one/shared/interfaces';
+import { CampaignService } from '@services/campaign.service';
 import { UiComboboxComponent } from '@shared/uikit/combobox/combobox.component';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -23,7 +24,11 @@ describe('RedditTargetingListsComponent', () => {
   };
 
   beforeEach(async () => {
-    await TestBed.configureTestingModule({ imports: [RedditTargetingListsComponent] }).compileComponents();
+    // The search box is only rendered: its service is never called here.
+    await TestBed.configureTestingModule({
+      imports: [RedditTargetingListsComponent],
+      providers: [{ provide: CampaignService, useValue: {} }],
+    }).compileComponents();
     fixture = TestBed.createComponent(RedditTargetingListsComponent);
     fixture.componentRef.setInput('lists', { subreddits: ['r/kubernetes'], interests: ['Technology'] });
     fixture.detectChanges();
@@ -44,5 +49,19 @@ describe('RedditTargetingListsComponent', () => {
     query('reddit-targeting-lists-interests-remove-Technology')?.click();
     fixture.detectChanges();
     expect(lists().interests).toEqual([]);
+  });
+
+  it('with the lookup on, searches interests instead of taking a typed one and adds a pick under its label', () => {
+    fixture.componentRef.setInput('lookupEnabled', true);
+    fixture.componentRef.setInput('projectSlug', 'tlf');
+    fixture.detectChanges();
+    expect(query('reddit-targeting-lists-interests-add')).toBeNull();
+    expect(query('reddit-targeting-lists-interests-search')).not.toBeNull();
+    expect(query('reddit-targeting-lists-subreddits-add')).not.toBeNull();
+
+    (fixture.componentInstance as unknown as Record<string, (...args: unknown[]) => void>)['onPick']({ id: 't5_42', label: 'Gaming (t5_42)', entry: 't5_42' });
+    fixture.detectChanges();
+    expect(lists().interests).toEqual(['Technology', 't5_42']);
+    expect(query('reddit-targeting-lists-interests-t5_42')?.textContent).toContain('Gaming (t5_42)');
   });
 });

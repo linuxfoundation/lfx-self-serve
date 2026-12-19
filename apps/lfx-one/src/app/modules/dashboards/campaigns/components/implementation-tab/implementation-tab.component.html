@@ -6933,6 +6933,9 @@
                 [excludedGeoTargets]="redditSentExcludedGeoTargets()"
                 [refusal]="redditSubCountryGeoRefusal()"
                 [locations]="redditSubCountryGeoTargets()"
+                [lookupEnabled]="redditTargetingLookupEnabled() === true"
+                [projectSlug]="activeFoundationSlug()"
+                [geoTargets]="redditEffectiveGeoTargets()"
                 (locationsChange)="onRedditSubCountryGeoChange($event)" />
             </div>
           }
@@ -6980,7 +6983,11 @@
                read-only. A brief seeds no interests (#6977, `redditBriefInterestSeed`): the operator adds them here. -->
           @if (redditTargetingListsAvailable()) {
             <div class="mb-4">
-              <lfx-reddit-targeting-lists [lists]="redditTargetingLists()" (listsChange)="onRedditTargetingListsChange($event)" />
+              <lfx-reddit-targeting-lists
+                [lists]="redditTargetingLists()"
+                [lookupEnabled]="redditTargetingLookupEnabled() === true"
+                [projectSlug]="activeFoundationSlug()"
+                (listsChange)="onRedditTargetingListsChange($event)" />
             </div>
           } @else {
             <!-- Gate on the EFFECTIVE list, matching the count and chips below. Gating on the raw
