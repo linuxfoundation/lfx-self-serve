@@ -22,6 +22,8 @@ Mounted at `/api/projects/:projectUid/easycla`, where `:projectUid` is the v2 pr
 | `PUT /cla-groups/:claGroupId/github/organizations/:organizationName/config` | Saves an organization's auto-enable and branch protection settings      |
 | `GET /gitlab/groups`                                                        | The project's GitLab groups (`ProjectGitlabGroupList`)                  |
 | `POST /gitlab/groups`                                                       | Connects a GitLab group to the project (`ProjectGitlabGroup`)           |
+| `GET /cla-groups/:claGroupId/gerrit/instances`                              | The CLA Group's Gerrit instances (`ProjectGerritInstanceList`)          |
+| `DELETE /cla-groups/:claGroupId/gerrit/instances/:gerritId`                 | Unlinks a Gerrit instance from the CLA Group                            |
 
 Every request passes these steps, in this order:
 
@@ -91,3 +93,13 @@ EasyCLA keeps GitLab groups per project, like GitHub organizations, and calls th
 - **Install.** Connecting is an authorization on GitLab. Each group carries EasyCLA's `installation_url`, a GitLab authorize link with a one-time state. The BFF passes it on as `installUrl` only when it is a `https://gitlab.com/oauth/authorize` address, only to a caller ACS lets create GitLab groups (`gitlab_organizations:create`), only for a group whose `project_sfid` is the requested project (`ownedByProject`; the lens offers no Install for other projects' groups), and never while impersonating, because opening it authorizes the group. The lens opens it in a new tab and reloads the list whenever the install dialog closes. GitLab then shows EasyCLA's own success page; there is no callback to the lens.
 
 The lens offers the list with `gitlabOrganizationsView`, and Connect and Install with `gitlabOrganizationsCreate`, both from `GET /access`. The BFF checks the same two permissions on its routes, and EasyCLA authorizes each call itself as well.
+
+## Gerrit instances
+
+EasyCLA keeps Gerrit instances per CLA Group and project, so these routes hang off a CLA Group. The lens shows them on the Gerrit sub-tab of a CLA Group's Repositories tab.
+
+- **List.** `GET /cla-groups/:claGroupId/gerrit/instances` first checks ACS `gerrits:view_all` (as the impersonated user while impersonating) and answers `403 EASYCLA_FORBIDDEN` when it is refused, or `502 EASYCLA_UNAVAILABLE` when it cannot be read. It then reads EasyCLA `GET /v4/cla-group/{claGroupID}/project/{projectSFID}/gerrits`, skipping the gateway cache. EasyCLA answers every instance of the CLA Group, each with its owning `projectSFID` and the repositories it reads from the Gerrit host. `ownedByProject` is `true` when that project is the requested one. An instance without a name is left out. EasyCLA omits the repository list when it could not read the instance's host; `repositoriesReadable` is then `false` and the lens says so, while a host with no repositories reads as empty. A repository counts as CLA-enabled only when EasyCLA says `true`. `url` is kept only when it is an `https` address.
+- **Unlink.** `DELETE /cla-groups/:claGroupId/gerrit/instances/:gerritId` takes EasyCLA's Gerrit id (a UUID, `400` otherwise). The BFF checks ACS `gerrit:remove` first and answers `403` or `502` as for the list, without contacting EasyCLA. It then calls EasyCLA `DELETE /v4/cla-group/{claGroupID}/project/{projectSFID}/gerrits/{gerritID}`, which refuses an instance of another project or CLA Group. A refusal is relayed as `EASYCLA_REJECTED` with fixed copy, never EasyCLA's own text, which can name another project. The lens asks for confirmation first and reloads the list afterwards.
+- **Add.** There is no add route. Gerrit instances are hosted by the LF and set up by support, so the lens shows a contact-support note instead.
+
+The lens offers the list with `gerritsView`, the contact-support note with `gerritsCreate`, and Unlink with `gerritRemove`, all from `GET /access`, and never Unlink while impersonating or on another project's instance. The BFF checks view and remove on its routes, and EasyCLA authorizes each call itself as well.

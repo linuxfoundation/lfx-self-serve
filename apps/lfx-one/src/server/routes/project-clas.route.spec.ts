@@ -21,6 +21,8 @@ const {
   disassociateGithubOrganization,
   listGitlabGroups,
   addGitlabGroup,
+  listGerritInstances,
+  unlinkGerritInstance,
   isImpersonating,
   getEffectiveUsername,
   getEffectiveEmail,
@@ -39,6 +41,8 @@ const {
   disassociateGithubOrganization: vi.fn(),
   listGitlabGroups: vi.fn(),
   addGitlabGroup: vi.fn(),
+  listGerritInstances: vi.fn(),
+  unlinkGerritInstance: vi.fn(),
   isImpersonating: vi.fn(),
   getEffectiveUsername: vi.fn(),
   getEffectiveEmail: vi.fn(),
@@ -60,6 +64,8 @@ vi.mock('../services/project-cla.service', () => ({
     public disassociateGithubOrganization = disassociateGithubOrganization;
     public listGitlabGroups = listGitlabGroups;
     public addGitlabGroup = addGitlabGroup;
+    public listGerritInstances = listGerritInstances;
+    public unlinkGerritInstance = unlinkGerritInstance;
   },
 }));
 vi.mock('../services/project-cla-access.service', () => ({
@@ -179,6 +185,16 @@ async function call(path: string, method = 'GET', projectUid = PROJECT_UID, payl
   return { status: response.status, body: (await response.json().catch(() => ({}))) as Record<string, unknown> };
 }
 
+const GERRIT_ID = '00000000-0000-4000-8000-0000000000e1';
+const GERRIT_INSTANCE = {
+  gerritId: GERRIT_ID,
+  name: 'Synthetic Gerrit',
+  url: 'https://gerrit.example.org',
+  ownedByProject: true,
+  repositoriesReadable: true,
+  repositories: [{ name: 'synthetic/core', claEnabled: true }],
+};
+
 describe('project lens EasyCLA routes (#6709)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -199,6 +215,8 @@ describe('project lens EasyCLA routes (#6709)', () => {
     disassociateGithubOrganization.mockResolvedValue(undefined);
     listGitlabGroups.mockResolvedValue([GITLAB_GROUP]);
     addGitlabGroup.mockResolvedValue(GITLAB_GROUP);
+    listGerritInstances.mockResolvedValue([GERRIT_INSTANCE]);
+    unlinkGerritInstance.mockResolvedValue(undefined);
   });
 
   describe('feature flag (#6710)', () => {
@@ -521,6 +539,39 @@ describe('project lens EasyCLA routes (#6709)', () => {
 
       expect(status).toBe(409);
       expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.rejected);
+    });
+  });
+
+  describe('Gerrit instances (#7435)', () => {
+    it("lists the CLA Group's Gerrit instances", async () => {
+      const { status, body } = await call(`/cla-groups/${GROUP_ID}/gerrit/instances`);
+
+      expect(status).toBe(200);
+      expect(body).toEqual({ projectUid: PROJECT_UID, claGroupId: GROUP_ID, instances: [GERRIT_INSTANCE] });
+      expect(listGerritInstances).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, GROUP_ID);
+    });
+
+    it('unlinks an instance by its EasyCLA id', async () => {
+      const { status } = await call(`/cla-groups/${GROUP_ID}/gerrit/instances/${GERRIT_ID}`, 'DELETE');
+
+      expect(status).toBe(204);
+      expect(unlinkGerritInstance).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, GROUP_ID, GERRIT_ID);
+    });
+
+    it('rejects a Gerrit id that is not a UUID without asking EasyCLA', async () => {
+      const { status } = await call(`/cla-groups/${GROUP_ID}/gerrit/instances/not-a-uuid`, 'DELETE');
+
+      expect(status).toBe(400);
+      expect(unlinkGerritInstance).not.toHaveBeenCalled();
+    });
+
+    it('refuses to unlink while impersonating', async () => {
+      isImpersonating.mockReturnValue(true);
+
+      const { status } = await call(`/cla-groups/${GROUP_ID}/gerrit/instances/${GERRIT_ID}`, 'DELETE');
+
+      expect(status).toBe(403);
+      expect(unlinkGerritInstance).not.toHaveBeenCalled();
     });
   });
 

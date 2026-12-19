@@ -150,6 +150,20 @@ describe('ProjectEasyclaService', () => {
     expect(http.expectOne('/api/projects/project%2F1%20a/easycla/gitlab/groups').request.method).toBe('GET');
   });
 
+  it("lists a CLA Group's Gerrit instances (#7435)", () => {
+    const service = setUp();
+    service.listGerritInstances('project/1 a', 'group/1').subscribe();
+
+    expect(http.expectOne('/api/projects/project%2F1%20a/easycla/cla-groups/group%2F1/gerrit/instances').request.method).toBe('GET');
+  });
+
+  it('unlinks a Gerrit instance by its id (#7435)', () => {
+    const service = setUp();
+    service.unlinkGerritInstance('project/1 a', 'group/1', 'gerrit/1 a').subscribe();
+
+    expect(http.expectOne('/api/projects/project%2F1%20a/easycla/cla-groups/group%2F1/gerrit/instances/gerrit%2F1%20a').request.method).toBe('DELETE');
+  });
+
   it('connects a GitLab group by its URL (#6712)', () => {
     const service = setUp();
     service.addGitlabGroup('project/1 a', 'https://gitlab.com/synthetic-group').subscribe();

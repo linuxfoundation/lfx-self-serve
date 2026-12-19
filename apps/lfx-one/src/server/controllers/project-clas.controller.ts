@@ -5,6 +5,7 @@ import { GITHUB_REPOSITORY_ENFORCE_MAX, GITHUB_REPOSITORY_ID_PATTERN } from '@lf
 import type {
   ProjectClaGroupDetail,
   ProjectClaGroupList,
+  ProjectGerritInstanceList,
   ProjectGithubOrganizationConfig,
   ProjectGithubOrganizationCreate,
   ProjectGithubOrganizationList,
@@ -247,6 +248,48 @@ export class ProjectClasController {
       await this.projectClaService.disassociateGithubOrganization(req, projectSfid, organizationName);
 
       logger.success(req, operation, startTime, { project_uid: req.params['projectUid'] });
+      res.status(204).end();
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async listGerritInstances(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'list_project_gerrit_instances';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const projectUid = req.params['projectUid'] as string;
+      const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
+      const summary = res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary;
+      const claGroupId = summary.cla_group_id ?? '';
+
+      const instances = await this.projectClaService.listGerritInstances(req, projectSfid, claGroupId);
+      const body: ProjectGerritInstanceList = { projectUid, claGroupId, instances };
+
+      logger.success(req, operation, startTime, { project_uid: projectUid, cla_group_id: claGroupId, instance_count: instances.length });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(body);
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async unlinkGerritInstance(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'unlink_project_gerrit_instance';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
+      const summary = res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary;
+      const gerritId = req.params['gerritId'];
+      if (typeof gerritId !== 'string' || !isUuid(gerritId)) {
+        throw ServiceValidationError.forField('gerritId', 'Invalid Gerrit instance id format', { operation });
+      }
+
+      await this.projectClaService.unlinkGerritInstance(req, projectSfid, summary.cla_group_id ?? '', gerritId);
+
+      logger.success(req, operation, startTime, { project_uid: req.params['projectUid'], cla_group_id: summary.cla_group_id, gerrit_id: gerritId });
       res.status(204).end();
     } catch (error: unknown) {
       next(error);

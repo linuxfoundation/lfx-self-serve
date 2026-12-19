@@ -11,6 +11,7 @@ import type {
   ProjectClaPermissionKey,
   ProjectEasyclaPageState,
   ProjectGithubOrganizationsState,
+  ProjectGerritInstancesState,
   ProjectGitlabGroupsState,
 } from '../interfaces/cla.interface';
 import { ORG_LENS_URL_ROOT } from './org-lens-url.constants';
@@ -1337,6 +1338,7 @@ export const PROJECT_GITHUB_REPO_COPY = {
 export const PROJECT_REPOSITORIES_TABS = [
   { id: 'github', label: 'GitHub' },
   { id: 'gitlab', label: 'GitLab' },
+  { id: 'gerrit', label: 'Gerrit' },
 ] as const;
 
 export const PROJECT_REPOSITORIES_COPY = {
@@ -1394,4 +1396,37 @@ export const PROJECT_GITLAB_GROUP_COPY = {
   cancel: 'Cancel',
   done: "I'm Done Installing",
   opensInNewTab: '(opens in a new tab)',
+} as const;
+
+export const PROJECT_GERRIT_INSTANCES_LOADING_STATE: ProjectGerritInstancesState = { kind: 'loading' };
+
+export const PROJECT_GERRIT_REPOS_PAGE_SIZE = 20;
+
+export const PROJECT_GERRIT_INSTANCE_COPY = {
+  heading: 'Gerrit',
+  hint: 'Gerrit instances connected to this CLA Group. Enabling EasyCLA on an instance covers all of its repositories.',
+  addTitle: 'Add Gerrit Instance',
+  contactSupport: 'Note: Please contact support to complete the Gerrit setup and configuration.',
+  listTitle: 'Gerrit instances',
+  empty: 'No Gerrit instances have been added',
+  emptyDetail: 'Gerrit instances are hosted by the LF. Enabling EasyCLA on an instance covers all of its repositories.',
+  noViewAccess: "You don't have access to this CLA Group's Gerrit instances.",
+  loadFailed: 'Gerrit instances could not be loaded.',
+  retry: 'Try again',
+  loading: 'Loading Gerrit instances',
+  otherProject: 'Not managed by this project',
+  repositoryColumn: 'Repository',
+  claEnabledColumn: 'CLA Enabled',
+  enabled: 'Enabled',
+  disabled: 'Disabled',
+  noRepositories: "EasyCLA couldn't read this instance's repositories.",
+  emptyRepositories: 'This instance has no repositories.',
+  unlink: 'Unlink',
+  unlinkTitle: 'Unlink Gerrit Instance',
+  unlinkPrompt: 'Unlink',
+  unlinkFrom: 'from',
+  unlinkConsequence: 'Its repositories will no longer be protected by EasyCLA.',
+  unlinked: 'Gerrit instance unlinked.',
+  unlinkFailed: 'The Gerrit instance could not be unlinked. Please try again.',
+  cancel: 'Cancel',
 } as const;

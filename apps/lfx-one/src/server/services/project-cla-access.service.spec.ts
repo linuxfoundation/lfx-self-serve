@@ -142,6 +142,21 @@ describe('ProjectClaAccessService', () => {
     });
   });
 
+  describe('gerritInstancePermissions (#7435)', () => {
+    it('reads gerrits view_all and gerrit remove from one ACS answer', async () => {
+      answer({ [`gerrits:view_all:project:${PROJECT_SFID}`]: true, [`gerrit:remove:project:${PROJECT_SFID}`]: false }, { Permissions: [] });
+
+      await expect(service.gerritInstancePermissions(req, PROJECT_SFID)).resolves.toEqual({ view: true, remove: false });
+      expect(gatewayFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects as unavailable rather than reading an outage as a refusal', async () => {
+      answer(new Error('down'), { Permissions: [] });
+
+      await expect(service.gerritInstancePermissions(req, PROJECT_SFID)).rejects.toMatchObject({ statusCode: 502, code: PROJECT_CLA_ERROR_CODES.unavailable });
+    });
+  });
+
   it('never answers for the impersonator when the target token is missing', async () => {
     isImpersonating.mockReturnValue(true);
     answer({ [VIEW]: true }, { Permissions: [{ Resource: 'lf' }] });
