@@ -24,6 +24,7 @@ import {
   FORMATION_SUB_ITEM_UNKNOWN_LABEL_CLASS,
   GRID_COLS_CLASS,
   GRID_DIVIDER_CLASS,
+  GROUP_DOCUMENT_ICON_CLASS,
   GROUPS_ENGAGEMENT_ICON_CLASS,
   HEALTH_METRICS_BAR_CHART_LABEL_CLASSES,
   HEALTH_METRICS_ENGAGEMENT_ATTENDANCE_FILL_CLASS,
@@ -180,6 +181,8 @@ export default {
     ...Object.values(DELTA_DIRECTION_TEXT_CLASS).flatMap((classes) => classes.split(' ')),
     // Groups dashboard engagement stat cards (GROUPS_ENGAGEMENT_ICON_CLASS in @lfx-one/shared, not scanned here)
     ...Object.values(GROUPS_ENGAGEMENT_ICON_CLASS).flatMap((classes) => classes.split(' ')),
+    // Group Documents tab file icon colours (GROUP_DOCUMENT_ICON_CLASS in @lfx-one/shared, not scanned here)
+    ...Object.values(GROUP_DOCUMENT_ICON_CLASS),
     // Org Lens Training & Certifications stat strip icon tints (ORG_TRAINING_STAT_TILES in @lfx-one/shared, not scanned here)
     ...ORG_TRAINING_STAT_TILES.flatMap((tile) => tile.iconClass.split(' ')),
     // Formation readiness strip — per-segment fill colors (FORMATION_ITEM_SEGMENT_COLORS in @lfx-one/shared, not scanned here)

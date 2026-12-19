@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { isPlatformBrowser } from '@angular/common';
-import { Component, computed, ElementRef, inject, Injector, PLATFORM_ID, Signal, signal, viewChild, WritableSignal } from '@angular/core';
+import { Component, computed, ElementRef, inject, Injector, input, PLATFORM_ID, Signal, signal, viewChild, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { GROUP_MEETING_TIME_OPTIONS, GROUP_MEETING_VIEWS, MEETING_TYPE_OPTIONS } from '@lfx-one/shared/constants';
 import { Committee, GroupListFilterChip, TimeFilter } from '@lfx-one/shared/interfaces';
@@ -67,6 +67,10 @@ import { CommitteeMeetingsListFeed } from './committee-meetings-list.feed';
 export class GroupMeetingsComponent extends CommitteeMeetingsComponent {
   private readonly platformId = inject(PLATFORM_ID);
   private readonly loadMoreTrigger = viewChild<ElementRef<HTMLElement>>('loadMoreTrigger');
+  /** The day list; the group page reads it to tell when a day heading is stuck. */
+  public readonly list = viewChild<ElementRef<HTMLElement>>('list');
+  /** Where the day headings stick: below the group page's sticky header. */
+  public readonly stickyTop = input<number>(0);
   protected readonly store = inject(MeetingsHomeStore);
   // The list reads the store, so v1's own past list never loads.
   public override readonly timeFilter: WritableSignal<TimeFilter> = signal<TimeFilter>('upcoming');

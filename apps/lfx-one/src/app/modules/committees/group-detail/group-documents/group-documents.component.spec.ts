@@ -106,13 +106,24 @@ describe('GroupDocumentsComponent', () => {
     it('shows folders without a source tag and meeting artifacts as "Meeting" with their kind', async () => {
       const state = await render(true, STATE_ONLY);
 
-      expect(row(state, 'committee_folder:folder-1')).toMatchObject({ sourceLabel: null, detail: '1 item', primary: { label: 'Open folder' } });
-      expect(row(state, 'committee_link:link-1')).toMatchObject({ sourceLabel: 'Link', kindLabel: null, detail: 'https://example.com' });
+      expect(row(state, 'committee_folder:folder-1')).toMatchObject({
+        sourceLabel: null,
+        detail: '1 item',
+        primary: { label: 'Open folder' },
+        iconClass: 'text-ui-warning-500',
+      });
+      expect(row(state, 'committee_link:link-1')).toMatchObject({
+        sourceLabel: 'Link',
+        kindLabel: null,
+        detail: 'https://example.com',
+        iconClass: 'text-ui-accent-600',
+      });
       expect(row(state, 'past_meeting_recording:r-1')).toMatchObject({
         sourceLabel: 'Meeting',
         kindLabel: 'Recording',
         detail: '',
         primary: { label: 'Play recording' },
+        iconClass: 'text-ui-accent-600',
       });
     });
 
