@@ -15,13 +15,14 @@ import {
   LINKEDIN_SCHEDULE_UPDATE_UNPROVISIONED_REASON,
 } from '../constants/campaign-linkedin-schedule.constants';
 import {
-  linkedInScheduleEndDateRefusal,
   linkedInScheduleEndDateShapeRefusal,
   linkedInScheduleUpdateBlockedReason,
   linkedInScheduleUpdateReadableMessage,
   linkedInScheduleUpdateTodayUtc,
-  linkedInScheduleUpdateUnavailableReason,
 } from './campaign-linkedin-schedule-update.utils';
+import { campaignScheduleEndDateRefusal, campaignScheduleUpdateUnavailableReason } from './campaign-schedule-update.utils';
+
+// LinkedIn's date and availability rows, run through the per-platform helpers that now hold the rule (#7515).
 
 const TODAY = '2026-12-18';
 
@@ -35,7 +36,7 @@ describe('linkedInScheduleUpdateTodayUtc', () => {
   });
 });
 
-describe('linkedInScheduleEndDateRefusal', () => {
+describe('campaignScheduleEndDateRefusal (LinkedIn)', () => {
   it.each<[string, unknown, string | null]>([
     ['a later date', '2027-03-31', null],
     ['today (UTC): it runs to the end of the day', TODAY, null],
@@ -53,7 +54,7 @@ describe('linkedInScheduleEndDateRefusal', () => {
     ['yesterday', '2026-12-17', LINKEDIN_SCHEDULE_UPDATE_PAST_MESSAGE],
     ['last year', '2025-12-31', LINKEDIN_SCHEDULE_UPDATE_PAST_MESSAGE],
   ])('%s', (_label, raw, expected) => {
-    expect(linkedInScheduleEndDateRefusal(raw, TODAY)).toBe(expected);
+    expect(campaignScheduleEndDateRefusal('linkedin-ads', raw, TODAY)).toBe(expected);
   });
 
   it.each<[string, string, string | null, string | null]>([
@@ -61,7 +62,7 @@ describe('linkedInScheduleEndDateRefusal', () => {
     ['another past date while retrying', '2026-12-16', '2026-12-17', LINKEDIN_SCHEDULE_UPDATE_PAST_MESSAGE],
     ['a retried date that is not a date', '2026-02-30', '2026-02-30', LINKEDIN_SCHEDULE_UPDATE_INVALID_MESSAGE],
   ])('retry: %s', (_label, raw, retryOf, expected) => {
-    expect(linkedInScheduleEndDateRefusal(raw, TODAY, retryOf)).toBe(expected);
+    expect(campaignScheduleEndDateRefusal('linkedin-ads', raw, TODAY, retryOf)).toBe(expected);
   });
 });
 
@@ -75,7 +76,7 @@ describe('linkedInScheduleEndDateShapeRefusal', () => {
   });
 });
 
-describe('linkedInScheduleUpdateUnavailableReason', () => {
+describe('campaignScheduleUpdateUnavailableReason (LinkedIn)', () => {
   it.each<[string, { platform_campaign_id?: string; adopted?: boolean }, string, string]>([
     ['a live campaign', { platform_campaign_id: '123456' }, 'active', ''],
     ['a paused campaign', { platform_campaign_id: '123456' }, 'paused', ''],
@@ -84,7 +85,7 @@ describe('linkedInScheduleUpdateUnavailableReason', () => {
     ['adopted', { platform_campaign_id: '123456', adopted: true }, 'active', LINKEDIN_SCHEDULE_UPDATE_ADOPTED_REASON],
     ['removed', { platform_campaign_id: '123456' }, 'deleted', CAMPAIGN_UNAVAILABLE_REASONS['deleted']],
   ])('%s', (_label, campaign, status, expected) => {
-    expect(linkedInScheduleUpdateUnavailableReason(campaign, status)).toBe(expected);
+    expect(campaignScheduleUpdateUnavailableReason('linkedin-ads', campaign, status)).toBe(expected);
   });
 });
 

@@ -3181,14 +3181,15 @@ export class CampaignServiceClient {
    * Change a live LinkedIn or Reddit campaign's END DATE (`update-campaign-schedule`; LinkedIn brief row L20,
    * linuxfoundation/lfx-v2-campaign-service#877; Reddit, #903), then campaign-service records it on the row.
    *
-   * The bid change's sibling, with the same wire facts: a DISPATCHING write that campaign-service sends to LinkedIn first
-   * and persists only once LinkedIn confirms, `If-Match` required (428 missing, 412 stale), and the fresh ETag taken off
+   * The bid change's sibling, with the same wire facts: a DISPATCHING write that campaign-service sends to the platform
+   * first and persists only once the platform confirms, `If-Match` required (428 missing, 412 stale), and the fresh ETag taken off
    * the response header. `end_date` is `YYYY-MM-DD`; a LinkedIn campaign runs through 23:59:59.999 UTC of that day, and
    * a Reddit campaign (and every ad group it recorded) stops at 00:00 UTC of it. `params.platform` is not sent:
    * campaign-service routes by the row's own platform. It only picks the unconfirmed wording.
    *
-   * Upstream owns every refusal (its `LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED` gate, a past date or one not after the start,
-   * the lifetime floor, an ended, archived, adopted or daily-capped lifetime campaign) and its message passes through
+   * Upstream owns every refusal (its per-platform gates `LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED` and
+   * `REDDIT_SCHEDULE_UPDATE_ENABLED`, a past date or one not after the start, each platform's lifetime floor, an ended,
+   * archived, adopted or daily-capped lifetime campaign) and its message passes through
    * untouched. A failure nobody answered is rewritten as the platform's `outcomeUnconfirmed`, as for the bid.
    */
   public async updateCampaignSchedule(req: Request, params: LinkedInScheduleUpdateParams): Promise<CampaignServiceCampaign> {

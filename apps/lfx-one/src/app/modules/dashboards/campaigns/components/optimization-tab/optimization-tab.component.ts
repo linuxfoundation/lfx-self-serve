@@ -885,7 +885,8 @@ export class OptimizationTabComponent implements OnInit {
       const adSetsOffered = campaign.platform === META_AD_SETS_CAMPAIGN_PLATFORM;
       const adSetsUnavailableReason = adSetsOffered ? this.adSetsUnavailableReasonFor(campaign, status) : '';
       const adSetBusy = adSetPending[campaign.id] !== undefined;
-      // One flag for "another LinkedIn lever is out on this row": targeting or end date, each blocking the other writes.
+      // One flag for "another targeting or end-date lever is out on this row" (LinkedIn targeting, or a LinkedIn or Reddit
+      // end date), each blocking the other writes.
       const scheduleBusy = !!schedulePending[campaign.id];
       const linkedInTargetingBusy = !!linkedInTargetingPending[campaign.id] || scheduleBusy;
       const schedulePlatform = campaignScheduleUpdatePlatform(campaign.platform, scheduleFlags);
@@ -2004,7 +2005,7 @@ export class OptimizationTabComponent implements OnInit {
         next: (result) => {
           this.messageService.add({
             severity: 'success',
-            // Neutral on delivery and on whether LinkedIn was written: a retry may only record an end LinkedIn already held.
+            // Neutral on delivery and on whether the platform was written: a retry may only record an end it already held.
             summary: `End date saved for ${campaignName}`,
             detail: `The campaign's end date on ${copy.platformName} is ${result.endDate} (UTC).`,
             life: 5000,
@@ -2031,7 +2032,7 @@ export class OptimizationTabComponent implements OnInit {
           const outcome = linkedInScheduleUpdateFailureOutcome(err, platform);
           this.messageService.add({
             severity: outcome.state === 'failed' ? 'error' : 'warn',
-            // A 412 can follow a LinkedIn write (campaign-service's row write lost a version race), so it is not "not changed".
+            // A 412 can follow a platform write (campaign-service's row write lost a version race), so it is not "not changed".
             summary: outcome.state === 'failed' ? `End date not changed for ${campaignName}` : `End date change not confirmed for ${campaignName}`,
             detail: outcome.message,
             sticky: true,
@@ -2047,8 +2048,8 @@ export class OptimizationTabComponent implements OnInit {
           if (!this.destroyRef.destroyed && this.scheduleEditorOpen()[id] && (!active || active === this.document.body)) {
             this.focusAfterRender(`campaign-${key}-end-date-${id}`);
           }
-          // The latest attempt that may have reached LinkedIn is the one to retry: an unconfirmed outcome, or a 412,
-          // which can also follow a LinkedIn write. Kept through later definite refusals (a busy 409 during
+          // The latest attempt that may have reached the platform is the one to retry: an unconfirmed outcome, or a 412,
+          // which can also follow a platform write. Kept through later definite refusals (a busy 409 during
           // campaign-service's cooldown): only a success or a context switch settles it.
           if (outcome.state === 'unconfirmed' || outcome.state === 'conflict') {
             this.scheduleRetryDate.update((r) => ({ ...r, [id]: change.endDate }));

@@ -7095,23 +7095,27 @@ export class CampaignController {
   }
 
   /**
-   * Change a live LinkedIn campaign's end date through campaign-service's `update-campaign-schedule`
-   * (linuxfoundation/lfx-v2-campaign-service#877, LinkedIn brief row L20, #7462), for the Optimize tab.
+   * Change a live LinkedIn or Reddit campaign's end date through campaign-service's `update-campaign-schedule`
+   * (linuxfoundation/lfx-v2-campaign-service#877, LinkedIn brief row L20, #7462; Reddit, #903, #7515), for the Optimize
+   * tab.
    *
-   * Behind `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE` (404 while off), validated like the bid change. The
-   * end date is refused here only when it is not a date (`linkedInScheduleEndDateShapeRefusal`: a `YYYY-MM-DD` calendar
-   * date), as campaign-service refuses it before resolving credentials. A past date is NOT refused here: campaign-service
-   * records an end LinkedIn already holds without a write, even once it has passed, which is how a retry repairs its
-   * record after an unconfirmed change, and it refuses any other past date itself. Everything that
-   * depends on the campaign (LinkedIn only, its start, the lifetime floor, an ended or adopted campaign, its own gate)
-   * is decided upstream, and its status and message reach the caller unchanged through `apiErrorHandler`.
+   * Validated like the bid change. The end date is refused here only when it is not a date
+   * (`linkedInScheduleEndDateShapeRefusal`: a `YYYY-MM-DD` calendar date), as campaign-service refuses it before resolving
+   * credentials. A past date is NOT refused here: campaign-service records an end the platform already holds without a
+   * write, even once it has passed, which is how a retry repairs its record after an unconfirmed change, and it refuses
+   * any other past date itself. Everything that depends on the campaign (LinkedIn or Reddit only, its start, the lifetime
+   * floor, an ended or adopted campaign, its own gate) is decided upstream, and its status and message reach the caller
+   * unchanged through `apiErrorHandler`.
    *
-   * Reddit (#7515, campaign-service #903) uses the same route with `platform: 'reddit-ads'` in the body, behind
-   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SCHEDULE_UPDATE` (404 while off). An absent `platform` is LinkedIn, so a browser
-   * bundle that predates Reddit keeps working. The platform is the caller's claim, as on the status toggle: this BFF
-   * reads no campaign row, and the claim is never sent upstream. campaign-service routes by the row's own platform and
-   * keeps its own per-platform gate (`REDDIT_SCHEDULE_UPDATE_ENABLED`), so a misnamed platform cannot reach a dark
-   * platform's writer; a mismatch is logged once the row comes back.
+   * GATES. The body's optional `platform` (`linkedin-ads` when absent, so a browser bundle that predates Reddit keeps
+   * working) picks this app's flag: `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE` or
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SCHEDULE_UPDATE`, 404 while the picked one is off. That flag is a ROLLOUT gate
+   * only: it decides which rows show the control and which requests this route forwards. It is not an enforcement
+   * boundary, because the platform is the caller's claim (this BFF reads no campaign row) and is never sent upstream; a
+   * request without `platform` reaches a Reddit row under the LinkedIn flag alone. The ENFORCING gate is
+   * campaign-service's per-platform flag (`LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED`, `REDDIT_SCHEDULE_UPDATE_ENABLED`),
+   * applied to the row's own platform, which answers 400 while it is off. A claim that does not match the row is logged
+   * once the row comes back.
    */
   public async updateCampaignSchedule(req: Request, res: Response, next: NextFunction): Promise<void> {
     const operation = 'campaign_schedule_update';

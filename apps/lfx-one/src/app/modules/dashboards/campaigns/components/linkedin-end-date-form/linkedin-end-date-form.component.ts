@@ -37,7 +37,7 @@ export class LinkedInEndDateFormComponent {
   public readonly platform = input<CampaignSchedulePlatform>(LINKEDIN_SCHEDULE_UPDATE_PLATFORM);
   /** An end-date change for this row is in flight. */
   public readonly pending = input(false);
-  /** Why submitting is not possible right now, or `''` — see `CampaignRow.linkedInScheduleBlockedReason`. */
+  /** Why submitting is not possible right now, or `''` — see `CampaignRow.scheduleBlockedReason`. */
   public readonly blockedReason = input('');
   /** The last failed outcome for this row, as the parent classified it. */
   public readonly outcome = input<LinkedInScheduleUpdateOutcome | null>(null);
@@ -51,8 +51,8 @@ export class LinkedInEndDateFormComponent {
 
   protected readonly copy = computed(() => campaignScheduleUpdateCopy(this.platform()));
   /**
-   * The advice to check LinkedIn beside **Retry**, unless the shown outcome already gives it: a retry of a future date
-   * is a new LinkedIn write, and a later busy refusal or a refresh clearing a 412 can replace the outcome that said so.
+   * The advice to check the platform beside **Retry**, unless the shown outcome already gives it: a retry of a future
+   * date is a new platform write, and a later busy refusal or a refresh clearing a 412 can replace the outcome that said so.
    */
   protected readonly retryAdvice = computed(() => {
     if (this.retryEndDate() === null) return '';
@@ -106,7 +106,7 @@ export class LinkedInEndDateFormComponent {
     this.fieldError.set('');
   }
 
-  /** Re-send the row's unconfirmed date as is, past or not: campaign-service then records the end LinkedIn holds. */
+  /** Re-send the row's unconfirmed date as is, past or not: campaign-service then records the end the platform holds. */
   protected retry(): void {
     const retryDate = this.retryEndDate();
     if (retryDate === null || this.pending() || this.blockedReason() !== '') {
