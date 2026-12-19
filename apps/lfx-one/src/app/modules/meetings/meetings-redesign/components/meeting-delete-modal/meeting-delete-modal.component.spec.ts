@@ -116,6 +116,16 @@ describe('MeetingDeleteModalComponent', () => {
       expect(deleteMeeting).toHaveBeenCalledWith('synthetic-meeting', 'series', undefined);
     });
 
+    it("warns that a past date's delete reaches every upcoming date when the record leaves out its recurrence", async () => {
+      const past = { ...ONE_OFF, id: 'synthetic-meeting-1630560600000', meeting_id: 'synthetic-meeting', scheduled_start_time: '2021-09-02T05:30:00Z' };
+      await render(buildData(past as unknown as Meeting));
+
+      expect(query('meetings-home-delete-note')?.textContent).toContain('This will permanently delete this meeting, and every upcoming date if it repeats.');
+      await confirm();
+
+      expect(deleteMeeting).toHaveBeenCalledWith('synthetic-meeting', undefined, undefined);
+    });
+
     it('sends the trimmed reason with the series delete', async () => {
       await render(buildData(SERIES));
 

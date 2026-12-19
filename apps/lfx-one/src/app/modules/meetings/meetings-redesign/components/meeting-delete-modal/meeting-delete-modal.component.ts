@@ -7,7 +7,7 @@ import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, Signa
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MEETING_OCCURRENCE_CANCEL_NOTE_MAX_LENGTH } from '@lfx-one/shared/constants';
 import { MeetingDeleteDialogData, MeetingDeleteDialogResult, MeetingDialogOrigin, MeetingHomeRow } from '@lfx-one/shared/interfaces';
-import { codePointLength, getMeetingSeriesUid, resolveMeetingBaseCount } from '@lfx-one/shared/utils';
+import { codePointLength, getMeetingSeriesUid, isPastMeetingCalendarRow, resolveMeetingBaseCount } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiModalComponent } from '@shared/uikit/modal/modal.component';
@@ -37,6 +37,8 @@ export class MeetingDeleteModalComponent {
 
   protected readonly occurrence = this.data.occurrence;
   protected readonly recurring = !!this.data.row.meeting.recurrence;
+  /** A past date's record may leave out the series' recurrence, so its delete never reads as one meeting only. */
+  protected readonly deleteScopeText: string = this.initDeleteScopeText();
   protected readonly origin: MeetingDialogOrigin = this.data.origin ?? 'page';
   /** The row as the context block shows it: on a cancel, the picked date, which can differ from the clicked row's. */
   protected readonly contextRow: MeetingHomeRow = this.occurrence
@@ -96,6 +98,12 @@ export class MeetingDeleteModalComponent {
         });
       },
     });
+  }
+
+  private initDeleteScopeText(): string {
+    if (this.recurring) return 'This will permanently delete the whole series, including every upcoming date.';
+    if (isPastMeetingCalendarRow(this.data.row.meeting)) return 'This will permanently delete this meeting, and every upcoming date if it repeats.';
+    return 'This will permanently delete this meeting.';
   }
 
   private describeDeleteFailure(status: number | null): string {
