@@ -121,7 +121,7 @@ The details panel shows:
 
 There's no button to download a single meeting as an ICS file. To keep a project's or foundation's meetings in your calendar app, subscribe to its live feed instead:
 
-1. In your Foundation or Project lens, open **Meetings** and select **Subscribe** in the right column. You can also choose **Subscribe to Calendar** from the **⋯** menu in a public meeting's details.
+1. In your Foundation or Project lens, open **Meetings** and select **Subscribe** in the right column. You can also choose **Subscribe to Calendar** from the **⋯** menu on a public meeting's meeting page.
 2. In the **Subscribe to calendar** window, copy the **Calendar feed URL**, or choose **Google Calendar**, **Outlook.com**, **Outlook 365**, or **Apple Calendar** to add it directly.
 
 Subscribing keeps your calendar up to date when meetings are added or changed. The feed leaves out **Private** meetings. **Restricted** meetings that are otherwise public still appear on it. The feed and the public calendar cover the selected foundation or project only, not its sub-projects.

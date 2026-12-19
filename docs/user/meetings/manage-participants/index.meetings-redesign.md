@@ -56,7 +56,7 @@ You can link a group to the meeting to invite its members. Each member is still 
 2. Open the **Groups** tab to see the groups you added and how many members each has.
 3. If a selected group uses voting, use **Voting status:** to choose which voting statuses are allowed. Only members with the statuses you select are invited.
 
-The menu lists only the groups you can manage. If you see "Only groups you can manage are listed," other groups in the project are hidden from you and can't be linked to the meeting. A group the meeting was created for shows **Fixed for this meeting** and can't be removed.
+The menu lists only the groups you can manage. If you see "Only groups you can manage are listed," other groups in the project are hidden from you and can't be linked to the meeting. A group the meeting was created for shows a lock icon and can't be removed.
 
 Guests added through a group show **via {group name}** under their name, so you can tell them apart from people you added directly.
 

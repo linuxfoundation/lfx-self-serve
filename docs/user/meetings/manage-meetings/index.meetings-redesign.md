@@ -19,13 +19,13 @@ This article applies to users with **maintainer**, **board-member**, or **execut
 The actions are in a **⋯** menu, in three places: on the meeting's row in the list, at the top of the meeting's details, and at the top of the meeting page. On a meeting you organize, the menu offers:
 
 - **Edit Meeting**
-- **Copy Meeting Link**
+- **Copy Meeting Link**, in the row's menu. At the top of the meeting's details and the meeting page, it's a button of its own next to the **⋯**.
 - **Duplicate Meeting**
 - **Message guests** and **Resend Invites**. See [Manage Participants](../manage-participants/#message-your-guests).
 - **Cancel Occurrence**, on a date of a recurring meeting
 - **Delete Meeting**
 
-On a past meeting, the menu offers **Copy Meeting Link**, **Duplicate Meeting** and, for organizers, **Delete Meeting**. A meeting that has run can't be edited, only copied into a new one or deleted.
+On a past meeting, the menu offers **Copy Meeting Link** and, for organizers, **Duplicate Meeting** and **Delete Meeting**. A meeting that has run can't be edited, only copied into a new one or deleted.
 
 Deleting from a past date deletes the whole meeting it belongs to. For a recurring meeting, that is the entire series, every upcoming date included. To stop a single upcoming date instead, open that date from the **Upcoming** tab and choose **Cancel Occurrence**.
 

@@ -24,7 +24,7 @@ The window has five sections, listed on the left: **Details & Access**, **Date &
 ### Details & Access
 
 - **Title** (required).
-- **Meeting type** (required): Technical, Maintainers, Board, Marketing, Legal, or Other.
+- **Meeting type** (required): Technical, Maintainers, Board, Marketing, Legal, or Other. Maintainers can choose Technical, Maintainers, or Other.
 - **Visibility** (required):
   - **Public**: listed on the public project calendar and discoverable in the app.
   - **Private**: hidden from the public calendar. Only guests with the meeting link can find it.
