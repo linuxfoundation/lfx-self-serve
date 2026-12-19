@@ -389,6 +389,8 @@ router.post('/:campaignId/meta-ad-sets/:adSetId/ads/:adId/status', (req, res, ne
 router.get('/:campaignId/keyword-targeting', (req, res, next) => optimizeController.getKeywordTargeting(req, res, next));
 // Positional response: results[i] answers keywords[i]. Reddit requires the read's revision.
 router.post('/:campaignId/keyword-targeting/removals', (req, res, next) => optimizeController.removeKeywordTargeting(req, res, next));
+// Reddit only (#7495); 404 while LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_KEYWORD_ADD is off. Positional response, no revision.
+router.post('/:campaignId/keyword-targeting/additions', (req, res, next) => optimizeController.addRedditKeywordTargeting(req, res, next));
 
 // --- Audience Builder ------------------------------------------------------
 //

@@ -1,0 +1,107 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { Component, computed, inject, input, Signal, signal } from '@angular/core';
+import { ButtonComponent } from '@components/button/button.component';
+import { REDDIT_KEYWORD_ADD_HELD_REASON } from '@lfx-one/shared/constants';
+import type { RedditKeywordAddState } from '@lfx-one/shared/interfaces';
+import {
+  redditKeywordAddBlockedReason,
+  redditKeywordAddRequestKeywords,
+  summarizeRedditKeywordAdd,
+} from '@lfx-one/shared/utils/campaign-reddit-keyword-add.utils';
+import { CampaignKeywordTargetingService } from '@services/campaign-keyword-targeting.service';
+import { CampaignNegativeKeywordsService } from '@services/campaign-negative-keywords.service';
+import { campaignKeywordWriteKey, campaignNegativeKeywordsKey } from '@shared/utils/campaign-negative-keywords.utils';
+import { ConfirmationService } from 'primeng/api';
+
+import { RedditKeywordsComponent } from '../reddit-keywords/reddit-keywords.component';
+
+/**
+ * **Add keywords** in a Reddit campaign's keyword-targeting panel on Optimize (#7495), behind
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_KEYWORD_ADD`. Keywords are staged in the Implement tab's editor
+ * (`lfx-reddit-keywords`) and, once confirmed, handed to the root `CampaignKeywordTargetingService`, which sends them
+ * once to campaign-service's `add-keyword-targeting` and keeps the outcome past this panel. Its settle makes the panel
+ * read the targeting again. The rules are `campaign-reddit-keyword-add.utils.ts`'s; the confirmation uses the panel's
+ * own `ConfirmationService` and dialog (`confirmKey`).
+ */
+@Component({
+  selector: 'lfx-reddit-keyword-add',
+  imports: [ButtonComponent, RedditKeywordsComponent],
+  templateUrl: './reddit-keyword-add.component.html',
+})
+export class RedditKeywordAddComponent {
+  private readonly targetingService = inject(CampaignKeywordTargetingService);
+  private readonly negativeKeywordsService = inject(CampaignNegativeKeywordsService);
+  private readonly confirmationService = inject(ConfirmationService);
+
+  public readonly projectSlug = input.required<string>();
+  public readonly briefId = input.required<string>();
+  public readonly campaignId = input.required<string>();
+  public readonly campaignName = input.required<string>();
+  /** The keywords the live read shows, so one already targeted is not offered as new. */
+  public readonly targeted = input.required<string[]>();
+  /** The panel's `p-confirmDialog` key. */
+  public readonly confirmKey = input.required<string>();
+
+  protected readonly staged = signal<string[]>([]);
+  protected readonly hint =
+    "Each keyword is added to the campaign's keyword ad group. A campaign that targets communities only has none, so it cannot take keywords.";
+
+  private readonly addition: Signal<RedditKeywordAddState | null> = computed(
+    () => this.targetingService.additions()[campaignNegativeKeywordsKey(this.projectSlug(), this.briefId(), this.campaignId())] ?? null
+  );
+  protected readonly adding: Signal<boolean> = computed(() => this.addition()?.pending ?? false);
+  protected readonly outcomeRows = computed(() => this.addition()?.outcomeRows ?? []);
+  protected readonly batchOutcome = computed(() => this.addition()?.batchOutcome ?? null);
+  protected readonly outcomeSummary = computed(() => summarizeRedditKeywordAdd(this.outcomeRows()));
+  /** Why nothing can be added now, whatever is staged: another keyword write of this campaign (a removal, an add or a negative add) is running. */
+  protected readonly heldReason: Signal<string> = computed(() => {
+    const writeKey = campaignKeywordWriteKey(this.projectSlug(), this.campaignId());
+    const busy =
+      (!!this.targetingService.pendingWrites()[writeKey] && !this.adding()) ||
+      !!this.negativeKeywordsService.pendingWrites()[writeKey] ||
+      !!this.negativeKeywordsService.reservations()[writeKey];
+    return busy ? REDDIT_KEYWORD_ADD_HELD_REASON : '';
+  });
+  protected readonly blockedReason: Signal<string> = computed(() =>
+    this.staged().length === 0 ? '' : redditKeywordAddBlockedReason(this.staged(), this.targeted())
+  );
+  protected readonly canAdd: Signal<boolean> = computed(
+    () => !this.adding() && this.staged().length > 0 && this.blockedReason() === '' && this.heldReason() === ''
+  );
+
+  /** Asks before adding. What is sent is fixed here, so an edit while the dialog is open cannot change it. */
+  protected confirmAdd(): void {
+    if (!this.canAdd()) {
+      return;
+    }
+    const keywords = redditKeywordAddRequestKeywords(this.staged());
+    const count = keywords.length === 1 ? '1 keyword' : `${keywords.length} keywords`;
+    this.confirmationService.confirm({
+      key: this.confirmKey(),
+      header: `Add ${count}?`,
+      message: `Add ${keywords.map((keyword) => `"${keyword}"`).join(', ')} to the keyword targeting of ${this.campaignName()} on Reddit? This changes a live campaign and can widen who sees its ads.`,
+      acceptLabel: 'Add',
+      rejectLabel: 'Cancel',
+      acceptButtonStyleClass: 'p-button-sm',
+      rejectButtonStyleClass: 'p-button-outlined p-button-sm',
+      accept: () => this.add(keywords),
+    });
+  }
+
+  private add(keywords: string[]): void {
+    // Re-checked on accept: another keyword write may have started while the dialog was open.
+    if (!this.canAdd()) {
+      return;
+    }
+    this.staged.set([]);
+    this.targetingService.add({
+      projectSlug: this.projectSlug(),
+      briefId: this.briefId(),
+      campaignId: this.campaignId(),
+      campaignName: this.campaignName(),
+      keywords,
+    });
+  }
+}

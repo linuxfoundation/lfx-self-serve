@@ -696,6 +696,7 @@
                   [campaignId]="row.campaign.id"
                   [campaignName]="row.campaign.campaign_name"
                   [platform]="targetingPlatform"
+                  [addEnabled]="redditKeywordAddEnabled()"
                   (closePanel)="closeTargetingPanel(row.campaign.id)" />
               }
               @if (adSetsPanelOpen()[row.campaign.id]) {

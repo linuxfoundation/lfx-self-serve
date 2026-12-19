@@ -309,6 +309,8 @@ export class OptimizationTabComponent implements OnInit {
    * answers 404 while its flag is off.
    */
   public readonly linkedInScheduleUpdateEnabled = input(false);
+  /** Whether a Reddit row's keyword-targeting panel offers **Add keywords** (`CampaignListResult.redditKeywordAddEnabled`, #7495). */
+  public readonly redditKeywordAddEnabled = input(false);
 
   /**
    * Per-campaign toggle state, keyed by campaign id.

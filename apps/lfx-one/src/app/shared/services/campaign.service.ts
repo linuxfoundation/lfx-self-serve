@@ -161,6 +161,7 @@ import type {
   CampaignServiceCampaignMetrics,
   CampaignServiceCampaignResolution,
   CampaignServiceKeywordTargeting,
+  CampaignServiceKeywordTargetingAdditions,
   CampaignServiceKeywordTargetingRemovals,
   CampaignServiceMetaAds,
   CampaignServiceMetaAdSets,
@@ -169,6 +170,7 @@ import type {
   CampaignServicePlatformAudienceMap,
   CampaignServiceSettingsReadback,
   KeywordTargetingRemovalsRequest,
+  RedditKeywordAddRequest,
   MetaAdSetStatusParams,
   MetaAdSetStatusRequest,
   MetaAdStatusParams,
@@ -1782,6 +1784,17 @@ export class CampaignService {
     request: KeywordTargetingRemovalsRequest
   ): Observable<CampaignServiceKeywordTargetingRemovals> {
     return this.http.post<CampaignServiceKeywordTargetingRemovals>(`/api/campaigns/${encodeURIComponent(campaignId)}/keyword-targeting/removals`, request, {
+      params: new HttpParams().set('project', projectSlug),
+    });
+  }
+
+  /** Add keywords to a live Reddit campaign's keyword ad group (#7495). POSITIONAL: `results[i]` answers `keywords[i]`. */
+  public addRedditKeywordTargeting(
+    projectSlug: string,
+    campaignId: string,
+    request: RedditKeywordAddRequest
+  ): Observable<CampaignServiceKeywordTargetingAdditions> {
+    return this.http.post<CampaignServiceKeywordTargetingAdditions>(`/api/campaigns/${encodeURIComponent(campaignId)}/keyword-targeting/additions`, request, {
       params: new HttpParams().set('project', projectSlug),
     });
   }

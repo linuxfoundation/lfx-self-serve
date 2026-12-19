@@ -1,0 +1,124 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { describe, expect, it } from 'vitest';
+
+import {
+  REDDIT_KEYWORD_ADD_CONFLICTS,
+  REDDIT_KEYWORD_ADD_OUTCOME_UNCONFIRMED,
+  REDDIT_KEYWORD_ADD_UNCONFIRMED_CODE,
+} from '../constants/campaign-reddit-keyword-add.constants';
+import {
+  classifyRedditKeywordAddFailure,
+  readRedditKeywordAddBody,
+  redditKeywordAddAnswerReadable,
+  redditKeywordAddBlockedReason,
+  redditKeywordAddConflictFor,
+  redditKeywordAddOutcomeRows,
+  redditKeywordAddRequestKeywords,
+  summarizeRedditKeywordAdd,
+} from './campaign-reddit-keyword-add.utils';
+
+describe('redditKeywordAddRequestKeywords', () => {
+  it('trims, collapses whitespace, drops refused entries and case-insensitive repeats, keeping the first spelling', () => {
+    expect(redditKeywordAddRequestKeywords(['  Service   Mesh ', 'service mesh', '', '<b>', 'ebpf'])).toEqual(['Service Mesh', 'ebpf']);
+  });
+});
+
+describe('redditKeywordAddBlockedReason', () => {
+  it('allows a list with at least one new keyword', () => {
+    expect(redditKeywordAddBlockedReason(['kubernetes', 'ebpf'], ['Kubernetes'])).toBe('');
+  });
+
+  it.each([
+    ['nothing staged', [], [], 'at least one'],
+    ['a keyword over 80 characters', ['k'.repeat(81)], [], '80 characters'],
+    ['more than 20', Array.from({ length: 21 }, (_, i) => `k${i}`), [], 'at most 20'],
+    ['every keyword already targeted', ['EBPF'], ['ebpf'], 'already targeted'],
+  ])('holds %s', (_name, staged, targeted, contains) => {
+    expect(redditKeywordAddBlockedReason(staged as string[], targeted as string[])).toContain(contains);
+  });
+});
+
+describe('readRedditKeywordAddBody', () => {
+  it('accepts a normalized list', () => {
+    expect(readRedditKeywordAddBody({ briefId: ' b1 ', keywords: ['kubernetes', 'service mesh'] })).toEqual({
+      briefId: 'b1',
+      keywords: ['kubernetes', 'service mesh'],
+    });
+  });
+
+  it.each([
+    ['a non-object', [], 'body'],
+    ['no brief', { keywords: ['a'] }, 'briefId'],
+    ['no keywords', { briefId: 'b1', keywords: [] }, 'keywords'],
+    ['21 keywords', { briefId: 'b1', keywords: Array.from({ length: 21 }, (_, i) => `k${i}`) }, 'keywords'],
+    ['a non-string', { briefId: 'b1', keywords: [1] }, 'keywords'],
+    ['an untrimmed keyword', { briefId: 'b1', keywords: [' a'] }, 'keywords'],
+    ['a case-insensitive repeat', { briefId: 'b1', keywords: ['a', 'A'] }, 'keywords'],
+    ['a keyword over 80 characters', { briefId: 'b1', keywords: ['k'.repeat(81)] }, 'keywords'],
+    ['markup', { briefId: 'b1', keywords: ['<a>'] }, 'keywords'],
+  ])('refuses %s', (_name, body, field) => {
+    expect(readRedditKeywordAddBody(body)).toMatchObject({ field });
+  });
+});
+
+describe('the answer', () => {
+  const answer = {
+    campaign_id: 'c1',
+    results: [
+      { keyword: 'a', outcome: 'APPLIED' as const },
+      { keyword: 'b', outcome: 'ALREADY_PRESENT' as const },
+      { keyword: 'c', outcome: 'UNCONFIRMED' as const },
+    ],
+    applied_count: 2,
+  };
+
+  it('is readable only when every result names the keyword sent at its index', () => {
+    expect(redditKeywordAddAnswerReadable('c1', ['a', 'b', 'c'], answer)).toBe(true);
+    expect(redditKeywordAddAnswerReadable('c2', ['a', 'b', 'c'], answer)).toBe(false);
+    expect(redditKeywordAddAnswerReadable('c1', ['a', 'c', 'b'], answer)).toBe(false);
+    expect(redditKeywordAddAnswerReadable('c1', ['a', 'b'], answer)).toBe(false);
+    expect(redditKeywordAddAnswerReadable('c1', ['a'], { ...answer, results: [{ keyword: 'a', outcome: 'DONE' as never }] })).toBe(false);
+  });
+
+  it('becomes labelled rows and a one-line summary', () => {
+    const rows = redditKeywordAddOutcomeRows(answer);
+    expect(rows.map((row) => row.label)).toEqual(['Added', 'Already targeted', 'Not confirmed']);
+    expect(summarizeRedditKeywordAdd(rows)).toBe('1 added, 1 already targeted, 1 not confirmed.');
+  });
+});
+
+describe('classifyRedditKeywordAddFailure', () => {
+  it('is unconfirmed unless the BFF answered a documented refusal', () => {
+    for (const [status, code, enveloped] of [
+      [0, null, false],
+      [503, 'X', true],
+      [409, REDDIT_KEYWORD_ADD_UNCONFIRMED_CODE, true],
+      [409, null, false],
+    ] as const) {
+      expect(classifyRedditKeywordAddFailure(status, code, enveloped)).toEqual({ state: 'unconfirmed', message: REDDIT_KEYWORD_ADD_OUTCOME_UNCONFIRMED });
+    }
+  });
+
+  it('words each known 409 by its code and every other refusal by status', () => {
+    const [noGroup] = REDDIT_KEYWORD_ADD_CONFLICTS;
+    expect(classifyRedditKeywordAddFailure(409, noGroup.code, true)).toEqual({ state: 'failed', message: noGroup.message });
+    expect(classifyRedditKeywordAddFailure(409, 'CONFLICT', true).message).toContain('in progress');
+    expect(classifyRedditKeywordAddFailure(400, 'BAD_REQUEST', true).message).toContain('not turned on');
+    expect(classifyRedditKeywordAddFailure(403, 'FORBIDDEN', true).message).toContain('permission');
+  });
+});
+
+describe('redditKeywordAddConflictFor', () => {
+  it("matches campaign-service's fixed 409 sentences only", () => {
+    expect(redditKeywordAddConflictFor('this campaign has no keyword-targeted ad group, so keywords cannot be added to it; nothing was changed')?.code).toBe(
+      'REDDIT_KEYWORD_ADD_NO_KEYWORD_AD_GROUP'
+    );
+    expect(redditKeywordAddConflictFor('the ad group would hold more than 1000 keywords, counting those it already has')?.code).toBe(
+      'REDDIT_KEYWORD_ADD_LIMIT'
+    );
+    expect(redditKeywordAddConflictFor('another change is in progress')).toBeNull();
+    expect(redditKeywordAddConflictFor(undefined)).toBeNull();
+  });
+});

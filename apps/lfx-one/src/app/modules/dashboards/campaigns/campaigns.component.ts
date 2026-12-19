@@ -1257,6 +1257,8 @@ export class CampaignsComponent {
   protected readonly briefCampaignsLinkedInTargetingEnabled = signal<boolean | null>(null);
   /** Whether LinkedIn rows on Optimize offer **Change end date** (`CampaignListResult.linkedInScheduleUpdateEnabled`, #7462). */
   protected readonly briefCampaignsLinkedInScheduleUpdateEnabled = signal<boolean | null>(null);
+  /** Whether Reddit rows' keyword-targeting panels on Optimize offer **Add keywords** (`CampaignListResult.redditKeywordAddEnabled`, #7495). */
+  protected readonly briefCampaignsRedditKeywordAddEnabled = signal<boolean | null>(null);
   /** Whether the LinkedIn section offers an objective and conversion tracking (`CampaignListResult.linkedInConversionsEnabled`, #5764 rows 2 and 4). */
   protected readonly briefCampaignsLinkedInConversionsEnabled = signal<boolean | null>(null);
   /** Whether the LinkedIn section offers lead generation (`CampaignListResult.linkedInLeadGenEnabled`, campaign-service#664). */
@@ -4004,6 +4006,7 @@ export class CampaignsComponent {
         this.briefCampaignsLinkedInVideoAdsEnabled.set(null);
         this.briefCampaignsLinkedInTargetingEnabled.set(null);
         this.briefCampaignsLinkedInScheduleUpdateEnabled.set(null);
+        this.briefCampaignsRedditKeywordAddEnabled.set(null);
         this.briefCampaignsLinkedInConversionsEnabled.set(null);
         this.briefCampaignsLinkedInLeadGenEnabled.set(null);
         this.briefCampaignsLinkedInCarouselEnabled.set(null);
@@ -7375,6 +7378,7 @@ export class CampaignsComponent {
           this.briefCampaignsLinkedInVideoAdsEnabled.set(result.linkedInVideoAdsEnabled);
           this.briefCampaignsLinkedInTargetingEnabled.set(result.linkedInTargetingEnabled);
           this.briefCampaignsLinkedInScheduleUpdateEnabled.set(result.linkedInScheduleUpdateEnabled ?? null);
+          this.briefCampaignsRedditKeywordAddEnabled.set(result.redditKeywordAddEnabled ?? null);
           this.briefCampaignsLinkedInConversionsEnabled.set(result.linkedInConversionsEnabled);
           this.briefCampaignsLinkedInLeadGenEnabled.set(result.linkedInLeadGenEnabled);
           this.briefCampaignsLinkedInCarouselEnabled.set(result.linkedInCarouselEnabled);
@@ -7462,6 +7466,7 @@ export class CampaignsComponent {
           this.briefCampaignsLinkedInVideoAdsEnabled.set(null);
           this.briefCampaignsLinkedInTargetingEnabled.set(null);
           this.briefCampaignsLinkedInScheduleUpdateEnabled.set(null);
+          this.briefCampaignsRedditKeywordAddEnabled.set(null);
           this.briefCampaignsLinkedInConversionsEnabled.set(null);
           this.briefCampaignsLinkedInLeadGenEnabled.set(null);
           this.briefCampaignsLinkedInCarouselEnabled.set(null);
@@ -7594,6 +7599,7 @@ export class CampaignsComponent {
       this.briefCampaignsLinkedInVideoAdsEnabled.set(null);
       this.briefCampaignsLinkedInTargetingEnabled.set(null);
       this.briefCampaignsLinkedInScheduleUpdateEnabled.set(null);
+      this.briefCampaignsRedditKeywordAddEnabled.set(null);
       this.briefCampaignsLinkedInConversionsEnabled.set(null);
       this.briefCampaignsLinkedInLeadGenEnabled.set(null);
       this.briefCampaignsLinkedInCarouselEnabled.set(null);
@@ -7696,6 +7702,7 @@ export class CampaignsComponent {
             this.briefCampaignsLinkedInVideoAdsEnabled.set(result.linkedInVideoAdsEnabled);
             this.briefCampaignsLinkedInTargetingEnabled.set(result.linkedInTargetingEnabled);
             this.briefCampaignsLinkedInScheduleUpdateEnabled.set(result.linkedInScheduleUpdateEnabled ?? null);
+            this.briefCampaignsRedditKeywordAddEnabled.set(result.redditKeywordAddEnabled ?? null);
             this.briefCampaignsLinkedInConversionsEnabled.set(result.linkedInConversionsEnabled);
             this.briefCampaignsLinkedInLeadGenEnabled.set(result.linkedInLeadGenEnabled);
             this.briefCampaignsLinkedInCarouselEnabled.set(result.linkedInCarouselEnabled);
@@ -7781,6 +7788,7 @@ export class CampaignsComponent {
             this.briefCampaignsLinkedInVideoAdsEnabled.set(null);
             this.briefCampaignsLinkedInTargetingEnabled.set(null);
             this.briefCampaignsLinkedInScheduleUpdateEnabled.set(null);
+            this.briefCampaignsRedditKeywordAddEnabled.set(null);
             this.briefCampaignsLinkedInConversionsEnabled.set(null);
             this.briefCampaignsLinkedInLeadGenEnabled.set(null);
             this.briefCampaignsLinkedInCarouselEnabled.set(null);

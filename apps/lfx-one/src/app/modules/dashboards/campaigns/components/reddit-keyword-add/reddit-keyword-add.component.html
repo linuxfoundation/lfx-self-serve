@@ -1,0 +1,59 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-2 border-t border-gray-200 pt-3" [attr.data-testid]="'reddit-keyword-add-' + campaignId()">
+  <h6 class="text-xs font-semibold text-gray-900">Add keywords</h6>
+  <lfx-reddit-keywords [(keywords)]="staged" [hint]="hint" />
+
+  @if (blockedReason(); as reason) {
+    <p class="text-xs text-amber-700" [attr.data-testid]="'reddit-keyword-add-blocked-' + campaignId()">{{ reason }}</p>
+  }
+  @if (heldReason(); as reason) {
+    <p class="text-xs text-amber-700" [attr.data-testid]="'reddit-keyword-add-held-' + campaignId()">{{ reason }}</p>
+  }
+
+  @if (batchOutcome(); as outcome) {
+    <p
+      class="text-xs"
+      [class.text-amber-800]="outcome.state === 'unconfirmed'"
+      [class.text-red-600]="outcome.state === 'failed'"
+      [attr.data-testid]="'reddit-keyword-add-outcome-' + campaignId()">
+      {{ outcome.message }}
+    </p>
+  }
+  @if (outcomeRows().length > 0) {
+    <div class="flex flex-col gap-1" [attr.data-testid]="'reddit-keyword-add-results-' + campaignId()">
+      <p class="text-xs font-medium text-gray-700">{{ outcomeSummary() }}</p>
+      <ol class="flex flex-col gap-1">
+        @for (row of outcomeRows(); track $index) {
+          <li class="flex flex-wrap items-baseline gap-x-2 text-xs">
+            <span class="font-medium text-gray-900">{{ row.keyword }}</span>
+            <span
+              class="font-medium"
+              [class.text-emerald-700]="row.outcome === 'APPLIED' || row.outcome === 'ALREADY_PRESENT'"
+              [class.text-red-600]="row.outcome === 'FAILED'"
+              [class.text-amber-700]="row.outcome === 'UNCONFIRMED'"
+              [attr.data-outcome]="row.outcome"
+              >{{ row.label }}</span
+            >
+            @if (row.detail) {
+              <span class="text-gray-600">{{ row.detail }}</span>
+            }
+          </li>
+        }
+      </ol>
+    </div>
+  }
+
+  <div>
+    <lfx-button
+      label="Add keywords"
+      size="small"
+      severity="secondary"
+      [ariaLabel]="'Add the entered keywords to ' + campaignName()"
+      [disabled]="!canAdd()"
+      [loading]="adding()"
+      (onClick)="confirmAdd()"
+      [attr.data-testid]="'reddit-keyword-add-submit-' + campaignId()" />
+  </div>
+</div>

@@ -43,6 +43,8 @@ import {
   META_AD_SET_STATUS_UNCONFIRMED_CODE,
   META_AD_STATUS_OUTCOME_UNCONFIRMED,
   META_AD_STATUS_UNCONFIRMED_CODE,
+  REDDIT_KEYWORD_ADD_OUTCOME_UNCONFIRMED,
+  REDDIT_KEYWORD_ADD_UNCONFIRMED_CODE,
 } from '@lfx-one/shared/constants';
 import type { Request } from 'express';
 
@@ -620,6 +622,65 @@ describe('CampaignOptimizeService.removeKeywordTargeting', () => {
     const definite = upstreamError(503, 'the keywords could not be removed');
     proxyRequest.mockRejectedValueOnce(definite);
     await expect(new CampaignOptimizeService().removeKeywordTargeting(req, reddit)).rejects.toBe(definite);
+  });
+});
+
+describe('CampaignOptimizeService.addRedditKeywordTargeting', () => {
+  const add = { ...ref, keywords: ['kubernetes', 'service mesh'] };
+
+  it('posts the keywords and returns a positional answer', async () => {
+    const answer = {
+      campaign_id: 'c-1',
+      results: [
+        { keyword: 'kubernetes', outcome: 'APPLIED' },
+        { keyword: 'service mesh', outcome: 'ALREADY_PRESENT' },
+      ],
+      applied_count: 2,
+    };
+    proxyRequest.mockResolvedValueOnce(answer);
+
+    await expect(new CampaignOptimizeService().addRedditKeywordTargeting(req, add)).resolves.toEqual(answer);
+    expect(proxyRequest).toHaveBeenCalledWith(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      '/projects/tlf/briefs/b-1/campaigns/c-1/keyword-targeting/additions',
+      'POST',
+      undefined,
+      {
+        keywords: ['kubernetes', 'service mesh'],
+      }
+    );
+  });
+
+  it('refuses an answer it cannot read positionally, and a failure nobody answered, as unconfirmed', async () => {
+    proxyRequest.mockResolvedValueOnce({
+      campaign_id: 'c-1',
+      results: [
+        { keyword: 'service mesh', outcome: 'APPLIED' },
+        { keyword: 'kubernetes', outcome: 'APPLIED' },
+      ],
+      applied_count: 2,
+    });
+    const mismatched = (await new CampaignOptimizeService().addRedditKeywordTargeting(req, add).catch((e: unknown) => e)) as MicroserviceError;
+    expect(mismatched.statusCode).toBe(502);
+    expect(mismatched.toResponse()).toMatchObject({ code: REDDIT_KEYWORD_ADD_UNCONFIRMED_CODE, error: REDDIT_KEYWORD_ADD_OUTCOME_UNCONFIRMED });
+
+    proxyRequest.mockRejectedValueOnce(transportError());
+    const unanswered = (await new CampaignOptimizeService().addRedditKeywordTargeting(req, add).catch((e: unknown) => e)) as MicroserviceError;
+    expect(unanswered.toResponse()['code']).toBe(REDDIT_KEYWORD_ADD_UNCONFIRMED_CODE);
+  });
+
+  it("gives campaign-service's known 409s their own code and keeps any other", async () => {
+    proxyRequest.mockRejectedValueOnce(
+      upstreamError(409, 'this campaign has no keyword-targeted ad group, so keywords cannot be added to it; nothing was changed')
+    );
+    const known = (await new CampaignOptimizeService().addRedditKeywordTargeting(req, add).catch((e: unknown) => e)) as MicroserviceError;
+    expect(known.statusCode).toBe(409);
+    expect(known.toResponse()['code']).toBe('REDDIT_KEYWORD_ADD_NO_KEYWORD_AD_GROUP');
+
+    const other = upstreamError(409, 'another change to this ad group is still in progress');
+    proxyRequest.mockRejectedValueOnce(other);
+    await expect(new CampaignOptimizeService().addRedditKeywordTargeting(req, add)).rejects.toBe(other);
   });
 });
 

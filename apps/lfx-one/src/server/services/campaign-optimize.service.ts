@@ -22,6 +22,9 @@ import {
   KEYWORD_TARGETING_REMOVAL_OUTCOME_UNCONFIRMED,
   KEYWORD_TARGETING_REMOVAL_UNCONFIRMED_CODE,
   KEYWORD_TARGETING_REMOVAL_UNCONFIRMED_OUTCOME,
+  REDDIT_KEYWORD_ADD_OUTCOME_UNCONFIRMED,
+  REDDIT_KEYWORD_ADD_UNCONFIRMED_CODE,
+  REDDIT_KEYWORD_ADD_UNCONFIRMED_OUTCOME,
   META_AD_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
   META_AD_PAUSE_RECORD_UNCONFIRMED_CODE,
   META_AD_SET_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
@@ -43,6 +46,7 @@ import type {
   CampaignServiceCampaignTarget,
   CampaignServiceKeywordTargeting,
   CampaignServiceKeywordTargetingRemovalResult,
+  CampaignServiceKeywordTargetingAdditions,
   CampaignServiceKeywordTargetingRemovals,
   CampaignServiceMetaAds,
   CampaignServiceMetaAdSets,
@@ -58,6 +62,7 @@ import type {
   RedditKeywordsWindow,
 } from '@lfx-one/shared/interfaces';
 import { withAdoptedMarker } from '@lfx-one/shared/utils/campaign-optimize.utils';
+import { redditKeywordAddAnswerReadable, redditKeywordAddConflictFor } from '@lfx-one/shared/utils/campaign-reddit-keyword-add.utils';
 import type { Request } from 'express';
 
 import { MicroserviceError } from '../errors/microservice.error';
@@ -454,6 +459,59 @@ export class CampaignOptimizeService {
         service: 'campaign_optimize_service',
         path,
         clientMessage: KEYWORD_TARGETING_REMOVAL_OUTCOME_UNCONFIRMED,
+      });
+    }
+    return response;
+  }
+
+  /**
+   * Add positive keywords to a live Reddit campaign's keyword ad group (#7495, campaign-service `add-keyword-targeting`,
+   * cs#891). The keywords arrive already normalized (`readRedditKeywordAddBody`), so campaign-service names exactly
+   * these, in this order.
+   *
+   * No `If-Match` and no revision: upstream persists nothing for this lever and serializes its writes per ad group
+   * itself. A failure nobody answered, or an answered 503 that says the additions are unconfirmed, becomes
+   * `REDDIT_KEYWORD_ADD_UNCONFIRMED_CODE`. An answered 409 with one of campaign-service's known sentences gets its own
+   * code (`redditKeywordAddConflictFor`), so the panel can word it without showing upstream text. An answer that cannot
+   * be read positionally (another campaign, another count, or any result naming another keyword) is refused as
+   * unconfirmed, because the keywords may have been added and nothing in such a body says which.
+   */
+  public async addRedditKeywordTargeting(
+    req: Request,
+    params: CampaignServiceCampaignTarget & { keywords: string[] }
+  ): Promise<CampaignServiceKeywordTargetingAdditions> {
+    const operation = 'add_reddit_keyword_targeting';
+    const path = `${campaignPath(params)}/keyword-targeting/additions`;
+    logger.debug(req, operation, 'Sending keyword additions to campaign-service', { campaign_id: params.campaignId, count: params.keywords.length });
+
+    let response: CampaignServiceKeywordTargetingAdditions;
+    try {
+      response = await this.microserviceProxy.proxyRequest<CampaignServiceKeywordTargetingAdditions>(req, 'LFX_V2_CAMPAIGN_SERVICE', path, 'POST', undefined, {
+        keywords: params.keywords,
+      });
+    } catch (error) {
+      const failure = asLeverFailure(error, operation, REDDIT_KEYWORD_ADD_UNCONFIRMED_OUTCOME);
+      if (failure === error && error instanceof MicroserviceError && error.statusCode === 409 && upstreamAnswered(error)) {
+        const known = redditKeywordAddConflictFor((error.errorBody as { message?: unknown } | undefined)?.message);
+        if (known) {
+          throw rewrap(error, operation, known.code, known.message);
+        }
+      }
+      throw failure;
+    }
+
+    if (!redditKeywordAddAnswerReadable(params.campaignId, params.keywords, response)) {
+      logger.warning(req, operation, 'Upstream answered with a result set that cannot be read positionally', {
+        campaign_id: params.campaignId,
+        echoed_campaign_id: response?.campaign_id,
+        requested: params.keywords.length,
+        returned: Array.isArray(response?.results) ? response.results.length : null,
+      });
+      throw new MicroserviceError('Keyword addition confirmation did not match the request', 502, REDDIT_KEYWORD_ADD_UNCONFIRMED_CODE, {
+        operation,
+        service: 'campaign_optimize_service',
+        path,
+        clientMessage: REDDIT_KEYWORD_ADD_OUTCOME_UNCONFIRMED,
       });
     }
     return response;

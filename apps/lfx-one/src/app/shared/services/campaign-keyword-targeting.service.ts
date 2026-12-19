@@ -1,8 +1,21 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { computed, inject, Injectable, Signal, signal } from '@angular/core';
-import type { KeywordTargetingRemovalOutcomeRow, KeywordTargetingRemovalState, KeywordTargetingRemovalSubmission } from '@lfx-one/shared/interfaces';
+import { HttpErrorResponse } from '@angular/common/http';
+import { computed, inject, Injectable, Signal, signal, WritableSignal } from '@angular/core';
+import type {
+  KeywordTargetingRemovalOutcomeRow,
+  KeywordTargetingRemovalState,
+  KeywordTargetingRemovalSubmission,
+  RedditKeywordAddOutcomeRow,
+  RedditKeywordAddState,
+  RedditKeywordAddSubmission,
+} from '@lfx-one/shared/interfaces';
+import {
+  classifyRedditKeywordAddFailure,
+  redditKeywordAddOutcomeRows,
+  summarizeRedditKeywordAdd,
+} from '@lfx-one/shared/utils/campaign-reddit-keyword-add.utils';
 import { CampaignService } from '@services/campaign.service';
 import {
   classifyKeywordTargetingRemovalFailure,
@@ -15,6 +28,7 @@ import {
   negativeKeywordsScopesMatch,
   pendingKeywordWrites,
 } from '@shared/utils/campaign-negative-keywords.utils';
+import { isBffErrorEnvelope } from '@shared/utils/campaign-write-error.utils';
 import { MessageService } from 'primeng/api';
 import { take } from 'rxjs';
 
@@ -32,6 +46,10 @@ import { take } from 'rxjs';
  * and calls `releaseScope` when destroyed; settled entries outside the scope are dropped, an entry in
  * flight never is, and one that settles outside the scope is dropped as it settles (its toast still
  * announces it). The Optimize tab's Refresh drops the scope's settled entries (`clearSettled`).
+ *
+ * It also owns Reddit's keyword ADD (#7495), for the same reasons and under the same rules: one keyword write per
+ * campaign at a time (a removal or an add), and every settled add counts in `settledWrites`, so an open panel reads the
+ * targeting again.
  */
 @Injectable({ providedIn: 'root' })
 export class CampaignKeywordTargetingService {
@@ -39,6 +57,7 @@ export class CampaignKeywordTargetingService {
   private readonly messageService = inject(MessageService);
 
   private readonly state = signal<Record<string, KeywordTargetingRemovalState>>({});
+  private readonly addState = signal<Record<string, RedditKeywordAddState>>({});
   private readonly settled = signal<Record<string, number>>({});
   /** `undefined` until `setScope` is first called (nothing scoped), `null` once released. */
   private activeScope: string | null | undefined = undefined;
@@ -49,7 +68,12 @@ export class CampaignKeywordTargetingService {
    * The campaigns (by `campaignKeywordWriteKey`, brief-independent) with a removal in flight under
    * ANY brief key: what the other keyword lever holds on, and what refuses a second removal.
    */
-  public readonly pendingWrites: Signal<Record<string, true>> = computed(() => pendingKeywordWrites(this.state()));
+  public readonly pendingWrites: Signal<Record<string, true>> = computed(() => ({
+    ...pendingKeywordWrites(this.state()),
+    ...pendingKeywordWrites(this.addState()),
+  }));
+  /** The latest Reddit keyword add per (project, brief, campaign) key. */
+  public readonly additions: Signal<Record<string, RedditKeywordAddState>> = this.addState.asReadonly();
   /** How many removals of each campaign (by `campaignKeywordWriteKey`) have settled: a change means a revision read is stale. */
   public readonly settledWrites: Signal<Record<string, number>> = this.settled.asReadonly();
 
@@ -83,6 +107,50 @@ export class CampaignKeywordTargetingService {
           this.messageService.add({
             severity: outcome.state === 'unconfirmed' ? 'warn' : 'error',
             summary: outcome.state === 'unconfirmed' ? `Keyword removal not confirmed for ${campaignName}` : `Keywords not removed from ${campaignName}`,
+            detail: outcome.message,
+            sticky: true,
+          });
+        },
+      });
+  }
+
+  /** Sends one Reddit keyword add, unless a keyword write of the campaign is already in flight. Sent once: never retried, never cancelled. */
+  public add(submission: RedditKeywordAddSubmission): void {
+    const { projectSlug, briefId, campaignId, campaignName, keywords } = submission;
+    const key = campaignNegativeKeywordsKey(projectSlug, briefId, campaignId);
+    const writeKey = campaignKeywordWriteKey(projectSlug, campaignId);
+    if (this.pendingWrites()[writeKey]) {
+      return;
+    }
+    this.addState.update((all) => ({ ...all, [key]: { pending: true, outcomeRows: [], batchOutcome: null, sent: keywords } }));
+    const settle = (entry: RedditKeywordAddState): void => {
+      if (this.inScope(key)) {
+        this.addState.update((all) => ({ ...all, [key]: entry }));
+      } else {
+        this.dropSettledIn(this.addState, (k) => k === key, true);
+      }
+      this.settled.update((all) => ({ ...all, [writeKey]: (all[writeKey] ?? 0) + 1 }));
+    };
+
+    this.campaignService
+      .addRedditKeywordTargeting(projectSlug, campaignId, { briefId, keywords })
+      .pipe(take(1))
+      .subscribe({
+        next: (result) => {
+          const rows = redditKeywordAddOutcomeRows(result);
+          settle({ pending: false, outcomeRows: rows, batchOutcome: null, sent: keywords });
+          this.announceAdd(campaignName, rows);
+        },
+        error: (err: unknown) => {
+          const status = err instanceof HttpErrorResponse ? err.status : 0;
+          const body: unknown = err instanceof HttpErrorResponse ? err.error : undefined;
+          const enveloped = isBffErrorEnvelope(body);
+          const code = enveloped ? (body as { code: string }).code : null;
+          const outcome = classifyRedditKeywordAddFailure(status, code, enveloped);
+          settle({ pending: false, outcomeRows: [], batchOutcome: outcome, sent: keywords });
+          this.messageService.add({
+            severity: outcome.state === 'unconfirmed' ? 'warn' : 'error',
+            summary: outcome.state === 'unconfirmed' ? `Keyword add not confirmed for ${campaignName}` : `Keywords not added to ${campaignName}`,
             detail: outcome.message,
             sticky: true,
           });
@@ -137,14 +205,40 @@ export class CampaignKeywordTargetingService {
   }
 
   private dropSettled(matches: (key: string) => boolean, includePending = false): void {
-    this.state.update((all) => {
-      const kept: Record<string, KeywordTargetingRemovalState> = {};
-      for (const [key, removal] of Object.entries(all)) {
-        if ((removal.pending && !includePending) || !matches(key)) {
-          kept[key] = removal;
+    this.dropSettledIn(this.state, matches, includePending);
+    this.dropSettledIn(this.addState, matches, includePending);
+  }
+
+  private dropSettledIn<T extends { pending: boolean }>(
+    store: WritableSignal<Record<string, T>>,
+    matches: (key: string) => boolean,
+    includePending: boolean
+  ): void {
+    store.update((all) => {
+      const kept: Record<string, T> = {};
+      for (const [key, entry] of Object.entries(all)) {
+        if ((entry.pending && !includePending) || !matches(key)) {
+          kept[key] = entry;
         }
       }
       return kept;
+    });
+  }
+
+  private announceAdd(campaignName: string, rows: RedditKeywordAddOutcomeRow[]): void {
+    const unconfirmed = rows.some((row) => row.outcome === 'UNCONFIRMED');
+    const failed = rows.some((row) => row.outcome === 'FAILED');
+    let severity: 'success' | 'warn' | 'error' = 'success';
+    if (unconfirmed) {
+      severity = 'warn';
+    } else if (failed) {
+      severity = 'error';
+    }
+    this.messageService.add({
+      severity,
+      summary: `Keyword targeting of ${campaignName}`,
+      detail: summarizeRedditKeywordAdd(rows),
+      ...(unconfirmed || failed ? { sticky: true } : { life: 5000 }),
     });
   }
 

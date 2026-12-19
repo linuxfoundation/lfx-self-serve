@@ -12,6 +12,7 @@ import {
   KEYWORD_TARGETING_REMOVE_ALL_REASON,
   KEYWORD_TARGETING_REVISION_PLATFORMS,
   MAX_KEYWORD_TARGETING_REMOVALS,
+  REDDIT_KEYWORD_ADD_HELD_REASON,
 } from '@lfx-one/shared/constants';
 import type {
   CampaignServiceKeywordTargeting,
@@ -32,6 +33,8 @@ import { campaignKeywordWriteKey, campaignNegativeKeywordsKey } from '@shared/ut
 import { ConfirmationService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { catchError, map, of, startWith, switchMap } from 'rxjs';
+
+import { RedditKeywordAddComponent } from '../reddit-keyword-add/reddit-keyword-add.component';
 
 /**
  * The keyword TARGETING of one Reddit or X campaign, from the Optimize tab: the positive keywords on
@@ -56,10 +59,13 @@ import { catchError, map, of, startWith, switchMap } from 'rxjs';
  * - Every message is a fixed sentence keyed by outcome, code or status. Upstream text is never shown.
  * - Removing every keyword is held back: upstream refuses it (409), because the campaign would then
  *   serve on its other targeting alone.
+ * - With `addEnabled` (`CampaignListResult.redditKeywordAddEnabled`, #7495), a Reddit campaign that already targets
+ *   keywords also offers **Add keywords** (`lfx-reddit-keyword-add`). Its add runs in the same root service, holds a
+ *   removal while it runs, and its settle reads the targeting again.
  */
 @Component({
   selector: 'lfx-campaign-keyword-targeting-panel',
-  imports: [ButtonComponent, ConfirmDialogModule],
+  imports: [ButtonComponent, ConfirmDialogModule, RedditKeywordAddComponent],
   providers: [ConfirmationService],
   templateUrl: './campaign-keyword-targeting-panel.component.html',
   styleUrl: './campaign-keyword-targeting-panel.component.scss',
@@ -76,6 +82,8 @@ export class CampaignKeywordTargetingPanelComponent {
   public readonly campaignName = input.required<string>();
   /** The row's platform, for wording until the read answers; the read's own `platform` decides what is sent. */
   public readonly platform = input.required<KeywordTargetingPlatform>();
+  /** Whether a Reddit campaign offers **Add keywords** (#7495). Off by default. */
+  public readonly addEnabled = input(false);
 
   public readonly closePanel = output<void>();
 
@@ -135,6 +143,9 @@ export class CampaignKeywordTargetingPanelComponent {
    */
   protected readonly heldReason: Signal<string> = computed(() => {
     const writeKey = this.writeKey();
+    if (this.targetingService.additions()[campaignNegativeKeywordsKey(this.projectSlug(), this.briefId(), this.campaignId())]?.pending) {
+      return REDDIT_KEYWORD_ADD_HELD_REASON;
+    }
     // A removal of this campaign sent under another brief key (the page's brief id changed under it).
     if (this.targetingService.pendingWrites()[writeKey] && !this.removing()) {
       return KEYWORD_TARGETING_REMOVAL_IN_PROGRESS_REASON;
@@ -153,6 +164,15 @@ export class CampaignKeywordTargetingPanelComponent {
   protected readonly removingAnnouncement: Signal<string> = computed(() => (this.removing() ? `Removing keywords from ${this.campaignName()}` : ''));
   protected readonly confirmKey: Signal<string> = computed(() => `keyword-targeting-${this.campaignId()}`);
   protected readonly isX: Signal<boolean> = computed(() => (this.readState().targeting?.platform ?? this.platform()) === 'twitter-ads');
+  /**
+   * Whether **Add keywords** shows: the flag on, a loaded Reddit read that already targets keywords (a campaign without
+   * any has no keyword ad group, which campaign-service refuses to add to), and no removal running.
+   */
+  protected readonly showAdd: Signal<boolean> = computed(
+    () => this.addEnabled() && this.readState().status === 'loaded' && this.readState().targeting?.platform === 'reddit-ads' && this.items().length > 0
+  );
+  /** The keywords the read shows, for the add's already-targeted check. */
+  protected readonly targetedKeywords: Signal<string[]> = computed(() => this.items().map((item) => item.keyword));
 
   protected toggle(item: KeywordTargetingListItem): void {
     if (item.removalItem === null || this.removing()) {

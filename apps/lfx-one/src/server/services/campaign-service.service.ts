@@ -1313,6 +1313,15 @@ export function canUpdateLinkedInSchedule(): boolean {
 }
 
 /**
+ * Whether a live Reddit campaign's keyword-targeting panel on Optimize offers **Add keywords** (#7495):
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_KEYWORD_ADD`, which follows campaign-service's own `REDDIT_KEYWORD_ADD_ENABLED`
+ * (cs#891). No create-path condition: the lever addresses a campaign-service row by UUID.
+ */
+export function canAddRedditKeywords(): boolean {
+  return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditKeywordAdd);
+}
+
+/**
  * Whether a create may select X (`twitter-ads`) and carry a `twitterConfig`.
  *
  * Needs the campaign-service create path to serve the create AND the X-create flag. The cutover
@@ -1678,6 +1687,7 @@ export class CampaignServiceClient {
         linkedInEngagementEnabled: canSetLinkedInEngagement(),
         linkedInLocationFacetEnabled: canSetLinkedInLocationFacet(),
         linkedInScheduleUpdateEnabled: canUpdateLinkedInSchedule(),
+        redditKeywordAddEnabled: canAddRedditKeywords(),
         microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
         biddingEnabled: canCreateWithBidding(),
         microsoftScheduleEnabled: canCreateMicrosoftSchedule(),
@@ -1800,6 +1810,7 @@ export class CampaignServiceClient {
       linkedInEngagementEnabled: canSetLinkedInEngagement(),
       linkedInLocationFacetEnabled: canSetLinkedInLocationFacet(),
       linkedInScheduleUpdateEnabled: canUpdateLinkedInSchedule(),
+      redditKeywordAddEnabled: canAddRedditKeywords(),
       microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
       biddingEnabled: canCreateWithBidding(),
       microsoftScheduleEnabled: canCreateMicrosoftSchedule(),

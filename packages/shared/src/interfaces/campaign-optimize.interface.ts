@@ -1164,3 +1164,64 @@ export interface CampaignLinkedInBidCurrencyRead {
   briefId: string;
   campaignId: string;
 }
+
+// ---------------------------------------------------------------------------
+// Reddit keyword add on Optimize (#7495, campaign-service `add-keyword-targeting`, cs#891)
+// ---------------------------------------------------------------------------
+
+/** Body of `POST /api/campaigns/:campaignId/keyword-targeting/additions?project=`. */
+export interface RedditKeywordAddRequest {
+  briefId: string;
+  /** 1 to 20 distinct keywords, as `redditKeywordAddRequestKeywords` builds them. */
+  keywords: string[];
+}
+
+/** One add's outcome (`keyword-targeting-addition-result`); `results[i]` answers `keywords[i]`. */
+export interface CampaignServiceKeywordTargetingAdditionResult {
+  keyword: string;
+  /** X only. */
+  criterion_id?: string;
+  outcome: 'APPLIED' | 'ALREADY_PRESENT' | 'FAILED' | 'UNCONFIRMED';
+  error_code?: string;
+}
+
+/** `keyword-targeting-additions`. */
+export interface CampaignServiceKeywordTargetingAdditions {
+  campaign_id: string;
+  results: CampaignServiceKeywordTargetingAdditionResult[];
+  applied_count: number;
+}
+
+/** One SENT keyword joined, by position, to the outcome the add gave it. */
+export interface RedditKeywordAddOutcomeRow {
+  keyword: string;
+  outcome: CampaignServiceKeywordTargetingAdditionResult['outcome'];
+  label: string;
+  /** What to tell the operator beyond the label, or `''`. */
+  detail: string;
+}
+
+/** An add that produced no per-keyword results. `unconfirmed`: any of them may have been added. */
+export interface RedditKeywordAddBatchOutcome {
+  state: 'failed' | 'unconfirmed';
+  /** A fixed sentence, never upstream text. */
+  message: string;
+}
+
+/** One campaign's latest add, as `CampaignKeywordTargetingService` keeps it across the panel's lifetime. */
+export interface RedditKeywordAddState {
+  pending: boolean;
+  outcomeRows: RedditKeywordAddOutcomeRow[];
+  batchOutcome: RedditKeywordAddBatchOutcome | null;
+  /** The keywords sent, in order. */
+  sent: string[];
+}
+
+/** One add, as the panel hands it to `CampaignKeywordTargetingService`. */
+export interface RedditKeywordAddSubmission {
+  projectSlug: string;
+  briefId: string;
+  campaignId: string;
+  campaignName: string;
+  keywords: string[];
+}
