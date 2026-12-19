@@ -3556,11 +3556,18 @@ export class OptimizationTabComponent implements OnInit {
         // `toggledStatus`; an index that moved since the last delivery but is still older than that
         // etag has not caught up with it, and clearing on it would replace a confirmed "paused"
         // with the index's older "active" and offer Pause on a paused campaign.
+        //
+        // An unchanged etag still counts as advanced when it is provably NEWER by version than the
+        // cached validator. A write that answers after a rebuilt tab already took a newer list as its
+        // baseline (list "5" first, then the write's "4") caches an obsolete validator; without this,
+        // every later refresh at "5" would match the baseline and never clear it (#7533).
         const cachedEtags = this.toggledEtag();
         const advanced = rows
           .filter(
             (row) =>
-              row.etag !== undefined && row.etag !== this.writeState.lastDeliveredEtags[row.id] && !this.indexedEtagIsBehind(row.etag, cachedEtags[row.id])
+              row.etag !== undefined &&
+              (row.etag !== this.writeState.lastDeliveredEtags[row.id] || this.indexedEtagIsAhead(row.etag, cachedEtags[row.id])) &&
+              !this.indexedEtagIsBehind(row.etag, cachedEtags[row.id])
           )
           .map((row) => row.id);
         // MERGED over the previous baseline rather than replacing it, so a row this delivery

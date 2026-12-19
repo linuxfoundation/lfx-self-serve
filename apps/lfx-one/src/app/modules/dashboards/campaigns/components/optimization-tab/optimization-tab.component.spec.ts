@@ -6255,6 +6255,31 @@ describe('OptimizationTabComponent — write state across a tab switch (#7533)',
     expect(state.toggledEtag()['c-1']).toBeUndefined();
   });
 
+  it('clears a validator a late write cached below a newer baseline the rebuilt tab already took', () => {
+    const response = new Subject<unknown>();
+    updateCampaignStatus.mockReturnValue(response);
+    const first = mount();
+    toggle(first).click();
+    first.destroy();
+
+    // The rebuilt tab's list arrives at "5" BEFORE the original write answers with "4".
+    const rebuilt = TestBed.createComponent(OptimizationTabComponent);
+    rebuilt.componentRef.setInput('projectSlug', 'tlf');
+    rebuilt.componentRef.setInput('briefId', 'b-1');
+    rebuilt.componentRef.setInput('briefCampaigns', [{ ...doc(), status: 'paused', etag: '"5"' }]);
+    rebuilt.detectChanges();
+    response.next({ platform: 'google-ads', campaignId: 'c-1', newStatus: 'PAUSED', success: true, serviceStatus: 'paused', etag: '"4"' });
+    response.complete();
+    const state = TestBed.inject(OptimizationWriteStateService);
+    expect(state.toggledEtag()['c-1']).toBe('"4"');
+
+    // A refresh still at "5" matches the baseline, but is newer than the cached "4", so it wins.
+    rebuilt.componentRef.setInput('briefCampaigns', [{ ...doc(), status: 'paused', etag: '"5"' }]);
+    rebuilt.detectChanges();
+
+    expect(state.toggledEtag()['c-1']).toBeUndefined();
+  });
+
   it('keeps a 412 conflict for the same brief, and drops it for another', () => {
     updateCampaignStatus.mockReturnValue(
       throwError(
