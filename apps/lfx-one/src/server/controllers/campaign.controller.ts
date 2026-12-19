@@ -4492,10 +4492,13 @@ export class CampaignController {
       return;
     }
 
-    const rawDays = typeof req.query['days'] === 'string' ? req.query['days'].trim() : '';
-    // Bounded here as campaign-service bounds it (7..90), so a bad value is this route's own 400 with
-    // its own sentence rather than an upstream 400 the tab reads as "LinkedIn campaigns only".
-    if (rawDays !== '' && (!/^\d{1,2}$/.test(rawDays) || Number(rawDays) < 7 || Number(rawDays) > 90)) {
+    // Absent selects campaign-service's default; anything PRESENT must be one whole number from 7 to 90,
+    // campaign-service's own bounds. A repeated or bracketed `days` (qs makes it an array or object) is
+    // refused, never read as absent, and a bad value is this route's own 400 with its own sentence
+    // rather than an upstream 400 the tab reads as "LinkedIn campaigns only".
+    const daysParam: unknown = req.query['days'];
+    const rawDays = typeof daysParam === 'string' ? daysParam.trim() : '';
+    if (daysParam !== undefined && (!/^\d{1,2}$/.test(rawDays) || Number(rawDays) < 7 || Number(rawDays) > 90)) {
       next(ServiceValidationError.forField('days', 'days must be a whole number from 7 to 90', { operation, service: 'campaign_controller', path: req.path }));
       return;
     }

@@ -68,7 +68,10 @@ describe('buildCreativePerformanceTable', () => {
   });
 
   it('refuses a read with no creatives list rather than calling it empty', () => {
-    expect(() => buildCreativePerformanceTable(read({ creatives: undefined as never }))).toThrow();
+    const malformed = read();
+    // @ts-expect-error -- `creatives` is required; this models an upstream answer that lacks it.
+    delete malformed.creatives;
+    expect(() => buildCreativePerformanceTable(malformed)).toThrow();
     expect(buildCreativePerformanceTable(read({ creatives: [] })).rows).toEqual([]);
   });
 });

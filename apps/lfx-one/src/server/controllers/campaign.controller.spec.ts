@@ -16113,6 +16113,8 @@ describe('CampaignController.getCampaignCreativePerformance', () => {
     ['days that is not a whole number', { project: 'cncf', briefId: BRIEF_ID, days: '7.5' }, CAMPAIGN_ID],
     ['days below 7', { project: 'cncf', briefId: BRIEF_ID, days: '6' }, CAMPAIGN_ID],
     ['days above 90', { project: 'cncf', briefId: BRIEF_ID, days: '91' }, CAMPAIGN_ID],
+    ['a repeated days (an array)', { project: 'cncf', briefId: BRIEF_ID, days: ['6', '91'] }, CAMPAIGN_ID],
+    ['an empty days', { project: 'cncf', briefId: BRIEF_ID, days: '' }, CAMPAIGN_ID],
   ])('refuses a request with %s before any upstream call', async (_label, query, campaignId) => {
     const next = vi.fn() as unknown as NextFunction;
 
