@@ -224,7 +224,6 @@ vi.mock('../services/campaign-metrics.service', () => ({
     public getKeywords = legacyGetKeywords;
     public getAudience = legacyGetAudience;
   },
-  LinkedInMetricsService: class {},
   RedditMetricsService: class {},
   MetaMetricsService: class {},
 }));

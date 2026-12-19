@@ -4077,9 +4077,9 @@ export class CampaignServiceClient {
    * Read live metrics for EVERY campaign on a brief, in one request.
    *
    * This is the read that makes campaign-service's `action_items` reachable at all. Until now
-   * nothing in this app called it: the Optimize tab derives its action items from FOUR separate
-   * rule engines in this BFF (`campaign-metrics.service.ts`, `linkedin-ads.service.ts`,
-   * `reddit-ads.service.ts`, `meta-ads.service.ts`), which disagree with each other and with
+   * nothing in this app called it: the Optimize tab derived its action items from FOUR separate
+   * rule engines in this BFF (`campaign-metrics.service.ts`, `linkedin-ads.service.ts` — whose analytics
+   * read was removed in #7528 — `reddit-ads.service.ts`, `meta-ads.service.ts`), which disagree with each other and with
    * campaign-service on the low-CTR threshold, the impression floor beneath which CTR is not
    * judged, and whether a paused campaign raises anything at all.
    *
