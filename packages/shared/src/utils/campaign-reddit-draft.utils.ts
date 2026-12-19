@@ -7,6 +7,7 @@ import {
   DEFAULT_REDDIT_CUSTOM_AUDIENCES,
   DEFAULT_REDDIT_DELIVERY,
   DEFAULT_REDDIT_OBJECTIVE,
+  DEFAULT_REDDIT_POST_OPTIONS,
   DEFAULT_REDDIT_TARGETING_EXCLUSIONS,
 } from '../constants/campaign.constants';
 import type {
@@ -25,11 +26,13 @@ import { redditCustomAudienceIdsFromDraft } from './campaign-reddit-custom-audie
 import { redditDeliveryDraftFields, redditDeliveryFromDraft } from './campaign-reddit-delivery.utils';
 import { emptyRedditDemographicsDraft, redditDemographicsFromDraft, redditDemographicsHeld } from './campaign-reddit-demographics.utils';
 import { redditGeoTargetsFromDraft } from './campaign-reddit-geo-targets.utils';
+import { redditPostOptionsFromDraft, redditPostOptionsHeld } from './campaign-reddit-post-options.utils';
 import { redditSubCountryGeoFromDraft } from './campaign-reddit-subcountry-geo.utils';
 import { redditTargetingExclusionsFromDraft } from './campaign-reddit-targeting-exclusions.utils';
 import { redditKeywordsFromDraft } from './campaign-reddit-keywords.utils';
 import { redditBriefInterestSeed, redditTargetingListFromDraft } from './campaign-reddit-targeting-lists.utils';
 import { emptyRedditVideoPostDraft, redditVideoPostFromDraft, redditVideoPostHeld } from './campaign-reddit-video.utils';
+import { redditCarouselCardsFromDraft } from './campaign-reddit-carousel.utils';
 
 /**
  * The Implement tab's Reddit draft rules (#5980): what the draft carries, what a restore sets, what a brief switch resets
@@ -59,6 +62,8 @@ export function redditDraftFields(state: RedditDraftState): RedditDraftSnapshot 
     redditVideoGoal: state.videoGoal,
     // Only once the video or its thumbnail is picked (#6108 row 8), so a draft that never used them is unchanged.
     ...(redditVideoPostHeld(state.videoPost) ? { redditVideoPost: { ...state.videoPost } } : {}),
+    // Only once a carousel is started (#7481), so a draft that never used one is unchanged.
+    ...(state.carouselCards && state.carouselCards.length > 0 ? { redditCarouselCards: state.carouselCards.map((card) => ({ ...card })) } : {}),
     redditConversionEvent: state.conversionEvent,
     redditCustomAudienceIds: [...state.customAudiences.customAudienceIds],
     redditExcludedCustomAudienceIds: [...state.customAudiences.excludedCustomAudienceIds],
@@ -87,6 +92,8 @@ export function redditDraftFields(state: RedditDraftState): RedditDraftSnapshot 
     ...(state.editedKeywords ? { redditEditedKeywords: [...state.editedKeywords] } : {}),
     ...(state.editedGeoTargets ? { redditEditedGeoTargets: [...state.editedGeoTargets] } : {}),
     ...redditDeliveryDraftFields(state.delivery),
+    // Only once one differs from its default (#7477), so a draft that never used them is unchanged.
+    ...(redditPostOptionsHeld(state.postOptions) ? { redditPostOptions: { ...state.postOptions } } : {}),
     ...(state.editedVariants ? { redditEditedVariants: state.editedVariants.map((variant) => ({ ...variant })) } : {}),
   };
 }
@@ -124,6 +131,9 @@ export function redditDraftRestore(draft: RedditDraftSnapshot): RedditDraftResto
   // The stored video post (#6108 row 8) when it is an object, each field that is not text read as blank.
   const videoPost = redditVideoPostFromDraft(draft.redditVideoPost);
   if (videoPost !== undefined) restore.videoPost = videoPost;
+  // The carousel's cards (#7481) when they are a list, each field that is not text read as blank.
+  const carouselCards = redditCarouselCardsFromDraft(draft.redditCarouselCards);
+  if (carouselCards !== undefined) restore.carouselCards = carouselCards;
   const conversionEvent = redditConversionEventFromDraft(draft.redditConversionEvent);
   if (conversionEvent !== undefined) restore.conversionEvent = conversionEvent;
   const customAudienceIds = redditCustomAudienceIdsFromDraft(draft.redditCustomAudienceIds);
@@ -156,6 +166,9 @@ export function redditDraftRestore(draft: RedditDraftSnapshot): RedditDraftResto
   if (editedGeoTargets !== undefined) restore.editedGeoTargets = editedGeoTargets;
   const delivery = redditDeliveryFromDraft(draft);
   if (delivery !== undefined) restore.delivery = delivery;
+  // The comments, display URL and attribution window (#7477) when they are an object, each unreadable value at its default.
+  const postOptions = redditPostOptionsFromDraft(draft.redditPostOptions);
+  if (postOptions !== undefined) restore.postOptions = postOptions;
   const editedVariants = redditAdVariantsFromDraft(draft.redditEditedVariants);
   if (editedVariants !== undefined) restore.editedVariants = editedVariants;
   return restore;
@@ -177,6 +190,7 @@ export function redditBriefReset(): RedditBriefReset {
     objective: DEFAULT_REDDIT_OBJECTIVE,
     videoGoal: '',
     videoPost: emptyRedditVideoPostDraft(),
+    carouselCards: [],
     conversionEvent: DEFAULT_REDDIT_CONVERSION_EVENT,
     customAudiences: {
       customAudienceIds: [...DEFAULT_REDDIT_CUSTOM_AUDIENCES.customAudienceIds],
@@ -194,6 +208,7 @@ export function redditBriefReset(): RedditBriefReset {
       placements: [...DEFAULT_REDDIT_DELIVERY.placements],
       platforms: [...DEFAULT_REDDIT_DELIVERY.platforms],
     },
+    postOptions: { ...DEFAULT_REDDIT_POST_OPTIONS },
     budgetUsd: DEFAULT_REDDIT_BUDGET_USD,
     variants: [],
     subreddits: [],

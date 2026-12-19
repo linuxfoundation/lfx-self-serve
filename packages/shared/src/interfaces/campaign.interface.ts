@@ -46,6 +46,7 @@ import type {
   META_AD_FORMATS,
   MICROSOFT_KEYWORDS_WINDOWS,
   MONITOR_DATE_RANGE_OPTIONS,
+  REDDIT_ATTRIBUTION_WINDOWS,
   REDDIT_BUDGET_TYPES,
   REDDIT_CALL_TO_ACTIONS,
   REDDIT_CONVERSION_EVENTS,
@@ -921,6 +922,8 @@ export interface RedditCreateRefusalInput {
   videoPostError: string | null;
   /** Why the stored video post cannot be sent (`redditVideoPostCreateRefusal`, #6108 row 8), or `null`. */
   videoAssetRefusal: string | null;
+  /** Why the carousel cannot be sent (`redditCarouselCreateRefusal`, #7481), or `null`; absent reads as `null`. */
+  carouselRefusal?: string | null;
   /** Why the conversion event cannot be sent yet (`redditConversionEventBlock`), or `null`. */
   conversionEventBlock: string | null;
   /** Why the custom audiences cannot be sent yet (`redditCustomAudiencesBlock`), or `null`. */
@@ -939,6 +942,8 @@ export interface RedditCreateRefusalInput {
   deliveryRefusal: string | null;
   /** Why the gender, languages or schedule cannot be sent yet (`redditDemographicsBlock`, #6108 row 9), or `null`. */
   demographicsBlock: string | null;
+  /** Why the display URL would be refused: a shape campaign-service rejects, or off the registration URL's domain (`redditPostOptionsDraftRefusal`, #7477); else `null`. */
+  postOptionsRefusal: string | null;
   /** Why the gender, languages or schedule break campaign-service's rules (`redditDemographicsDraftRefusal`, #6108 row 9), or `null`. */
   demographicsRefusal: string | null;
   /** Why the variants break campaign-service's one ad per variant rules (`redditAdPerVariantRefusal`), or `null`. */
@@ -1033,9 +1038,14 @@ export interface RedditCreateConfigCapabilities {
   demographics: boolean;
   budgetType: boolean;
   video: boolean;
+  /** Reddit carousel posts (#7481, `canSetRedditCarousel`). */
+  carousel: boolean;
   imageAsset: boolean;
   adPerVariant: boolean;
   conversionPixel: boolean;
+  allowComments: boolean;
+  displayUrl: boolean;
+  attributionWindow: boolean;
 }
 
 /** The three inputs needed to author a promoted post, once a creator has decided to author one. */
@@ -2207,6 +2217,11 @@ export interface CampaignImplementationDraft {
    */
   redditVideoPost?: RedditVideoPostDraft;
   /**
+   * The Reddit carousel's cards (#7481), each with the brief its image was picked for. Carried only once a carousel is
+   * started, and kept whatever the capability says; only the REQUEST is gated on it.
+   */
+  redditCarouselCards?: RedditCarouselCardDraft[];
+  /**
    * The Reddit conversion event (#6108 row 2), kept whatever the objective and the capability say, as the video goal is;
    * only the REQUEST is gated on them. A non-default event the capability no longer confirms holds Create, never dropped.
    */
@@ -2271,6 +2286,11 @@ export interface CampaignImplementationDraft {
   redditPlacements?: RedditPlacement[];
   redditPlatforms?: RedditDevicePlatform[];
   redditExpandTargeting?: boolean;
+  /**
+   * The Reddit comments, display URL and attribution window (#7477), carried only once one differs from its default and
+   * kept whatever the capabilities say; only the request is gated on them.
+   */
+  redditPostOptions?: RedditPostOptionsDraft;
   /**
    * The Meta ad image, on the same terms as the Reddit image fields above: a pasted URL, or an
    * upload made for ONE brief (its asset id, file name and brief), plus an upload still in flight
@@ -4036,6 +4056,38 @@ export interface RedditVideoPostView {
   libraryNote: string;
 }
 
+/**
+ * One card of a Reddit carousel as the Implement tab edits it (#7481): a stored PNG or JPEG picked from the brief's
+ * library (`''` for none) with the brief it was picked for, the card's headline and where it links.
+ */
+export interface RedditCarouselCardDraft {
+  key: string;
+  imageAssetId: string;
+  imageAssetBriefId: string;
+  headline: string;
+  destinationUrl: string;
+}
+
+/** One card as `redditConfig.carouselCards` carries it (campaign-service #661). */
+export interface RedditCarouselCard {
+  imageAssetId: string;
+  headline: string;
+  destinationUrl: string;
+}
+
+/** One card as the carousel editor shows it (#7481): its 1-based position, the stored images it may pick, and what is wrong with its pick (`''` for nothing). */
+export interface RedditCarouselCardView extends RedditCarouselCardDraft {
+  position: number;
+  imageOptions: RedditVideoPostOption[];
+  imageProblem: string;
+  /** The image picker's error: {@link imageProblem}, or that no image is picked yet; bound so the picker is marked invalid. */
+  imageError: string;
+  /** Why the headline cannot be sent, or `''`; bound to the field so it is marked invalid. */
+  headlineError: string;
+  /** Why the link cannot be sent, or `''`; bound to the field so it is marked invalid. */
+  destinationUrlError: string;
+}
+
 export interface RedditBriefCopy {
   variants: RedditAdVariant[];
   recommendedSubreddits: string[];
@@ -4128,6 +4180,15 @@ export interface RedditCampaignCreateRequest {
    */
   thumbnailAssetId?: string;
   /**
+   * A carousel post instead (#7481, campaign-service #661): 2 to 6 cards, each a PNG or JPEG uploaded to THIS brief, a
+   * headline of at most 180 characters and an absolute http or https destination URL. Never with `postUrl`, `imageUrl`,
+   * `imageAssetId` or a video, nor with 2 or more `variants` while one ad per variant is on: a carousel is one post and
+   * one ad. campaign-service only, while its `REDDIT_CAROUSEL_ENABLED` is on and its URL signing configured, hence
+   * `CampaignListResult.redditCarouselEnabled`; the create route refuses this field while that is off
+   * (`redditCarouselRefusal`).
+   */
+  carouselCards?: RedditCarouselCard[];
+  /**
    * Button label on an authored post, matched case-insensitively against `REDDIT_CALL_TO_ACTIONS`.
    * Empty resolves on either arm to `DEFAULT_REDDIT_CALL_TO_ACTION`.
    */
@@ -4199,6 +4260,24 @@ export interface RedditCampaignCreateRequest {
    * `lifetime` included, never dropping it (`redditBudgetTypeRefusal`).
    */
   budgetType?: RedditBudgetType;
+  /**
+   * Whether people may comment on the post the service authors for the ad (#7477, campaign-service #853); omitted is off.
+   * Never beside `postUrl`. Only while `CampaignListResult.redditAllowCommentsEnabled`: the create route refuses it
+   * otherwise, `false` included (`redditPostOptionsRefusal`).
+   */
+  allowComments?: boolean;
+  /**
+   * The URL Reddit shows in place of the destination on the authored post (#7477, campaign-service #859): absolute http(s),
+   * no credentials, on the registration URL's domain. Never beside `postUrl`. Only while
+   * `CampaignListResult.redditDisplayUrlEnabled` (`redditPostOptionsRefusal`).
+   */
+  displayUrl?: string;
+  /**
+   * The conversions objective's attribution window (#7477, campaign-service #855); omitted is
+   * `SEVEN_DAY_CLICKS_ONE_DAY_VIEW`, and Reddit does not let it change after publish. Only while
+   * `CampaignListResult.redditAttributionWindowEnabled` (`redditPostOptionsRefusal`).
+   */
+  attributionWindow?: RedditAttributionWindow;
   /**
    * Gender, language and dayparting targeting (#6108 row 9, campaign-service #549). `gender` omitted is every gender;
    * `languages` omitted or empty is every language; `schedule` omitted or empty is any time, and otherwise replaces every
@@ -5055,6 +5134,7 @@ export type RedditDraftSnapshot = Pick<
   | 'redditImageUploadFailedBriefId'
   | 'redditVideoGoal'
   | 'redditVideoPost'
+  | 'redditCarouselCards'
   | 'redditConversionEvent'
   | 'redditCustomAudienceIds'
   | 'redditExcludedCustomAudienceIds'
@@ -5072,6 +5152,7 @@ export type RedditDraftSnapshot = Pick<
   | 'redditPlacements'
   | 'redditPlatforms'
   | 'redditExpandTargeting'
+  | 'redditPostOptions'
 >;
 
 /** The Reddit values `redditDraftFields` snapshots into the draft (#5980): the typed fields, the pixel and the image upload slot. */
@@ -5092,6 +5173,8 @@ export interface RedditDraftState {
   videoGoal: RedditVideoGoal | '';
   /** The stored video post (#6108 row 8), kept whatever the capability says. */
   videoPost: RedditVideoPostDraft;
+  /** The carousel's cards (#7481), kept whatever the capability says; none while no carousel is started. */
+  carouselCards?: RedditCarouselCardDraft[];
   conversionEvent: RedditConversionEvent;
   customAudiences: RedditCustomAudiencesDraft;
   targetingExclusions: RedditTargetingExclusionsDraft;
@@ -5108,6 +5191,8 @@ export interface RedditDraftState {
   /** The target countries once the operator edited them (#7423), else `null`: unedited countries stay the brief's, out of the draft. */
   editedGeoTargets: string[] | null;
   delivery: RedditDeliveryDraft;
+  /** The comments, display URL and attribution window (#7477), kept whatever the capabilities say. */
+  postOptions: RedditPostOptionsDraft;
   /** The ad variants once the operator edited them (#6108 row 6), else `null`: unedited variants stay the brief's, out of the draft. */
   editedVariants: RedditAdVariant[] | null;
 }
@@ -5128,6 +5213,8 @@ export interface RedditDraftRestore {
   videoGoal?: RedditVideoGoal | '';
   /** The stored video post (#6108 row 8); absent when the draft carries none. */
   videoPost?: RedditVideoPostDraft;
+  /** The carousel's cards (#7481); absent when the draft carries none. */
+  carouselCards?: RedditCarouselCardDraft[];
   conversionEvent?: RedditConversionEvent;
   customAudiences?: RedditCustomAudiencesDraft;
   targetingExclusions?: RedditTargetingExclusionsDraft;
@@ -5145,6 +5232,8 @@ export interface RedditDraftRestore {
   editedGeoTargets?: string[];
   /** The budget type, placements, devices and expansion; absent when the draft carries none of them. */
   delivery?: RedditDeliveryDraft;
+  /** The comments, display URL and attribution window (#7477); absent when the draft carries none. */
+  postOptions?: RedditPostOptionsDraft;
   /** The ad variants as edited, set over the brief's seed; absent when the draft carries none. */
   editedVariants?: RedditAdVariant[];
 }
@@ -5167,6 +5256,8 @@ export interface RedditBriefReset extends RedditBriefSeed {
   videoGoal: '';
   /** The video post with nothing picked (#6108 row 8). */
   videoPost: RedditVideoPostDraft;
+  /** No carousel (#7481). */
+  carouselCards: RedditCarouselCardDraft[];
   conversionEvent: RedditConversionEvent;
   customAudiences: RedditCustomAudiencesDraft;
   targetingExclusions: RedditTargetingExclusionsDraft;
@@ -5176,6 +5267,8 @@ export interface RedditBriefReset extends RedditBriefSeed {
   /** No target cost or cost cap (D11). */
   bidStrategy: RedditBidStrategyDraft;
   delivery: RedditDeliveryDraft;
+  /** Comments off, no display URL, Reddit's default attribution window (#7477). */
+  postOptions: RedditPostOptionsDraft;
   budgetUsd: number;
 }
 
@@ -5361,6 +5454,39 @@ export interface RedditDeliveryCapabilities {
   /** `CampaignListResult.redditBudgetTypeEnabled`: the budget type. */
   budgetType: boolean | null;
 }
+
+/** A Reddit attribution window (`REDDIT_ATTRIBUTION_WINDOWS`, #7477). */
+export type RedditAttributionWindow = (typeof REDDIT_ATTRIBUTION_WINDOWS)[number];
+
+/** The Reddit post options as the Implement tab holds them (#7477). Every value is campaign-service's default until changed. */
+export interface RedditPostOptionsDraft {
+  allowComments: boolean;
+  displayUrl: string;
+  attributionWindow: RedditAttributionWindow;
+}
+
+/** The three capabilities the Reddit post options answer to (#7477); `null` is unanswered, read as no. */
+export interface RedditPostOptionsCapabilities {
+  allowComments: boolean | null;
+  displayUrl: boolean | null;
+  attributionWindow: boolean | null;
+}
+
+/** What the Reddit post options depend on elsewhere in the Reddit section (#7477): the existing post, and the objective. */
+export interface RedditPostOptionsContext {
+  postUrl: string;
+  objective: RedditObjective;
+}
+
+/** Which Reddit post options the Implement tab offers (#7477, `redditPostOptionsOffered`). */
+export interface RedditPostOptionsOffered {
+  allowComments: boolean;
+  displayUrl: boolean;
+  attributionWindow: boolean;
+}
+
+/** The `redditConfig` keys a Reddit create carries for the post options (#7477); each omitted at its default. */
+export type RedditPostOptionsField = Pick<RedditCampaignCreateRequest, 'allowComments' | 'displayUrl' | 'attributionWindow'>;
 
 /** The `redditConfig` keys a Reddit create carries for the delivery choices (#6108 row 5); each omitted at its default. */
 export type RedditDeliveryField = Pick<RedditCampaignCreateRequest, 'placements' | 'platforms' | 'expandTargeting' | 'budgetType'>;
@@ -11435,6 +11561,15 @@ export interface CampaignListResult {
    */
   redditPixelListEnabled?: boolean;
   /**
+   * Whether a Reddit create may carry `redditConfig.allowComments`, `displayUrl` and `attributionWindow` (#7477): the
+   * campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ALLOW_COMMENTS`, `_DISPLAY_URL` and
+   * `_ATTRIBUTION_WINDOW`, which follow campaign-service's `REDDIT_ALLOW_COMMENTS_ENABLED`, `REDDIT_DISPLAY_URL_ENABLED` and
+   * `REDDIT_ATTRIBUTION_WINDOW_ENABLED`. Optional, so a BFF that predates them reads as unanswered.
+   */
+  redditAllowCommentsEnabled?: boolean;
+  redditDisplayUrlEnabled?: boolean;
+  redditAttributionWindowEnabled?: boolean;
+  /**
    * Whether a Reddit create that authors its post makes one ad per variant (#6108 row 6): the campaign-service create path
    * AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_PER_VARIANT`, which follows campaign-service's own
    * `REDDIT_AD_PER_VARIANT_ENABLED`. On, the variants' headlines may be edited and the create route holds them to
@@ -11448,6 +11583,12 @@ export interface CampaignListResult {
    * refuses either field. Optional, so a BFF that predates it reads as unanswered.
    */
   redditVideoEnabled?: boolean;
+  /**
+   * Whether a Reddit create may carry `redditConfig.carouselCards` (#7481): `redditAssetUploadEnabled` AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CAROUSEL`, which follows campaign-service's own `REDDIT_CAROUSEL_ENABLED`. Off,
+   * the create route refuses the field. Optional, so a BFF that predates it reads as unanswered.
+   */
+  redditCarouselEnabled?: boolean;
   /**
    * Whether a Meta create may carry `metaConfig.callToAction`, `conversionEvent` and `optimizationGoal`
    * (#5934), one flag each: `cutoverOwnsCreate()` AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_CALL_TO_ACTION`,

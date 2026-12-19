@@ -899,6 +899,15 @@ export function canSetRedditVideo(): boolean {
 }
 
 /**
+ * Whether a Reddit create may carry `carouselCards` (#7481, campaign-service #661). Needs the Reddit creative asset path
+ * (`canUseRedditCreativeAssets`), since Reddit fetches each card's image from a signed URL, AND
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CAROUSEL`, which follows campaign-service's own `REDDIT_CAROUSEL_ENABLED`.
+ */
+export function canSetRedditCarousel(): boolean {
+  return canUseRedditCreativeAssets() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditCarousel);
+}
+
+/**
  * Whether the Reddit pixel picker's read is served (#6108 row 5, campaign-service #549). Needs the campaign-service create
  * path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_PIXEL_LIST`, which follows campaign-service's own
  * `REDDIT_PIXEL_LIST_ENABLED`: campaign-service refuses the read while that is off. The caller also needs
@@ -907,6 +916,25 @@ export function canSetRedditVideo(): boolean {
  */
 export function canListRedditPixels(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditPixelList);
+}
+
+/**
+ * Whether a Reddit create may carry `allowComments`, `displayUrl` and `attributionWindow` (#7477, campaign-service #853,
+ * #859, #855). Each needs the campaign-service create path AND its own `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_*` flag, which
+ * follows campaign-service's own: campaign-service refuses the field while that is off, and the legacy creator ignores it.
+ */
+export function canSetRedditAllowComments(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditAllowComments);
+}
+
+/** @see canSetRedditAllowComments — `displayUrl`. */
+export function canSetRedditDisplayUrl(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditDisplayUrl);
+}
+
+/** @see canSetRedditAllowComments — `attributionWindow`. */
+export function canSetRedditAttributionWindow(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditAttributionWindow);
 }
 
 /**
@@ -1663,7 +1691,11 @@ export class CampaignServiceClient {
         redditAdPerVariantEnabled: canSetRedditAdPerVariant(),
         redditDemographicsEnabled: canSetRedditDemographics(),
         redditVideoEnabled: canSetRedditVideo(),
+        redditCarouselEnabled: canSetRedditCarousel(),
         redditPixelListEnabled: canListRedditPixels(),
+        redditAllowCommentsEnabled: canSetRedditAllowComments(),
+        redditDisplayUrlEnabled: canSetRedditDisplayUrl(),
+        redditAttributionWindowEnabled: canSetRedditAttributionWindow(),
         googleAssetUploadEnabled: canUseGoogleCreativeAssets(),
         metaCreativeEnabled: cutoverOwnsCreate(),
         metaAssetUploadEnabled: canUseMetaCreativeAssets(),
@@ -1786,7 +1818,11 @@ export class CampaignServiceClient {
       redditAdPerVariantEnabled: canSetRedditAdPerVariant(),
       redditDemographicsEnabled: canSetRedditDemographics(),
       redditVideoEnabled: canSetRedditVideo(),
+      redditCarouselEnabled: canSetRedditCarousel(),
       redditPixelListEnabled: canListRedditPixels(),
+      redditAllowCommentsEnabled: canSetRedditAllowComments(),
+      redditDisplayUrlEnabled: canSetRedditDisplayUrl(),
+      redditAttributionWindowEnabled: canSetRedditAttributionWindow(),
       googleAssetUploadEnabled: canUseGoogleCreativeAssets(),
       metaCreativeEnabled: cutoverOwnsCreate(),
       metaAssetUploadEnabled: canUseMetaCreativeAssets(),

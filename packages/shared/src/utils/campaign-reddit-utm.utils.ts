@@ -295,6 +295,22 @@ function goParseUrl(raw: string): GoUrl | null {
   return url;
 }
 
+/**
+ * What campaign-service checks a Reddit carousel card's destination on (#7481), read from Go's `url.Parse`: the scheme
+ * (lower case), `URL.Hostname()`, whether any user info is present (even an empty one, as in `https://@host`), and the
+ * raw query (the fragment already cut off). `null` where Go returns an error.
+ */
+export function goDestinationUrlParts(raw: string): { scheme: string; hostname: string; hasUser: boolean; rawQuery: string } | null {
+  const url = goParseUrl(toBytes(raw));
+  if (url === null) return null;
+  // `URL.Hostname`: the host without its port, and without the brackets of an IPv6 literal.
+  let hostname = url.host;
+  const colon = hostname.lastIndexOf(':');
+  if (colon >= 0 && validOptionalPort(hostname.slice(colon))) hostname = hostname.slice(0, colon);
+  if (hostname.startsWith('[') && hostname.endsWith(']')) hostname = hostname.slice(1, -1);
+  return { scheme: url.scheme, hostname, hasUser: url.user !== null, rawQuery: url.rawQuery };
+}
+
 /** `URL.String`. */
 function goUrlString(url: GoUrl): string {
   let out = url.scheme === '' ? '' : `${url.scheme}:`;

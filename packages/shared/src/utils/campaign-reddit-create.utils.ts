@@ -8,9 +8,11 @@ import { redditConversionEventRefusal } from './campaign-reddit-conversion-event
 import { redditCustomAudiencesRefusal } from './campaign-reddit-custom-audiences.utils';
 import { redditBudgetTypeRefusal, redditPlacementsRefusal } from './campaign-reddit-delivery.utils';
 import { redditDemographicsRefusal } from './campaign-reddit-demographics.utils';
+import { redditPostOptionsRefusal } from './campaign-reddit-post-options.utils';
 import { redditSubCountryGeoRefusal } from './campaign-reddit-subcountry-geo.utils';
 import { redditTargetingExclusionsRefusal } from './campaign-reddit-targeting-exclusions.utils';
 import { redditVideoRefusal } from './campaign-reddit-video.utils';
+import { redditCarouselRefusal } from './campaign-reddit-carousel.utils';
 
 const BIDDING_FIELD = 'redditConfig.bidding';
 const IMAGE_ASSET_FIELD = 'redditConfig.imageAssetId';
@@ -65,8 +67,8 @@ function redditConversionPixelRefusal(raw: unknown, enabled: boolean): RedditCon
  * Why the create route refuses `redditConfig`, or `null` (#6108 rows 1-3 and 5-9, plus the older bidding, uploaded image
  * and per-campaign pixel checks): each feature refused, never dropped, while this deployment cannot send it, and held to
  * campaign-service's rules, in its PreflightCreate order (bidding and its target cost or cost cap, conversion event, custom audiences, exclusions,
- * sub-country geo, placements, gender/languages/dayparting, budget type, video, uploaded image, one ad per variant). The
- * pixel comes last: campaign-service does not pre-check it. The first refusal wins.
+ * sub-country geo, placements, gender/languages/dayparting, budget type, video, carousel, uploaded image, one ad per variant, then
+ * the comments, display URL and attribution window, #7477). The pixel comes last: campaign-service does not pre-check it. The first refusal wins.
  *
  * Only for a create that selects `reddit-ads`: campaign-service pre-checks and dispatches only the selected platforms, so
  * a `redditConfig` beside other platforms is never read there, and a Reddit draft must never block another platform's
@@ -85,8 +87,10 @@ export function redditCreateConfigRefusal(platforms: readonly unknown[], raw: un
     redditDemographicsRefusal(raw, can.demographics) ??
     redditBudgetTypeRefusal(raw, can.budgetType) ??
     redditVideoRefusal(raw, can.video, can.adPerVariant) ??
+    redditCarouselRefusal(raw, can.carousel, can.adPerVariant) ??
     redditImageAssetRefusal(raw, can.imageAsset) ??
     redditAdPerVariantRefusal(raw, can.adPerVariant) ??
+    redditPostOptionsRefusal(raw, can) ??
     redditConversionPixelRefusal(raw, can.conversionPixel)
   );
 }

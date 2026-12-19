@@ -511,6 +511,18 @@ export enum ServerFeatureFlag {
   CampaignServiceRedditVideo = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_VIDEO',
 
   /**
+   * Reddit carousel posts (#7481, linuxfoundation/lfx-v2-campaign-service#661): a create may carry
+   * `redditConfig.carouselCards`, 2 to 6 cards each naming a stored PNG or JPEG of the brief, a headline and a destination.
+   *
+   * A CAPABILITY flag of the Bidding kind: REQUIRES campaign-service DEPLOYED with `REDDIT_CAROUSEL_ENABLED` on, since it
+   * refuses the field with a 400 otherwise. Reddit fetches each card's image from a signed URL, so `canSetRedditCarousel`
+   * also needs `CampaignServiceRedditAssets`. Off (the default), the create route refuses the field, never drops it. On,
+   * it refuses what campaign-service would (`redditCarouselRefusal`). Request fields only, so flipping it back strands
+   * nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceRedditCarousel = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CAROUSEL',
+
+  /**
    * Reddit pixel list (#6108 row 5, linuxfoundation/lfx-v2-campaign-service#549): answer
    * `GET /api/campaigns/reddit/pixels` (404 while off), the conversion pixels on the Reddit ad account a create uses, so a
    * picker can fill the existing `redditConfig.conversionPixelId`. Choosing a pixel stays gated by
@@ -523,6 +535,32 @@ export enum ServerFeatureFlag {
    * values as the flags above.
    */
   CampaignServiceRedditPixelList = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_PIXEL_LIST',
+
+  /**
+   * Reddit results by ad group and by ad on the Monitor (#7494, linuxfoundation/lfx-v2-campaign-service#890): the
+   * Reddit audience panel offers an "Ad groups and ads" set, read as `dimensions=ad_group&dimensions=ad`.
+   *
+   * A CAPABILITY flag: REQUIRES campaign-service DEPLOYED with `REDDIT_AUDIENCE_AD_DIMENSIONS_ENABLED` on, which answers
+   * both with a 400 otherwise. Off (the default), the panel does not offer the set and the audience route refuses either
+   * dimension before any round trip. A read only, so flipping it back strands nothing. Same accepted values as the flags
+   * above.
+   */
+  CampaignServiceRedditAdResults = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_RESULTS',
+
+  /**
+   * Reddit post options (#7477, linuxfoundation/lfx-v2-campaign-service#853, #859, #855): accept
+   * `redditConfig.allowComments` (comments on the authored post), `redditConfig.displayUrl` (the URL shown in place of the
+   * destination) and `redditConfig.attributionWindow` (the conversions attribution window), one flag each.
+   *
+   * CAPABILITY flags of the Bidding kind: each REQUIRES campaign-service DEPLOYED with its own `REDDIT_ALLOW_COMMENTS_ENABLED`,
+   * `REDDIT_DISPLAY_URL_ENABLED` or `REDDIT_ATTRIBUTION_WINDOW_ENABLED` on, since campaign-service refuses the field with a
+   * 400 otherwise, and is only meaningful on the campaign-service create path (`cutoverOwnsCreate`): the legacy creator
+   * ignores them. Off (the default), the create route refuses the field with a 400, never dropping it. Request fields
+   * only, so flipping one back strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceRedditAllowComments = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ALLOW_COMMENTS',
+  CampaignServiceRedditDisplayUrl = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_DISPLAY_URL',
+  CampaignServiceRedditAttributionWindow = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ATTRIBUTION_WINDOW',
 
   /**
    * Offers a stored-image LIBRARY in each Google creative image slot — upload an image into the

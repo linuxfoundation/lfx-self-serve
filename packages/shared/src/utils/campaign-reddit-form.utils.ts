@@ -188,11 +188,14 @@ export function redditCreateRefusal(input: RedditCreateRefusalInput): string | n
   // No usable geo at all: the request would carry [''], which Reddit cannot target and the preview does not show.
   if (input.geoTargetCount === 0) return 'Reddit Ads: add a location, or a country code.';
   // Video Views with no usable goal: both creators refuse it before anything is created, which would arrive as a dead job.
+  // A kept carousel first: on Video Views a goal or a post would not make it sendable (#7481).
+  if (input.carouselRefusal) return `Reddit Ads: ${input.carouselRefusal}`;
   if (input.videoGoalError !== null) return 'Reddit Ads: fix the Video Views goal.';
   // Video Views without a post would build an image-post ad or no ad, never a video view.
   if (input.videoPostError !== null) return 'Reddit Ads: Video Views needs a video post.';
   // A stored video post that cannot go out (`redditVideoPostCreateRefusal`, #6108 row 8): an incomplete pair, a stale pick, or an image beside it.
   if (input.videoAssetRefusal !== null) return `Reddit Ads: ${input.videoAssetRefusal}`;
+  // A carousel that cannot go out (`redditCarouselCreateRefusal`, #7481): a card without an image, headline or link, a stale pick, or a post beside it.
   // No post and no image: the campaign and ad group would be created with no ad, so nothing serves (#6877).
   // An image is named only where its control is offered, as `redditNoAdWarning` names it.
   if (input.noAdWarning !== null)
@@ -220,6 +223,8 @@ export function redditCreateRefusal(input: RedditCreateRefusalInput): string | n
   // Gender, languages and schedule campaign-service would refuse (`redditDemographicsDraftRefusal`, #6108 row 9), after
   // the placements as campaign-service checks them.
   if (input.demographicsRefusal !== null) return `Reddit Ads: ${input.demographicsRefusal}`;
+  // A display URL campaign-service would refuse, or one off the registration URL's domain (`redditPostOptionsDraftRefusal`, #7477).
+  if (input.postOptionsRefusal !== null) return `Reddit Ads: ${input.postOptionsRefusal}`;
   // Variants campaign-service would refuse while each becomes its own ad (`redditAdPerVariantRefusal`, #6108 row 6).
   if (input.variantsRefusal !== null) return `Reddit Ads: ${input.variantsRefusal}`;
   return null;

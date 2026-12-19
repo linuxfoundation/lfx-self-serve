@@ -1314,12 +1314,18 @@ export class CampaignsComponent {
   protected readonly briefCampaignsRedditPlacementsEnabled = signal<boolean | null>(null);
   protected readonly briefCampaignsRedditBudgetTypeEnabled = signal<boolean | null>(null);
   protected readonly briefCampaignsRedditPixelListEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.redditAllowCommentsEnabled`, `redditDisplayUrlEnabled` and `redditAttributionWindowEnabled` (#7477): the Reddit post options. */
+  protected readonly briefCampaignsRedditAllowCommentsEnabled = signal<boolean | null>(null);
+  protected readonly briefCampaignsRedditDisplayUrlEnabled = signal<boolean | null>(null);
+  protected readonly briefCampaignsRedditAttributionWindowEnabled = signal<boolean | null>(null);
   /** `CampaignListResult.redditAdPerVariantEnabled` (#6108 row 6): whether the Reddit variants' headlines are editable, one ad each. */
   protected readonly briefCampaignsRedditAdPerVariantEnabled = signal<boolean | null>(null);
   /** `CampaignListResult.redditTargetingResolutionEnabled` (#6108 row 4): whether the Reddit subreddits and interests are editable. */
   protected readonly briefCampaignsRedditTargetingResolutionEnabled = signal<boolean | null>(null);
   /** `CampaignListResult.redditVideoEnabled` (#6108 row 8): whether a Reddit create may author a video post from stored assets. */
   protected readonly briefCampaignsRedditVideoEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.redditCarouselEnabled` (#7481): whether a Reddit create may author a carousel post; `null` until answered. */
+  protected readonly briefCampaignsRedditCarouselEnabled = signal<boolean | null>(null);
   /** The Meta call to action, conversion event and optimization goal (#5934), one capability each, read and cleared like the capabilities above. */
   protected readonly briefCampaignsMetaCallToActionEnabled = signal<boolean | null>(null);
   /** Meta lead forms (#5940) — `CampaignListResult.metaLeadFormsEnabled`: whether THIS caller may create a lead ad. */
@@ -4051,9 +4057,13 @@ export class CampaignsComponent {
         this.briefCampaignsRedditPlacementsEnabled.set(null);
         this.briefCampaignsRedditBudgetTypeEnabled.set(null);
         this.briefCampaignsRedditPixelListEnabled.set(null);
+        this.briefCampaignsRedditAllowCommentsEnabled.set(null);
+        this.briefCampaignsRedditDisplayUrlEnabled.set(null);
+        this.briefCampaignsRedditAttributionWindowEnabled.set(null);
         this.briefCampaignsRedditAdPerVariantEnabled.set(null);
         this.briefCampaignsRedditTargetingResolutionEnabled.set(null);
         this.briefCampaignsRedditVideoEnabled.set(null);
+        this.briefCampaignsRedditCarouselEnabled.set(null);
         this.briefCampaignsGoogleAudienceSegmentsEnabled.set(null);
         this.briefCampaignsGoogleConversionActionsEnabled.set(null);
         this.briefCampaignsGoogleDemandGenAudienceEnabled.set(null);
@@ -7423,9 +7433,13 @@ export class CampaignsComponent {
           this.briefCampaignsRedditPlacementsEnabled.set(result.redditPlacementsEnabled ?? null);
           this.briefCampaignsRedditBudgetTypeEnabled.set(result.redditBudgetTypeEnabled ?? null);
           this.briefCampaignsRedditPixelListEnabled.set(result.redditPixelListEnabled ?? null);
+          this.briefCampaignsRedditAllowCommentsEnabled.set(result.redditAllowCommentsEnabled ?? null);
+          this.briefCampaignsRedditDisplayUrlEnabled.set(result.redditDisplayUrlEnabled ?? null);
+          this.briefCampaignsRedditAttributionWindowEnabled.set(result.redditAttributionWindowEnabled ?? null);
           this.briefCampaignsRedditAdPerVariantEnabled.set(result.redditAdPerVariantEnabled ?? null);
           this.briefCampaignsRedditTargetingResolutionEnabled.set(result.redditTargetingResolutionEnabled ?? null);
           this.briefCampaignsRedditVideoEnabled.set(result.redditVideoEnabled ?? null);
+          this.briefCampaignsRedditCarouselEnabled.set(result.redditCarouselEnabled ?? null);
           this.briefCampaignsGoogleAudienceSegmentsEnabled.set(result.googleAudienceSegmentsEnabled);
           this.briefCampaignsGoogleConversionActionsEnabled.set(result.googleConversionActionsEnabled ?? null);
           this.briefCampaignsGoogleDemandGenAudienceEnabled.set(result.googleDemandGenAudienceEnabled ?? null);
@@ -7511,9 +7525,13 @@ export class CampaignsComponent {
           this.briefCampaignsRedditPlacementsEnabled.set(null);
           this.briefCampaignsRedditBudgetTypeEnabled.set(null);
           this.briefCampaignsRedditPixelListEnabled.set(null);
+          this.briefCampaignsRedditAllowCommentsEnabled.set(null);
+          this.briefCampaignsRedditDisplayUrlEnabled.set(null);
+          this.briefCampaignsRedditAttributionWindowEnabled.set(null);
           this.briefCampaignsRedditAdPerVariantEnabled.set(null);
           this.briefCampaignsRedditTargetingResolutionEnabled.set(null);
           this.briefCampaignsRedditVideoEnabled.set(null);
+          this.briefCampaignsRedditCarouselEnabled.set(null);
           this.briefCampaignsGoogleAudienceSegmentsEnabled.set(null);
           this.briefCampaignsGoogleConversionActionsEnabled.set(null);
           this.briefCampaignsGoogleDemandGenAudienceEnabled.set(null);
@@ -7644,9 +7662,13 @@ export class CampaignsComponent {
       this.briefCampaignsRedditPlacementsEnabled.set(null);
       this.briefCampaignsRedditBudgetTypeEnabled.set(null);
       this.briefCampaignsRedditPixelListEnabled.set(null);
+      this.briefCampaignsRedditAllowCommentsEnabled.set(null);
+      this.briefCampaignsRedditDisplayUrlEnabled.set(null);
+      this.briefCampaignsRedditAttributionWindowEnabled.set(null);
       this.briefCampaignsRedditAdPerVariantEnabled.set(null);
       this.briefCampaignsRedditTargetingResolutionEnabled.set(null);
       this.briefCampaignsRedditVideoEnabled.set(null);
+      this.briefCampaignsRedditCarouselEnabled.set(null);
       this.briefCampaignsGoogleAudienceSegmentsEnabled.set(null);
       this.briefCampaignsGoogleConversionActionsEnabled.set(null);
       this.briefCampaignsGoogleDemandGenAudienceEnabled.set(null);
@@ -7747,9 +7769,13 @@ export class CampaignsComponent {
             this.briefCampaignsRedditPlacementsEnabled.set(result.redditPlacementsEnabled ?? null);
             this.briefCampaignsRedditBudgetTypeEnabled.set(result.redditBudgetTypeEnabled ?? null);
             this.briefCampaignsRedditPixelListEnabled.set(result.redditPixelListEnabled ?? null);
+            this.briefCampaignsRedditAllowCommentsEnabled.set(result.redditAllowCommentsEnabled ?? null);
+            this.briefCampaignsRedditDisplayUrlEnabled.set(result.redditDisplayUrlEnabled ?? null);
+            this.briefCampaignsRedditAttributionWindowEnabled.set(result.redditAttributionWindowEnabled ?? null);
             this.briefCampaignsRedditAdPerVariantEnabled.set(result.redditAdPerVariantEnabled ?? null);
             this.briefCampaignsRedditTargetingResolutionEnabled.set(result.redditTargetingResolutionEnabled ?? null);
             this.briefCampaignsRedditVideoEnabled.set(result.redditVideoEnabled ?? null);
+            this.briefCampaignsRedditCarouselEnabled.set(result.redditCarouselEnabled ?? null);
             this.briefCampaignsGoogleAudienceSegmentsEnabled.set(result.googleAudienceSegmentsEnabled);
             this.briefCampaignsGoogleConversionActionsEnabled.set(result.googleConversionActionsEnabled ?? null);
             this.briefCampaignsGoogleDemandGenAudienceEnabled.set(result.googleDemandGenAudienceEnabled ?? null);
@@ -7833,9 +7859,13 @@ export class CampaignsComponent {
             this.briefCampaignsRedditPlacementsEnabled.set(null);
             this.briefCampaignsRedditBudgetTypeEnabled.set(null);
             this.briefCampaignsRedditPixelListEnabled.set(null);
+            this.briefCampaignsRedditAllowCommentsEnabled.set(null);
+            this.briefCampaignsRedditDisplayUrlEnabled.set(null);
+            this.briefCampaignsRedditAttributionWindowEnabled.set(null);
             this.briefCampaignsRedditAdPerVariantEnabled.set(null);
             this.briefCampaignsRedditTargetingResolutionEnabled.set(null);
             this.briefCampaignsRedditVideoEnabled.set(null);
+            this.briefCampaignsRedditCarouselEnabled.set(null);
             this.briefCampaignsGoogleAudienceSegmentsEnabled.set(null);
             this.briefCampaignsGoogleConversionActionsEnabled.set(null);
             this.briefCampaignsGoogleDemandGenAudienceEnabled.set(null);

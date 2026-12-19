@@ -108,6 +108,7 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     microsoftGeoTargets: () => string[];
     redditVariants: () => unknown[];
     redditConversionPixelId: () => string;
+    redditPostOptions: () => { allowComments: boolean };
     redditImageUrl: () => string;
     redditCallToAction: () => string;
     redditNoAdWarning: () => string | null;
@@ -839,14 +840,22 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     for (const key of ['gender', 'languages', 'schedule']) expect(sent).not.toHaveProperty(key);
   });
 
-  // Reddit delivery choices and the pixel picker (#6108 row 5): the rules are in `campaign-reddit-delivery.utils.spec.ts`
-  // and `campaign-reddit-pixels.utils.spec.ts`; this tests the wiring.
-  it('carries delivery choices and a picked pixel through a tab round-trip and into the request', async () => {
+  // Reddit delivery choices and the pixel picker (#6108 row 5), and the post options (#7477): the rules are in
+  // `campaign-reddit-delivery.utils.spec.ts`, `campaign-reddit-pixels.utils.spec.ts` and
+  // `campaign-reddit-post-options.utils.spec.ts`; this tests the wiring.
+  it('carries delivery choices, post options and a picked pixel through a tab round-trip and into the request', async () => {
     const mountWithDelivery = async (
       draft: CampaignImplementationDraft | null
     ): Promise<{ fixture: ComponentFixture<ImplementationTabComponent>; latest: () => CampaignImplementationDraft | null }> => {
       const mounted = await mountWithPixel(draft, true);
-      for (const name of ['redditPlacementsEnabled', 'redditBudgetTypeEnabled', 'redditPixelListEnabled']) mounted.fixture.componentRef.setInput(name, true);
+      for (const name of [
+        'redditPlacementsEnabled',
+        'redditBudgetTypeEnabled',
+        'redditPixelListEnabled',
+        'redditAllowCommentsEnabled',
+        'redditAttributionWindowEnabled',
+      ])
+        mounted.fixture.componentRef.setInput(name, true);
       at(mounted.fixture).selectedPlatforms.set(['reddit-ads']);
       mounted.fixture.detectChanges();
       await mounted.fixture.whenStable();
@@ -856,13 +865,19 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     const first = await mountWithDelivery(null);
     first.fixture.debugElement.query(By.css('lfx-reddit-delivery')).triggerEventHandler('deliveryChange', delivery);
     first.fixture.debugElement.query(By.css('lfx-reddit-pixel-picker')).triggerEventHandler('pixelIdChange', 't2_sitepixel');
+    const postOptions = { allowComments: true, displayUrl: '', attributionWindow: 'SEVEN_DAY_CLICKS' };
+    first.fixture.debugElement.query(By.css('lfx-reddit-post-options')).triggerEventHandler('postOptionsChange', postOptions);
     first.fixture.detectChanges();
     expect(first.fixture.nativeElement.querySelector('label[for="reddit-budget"]')?.textContent).toContain('daily');
     const draft = first.latest();
     first.fixture.destroy();
 
     const second = await mountWithDelivery(draft);
-    expect(submitReddit(second.fixture)).toMatchObject({ ...delivery, conversionPixelId: 't2_sitepixel' });
+    const sent = submitReddit(second.fixture);
+    expect(sent).toMatchObject({ ...delivery, conversionPixelId: 't2_sitepixel', attributionWindow: 'SEVEN_DAY_CLICKS' });
+    // `submitReddit` adds a post URL, whose post LFX does not author, so the restored comments choice is kept but not sent.
+    expect(at(second.fixture).redditPostOptions().allowComments).toBe(true);
+    expect(sent).not.toHaveProperty('allowComments');
   });
 
   // Editable Reddit ad variants (#6108 row 6): the rules are in `campaign-reddit-ad-variants.utils.spec.ts`; this tests the
@@ -909,7 +924,7 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
         videos: [{ id: VIDEO, byteSize: 4096, checksum: 'ab'.repeat(32) }],
         documents: [],
       });
-    Object.assign(TestBed.inject(CampaignService), { creativeVideoDeleting: () => null, listCreativeAssets });
+    Object.assign(TestBed.inject(CampaignService), { creativeVideoDeleting: () => null, listCreativeAssets, creativeAssetUploadQueue: () => [] });
     const mountWithVideo = async (draft: CampaignImplementationDraft | null, enabled: boolean) => {
       const mounted = await mount(draft);
       mounted.fixture.componentRef.setInput('briefPersistence', { status: 'saved', briefId: 'b-1', message: null, approved: true });
@@ -947,6 +962,67 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     const off = (await mountWithVideo(draft, false)).fixture;
     expect(off.nativeElement.querySelector('lfx-reddit-video-post')).toBeNull();
     expect(submitReddit(off)).not.toHaveProperty('videoAssetId');
+  });
+
+  // A Reddit carousel (#7481): the rules are in `campaign-reddit-carousel.utils.spec.ts`; this tests the wiring, driven
+  // through the editor's binding so a handler that never emits fails here.
+  it('carries a carousel through a tab round-trip into the request, and holds Create on kept cards once the capability is off', async () => {
+    const IMG1 = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
+    const IMG2 = '6ba7b810-9dad-11d1-80b4-00c04fd430c8';
+    const listCreativeAssets = () =>
+      of({
+        assets: [IMG1, IMG2].map((id) => ({ id, mimeType: 'image/png', byteSize: 2048, checksum: 'cd'.repeat(32) })),
+        videos: [],
+        documents: [],
+      });
+    Object.assign(TestBed.inject(CampaignService), { creativeVideoDeleting: () => null, listCreativeAssets, creativeAssetUploadQueue: () => [] });
+    const mountWithCarousel = async (draft: CampaignImplementationDraft | null, enabled: boolean) => {
+      const mounted = await mount(draft);
+      mounted.fixture.componentRef.setInput('briefPersistence', { status: 'saved', briefId: 'b-1', message: null, approved: true });
+      mounted.fixture.componentRef.setInput('redditCreativeEnabled', true);
+      mounted.fixture.componentRef.setInput('redditCarouselEnabled', enabled);
+      at(mounted.fixture).selectedPlatforms.set(['reddit-ads']);
+      mounted.fixture.detectChanges();
+      await mounted.fixture.whenStable();
+      return mounted;
+    };
+    const card = (key: string, imageAssetId: string) => ({
+      key,
+      imageAssetId,
+      imageAssetBriefId: 'b-1',
+      headline: 'Join us',
+      destinationUrl: 'https://example.com/a',
+    });
+    const cards = [card('card-1', IMG1), card('card-2', IMG2)];
+
+    const first = await mountWithCarousel(null, true);
+    expect(first.latest()).not.toHaveProperty('redditCarouselCards');
+    first.fixture.debugElement.query(By.css('lfx-reddit-carousel-editor')).triggerEventHandler('cardsChange', cards);
+    const draft = first.latest();
+    expect(draft).toMatchObject({ redditCarouselCards: cards });
+    first.fixture.destroy();
+
+    const second = await mountWithCarousel(draft, true);
+    expect(submitReddit(second.fixture, false)).toMatchObject({
+      carouselCards: [
+        { imageAssetId: IMG1, headline: 'Join us', destinationUrl: 'https://example.com/a' },
+        { imageAssetId: IMG2, headline: 'Join us', destinationUrl: 'https://example.com/a' },
+      ],
+      variants: [{ headline: 'Brief reddit headline' }],
+    });
+    second.fixture.destroy();
+    createCampaign.mockClear();
+
+    const off = (await mountWithCarousel(draft, false)).fixture;
+    expect(off.nativeElement.querySelector('lfx-reddit-carousel-editor')).toBeNull();
+    // The kept cards hold Create (it would drop them) until the operator removes the carousel.
+    at(off).selectedPlatforms.set(['reddit-ads']);
+    makeSubmittable(off, true);
+    off.detectChanges();
+    at(off).submit();
+    expect(createCampaign).not.toHaveBeenCalled();
+    off.debugElement.query(By.css('[data-testid="implementation-reddit-carousel-remove"]')).triggerEventHandler('onClick');
+    expect(submitReddit(off)).not.toHaveProperty('carouselCards');
   });
 
   // === The other platforms on the same live brief switch (#4624) ===

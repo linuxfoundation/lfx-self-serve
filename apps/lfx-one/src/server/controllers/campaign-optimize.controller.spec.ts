@@ -6,7 +6,7 @@ import { EventEmitter } from 'node:events';
 import type { NextFunction, Request, Response } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { MAX_KEYWORD_TARGETING_REMOVALS } from '@lfx-one/shared/constants';
+import { CAMPAIGN_AUDIENCE_NOT_ENABLED_CODE, MAX_KEYWORD_TARGETING_REMOVALS } from '@lfx-one/shared/constants';
 
 import { ResourceNotFoundError, ServiceValidationError } from '../errors';
 
@@ -138,6 +138,18 @@ describe('CampaignOptimizeController.getPlatformAudience', () => {
     expect(getPlatformAudience).toHaveBeenCalledWith(expect.anything(), 'tlf', 'reddit-ads', undefined, ['placement', 'dma']);
   });
 
+  it('reads Reddit results by ad group and by ad only while the flag is on, and says which (#7494)', async () => {
+    getPlatformAudience.mockResolvedValue({ window: 'last_30_days', buckets: [], bucket_count: 0 });
+    await controller.getPlatformAudience(buildReq({ query: { project: 'tlf' } }), res, next, 'reddit-ads');
+    expect(res.json).toHaveBeenLastCalledWith(expect.objectContaining({ adResultsEnabled: false }));
+
+    isServerFeatureEnabled.mockImplementation((flag) => flag === ServerFeatureFlag.CampaignServiceRedditAdResults);
+    await controller.getPlatformAudience(buildReq({ query: { project: 'tlf', dimensions: ['ad_group', 'ad'] } }), res, next, 'reddit-ads');
+    expect(getPlatformAudience).toHaveBeenLastCalledWith(expect.anything(), 'tlf', 'reddit-ads', undefined, ['ad_group', 'ad']);
+    expect(res.json).toHaveBeenLastCalledWith(expect.objectContaining({ adResultsEnabled: true }));
+    expect(next).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['an unknown Reddit breakdown', 'reddit-ads', 'age'],
     ['dimensions on a platform without them', 'meta-ads', 'placement'],
@@ -145,6 +157,13 @@ describe('CampaignOptimizeController.getPlatformAudience', () => {
     await controller.getPlatformAudience(buildReq({ query: { project: 'tlf', dimensions } }), res, next, platform);
 
     expectFieldError(next, 'dimensions');
+    expect(getPlatformAudience).not.toHaveBeenCalled();
+  });
+
+  it('refuses Reddit ad results while the flag is off as not enabled, the code the panel words as such (#7494)', async () => {
+    await controller.getPlatformAudience(buildReq({ query: { project: 'tlf', dimensions: 'ad' } }), res, next, 'reddit-ads');
+
+    expect(vi.mocked(next).mock.calls[0][0]).toMatchObject({ statusCode: 400, code: CAMPAIGN_AUDIENCE_NOT_ENABLED_CODE });
     expect(getPlatformAudience).not.toHaveBeenCalled();
   });
 
