@@ -1312,6 +1312,10 @@ export class CampaignsComponent {
   protected readonly briefCampaignsRedditPlacementsEnabled = signal<boolean | null>(null);
   protected readonly briefCampaignsRedditBudgetTypeEnabled = signal<boolean | null>(null);
   protected readonly briefCampaignsRedditPixelListEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.redditAllowCommentsEnabled`, `redditDisplayUrlEnabled` and `redditAttributionWindowEnabled` (#7477): the Reddit post options. */
+  protected readonly briefCampaignsRedditAllowCommentsEnabled = signal<boolean | null>(null);
+  protected readonly briefCampaignsRedditDisplayUrlEnabled = signal<boolean | null>(null);
+  protected readonly briefCampaignsRedditAttributionWindowEnabled = signal<boolean | null>(null);
   /** `CampaignListResult.redditAdPerVariantEnabled` (#6108 row 6): whether the Reddit variants' headlines are editable, one ad each. */
   protected readonly briefCampaignsRedditAdPerVariantEnabled = signal<boolean | null>(null);
   /** `CampaignListResult.redditTargetingResolutionEnabled` (#6108 row 4): whether the Reddit subreddits and interests are editable. */
@@ -4048,6 +4052,9 @@ export class CampaignsComponent {
         this.briefCampaignsRedditPlacementsEnabled.set(null);
         this.briefCampaignsRedditBudgetTypeEnabled.set(null);
         this.briefCampaignsRedditPixelListEnabled.set(null);
+        this.briefCampaignsRedditAllowCommentsEnabled.set(null);
+        this.briefCampaignsRedditDisplayUrlEnabled.set(null);
+        this.briefCampaignsRedditAttributionWindowEnabled.set(null);
         this.briefCampaignsRedditAdPerVariantEnabled.set(null);
         this.briefCampaignsRedditTargetingResolutionEnabled.set(null);
         this.briefCampaignsRedditVideoEnabled.set(null);
@@ -7419,6 +7426,9 @@ export class CampaignsComponent {
           this.briefCampaignsRedditPlacementsEnabled.set(result.redditPlacementsEnabled ?? null);
           this.briefCampaignsRedditBudgetTypeEnabled.set(result.redditBudgetTypeEnabled ?? null);
           this.briefCampaignsRedditPixelListEnabled.set(result.redditPixelListEnabled ?? null);
+          this.briefCampaignsRedditAllowCommentsEnabled.set(result.redditAllowCommentsEnabled ?? null);
+          this.briefCampaignsRedditDisplayUrlEnabled.set(result.redditDisplayUrlEnabled ?? null);
+          this.briefCampaignsRedditAttributionWindowEnabled.set(result.redditAttributionWindowEnabled ?? null);
           this.briefCampaignsRedditAdPerVariantEnabled.set(result.redditAdPerVariantEnabled ?? null);
           this.briefCampaignsRedditTargetingResolutionEnabled.set(result.redditTargetingResolutionEnabled ?? null);
           this.briefCampaignsRedditVideoEnabled.set(result.redditVideoEnabled ?? null);
@@ -7506,6 +7516,9 @@ export class CampaignsComponent {
           this.briefCampaignsRedditPlacementsEnabled.set(null);
           this.briefCampaignsRedditBudgetTypeEnabled.set(null);
           this.briefCampaignsRedditPixelListEnabled.set(null);
+          this.briefCampaignsRedditAllowCommentsEnabled.set(null);
+          this.briefCampaignsRedditDisplayUrlEnabled.set(null);
+          this.briefCampaignsRedditAttributionWindowEnabled.set(null);
           this.briefCampaignsRedditAdPerVariantEnabled.set(null);
           this.briefCampaignsRedditTargetingResolutionEnabled.set(null);
           this.briefCampaignsRedditVideoEnabled.set(null);
@@ -7638,6 +7651,9 @@ export class CampaignsComponent {
       this.briefCampaignsRedditPlacementsEnabled.set(null);
       this.briefCampaignsRedditBudgetTypeEnabled.set(null);
       this.briefCampaignsRedditPixelListEnabled.set(null);
+      this.briefCampaignsRedditAllowCommentsEnabled.set(null);
+      this.briefCampaignsRedditDisplayUrlEnabled.set(null);
+      this.briefCampaignsRedditAttributionWindowEnabled.set(null);
       this.briefCampaignsRedditAdPerVariantEnabled.set(null);
       this.briefCampaignsRedditTargetingResolutionEnabled.set(null);
       this.briefCampaignsRedditVideoEnabled.set(null);
@@ -7740,6 +7756,9 @@ export class CampaignsComponent {
             this.briefCampaignsRedditPlacementsEnabled.set(result.redditPlacementsEnabled ?? null);
             this.briefCampaignsRedditBudgetTypeEnabled.set(result.redditBudgetTypeEnabled ?? null);
             this.briefCampaignsRedditPixelListEnabled.set(result.redditPixelListEnabled ?? null);
+            this.briefCampaignsRedditAllowCommentsEnabled.set(result.redditAllowCommentsEnabled ?? null);
+            this.briefCampaignsRedditDisplayUrlEnabled.set(result.redditDisplayUrlEnabled ?? null);
+            this.briefCampaignsRedditAttributionWindowEnabled.set(result.redditAttributionWindowEnabled ?? null);
             this.briefCampaignsRedditAdPerVariantEnabled.set(result.redditAdPerVariantEnabled ?? null);
             this.briefCampaignsRedditTargetingResolutionEnabled.set(result.redditTargetingResolutionEnabled ?? null);
             this.briefCampaignsRedditVideoEnabled.set(result.redditVideoEnabled ?? null);
@@ -7825,6 +7844,9 @@ export class CampaignsComponent {
             this.briefCampaignsRedditPlacementsEnabled.set(null);
             this.briefCampaignsRedditBudgetTypeEnabled.set(null);
             this.briefCampaignsRedditPixelListEnabled.set(null);
+            this.briefCampaignsRedditAllowCommentsEnabled.set(null);
+            this.briefCampaignsRedditDisplayUrlEnabled.set(null);
+            this.briefCampaignsRedditAttributionWindowEnabled.set(null);
             this.briefCampaignsRedditAdPerVariantEnabled.set(null);
             this.briefCampaignsRedditTargetingResolutionEnabled.set(null);
             this.briefCampaignsRedditVideoEnabled.set(null);

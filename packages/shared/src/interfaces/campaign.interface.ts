@@ -46,6 +46,7 @@ import type {
   META_AD_FORMATS,
   MICROSOFT_KEYWORDS_WINDOWS,
   MONITOR_DATE_RANGE_OPTIONS,
+  REDDIT_ATTRIBUTION_WINDOWS,
   REDDIT_BUDGET_TYPES,
   REDDIT_CALL_TO_ACTIONS,
   REDDIT_CONVERSION_EVENTS,
@@ -939,6 +940,8 @@ export interface RedditCreateRefusalInput {
   deliveryRefusal: string | null;
   /** Why the gender, languages or schedule cannot be sent yet (`redditDemographicsBlock`, #6108 row 9), or `null`. */
   demographicsBlock: string | null;
+  /** Why the display URL would be refused: a shape campaign-service rejects, or off the registration URL's domain (`redditPostOptionsDraftRefusal`, #7477); else `null`. */
+  postOptionsRefusal: string | null;
   /** Why the gender, languages or schedule break campaign-service's rules (`redditDemographicsDraftRefusal`, #6108 row 9), or `null`. */
   demographicsRefusal: string | null;
   /** Why the variants break campaign-service's one ad per variant rules (`redditAdPerVariantRefusal`), or `null`. */
@@ -1036,6 +1039,9 @@ export interface RedditCreateConfigCapabilities {
   imageAsset: boolean;
   adPerVariant: boolean;
   conversionPixel: boolean;
+  allowComments: boolean;
+  displayUrl: boolean;
+  attributionWindow: boolean;
 }
 
 /** The three inputs needed to author a promoted post, once a creator has decided to author one. */
@@ -2271,6 +2277,11 @@ export interface CampaignImplementationDraft {
   redditPlacements?: RedditPlacement[];
   redditPlatforms?: RedditDevicePlatform[];
   redditExpandTargeting?: boolean;
+  /**
+   * The Reddit comments, display URL and attribution window (#7477), carried only once one differs from its default and
+   * kept whatever the capabilities say; only the request is gated on them.
+   */
+  redditPostOptions?: RedditPostOptionsDraft;
   /**
    * The Meta ad image, on the same terms as the Reddit image fields above: a pasted URL, or an
    * upload made for ONE brief (its asset id, file name and brief), plus an upload still in flight
@@ -4200,6 +4211,24 @@ export interface RedditCampaignCreateRequest {
    */
   budgetType?: RedditBudgetType;
   /**
+   * Whether people may comment on the post the service authors for the ad (#7477, campaign-service #853); omitted is off.
+   * Never beside `postUrl`. Only while `CampaignListResult.redditAllowCommentsEnabled`: the create route refuses it
+   * otherwise, `false` included (`redditPostOptionsRefusal`).
+   */
+  allowComments?: boolean;
+  /**
+   * The URL Reddit shows in place of the destination on the authored post (#7477, campaign-service #859): absolute http(s),
+   * no credentials, on the registration URL's domain. Never beside `postUrl`. Only while
+   * `CampaignListResult.redditDisplayUrlEnabled` (`redditPostOptionsRefusal`).
+   */
+  displayUrl?: string;
+  /**
+   * The conversions objective's attribution window (#7477, campaign-service #855); omitted is
+   * `SEVEN_DAY_CLICKS_ONE_DAY_VIEW`, and Reddit does not let it change after publish. Only while
+   * `CampaignListResult.redditAttributionWindowEnabled` (`redditPostOptionsRefusal`).
+   */
+  attributionWindow?: RedditAttributionWindow;
+  /**
    * Gender, language and dayparting targeting (#6108 row 9, campaign-service #549). `gender` omitted is every gender;
    * `languages` omitted or empty is every language; `schedule` omitted or empty is any time, and otherwise replaces every
    * ad group's schedule (at most `REDDIT_MAX_SCHEDULE_WINDOWS` windows, in the campaign's time zone). Only while
@@ -5072,6 +5101,7 @@ export type RedditDraftSnapshot = Pick<
   | 'redditPlacements'
   | 'redditPlatforms'
   | 'redditExpandTargeting'
+  | 'redditPostOptions'
 >;
 
 /** The Reddit values `redditDraftFields` snapshots into the draft (#5980): the typed fields, the pixel and the image upload slot. */
@@ -5108,6 +5138,8 @@ export interface RedditDraftState {
   /** The target countries once the operator edited them (#7423), else `null`: unedited countries stay the brief's, out of the draft. */
   editedGeoTargets: string[] | null;
   delivery: RedditDeliveryDraft;
+  /** The comments, display URL and attribution window (#7477), kept whatever the capabilities say. */
+  postOptions: RedditPostOptionsDraft;
   /** The ad variants once the operator edited them (#6108 row 6), else `null`: unedited variants stay the brief's, out of the draft. */
   editedVariants: RedditAdVariant[] | null;
 }
@@ -5145,6 +5177,8 @@ export interface RedditDraftRestore {
   editedGeoTargets?: string[];
   /** The budget type, placements, devices and expansion; absent when the draft carries none of them. */
   delivery?: RedditDeliveryDraft;
+  /** The comments, display URL and attribution window (#7477); absent when the draft carries none. */
+  postOptions?: RedditPostOptionsDraft;
   /** The ad variants as edited, set over the brief's seed; absent when the draft carries none. */
   editedVariants?: RedditAdVariant[];
 }
@@ -5176,6 +5210,8 @@ export interface RedditBriefReset extends RedditBriefSeed {
   /** No target cost or cost cap (D11). */
   bidStrategy: RedditBidStrategyDraft;
   delivery: RedditDeliveryDraft;
+  /** Comments off, no display URL, Reddit's default attribution window (#7477). */
+  postOptions: RedditPostOptionsDraft;
   budgetUsd: number;
 }
 
@@ -5361,6 +5397,39 @@ export interface RedditDeliveryCapabilities {
   /** `CampaignListResult.redditBudgetTypeEnabled`: the budget type. */
   budgetType: boolean | null;
 }
+
+/** A Reddit attribution window (`REDDIT_ATTRIBUTION_WINDOWS`, #7477). */
+export type RedditAttributionWindow = (typeof REDDIT_ATTRIBUTION_WINDOWS)[number];
+
+/** The Reddit post options as the Implement tab holds them (#7477). Every value is campaign-service's default until changed. */
+export interface RedditPostOptionsDraft {
+  allowComments: boolean;
+  displayUrl: string;
+  attributionWindow: RedditAttributionWindow;
+}
+
+/** The three capabilities the Reddit post options answer to (#7477); `null` is unanswered, read as no. */
+export interface RedditPostOptionsCapabilities {
+  allowComments: boolean | null;
+  displayUrl: boolean | null;
+  attributionWindow: boolean | null;
+}
+
+/** What the Reddit post options depend on elsewhere in the Reddit section (#7477): the existing post, and the objective. */
+export interface RedditPostOptionsContext {
+  postUrl: string;
+  objective: RedditObjective;
+}
+
+/** Which Reddit post options the Implement tab offers (#7477, `redditPostOptionsOffered`). */
+export interface RedditPostOptionsOffered {
+  allowComments: boolean;
+  displayUrl: boolean;
+  attributionWindow: boolean;
+}
+
+/** The `redditConfig` keys a Reddit create carries for the post options (#7477); each omitted at its default. */
+export type RedditPostOptionsField = Pick<RedditCampaignCreateRequest, 'allowComments' | 'displayUrl' | 'attributionWindow'>;
 
 /** The `redditConfig` keys a Reddit create carries for the delivery choices (#6108 row 5); each omitted at its default. */
 export type RedditDeliveryField = Pick<RedditCampaignCreateRequest, 'placements' | 'platforms' | 'expandTargeting' | 'budgetType'>;
@@ -11428,6 +11497,15 @@ export interface CampaignListResult {
    * `redditConversionPixelEnabled`. Optional, so a BFF that predates it reads as unanswered.
    */
   redditPixelListEnabled?: boolean;
+  /**
+   * Whether a Reddit create may carry `redditConfig.allowComments`, `displayUrl` and `attributionWindow` (#7477): the
+   * campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ALLOW_COMMENTS`, `_DISPLAY_URL` and
+   * `_ATTRIBUTION_WINDOW`, which follow campaign-service's `REDDIT_ALLOW_COMMENTS_ENABLED`, `REDDIT_DISPLAY_URL_ENABLED` and
+   * `REDDIT_ATTRIBUTION_WINDOW_ENABLED`. Optional, so a BFF that predates them reads as unanswered.
+   */
+  redditAllowCommentsEnabled?: boolean;
+  redditDisplayUrlEnabled?: boolean;
+  redditAttributionWindowEnabled?: boolean;
   /**
    * Whether a Reddit create that authors its post makes one ad per variant (#6108 row 6): the campaign-service create path
    * AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_PER_VARIANT`, which follows campaign-service's own

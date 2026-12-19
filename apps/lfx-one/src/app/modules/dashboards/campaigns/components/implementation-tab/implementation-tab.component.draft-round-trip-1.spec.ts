@@ -108,6 +108,7 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     microsoftGeoTargets: () => string[];
     redditVariants: () => unknown[];
     redditConversionPixelId: () => string;
+    redditPostOptions: () => { allowComments: boolean };
     redditImageUrl: () => string;
     redditCallToAction: () => string;
     redditNoAdWarning: () => string | null;
@@ -839,14 +840,22 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     for (const key of ['gender', 'languages', 'schedule']) expect(sent).not.toHaveProperty(key);
   });
 
-  // Reddit delivery choices and the pixel picker (#6108 row 5): the rules are in `campaign-reddit-delivery.utils.spec.ts`
-  // and `campaign-reddit-pixels.utils.spec.ts`; this tests the wiring.
-  it('carries delivery choices and a picked pixel through a tab round-trip and into the request', async () => {
+  // Reddit delivery choices and the pixel picker (#6108 row 5), and the post options (#7477): the rules are in
+  // `campaign-reddit-delivery.utils.spec.ts`, `campaign-reddit-pixels.utils.spec.ts` and
+  // `campaign-reddit-post-options.utils.spec.ts`; this tests the wiring.
+  it('carries delivery choices, post options and a picked pixel through a tab round-trip and into the request', async () => {
     const mountWithDelivery = async (
       draft: CampaignImplementationDraft | null
     ): Promise<{ fixture: ComponentFixture<ImplementationTabComponent>; latest: () => CampaignImplementationDraft | null }> => {
       const mounted = await mountWithPixel(draft, true);
-      for (const name of ['redditPlacementsEnabled', 'redditBudgetTypeEnabled', 'redditPixelListEnabled']) mounted.fixture.componentRef.setInput(name, true);
+      for (const name of [
+        'redditPlacementsEnabled',
+        'redditBudgetTypeEnabled',
+        'redditPixelListEnabled',
+        'redditAllowCommentsEnabled',
+        'redditAttributionWindowEnabled',
+      ])
+        mounted.fixture.componentRef.setInput(name, true);
       at(mounted.fixture).selectedPlatforms.set(['reddit-ads']);
       mounted.fixture.detectChanges();
       await mounted.fixture.whenStable();
@@ -856,13 +865,19 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     const first = await mountWithDelivery(null);
     first.fixture.debugElement.query(By.css('lfx-reddit-delivery')).triggerEventHandler('deliveryChange', delivery);
     first.fixture.debugElement.query(By.css('lfx-reddit-pixel-picker')).triggerEventHandler('pixelIdChange', 't2_sitepixel');
+    const postOptions = { allowComments: true, displayUrl: '', attributionWindow: 'SEVEN_DAY_CLICKS' };
+    first.fixture.debugElement.query(By.css('lfx-reddit-post-options')).triggerEventHandler('postOptionsChange', postOptions);
     first.fixture.detectChanges();
     expect(first.fixture.nativeElement.querySelector('label[for="reddit-budget"]')?.textContent).toContain('daily');
     const draft = first.latest();
     first.fixture.destroy();
 
     const second = await mountWithDelivery(draft);
-    expect(submitReddit(second.fixture)).toMatchObject({ ...delivery, conversionPixelId: 't2_sitepixel' });
+    const sent = submitReddit(second.fixture);
+    expect(sent).toMatchObject({ ...delivery, conversionPixelId: 't2_sitepixel', attributionWindow: 'SEVEN_DAY_CLICKS' });
+    // `submitReddit` adds a post URL, whose post LFX does not author, so the restored comments choice is kept but not sent.
+    expect(at(second.fixture).redditPostOptions().allowComments).toBe(true);
+    expect(sent).not.toHaveProperty('allowComments');
   });
 
   // Editable Reddit ad variants (#6108 row 6): the rules are in `campaign-reddit-ad-variants.utils.spec.ts`; this tests the

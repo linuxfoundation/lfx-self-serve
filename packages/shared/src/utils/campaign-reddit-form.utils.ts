@@ -220,6 +220,8 @@ export function redditCreateRefusal(input: RedditCreateRefusalInput): string | n
   // Gender, languages and schedule campaign-service would refuse (`redditDemographicsDraftRefusal`, #6108 row 9), after
   // the placements as campaign-service checks them.
   if (input.demographicsRefusal !== null) return `Reddit Ads: ${input.demographicsRefusal}`;
+  // A display URL campaign-service would refuse, or one off the registration URL's domain (`redditPostOptionsDraftRefusal`, #7477).
+  if (input.postOptionsRefusal !== null) return `Reddit Ads: ${input.postOptionsRefusal}`;
   // Variants campaign-service would refuse while each becomes its own ad (`redditAdPerVariantRefusal`, #6108 row 6).
   if (input.variantsRefusal !== null) return `Reddit Ads: ${input.variantsRefusal}`;
   return null;

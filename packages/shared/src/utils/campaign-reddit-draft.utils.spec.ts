@@ -36,6 +36,7 @@ describe('redditDraftFields', () => {
     editedKeywords: ['service mesh'],
     editedGeoTargets: ['GB'],
     delivery: { budgetType: 'daily', placements: ['FEED'], platforms: ['DESKTOP', 'MOBILE_WEB'], expandTargeting: false },
+    postOptions: { allowComments: true, displayUrl: 'https://events.example.org', attributionWindow: 'SEVEN_DAY_CLICKS' },
     editedVariants: [{ headline: 'Edited headline', body: 'Brief body' }, { headline: 'Second' }],
   };
 
@@ -72,6 +73,7 @@ describe('redditDraftFields', () => {
       redditPlacements: ['FEED'],
       redditPlatforms: ['DESKTOP', 'MOBILE_WEB'],
       redditExpandTargeting: false,
+      redditPostOptions: { allowComments: true, displayUrl: 'https://events.example.org', attributionWindow: 'SEVEN_DAY_CLICKS' },
       redditEditedVariants: [{ headline: 'Edited headline', body: 'Brief body' }, { headline: 'Second' }],
     });
   });
@@ -342,6 +344,7 @@ describe('redditBriefReset', () => {
       demographics: { gender: '', languages: [], schedule: [] },
       bidStrategy: { strategy: null, amount: null },
       delivery: { budgetType: 'lifetime', placements: ['FEED', 'COMMENTS_PAGE'], platforms: ['DESKTOP', 'MOBILE_NATIVE', 'MOBILE_WEB'], expandTargeting: true },
+      postOptions: { allowComments: false, displayUrl: '', attributionWindow: 'SEVEN_DAY_CLICKS_ONE_DAY_VIEW' },
       budgetUsd: DEFAULT_REDDIT_BUDGET_USD,
       variants: [],
       subreddits: [],
