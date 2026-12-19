@@ -28,7 +28,8 @@
       This will permanently cancel this specific occurrence. Guests will be notified of the cancellation. This action cannot be undone.
     } @else {
       <span class="mb-[4px] block font-medium">You are deleting this meeting for all registrants, not just yourself.</span>
-      {{ recurring ? 'This will permanently delete all meetings in this series.' : 'This will permanently delete this meeting.' }} This action cannot be undone.
+      {{ recurring ? 'This will permanently delete the whole series, including every upcoming date.' : 'This will permanently delete this meeting.' }} This
+      action cannot be undone.
     }
   </lfx-ui-note>
 

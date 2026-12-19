@@ -101,7 +101,16 @@ describe('MeetingDeleteModalComponent', () => {
       await render(data);
 
       expect(query('meeting-dialog-context-when')?.textContent?.trim()).toBe(formatMeetingWhenFull(data.row));
-      expect(query('meetings-home-delete-note')?.textContent).toContain('all meetings in this series');
+      expect(query('meetings-home-delete-note')?.textContent).toContain('This will permanently delete the whole series, including every upcoming date.');
+      await confirm();
+
+      expect(deleteMeeting).toHaveBeenCalledWith('synthetic-meeting', 'series', undefined);
+    });
+
+    it("deletes a past row's parent series, not its past record id", async () => {
+      await render(buildData({ ...SERIES, id: 'synthetic-meeting-1630560600000', meeting_id: 'synthetic-meeting' } as unknown as Meeting));
+
+      expect(query('meetings-home-delete-note')?.textContent).toContain('including every upcoming date');
       await confirm();
 
       expect(deleteMeeting).toHaveBeenCalledWith('synthetic-meeting', 'series', undefined);

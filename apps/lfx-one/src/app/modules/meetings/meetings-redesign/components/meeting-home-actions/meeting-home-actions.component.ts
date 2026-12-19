@@ -37,7 +37,7 @@ import { MeetingMessageDialogsService } from '../../services/meeting-message-dia
 import { MeetingDialogContextComponent } from '../meeting-dialog-context/meeting-dialog-context.component';
 
 /**
- * The ⋯ menu of a meetings home row: Copy Meeting Link, Duplicate Meeting for organizers, and for upcoming meetings Edit Meeting, Resend Invite, Remove Myself or Add Myself, Cancel Occurrence and Delete Meeting.
+ * The ⋯ menu of a meetings home row: Copy Meeting Link, Duplicate Meeting and Delete Meeting for organizers, and for upcoming meetings Edit Meeting, Resend Invite, Remove Myself or Add Myself and Cancel Occurrence.
  * @description Edit, Delete, Resend, Remove and Add follow the legacy meeting card's gates. Feedback is uikit toasts at the bottom centre.
  */
 @Component({
@@ -77,11 +77,11 @@ export class MeetingHomeActionsComponent {
   );
   /** Organizers on upcoming and past rows alike, as the legacy card. */
   protected readonly canDuplicate: Signal<boolean> = computed(() => this.row().meeting.organizer === true);
-  /** Upcoming only: a past row would delete its whole parent meeting, possibly a live series. */
-  protected readonly canDelete: Signal<boolean> = computed(() => this.view() === 'upcoming' && this.row().meeting.organizer === true);
-  /** The row's date of a recurring meeting, also when the list left out its occurrence; null hides Cancel Occurrence. */
+  /** Organizers on upcoming and past rows alike, as the legacy card; a past row deletes its parent meeting. */
+  protected readonly canDelete: Signal<boolean> = computed(() => this.row().meeting.organizer === true);
+  /** The row's date of a recurring upcoming meeting, also when the list left out its occurrence; null hides Cancel Occurrence. */
   protected readonly cancellableOccurrence: Signal<MeetingOccurrence | null> = computed(() =>
-    this.canDelete() ? resolveMeetingHomeRowOccurrence(this.row()) : null
+    this.canDelete() && this.view() === 'upcoming' ? resolveMeetingHomeRowOccurrence(this.row()) : null
   );
   /** Message Guests and Resend Invites: an organizer on an upcoming, not cancelled date (#6840). */
   protected readonly canMessage: Signal<boolean> = computed(() =>
