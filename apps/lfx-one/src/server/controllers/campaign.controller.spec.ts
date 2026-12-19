@@ -7065,6 +7065,33 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(ads[1]).not.toHaveProperty('headlinePins');
     });
 
+    it("sends each further ad's own pins on that ad, trimmed, and none on an ad with none (#7469)", async () => {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000007469', error: null });
+
+      await controller.createCampaign(
+        buildReq(
+          googleBody({
+            headlines,
+            additionalSearchAds: [
+              { headlines: ['A1', 'A2', 'A3'], descriptions: ['AD1', 'AD2'], headlinePins: [{ text: ' A2 ', pinnedField: 'headline_1' }] },
+              { headlines: ['B1'], descriptions: ['BD1', 'BD2'], descriptionPins: [{ text: 'BD2', pinnedField: 'DESCRIPTION_2' }] },
+            ],
+          }),
+          query
+        ),
+        res,
+        next
+      );
+
+      expect(next).not.toHaveBeenCalled();
+      const ads = (sentConfig()['adGroups'] as Record<string, unknown>[])[0]['ads'] as Record<string, unknown>[];
+      expect(ads[0]).not.toHaveProperty('headlinePins');
+      expect(ads[1]['headlinePins']).toEqual([{ text: 'A2', pinnedField: 'HEADLINE_1' }]);
+      expect(ads[1]).not.toHaveProperty('descriptionPins');
+      expect(ads[2]['descriptionPins']).toEqual([{ text: 'BD2', pinnedField: 'DESCRIPTION_2' }]);
+      expect(ads[2]).not.toHaveProperty('headlinePins');
+    });
+
     it.each([
       [
         'a keyword bid under an automated strategy',
@@ -7081,6 +7108,12 @@ describe('CampaignController.createCampaign cutover', () => {
       ['a description pin naming no line', { descriptionPins: [{ text: 'nope', pinnedField: 'DESCRIPTION_1' }] }, 'descriptionPins', 'names no description'],
       ['pins off Search', { campaignTypes: ['display'], headlinePins: [{ text: 'H1', pinnedField: 'HEADLINE_1' }] }, 'headlinePins', 'only on Search'],
       ['pins that are not a list', { headlinePins: { text: 'H1', pinnedField: 'HEADLINE_1' } }, 'headlinePins', 'must be a list'],
+      [
+        "a further ad's pin naming a line of another ad (#7469)",
+        { additionalSearchAds: [{ headlines: ['A1'], descriptions: ['AD1'], headlinePins: [{ text: 'H1', pinnedField: 'HEADLINE_1' }] }] },
+        'additionalSearchAds',
+        'Ad 2: The headline pin "H1" names no headline of this ad.',
+      ],
     ])('refuses %s by name before dispatch', async (_name, overrides, field, message) => {
       await controller.createCampaign(buildReq(googleBody(overrides), query), res, next);
 

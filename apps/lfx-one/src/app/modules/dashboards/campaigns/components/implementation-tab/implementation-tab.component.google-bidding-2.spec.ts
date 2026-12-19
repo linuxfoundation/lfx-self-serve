@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { ImplementationTabComponent } from './implementation-tab.component';
 import {
   configureGoogleTab,
+  restoreGoogleDraft,
   seedChannel,
   stubCreativeLibraryUpload,
   STATE_ONLY,
@@ -293,5 +294,25 @@ describe('ImplementationTabComponent google bidding', () => {
     c['headlinesArray'].at(2).setValue('\ufeff');
     expect(c['googleHeadlinePinsError']()).toBeNull();
     expect(c['googleSearchAdsPayload']().headlinePins).toHaveLength(2);
+  });
+
+  it('keeps keyword bids and first-ad pins through a tab switch, each on its keyword and line (#7469)', STATE_ONLY, () => {
+    let emitted: CampaignImplementationDraft | undefined;
+    fixture.componentRef.instance.draftChange.subscribe((d: CampaignImplementationDraft) => (emitted = d));
+    const c = seedChannel(fixture, { includeSearch: true });
+    c['campaignForm'].controls.googleBiddingStrategy.setValue('manual-cpc');
+    const key = c['googleKeywordBidTableRows']()[0].key;
+    c['onGoogleKeywordBidInput'](key, { target: { value: '1.25' } } as unknown as Event);
+    c['replaceCopyArray'](c['headlinesArray'], ['A', 'B', 'C'], 30, true);
+    c['onGoogleHeadlinePinChange'](1, { target: { value: 'HEADLINE_1' } } as unknown as Event);
+    const draft = emitted as CampaignImplementationDraft;
+
+    // The remount: the brief seeds its copy and keywords again, which clears both, then the draft replays.
+    c['populateFromBrief'](c['briefData']());
+    expect(c['googleKeywordBids']()).toEqual({});
+    restoreGoogleDraft(fixture, c, { ...draft });
+
+    expect(c['buildCreateRequest'](['google-ads']).keywords[0].cpcBid).toBe(1.25);
+    expect(c['googleSearchAdsPayload']().headlinePins).toEqual([{ text: 'B', pinnedField: 'HEADLINE_1' }]);
   });
 });

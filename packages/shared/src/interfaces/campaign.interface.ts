@@ -2571,6 +2571,18 @@ export interface CampaignImplementationDraft {
   googleSearchPath1?: string;
   googleSearchPath2?: string;
   googleAdditionalSearchAds?: CampaignSearchAd[];
+  /**
+   * The pin chosen beside each first-ad headline and description (G11, #7469), parallel to
+   * {@link headlines} and {@link descriptions} by index, `''` for none. Restored after the copy, so
+   * each pin lands on the line it was chosen for. Absent restores nothing pinned.
+   */
+  googleHeadlinePins?: string[];
+  googleDescriptionPins?: string[];
+  /**
+   * Each Search keyword's own max CPC as typed (G8, #7469), keyed by `googleKeywordBidKey` (match type
+   * and folded text), blank for unset. A key no keyword of the brief has any more is held, not sent.
+   */
+  googleKeywordBids?: Record<string, string>;
   /** The Search partners toggle as the operator left it, held on the same rule as the ads above. */
   googleSearchPartners?: boolean;
   /** The Display optimized targeting and Performance Max final URL expansion toggles (#7421), held on the same rule. */
@@ -7607,6 +7619,28 @@ export interface CampaignSearchAd {
   descriptions: string[];
   path1?: string;
   path2?: string;
+  /**
+   * The pin chosen beside each line on the Implement tab (#7469), parallel to {@link headlines} and
+   * {@link descriptions} by index, `''` for none. Editor and draft state only: the request carries
+   * them as {@link CampaignSearchAdRequest.headlinePins} (`googleAdditionalSearchAdRequest`).
+   * Absent means nothing is pinned.
+   */
+  headlinePinFields?: string[];
+  descriptionPinFields?: string[];
+}
+
+/**
+ * One further responsive search ad as the create request carries it (#4991, #7469): its copy, its
+ * paths and its own pinned lines, which campaign-service takes on `adGroups[].ads[]`
+ * (lfx-v2-campaign-service#872). Each pin list is absent when nothing is pinned.
+ */
+export interface CampaignSearchAdRequest {
+  headlines: string[];
+  descriptions: string[];
+  path1?: string;
+  path2?: string;
+  headlinePins?: GoogleRsaTextPin[];
+  descriptionPins?: GoogleRsaTextPin[];
 }
 
 /** One demographic checkbox on the Implementation tab (an exclusion, an observed dimension or a targeted value): the value it writes, its label and whether it is ticked. */
@@ -8004,7 +8038,7 @@ export interface CampaignCreateRequest {
    * {@link GOOGLE_ADS_MAX_SEARCH_ADS_PER_AD_GROUP} ads in total. Absent or empty sends the single ad
    * exactly as before.
    */
-  additionalSearchAds?: CampaignSearchAd[];
+  additionalSearchAds?: CampaignSearchAdRequest[];
   /**
    * Whether the Search campaign also serves on Google's Search partner network, beside Google Search
    * (campaign-service's `searchPartners`, 1.0.24). Search only; sent only when `true`, so absent and

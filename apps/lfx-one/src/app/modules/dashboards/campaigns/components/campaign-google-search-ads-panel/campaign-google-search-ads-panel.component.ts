@@ -10,6 +10,9 @@ import {
   GOOGLE_ADS_MAX_SEARCH_ADS_PER_AD_GROUP,
   GOOGLE_ADS_MAX_SEARCH_DESCRIPTIONS,
   GOOGLE_ADS_MAX_SEARCH_HEADLINES,
+  GOOGLE_RSA_DESCRIPTION_PIN_FIELDS,
+  GOOGLE_RSA_HEADLINE_PIN_FIELDS,
+  GOOGLE_RSA_PIN_FIELD_LABELS,
 } from '@lfx-one/shared/constants';
 import type { CampaignNegativeKeywordMatchType, CampaignSearchAd } from '@lfx-one/shared/interfaces';
 import { parseNegativeKeywordInput } from '@lfx-one/shared/utils';
@@ -29,7 +32,8 @@ import { UiTextareaComponent } from '@shared/uikit/textarea/textarea.component';
  * renders straight from the
  * values it is given and writes every edit back through them, and the tab owns them — the draft, the
  * reset for a new brief, the Search gate and the shared refusals (`googleSearchAdPathsRefusal`,
- * `googleAdditionalSearchAdsRefusal`, `googleCreateNegativeKeywordsRefusal`) the BFF refuses a create with.
+ * `googleAdditionalSearchAdsRefusal`, `googleAdditionalSearchAdsPinsRefusal`, `googleCreateNegativeKeywordsRefusal`)
+ * the BFF refuses a create with.
  */
 @Component({
   selector: 'lfx-campaign-google-search-ads-panel',
@@ -54,6 +58,12 @@ export class CampaignGoogleSearchAdsPanelComponent {
   protected readonly maxDescriptions = GOOGLE_ADS_MAX_SEARCH_DESCRIPTIONS;
   protected readonly charLimits = CAMPAIGN_CHAR_LIMITS;
   protected readonly negativeRules = CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES['google-ads'];
+  /** The positions each line's pin picker offers (G11), as ad 1's pickers offer them. */
+  protected readonly headlinePinFields = GOOGLE_RSA_HEADLINE_PIN_FIELDS;
+  protected readonly descriptionPinFields = GOOGLE_RSA_DESCRIPTION_PIN_FIELDS;
+  protected readonly pinFieldLabels = GOOGLE_RSA_PIN_FIELD_LABELS;
+  /** Each copy list's parallel pin list on a further ad (#7469). */
+  private readonly pinFieldsOf = { headlines: 'headlinePinFields', descriptions: 'descriptionPinFields' } as const;
 
   /** Whether another ad fits: the first ad plus this list, against Google's per-ad-group limit. */
   protected readonly canAddAd: Signal<boolean> = computed(() => this.additionalAds().length + 1 < this.maxAds);
@@ -87,7 +97,22 @@ export class CampaignGoogleSearchAdsPanelComponent {
   }
 
   protected removeLine(index: number, field: 'headlines' | 'descriptions', line: number): void {
-    this.updateAd(index, (ad) => ({ ...ad, [field]: ad[field].filter((_, i) => i !== line) }));
+    // The pins follow their lines, so the line below the removed one keeps its own pin.
+    const pins = this.pinFieldsOf[field];
+    this.updateAd(index, (ad) => ({
+      ...ad,
+      [field]: ad[field].filter((_, i) => i !== line),
+      ...(ad[pins] ? { [pins]: ad[pins].filter((_, i) => i !== line) } : {}),
+    }));
+  }
+
+  /** The pin picked beside one line of a further ad (#7469); `''` unpins it. Kept parallel to the lines by index. */
+  protected setPin(index: number, field: 'headlines' | 'descriptions', line: number, value: string | null): void {
+    const pins = this.pinFieldsOf[field];
+    this.updateAd(index, (ad) => {
+      const current = ad[pins] ?? [];
+      return { ...ad, [pins]: Array.from({ length: Math.max(current.length, line + 1) }, (_, i) => (i === line ? (value ?? '') : (current[i] ?? ''))) };
+    });
   }
 
   protected setLine(index: number, field: 'headlines' | 'descriptions', line: number, value: string): void {
