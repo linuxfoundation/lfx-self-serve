@@ -23,6 +23,7 @@ const {
   adoptCampaign,
   getKeywordTargeting,
   removeKeywordTargeting,
+  addRedditKeywordTargeting,
   listAdoptableBriefs,
   isServerFeatureEnabled,
   logger,
@@ -39,6 +40,7 @@ const {
   adoptCampaign: vi.fn(),
   getKeywordTargeting: vi.fn(),
   removeKeywordTargeting: vi.fn(),
+  addRedditKeywordTargeting: vi.fn(),
   listAdoptableBriefs: vi.fn(),
   isServerFeatureEnabled: vi.fn<(flag: unknown) => boolean>(() => false),
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
@@ -58,6 +60,7 @@ vi.mock('../services/campaign-optimize.service', () => ({
     public adoptCampaign = adoptCampaign;
     public getKeywordTargeting = getKeywordTargeting;
     public removeKeywordTargeting = removeKeywordTargeting;
+    public addRedditKeywordTargeting = addRedditKeywordTargeting;
     public listAdoptableBriefs = listAdoptableBriefs;
   },
 }));
@@ -688,5 +691,34 @@ describe('CampaignOptimizeController.listAdoptableBriefs', () => {
     await controller.listAdoptableBriefs(buildReq({ query: {} }), res, next);
     expectFieldError(next, 'project');
     expect(listAdoptableBriefs).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('CampaignOptimizeController.addRedditKeywordTargeting', () => {
+  const params = { campaignId: CAMPAIGN };
+
+  it('answers 404 while LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_KEYWORD_ADD is off', async () => {
+    await controller.addRedditKeywordTargeting(buildReq({ params, body: { briefId: BRIEF, keywords: ['ebpf'] } }), res, next);
+
+    expect(vi.mocked(next).mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+    expect(addRedditKeywordTargeting).not.toHaveBeenCalled();
+  });
+
+  it('sends a normalized list and refuses one the panel would not have sent', async () => {
+    isServerFeatureEnabled.mockImplementation((flag) => flag === ServerFeatureFlag.CampaignServiceRedditKeywordAdd);
+    addRedditKeywordTargeting.mockResolvedValue({ applied_count: 1 });
+
+    await controller.addRedditKeywordTargeting(buildReq({ params, body: { briefId: BRIEF, keywords: ['ebpf', 'service mesh'] } }), res, next);
+    expect(addRedditKeywordTargeting).toHaveBeenCalledWith(expect.anything(), {
+      projectSlug: 'tlf',
+      briefId: BRIEF,
+      campaignId: CAMPAIGN,
+      keywords: ['ebpf', 'service mesh'],
+    });
+
+    addRedditKeywordTargeting.mockClear();
+    await controller.addRedditKeywordTargeting(buildReq({ params, body: { briefId: BRIEF, keywords: [' ebpf'] } }), res, next);
+    expectFieldError(next, 'keywords');
+    expect(addRedditKeywordTargeting).not.toHaveBeenCalled();
   });
 });

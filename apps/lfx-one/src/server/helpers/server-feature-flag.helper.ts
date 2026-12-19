@@ -841,6 +841,18 @@ export enum ServerFeatureFlag {
   CampaignServiceLinkedInScheduleUpdate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE',
 
   /**
+   * Reddit keyword add on Optimize (#7495): `POST /api/campaigns/:campaignId/keyword-targeting/additions`, proxied to
+   * campaign-service's `add-keyword-targeting` (linuxfoundation/lfx-v2-campaign-service#891), and the **Add keywords**
+   * control in a Reddit row's keyword-targeting panel.
+   *
+   * REQUIRES a campaign-service release carrying #891 DEPLOYED with `REDDIT_KEYWORD_ADD_ENABLED` and
+   * `REDDIT_KEYWORD_TARGETING_WRITES_ENABLED` on, since campaign-service answers every add with a 400 otherwise. Off (the
+   * default), the route answers 404 and the control is hidden. A write lever only, so turning it off strands nothing.
+   * Same accepted values as the flags above.
+   */
+  CampaignServiceRedditKeywordAdd = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_KEYWORD_ADD',
+
+  /**
    * Offers Meta ad set audience targeting on the Implement tab (#5905), sent as `metaConfig.targeting`:
    * age range, gender and Advantage+ audience to every campaign manager, and included/excluded custom
    * audiences (picked from `GET /api/campaigns/meta/custom-audiences`) only to a caller holding

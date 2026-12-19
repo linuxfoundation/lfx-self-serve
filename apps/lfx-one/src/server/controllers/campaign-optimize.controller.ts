@@ -37,6 +37,7 @@ import type {
   RedditKeywordsWindow,
 } from '@lfx-one/shared/interfaces';
 import { redditAudienceDimensionsFromQuery, redditAudienceReadsAdResults } from '@lfx-one/shared/utils/campaign-reddit-audience.utils';
+import { readRedditKeywordAddBody } from '@lfx-one/shared/utils/campaign-reddit-keyword-add.utils';
 import type { NextFunction, Request, Response } from 'express';
 
 import { InvalidRequestError, ResourceNotFoundError, ServiceValidationError } from '../errors';
@@ -514,6 +515,48 @@ export class CampaignOptimizeController {
     try {
       const result = await this.optimizeService.removeKeywordTargeting(req, { projectSlug, briefId, campaignId, keywords, revision });
       logger.success(req, operation, startTime, { campaignId, requested: keywords.length, appliedCount: result.applied_count });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * `POST /api/campaigns/:campaignId/keyword-targeting/additions?project=` with `{ briefId, keywords }` (#7495): adds
+   * positive keywords to a live Reddit campaign's keyword ad group through campaign-service's `add-keyword-targeting`
+   * (cs#891). Behind `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_KEYWORD_ADD` (404 while off). The keywords must already be
+   * normalized as the panel sends them (`readRedditKeywordAddBody`). The service reads the campaign row first and refuses
+   * any platform but Reddit. The answer is positional: `results[i]` answers `keywords[i]`.
+   */
+  public async addRedditKeywordTargeting(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_reddit_keyword_targeting_add';
+    if (!isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditKeywordAdd)) {
+      next(new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_optimize_controller', path: req.path }));
+      return;
+    }
+    const campaignId = readCampaignId(req, operation, next);
+    if (!campaignId) {
+      return;
+    }
+    const projectSlug = readProject(req);
+    if (!projectSlug) {
+      next(fieldError('project', 'project is required', operation, req));
+      return;
+    }
+    const body = readRedditKeywordAddBody(req.body);
+    if ('field' in body) {
+      next(fieldError(body.field, body.message, operation, req));
+      return;
+    }
+    const briefId = readBriefId(body.briefId, operation, req, next);
+    if (!briefId) {
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, count: body.keywords.length });
+    try {
+      const result = await this.optimizeService.addRedditKeywordTargeting(req, { projectSlug, briefId, campaignId, keywords: body.keywords });
+      logger.success(req, operation, startTime, { campaignId, requested: body.keywords.length, appliedCount: result.applied_count });
       res.json(result);
     } catch (error) {
       next(error);

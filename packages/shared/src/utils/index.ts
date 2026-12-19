@@ -199,6 +199,7 @@ export * from './campaign-reddit-demographics.utils';
 export * from './campaign-reddit-post-options.utils';
 export * from './campaign-reddit-pixels.utils';
 export * from './campaign-reddit-keywords.utils';
+export * from './campaign-reddit-keyword-add.utils';
 export * from './campaign-reddit-geo-targets.utils';
 export * from './campaign-reddit-targeting-lists.utils';
 export * from './campaign-reddit-utm.utils';

@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, inject, input, output, Signal, signal } from '@angular/core';
+import { Component, computed, inject, input, linkedSignal, output, Signal, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ButtonComponent } from '@components/button/button.component';
 import {
@@ -12,6 +12,7 @@ import {
   KEYWORD_TARGETING_REMOVE_ALL_REASON,
   KEYWORD_TARGETING_REVISION_PLATFORMS,
   MAX_KEYWORD_TARGETING_REMOVALS,
+  REDDIT_KEYWORD_ADD_HELD_REASON,
 } from '@lfx-one/shared/constants';
 import type {
   CampaignServiceKeywordTargeting,
@@ -24,6 +25,7 @@ import type {
   KeywordTargetingRemovalsRequest,
   KeywordTargetingRemovalState,
 } from '@lfx-one/shared/interfaces';
+import { redditKeywordAddShown } from '@lfx-one/shared/utils';
 import { CampaignKeywordTargetingService } from '@services/campaign-keyword-targeting.service';
 import { CampaignNegativeKeywordsService } from '@services/campaign-negative-keywords.service';
 import { CampaignService } from '@services/campaign.service';
@@ -32,6 +34,8 @@ import { campaignKeywordWriteKey, campaignNegativeKeywordsKey } from '@shared/ut
 import { ConfirmationService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { catchError, map, of, startWith, switchMap } from 'rxjs';
+
+import { RedditKeywordAddComponent } from '../reddit-keyword-add/reddit-keyword-add.component';
 
 /**
  * The keyword TARGETING of one Reddit or X campaign, from the Optimize tab: the positive keywords on
@@ -56,10 +60,13 @@ import { catchError, map, of, startWith, switchMap } from 'rxjs';
  * - Every message is a fixed sentence keyed by outcome, code or status. Upstream text is never shown.
  * - Removing every keyword is held back: upstream refuses it (409), because the campaign would then
  *   serve on its other targeting alone.
+ * - With `addEnabled` (`CampaignListResult.redditKeywordAddEnabled`, #7495), a Reddit campaign that already targets
+ *   keywords also offers **Add keywords** (`lfx-reddit-keyword-add`). Its add runs in the same root service, holds a
+ *   removal while it runs, and its settle reads the targeting again.
  */
 @Component({
   selector: 'lfx-campaign-keyword-targeting-panel',
-  imports: [ButtonComponent, ConfirmDialogModule],
+  imports: [ButtonComponent, ConfirmDialogModule, RedditKeywordAddComponent],
   providers: [ConfirmationService],
   templateUrl: './campaign-keyword-targeting-panel.component.html',
   styleUrl: './campaign-keyword-targeting-panel.component.scss',
@@ -76,6 +83,8 @@ export class CampaignKeywordTargetingPanelComponent {
   public readonly campaignName = input.required<string>();
   /** The row's platform, for wording until the read answers; the read's own `platform` decides what is sent. */
   public readonly platform = input.required<KeywordTargetingPlatform>();
+  /** Whether a Reddit campaign offers **Add keywords** (#7495). Off by default. */
+  public readonly addEnabled = input(false);
 
   public readonly closePanel = output<void>();
 
@@ -135,6 +144,9 @@ export class CampaignKeywordTargetingPanelComponent {
    */
   protected readonly heldReason: Signal<string> = computed(() => {
     const writeKey = this.writeKey();
+    if (this.targetingService.additions()[campaignNegativeKeywordsKey(this.projectSlug(), this.briefId(), this.campaignId())]?.pending) {
+      return REDDIT_KEYWORD_ADD_HELD_REASON;
+    }
     // A removal of this campaign sent under another brief key (the page's brief id changed under it).
     if (this.targetingService.pendingWrites()[writeKey] && !this.removing()) {
       return KEYWORD_TARGETING_REMOVAL_IN_PROGRESS_REASON;
@@ -153,6 +165,29 @@ export class CampaignKeywordTargetingPanelComponent {
   protected readonly removingAnnouncement: Signal<string> = computed(() => (this.removing() ? `Removing keywords from ${this.campaignName()}` : ''));
   protected readonly confirmKey: Signal<string> = computed(() => `keyword-targeting-${this.campaignId()}`);
   protected readonly isX: Signal<boolean> = computed(() => (this.readState().targeting?.platform ?? this.platform()) === 'twitter-ads');
+  /**
+   * Whether **Add keywords** shows (`redditKeywordAddShown`). A re-read that is loading or failed keeps the last answer,
+   * so it never unmounts `lfx-reddit-keyword-add` and loses what was staged or the add's outcome. While a removal runs
+   * it stays shown, and `lfx-reddit-keyword-add` holds the add itself.
+   */
+  protected readonly showAdd: Signal<boolean> = linkedSignal<{ enabled: boolean; read: KeywordTargetingReadState; count: number }, boolean>({
+    source: () => ({ enabled: this.addEnabled(), read: this.readState(), count: this.items().length }),
+    computation: (source, previous) => redditKeywordAddShown(previous?.value ?? false, source.enabled, source.read, source.count),
+  });
+  /**
+   * The keywords the last loaded read showed, for the add's already-targeted check. A loading re-read keeps them; a
+   * failed one clears them, so a keyword removed just before cannot be held as targeted (campaign-service still answers
+   * a real repeat ALREADY_PRESENT).
+   */
+  protected readonly targetedKeywords: Signal<string[]> = linkedSignal<KeywordTargetingReadState, string[]>({
+    source: () => this.readState(),
+    computation: (read, previous) => {
+      if (read.status === 'loaded') {
+        return keywordTargetingListItems(read.targeting).map((item) => item.keyword);
+      }
+      return read.status === 'error' ? [] : (previous?.value ?? []);
+    },
+  });
 
   protected toggle(item: KeywordTargetingListItem): void {
     if (item.removalItem === null || this.removing()) {
