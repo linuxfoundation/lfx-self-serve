@@ -88,6 +88,19 @@ describe('redditCarouselRefusal', () => {
     ['a bad escape in the query', two(card(A, 'h', 'https://events.example/x?a=%zz')), true, false, "Card 1's destination URL has a malformed query string."],
     ['a good query', two(card(A, 'h', 'https://events.example/x?a=1&b=%20')), true, false, null],
     ['a non-UTF-8 escape Go accepts', two(card(A, 'h', 'https://events.example/x?a=%ff')), true, false, null],
+    ['a ? inside the fragment is no query', two(card(A, 'h', 'https://events.example/p#/route?a=1;b=2')), true, false, null],
+    [
+      'an opaque https URL with no host',
+      two(card(A, 'h', 'https:events.example/p')),
+      true,
+      false,
+      "Card 1's destination URL must be an absolute http or https URL.",
+    ],
+    ['empty user info', two(card(A, 'h', 'https://@events.example/p')), true, false, "Card 1's destination URL must not contain a user name or password."],
+    ['a port on the host', two(card(A, 'h', 'https://events.example:8443/p')), true, false, null],
+    ['an upper-case scheme', two(card(A, 'h', 'HTTPS://events.example/p')), true, false, null],
+    ['a post URL spelled otherwise', { ...two(), PostURL: 'https://reddit.example/p' }, true, false, 'Send "postUrl" spelled exactly with a carousel.'],
+    ['variants spelled otherwise', { ...two(), Variants: [{}, {}] }, true, true, 'Send "variants" spelled exactly with a carousel.'],
   ])('%s', (_name, config, enabled, adPerVariant, expected) => {
     expect(redditCarouselRefusal(config, enabled, adPerVariant)?.message ?? null).toBe(expected);
   });
@@ -159,6 +172,15 @@ describe('the Implement tab helpers', () => {
     ['ready', [draft(A, 'b1'), draft(B, 'b1', 'card-2')], 'b1', two(), null],
   ])('create refusal: %s', (_name, cards, briefId, config, expected) => {
     expect(redditCarouselCreateRefusal(cards, true, ready(A, B), briefId, config, false)).toBe(expected);
+  });
+
+  it.each<[string, boolean | null]>([
+    ['off', false],
+    ['unanswered', null],
+  ])('holds a create whose draft kept cards while the capability is %s', (_name, enabled) => {
+    expect(redditCarouselCreateRefusal([draft(A, 'b1')], enabled, ready(A), 'b1', {}, false)).toBe(
+      'This draft holds a carousel, which this deployment cannot send now. Remove the carousel to create without it.'
+    );
   });
 
   it('restores stored cards as text, dropping repeats and keyless entries', () => {

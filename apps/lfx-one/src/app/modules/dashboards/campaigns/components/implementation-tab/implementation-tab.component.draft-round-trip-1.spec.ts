@@ -951,7 +951,7 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
 
   // A Reddit carousel (#7481): the rules are in `campaign-reddit-carousel.utils.spec.ts`; this tests the wiring, driven
   // through the editor's binding so a handler that never emits fails here.
-  it('carries a carousel through a tab round-trip into the request, and sends none once the capability is off', async () => {
+  it('carries a carousel through a tab round-trip into the request, and holds Create on kept cards once the capability is off', async () => {
     const IMG1 = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
     const IMG2 = '6ba7b810-9dad-11d1-80b4-00c04fd430c8';
     const listCreativeAssets = () =>
@@ -1000,6 +1000,13 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
 
     const off = (await mountWithCarousel(draft, false)).fixture;
     expect(off.nativeElement.querySelector('lfx-reddit-carousel-editor')).toBeNull();
+    // The kept cards hold Create (it would drop them) until the operator removes the carousel.
+    at(off).selectedPlatforms.set(['reddit-ads']);
+    makeSubmittable(off, true);
+    off.detectChanges();
+    at(off).submit();
+    expect(createCampaign).not.toHaveBeenCalled();
+    off.debugElement.query(By.css('[data-testid="implementation-reddit-carousel-remove"]')).triggerEventHandler('onClick');
     expect(submitReddit(off)).not.toHaveProperty('carouselCards');
   });
 

@@ -13,6 +13,7 @@ import type {
 import { storedCreativeAssetLabel } from './campaign-google-creative.utils';
 import { foldKey } from './campaign-linkedin-config.utils';
 import { goTrimSpace } from './campaign-linkedin.utils';
+import { goDestinationUrlParts } from './campaign-reddit-utm.utils';
 import { goParseUuid } from './go-uuid.utils';
 
 /**
@@ -27,6 +28,8 @@ const FIELD = 'redditConfig.carouselCards';
 const CARD_KEYS = ['imageAssetId', 'headline', 'destinationUrl'] as const;
 /** The creatives a carousel replaces: one creative per ad, as for a video post. */
 const OTHER_CREATIVE_KEYS = ['postUrl', 'imageUrl', 'imageAssetId', 'videoAssetId', 'thumbnailAssetId'] as const;
+/** The keys read beside a carousel, which must be spelled exactly once a carousel is sent. */
+const NEIGHBOUR_KEYS = [...OTHER_CREATIVE_KEYS, 'variants'] as const;
 
 function plainRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
@@ -49,21 +52,14 @@ function goQueryParses(query: string): boolean {
 }
 
 /**
- * Why a card's destination URL cannot be sent, or `null`: an absolute http or https URL with a host, no credentials, a
- * query that parses. The WHATWG parser forgives a few inputs Go's `url.Parse` does not (`https:host`, embedded tabs);
- * campaign-service still refuses those with a 400.
+ * Why a card's destination URL cannot be sent, or `null`, read as campaign-service's `url.Parse` reads it: an absolute
+ * http or https URL with a host, no user info at all, and a raw query (the fragment cut off first) that parses.
  */
 function destinationProblem(text: string): string | null {
-  let url: URL;
-  try {
-    url = new URL(text);
-  } catch {
-    return 'must be an absolute http or https URL';
-  }
-  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.hostname === '') return 'must be an absolute http or https URL';
-  if (url.username !== '' || url.password !== '') return 'must not contain a user name or password';
-  const query = text.includes('?') ? text.slice(text.indexOf('?') + 1).split('#')[0] : '';
-  return goQueryParses(query) ? null : 'has a malformed query string';
+  const url = goDestinationUrlParts(text);
+  if (url === null || (url.scheme !== 'http' && url.scheme !== 'https') || url.hostname === '') return 'must be an absolute http or https URL';
+  if (url.hasUser) return 'must not contain a user name or password';
+  return goQueryParses(url.rawQuery) ? null : 'has a malformed query string';
 }
 
 /**
@@ -76,6 +72,7 @@ function destinationProblem(text: string): string | null {
  *   the checks here;
  * - a value that is not a list of objects with text fields (`null`, or no key at all, is no carousel);
  * - any carousel while this deployment cannot send one, even an empty list, which campaign-service reads as supplied;
+ * - a different spelling of a post URL, image, video or `variants` key beside a carousel;
  * - a carousel beside a post URL, an image or a video;
  * - a carousel with 2 or more variants while one ad per variant is on: a carousel is one post and one ad;
  * - fewer than 2 or more than 6 cards;
@@ -107,6 +104,11 @@ export function redditCarouselRefusal(raw: unknown, enabled: boolean, adPerVaria
   }
   if (!enabled) {
     return { field: FIELD, message: 'Reddit carousel posts are not enabled on this deployment. Remove the carousel and create again.' };
+  }
+  // Go decodes these case-insensitively too, so a different spelling would slip past the checks below.
+  for (const key of Object.keys(config)) {
+    const known = NEIGHBOUR_KEYS.find((k) => foldKey(k) === foldKey(key));
+    if (known !== undefined && known !== key) return { field: `redditConfig.${known}`, message: `Send "${known}" spelled exactly with a carousel.` };
   }
   if (OTHER_CREATIVE_KEYS.some((key) => setText(config, key))) {
     return { field: FIELD, message: 'A carousel cannot also promote an existing post or carry an image or a video. Keep only the carousel.' };
@@ -226,7 +228,8 @@ export function redditCarouselField(
 }
 
 /**
- * Why a carousel create waits, or `null`; nothing unless a carousel is chosen. In order: no brief id (the images are the
+ * Why a carousel create waits, or `null`; nothing without cards. In order: cards kept from a draft while this deployment
+ * cannot send a carousel (Create would drop them); no brief id (the images are the
  * saved brief's); a picked image the editor marks; then the request the tab would send (`config`: its post, image,
  * video, variants and cards), checked by `redditCarouselRefusal` as the create route will.
  */
@@ -238,7 +241,10 @@ export function redditCarouselCreateRefusal(
   config: Record<string, unknown>,
   adPerVariantEnabled: boolean
 ): string | null {
-  if (!redditCarouselChosen(cards, enabled)) return null;
+  if (cards.length === 0) return null;
+  if (!redditCarouselCapability(enabled)) {
+    return 'This draft holds a carousel, which this deployment cannot send now. Remove the carousel to create without it.';
+  }
   if (briefId === '') return 'Save the brief to send its carousel.';
   const misfit = redditCarouselCardViews(cards, library, briefId).find((view) => view.imageProblem !== '');
   if (misfit) return `Card ${misfit.position}: ${misfit.imageProblem}`;

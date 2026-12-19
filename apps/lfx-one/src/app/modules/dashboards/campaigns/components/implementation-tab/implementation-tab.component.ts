@@ -5812,17 +5812,18 @@ export class ImplementationTabComponent implements OnInit {
                 this.redditAdVariantsAvailable()
               )
             : null,
-          // Likewise read only while a carousel is chosen (#7481).
-          carouselRefusal: this.redditCarouselSelected()
-            ? redditCarouselCreateRefusal(
-                this.redditCarouselCards(),
-                this.redditCarouselEnabled(),
-                this.googleCreativeLibrary(),
-                this.briefPersistence().briefId ?? '',
-                { ...this.redditAdVariantsConfig(), ...this.redditVideoPostFields(), ...this.redditCarouselFields() },
-                this.redditAdVariantsAvailable()
-              )
-            : null,
+          // Likewise read only while cards exist (#7481): cards kept from a draft hold Create even while the capability is off.
+          carouselRefusal:
+            this.redditCarouselCards().length > 0
+              ? redditCarouselCreateRefusal(
+                  this.redditCarouselCards(),
+                  this.redditCarouselEnabled(),
+                  this.googleCreativeLibrary(),
+                  this.briefPersistence().briefId ?? '',
+                  { ...this.redditAdVariantsConfig(), ...this.redditVideoPostFields(), ...this.redditCarouselFields() },
+                  this.redditAdVariantsAvailable()
+                )
+              : null,
           conversionEventBlock: this.redditConversionEventBlock()?.message ?? null,
           customAudiencesBlock: this.redditCustomAudiencesBlock()?.message ?? null,
           customAudiencesRefusal: redditCustomAudiencesDraftRefusal(this.redditCustomAudiences()),
