@@ -73,9 +73,9 @@ export const REDDIT_ENTITY_MESSAGES = {
 export const REDDIT_ENTITIES_READ_FAILURES = {
   disabled: { code: 'REDDIT_ENTITIES_NOT_ENABLED', message: REDDIT_ENTITY_MESSAGES.disabled },
   refused: { code: 'REDDIT_ENTITIES_REFUSED', message: 'Ad groups and ads are listed here for Reddit campaigns only.' },
-  noConnection: {
-    code: 'REDDIT_ENTITIES_NO_CONNECTION',
-    message: 'This project has no Reddit connection. Connect Reddit before listing its ad groups and ads.',
+  notFound: {
+    code: 'REDDIT_ENTITIES_NOT_FOUND',
+    message: "The campaign or its Reddit connection could not be found. Refresh campaigns; if it persists, check the project's Reddit connection.",
   },
   conflict: {
     code: 'REDDIT_ENTITIES_CONFLICT',

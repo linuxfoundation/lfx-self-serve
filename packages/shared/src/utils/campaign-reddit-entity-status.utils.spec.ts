@@ -22,6 +22,7 @@ import type {
   CampaignServiceRedditEntities,
   CampaignServiceRedditEntity,
   RedditEntityCampaignEligibility,
+  RedditEntityPanelRequest,
 } from '../interfaces/campaign-reddit-entity-status.interface';
 import {
   isRedditEntityId,
@@ -34,6 +35,8 @@ import {
   redditEntityDirectionAllowed,
   redditEntityFailureOutcome,
   redditEntityOutcomeTone,
+  redditEntityPanelRequest,
+  redditEntityRequestStillCurrent,
   redditEntityStatusPathSegment,
   redditEntitySuccessOutcome,
   redditEntityValidatorAfter,
@@ -120,6 +123,8 @@ describe('redditEntityActions', () => {
     ['active', entity(), ['PAUSED'], false],
     ['paused', entity({ configured_status: 'PAUSED', deliberately_paused: true }), ['ACTIVE'], false],
     ['active but held by LFX', entity({ deliberately_paused: true }), ['PAUSED', 'ACTIVE'], true],
+    ['paused with no LFX record: Hold paused', entity({ configured_status: 'PAUSED', deliberately_paused: false }), ['ACTIVE', 'PAUSED'], true],
+    ['paused, record unknown', entity({ configured_status: 'PAUSED', deliberately_paused: undefined }), ['ACTIVE'], false],
     ['archived', entity({ configured_status: 'ARCHIVED' }), [], true],
     ['deleted', entity({ configured_status: 'DELETED' }), [], true],
     ['status not reported', entity({ configured_status: undefined }), [], true],
@@ -135,7 +140,15 @@ describe('redditEntityActions', () => {
   // created_degraded: campaign-service accepts PAUSED only, so Resume and Clear LFX pause are disabled with its reason.
   it.each([
     ['active', entity(), [['PAUSED', '']]],
-    ['paused', entity({ configured_status: 'PAUSED' }), [['ACTIVE', REDDIT_ENTITY_RESUME_BLOCKED_DEGRADED_REASON]]],
+    ['paused and held', entity({ configured_status: 'PAUSED', deliberately_paused: true }), [['ACTIVE', REDDIT_ENTITY_RESUME_BLOCKED_DEGRADED_REASON]]],
+    [
+      'paused with no record: Hold paused stays',
+      entity({ configured_status: 'PAUSED' }),
+      [
+        ['ACTIVE', REDDIT_ENTITY_RESUME_BLOCKED_DEGRADED_REASON],
+        ['PAUSED', ''],
+      ],
+    ],
     [
       'active but held by LFX',
       entity({ deliberately_paused: true }),
@@ -147,6 +160,16 @@ describe('redditEntityActions', () => {
   ])('created_degraded, %s', (_label, input, expected) => {
     const { actions } = redditEntityActions(input, redditEntityCampaignEligibility('created_degraded'));
     expect(actions.map((action) => [action.status, action.blockedReason])).toEqual(expected);
+  });
+
+  it.each([
+    ['Pause', entity(), 'PAUSED', false],
+    ['Clear LFX pause', entity({ deliberately_paused: true }), 'ACTIVE', true],
+    ['Resume', entity({ configured_status: 'PAUSED' }), 'ACTIVE', false],
+    ['Hold paused', entity({ configured_status: 'PAUSED' }), 'PAUSED', true],
+  ])('%s is record-only: %s', (label, input, status, recordOnly) => {
+    const action = redditEntityActions(input, BOTH).actions.find((candidate) => candidate.label === label);
+    expect(action).toEqual(expect.objectContaining({ status, recordOnly }));
   });
 
   it("shows campaign-service's own reason for an entry it could not read", () => {
@@ -193,10 +216,42 @@ describe('redditEntityConfirmCopy', () => {
     ['ad_group', 'PAUSED', false, 'Pause ad group'],
     ['ad', 'ACTIVE', false, 'Resume ad'],
     ['ad', 'ACTIVE', true, 'Clear pause'],
-  ] as const)('%s %s (clear record %s) confirms with %s', (kind, status, clear, label) => {
+    ['ad_group', 'PAUSED', true, 'Hold paused'],
+  ] as const)('%s %s (record only %s) confirms with %s', (kind, status, clear, label) => {
     const copy = redditEntityConfirmCopy(kind, 'X', status, clear);
     expect(copy.confirmLabel).toBe(label);
     expect(copy.question).toContain('X');
+  });
+});
+
+describe('redditEntityPanelRequest / redditEntityRequestStillCurrent', () => {
+  const list = (...entities: CampaignServiceRedditEntity[]): CampaignServiceRedditEntities => ({
+    campaign_id: 'c',
+    read_at: '',
+    entity_count: entities.length,
+    truncated: false,
+    entities,
+  });
+  const clear = (): RedditEntityPanelRequest => {
+    const [row] = toRedditEntityRows(list(entity({ deliberately_paused: true })), BOTH);
+    return redditEntityPanelRequest(row, row.actions[1]);
+  };
+
+  it('carries the status the confirmation was built on', () => {
+    expect(clear()).toEqual(
+      expect.objectContaining({ id: 'g1', kind: 'ad_group', status: 'ACTIVE', recordOnly: true, readStatus: 'ACTIVE', confirmLabel: 'Clear pause' })
+    );
+  });
+
+  it.each([
+    ['unchanged', list(entity({ deliberately_paused: true })), true],
+    ['Reddit now reports it paused: a Clear LFX pause would resume it', list(entity({ configured_status: 'PAUSED', deliberately_paused: true })), false],
+    ['no longer read', list(entity({ read_state: 'unknown' })), false],
+    ['no longer listed', list(entity({ id: 'g2' })), false],
+    ['another kind with the same id', list(entity({ kind: 'ad' })), false],
+    ['no list', null, false],
+  ])('%s', (_label, data, current) => {
+    expect(redditEntityRequestStillCurrent(clear(), data)).toBe(current);
   });
 });
 

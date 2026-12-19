@@ -543,8 +543,9 @@ export class CampaignOptimizeService {
 
   /**
    * A Reddit campaign's recorded ad groups and ads (`list-reddit-entities`, cs#911), each with Reddit's configured status
-   * and whether LFX holds it paused on purpose. A read. The response's ETag header is the campaign row's version, which
-   * the per-entity levers take as `If-Match`, so it is carried in the body as `etag`. A failure is answered with a fixed
+   * and whether LFX holds it paused on purpose. A read. The response's ETag header (the campaign row's version when it was
+   * read) is carried in the body as `etag` for reference only: the Optimize tab sends each lever its row's own validator,
+   * never this one. A failure is answered with a fixed
    * sentence (`asRedditEntitiesReadFailure`), never campaign-service's own, which names its env var.
    */
   public async listRedditEntities(req: Request, ref: CampaignServiceCampaignTarget): Promise<CampaignServiceRedditEntities> {
@@ -749,7 +750,7 @@ export function asAudienceReadFailure(error: unknown, operation: string): unknow
 /**
  * The error a failed Reddit entity list read should surface, in fixed words so campaign-service's sentence (which names
  * its env var on a flag-off 400) never reaches the browser. Only campaign-service's own answer earns a specific code:
- * 400 is the flag off (`REDDIT_ENTITY_DISABLED_MARKER`) or not a Reddit campaign, 404 no Reddit connection, 409 a
+ * 400 is the flag off (`REDDIT_ENTITY_DISABLED_MARKER`) or not a Reddit campaign, 404 a missing campaign or Reddit connection, 409 a
  * campaign or connection that cannot be read together. Everything else keeps its status and the code that status maps
  * to, with a generic message.
  */
@@ -768,7 +769,7 @@ export function asRedditEntitiesReadFailure(error: unknown, operation: string): 
         return rewrap(error, operation, known.code, known.message);
       }
       case 404:
-        return rewrap(error, operation, REDDIT_ENTITIES_READ_FAILURES.noConnection.code, REDDIT_ENTITIES_READ_FAILURES.noConnection.message);
+        return rewrap(error, operation, REDDIT_ENTITIES_READ_FAILURES.notFound.code, REDDIT_ENTITIES_READ_FAILURES.notFound.message);
       case 409:
         return rewrap(error, operation, REDDIT_ENTITIES_READ_FAILURES.conflict.code, REDDIT_ENTITIES_READ_FAILURES.conflict.message);
     }

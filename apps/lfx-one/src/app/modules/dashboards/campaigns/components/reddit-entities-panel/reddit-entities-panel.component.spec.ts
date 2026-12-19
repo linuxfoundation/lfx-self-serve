@@ -78,6 +78,17 @@ describe('RedditEntitiesPanelComponent', () => {
     expect(el('reddit-entity-confirm-a_1')).toBeNull();
   });
 
+  it('sends nothing, and reads again, when the entity no longer has the status the confirmation was built on', () => {
+    const requests: string[] = [];
+    fixture.componentInstance.changeRequested.subscribe((request) => requests.push(request.id));
+    click('reddit-entity-action-g_1-PAUSED');
+    fixture.componentInstance['data'].set({ ...list, entities: [{ ...list.entities[0], configured_status: 'PAUSED' }] });
+    click('reddit-entity-confirm-yes');
+
+    expect(requests).toEqual([]);
+    expect(listRedditEntities).toHaveBeenCalledTimes(2);
+  });
+
   it('says so when LFX recorded no ad groups or ads', () => {
     listRedditEntities.mockReturnValue(of({ ...list, entities: [], entity_count: 0 }));
     fixture.componentInstance['retry']();
@@ -92,7 +103,8 @@ describe('RedditEntitiesPanelComponent', () => {
       kind: 'ad_group',
       name: 'Kubernetes fans',
       status: 'PAUSED',
-      clearRecord: false,
+      recordOnly: false,
+      readStatus: 'ACTIVE',
       question: '',
       confirmLabel: '',
     });

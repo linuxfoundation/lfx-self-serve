@@ -8,6 +8,7 @@ import {
   Component,
   computed,
   DestroyRef,
+  effect,
   inject,
   Injector,
   input,
@@ -16,6 +17,7 @@ import {
   PLATFORM_ID,
   Signal,
   signal,
+  untracked,
   WritableSignal,
 } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
@@ -468,6 +470,8 @@ export class OptimizationTabComponent implements OnInit {
   protected readonly redditEntityPending = signal<Partial<Record<string, RedditEntityPanelRequest>>>({});
   protected readonly redditEntityOutcome = signal<Partial<Record<string, RedditEntityRowOutcome>>>({});
   protected readonly redditEntitiesReload = signal<Partial<Record<string, number>>>({});
+  /** Per open Reddit panel: the reload token when a write on its row was first seen in flight (`initRedditEntitiesReloadAfterWrites`). */
+  private readonly redditRowWritesSeen = new Map<string, number>();
   /** The ad-set change in flight (which ad set, which action), per campaign id. One per campaign at a time. */
   protected readonly adSetPending = signal<Partial<Record<string, MetaAdSetPendingChange>>>({});
   /** How the campaign's last ad-set change ended; replaced when a new one is dispatched. */
@@ -1154,6 +1158,7 @@ export class OptimizationTabComponent implements OnInit {
     // lets `takeUntilDestroyed()` bind this component's `DestroyRef` without retaining the
     // subscription by hand. Deliberately not `ngOnInit` — `toObservable` would throw there.
     this.initConflictClearOnRefresh();
+    this.initRedditEntitiesReloadAfterWrites();
     this.initBriefMetricsLoad();
     this.initLinkedInBidCurrencyReads();
 
@@ -3221,6 +3226,49 @@ export class OptimizationTabComponent implements OnInit {
    * `campaignsUnavailable`, and clearing there would drop the warning while the condition it
    * describes still holds.
    */
+  /**
+   * Every completed write on a row with an open Reddit panel (its own change, a campaign pause or resume, a budget, bid,
+   * end-date or targeting change) bumps that panel's reload token, so it reads its list again and drops any open
+   * confirmation: a confirmation built on the old list could otherwise send a stale change (a Clear LFX pause that would
+   * now resume a paused entity). A write that already bumped the token (the Reddit change does, in its answer) is not
+   * bumped twice.
+   */
+  private initRedditEntitiesReloadAfterWrites(): void {
+    effect(() => {
+      const open = Object.keys(this.redditEntitiesPanelOpen());
+      const inFlight = open.map((id) => [id, this.rowWriteInFlight(id)] as const);
+      untracked(() => {
+        const tokens = this.redditEntitiesReload();
+        const finished: string[] = [];
+        for (const [id, busy] of inFlight) {
+          const seenAt = this.redditRowWritesSeen.get(id);
+          if (busy && seenAt === undefined) {
+            this.redditRowWritesSeen.set(id, tokens[id] ?? 0);
+          } else if (!busy && seenAt !== undefined) {
+            this.redditRowWritesSeen.delete(id);
+            if ((tokens[id] ?? 0) === seenAt) {
+              finished.push(id);
+            }
+          }
+        }
+        for (const id of [...this.redditRowWritesSeen.keys()]) {
+          if (!open.includes(id)) {
+            this.redditRowWritesSeen.delete(id);
+          }
+        }
+        if (finished.length > 0) {
+          this.redditEntitiesReload.update((current) => {
+            const next = { ...current };
+            for (const id of finished) {
+              next[id] = (next[id] ?? 0) + 1;
+            }
+            return next;
+          });
+        }
+      });
+    });
+  }
+
   private initConflictClearOnRefresh(): void {
     // A context change abandons the conflict, rather than carrying it into a list it was never
     // about. `campaignsConflicted` is evidence that THIS brief's rows were read before a write
@@ -3278,6 +3326,7 @@ export class OptimizationTabComponent implements OnInit {
         this.redditEntityPending.set({});
         this.redditEntityOutcome.set({});
         this.redditEntitiesReload.set({});
+        this.redditRowWritesSeen.clear();
         this.adSetOutcome.set({});
         this.adSetsReload.set({});
         this.validatorHolds.clear();

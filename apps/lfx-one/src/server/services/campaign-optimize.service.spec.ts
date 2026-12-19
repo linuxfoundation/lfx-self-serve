@@ -492,7 +492,7 @@ describe('CampaignOptimizeService Reddit entity status (#7524)', () => {
       REDDIT_ENTITIES_READ_FAILURES.disabled,
     ],
     ['a non-Reddit 400', upstreamError(400, 'ad groups and ads are listed for Reddit campaigns only'), REDDIT_ENTITIES_READ_FAILURES.refused],
-    ['a 404', upstreamError(404, 'this project has no connection'), REDDIT_ENTITIES_READ_FAILURES.noConnection],
+    ['a 404', upstreamError(404, 'this project has no connection'), REDDIT_ENTITIES_READ_FAILURES.notFound],
     ['a 409', upstreamError(409, 'campaign is not fully provisioned'), REDDIT_ENTITIES_READ_FAILURES.conflict],
     ['a gateway page', gatewayError(502), { code: 'BAD_GATEWAY', message: REDDIT_ENTITIES_READ_FAILURES.failed.message }],
   ])("answers a failed list read (%s) in fixed words, never campaign-service's", async (_label, raw, expected) => {

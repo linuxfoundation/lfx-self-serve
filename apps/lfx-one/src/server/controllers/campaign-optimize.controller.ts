@@ -395,8 +395,8 @@ export class CampaignOptimizeController {
   /**
    * `GET /api/campaigns/:campaignId/reddit-entities?project=&briefId=` (#7524): a Reddit campaign's recorded ad groups
    * and ads with their status and LFX's deliberate pauses (cs#911). Behind `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ENTITY_STATUS`
-   * (404 while off). The answer carries the campaign row's ETag as `etag`, the If-Match for the levers below. Entity
-   * names are never logged.
+   * (404 while off). The answer carries the campaign row's ETag at read time as `etag`, for reference only: the levers
+   * below are sent the row's own validator. Entity names are never logged.
    */
   public async listRedditEntities(req: Request, res: Response, next: NextFunction): Promise<void> {
     const operation = 'campaign_reddit_entities_list';
@@ -421,7 +421,8 @@ export class CampaignOptimizeController {
   /**
    * `POST /api/campaigns/:campaignId/reddit-ad-groups/:entityId/status?project=` (or `reddit-ads`) with
    * `{ briefId, status, etag }` (#7524): pause or resume ONE Reddit ad group or ad (cs#908). `kind` comes from the route.
-   * The etag is the campaign row's (from the list read) and goes upstream as `If-Match`; it is required here because
+   * The etag is the campaign row's current validator (the Optimize tab's, not the list's) and goes upstream as
+   * `If-Match`; it is required here because
    * upstream answers its absence with 428. Behind the same flag as the list.
    */
   public async updateRedditEntityStatus(req: Request, res: Response, next: NextFunction, kind: RedditEntityKind): Promise<void> {

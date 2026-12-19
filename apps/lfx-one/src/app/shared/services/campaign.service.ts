@@ -1783,8 +1783,8 @@ export class CampaignService {
   }
 
   /**
-   * A Reddit campaign's recorded ad groups and ads with their status (#7524). `etag` is the campaign row's version: the
-   * If-Match for `updateRedditEntityStatus`.
+   * A Reddit campaign's recorded ad groups and ads with their status (#7524). `etag` is the campaign row's version when it
+   * was read, for reference only: `updateRedditEntityStatus` is sent the row's own validator.
    */
   public listRedditEntities(projectSlug: string, briefId: string, campaignId: string): Observable<CampaignServiceRedditEntities> {
     const params = new HttpParams().set('project', projectSlug).set('briefId', briefId);

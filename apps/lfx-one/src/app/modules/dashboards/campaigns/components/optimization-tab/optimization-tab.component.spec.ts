@@ -5003,7 +5003,8 @@ describe('OptimizationTabComponent — Meta ad sets (#3299)', () => {
       kind: 'ad_group',
       name: 'Group 1',
       status: 'PAUSED',
-      clearRecord: false,
+      recordOnly: false,
+      readStatus: 'ACTIVE',
       question: '',
       confirmLabel: '',
     };
@@ -5046,6 +5047,24 @@ describe('OptimizationTabComponent — Meta ad sets (#3299)', () => {
       (q('optimization-campaign-reddit-entities-c-1') as HTMLButtonElement).click();
       fixture.detectChanges();
       expect(q('reddit-entities-outcome-unconfirmed')).not.toBeNull();
+    });
+
+    it('re-reads an open panel after any completed write on its row, a campaign pause included, so no stale confirmation survives', () => {
+      const inFlight = new Subject<CampaignStatusUpdateResult>();
+      updateCampaignStatus.mockReturnValue(inFlight.asObservable());
+      fixture.componentRef.setInput('redditEntityStatusEnabled', true);
+      render([doc({ platform: 'reddit-ads', platform_campaign_id: 't2_1', status: 'active', etag: '"7"' })]);
+      (q('optimization-campaign-reddit-entities-c-1') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      const panel = fixture.debugElement.query(By.directive(RedditEntitiesPanelComponent)).componentInstance as RedditEntitiesPanelComponent;
+      expect(panel.reloadToken()).toBe(0);
+
+      (q('optimization-campaign-toggle-c-1') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      inFlight.next({ platform: 'reddit-ads', campaignId: 'c-1', newStatus: 'PAUSED', success: true, serviceStatus: 'paused', etag: '"8"' });
+      inFlight.complete();
+      fixture.detectChanges();
+      expect(panel.reloadToken()).toBe(1);
     });
 
     it('gives the panel the campaign state: a created_degraded campaign refuses a resume without sending it', () => {

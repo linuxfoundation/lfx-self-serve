@@ -34,7 +34,7 @@ export interface CampaignServiceRedditEntity {
   reason?: string;
 }
 
-/** `GET .../reddit-entities`, with the response's ETag header carried as `etag` (the If-Match for the levers). */
+/** `GET .../reddit-entities`, with the response's ETag header carried as `etag` (the row's version at read time; never sent to a lever). */
 export interface CampaignServiceRedditEntities {
   campaign_id: string;
   platform_campaign_id?: string;
@@ -73,6 +73,11 @@ export interface RedditEntityAction {
   label: string;
   /** Why campaign-service refuses this direction while the CAMPAIGN is in its current state, or `''` (see `RedditEntityCampaignEligibility`). */
   blockedReason: string;
+  /**
+   * Reddit already reports the entity in `status`, so nothing is sent to Reddit: campaign-service answers
+   * ALREADY_IN_STATE and only records the pause (Hold paused) or clears it (Clear LFX pause).
+   */
+  recordOnly: boolean;
 }
 
 /**
@@ -122,8 +127,14 @@ export interface RedditEntityPanelRequest {
   kind: RedditEntityKind;
   name: string;
   status: RedditEntityRequestedStatus;
-  /** "Clear LFX pause": ACTIVE sent to an entity Reddit already reports active. */
-  clearRecord: boolean;
+  /** Hold paused or Clear LFX pause: `status` is what Reddit already reports, so only LFX's record changes. */
+  recordOnly: boolean;
+  /**
+   * Reddit's status in the read this confirmation was built on. The change is sent only while the latest read still
+   * reports it (`redditEntityRequestStillCurrent`): a record-only change against a status that moved since would be a
+   * real pause or resume.
+   */
+  readStatus: string;
   question: string;
   confirmLabel: string;
 }

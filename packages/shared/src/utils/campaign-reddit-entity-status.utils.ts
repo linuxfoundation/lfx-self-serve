@@ -30,6 +30,7 @@ import type {
   RedditEntityChangeOutcome,
   RedditEntityDisplayRow,
   RedditEntityKind,
+  RedditEntityPanelRequest,
   RedditEntityRequestedStatus,
   RedditEntityValidatorEffect,
 } from '../interfaces/campaign-reddit-entity-status.interface';
@@ -117,10 +118,11 @@ export function redditEntityActions(
   eligibility: RedditEntityCampaignEligibility
 ): { actions: RedditEntityAction[]; note: string } {
   const noun = KIND_NOUN[entity.kind] ?? 'entity';
-  const action = (status: RedditEntityRequestedStatus, label: string): RedditEntityAction => ({
+  const action = (status: RedditEntityRequestedStatus, label: string, recordOnly = false): RedditEntityAction => ({
     status,
     label,
     blockedReason: redditEntityDirectionAllowed(eligibility, status) ? '' : eligibility.reason,
+    recordOnly,
   });
   if (entity.read_state !== 'read') {
     const fallback =
@@ -133,12 +135,21 @@ export function redditEntityActions(
     case 'ACTIVE':
       if (entity.deliberately_paused === true) {
         return {
-          actions: [action('PAUSED', 'Pause'), action('ACTIVE', 'Clear LFX pause')],
+          actions: [action('PAUSED', 'Pause'), action('ACTIVE', 'Clear LFX pause', true)],
           note: `LFX holds this ${noun} paused, but Reddit reports it active. Pause it again, or clear the pause, before resuming the campaign.`,
         };
       }
       return { actions: [action('PAUSED', 'Pause')], note: '' };
     case 'PAUSED':
+      // Paused on Reddit with no LFX record (an unconfirmed pause, or paused in Reddit Ads Manager): a campaign resume
+      // would switch it back on. Hold paused re-sends PAUSED, which campaign-service records without writing to
+      // Reddit. An ABSENT `deliberately_paused` is unknown, not false, so nothing is offered on it.
+      if (entity.deliberately_paused === false) {
+        return {
+          actions: [action('ACTIVE', 'Resume'), action('PAUSED', 'Hold paused', true)],
+          note: `Reddit reports this ${noun} paused, but LFX does not hold it paused: resuming the campaign would switch it back on. Hold it paused to keep it off.`,
+        };
+      }
       return { actions: [action('ACTIVE', 'Resume')], note: '' };
     case 'ARCHIVED':
     case 'DELETED':
@@ -195,13 +206,19 @@ export function redditEntityConfirmCopy(
   kind: RedditEntityKind,
   name: string,
   status: RedditEntityRequestedStatus,
-  clearRecord: boolean
+  recordOnly: boolean
 ): { question: string; confirmLabel: string } {
   const noun = KIND_NOUN[kind] ?? 'entity';
-  if (clearRecord) {
+  if (recordOnly && status === 'ACTIVE') {
     return {
       question: `Clear LFX's pause of the ${noun} ${name}? Reddit already reports it active, so nothing is sent to Reddit.`,
       confirmLabel: 'Clear pause',
+    };
+  }
+  if (recordOnly) {
+    return {
+      question: `Hold the ${noun} ${name} paused? Reddit already reports it paused, so nothing is sent to Reddit; LFX records the pause so resuming the campaign leaves it paused.`,
+      confirmLabel: 'Hold paused',
     };
   }
   if (status === 'PAUSED') {
@@ -211,6 +228,31 @@ export function redditEntityConfirmCopy(
     };
   }
   return { question: `Resume the ${noun} ${name}? It serves again while the campaign is active.`, confirmLabel: `Resume ${noun}` };
+}
+
+/** The confirmation for one action on one row, carrying Reddit's status in the read it was built on. */
+export function redditEntityPanelRequest(row: RedditEntityDisplayRow, action: RedditEntityAction): RedditEntityPanelRequest {
+  const readStatus = typeof row.entity.configured_status === 'string' ? row.entity.configured_status : '';
+  return {
+    id: row.entity.id,
+    kind: row.entity.kind,
+    name: row.name,
+    status: action.status,
+    recordOnly: action.recordOnly,
+    readStatus,
+    ...redditEntityConfirmCopy(row.entity.kind, row.name, action.status, action.recordOnly),
+  };
+}
+
+/**
+ * Whether a confirmation still describes the entity in the latest read: listed, read from Reddit, and in the status it
+ * was built on. A Clear LFX pause confirmed against an entity Reddit now reports PAUSED would send ACTIVE and resume it,
+ * so a moved status drops the confirmation rather than sending it.
+ */
+export function redditEntityRequestStillCurrent(request: RedditEntityPanelRequest, data: CampaignServiceRedditEntities | null): boolean {
+  const entities = Array.isArray(data?.entities) ? data.entities : [];
+  const entity = entities.find((candidate) => candidate && candidate.kind === request.kind && candidate.id === request.id);
+  return entity !== undefined && entity.read_state === 'read' && request.readStatus !== '' && entity.configured_status === request.readStatus;
 }
 
 /**

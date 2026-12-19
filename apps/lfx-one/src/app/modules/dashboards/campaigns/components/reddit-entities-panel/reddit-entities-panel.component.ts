@@ -19,7 +19,7 @@ import type {
   RedditEntityPanelRequest,
   RedditEntityRowOutcome,
 } from '@lfx-one/shared/interfaces';
-import { redditEntityConfirmCopy, toRedditEntityRows } from '@lfx-one/shared/utils/campaign-reddit-entity-status.utils';
+import { redditEntityPanelRequest, redditEntityRequestStillCurrent, toRedditEntityRows } from '@lfx-one/shared/utils/campaign-reddit-entity-status.utils';
 import { CampaignService } from '@services/campaign.service';
 import { extractErrorMessage } from '@shared/utils/http-error.utils';
 import { catchError, EMPTY, map, of, switchMap } from 'rxjs';
@@ -32,8 +32,8 @@ import { catchError, EMPTY, map, of, switchMap } from 'rxjs';
  * Owns its READ and the confirmation step only, like the Meta ad-set panel. A confirmed change is emitted
  * (`changeRequested`) and the Optimize tab sends it through the row's guarded write path: the row's validator, its
  * one-write-at-a-time rule, its holds after an unknown outcome. The tab keeps the change in flight (`pending`) and how
- * it ended (`outcome`), so both outlive this panel, and bumps `reloadToken` after every change so the list is read
- * again. The list's own ETag is never used for a write or handed to the row. The rules (which action an entity offers
+ * it ended (`outcome`), so both outlive this panel, and bumps `reloadToken` after every write on the row (this panel's
+ * or any other) so the list is read again and an open confirmation is dropped. The list's own ETag is never used for a write or handed to the row. The rules (which action an entity offers
  * in the campaign's state, the copy) are in `campaign-reddit-entity-status.utils`.
  */
 @Component({
@@ -56,7 +56,7 @@ export class RedditEntitiesPanelComponent {
   public readonly pending = input<RedditEntityPanelRequest | null>(null);
   /** How the campaign's last change ended, kept by the tab. */
   public readonly outcome = input<RedditEntityRowOutcome | null>(null);
-  /** Bumped by the tab after every change, confirmed or not: the list is read again. */
+  /** Bumped by the tab after every write on the row (this panel's, a campaign toggle, a budget...): the list is read again. */
   public readonly reloadToken = input(0);
 
   public readonly closePanel = output<void>();
@@ -85,22 +85,27 @@ export class RedditEntitiesPanelComponent {
     if (this.locked() || action.blockedReason !== '') {
       return;
     }
-    const clearRecord = action.status === 'ACTIVE' && row.entity.configured_status === 'ACTIVE';
-    const copy = redditEntityConfirmCopy(row.entity.kind, row.name, action.status, clearRecord);
-    this.confirming.set({ id: row.entity.id, kind: row.entity.kind, name: row.name, status: action.status, clearRecord, ...copy });
+    this.confirming.set(redditEntityPanelRequest(row, action));
   }
 
   protected cancelConfirm(): void {
     this.confirming.set(null);
   }
 
-  /** Hands the confirmed change to the tab, which sends it. */
+  /**
+   * Hands the confirmed change to the tab, which sends it, but only while the latest read still shows the entity in the
+   * status the confirmation was built on. Otherwise nothing is sent and the list is read again.
+   */
   protected confirm(): void {
     const request = this.confirming();
     if (request === null || this.locked()) {
       return;
     }
     this.confirming.set(null);
+    if (!redditEntityRequestStillCurrent(request, this.data())) {
+      this.retry();
+      return;
+    }
     this.changeRequested.emit(request);
   }
 
