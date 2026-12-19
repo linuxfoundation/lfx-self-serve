@@ -40,10 +40,9 @@ function hasCaseVariant(config: Record<string, unknown>, key: string): boolean {
   return Object.keys(config).some((other) => other !== key && foldKey(other) === foldKey(key));
 }
 
-/** A `postUrl` campaign-service reads as set: text that is not blank. */
+/** A `postUrl` campaign-service reads as set, under any spelling it decodes: text that is not blank. */
 function hasPostUrl(config: Record<string, unknown>): boolean {
-  const postUrl = config['postUrl'];
-  return typeof postUrl === 'string' && goTrimSpace(postUrl) !== '';
+  return Object.entries(config).some(([key, value]) => foldKey(key) === foldKey('postUrl') && typeof value === 'string' && goTrimSpace(value) !== '');
 }
 
 function isAttributionWindow(value: string): value is RedditAttributionWindow {
@@ -64,6 +63,21 @@ function parsedUrl(text: string): URL | null {
 }
 
 /**
+ * Whether Go's `url.Parse` reads `display` as an http(s) URL with a host and no user info, where `new URL` is more
+ * lenient: it also takes `http:host`, `https:\\host`, `https:///host`, `https://@host` and a bad `%` escape in the
+ * path or fragment, all of which campaign-service refuses. A query's `%` is left alone, as Go leaves it.
+ */
+function goReadsHttpUrl(display: string): boolean {
+  if (/[\u0000-\u001f\u007f]/.test(display)) return false;
+  const match = /^https?:\/\/([^/?#]*)([^?#]*)(?:\?[^#]*)?(?:#(.*))?$/i.exec(display);
+  if (match === null) return false;
+  const [, authority, path, fragment = ''] = match;
+  if (!/^[\w\-.~!$&'()*+,;=:[\]<>"\u0080-\uffff]+$/.test(authority)) return false;
+  const badEscape = /%(?![0-9a-f]{2})/i;
+  return !badEscape.test(path) && !badEscape.test(fragment);
+}
+
+/**
  * Why a display URL's own shape is refused, or `null`, as campaign-service's `ValidateDisplayURL` checks it with no
  * destination: at most `REDDIT_DISPLAY_URL_MAX_LENGTH` characters, absolute, `http` or `https`, with no user name or
  * password. The value is trimmed first, as campaign-service trims it.
@@ -74,8 +88,7 @@ export function redditDisplayUrlShapeRefusal(value: string): string | null {
   const url = parsedUrl(display);
   if (url === null || url.hostname === '') return 'The display URL must be a full web address, such as https://events.example.org.';
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return 'The display URL must start with http:// or https://.';
-  // `new URL` also reads `http:host` and `https:\\host`, which Go's url.Parse leaves without a host.
-  if (!/^https?:\/\//i.test(display)) return 'The display URL must be a full web address, such as https://events.example.org.';
+  if (!goReadsHttpUrl(display)) return 'The display URL must be a full web address, such as https://events.example.org.';
   if (url.username !== '' || url.password !== '') return 'The display URL must not contain a user name or password.';
   return null;
 }
