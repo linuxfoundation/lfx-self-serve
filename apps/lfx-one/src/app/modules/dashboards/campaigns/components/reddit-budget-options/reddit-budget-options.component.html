@@ -54,6 +54,9 @@
       [value]="spendCapText()"
       (valueChange)="onSpendCapChange($event)"
       data-testid="reddit-budget-options-spend-cap" />
+    @if (spendCapUnreadable()) {
+      <lfx-ui-button variant="secondary" size="small" (click)="removeSpendCap()" data-testid="reddit-budget-options-spend-cap-clear">Clear</lfx-ui-button>
+    }
   } @else if (spendCapUsd() !== null) {
     <div class="flex items-start justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 p-3" data-testid="reddit-budget-options-spend-cap-held">
       <p class="text-xs text-amber-900">This draft holds a Reddit spend cap, which this deployment cannot send now.</p>

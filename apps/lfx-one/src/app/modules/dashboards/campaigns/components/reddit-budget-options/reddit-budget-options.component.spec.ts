@@ -42,6 +42,15 @@ describe('RedditBudgetOptionsComponent', () => {
     expect(fixture.componentInstance.spendCapUsd()).toBeNull();
   });
 
+  it('offers Clear for a restored spend cap that does not read as a number', () => {
+    fixture.componentRef.setInput('spendCapUsd', Number.NaN);
+    fixture.detectChanges();
+    query('reddit-budget-options-spend-cap-clear')?.querySelector('button')?.click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.spendCapUsd()).toBeNull();
+    expect(query('reddit-budget-options-spend-cap-clear')).toBeNull();
+  });
+
   it('disables the toggle with the reason while a choice needs campaign budget optimization', () => {
     fixture.componentRef.setInput('conflict', 'Per-ad-group budgets turn off campaign budget optimization, which an attribution window needs.');
     fixture.detectChanges();

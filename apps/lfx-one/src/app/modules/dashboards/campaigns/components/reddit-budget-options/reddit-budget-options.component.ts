@@ -18,7 +18,8 @@ import { UiInputComponent } from '@shared/uikit/input/input.component';
  * (`conflict`: an attribution window, a schedule, a target cost or cost cap) the reason shows under the toggle, and the
  * toggle is disabled while off; while on it stays enabled so it can be switched off, and the parent holds Create.
  * Each control shows only while this deployment sends it (`*Offered`); a draft value held while it cannot shows a notice
- * and a way to clear it instead. The parent owns both values, keeps them in the draft and holds Create on the refusals.
+ * and a way to clear it instead, and a restored spend cap that does not read as a number (its text is not kept) offers
+ * Clear beside the empty box. The parent owns both values, keeps them in the draft and holds Create on the refusals.
  */
 @Component({
   selector: 'lfx-reddit-budget-options',
@@ -41,6 +42,8 @@ export class RedditBudgetOptionsComponent {
   /** The communities share and the spend cap as their boxes show them: what was typed, while it still reads as the held amount. */
   protected readonly communitiesText: WritableSignal<string> = this.initAmountText(() => this.adGroupBudgets().communitiesUsd);
   protected readonly spendCapText: WritableSignal<string> = this.initAmountText(() => this.spendCapUsd());
+  /** A held cap that does not read as a number with an empty box (a draft restored after "1e"): the box offers Clear. */
+  protected readonly spendCapUnreadable: Signal<boolean> = computed(() => Number.isNaN(this.spendCapUsd()) && this.spendCapText() === '');
   /** The keywords ad group's share, the rest of the budget, as the line under the box shows it. */
   protected readonly keywordsShare: Signal<string> = computed(() =>
     formatBudgetUsd(redditKeywordsAdGroupBudget(this.budgetUsd(), this.adGroupBudgets().communitiesUsd))

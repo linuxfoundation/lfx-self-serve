@@ -46,7 +46,8 @@ describe('the spend cap box', () => {
     ['a sendable cap', 250, true, null],
     ['a cap held while the flag is off', 250, false, 'cannot send now'],
     ['a cap held while the flag is unanswered', 250, null, 'cannot send now'],
-    ['an unreadable box', Number.NaN, true, 'more than 0'],
+    ['an unreadable box', Number.NaN, true, 'not a number'],
+    ['an unreadable box held while the flag is off', Number.NaN, false, 'cannot send now'],
   ])('holds Create for %s', (_name, cap, enabled, expected) => {
     const refusal = redditSpendCapDraftRefusal(cap, enabled);
     if (expected === null) expect(refusal).toBeNull();

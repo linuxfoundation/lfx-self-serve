@@ -32,6 +32,11 @@ describe('redditNegativeKeywordTextRefusal', () => {
     ['a control character', 'free\u0001jobs', 'control characters'],
     ['a tab at an end, before the trim', 'jobs\t', 'control characters'],
     ['a disallowed character', 'jobs!', "Use only letters, digits, spaces and & ' - ."],
+    // campaign-service reads digits with unicode.IsDigit (Nd): full-width digits pass; fractions, superscripts and Roman numerals do not.
+    ['full-width digits', 'web３ jobs', null],
+    ['a vulgar fraction', 'free ½ day', 'Use only'],
+    ['a superscript digit', 'm² office', 'Use only'],
+    ['a Roman numeral', 'expo Ⅻ', 'Use only'],
     ['two marks side by side', 'a.-b', 'next to each other'],
     ['a repeated mark', "rock''roll", 'next to each other'],
   ])('%s', (_name, text, expected) => {

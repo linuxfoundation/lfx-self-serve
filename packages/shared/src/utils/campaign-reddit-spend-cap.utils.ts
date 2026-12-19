@@ -54,6 +54,8 @@ export function redditSpendCapField(capUsd: number | null, enabled: boolean | nu
 export function redditSpendCapDraftRefusal(capUsd: number | null, enabled: boolean | null): string | null {
   if (capUsd === null) return null;
   if (enabled !== true) return 'This draft holds a Reddit spend cap, which this deployment cannot send now. Remove it to create without a cap.';
+  // A box that did not read as a number; after a tab round-trip its text is gone, so the box offers Clear.
+  if (Number.isNaN(capUsd)) return 'The spend cap is not a number. Type an amount, or clear it for no cap.';
   return redditSpendCapAmountRefusal(capUsd);
 }
 
