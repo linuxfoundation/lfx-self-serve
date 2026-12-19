@@ -4544,6 +4544,21 @@
                 <span class="text-xs text-gray-500" data-testid="implementation-linkedin-geo-search-empty">{{ linkedInGeoSearchEmptyMessage() }}</span>
               </ng-template>
             </lfx-autocomplete>
+            <!-- Which location the geos match (campaign-service#837): offered on an explicit yes, and kept on screen while
+                 permanent location only is held, so it can be set back. The default sends nothing. -->
+            @if (linkedInLocationFacetShown()) {
+              <lfx-ui-select
+                class="mt-3 block max-w-xs"
+                label="Location match"
+                size="small"
+                [value]="linkedInLocationFacet()"
+                (valueChange)="onLinkedInLocationFacetChange($event)"
+                hint="Permanent location only leaves out members who are only visiting or recently in these places."
+                data-testid="implementation-linkedin-location-facet">
+                <lfx-ui-option value="locations" label="Recent or permanent location (default)" />
+                <lfx-ui-option value="profileLocations" label="Permanent location only" />
+              </lfx-ui-select>
+            }
           </div>
 
           <!-- Targeting Profile -->
@@ -4777,6 +4792,8 @@
               [leadGenAvailable]="linkedInLeadGenAvailable()"
               [leadGenOffered]="!linkedInCarouselSelected() && !linkedInBoostSelected()"
               [documentChosen]="linkedInDocumentSelected()"
+              [engagementAvailable]="linkedInEngagementAvailable()"
+              [engagementOffered]="linkedInEngagementOffered()"
               [targetCostOffered]="linkedInTargetCostFieldShown()"
               [draft]="linkedInObjectiveDraft()"
               [readRules]="linkedInEventBrief()"
@@ -7013,6 +7030,13 @@
           @if (biddingAvailable()) {
             <div class="mb-4">
               <lfx-campaign-bidding-control [view]="biddingViews()['reddit-ads']" (biddingChange)="onBiddingChange('reddit-ads', $event)" />
+            </div>
+          }
+
+          <!-- Target cost or cost cap (D11): offered with Automatic bidding while the deployment sends one, and kept shown while one is held. -->
+          @if (redditBidStrategyShown()) {
+            <div class="mb-4">
+              <lfx-reddit-bid-strategy [draft]="redditBidStrategy()" (draftChange)="onRedditBidStrategyChange($event)" [refusal]="redditBidStrategyRefusal()" />
             </div>
           }
 

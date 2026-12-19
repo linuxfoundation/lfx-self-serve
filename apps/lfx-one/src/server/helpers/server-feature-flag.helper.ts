@@ -415,6 +415,18 @@ export enum ServerFeatureFlag {
   CampaignServiceRedditSubCountryGeo = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SUBCOUNTRY_GEO',
 
   /**
+   * Reddit target cost and cost cap (D11, linuxfoundation/lfx-v2-campaign-service#883): accept `targetCost` and `costCap`
+   * as `redditConfig.bidding.strategy`, each with `bidAmount`, on top of automatic bidding.
+   *
+   * A CAPABILITY flag of the Bidding kind: REQUIRES campaign-service DEPLOYED with `REDDIT_BID_STRATEGIES_ENABLED` on,
+   * since campaign-service refuses both strategies with a 400 otherwise, and is only meaningful with the bidding
+   * capability on the campaign-service create path: the legacy creator ignores `bidding`. Off (the default), the create
+   * route refuses both, never dropping them. Keep it off until campaign-service's flag is on and probed. A request field
+   * only, so flipping it back strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceRedditBidStrategies = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_BID_STRATEGIES',
+
+  /**
    * Reddit community and interest resolution (#6108 row 4, linuxfoundation/lfx-v2-campaign-service#573): campaign-service
    * resolves `redditConfig.subreddits` and `interests` to Reddit's own names and ids before anything is created, and
    * refuses an unknown one with a 400. Off there, Reddit refuses interest labels and the create quietly retries without
@@ -776,6 +788,18 @@ export enum ServerFeatureFlag {
    * strands nothing. Same accepted values as the flags above.
    */
   CampaignServiceLinkedInTrafficManualBid = 'LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_TRAFFIC_MANUAL_BID',
+
+  /**
+   * LinkedIn end-date change on Optimize (LinkedIn brief row L20, #7462): `PATCH /api/campaigns/:campaignId/schedule`,
+   * proxied to campaign-service's `update-campaign-schedule` (linuxfoundation/lfx-v2-campaign-service#877), and the
+   * **Change end date** control on LinkedIn rows of the Optimize tab.
+   *
+   * REQUIRES campaign-service v1.0.72 or later DEPLOYED with `LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED` on, since
+   * campaign-service answers every change with a 400 naming that flag otherwise. Off (the default), the route answers 404
+   * and the control is hidden. A write lever, not a create field, so flipping it back strands nothing. Same accepted
+   * values as the flags above.
+   */
+  CampaignServiceLinkedInScheduleUpdate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE',
 
   /**
    * Offers Meta ad set audience targeting on the Implement tab (#5905), sent as `metaConfig.targeting`:

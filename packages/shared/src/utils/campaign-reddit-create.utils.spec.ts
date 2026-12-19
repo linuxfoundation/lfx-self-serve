@@ -9,6 +9,7 @@ import { redditCreateConfigRefusal } from './campaign-reddit-create.utils';
 
 const OFF: RedditCreateConfigCapabilities = {
   bidding: false,
+  bidStrategies: false,
   conversionEvent: false,
   customAudiences: false,
   targetingExclusions: false,
@@ -25,6 +26,7 @@ const OFF: RedditCreateConfigCapabilities = {
 
 const ON: RedditCreateConfigCapabilities = {
   bidding: true,
+  bidStrategies: true,
   conversionEvent: true,
   customAudiences: true,
   targetingExclusions: true,

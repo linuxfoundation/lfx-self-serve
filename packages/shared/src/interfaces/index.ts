@@ -50,6 +50,7 @@ export * from './campaign-email-hero-image.interface';
 export * from './campaign-survey-audience.interface';
 export * from './campaign-optimize.interface';
 export * from './campaign-keyword-history.interface';
+export * from './campaign-linkedin-schedule.interface';
 
 // Permissions interfaces
 export * from './permissions.interface';

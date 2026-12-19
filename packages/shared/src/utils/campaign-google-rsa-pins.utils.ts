@@ -9,7 +9,7 @@ import {
   GOOGLE_SEARCH_AD_MIN_LINES,
   googleAdsDecodedText,
 } from '../constants/campaign.constants';
-import type { GoogleRsaPinKind, GoogleRsaTextPin } from '../interfaces/campaign.interface';
+import type { CampaignSearchAd, CampaignSearchAdRequest, GoogleRsaPinKind, GoogleRsaTextPin } from '../interfaces/campaign.interface';
 
 /**
  * Responsive search ad pinning on a Google Search create (G11, lfx-v2-campaign-service#872): a headline
@@ -80,6 +80,40 @@ export function googleRsaPinsRefusal(kind: GoogleRsaPinKind, lines: unknown, pin
   const open = fields.length - new Set(pinOf.values()).size;
   if (unpinned < open) {
     return `The ${kind} pins leave ${open} position(s) for unpinned ${kind}s but only ${unpinned} ${kind}(s) are unpinned. Google fills every position, so unpin a ${kind} or add another.`;
+  }
+  return null;
+}
+
+/**
+ * A second or third ad (#7469) as the create request carries it: its copy and paths copied, and the pin
+ * chosen beside each line (`headlinePinFields`/`descriptionPinFields`, parallel by index) as that ad's own
+ * `headlinePins`/`descriptionPins`, each only when a line is pinned. With nothing pinned the entry is the
+ * one sent before ads took pins.
+ */
+export function googleAdditionalSearchAdRequest(ad: CampaignSearchAd): CampaignSearchAdRequest {
+  const out: CampaignSearchAdRequest = { headlines: [...ad.headlines], descriptions: [...ad.descriptions], path1: ad.path1 ?? '', path2: ad.path2 ?? '' };
+  const headlinePins = googleRsaPinsPayload(ad.headlines, ad.headlinePinFields ?? []);
+  if (headlinePins.length > 0) out.headlinePins = headlinePins;
+  const descriptionPins = googleRsaPinsPayload(ad.descriptions, ad.descriptionPinFields ?? []);
+  if (descriptionPins.length > 0) out.descriptionPins = descriptionPins;
+  return out;
+}
+
+/**
+ * Why campaign-service would refuse the pins of the second and third ads (#7469), or `null`. Each ad's
+ * pins are judged on that ad's own lines by {@link googleRsaPinsRefusal}, headlines first, as upstream's
+ * `validateAdSpecs` does, and the sentence names the ad. A list or an entry of the wrong shape is left to
+ * `googleAdditionalSearchAdsRefusal`, which refuses it first.
+ */
+export function googleAdditionalSearchAdsPinsRefusal(ads: unknown): string | null {
+  if (!Array.isArray(ads)) return null;
+  for (const [i, ad] of ads.entries()) {
+    if (ad === null || typeof ad !== 'object') continue;
+    const record = ad as Record<string, unknown>;
+    const refusal =
+      googleRsaPinsRefusal('headline', record['headlines'], record['headlinePins']) ??
+      googleRsaPinsRefusal('description', record['descriptions'], record['descriptionPins']);
+    if (refusal !== null) return `Ad ${i + 2}: ${refusal}`;
   }
   return null;
 }

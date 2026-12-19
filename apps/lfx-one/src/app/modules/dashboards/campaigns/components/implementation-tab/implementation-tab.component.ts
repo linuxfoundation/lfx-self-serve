@@ -452,6 +452,7 @@ import type {
   LinkedInConversionsState,
   LinkedInObjectiveDraft,
   LinkedInDeliveryOptionsDraft,
+  LinkedInLocationFacet,
   LinkedInTargetCostOfferInput,
   LinkedInTextAdDraft,
   LinkedInCarouselCardDraft,
@@ -470,6 +471,8 @@ import type {
   RedditAdVariantsCheck,
   RedditBriefSeed,
   RedditCallToAction,
+  RedditBidStrategyDraft,
+  RedditBidStrategyInput,
   RedditConversionEvent,
   RedditCustomAudiencesDraft,
   RedditBudgetCopy,
@@ -676,6 +679,13 @@ import {
   linkedInTargetCostOffered,
   linkedInTargetCostPending,
   emptyLinkedInDeliveryOptionsDraft,
+  linkedInEngagementChosen,
+  linkedInEngagementOffered,
+  linkedInObjectiveManualBidRefusal,
+  linkedInLocationFacetChoice,
+  linkedInLocationFacetCreateRefusal,
+  linkedInLocationFacetForCreate,
+  linkedInLocationFacetShown,
   linkedInAudienceNetworkOffered,
   linkedInDeliveryOptionsCreateRefusal,
   linkedInDeliveryOptionsForCreate,
@@ -725,6 +735,9 @@ import {
   redditSubCountryGeoDraftRefusal,
   redditCreatePreview,
   redditSubCountryGeoField,
+  redditBidStrategyRefusal,
+  redditBidStrategyShown,
+  redditBiddingWithStrategy,
   redditDemographicsCapability,
   emptyRedditDemographicsDraft,
   redditDemographicsBlock,
@@ -928,7 +941,12 @@ import {
   googleKeywordBidsInputError,
   googleKeywordsWithBids,
 } from '@lfx-one/shared/utils/campaign-google-keyword-bids.utils';
-import { googleRsaPinsPayload, googleRsaPinsRefusal } from '@lfx-one/shared/utils/campaign-google-rsa-pins.utils';
+import {
+  googleAdditionalSearchAdRequest,
+  googleAdditionalSearchAdsPinsRefusal,
+  googleRsaPinsPayload,
+  googleRsaPinsRefusal,
+} from '@lfx-one/shared/utils/campaign-google-rsa-pins.utils';
 import { googleDemandGenVideoSeedSource } from '@lfx-one/shared/utils/campaign-google-demand-gen-video-seed.utils';
 import { googleBriefBusinessNames } from '@lfx-one/shared/utils/campaign-google-business-name.utils';
 import { campaignAbandonEtag } from '@lfx-one/shared/utils/campaign-abandon.utils';
@@ -956,6 +974,7 @@ import { MetaAudienceTargetingComponent } from '../meta-audience-targeting/meta-
 import { RedditCustomAudiencesComponent } from '../reddit-custom-audiences/reddit-custom-audiences.component';
 import { RedditTargetingExclusionsComponent } from '../reddit-targeting-exclusions/reddit-targeting-exclusions.component';
 import { RedditSubCountryGeoComponent } from '../reddit-subcountry-geo/reddit-subcountry-geo.component';
+import { RedditBidStrategyComponent } from '../reddit-bid-strategy/reddit-bid-strategy.component';
 import { RedditDemographicsComponent } from '../reddit-demographics/reddit-demographics.component';
 import { RedditKeywordsComponent } from '../reddit-keywords/reddit-keywords.component';
 import { RedditGeoTargetsComponent } from '../reddit-geo-targets/reddit-geo-targets.component';
@@ -1076,6 +1095,7 @@ let linkedInVariantKeySequence = 0;
     RedditCustomAudiencesComponent,
     RedditTargetingExclusionsComponent,
     RedditSubCountryGeoComponent,
+    RedditBidStrategyComponent,
     RedditDemographicsComponent,
     RedditKeywordsComponent,
     RedditGeoTargetsComponent,
@@ -1367,6 +1387,11 @@ export class ImplementationTabComponent implements OnInit {
   /** @see redditSubCountryGeoEnabled — an explicit yes, never a `null`. */
   protected readonly redditSubCountryGeoAvailable = computed<boolean>(() => redditSubCountryGeoCapability(this.redditSubCountryGeoEnabled()));
   /**
+   * Whether this deployment lets a Reddit create bid with a target cost or a cost cap (`CampaignListResult.redditBidStrategiesEnabled`,
+   * D11). `null` until the parent has an answer, which hides the picker unless a strategy is already held.
+   */
+  public readonly redditBidStrategiesEnabled = input<boolean | null>(null);
+  /**
    * Whether this deployment sends Reddit gender, language and dayparting targeting (`CampaignListResult.redditDemographicsEnabled`,
    * #6108 row 9). `null` until the parent has an answer, which hides the editor and sends none of the three.
    */
@@ -1623,6 +1648,21 @@ export class ImplementationTabComponent implements OnInit {
 
   /** @see linkedInTrafficManualBidEnabled — an explicit yes, never a `null`. */
   protected readonly linkedInTrafficManualBidAvailable = computed<boolean>(() => this.linkedInTrafficManualBidEnabled() === true);
+
+  /**
+   * Whether a LinkedIn create may name the Engagement objective for image, video and carousel ads
+   * (`CampaignListResult.linkedInEngagementEnabled`, linuxfoundation/lfx-v2-campaign-service#836).
+   */
+  public readonly linkedInEngagementEnabled = input<boolean | null>(null);
+
+  /** @see linkedInEngagementEnabled — an explicit yes, never a `null`. */
+  protected readonly linkedInEngagementAvailable = computed<boolean>(() => this.linkedInEngagementEnabled() === true);
+
+  /**
+   * Whether a LinkedIn create may target permanent location only
+   * (`CampaignListResult.linkedInLocationFacetEnabled`, linuxfoundation/lfx-v2-campaign-service#837).
+   */
+  public readonly linkedInLocationFacetEnabled = input<boolean | null>(null);
 
   /** The calls to action the variant editor offers. */
   protected readonly linkedInCallToActionOptions = LINKEDIN_CALL_TO_ACTION_OPTIONS;
@@ -2685,7 +2725,8 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleSearchKeywordsError: Signal<string | null> = this.initGoogleSearchKeywordsError();
   /**
    * Each Search keyword's own max CPC as typed (G8, lfx-v2-campaign-service#872), keyed by
-   * `googleKeywordBidKey`; blank is unset. Cleared when a brief seeds new keywords.
+   * `googleKeywordBidKey`; blank is unset. Cleared when a brief seeds new keywords, then restored from the
+   * Implement draft (#7469).
    */
   protected readonly googleKeywordBids = signal<Record<string, string>>({});
   /** The keyword rows the bid column lists: one per keyword campaign-service would create. */
@@ -2700,7 +2741,8 @@ export class ImplementationTabComponent implements OnInit {
   });
   /**
    * The pin chosen beside each first-ad headline and description (G11), parallel to the form arrays by
-   * index, `''` for none. Cleared whenever the arrays are rebuilt from a brief or a draft.
+   * index, `''` for none. Cleared whenever the arrays are rebuilt from a brief or a draft; `applyDraft` then
+   * restores the draft's own pins over its lines (#7469).
    */
   protected readonly googleHeadlinePins = signal<string[]>([]);
   protected readonly googleDescriptionPins = signal<string[]>([]);
@@ -2805,22 +2847,32 @@ export class ImplementationTabComponent implements OnInit {
   /**
    * Whether the objective picker offers the target cost now (`linkedInTargetCostOffered`); hidden, a typed one is not sent.
    * Never with lead generation (campaign-service#664): a target cost on a MAX_LEAD campaign is not documented or probed.
-   * Nor with a document ad (campaign-service#665), for the same reason on its MAX_REACH engagement campaign.
+   * Nor with a document ad (campaign-service#665), for the same reason on its MAX_REACH engagement campaign, nor with the
+   * Engagement objective (campaign-service#836), which campaign-service creates with no target cost.
    */
   protected readonly linkedInTargetCostShown = computed<boolean>(
-    () => linkedInTargetCostOffered(this.linkedInTargetCostOfferInput()) && !this.linkedInLeadGenSelected() && !this.linkedInDocumentSelected()
+    () =>
+      linkedInTargetCostOffered(this.linkedInTargetCostOfferInput()) &&
+      !this.linkedInLeadGenSelected() &&
+      !this.linkedInDocumentSelected() &&
+      !this.linkedInEngagementSelected()
   );
   /** A typed target cost while the capability is unread holds Create (`linkedInTargetCostPending`) rather than being dropped. */
-  private readonly linkedInTargetCostAwaitingCapability = computed<boolean>(() =>
-    linkedInTargetCostPending(this.linkedInTargetCostOfferInput(), this.linkedInObjectiveDraft())
+  // Never while Engagement is chosen (campaign-service#836): it takes no target cost, so a retained one is not sent.
+  private readonly linkedInTargetCostAwaitingCapability = computed<boolean>(
+    () => !this.linkedInEngagementSelected() && linkedInTargetCostPending(this.linkedInTargetCostOfferInput(), this.linkedInObjectiveDraft())
   );
   /** The target cost field is on screen while it is offered, and while a typed one waits on the capability, so it can be cleared. */
   protected readonly linkedInTargetCostFieldShown = computed<boolean>(() => this.linkedInTargetCostShown() || this.linkedInTargetCostAwaitingCapability());
-  /** The objective picker is mounted while it shows the objective (either capability offers one) or the target cost field. */
+  /** Whether the objective picker offers Engagement now (campaign-service#836): offered, for an image, video or carousel ad. */
+  protected readonly linkedInEngagementOffered = computed<boolean>(() => linkedInEngagementOffered(this.linkedInEngagementAvailable(), this.linkedInFormat()));
+  /** The objective picker is mounted while it shows the objective (a capability offers one) or the target cost field. */
   protected readonly linkedInObjectivePickerShown = computed<boolean>(
     () =>
-      linkedInObjectiveShown(this.linkedInObjectiveDraft(), this.linkedInConversionsAvailable() || this.linkedInLeadGenAvailable()) ||
-      this.linkedInTargetCostFieldShown()
+      linkedInObjectiveShown(
+        this.linkedInObjectiveDraft(),
+        this.linkedInConversionsAvailable() || this.linkedInLeadGenAvailable() || this.linkedInEngagementOffered()
+      ) || this.linkedInTargetCostFieldShown()
   );
   /** An events brief (#6881): its LinkedIn objective defaults to Website conversions when it can (`linkedInEventDefaultObjective`). */
   protected readonly linkedInEventBrief = computed<boolean>(() => this.briefData()?.programType === 'events');
@@ -2866,6 +2918,14 @@ export class ImplementationTabComponent implements OnInit {
    * form's button replaces it), and a manual bid is refused in the Bidding control.
    */
   protected readonly linkedInLeadGenSelected = computed<boolean>(() => linkedInLeadGenChosen(this.linkedInObjectiveDraft()));
+  /** Engagement is the chosen objective (campaign-service#836), offered or not: no target cost, and Manual is refused. */
+  protected readonly linkedInEngagementSelected = computed<boolean>(() => linkedInEngagementChosen(this.linkedInObjectiveDraft()));
+  /** The location facet chosen (campaign-service#837): `'locations'` (recent or permanent) is the default and sends nothing. */
+  protected readonly linkedInLocationFacet = signal<LinkedInLocationFacet>('locations');
+  /** The choice shows on an explicit yes, and while permanent location only is held, so it can be set back. */
+  protected readonly linkedInLocationFacetShown = computed<boolean>(() =>
+    linkedInLocationFacetShown(this.linkedInLocationFacet(), this.linkedInLocationFacetEnabled())
+  );
   /** The Audience Expansion and Audience Network toggles as set (campaign-service#667), carried in the draft. */
   protected readonly linkedInDeliveryOptions = signal<LinkedInDeliveryOptionsDraft>(emptyLinkedInDeliveryOptionsDraft());
   /** The Audience Network goes with neither Text Ads nor lead generation; then a new opt-in is blocked and it is not sent. */
@@ -3047,6 +3107,19 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly redditSentExcludedGeoTargets = computed<string[]>(
     () => redditTargetingExclusionsField(this.redditTargetingExclusions(), this.redditTargetingExclusionsEnabled()).excludedGeoTargets ?? []
   );
+  /** The Reddit target cost or cost cap (D11), kept whatever the capability says; only the request is gated. */
+  protected readonly redditBidStrategy = signal<RedditBidStrategyDraft>(redditBriefReset().bidStrategy);
+  /** What the strategy rules read: the draft, the capability, the Bidding control's choice and the objective. */
+  private readonly redditBidStrategyInput = computed<RedditBidStrategyInput>(() => ({
+    draft: this.redditBidStrategy(),
+    enabled: this.redditBidStrategiesEnabled(),
+    baseStrategy: this.biddingDrafts()['reddit-ads']?.strategy ?? 'automatic',
+    objective: this.redditObjective(),
+  }));
+  /** Whether the strategy picker is shown: offered, or a strategy is held so it can be cleared (`redditBidStrategyShown`). */
+  protected readonly redditBidStrategyShown = computed<boolean>(() => redditBidStrategyShown(this.redditBidStrategyInput()));
+  /** Why the held strategy cannot be sent, or `null`; holds Create (`redditBidStrategyRefusal`). */
+  protected readonly redditBidStrategyRefusal = computed<string | null>(() => redditBidStrategyRefusal(this.redditBidStrategyInput()));
   /** Why the locations cannot be sent with the geo targets and excluded countries the create sends, or `null`; holds Create. */
   protected readonly redditSubCountryGeoRefusal = computed<string | null>(() =>
     redditSubCountryGeoDraftRefusal(
@@ -5806,6 +5879,7 @@ export class ImplementationTabComponent implements OnInit {
           // The locations count too: a create that replaces every country with locations sends no geo targets (#6108 row 7).
           geoTargetCount: this.redditSentGeoTargets().length + (this.redditSubCountryGeoAvailable() ? this.redditSubCountryGeoTargets().length : 0),
           subCountryGeoRefusal: this.redditSubCountryGeoRefusal(),
+          bidStrategyRefusal: this.redditBidStrategyRefusal(),
           videoGoalError: this.redditVideoGoalError(),
           videoPostError: this.redditVideoPostError(),
           // Read only while a video post is chosen (#6108 row 8), so a create without one never reads the library.
@@ -7304,18 +7378,22 @@ export class ImplementationTabComponent implements OnInit {
   protected onGoogleHeadlinePinChange(index: number, event: Event): void {
     const value = (event.target as HTMLSelectElement).value;
     this.googleHeadlinePins.update((pins) => Array.from({ length: Math.max(pins.length, index + 1) }, (_, i) => (i === index ? value : (pins[i] ?? ''))));
+    // Not on `campaignForm`, so its `valueChanges` never carries the pin into the draft (#7469).
+    this.emitDraft();
   }
 
   /** The pin picked beside description `index` (G11); `''` unpins it. */
   protected onGoogleDescriptionPinChange(index: number, event: Event): void {
     const value = (event.target as HTMLSelectElement).value;
     this.googleDescriptionPins.update((pins) => Array.from({ length: Math.max(pins.length, index + 1) }, (_, i) => (i === index ? value : (pins[i] ?? ''))));
+    this.emitDraft();
   }
 
   /** The bid typed beside one keyword row (G8), held under the keyword's key; blank unsets it. */
   protected onGoogleKeywordBidInput(key: string, event: Event): void {
     const value = (event.target as HTMLInputElement).value;
     this.googleKeywordBids.update((bids) => ({ ...bids, [key]: value }));
+    this.emitDraft();
   }
 
   // The three handlers below write to `campaignForm` rather than to a signal (LFXV2-3230). That
@@ -7530,6 +7608,12 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
+  /** A target cost or cost cap change (#7480): saved to the draft at once, so a tab switch keeps it, or keeps it cleared. */
+  protected onRedditBidStrategyChange(bidStrategy: RedditBidStrategyDraft): void {
+    this.redditBidStrategy.set(bidStrategy);
+    this.emitDraft();
+  }
+
   /** Back to every gender, every language, any time: the way past a {@link redditDemographicsBlock}, whose editor is hidden. */
   protected removeRedditDemographics(): void {
     this.onRedditDemographicsChange(emptyRedditDemographicsDraft());
@@ -7727,6 +7811,12 @@ export class ImplementationTabComponent implements OnInit {
   /** Turn custom targeting on in place of the targeting profile (#5764 rows 8–11). */
   protected onLinkedInCustomTargetingOn(): void {
     this.linkedInCustomTargeting.set(true);
+    this.emitDraft();
+  }
+
+  /** The location facet chosen (campaign-service#837). */
+  protected onLinkedInLocationFacetChange(value: unknown): void {
+    this.linkedInLocationFacet.set(linkedInLocationFacetChoice(value));
     this.emitDraft();
   }
 
@@ -10143,7 +10233,15 @@ export class ImplementationTabComponent implements OnInit {
               // The objective and conversion rules (#5764 rows 2 and 4), only when chosen, so a create without a
               // choice sends what it always did and the bidding decides.
               // Lead generation (campaign-service#664) sends its form and button on its own capability.
-              ...linkedInObjectiveFieldsForCreate(this.linkedInObjectiveDraft(), this.linkedInConversionsAvailable(), this.linkedInLeadGenAvailable()),
+              // Engagement (campaign-service#836) sends its objective on its own capability.
+              ...linkedInObjectiveFieldsForCreate(
+                this.linkedInObjectiveDraft(),
+                this.linkedInConversionsAvailable(),
+                this.linkedInLeadGenAvailable(),
+                this.linkedInEngagementAvailable()
+              ),
+              // Permanent location only (campaign-service#837), only when chosen and offered; the default sends nothing.
+              ...linkedInLocationFacetForCreate(this.linkedInLocationFacet(), this.linkedInLocationFacetEnabled()),
               // Audience Expansion and the Audience Network (campaign-service#667), only when on and offered.
               ...linkedInDeliveryOptionsForCreate(this.linkedInDeliveryOptions(), this.linkedInDeliveryOptionsEnabled(), this.linkedInAudienceNetworkOffered()),
             },
@@ -10219,7 +10317,8 @@ export class ImplementationTabComponent implements OnInit {
               // creator never reads it and the create route refuses it there (#3484).
               ...(this.redditConversionPixelAvailable() && this.redditConversionPixelId() ? { conversionPixelId: this.redditConversionPixelId() } : {}),
               project: this.briefData()?.eventDetails?.themes?.[0] || undefined,
-              ...this.biddingField('reddit-ads'),
+              // The Bidding control's choice, or the target cost or cost cap over it once one is held and sendable (D11).
+              ...redditBiddingWithStrategy(this.biddingField('reddit-ads'), this.redditBidStrategyInput()),
             },
           }
         : {}),
@@ -11864,6 +11963,8 @@ export class ImplementationTabComponent implements OnInit {
       textAdsUnavailable: this.linkedInFormat() === 'text' && !this.linkedInTextAdsAvailable(),
       // Text Ads beside lead generation (campaign-service#664): change the format, before the Text Ads checks ask for a manual bid.
       textAdsWithLeadGen: this.linkedInFormat() === 'text' && this.linkedInLeadGenSelected(),
+      // Text Ads beside Engagement (campaign-service#836): change the objective or format, never "add a manual bid".
+      textAdsWithEngagement: this.linkedInFormat() === 'text' && this.linkedInEngagementSelected(),
       // Likewise video ads (#5764 row 18); while chosen, every ad needs its video for this brief.
       videoAdsUnavailable: this.linkedInFormat() === 'video' && !this.linkedInVideoAdsAvailable(),
       // Likewise a carousel (campaign-service#665).
@@ -11935,6 +12036,7 @@ export class ImplementationTabComponent implements OnInit {
           leadGenAvailable: this.linkedInLeadGenAvailable(),
           format: this.linkedInFormatSent(),
           trafficManualBidAvailable: this.linkedInTrafficManualBidAvailable(),
+          engagementAvailable: this.linkedInEngagementAvailable(),
         }),
       // The target cost (campaign-service#674): held while offered and refused; hidden, it is not sent and holds nothing.
       targetCostRefusal: linkedInTargetCostCreateRefusal(
@@ -11948,6 +12050,8 @@ export class ImplementationTabComponent implements OnInit {
         this.linkedInDeliveryOptionsEnabled(),
         this.linkedInAudienceNetworkOffered()
       ),
+      // Permanent location only (campaign-service#837): held while it cannot be sent, never dropped.
+      locationFacetRefusal: linkedInLocationFacetCreateRefusal(this.linkedInLocationFacet(), this.linkedInLocationFacetEnabled()),
       // Text Ads replace the variant checks while chosen (#5764 row 19); they need a manual bid.
       ...(this.linkedInTextAdsSelected()
         ? {
@@ -12274,6 +12378,12 @@ export class ImplementationTabComponent implements OnInit {
     if (draft.googleAdditionalSearchAds !== undefined) {
       this.googleAdditionalSearchAds.set(draft.googleAdditionalSearchAds.map((ad) => this.copySearchAd(ad)));
     }
+    // The first ad's pins (#7469), after `replaceCopyArray` above rebuilt the lines and cleared them, so each
+    // lands on the line it was chosen for. The keyword bids after `populateFromBrief` cleared them; each is
+    // keyed by its keyword, so a bid for a keyword the brief no longer has is held, not sent.
+    if (draft.googleHeadlinePins !== undefined) this.googleHeadlinePins.set([...draft.googleHeadlinePins]);
+    if (draft.googleDescriptionPins !== undefined) this.googleDescriptionPins.set([...draft.googleDescriptionPins]);
+    if (draft.googleKeywordBids !== undefined) this.googleKeywordBids.set({ ...draft.googleKeywordBids });
     if (draft.googleSearchPartners !== undefined) this.googleSearchPartners.set(draft.googleSearchPartners === true);
     if (draft.googleDisplayOptimizedTargeting !== undefined) this.googleDisplayOptimizedTargeting.set(draft.googleDisplayOptimizedTargeting === true);
     if (draft.googlePerformanceMaxFinalUrlExpansion !== undefined) {
@@ -12418,6 +12528,7 @@ export class ImplementationTabComponent implements OnInit {
     if (redditRestore.customAudiences !== undefined) this.redditCustomAudiences.set(redditRestore.customAudiences);
     if (redditRestore.targetingExclusions !== undefined) this.redditTargetingExclusions.set(redditRestore.targetingExclusions);
     if (redditRestore.subCountryGeoTargets !== undefined) this.redditSubCountryGeoTargets.set(redditRestore.subCountryGeoTargets);
+    if (redditRestore.bidStrategy !== undefined) this.redditBidStrategy.set(redditRestore.bidStrategy);
     if (redditRestore.demographics !== undefined) this.redditDemographics.set(redditRestore.demographics);
     if (redditRestore.delivery !== undefined) this.redditDelivery.set(redditRestore.delivery);
     if (redditRestore.editedTargetingLists !== undefined) this.redditEditedTargetingLists.set(redditRestore.editedTargetingLists);
@@ -12465,6 +12576,7 @@ export class ImplementationTabComponent implements OnInit {
     const linkedInLeadGenSeedPending = linkedInLeadGenGoalSeedPendingFromDraft(draft);
     if (linkedInLeadGenSeedPending !== null) this.linkedInLeadGenGoalSeedPending.set(linkedInLeadGenSeedPending);
     if (linkedInRestore.deliveryOptions) this.linkedInDeliveryOptions.set(linkedInRestore.deliveryOptions);
+    if (linkedInRestore.locationFacet) this.linkedInLocationFacet.set(linkedInRestore.locationFacet);
     // The LinkedIn upload, on the Meta upload's terms above, for the variant it was chosen for.
     this.linkedInImageUploadVariantKey.set(linkedInRestore.uploadVariantKey);
     if (linkedInRestore.failedUpload) this.failLinkedInImageUpload(linkedInRestore.failedUpload.message, linkedInRestore.failedUpload.briefId);
@@ -13012,6 +13124,10 @@ export class ImplementationTabComponent implements OnInit {
       googleSearchPath1: this.googleSearchPath1(),
       googleSearchPath2: this.googleSearchPath2(),
       googleAdditionalSearchAds: this.googleAdditionalSearchAds().map((ad) => this.copySearchAd(ad)),
+      // The first ad's pins, by line, and each keyword's own bid, by keyword (#7469), so a tab switch keeps them.
+      googleHeadlinePins: [...this.googleHeadlinePins()],
+      googleDescriptionPins: [...this.googleDescriptionPins()],
+      googleKeywordBids: { ...this.googleKeywordBids() },
       googleSearchPartners: this.googleSearchPartners(),
       googleDisplayOptimizedTargeting: this.googleDisplayOptimizedTargeting(),
       googlePerformanceMaxFinalUrlExpansion: this.googlePerformanceMaxFinalUrlExpansion(),
@@ -13146,6 +13262,7 @@ export class ImplementationTabComponent implements OnInit {
         targetingDraft: this.linkedInTargetingDraft(),
         objectiveDraft: this.linkedInObjectiveDraft(),
         deliveryOptions: this.linkedInDeliveryOptions(),
+        locationFacet: this.linkedInLocationFacet(),
       }),
       // Snapshotted whatever `redditCreativeAvailable()` says — see the draft interface for why a
       // capability must not decide what the draft remembers. A failed upload is kept with its brief
@@ -13171,6 +13288,7 @@ export class ImplementationTabComponent implements OnInit {
         customAudiences: this.redditCustomAudiences(),
         targetingExclusions: this.redditTargetingExclusions(),
         subCountryGeoTargets: this.redditSubCountryGeoTargets(),
+        bidStrategy: this.redditBidStrategy(),
         demographics: this.redditDemographics(),
         editedTargetingLists: this.redditEditedTargetingLists(),
         editedKeywords: this.redditEditedKeywords(),
@@ -13239,6 +13357,7 @@ export class ImplementationTabComponent implements OnInit {
     this.redditCustomAudiences.set(redditReset.customAudiences);
     this.redditTargetingExclusions.set(redditReset.targetingExclusions);
     this.redditSubCountryGeoTargets.set(redditReset.subCountryGeoTargets);
+    this.redditBidStrategy.set(redditReset.bidStrategy);
     this.redditDemographics.set(redditReset.demographics);
     this.redditDelivery.set(redditReset.delivery);
     this.redditEditedTargetingLists.set(null);
@@ -13628,6 +13747,7 @@ export class ImplementationTabComponent implements OnInit {
     this.linkedInTargetingDraft.set(emptyLinkedInTargetingDraft());
     this.linkedInObjectiveDraft.set(emptyLinkedInObjectiveDraft());
     this.linkedInDeliveryOptions.set(emptyLinkedInDeliveryOptionsDraft());
+    this.linkedInLocationFacet.set('locations');
     this.campaignForm.patchValue({
       linkedInAccountId: untracked(() => this.linkedInAccounts())[0]?.accountId ?? '',
       linkedInGeoTargets: [],
@@ -14958,8 +15078,13 @@ export class ImplementationTabComponent implements OnInit {
     return computed(() => (this.googleSearchAdsAvailable() ? googleSearchAdPathsRefusal(this.googleSearchPath1(), this.googleSearchPath2()) : null));
   }
 
+  /** The further ads' refusal, then their pins' (#7469) judged on the entries the request sends, as the BFF judges them. */
   private initGoogleAdditionalSearchAdsError(): Signal<string | null> {
-    return computed(() => (this.googleSearchAdsAvailable() ? googleAdditionalSearchAdsRefusal(this.googleAdditionalSearchAds()) : null));
+    return computed(() => {
+      if (!this.googleSearchAdsAvailable()) return null;
+      const ads = this.googleAdditionalSearchAds();
+      return googleAdditionalSearchAdsRefusal(ads) ?? googleAdditionalSearchAdsPinsRefusal(ads.map((ad) => googleAdditionalSearchAdRequest(ad)));
+    });
   }
 
   /**
@@ -16408,7 +16533,8 @@ export class ImplementationTabComponent implements OnInit {
     if (this.googleSearchPath1().trim() !== '') payload.path1 = this.googleSearchPath1();
     if (this.googleSearchPath2().trim() !== '') payload.path2 = this.googleSearchPath2();
     const ads = this.googleAdditionalSearchAds();
-    if (ads.length > 0) payload.additionalSearchAds = ads.map((ad) => this.copySearchAd(ad));
+    // Each further ad with its own pins (#7469), when a line of it is pinned.
+    if (ads.length > 0) payload.additionalSearchAds = ads.map((ad) => googleAdditionalSearchAdRequest(ad));
     // Only `true`: absent means Google Search only upstream, as every create before the toggle.
     if (this.googleSearchPartners()) payload.searchPartners = true;
     const negatives = googleCreateNegativeKeywords(this.googleNegativeKeywordsText(), this.googleNegativeKeywordMatchType());
@@ -16431,7 +16557,15 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   private copySearchAd(ad: CampaignSearchAd): CampaignSearchAd {
-    return { headlines: [...ad.headlines], descriptions: [...ad.descriptions], path1: ad.path1 ?? '', path2: ad.path2 ?? '' };
+    return {
+      headlines: [...ad.headlines],
+      descriptions: [...ad.descriptions],
+      path1: ad.path1 ?? '',
+      path2: ad.path2 ?? '',
+      // Each line's pin (#7469), copied with its lines; absent stays absent, as on a draft saved before pins.
+      ...(ad.headlinePinFields ? { headlinePinFields: [...ad.headlinePinFields] } : {}),
+      ...(ad.descriptionPinFields ? { descriptionPinFields: [...ad.descriptionPinFields] } : {}),
+    };
   }
 
   /** Whether the dispatched Google channel (`googleBiddingChannel`, null off the campaign-service road) is in `channels`. */
@@ -18352,9 +18486,12 @@ export class ImplementationTabComponent implements OnInit {
       // X's manual bid may not exceed the daily budget (`twitterBidPlan`).
       case 'twitter-ads':
         return { dailyBudget: this.twitterBudgetAmount() };
-      // A lead gen create optimises for leads with automatic bidding only (campaign-service#664).
-      case 'linkedin-ads':
-        return this.linkedInLeadGenSelected() ? { manualRefusal: 'Lead generation campaigns take automatic bidding only. Choose Automatic.' } : {};
+      // A lead gen create optimises for leads, and an Engagement create for engagement clicks, with automatic bidding only
+      // (campaign-service#664, #836).
+      case 'linkedin-ads': {
+        const manualRefusal = linkedInObjectiveManualBidRefusal(this.linkedInObjectiveDraft().objective);
+        return manualRefusal === null ? {} : { manualRefusal };
+      }
       default:
         return {};
     }

@@ -51,6 +51,7 @@ import {
   LINKEDIN_AD_ACCOUNT_ID_PATTERN,
   CAMPAIGN_BRIEF_STORED_COPY_FIELDS,
   CAMPAIGN_BRIEF_TYPED_COPY,
+  LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED,
 } from '@lfx-one/shared/constants';
 import { encodePathSegment } from '../helpers/url-validation';
 import { normalizeTwitterWebEventTag, twitterWebsiteConversionsDeployment } from '@lfx-one/shared/utils/campaign-twitter-event-goal.utils';
@@ -187,6 +188,7 @@ import type {
   CampaignServiceMetaTargetingSearch,
   MetaTargetingSearchType,
   NewsletterBriefNoteLinks,
+  LinkedInScheduleUpdateParams,
 } from '@lfx-one/shared/interfaces';
 import { MULTI_CAMPAIGN_PLATFORMS_ENV } from '../constants/campaign-multi.constants';
 import { HUBSPOT_EMAIL_SEARCH_TIMEOUT_MS } from '../constants/campaign-newsletter.constants';
@@ -825,6 +827,16 @@ export function canSetRedditSubCountryGeo(): boolean {
 }
 
 /**
+ * Whether a Reddit create may bid with a target cost or a cost cap (`redditConfig.bidding.strategy` `targetCost` or
+ * `costCap`, D11, campaign-service #883). Needs the bidding capability (`canCreateWithBidding`, which already requires the
+ * campaign-service create path) AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_BID_STRATEGIES`, which follows campaign-service's
+ * own `REDDIT_BID_STRATEGIES_ENABLED`: campaign-service refuses both strategies while that is off.
+ */
+export function canSetRedditBidStrategies(): boolean {
+  return canCreateWithBidding() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditBidStrategies);
+}
+
+/**
  * Whether campaign-service resolves a Reddit create's `subreddits` and `interests` before creating anything (#6108 row 4,
  * campaign-service #573), so the Implement tab may offer them for editing. Needs the campaign-service create path AND
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_RESOLUTION`, which follows campaign-service's own
@@ -1283,6 +1295,33 @@ export function canSetLinkedInTrafficManualBid(): boolean {
 }
 
 /**
+ * Whether a LinkedIn create may name `objective: "engagement"` for image, video and carousel ads (campaign-service#836).
+ * `cutoverOwnsCreate()` and nothing else, like `canSetLinkedInVariantCopy`: campaign-service takes it with no flag of its
+ * own, and the LEGACY creator ignores the objective and would create a Website visits campaign.
+ */
+export function canSetLinkedInEngagement(): boolean {
+  return cutoverOwnsCreate();
+}
+
+/**
+ * Whether a LinkedIn create may carry `locationFacet`, permanent location only (campaign-service#837). `cutoverOwnsCreate()`
+ * and nothing else: campaign-service takes it with no flag of its own, and the LEGACY creator ignores it and would target
+ * recent visitors too.
+ */
+export function canSetLinkedInLocationFacet(): boolean {
+  return cutoverOwnsCreate();
+}
+
+/**
+ * Whether a live LinkedIn campaign's end date may be changed from the Optimize tab (LinkedIn brief row L20, #7462):
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE`, which follows campaign-service's own
+ * `LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED`. No create-path condition: the lever addresses a campaign-service row by UUID.
+ */
+export function canUpdateLinkedInSchedule(): boolean {
+  return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceLinkedInScheduleUpdate);
+}
+
+/**
  * Whether a create may select X (`twitter-ads`) and carry a `twitterConfig`.
  *
  * Needs the campaign-service create path to serve the create AND the X-create flag. The cutover
@@ -1616,6 +1655,7 @@ export class CampaignServiceClient {
         redditConversionEventEnabled: canSetRedditConversionEvent(),
         redditTargetingExclusionsEnabled: canSetRedditTargetingExclusions(),
         redditSubCountryGeoEnabled: canSetRedditSubCountryGeo(),
+        redditBidStrategiesEnabled: canSetRedditBidStrategies(),
         googleGeoTargetTypeEnabled: canSetGoogleGeoTargetType(),
         redditTargetingResolutionEnabled: canResolveRedditTargeting(),
         redditPlacementsEnabled: canSetRedditPlacements(),
@@ -1645,6 +1685,9 @@ export class CampaignServiceClient {
         linkedInBoostEnabled: canSetLinkedInBoost(),
         linkedInDeliveryOptionsEnabled: canSetLinkedInDeliveryOptions(),
         linkedInTrafficManualBidEnabled: canSetLinkedInTrafficManualBid(),
+        linkedInEngagementEnabled: canSetLinkedInEngagement(),
+        linkedInLocationFacetEnabled: canSetLinkedInLocationFacet(),
+        linkedInScheduleUpdateEnabled: canUpdateLinkedInSchedule(),
         microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
         biddingEnabled: canCreateWithBidding(),
         microsoftScheduleEnabled: canCreateMicrosoftSchedule(),
@@ -1735,6 +1778,7 @@ export class CampaignServiceClient {
       redditConversionEventEnabled: canSetRedditConversionEvent(),
       redditTargetingExclusionsEnabled: canSetRedditTargetingExclusions(),
       redditSubCountryGeoEnabled: canSetRedditSubCountryGeo(),
+      redditBidStrategiesEnabled: canSetRedditBidStrategies(),
       googleGeoTargetTypeEnabled: canSetGoogleGeoTargetType(),
       redditTargetingResolutionEnabled: canResolveRedditTargeting(),
       redditPlacementsEnabled: canSetRedditPlacements(),
@@ -1764,6 +1808,9 @@ export class CampaignServiceClient {
       linkedInBoostEnabled: canSetLinkedInBoost(),
       linkedInDeliveryOptionsEnabled: canSetLinkedInDeliveryOptions(),
       linkedInTrafficManualBidEnabled: canSetLinkedInTrafficManualBid(),
+      linkedInEngagementEnabled: canSetLinkedInEngagement(),
+      linkedInLocationFacetEnabled: canSetLinkedInLocationFacet(),
+      linkedInScheduleUpdateEnabled: canUpdateLinkedInSchedule(),
       microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
       biddingEnabled: canCreateWithBidding(),
       microsoftScheduleEnabled: canCreateMicrosoftSchedule(),
@@ -3042,6 +3089,47 @@ export class CampaignServiceClient {
     // same reason: where both exist they mirror the same version, and where they disagree the
     // header is the one the response contract guarantees.
     return { ...response.data, etag: readEtag(response) ?? response.data.etag };
+  }
+
+  /**
+   * Change a live LinkedIn campaign's END DATE (`update-campaign-schedule`, linuxfoundation/lfx-v2-campaign-service#877,
+   * LinkedIn brief row L20), then campaign-service records it on the row.
+   *
+   * The bid change's sibling, with the same wire facts: a DISPATCHING write that campaign-service sends to LinkedIn first
+   * and persists only once LinkedIn confirms, `If-Match` required (428 missing, 412 stale), and the fresh ETag taken off
+   * the response header. `end_date` is `YYYY-MM-DD`; the campaign runs through 23:59:59.999 UTC of that day.
+   *
+   * Upstream owns every refusal (its `LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED` gate, a past date or one not after the start,
+   * the lifetime floor, an ended, archived, adopted or daily-capped lifetime campaign) and its message passes through
+   * untouched. A failure nobody answered is rewritten as `LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED`, as for the bid.
+   */
+  public async updateCampaignSchedule(req: Request, params: LinkedInScheduleUpdateParams): Promise<CampaignServiceCampaign> {
+    const path =
+      `/projects/${encodePathSegment(params.projectSlug)}` +
+      `/briefs/${encodePathSegment(params.briefId)}` +
+      `/campaigns/${encodePathSegment(params.campaignId)}/schedule`;
+
+    logger.debug(req, 'update_campaign_schedule', 'Sending end-date change to campaign-service', {
+      campaign_id: params.campaignId,
+      brief_id: params.briefId,
+      end_date: params.endDate,
+    });
+
+    try {
+      const response = await this.microserviceProxy.proxyRequestWithResponse<CampaignServiceCampaign>(
+        req,
+        'LFX_V2_CAMPAIGN_SERVICE',
+        path,
+        'PATCH',
+        // `query` is the FIFTH argument and `data` the SIXTH, as for the budget change.
+        undefined,
+        { end_date: params.endDate },
+        { 'If-Match': params.etag }
+      );
+      return { ...response.data, etag: readEtag(response) ?? response.data.etag };
+    } catch (error) {
+      throw asUnconfirmedWriteFailure(error, 'update_campaign_schedule', LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED);
+    }
   }
 
   /**

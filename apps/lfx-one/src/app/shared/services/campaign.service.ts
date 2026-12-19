@@ -106,6 +106,9 @@ import {
   GoogleAdsGeoTargetSearchOptions,
   GoogleAdsGeoTargetSearchResult,
   LinkedInGeoSearchResult,
+  LinkedInScheduleUpdateParams,
+  LinkedInScheduleUpdateRequest,
+  LinkedInScheduleUpdateResult,
   LinkedInAudiencesResult,
   LinkedInConversionsResult,
   LinkedInLeadFormsResult,
@@ -1186,6 +1189,19 @@ export class CampaignService {
   }
 
   /**
+   * Change a live LinkedIn campaign's end date (#7462). The bid change's sibling on the same row and validator: the
+   * row's etag goes upstream as `If-Match`, and the response carries the row's NEW etag. Errors propagate unhandled so
+   * the caller can tell a refusal from a 412 and from an outcome nobody could confirm.
+   */
+  public updateCampaignSchedule(params: LinkedInScheduleUpdateParams): Observable<LinkedInScheduleUpdateResult> {
+    const { projectSlug, briefId, campaignId, endDate, etag } = params;
+    const body: LinkedInScheduleUpdateRequest = { briefId, etag, endDate };
+    return this.http.patch<LinkedInScheduleUpdateResult>(`/api/campaigns/${encodeURIComponent(campaignId)}/schedule`, body, {
+      params: new HttpParams().set('project', projectSlug),
+    });
+  }
+
+  /**
    * Change how much a campaign may spend on its ad platform.
    *
    * The same kind of write as `updateCampaignStatus`, against the same row: a money-affecting
@@ -1625,15 +1641,20 @@ export class CampaignService {
   /**
    * One platform's audience demographics for the project's own campaigns. A failure carries a fixed
    * message and a `CAMPAIGN_AUDIENCE_*` code per cause; campaign-service's own text never arrives.
+   * `dimensions` (Reddit only, #866/#879) names the breakdowns to read; none reads the platform's default.
    */
   public getPlatformAudience<P extends CampaignAudiencePlatform>(
     projectSlug: string,
     platform: P,
-    window?: string
+    window?: string,
+    dimensions: readonly string[] = []
   ): Observable<CampaignServicePlatformAudienceMap[P]> {
     let params = new HttpParams().set('project', projectSlug);
     if (window) {
       params = params.set('window', window);
+    }
+    for (const dimension of dimensions) {
+      params = params.append('dimensions', dimension);
     }
     return this.http.get<CampaignServicePlatformAudienceMap[P]>(`/api/campaigns/${this.platformRouteSegment(platform)}/audience`, { params });
   }

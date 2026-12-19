@@ -3,6 +3,7 @@
 
 import { LINKEDIN_CREATIVE_HOLD_REASON_LABELS, LINKEDIN_CREATIVE_REVIEW_MAX_REASONS } from '../constants/campaign.constants';
 import type { LinkedInCreativeReview, LinkedInCreativeReviewBadge } from '../interfaces/campaign.interface';
+import { adReviewAdsCount, adReviewReasonLabel } from './campaign-ad-review.utils';
 
 /**
  * LinkedIn ad review and serving status on the Monitor (lfx-v2-campaign-service#874). campaign-service reads each
@@ -66,12 +67,11 @@ export function linkedInCreativeReviewFromWire(raw: unknown): LinkedInCreativeRe
 
 /** A LinkedIn enum token in words: `MISLEADING_CLAIMS` reads "Misleading claims". */
 export function linkedInReasonLabel(token: string): string {
-  const words = token.toLowerCase().split('_').filter(Boolean).join(' ');
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  return adReviewReasonLabel(token);
 }
 
 function ads(n: number): string {
-  return n === 1 ? '1 ad' : `${n} ads`;
+  return adReviewAdsCount(n);
 }
 
 /**

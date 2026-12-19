@@ -3783,6 +3783,8 @@ describe('CampaignsComponent — bidding capability recovery (#3299)', () => {
       linkedInBoostEnabled: false,
       linkedInDeliveryOptionsEnabled: false,
       linkedInTrafficManualBidEnabled: false,
+      linkedInEngagementEnabled: false,
+      linkedInLocationFacetEnabled: false,
       microsoftAssetUploadEnabled: false,
       biddingEnabled,
       microsoftScheduleEnabled,

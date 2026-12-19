@@ -20,6 +20,7 @@ import { CampaignController } from '../controllers/campaign.controller';
 import { CampaignOptimizeController } from '../controllers/campaign-optimize.controller';
 import { MicroserviceError } from '../errors';
 import { canonicalizeProjectQuery } from '../middleware/canonicalize-project-query.middleware';
+import { blockDuringImpersonation } from '../middleware/impersonation-readonly.middleware';
 import {
   requireCampaignManager,
   requireGoogleAudiencesAccess,
@@ -321,6 +322,10 @@ router.get('/audience', (req, res, next) => campaignController.getAudience(req, 
 router.get('/audiences', (req, res, next) => campaignController.listAudiences(req, res, next));
 router.post('/keywords/actions', (req, res, next) => campaignController.executeKeywordActions(req, res, next));
 router.patch('/:campaignId/status', (req, res, next) => campaignController.updateCampaignStatus(req, res, next));
+// campaign-service only, LinkedIn only (#7462): a live campaign's end date, `{ briefId, etag, endDate }`. 404 while
+// LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE is off. If-Match from the body's etag.
+// Refused while impersonating: the write would reach LinkedIn under the impersonated manager's token.
+router.patch('/:campaignId/schedule', blockDuringImpersonation, (req, res, next) => campaignController.updateCampaignSchedule(req, res, next));
 // campaign-service only: the id must be a campaign-service UUID. Amount in the ad account's own currency.
 router.patch('/:campaignId/budget', (req, res, next) => campaignController.updateCampaignBudget(req, res, next));
 // campaign-service only, like the budget change. Manual max CPC bid, in the ad account's own currency.

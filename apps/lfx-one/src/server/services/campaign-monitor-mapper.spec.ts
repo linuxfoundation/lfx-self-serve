@@ -109,6 +109,17 @@ describe('toMetaMonitorResponse / toRedditMonitorResponse', () => {
     expect(result.accountTotals.conversionsMeasured).toBe(false);
   });
 
+  it("carries a Reddit row's ad review only when campaign-service read it (#862)", () => {
+    const result = toRedditMonitorResponse(
+      payload({ campaigns: [row({ ads_rejected: 1, ads_pending_review: 0, ad_rejection_reasons: ['BROKEN_URL'] }), row()] }),
+      'The Linux Foundation',
+      PULLED_AT
+    );
+
+    expect(result.campaigns[0].adReview).toEqual({ rejected: 1, pendingReview: 0, rejectionReasons: ['BROKEN_URL'] });
+    expect(result.campaigns[1]).not.toHaveProperty('adReview');
+  });
+
   it('zeroes pacing for a row campaign-service could not pace or could not read', () => {
     const result = toRedditMonitorResponse(
       payload({ campaigns: [row({ pacing_unknown: true, pacing_pct: 412 }), row({ fetch_failed: true, pacing_pct: 63 })] }),
