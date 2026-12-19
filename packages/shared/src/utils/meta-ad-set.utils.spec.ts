@@ -206,6 +206,16 @@ describe('toMetaAdDisplayRow', () => {
     });
   });
 
+  it("carries a disapproved ad's review and its rankings (#919)", () => {
+    const row = toMetaAdDisplayRow(
+      ad({ effective_status: 'DISAPPROVED', review_reasons: [{ scope: 'global', key: 'Alcohol' }], quality_ranking: 'AVERAGE' }),
+      true,
+      TOGGLEABLE
+    );
+    expect(row.review).toMatchObject({ badge: { label: 'Disapproved' }, severity: 'danger', reasons: ['Alcohol'] });
+    expect(row.rankings).toMatchObject({ reported: true, items: [{ name: 'Quality', label: 'Average' }, {}, {}] });
+  });
+
   it('shows an effective status that differs, and falls back to the creative id', () => {
     const row = toMetaAdDisplayRow(ad({ effective_status: 'ADSET_PAUSED', creative_name: undefined }), true, TOGGLEABLE);
 
