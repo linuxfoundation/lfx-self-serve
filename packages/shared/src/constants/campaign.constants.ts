@@ -101,6 +101,8 @@ import type {
   RedditConversionEvent,
   RedditCustomAudienceListView,
   RedditDeliveryDraft,
+  RedditAttributionWindow,
+  RedditPostOptionsDraft,
   RedditDevicePlatform,
   RedditGender,
   RedditLanguage,
@@ -6029,6 +6031,27 @@ export const REDDIT_BUDGET_COPY: Readonly<Record<RedditBudgetType, RedditBudgetC
     label: 'Reddit Budget (USD, daily)',
     hint: 'Spent each day of the flight, like the Meta and LinkedIn daily budgets above. Reddit campaigns are created paused.',
   },
+};
+/**
+ * The Reddit attribution windows a conversions create may choose (#7477, linuxfoundation/lfx-v2-campaign-service#855), as
+ * campaign-service's `reddit.AttributionWindows` lists them: the first is Reddit's default.
+ */
+export const REDDIT_ATTRIBUTION_WINDOWS = ['SEVEN_DAY_CLICKS_ONE_DAY_VIEW', 'SEVEN_DAY_CLICKS'] as const;
+/** What the Implement tab calls each Reddit attribution window (#7477). */
+export const REDDIT_ATTRIBUTION_WINDOW_LABELS: Readonly<Record<RedditAttributionWindow, string>> = {
+  SEVEN_DAY_CLICKS_ONE_DAY_VIEW: '7 days after a click, 1 day after a view',
+  SEVEN_DAY_CLICKS: '7 days after a click only',
+};
+/** Campaign-service's longest Reddit display URL, in characters (`reddit.MaxDisplayURLRunes`, #7477). */
+export const REDDIT_DISPLAY_URL_MAX_LENGTH = 2048;
+/**
+ * The Reddit post options a fresh form starts from (#7477): comments off, no display URL and Reddit's default attribution
+ * window, which is what campaign-service sends when a create carries none of them.
+ */
+export const DEFAULT_REDDIT_POST_OPTIONS: Readonly<RedditPostOptionsDraft> = {
+  allowComments: false,
+  displayUrl: '',
+  attributionWindow: 'SEVEN_DAY_CLICKS_ONE_DAY_VIEW',
 };
 /** What the Reddit pixel picker says while it loads, lists only part, or falls back to a typed pixel id (#6108 row 5). */
 export const REDDIT_PIXEL_PICKER_LOADING = "Loading the Reddit ad account's pixels…";

@@ -5087,6 +5087,9 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditDemographicsEnabled: false,
       redditVideoEnabled: false,
       redditPixelListEnabled: false,
+      redditAllowCommentsEnabled: false,
+      redditDisplayUrlEnabled: false,
+      redditAttributionWindowEnabled: false,
       googleAssetUploadEnabled: false,
       metaCreativeEnabled: false,
       metaAssetUploadEnabled: false,
@@ -5880,6 +5883,9 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     ['redditPixelListEnabled', ServerFeatureFlag.CampaignServiceRedditPixelList],
     ['redditAdPerVariantEnabled', ServerFeatureFlag.CampaignServiceRedditAdPerVariant],
     ['redditBidStrategiesEnabled', ServerFeatureFlag.CampaignServiceRedditBidStrategies],
+    ['redditAllowCommentsEnabled', ServerFeatureFlag.CampaignServiceRedditAllowComments],
+    ['redditDisplayUrlEnabled', ServerFeatureFlag.CampaignServiceRedditDisplayUrl],
+    ['redditAttributionWindowEnabled', ServerFeatureFlag.CampaignServiceRedditAttributionWindow],
   ] as const)('reports %s from the cutover and %s', async (field, own) => {
     const read = async (cutover: boolean, enabled: boolean): Promise<boolean | undefined> => {
       isServerFeatureEnabled.mockImplementation((flag: unknown) => (flag === own ? enabled : cutover));
@@ -6202,6 +6208,9 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditDemographicsEnabled: false,
       redditVideoEnabled: false,
       redditPixelListEnabled: false,
+      redditAllowCommentsEnabled: false,
+      redditDisplayUrlEnabled: false,
+      redditAttributionWindowEnabled: false,
       googleAssetUploadEnabled: false,
       metaCreativeEnabled: false,
       metaAssetUploadEnabled: false,

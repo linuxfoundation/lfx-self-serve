@@ -910,6 +910,25 @@ export function canListRedditPixels(): boolean {
 }
 
 /**
+ * Whether a Reddit create may carry `allowComments`, `displayUrl` and `attributionWindow` (#7477, campaign-service #853,
+ * #859, #855). Each needs the campaign-service create path AND its own `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_*` flag, which
+ * follows campaign-service's own: campaign-service refuses the field while that is off, and the legacy creator ignores it.
+ */
+export function canSetRedditAllowComments(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditAllowComments);
+}
+
+/** @see canSetRedditAllowComments — `displayUrl`. */
+export function canSetRedditDisplayUrl(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditDisplayUrl);
+}
+
+/** @see canSetRedditAllowComments — `attributionWindow`. */
+export function canSetRedditAttributionWindow(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditAttributionWindow);
+}
+
+/**
  * Whether a Google create may reference uploaded images by asset id.
  *
  * Needs the campaign-service create path to serve the create AND the Google-assets flag. Unlike its
@@ -1655,6 +1674,9 @@ export class CampaignServiceClient {
         redditDemographicsEnabled: canSetRedditDemographics(),
         redditVideoEnabled: canSetRedditVideo(),
         redditPixelListEnabled: canListRedditPixels(),
+        redditAllowCommentsEnabled: canSetRedditAllowComments(),
+        redditDisplayUrlEnabled: canSetRedditDisplayUrl(),
+        redditAttributionWindowEnabled: canSetRedditAttributionWindow(),
         googleAssetUploadEnabled: canUseGoogleCreativeAssets(),
         metaCreativeEnabled: cutoverOwnsCreate(),
         metaAssetUploadEnabled: canUseMetaCreativeAssets(),
@@ -1777,6 +1799,9 @@ export class CampaignServiceClient {
       redditDemographicsEnabled: canSetRedditDemographics(),
       redditVideoEnabled: canSetRedditVideo(),
       redditPixelListEnabled: canListRedditPixels(),
+      redditAllowCommentsEnabled: canSetRedditAllowComments(),
+      redditDisplayUrlEnabled: canSetRedditDisplayUrl(),
+      redditAttributionWindowEnabled: canSetRedditAttributionWindow(),
       googleAssetUploadEnabled: canUseGoogleCreativeAssets(),
       metaCreativeEnabled: cutoverOwnsCreate(),
       metaAssetUploadEnabled: canUseMetaCreativeAssets(),
