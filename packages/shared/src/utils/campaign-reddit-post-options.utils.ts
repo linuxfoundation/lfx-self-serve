@@ -88,8 +88,8 @@ export function redditDisplayUrlShapeRefusal(value: string): string | null {
   const url = parsedUrl(display);
   if (url === null || url.hostname === '') return 'The display URL must be a full web address, such as https://events.example.org.';
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return 'The display URL must start with http:// or https://.';
+  if (/^https?:\/\/[^/?#]*@/i.test(display)) return 'The display URL must not contain a user name or password.';
   if (!goReadsHttpUrl(display)) return 'The display URL must be a full web address, such as https://events.example.org.';
-  if (url.username !== '' || url.password !== '') return 'The display URL must not contain a user name or password.';
   return null;
 }
 
@@ -99,10 +99,21 @@ export function redditDisplayUrlShapeRefusal(value: string): string | null {
  * refuses it.
  */
 export function redditDisplayUrlOnDestinationDomain(display: string, destination: string): boolean {
-  const displayUrl = parsedUrl(goTrimSpace(display));
-  const destinationUrl = parsedUrl(goTrimSpace(destination));
-  if (displayUrl === null || destinationUrl === null || destinationUrl.hostname === '') return true;
-  return bareHost(displayUrl.hostname) === bareHost(destinationUrl.hostname);
+  const destinationHost = goHostname(goTrimSpace(destination));
+  if (destinationHost === '') return true;
+  return bareHost(goHostname(goTrimSpace(display))) === bareHost(destinationHost);
+}
+
+/**
+ * The host as Go's `url.Parse(raw).Hostname()` spells it: the authority's text without user info, port or IPv6
+ * brackets, and never converted to punycode as `new URL` converts it; `''` when there is no authority.
+ */
+function goHostname(raw: string): string {
+  const authority = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/i.exec(raw)?.[1] ?? '';
+  const host = authority.slice(authority.lastIndexOf('@') + 1);
+  if (host.startsWith('[')) return host.slice(1, host.indexOf(']') === -1 ? undefined : host.indexOf(']'));
+  const colon = host.lastIndexOf(':');
+  return colon === -1 ? host : host.slice(0, colon);
 }
 
 function allowCommentsRefusal(config: Record<string, unknown>, enabled: boolean): RedditConfigRefusal | null {

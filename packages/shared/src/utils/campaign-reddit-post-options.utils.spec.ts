@@ -80,11 +80,18 @@ describe('redditDisplayUrlShapeRefusal and redditDisplayUrlOnDestinationDomain',
     expect(redditDisplayUrlShapeRefusal(value) === null).toBe(ok);
   });
 
+  it('names the user name or password when the display URL carries them', () => {
+    expect(redditDisplayUrlShapeRefusal('https://user:secret@events.example.org')).toBe('The display URL must not contain a user name or password.');
+  });
+
   it.each<[string, string, string, boolean]>([
     ['same host', 'https://events.example.org', 'https://events.example.org/register', true],
     ['www. and case aside', 'https://WWW.Events.example.org', 'https://events.example.org', true],
     ['another host', 'https://example.org', 'https://events.example.org', false],
     ['no readable destination', 'https://example.org', '', true],
+    ['unicode against punycode', 'https://bücher.example', 'https://xn--bcher-kva.example/register', false],
+    ['unicode against the same unicode', 'https://www.bücher.example', 'https://bücher.example/register', true],
+    ['a port and user info aside', 'https://events.example.org:8443', 'https://u@events.example.org/register', true],
   ])('domain: %s', (_name, display, destination, ok) => {
     expect(redditDisplayUrlOnDestinationDomain(display, destination)).toBe(ok);
   });
