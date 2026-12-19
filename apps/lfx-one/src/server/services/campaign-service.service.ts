@@ -66,6 +66,7 @@ import { canonicalHttpUrl } from '@lfx-one/shared/utils/url.utils';
 import { restoreGoogleStructuredSnippets } from '@lfx-one/shared/utils/campaign-google-extensions.utils';
 import { isCreativeAssetRole } from '@lfx-one/shared/utils/campaign-creative-asset-role.utils';
 import { campaignScheduleUpdateCopy } from '@lfx-one/shared/utils/campaign-schedule-update.utils';
+import { REDDIT_TARGETING_UPDATE_OUTCOME_UNCONFIRMED } from '@lfx-one/shared/constants/campaign-reddit-targeting-update.constants';
 import {
   briefMergeRefusal,
   briefPlatformOverlap,
@@ -92,6 +93,8 @@ import type {
   CampaignBriefOutput,
   CampaignBidUpdateParams,
   LinkedInTargetingUpdateParams,
+  RedditTargetingUpdateParams,
+  CampaignServiceRedditCampaignTargetingRead,
   CampaignBriefPersistResult,
   CampaignBudgetUpdateParams,
   CampaignDeliveryType,
@@ -778,6 +781,16 @@ export function canSetGoogleCountdown(): boolean {
 }
 
 /**
+ * Whether a Google Display create may carry `googleFrequencyCap` (#7531). Needs the campaign-service create path AND
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_FREQUENCY_CAP`, which says the deployed campaign-service includes
+ * linuxfoundation/lfx-v2-campaign-service#920 with `GOOGLE_ADS_FREQUENCY_CAP_ENABLED` on: otherwise it refuses the
+ * field, and the legacy creator ignores it.
+ */
+export function canSetGoogleFrequencyCap(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleFrequencyCap);
+}
+
+/**
  * Whether a Reddit create may reference an uploaded image by `imageAssetId` (decision D3).
  *
  * Needs the campaign-service create path to serve the create AND the Reddit-assets flag, which
@@ -1411,6 +1424,16 @@ export function canUpdateRedditSchedule(): boolean {
 }
 
 /**
+ * Whether a live Reddit campaign's targeting may be read and changed from the Optimize tab (#7525):
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_UPDATE`, which follows campaign-service's own
+ * `REDDIT_TARGETING_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#909, #912). No create-path condition, and
+ * independent of LinkedIn's targeting flag.
+ */
+export function canUpdateRedditTargeting(): boolean {
+  return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditTargetingUpdate);
+}
+
+/**
  * Whether one Reddit ad group or ad may be paused or resumed from the Optimize tab (#7524):
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ENTITY_STATUS`, which follows campaign-service's own `REDDIT_ENTITY_STATUS_ENABLED`
  * (linuxfoundation/lfx-v2-campaign-service#908, #911). No create-path condition.
@@ -1766,6 +1789,7 @@ export class CampaignServiceClient {
         redditBidStrategiesEnabled: canSetRedditBidStrategies(),
         googleGeoTargetTypeEnabled: canSetGoogleGeoTargetType(),
         googleCountdownEnabled: canSetGoogleCountdown(),
+        googleFrequencyCapEnabled: canSetGoogleFrequencyCap(),
         redditTargetingResolutionEnabled: canResolveRedditTargeting(),
         redditPlacementsEnabled: canSetRedditPlacements(),
         redditBudgetTypeEnabled: canSetRedditBudgetType(),
@@ -1806,6 +1830,7 @@ export class CampaignServiceClient {
         linkedInLocationFacetEnabled: canSetLinkedInLocationFacet(),
         linkedInScheduleUpdateEnabled: canUpdateLinkedInSchedule(),
         redditScheduleUpdateEnabled: canUpdateRedditSchedule(),
+        redditTargetingUpdateEnabled: canUpdateRedditTargeting(),
         redditEntityStatusEnabled: canChangeRedditEntityStatus(),
         redditKeywordAddEnabled: canAddRedditKeywords(),
         microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
@@ -1902,6 +1927,7 @@ export class CampaignServiceClient {
       redditBidStrategiesEnabled: canSetRedditBidStrategies(),
       googleGeoTargetTypeEnabled: canSetGoogleGeoTargetType(),
       googleCountdownEnabled: canSetGoogleCountdown(),
+      googleFrequencyCapEnabled: canSetGoogleFrequencyCap(),
       redditTargetingResolutionEnabled: canResolveRedditTargeting(),
       redditPlacementsEnabled: canSetRedditPlacements(),
       redditBudgetTypeEnabled: canSetRedditBudgetType(),
@@ -1942,6 +1968,7 @@ export class CampaignServiceClient {
       linkedInLocationFacetEnabled: canSetLinkedInLocationFacet(),
       linkedInScheduleUpdateEnabled: canUpdateLinkedInSchedule(),
       redditScheduleUpdateEnabled: canUpdateRedditSchedule(),
+      redditTargetingUpdateEnabled: canUpdateRedditTargeting(),
       redditEntityStatusEnabled: canChangeRedditEntityStatus(),
       redditKeywordAddEnabled: canAddRedditKeywords(),
       microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
@@ -3370,7 +3397,7 @@ export class CampaignServiceClient {
   public async getCampaignTargeting(
     req: Request,
     params: Pick<LinkedInTargetingUpdateParams, 'projectSlug' | 'briefId' | 'campaignId'>
-  ): Promise<CampaignServiceLinkedInTargetingRead> {
+  ): Promise<CampaignServiceLinkedInTargetingRead | CampaignServiceRedditCampaignTargetingRead> {
     const path =
       `/projects/${encodePathSegment(params.projectSlug)}` +
       `/briefs/${encodePathSegment(params.briefId)}` +
@@ -3381,7 +3408,12 @@ export class CampaignServiceClient {
       brief_id: params.briefId,
     });
 
-    const response = await this.microserviceProxy.proxyRequestWithResponse<CampaignServiceLinkedInTargetingRead>(req, 'LFX_V2_CAMPAIGN_SERVICE', path, 'GET');
+    const response = await this.microserviceProxy.proxyRequestWithResponse<CampaignServiceLinkedInTargetingRead | CampaignServiceRedditCampaignTargetingRead>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      path,
+      'GET'
+    );
     return { ...response.data, etag: readEtag(response) ?? response.data.etag };
   }
 
@@ -3422,6 +3454,44 @@ export class CampaignServiceClient {
       return { ...response.data, etag: readEtag(response) ?? response.data.etag };
     } catch (error) {
       throw asUnconfirmedWriteFailure(error, 'update_campaign_targeting', LINKEDIN_TARGETING_UPDATE_OUTCOME_UNCONFIRMED);
+    }
+  }
+
+  /**
+   * Change a live Reddit campaign's targeting (the Reddit arm of `update-campaign-targeting`,
+   * linuxfoundation/lfx-v2-campaign-service#909, #7525): `{reddit_targeting}` with only the members to replace.
+   *
+   * The LinkedIn change's sibling, with the same wire facts: `If-Match` required (428 missing, 412 stale) and the fresh
+   * ETag taken off the response header. campaign-service writes each ad group, re-reads it to confirm, and answers 503
+   * when a write was unconfirmed or partially applied; its message passes through. A failure nobody answered is
+   * rewritten as `REDDIT_TARGETING_UPDATE_OUTCOME_UNCONFIRMED`, which says to verify in Reddit Ads Manager.
+   */
+  public async updateRedditCampaignTargeting(req: Request, params: RedditTargetingUpdateParams): Promise<CampaignServiceCampaign> {
+    const path =
+      `/projects/${encodePathSegment(params.projectSlug)}` +
+      `/briefs/${encodePathSegment(params.briefId)}` +
+      `/campaigns/${encodePathSegment(params.campaignId)}/targeting`;
+
+    logger.debug(req, 'update_reddit_campaign_targeting', 'Sending Reddit targeting change to campaign-service', {
+      campaign_id: params.campaignId,
+      brief_id: params.briefId,
+      members: Object.keys(params.redditTargeting),
+    });
+
+    try {
+      const response = await this.microserviceProxy.proxyRequestWithResponse<CampaignServiceCampaign>(
+        req,
+        'LFX_V2_CAMPAIGN_SERVICE',
+        path,
+        'PATCH',
+        // `query` is the FIFTH argument and `data` the SIXTH, as for the budget change.
+        undefined,
+        { reddit_targeting: params.redditTargeting },
+        { 'If-Match': params.etag }
+      );
+      return { ...response.data, etag: readEtag(response) ?? response.data.etag };
+    } catch (error) {
+      throw asUnconfirmedWriteFailure(error, 'update_reddit_campaign_targeting', REDDIT_TARGETING_UPDATE_OUTCOME_UNCONFIRMED);
     }
   }
 

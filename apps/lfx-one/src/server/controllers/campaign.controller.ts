@@ -49,6 +49,8 @@ import { linkedInScheduleEndDateShapeRefusal } from '@lfx-one/shared/utils/campa
 import { isCampaignSchedulePlatform } from '@lfx-one/shared/utils/campaign-schedule-update.utils';
 import { linkedInTargetingNamesSegments, linkedInTargetingRefusal } from '@lfx-one/shared/utils/campaign-linkedin-targeting.utils';
 import { linkedInTargetingUpdateGeoUrns, linkedInTargetingUpdateRefusal } from '@lfx-one/shared/utils/campaign-linkedin-targeting-update.utils';
+import { redditTargetingUpdateBodyFromRequest } from '@lfx-one/shared/utils/campaign-reddit-targeting-update.utils';
+import { REDDIT_TARGETING_UPDATE_PLATFORM } from '@lfx-one/shared/constants/campaign-reddit-targeting-update.constants';
 import { redditCreateConfigRefusal } from '@lfx-one/shared/utils/campaign-reddit-create.utils';
 import { redditPixelsFromPayload } from '@lfx-one/shared/utils/campaign-reddit-pixels.utils';
 import {
@@ -107,6 +109,7 @@ import {
 import { googleDemandGenAdGroupsRefusal, googleDemandGenAdsRefusal } from '@lfx-one/shared/utils/campaign-google-demand-gen-ad-groups.utils';
 import { googleDisplayAdGroupsRefusal } from '@lfx-one/shared/utils/campaign-google-display-ad-groups.utils';
 import { googleChannelSettingsFields, googleChannelSettingsRefusal } from '@lfx-one/shared/utils/campaign-google-channel-settings.utils';
+import { googleFrequencyCapField, googleFrequencyCapRefusal } from '@lfx-one/shared/utils/campaign-google-frequency-cap.utils';
 import {
   googleDisplayAudiencesCarried,
   googleDisplayAudiencesRefusal,
@@ -190,6 +193,7 @@ import type {
   LinkedInTargeting,
   LinkedInTargetingUpdateRequest,
   LinkedInTargetingUpdateResult,
+  RedditTargetingUpdateResult,
   CampaignBriefApproveResult,
   CampaignBriefLoadResult,
   CampaignBriefOutput,
@@ -583,9 +587,11 @@ import {
   canSetLinkedInTargetCost,
   canUpdateLinkedInSchedule,
   canUpdateRedditSchedule,
+  canUpdateRedditTargeting,
   canSearchGoogleGeoTargets,
   canSetGoogleGeoTargetType,
   canSetGoogleCountdown,
+  canSetGoogleFrequencyCap,
   canSetMetaAudienceTargeting,
   canSetMetaCallToAction,
   canSetMetaConversionEvent,
@@ -2022,6 +2028,17 @@ export class CampaignController {
         const countdownDisabled = googleCountdownDisabledRefusal(body?.headlineCountdown, canSetGoogleCountdown());
         if (countdownDisabled !== null) {
           next(ServiceValidationError.forField('headlineCountdown', countdownDisabled, { operation: 'campaign_create', service: 'campaign_controller' }));
+          return;
+        }
+      }
+
+      // The Display frequency cap (#7531), on the same terms: refused, never dropped, while this deployment cannot send
+      // it (dropping it would show the ads more often than asked), and a bad range, unit or channel refused by name, as
+      // campaign-service's preflight refuses it. The rules are table rows in `campaign-google-frequency-cap.utils.spec.ts`.
+      if (googleImplied) {
+        const frequencyCapRefused = googleFrequencyCapRefusal(body?.googleFrequencyCap, canSetGoogleFrequencyCap(), googleChannel);
+        if (frequencyCapRefused !== null) {
+          next(ServiceValidationError.forField('googleFrequencyCap', frequencyCapRefused, { operation: 'campaign_create', service: 'campaign_controller' }));
           return;
         }
       }
@@ -7477,11 +7494,19 @@ export class CampaignController {
    */
   public async getCampaignTargeting(req: Request, res: Response, next: NextFunction): Promise<void> {
     const operation = 'campaign_targeting_read';
-    if (!canSetLinkedInTargeting()) {
+    const context = { operation, service: 'campaign_controller', path: req.path };
+    // `?platform=reddit-ads` reads a Reddit campaign (#7525) behind its own flag; absent, the LinkedIn read as before.
+    // Each flag opens only its own platform, and the answer's shape is checked against the platform asked for below.
+    const platformParam = req.query['platform'];
+    if (platformParam !== undefined && platformParam !== REDDIT_TARGETING_UPDATE_PLATFORM) {
+      next(ServiceValidationError.forField('platform', `platform must be ${REDDIT_TARGETING_UPDATE_PLATFORM} or absent`, context));
+      return;
+    }
+    const reddit = platformParam === REDDIT_TARGETING_UPDATE_PLATFORM;
+    if (reddit ? !canUpdateRedditTargeting() : !canSetLinkedInTargeting()) {
       next(this.monitorDisabledError(operation));
       return;
     }
-    const context = { operation, service: 'campaign_controller', path: req.path };
     const campaignId = req.params['campaignId'];
     if (!campaignId || !isCampaignServiceJobId(campaignId)) {
       next(ServiceValidationError.forField('campaignId', 'campaignId must be a campaign UUID', context));
@@ -7501,7 +7526,15 @@ export class CampaignController {
     const startTime = logger.startOperation(req, operation, { campaignId, briefId });
     try {
       const read = await this.campaignServiceClient.getCampaignTargeting(req, { projectSlug, briefId, campaignId });
-      logger.success(req, operation, startTime, { campaignId, editable: read.editable });
+      // A Reddit row answers with `reddit_targeting`, a LinkedIn row without it: a read of the other platform's row is
+      // refused, so the LinkedIn flag never opens a Reddit campaign's targeting and the Reddit flag never a LinkedIn one.
+      if (('reddit_targeting' in read && read.reddit_targeting != null) !== reddit) {
+        next(
+          ServiceValidationError.forField('platform', reddit ? 'this campaign is not a Reddit campaign' : 'this campaign is not a LinkedIn campaign', context)
+        );
+        return;
+      }
+      logger.success(req, operation, startTime, { campaignId, editable: read.editable, platform: reddit ? REDDIT_TARGETING_UPDATE_PLATFORM : 'linkedin' });
       res.json(read);
     } catch (error) {
       next(error);
@@ -7522,11 +7555,20 @@ export class CampaignController {
    */
   public async updateCampaignTargeting(req: Request, res: Response, next: NextFunction): Promise<void> {
     const operation = 'campaign_targeting_update';
+    const context = { operation, service: 'campaign_controller', path: req.path };
+    const platform: unknown = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? (req.body as { platform?: unknown }).platform : undefined;
+    if (platform === REDDIT_TARGETING_UPDATE_PLATFORM) {
+      await this.updateRedditCampaignTargeting(req, res, next);
+      return;
+    }
+    if (platform !== undefined) {
+      next(ServiceValidationError.forField('platform', `platform must be ${REDDIT_TARGETING_UPDATE_PLATFORM} or absent`, context));
+      return;
+    }
     if (!canSetLinkedInTargeting()) {
       next(this.monitorDisabledError(operation));
       return;
     }
-    const context = { operation, service: 'campaign_controller', path: req.path };
     const campaignId = req.params['campaignId'];
     if (!campaignId || !isCampaignServiceJobId(campaignId)) {
       next(ServiceValidationError.forField('campaignId', 'campaignId must be a campaign UUID', context));
@@ -8364,6 +8406,74 @@ export class CampaignController {
     }
     next(new MicroserviceError(MONITOR_CUTOVER_MISMATCH_MESSAGE, 409, MONITOR_CUTOVER_LEGACY_MISMATCH_CODE, { operation, service: 'campaign_controller' }));
     return true;
+  }
+
+  /**
+   * Change a live Reddit campaign's targeting (#7525) through the Reddit arm of campaign-service's
+   * `update-campaign-targeting` (linuxfoundation/lfx-v2-campaign-service#909): the body's `platform` is `reddit-ads` and
+   * `redditTargeting` carries only the members to replace. 404 while `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_UPDATE`
+   * is off, whatever LinkedIn's flag says. The members are held to campaign-service's rules
+   * (`redditTargetingUpdateBodyFromRequest`) before a round trip; a LinkedIn body sent for a Reddit row, or this one for a
+   * LinkedIn row, is campaign-service's 400. No marketing-ops check: campaign-service requires none for Reddit.
+   * The route's `blockDuringImpersonation` refuses the write while impersonating.
+   */
+  private async updateRedditCampaignTargeting(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_reddit_targeting_update';
+    if (!canUpdateRedditTargeting()) {
+      next(this.monitorDisabledError(operation));
+      return;
+    }
+    const context = { operation, service: 'campaign_controller', path: req.path };
+    const campaignId = req.params['campaignId'];
+    if (!campaignId || !isCampaignServiceJobId(campaignId)) {
+      next(ServiceValidationError.forField('campaignId', 'campaignId must be a campaign UUID', context));
+      return;
+    }
+    const body = req.body as Partial<Record<'briefId' | 'etag' | 'redditTargeting' | 'targeting' | 'geoTargets', unknown>>;
+    const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
+    const briefId = typeof body.briefId === 'string' ? body.briefId.trim() : '';
+    const etag = typeof body.etag === 'string' ? body.etag.trim() : '';
+    if (!projectSlug) {
+      next(ServiceValidationError.forField('project', 'project is required', context));
+      return;
+    }
+    if (!briefId) {
+      next(ServiceValidationError.forField('briefId', 'briefId is required to change a campaign targeting', context));
+      return;
+    }
+    if (!etag) {
+      next(ServiceValidationError.forField('etag', 'etag is required so a concurrent edit cannot be overwritten', context));
+      return;
+    }
+    if (!CAMPAIGN_ETAG_HEADER_PATTERN.test(etag)) {
+      next(ServiceValidationError.forField('etag', 'etag must be a valid HTTP header value', context));
+      return;
+    }
+    if (body.targeting !== undefined || body.geoTargets !== undefined) {
+      next(ServiceValidationError.forField('targeting', 'a Reddit change takes redditTargeting only', context));
+      return;
+    }
+    const parsed = redditTargetingUpdateBodyFromRequest(body.redditTargeting);
+    if ('refusal' in parsed) {
+      next(ServiceValidationError.forField(parsed.refusal.field, parsed.refusal.message, context));
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, members: Object.keys(parsed.body) });
+    try {
+      const campaign = await this.campaignServiceClient.updateRedditCampaignTargeting(req, {
+        projectSlug,
+        briefId,
+        campaignId,
+        redditTargeting: parsed.body,
+        etag,
+      });
+      const result: RedditTargetingUpdateResult = { campaignId, etag: campaign.etag, serviceStatus: campaign.status };
+      logger.success(req, operation, startTime, { campaignId });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
   }
 
   /** A 404 for a campaign-service-only monitor route while its flag is off — as if it were not mounted. */
@@ -9512,6 +9622,8 @@ export class CampaignController {
         // Display optimized targeting and Performance Max final URL expansion (#7421): only `true`, only on
         // their own channel; omitted is today's behaviour.
         ...googleChannelSettingsFields(selectedChannels[0], body),
+        // The Display frequency cap (#7531): only on Display; `createCampaign` names every refusal first.
+        ...googleFrequencyCapField(selectedChannels[0], body?.googleFrequencyCap),
       };
     }
 

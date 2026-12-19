@@ -1,6 +1,6 @@
 ---
 title: Google campaign settings
-description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display optimized targeting, Display ad copy checks, Display bidding, conversion actions, audience segments, Search partners, display paths, keyword bids, pinned headlines and descriptions, a countdown to the event, more ads, event and topic keyword ad groups, negative keywords, shared negative keyword lists, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes, audience signals and final URL expansion, Search ad images, business logo and business name, ad extensions, a Search lead form and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, review the brief's Google targeting, and set the brief's registration URL and HubSpot UTM token.
+description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display optimized targeting, a Display frequency cap, Display ad copy checks, Display bidding, conversion actions, audience segments, Search partners, display paths, keyword bids, pinned headlines and descriptions, a countdown to the event, more ads, event and topic keyword ad groups, negative keywords, shared negative keyword lists, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes, audience signals and final URL expansion, Search ad images, business logo and business name, ad extensions, a Search lead form and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, review the brief's Google targeting, and set the brief's registration URL and HubSpot UTM token.
 audience: [executive-director]
 product_area: Dashboards
 tags:
@@ -15,6 +15,7 @@ tags:
     location targeting,
     excluded locations,
     placement exclusions,
+    frequency cap,
     display path,
     keyword bids,
     pinning,
@@ -153,6 +154,15 @@ The exclusions cover the whole campaign. If you switch to another campaign type,
 ## Optimized targeting (Display only)
 
 On a Display campaign, an **Optimized targeting** box appears below the placement exclusions. It is off by default, and the campaign is created as before: Google shows the ads only to the audiences you picked. Tick **Let Google widen the audience (optimized targeting)** to let Google also show them to other people it expects to convert. The setting applies to every Display ad group. If you switch to another campaign type, the box disappears and the setting is not sent.
+
+## Frequency cap (Display only)
+
+Once this option is turned on for your deployment, a **Frequency cap** box appears on a Display campaign, below **Optimized targeting**. It is off by default, and Google decides how often each person sees the ads.
+
+- Tick **Limit how often one person sees the ads**, then set **At most** (a whole number from 1 to 1,000) impressions **per day**, **per week** or **per month**. It starts at 3 per day.
+- The cap counts impressions of all the campaign's ads to the same person, across every Display ad group.
+- If you switch to another campaign type, the box disappears and the cap is not sent, as with optimized targeting. It is kept, so switching back to Display restores it. Demand Gen does not offer a cap yet.
+- If a saved draft holds a cap that cannot be sent, for example because the option has been turned off, a notice says so and **Create Campaign** waits. Select **Remove the frequency cap** to create the campaign without one.
 
 ## Display ad copy Google refuses
 
