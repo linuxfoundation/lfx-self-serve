@@ -335,7 +335,7 @@ describe('ImplementationTabComponent google bidding', () => {
     expect(c['googleSearchAdsPayload']().headlineCountdown).toEqual({ eventStartDate: '2099-03-10', daysBefore: 7 });
 
     // A campaign ending before the countdown first shows (7 days before) gets a note, never a hold.
-    c['campaignForm'].patchValue({ endDate: '2099-03-01' });
+    c['campaignForm'].patchValue({ startDate: '2099-02-01', endDate: '2099-03-01' });
     expect(c['googleCountdownWindowWarning']()).toContain('first shows on 2099-03-03');
     expect(c['googleCountdownError']()).toBeNull();
     c['campaignForm'].patchValue({ endDate: '2099-03-05' });

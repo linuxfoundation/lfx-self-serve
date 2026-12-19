@@ -172,19 +172,33 @@ export function googleCountdownWire(countdown: unknown): GoogleHeadlineCountdown
 }
 
 /**
- * A non-blocking note when the campaign ends before the countdown first shows, or `null`. Google Ads shows the
- * countdown headline only from `daysBefore` days before the event (default 5), so a campaign whose end date (`YYYY-MM-DD`)
- * falls before that never serves it. Anything not a valid date, or a lead that is not a whole number of days, gives no note:
- * `googleCountdownRefusal` names those.
+ * A non-blocking note when the campaign never runs while the countdown shows, or `null`. Google Ads shows the countdown
+ * headline from `daysBefore` days before the event (default 5) until the event starts, so a campaign that ends before
+ * that window or starts on or after the event (`YYYY-MM-DD` dates) never serves it. A date that is not valid, a lead
+ * that is not a whole number of days, or a window too far back to be a date gives no note: `googleCountdownRefusal`
+ * names the first two, and the third cannot end before any campaign.
  */
-export function googleCountdownWindowWarning(eventStartDate: string, daysBefore: number | null, campaignEndDate: string): string | null {
-  const start = googleAdsTrimSpace(eventStartDate);
+export function googleCountdownWindowWarning(
+  eventStartDate: string,
+  daysBefore: number | null,
+  campaignStartDate: string,
+  campaignEndDate: string
+): string | null {
+  const event = googleAdsTrimSpace(eventStartDate);
+  if (!ISO_DATE.test(event) || !isCalendarDate(event)) return null;
+  const valid = (d: string): boolean => ISO_DATE.test(d) && isCalendarDate(d);
+  const start = googleAdsTrimSpace(campaignStartDate);
+  if (valid(start) && start >= event) {
+    return `The campaign starts on ${start}, on or after the event starts (${event}), when Google Ads no longer shows the countdown headline. Turn the countdown off or start the campaign earlier.`;
+  }
   const end = googleAdsTrimSpace(campaignEndDate);
-  if (!ISO_DATE.test(start) || !isCalendarDate(start) || !ISO_DATE.test(end) || !isCalendarDate(end)) return null;
   const days = daysBefore ?? GOOGLE_COUNTDOWN_DEFAULT_DAYS_BEFORE;
-  if (!Number.isSafeInteger(days) || days < 1) return null;
-  const [y, m, d] = start.split('-').map(Number);
-  const firstShown = new Date(Date.UTC(y, m - 1, d - days)).toISOString().slice(0, 10);
+  if (!valid(end) || !Number.isSafeInteger(days) || days < 1) return null;
+  const [y, m, d] = event.split('-').map(Number);
+  const firstShownAt = new Date(Date.UTC(y, m - 1, d - days));
+  // A lead so long the date leaves JavaScript's range: the window opens before any campaign could end.
+  if (!Number.isFinite(firstShownAt.getTime()) || firstShownAt.getUTCFullYear() < 1000) return null;
+  const firstShown = firstShownAt.toISOString().slice(0, 10);
   if (end >= firstShown) return null;
-  return `The campaign ends on ${end}, before the countdown first shows on ${firstShown} (${days} days before ${start}), so Google Ads will never show the countdown headline. Extend the campaign or show the countdown earlier.`;
+  return `The campaign ends on ${end}, before the countdown first shows on ${firstShown} (${days} days before ${event}), so Google Ads will never show the countdown headline. Extend the campaign or show the countdown earlier.`;
 }

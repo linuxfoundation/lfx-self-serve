@@ -6745,15 +6745,19 @@ export class ImplementationTabComponent implements OnInit {
       : null;
   });
   /**
-   * A note, never holding Create, when the campaign ends before the countdown first shows (`googleCountdownWindowWarning`).
-   * Read through `campaignFormRevision` because the end date is a form control.
+   * A note, never holding Create, when the campaign never runs while the countdown shows: it ends before the countdown
+   * first shows, or starts on or after the event (`googleCountdownWindowWarning`). Read through `campaignFormRevision`
+   * because the dates are form controls.
    */
   protected readonly googleCountdownWindowWarning: Signal<string | null> = computed(() => {
     const request = this.googleCountdownRequest();
     if (request === null) return null;
     void this.campaignFormRevision();
-    const end = this.campaignForm.get('endDate')?.value;
-    return googleCountdownWindowWarning(request.eventStartDate, request.daysBefore ?? null, typeof end === 'string' ? end : '');
+    const text = (name: 'startDate' | 'endDate'): string => {
+      const value: unknown = this.campaignForm.get(name)?.value;
+      return typeof value === 'string' ? value : '';
+    };
+    return googleCountdownWindowWarning(request.eventStartDate, request.daysBefore ?? null, text('startDate'), text('endDate'));
   });
   /** The shared countdown refusal, or `null`; `canSubmit` blocks on it (`initGoogleCountdownError`). */
   protected readonly googleCountdownError: Signal<string | null> = this.initGoogleCountdownError();
