@@ -95,6 +95,7 @@ import {
 } from '@lfx-one/shared/utils/campaign-google-search-ads.utils';
 import { googleKeywordBidsRefusal } from '@lfx-one/shared/utils/campaign-google-keyword-bids.utils';
 import { googleAdditionalSearchAdsPinsRefusal, googleRsaPinsRefusal } from '@lfx-one/shared/utils/campaign-google-rsa-pins.utils';
+import { googleCountdownDisabledRefusal, googleCountdownRefusal, googleCountdownWire } from '@lfx-one/shared/utils/campaign-google-countdown.utils';
 import {
   GOOGLE_CREATIVE_WIRE_FIELDS,
   GOOGLE_DEMAND_GEN_VIDEO_WIRE_FIELDS,
@@ -239,6 +240,7 @@ import type {
   GoogleAdsRadiusUnit,
   GoogleCampaignChannel,
   GoogleRsaTextPin,
+  GoogleHeadlineCountdown,
   CampaignSearchAdRequest,
   GoogleCreativeImageRef,
   GoogleCreativeWireFields,
@@ -583,6 +585,7 @@ import {
   canUpdateRedditSchedule,
   canSearchGoogleGeoTargets,
   canSetGoogleGeoTargetType,
+  canSetGoogleCountdown,
   canSetMetaAudienceTargeting,
   canSetMetaCallToAction,
   canSetMetaConversionEvent,
@@ -2013,6 +2016,13 @@ export class CampaignController {
         const geoTargetTypeRefused = googleGeoTargetTypeRefusal(body?.geoTargetType, canSetGoogleGeoTargetType());
         if (geoTargetTypeRefused !== null) {
           next(ServiceValidationError.forField('geoTargetType', geoTargetTypeRefused, { operation: 'campaign_create', service: 'campaign_controller' }));
+          return;
+        }
+        // The countdown headline (G12, #7529) on the same terms: refused, never dropped, while this deployment
+        // cannot send it. Its own rules are judged with the other Search fields (`googleSearchAdsRefusal`).
+        const countdownDisabled = googleCountdownDisabledRefusal(body?.headlineCountdown, canSetGoogleCountdown());
+        if (countdownDisabled !== null) {
+          next(ServiceValidationError.forField('headlineCountdown', countdownDisabled, { operation: 'campaign_create', service: 'campaign_controller' }));
           return;
         }
       }
@@ -9608,6 +9618,8 @@ export class CampaignController {
       // The first ad's pins (G11), here only while the campaign-level copy is the ad: with further
       // ads every group brings its own `ads`, and the pins ride on the first of them instead.
       ...(Array.isArray(body.additionalSearchAds) && body.additionalSearchAds.length > 0 ? {} : this.googleRsaPins(body)),
+      // The countdown headline (G12, #7529): campaign-level, added upstream to every responsive search ad.
+      ...this.googleHeadlineCountdown(body),
       // Still sent with the ad groups below: a group's own list replaces it upstream, so it only
       // matters when the campaign is one ad group.
       keywords: searchKeywords,
@@ -9671,6 +9683,7 @@ export class CampaignController {
       ['searchPartners', 'Search partners', 'Untick Search partners'],
       ['headlinePins', 'pinned headlines', 'Unpin the headlines'],
       ['descriptionPins', 'pinned descriptions', 'Unpin the descriptions'],
+      ['headlineCountdown', 'a countdown headline', 'Turn the countdown off'],
     ] as const;
     if (!onSearch) {
       const offSearch = fields.find(([field]) => asked(raw[field]));
@@ -9706,6 +9719,13 @@ export class CampaignController {
     if (headlinePinsRefusal) return { field: 'headlinePins', message: headlinePinsRefusal };
     const descriptionPinsRefusal = googleRsaPinsRefusal('description', raw['descriptions'], raw['descriptionPins']);
     if (descriptionPinsRefusal) return { field: 'descriptionPins', message: descriptionPinsRefusal };
+    // The countdown headline (G12), judged against every ad it is added to: the first ad's campaign-level
+    // copy, then each further ad's own.
+    const extraAds = Array.isArray(raw['additionalSearchAds']) ? (raw['additionalSearchAds'] as Record<string, unknown>[]) : [];
+    const adHeadlines = [raw['headlines'], ...extraAds.map((ad) => ad?.['headlines'])].map((lines) => (Array.isArray(lines) ? lines : []));
+    const adHeadlinePins = [raw['headlinePins'], ...extraAds.map((ad) => ad?.['headlinePins'])];
+    const countdownRefusal = googleCountdownRefusal(raw['headlineCountdown'], new Date().toISOString().slice(0, 10), adHeadlines, adHeadlinePins);
+    if (countdownRefusal) return { field: 'headlineCountdown', message: countdownRefusal };
     const keywords = Array.isArray(raw['keywords']) ? (raw['keywords'] as Record<string, unknown>[]) : [];
     const wireKeywords = keywords.map((k) => ({
       text: k?.['term'],
@@ -10024,6 +10044,12 @@ export class CampaignController {
             { name: GOOGLE_SEARCH_TOPICS_AD_GROUP_NAME, keywords: groups.topics, ...ads },
           ];
     return out;
+  }
+
+  /** `headlineCountdown` spread-ready (G12, #7529): the key only when the body asks for a countdown. */
+  private googleHeadlineCountdown(body: CampaignCreateRequest): { headlineCountdown?: GoogleHeadlineCountdown } {
+    const countdown = googleCountdownWire(body.headlineCountdown);
+    return countdown === null ? {} : { headlineCountdown: countdown };
   }
 
   /**

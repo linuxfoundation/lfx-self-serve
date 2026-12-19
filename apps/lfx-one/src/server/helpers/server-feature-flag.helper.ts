@@ -343,6 +343,20 @@ export enum ServerFeatureFlag {
   CampaignServiceGoogleGeoTargetType = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE',
 
   /**
+   * Offers the countdown-to-the-event headline on a Google Search create (G12, #7529), sent as
+   * `googleAdsConfig.headlineCountdown`.
+   *
+   * A CAPABILITY flag, like `CampaignServiceGoogleGeoTargetType`: it says the DEPLOYED campaign-service is a
+   * release that includes linuxfoundation/lfx-v2-campaign-service#916 AND has its own
+   * `GOOGLE_ADS_COUNTDOWN_ENABLED` on. Without both, campaign-service refuses the field, so every create
+   * that carries it would fail. Only meaningful on the campaign-service create path (`cutoverOwnsCreate`).
+   * Off (the default), the Implement tab offers no toggle and the create route refuses the field with a
+   * 400, never dropping it. A request field only, so flipping it back strands nothing. Same accepted values
+   * as the flags above.
+   */
+  CampaignServiceGoogleCountdown = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_COUNTDOWN',
+
+  /**
    * Offers an image UPLOAD in the Reddit section of the create flow, sent as
    * `redditConfig.imageAssetId` instead of a pasted `imageUrl` (decision D3).
    *

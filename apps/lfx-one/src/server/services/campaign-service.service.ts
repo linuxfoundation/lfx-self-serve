@@ -768,6 +768,16 @@ export function canSetGoogleGeoTargetType(): boolean {
 }
 
 /**
+ * Whether a Google create may carry `headlineCountdown` (G12, #7529). Needs the campaign-service create path
+ * AND `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_COUNTDOWN`, which says the deployed campaign-service includes
+ * linuxfoundation/lfx-v2-campaign-service#916 with `GOOGLE_ADS_COUNTDOWN_ENABLED` on: otherwise it refuses
+ * the field, and the legacy creator ignores it.
+ */
+export function canSetGoogleCountdown(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleCountdown);
+}
+
+/**
  * Whether a Reddit create may reference an uploaded image by `imageAssetId` (decision D3).
  *
  * Needs the campaign-service create path to serve the create AND the Reddit-assets flag, which
@@ -1755,6 +1765,7 @@ export class CampaignServiceClient {
         redditTargetingLookupEnabled: canSearchRedditTargeting(),
         redditBidStrategiesEnabled: canSetRedditBidStrategies(),
         googleGeoTargetTypeEnabled: canSetGoogleGeoTargetType(),
+        googleCountdownEnabled: canSetGoogleCountdown(),
         redditTargetingResolutionEnabled: canResolveRedditTargeting(),
         redditPlacementsEnabled: canSetRedditPlacements(),
         redditBudgetTypeEnabled: canSetRedditBudgetType(),
@@ -1890,6 +1901,7 @@ export class CampaignServiceClient {
       redditTargetingLookupEnabled: canSearchRedditTargeting(),
       redditBidStrategiesEnabled: canSetRedditBidStrategies(),
       googleGeoTargetTypeEnabled: canSetGoogleGeoTargetType(),
+      googleCountdownEnabled: canSetGoogleCountdown(),
       redditTargetingResolutionEnabled: canResolveRedditTargeting(),
       redditPlacementsEnabled: canSetRedditPlacements(),
       redditBudgetTypeEnabled: canSetRedditBudgetType(),

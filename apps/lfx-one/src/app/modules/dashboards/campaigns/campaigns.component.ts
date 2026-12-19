@@ -1314,6 +1314,8 @@ export class CampaignsComponent {
   protected readonly briefCampaignsRedditTargetingLookupEnabled = signal<boolean | null>(null);
   /** `CampaignListResult.googleGeoTargetTypeEnabled` (#6557): whether a Google create may choose who its locations reach. */
   protected readonly briefCampaignsGoogleGeoTargetTypeEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.googleCountdownEnabled` (#7529): whether a Google Search create may add a countdown-to-the-event headline. */
+  protected readonly briefCampaignsGoogleCountdownEnabled = signal<boolean | null>(null);
   /** `CampaignListResult.redditDemographicsEnabled` (#6108 row 9): whether a Reddit create may target a gender, languages and a schedule. */
   protected readonly briefCampaignsRedditDemographicsEnabled = signal<boolean | null>(null);
   /** `CampaignListResult.redditPlacementsEnabled`, `redditBudgetTypeEnabled` and `redditPixelListEnabled` (#6108 row 5): Reddit placements, devices and expansion; the budget type; the pixel list. */
@@ -4069,6 +4071,7 @@ export class CampaignsComponent {
         this.briefCampaignsRedditBidStrategiesEnabled.set(null);
         this.briefCampaignsRedditTargetingLookupEnabled.set(null);
         this.briefCampaignsGoogleGeoTargetTypeEnabled.set(null);
+        this.briefCampaignsGoogleCountdownEnabled.set(null);
         this.briefCampaignsRedditDemographicsEnabled.set(null);
         this.briefCampaignsRedditPlacementsEnabled.set(null);
         this.briefCampaignsRedditBudgetTypeEnabled.set(null);
@@ -7453,6 +7456,7 @@ export class CampaignsComponent {
           this.briefCampaignsRedditBidStrategiesEnabled.set(result.redditBidStrategiesEnabled ?? null);
           this.briefCampaignsRedditTargetingLookupEnabled.set(result.redditTargetingLookupEnabled ?? null);
           this.briefCampaignsGoogleGeoTargetTypeEnabled.set(result.googleGeoTargetTypeEnabled ?? null);
+          this.briefCampaignsGoogleCountdownEnabled.set(result.googleCountdownEnabled ?? null);
           this.briefCampaignsRedditDemographicsEnabled.set(result.redditDemographicsEnabled ?? null);
           this.briefCampaignsRedditPlacementsEnabled.set(result.redditPlacementsEnabled ?? null);
           this.briefCampaignsRedditBudgetTypeEnabled.set(result.redditBudgetTypeEnabled ?? null);
@@ -7553,6 +7557,7 @@ export class CampaignsComponent {
           this.briefCampaignsRedditBidStrategiesEnabled.set(null);
           this.briefCampaignsRedditTargetingLookupEnabled.set(null);
           this.briefCampaignsGoogleGeoTargetTypeEnabled.set(null);
+          this.briefCampaignsGoogleCountdownEnabled.set(null);
           this.briefCampaignsRedditDemographicsEnabled.set(null);
           this.briefCampaignsRedditPlacementsEnabled.set(null);
           this.briefCampaignsRedditBudgetTypeEnabled.set(null);
@@ -7698,6 +7703,7 @@ export class CampaignsComponent {
       this.briefCampaignsRedditBidStrategiesEnabled.set(null);
       this.briefCampaignsRedditTargetingLookupEnabled.set(null);
       this.briefCampaignsGoogleGeoTargetTypeEnabled.set(null);
+      this.briefCampaignsGoogleCountdownEnabled.set(null);
       this.briefCampaignsRedditDemographicsEnabled.set(null);
       this.briefCampaignsRedditPlacementsEnabled.set(null);
       this.briefCampaignsRedditBudgetTypeEnabled.set(null);
@@ -7813,6 +7819,7 @@ export class CampaignsComponent {
             this.briefCampaignsRedditBidStrategiesEnabled.set(result.redditBidStrategiesEnabled ?? null);
             this.briefCampaignsRedditTargetingLookupEnabled.set(result.redditTargetingLookupEnabled ?? null);
             this.briefCampaignsGoogleGeoTargetTypeEnabled.set(result.googleGeoTargetTypeEnabled ?? null);
+            this.briefCampaignsGoogleCountdownEnabled.set(result.googleCountdownEnabled ?? null);
             this.briefCampaignsRedditDemographicsEnabled.set(result.redditDemographicsEnabled ?? null);
             this.briefCampaignsRedditPlacementsEnabled.set(result.redditPlacementsEnabled ?? null);
             this.briefCampaignsRedditBudgetTypeEnabled.set(result.redditBudgetTypeEnabled ?? null);
@@ -7911,6 +7918,7 @@ export class CampaignsComponent {
             this.briefCampaignsRedditBidStrategiesEnabled.set(null);
             this.briefCampaignsRedditTargetingLookupEnabled.set(null);
             this.briefCampaignsGoogleGeoTargetTypeEnabled.set(null);
+            this.briefCampaignsGoogleCountdownEnabled.set(null);
             this.briefCampaignsRedditDemographicsEnabled.set(null);
             this.briefCampaignsRedditPlacementsEnabled.set(null);
             this.briefCampaignsRedditBudgetTypeEnabled.set(null);

@@ -254,6 +254,19 @@ export interface GoogleRsaTextPin {
   pinnedField: string;
 }
 
+/**
+ * A responsive search ad headline counting down to the event, as campaign-service takes it
+ * (`googleAdsConfig.headlineCountdown`, lfx-v2-campaign-service#916). `text` holds `{COUNTDOWN}` once
+ * (default "Starts in {COUNTDOWN}"); `daysBefore` defaults to Google's 5; `global` sends
+ * `GLOBAL_COUNTDOWN` instead of `COUNTDOWN`.
+ */
+export interface GoogleHeadlineCountdown {
+  eventStartDate: string;
+  text?: string;
+  daysBefore?: number;
+  global?: boolean;
+}
+
 /** Who a brief's Google targeting recommends reaching (#6560): new people, known people, or both. */
 export type GoogleBriefAudienceApproach = (typeof GOOGLE_BRIEF_AUDIENCE_APPROACHES)[number];
 
@@ -8202,6 +8215,12 @@ export interface CampaignCreateRequest {
   headlinePins?: GoogleRsaTextPin[];
   descriptionPins?: GoogleRsaTextPin[];
   /**
+   * The countdown-to-the-event headline (G12, lfx-v2-campaign-service#916), Search only, added to every
+   * responsive search ad. Absent when the toggle is off. Sent only while the deployment says the
+   * deployed campaign-service takes it (`CampaignListResult.googleCountdownEnabled`).
+   */
+  headlineCountdown?: GoogleHeadlineCountdown;
+  /**
    * The selected Google channel's creative, one key per channel exactly as `googleAdsConfig` names
    * them upstream. At most one is populated per create, because the BFF emits one config carrying
    * one `channel` and campaign-service refuses a multi-channel Google create outright.
@@ -11774,6 +11793,13 @@ export interface CampaignListResult {
    * only on an explicit yes. Optional, so a BFF that predates it reads as unanswered.
    */
   googleGeoTargetTypeEnabled?: boolean;
+  /**
+   * Whether a Google Search create may carry `headlineCountdown` (G12, #7529): the campaign-service create
+   * path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_COUNTDOWN`, which says the deployed campaign-service takes
+   * the field (linuxfoundation/lfx-v2-campaign-service#916). The Implement tab offers the toggle only on an
+   * explicit yes. Optional, so a BFF that predates it reads as unanswered.
+   */
+  googleCountdownEnabled?: boolean;
   /**
    * Whether campaign-service resolves a Reddit create's `subreddits` and `interests` before creating anything (#6108 row 4):
    * the campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_RESOLUTION`, which follows

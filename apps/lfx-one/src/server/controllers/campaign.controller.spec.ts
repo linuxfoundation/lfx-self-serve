@@ -5043,6 +5043,7 @@ describe('CampaignController.createCampaign cutover', () => {
       headlinePins: [{ text: 'Register today', pinnedField: 'HEADLINE_1' }],
       descriptionPins: [{ text: 'Join us.', pinnedField: 'DESCRIPTION_1' }],
       keywords: [{ term: 'kubernetes', matchType: 'Exact', intentLevel: 'High', notes: '', cpcBid: 1.5 }],
+      headlineCountdown: { eventStartDate: '2099-03-10' },
     };
     const CASES = GOOGLE_CUTOVER_ONLY_CREATE_FIELDS.map(({ field, label }) => [field, label] as const);
 
@@ -6989,6 +6990,77 @@ describe('CampaignController.createCampaign cutover', () => {
 
       expect(createCampaigns).not.toHaveBeenCalled();
       expect(refusalFrom().field).toBe('additionalSearchAds.headlines');
+    });
+  });
+
+  describe('Countdown headline at create (G12)', () => {
+    const query = { project: 'tlf', brief_id: 'b-1' };
+    const sentConfig = (): Record<string, unknown> => envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>;
+
+    it('sends no headlineCountdown key when the body has none', async () => {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000000916', error: null });
+      await controller.createCampaign(buildReq(googleBody({}), query), res, next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(sentConfig()).not.toHaveProperty('headlineCountdown');
+    });
+
+    it('forwards the countdown trimmed, with only the keys that differ from the defaults', async () => {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000000917', error: null });
+      await controller.createCampaign(
+        buildReq(googleBody({ headlineCountdown: { eventStartDate: ' 2099-03-10 ', text: ' Opens in {COUNTDOWN} ', daysBefore: 7, global: false } }), query),
+        res,
+        next
+      );
+
+      expect(next).not.toHaveBeenCalled();
+      expect(sentConfig()['headlineCountdown']).toEqual({ eventStartDate: '2099-03-10', text: 'Opens in {COUNTDOWN}', daysBefore: 7 });
+    });
+
+    it('refuses a countdown while the deployment cannot send it, creating nothing', async () => {
+      isServerFeatureEnabled.mockImplementation((flag) => flag !== ServerFeatureFlag.CampaignServiceGoogleCountdown);
+      await controller.createCampaign(buildReq(googleBody({ headlineCountdown: { eventStartDate: '2099-03-10' } }), query), res, next);
+
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom().field).toBe('headlineCountdown');
+      expect(refusalFrom().message).toContain('cannot add a Google Ads countdown headline');
+    });
+
+    it.each([
+      ['a countdown off Search', { campaignTypes: ['display'], headlineCountdown: { eventStartDate: '2099-03-10' } }, 'only on Search'],
+      ['a date already reached', { headlineCountdown: { eventStartDate: '2020-01-01' } }, 'is not after today'],
+      [
+        'a headline over 30 with the countdown',
+        { headlineCountdown: { eventStartDate: '2099-03-10', text: 'KubeCon Europe starts! {COUNTDOWN}' } },
+        'is 31 characters',
+      ],
+      [
+        'a second ad already at 15 headlines',
+        {
+          headlineCountdown: { eventStartDate: '2099-03-10' },
+          additionalSearchAds: [{ headlines: Array.from({ length: 15 }, (_, i) => `Line ${i}`), descriptions: ['Join us.', 'Talks.'] }],
+        },
+        'Ad 2 already has 15 headlines',
+      ],
+      [
+        'an ad pinning every headline position',
+        {
+          headlineCountdown: { eventStartDate: '2099-03-10' },
+          headlines: ['H1', 'H2', 'H3', 'H4'],
+          headlinePins: [
+            { text: 'H1', pinnedField: 'HEADLINE_1' },
+            { text: 'H2', pinnedField: 'HEADLINE_2' },
+            { text: 'H3', pinnedField: 'HEADLINE_3' },
+          ],
+        },
+        'would never show the countdown',
+      ],
+    ])('refuses %s by name before dispatch', async (_name, overrides, message) => {
+      await controller.createCampaign(buildReq(googleBody(overrides), query), res, next);
+
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom().field).toBe('headlineCountdown');
+      expect(refusalFrom().message).toContain(message);
     });
   });
 
