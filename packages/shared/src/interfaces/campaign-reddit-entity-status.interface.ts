@@ -74,8 +74,9 @@ export interface RedditEntityAction {
   /** Why campaign-service refuses this direction while the CAMPAIGN is in its current state, or `''` (see `RedditEntityCampaignEligibility`). */
   blockedReason: string;
   /**
-   * Reddit already reports the entity in `status`, so nothing is sent to Reddit: campaign-service answers
-   * ALREADY_IN_STATE and only records the pause (Hold paused) or clears it (Clear LFX pause).
+   * Reddit reported the entity in `status` when the list was read, so campaign-service is expected to answer
+   * ALREADY_IN_STATE and only record the pause (Hold paused) or clear it (Clear LFX pause). If the status was changed in
+   * Reddit Ads Manager since, the lever DOES write to Reddit, which the confirmation says.
    */
   recordOnly: boolean;
 }

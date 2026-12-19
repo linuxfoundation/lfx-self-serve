@@ -110,7 +110,8 @@ export function redditEntityDirectionAllowed(eligibility: RedditEntityCampaignEl
  * What one entity offers. Only an entity campaign-service READ from Reddit can be changed: an `unknown` or `conflict`
  * entry is read-only with its reason, and an archived or deleted one cannot change. ACTIVE offers **Pause**, PAUSED
  * **Resume**. An ACTIVE entity LFX still holds paused (campaign-service refuses a campaign resume until it is settled)
- * also offers **Clear LFX pause**, which sends ACTIVE: nothing is sent to Reddit, and the record is cleared.
+ * also offers **Clear LFX pause**, which sends ACTIVE: campaign-service clears the record, and changes Reddit only if
+ * the entity was paused there after the read.
  * A direction the campaign's state refuses (`eligibility`) is still shown, disabled, with the reason.
  */
 export function redditEntityActions(
@@ -142,8 +143,8 @@ export function redditEntityActions(
       return { actions: [action('PAUSED', 'Pause')], note: '' };
     case 'PAUSED':
       // Paused on Reddit with no LFX record (an unconfirmed pause, or paused in Reddit Ads Manager): a campaign resume
-      // would switch it back on. Hold paused re-sends PAUSED, which campaign-service records without writing to
-      // Reddit. An ABSENT `deliberately_paused` is unknown, not false, so nothing is offered on it.
+      // would switch it back on. Hold paused re-sends PAUSED, which campaign-service records (and writes to Reddit only if
+      // it was resumed there after the read). An ABSENT `deliberately_paused` is unknown, not false, so nothing is offered on it.
       if (entity.deliberately_paused === false) {
         return {
           actions: [action('ACTIVE', 'Resume'), action('PAUSED', 'Hold paused', true)],
@@ -211,13 +212,13 @@ export function redditEntityConfirmCopy(
   const noun = KIND_NOUN[kind] ?? 'entity';
   if (recordOnly && status === 'ACTIVE') {
     return {
-      question: `Clear LFX's pause of the ${noun} ${name}? Reddit already reports it active, so nothing is sent to Reddit.`,
+      question: `Clear LFX's pause hold on the ${noun} ${name}? Reddit reported it active when this list was read. If it has been paused in Reddit since, this will also resume it on Reddit.`,
       confirmLabel: 'Clear pause',
     };
   }
   if (recordOnly) {
     return {
-      question: `Hold the ${noun} ${name} paused? Reddit already reports it paused, so nothing is sent to Reddit; LFX records the pause so resuming the campaign leaves it paused.`,
+      question: `Hold the ${noun} ${name} paused? LFX records a pause hold, so resuming the campaign leaves it paused. Reddit reported it paused when this list was read. If it has been resumed in Reddit since, this will also pause it on Reddit.`,
       confirmLabel: 'Hold paused',
     };
   }

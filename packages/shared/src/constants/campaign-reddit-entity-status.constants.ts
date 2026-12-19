@@ -59,7 +59,7 @@ export const REDDIT_ENTITY_PARTIAL_CONFLICT_MARKER =
 
 /** Fixed sentences for the panel, by outcome. */
 export const REDDIT_ENTITY_MESSAGES = {
-  stale: 'This campaign changed since its ad groups were read. Nothing was changed: the list is read again, then try again.',
+  stale: 'This campaign changed since it was loaded, so nothing was changed. Select Refresh campaigns, then try again.',
   disabled: 'Pausing or resuming one Reddit ad group or ad is not turned on for this deployment yet.',
   forbidden: 'You do not have permission to change this campaign. Nothing was changed.',
   impersonating: 'Changes are unavailable while impersonating another user. Nothing was changed.',
@@ -94,7 +94,7 @@ export const REDDIT_ENTITIES_ADOPTED_REASON = 'This campaign was adopted, so its
 
 /** Why an open panel cannot change anything right now. */
 export const REDDIT_ENTITIES_BLOCKED_BUSY_REASON = 'Another change to this campaign is in progress. Wait for it to finish.';
-export const REDDIT_ENTITIES_BLOCKED_STALE_REASON = 'This campaign changed since it was loaded. Refresh the list before changing an ad group or ad.';
+export const REDDIT_ENTITIES_BLOCKED_STALE_REASON = 'This campaign changed since it was loaded. Select Refresh campaigns before changing an ad group or ad.';
 
 /** Why a direction is refused in the campaign's state, mirroring campaign-service's 409s (`reddit_entity_status.go`). */
 export const REDDIT_ENTITY_RESUME_BLOCKED_DEGRADED_REASON =

@@ -213,14 +213,17 @@ describe('toRedditEntityRows', () => {
 
 describe('redditEntityConfirmCopy', () => {
   it.each([
-    ['ad_group', 'PAUSED', false, 'Pause ad group'],
-    ['ad', 'ACTIVE', false, 'Resume ad'],
-    ['ad', 'ACTIVE', true, 'Clear pause'],
-    ['ad_group', 'PAUSED', true, 'Hold paused'],
-  ] as const)('%s %s (record only %s) confirms with %s', (kind, status, clear, label) => {
-    const copy = redditEntityConfirmCopy(kind, 'X', status, clear);
+    ['ad_group', 'PAUSED', false, 'Pause ad group', ''],
+    ['ad', 'ACTIVE', false, 'Resume ad', ''],
+    // Record-only changes say honestly that they write to Reddit if the status moved there after the read.
+    ['ad', 'ACTIVE', true, 'Clear pause', 'this will also resume it on Reddit'],
+    ['ad_group', 'PAUSED', true, 'Hold paused', 'this will also pause it on Reddit'],
+  ] as const)('%s %s (record only %s) confirms with %s', (kind, status, recordOnly, label, caveat) => {
+    const copy = redditEntityConfirmCopy(kind, 'X', status, recordOnly);
     expect(copy.confirmLabel).toBe(label);
     expect(copy.question).toContain('X');
+    expect(copy.question.includes('will also')).toBe(caveat !== '');
+    expect(copy.question).toContain(caveat);
   });
 });
 
