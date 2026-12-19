@@ -25,7 +25,6 @@ import {
   CAMPAIGN_RESUME_REFUSED_CODE,
   CAMPAIGN_TOGGLE_FAILURE_MESSAGES,
   CAMPAIGN_TOGGLE_UNCONFIRMED_MESSAGES,
-  LINKEDIN_TARGETING_UPDATE_BLOCKED_PREFILL_STALE_REASON,
   LINKEDIN_TARGETING_UPDATE_CONFLICT_MESSAGE,
   META_AD_SET_BLOCKED_STALE_REASON,
   META_AD_SET_CONFLICT_MESSAGE,
@@ -55,7 +54,6 @@ import {
   CampaignServiceMetaAdSets,
   CampaignServiceSettingsReadback,
   CampaignStatusUpdateResult,
-  LinkedInTargetingUpdateChange,
 } from '@lfx-one/shared/interfaces';
 import { CampaignKeywordTargetingService } from '@services/campaign-keyword-targeting.service';
 import { CampaignNegativeKeywordsService } from '@services/campaign-negative-keywords.service';
@@ -3765,6 +3763,18 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
             updateCampaignBudget,
             updateCampaignTargeting,
             updateCampaignSchedule,
+            getCampaignTargeting: vi.fn().mockReturnValue(
+              of({
+                campaign_id: 'c-1',
+                platform_campaign_id: '1',
+                version: 3,
+                etag: '"3"',
+                geo_targets: ['urn:li:geo:103644278'],
+                location_facet: 'locations',
+                targeting: { include: [{ skills: ['urn:li:skill:17'] }] },
+                editable: true,
+              })
+            ),
             getLinkedInAudiences: vi.fn().mockReturnValue(of({ accountId: '1', audiences: [] })),
             searchLinkedInGeoTargets: vi.fn(),
             updateCampaignStatus: vi.fn().mockReturnValue(of(null)),
@@ -4017,15 +4027,18 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
     expect(q('optimization-campaign-li-targeting-edit-c-2')).toBeNull();
   });
 
-  it('sends the whole targeting with the row etag, then uses the FRESH etag for the next write on the row', () => {
+  it('sends the whole targeting with the ETag of the read the panel opened on, then uses the FRESH etag for the next write on the row', () => {
     fixture.componentRef.setInput('linkedInTargetingEnabled', true);
     render([doc({ platform: 'linkedin-ads' })]);
     (q('optimization-campaign-li-targeting-edit-c-1') as HTMLButtonElement).click();
     fixture.detectChanges();
     const form = fixture.debugElement.query(By.directive(LinkedInTargetingUpdateFormComponent)).componentInstance as LinkedInTargetingUpdateFormComponent;
     form.submitTargeting.emit({
-      draft: { clauses: [{ skills: [{ urn: 'urn:li:skill:17', name: 'Kubernetes' }] }], exclude: {}, segmentsAccountId: null },
-      geoTargets: [{ urn: 'urn:li:geo:103644278', label: 'United States' }],
+      change: {
+        draft: { clauses: [{ skills: [{ urn: 'urn:li:skill:17', name: 'Kubernetes' }] }], exclude: {}, segmentsAccountId: null },
+        geoTargets: [{ urn: 'urn:li:geo:103644278', label: 'United States' }],
+      },
+      etag: '"5"',
     });
     fixture.detectChanges();
 
@@ -4035,74 +4048,32 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
       campaignId: 'c-1',
       targeting: { include: [{ skills: ['urn:li:skill:17'] }] },
       geoTargets: ['urn:li:geo:103644278'],
-      etag: '"3"',
+      etag: '"5"',
     });
     expect(q('optimization-campaign-li-targeting-form-c-1')).toBeNull();
     changeBid(2);
     expect(updateCampaignBid).toHaveBeenLastCalledWith(expect.objectContaining({ etag: '"4"' }));
   });
 
-  it('reopens on the saved targeting only until a newer write on the row is seen, and blocks a panel left open past one', () => {
-    const change: LinkedInTargetingUpdateChange = {
-      draft: { clauses: [{ skills: [{ urn: 'urn:li:skill:17', name: 'Kubernetes' }] }], exclude: {}, segmentsAccountId: null },
-      geoTargets: [{ urn: 'urn:li:geo:103644278', label: 'United States' }],
-    };
-    const openForm = (): LinkedInTargetingUpdateFormComponent => {
-      (q('optimization-campaign-li-targeting-edit-c-1') as HTMLButtonElement).click();
-      fixture.detectChanges();
-      return fixture.debugElement.query(By.directive(LinkedInTargetingUpdateFormComponent)).componentInstance as LinkedInTargetingUpdateFormComponent;
-    };
-    fixture.componentRef.setInput('linkedInTargetingEnabled', true);
-    render([doc({ platform: 'linkedin-ads' })]);
-    openForm().submitTargeting.emit(change);
-    fixture.detectChanges();
-
-    const blocked = (): string | null => q('optimization-campaign-li-targeting-blocked-c-1')?.textContent?.trim() ?? null;
-    expect(openForm().initial()).toEqual(change);
-    expect(blocked()).toBeNull();
-
-    // Someone else writes the row while the prefilled panel is open: Save would send the old audience under v5.
-    render([doc({ platform: 'linkedin-ads', version: 5, etag: '"5"' })]);
-    expect(blocked()).toBe(LINKEDIN_TARGETING_UPDATE_BLOCKED_PREFILL_STALE_REASON);
-
-    // A refresh that unmounts the panel remounts it empty, and an empty panel is not stale.
-    render(null);
-    render([doc({ platform: 'linkedin-ads', version: 5, etag: '"5"' })]);
-    expect(fixture.debugElement.query(By.directive(LinkedInTargetingUpdateFormComponent)).componentInstance.initial()).toBeNull();
-    expect(blocked()).toBeNull();
-  });
-
-  it('keeps the saved targeting as the prefill across an end-date change, which leaves the audience as it was', () => {
-    const change: LinkedInTargetingUpdateChange = {
-      draft: { clauses: [{ skills: [{ urn: 'urn:li:skill:17', name: 'Kubernetes' }] }], exclude: {}, segmentsAccountId: null },
-      geoTargets: [{ urn: 'urn:li:geo:103644278', label: 'United States' }],
-    };
+  it("gives the panel the brief and the row's newest ETag, which an end-date change moves on", () => {
     fixture.componentRef.setInput('linkedInTargetingEnabled', true);
     fixture.componentRef.setInput('linkedInScheduleUpdateEnabled', true);
     render([doc({ platform: 'linkedin-ads' })]);
     (q('optimization-campaign-li-targeting-edit-c-1') as HTMLButtonElement).click();
     fixture.detectChanges();
-    (
-      fixture.debugElement.query(By.directive(LinkedInTargetingUpdateFormComponent)).componentInstance as LinkedInTargetingUpdateFormComponent
-    ).submitTargeting.emit(change);
-    fixture.detectChanges();
+    const form = (): LinkedInTargetingUpdateFormComponent =>
+      fixture.debugElement.query(By.directive(LinkedInTargetingUpdateFormComponent)).componentInstance as LinkedInTargetingUpdateFormComponent;
+    expect(form().briefId()).toBe('b-1');
+    expect(form().rowEtag()).toBe('"3"');
 
-    // The targeting save took the row from v3 to v4; the end-date save takes it from v4 to v5.
-    updateCampaignSchedule.mockReturnValue(of({ campaignId: 'c-1', endDate: '2099-03-31', etag: '"5"', serviceStatus: 'created' }));
     (q('optimization-campaign-li-end-date-edit-c-1') as HTMLButtonElement).click();
     fixture.detectChanges();
     (fixture.debugElement.query(By.directive(LinkedInEndDateFormComponent)).componentInstance as LinkedInEndDateFormComponent).submitEndDate.emit({
       endDate: '2099-03-31',
     });
     fixture.detectChanges();
-    expect(updateCampaignSchedule).toHaveBeenCalledWith(expect.objectContaining({ etag: '"4"' }));
 
-    (q('optimization-campaign-li-targeting-edit-c-1') as HTMLButtonElement).click();
-    fixture.detectChanges();
-    expect(
-      (fixture.debugElement.query(By.directive(LinkedInTargetingUpdateFormComponent)).componentInstance as LinkedInTargetingUpdateFormComponent).initial()
-    ).toEqual(change);
-    expect(q('optimization-campaign-li-targeting-blocked-c-1')).toBeNull();
+    expect(form().rowEtag()).toBe('"4"');
   });
 
   /** #7462: LinkedIn rows change their end date; the date rules are table-tested in campaign-linkedin-schedule-update.utils.spec.ts. */
@@ -4235,8 +4206,11 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
     (
       fixture.debugElement.query(By.directive(LinkedInTargetingUpdateFormComponent)).componentInstance as LinkedInTargetingUpdateFormComponent
     ).submitTargeting.emit({
-      draft: { clauses: [{ skills: [{ urn: 'urn:li:skill:17', name: 'Kubernetes' }] }], exclude: {}, segmentsAccountId: null },
-      geoTargets: [{ urn: 'urn:li:geo:103644278', label: 'United States' }],
+      change: {
+        draft: { clauses: [{ skills: [{ urn: 'urn:li:skill:17', name: 'Kubernetes' }] }], exclude: {}, segmentsAccountId: null },
+        geoTargets: [{ urn: 'urn:li:geo:103644278', label: 'United States' }],
+      },
+      etag: '"3"',
     });
     fixture.detectChanges();
     expect(q('optimization-campaign-li-targeting-error-c-1')!.textContent!.trim()).toBe(LINKEDIN_TARGETING_UPDATE_CONFLICT_MESSAGE);
@@ -4255,8 +4229,11 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
     (
       fixture.debugElement.query(By.directive(LinkedInTargetingUpdateFormComponent)).componentInstance as LinkedInTargetingUpdateFormComponent
     ).submitTargeting.emit({
-      draft: { clauses: [{ skills: [{ urn: 'urn:li:skill:17', name: 'Kubernetes' }] }], exclude: {}, segmentsAccountId: null },
-      geoTargets: [{ urn: 'urn:li:geo:103644278', label: 'United States' }],
+      change: {
+        draft: { clauses: [{ skills: [{ urn: 'urn:li:skill:17', name: 'Kubernetes' }] }], exclude: {}, segmentsAccountId: null },
+        geoTargets: [{ urn: 'urn:li:geo:103644278', label: 'United States' }],
+      },
+      etag: '"3"',
     });
     fixture.detectChanges();
     expect((q('optimization-campaign-li-targeting-edit-c-1') as HTMLButtonElement).disabled).toBe(true);

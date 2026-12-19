@@ -163,6 +163,7 @@ import type {
   CampaignServiceCampaignMetrics,
   CampaignServiceCampaignResolution,
   CampaignServiceKeywordTargeting,
+  CampaignServiceLinkedInTargetingRead,
   CampaignServiceKeywordTargetingAdditions,
   CampaignServiceKeywordTargetingRemovals,
   CampaignServiceMetaAds,
@@ -1269,6 +1270,15 @@ export class CampaignService {
     return this.http.patch<LinkedInTargetingUpdateResult>(`/api/campaigns/${encodeURIComponent(campaignId)}/targeting`, body, {
       params: new HttpParams().set('project', projectSlug),
     });
+  }
+
+  /**
+   * A live LinkedIn campaign's targeting, for the targeting panel to open on (#7505). Its `etag` is the If-Match the
+   * change sends. Errors propagate so the panel can show why and offer a retry.
+   */
+  public getCampaignTargeting(projectSlug: string, briefId: string, campaignId: string): Observable<CampaignServiceLinkedInTargetingRead> {
+    const params = new HttpParams().set('project', projectSlug).set('briefId', briefId);
+    return this.http.get<CampaignServiceLinkedInTargetingRead>(`/api/campaigns/${encodeURIComponent(campaignId)}/targeting`, { params });
   }
 
   /**

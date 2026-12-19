@@ -656,9 +656,10 @@
                 <lfx-linkedin-targeting-update-form
                   [id]="'campaign-li-targeting-panel-' + row.campaign.id"
                   [projectSlug]="projectSlug()"
+                  [briefId]="briefId()"
                   [campaignId]="row.campaign.id"
                   [campaignName]="row.campaign.campaign_name"
-                  [initial]="linkedInTargetingPrefill()[row.campaign.id] ?? null"
+                  [rowEtag]="row.latestEtag"
                   [pending]="!!linkedInTargetingPending()[row.campaign.id]"
                   [blockedReason]="row.linkedInTargetingBlockedReason"
                   [outcome]="linkedInTargetingOutcome()[row.campaign.id] ?? null"
