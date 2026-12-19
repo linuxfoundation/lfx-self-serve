@@ -18,6 +18,7 @@ import {
   redditTargetingUpdateBodyFromRequest,
   redditTargetingUpdateChangedLabels,
   redditTargetingUpdateDraftRefusal,
+  redditTargetingUpdateReadStale,
   redditTargetingUpdateStartFromRead,
   redditTargetingUpdateUnavailableReason,
   redditTargetingUpdateWithVerifyAdvice,
@@ -128,6 +129,30 @@ describe('redditTargetingUpdateDraftRefusal', () => {
   ])('%s', (_label, edited, refusal) => {
     expect(redditTargetingUpdateDraftRefusal(start(), edited)).toBe(refusal);
   });
+
+  it.each([
+    // The union of ad groups that target US/exclude CA and CA/exclude US: only a location edit is checked for overlap.
+    ['a community-only edit on overlapping ad groups', draft({ communities: ['kubernetes'], excludedGeolocations: ['CA', 'US'] }), null],
+    [
+      'a location edit on overlapping ad groups',
+      draft({ geolocations: ['US', 'CA', 'MX'], excludedGeolocations: ['CA', 'US'] }),
+      'A location cannot be both targeted and excluded.',
+    ],
+  ])('%s', (_label, edited, refusal) => {
+    const union = start({ excluded_geolocations: ['CA', 'US'], geolocations_differ: true, excluded_geolocations_differ: true });
+    expect(redditTargetingUpdateDraftRefusal(union, edited)).toBe(refusal);
+  });
+});
+
+describe('redditTargetingUpdateReadStale', () => {
+  it.each([
+    ['a row ETag past the read', '"7"', '"8"', true],
+    ['the same version', '"7"', '"7"', false],
+    ['no row ETag', '"7"', undefined, false],
+    ['a read ETag without a version', 'W/"x"', '"8"', false],
+  ])('%s', (_label, readEtag, rowEtag, stale) => {
+    expect(redditTargetingUpdateReadStale(readEtag, rowEtag)).toBe(stale);
+  });
 });
 
 describe('redditTargetingUpdateBodyFromRequest', () => {
@@ -138,6 +163,10 @@ describe('redditTargetingUpdateBodyFromRequest', () => {
     ['nothing to send', { communities: null }, 'redditTargeting'],
     ['cleared geolocations', { geolocations: [] }, 'redditTargeting.geolocations'],
     ['an overlap', { geolocations: ['US'], excluded_geolocations: ['us'] }, 'redditTargeting.excluded_geolocations'],
+    ['a blank interest', { interests: ['   '] }, 'redditTargeting.interests'],
+    ['a blank location', { geolocations: ['US', '   '] }, 'redditTargeting.geolocations'],
+    ['a blank excluded location', { excluded_geolocations: ['   '] }, 'redditTargeting.excluded_geolocations'],
+    ['a blank community', { communities: ['r/'] }, 'redditTargeting.communities'],
   ])('refuses %s', (_label, raw, field) => {
     const answer = redditTargetingUpdateBodyFromRequest(raw);
     expect('refusal' in answer && answer.refusal.field).toBe(field);

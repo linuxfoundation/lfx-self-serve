@@ -25,6 +25,7 @@ import type {
   RedditTargetingUpdateRefusal,
   RedditTargetingUpdateStart,
 } from '../interfaces/campaign-reddit-targeting-update.interface';
+import { campaignEtagVersion } from './campaign.utils';
 
 /**
  * Changing a live Reddit campaign's targeting from the Optimize tab (#7525), through the Reddit arm of campaign-service's
@@ -217,6 +218,10 @@ export function redditTargetingUpdateBodyFromRequest(raw: unknown): { body: Redd
     if (value === undefined || value === null) continue;
     const list = stringList(value);
     if (list === null) return { refusal: { field: `${field}.${member}`, message: `${member} must be a list of text.` } };
+    // A blank entry is refused, not dropped: dropping it could turn `['   ']` into `[]`, which clears interests or exclusions.
+    if (list.some((entry) => entryOf(member, entry) === '')) {
+      return { refusal: { field: `${field}.${member}`, message: `${REDDIT_TARGETING_UPDATE_MEMBER_LABELS[member]}: an entry is blank.` } };
+    }
     const values = redditTargetingMemberValues(member, list);
     const refusal = memberRefusal(member, values);
     if (refusal !== null) return { refusal: { field: `${field}.${member}`, message: refusal } };
@@ -244,10 +249,23 @@ export function redditTargetingUpdateDraftRefusal(start: RedditTargetingUpdateSt
     const refusal = memberRefusal(member, values);
     if (refusal !== null) return refusal;
   }
+  // Only a change that sends a location list can make one overlap: campaign-service compares the lists sent, and an edit
+  // of communities or interests alone leaves the locations (which may differ across ad groups) as they are.
+  if (body.geolocations === undefined && body.excluded_geolocations === undefined) return null;
   const targeted = redditTargetingMemberValues('geolocations', body.geolocations ?? start.draft.geolocations);
   const excluded = new Set(redditTargetingMemberValues('excluded_geolocations', body.excluded_geolocations ?? start.draft.excludedGeolocations));
   if (targeted.some((code) => excluded.has(code))) return 'A location cannot be both targeted and excluded.';
   return null;
+}
+
+/**
+ * Whether a write on the row since the panel's read moved the row's ETag past the read's, so Save would send lists made
+ * against old targeting. An ETag without a version is never stale: campaign-service's If-Match still guards it.
+ */
+export function redditTargetingUpdateReadStale(readEtag: string, rowEtag: string | null | undefined): boolean {
+  const read = campaignEtagVersion(readEtag);
+  const latest = campaignEtagVersion(rowEtag);
+  return read !== null && latest !== null && latest > read;
 }
 
 /**

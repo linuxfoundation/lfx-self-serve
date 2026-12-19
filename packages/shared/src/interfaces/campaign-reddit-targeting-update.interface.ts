@@ -78,6 +78,12 @@ export interface RedditTargetingUpdateParams {
   etag: string;
 }
 
+/** What the panel asks its parent to send: the changed members and the ETag of the live read they were made against. */
+export interface RedditTargetingUpdateSubmission {
+  redditTargeting: RedditTargetingUpdateBody;
+  etag: string;
+}
+
 /** The BFF's answer to a confirmed Reddit targeting change. */
 export interface RedditTargetingUpdateResult {
   campaignId: string;

@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, DestroyRef, inject, input, OnInit, output, signal } from '@angular/core';
+import { Component, computed, DestroyRef, effect, inject, input, OnInit, output, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ButtonComponent } from '@components/button/button.component';
+import { LINKEDIN_TARGETING_UPDATE_BLOCKED_PREFILL_STALE_REASON } from '@lfx-one/shared/constants';
 import {
   REDDIT_TARGETING_UPDATE_CONFIRM_WARNING,
   REDDIT_TARGETING_UPDATE_LOCATIONS_NOTE,
@@ -16,17 +17,18 @@ import type {
   RedditTargetingUpdateDraft,
   RedditTargetingUpdateOutcome,
   RedditTargetingUpdateStart,
+  RedditTargetingUpdateSubmission,
 } from '@lfx-one/shared/interfaces';
 import {
   redditTargetingUpdateBody,
   redditTargetingUpdateChangedLabels,
   redditTargetingUpdateDraftRefusal,
+  redditTargetingUpdateReadStale,
   redditTargetingUpdateStartFromRead,
 } from '@lfx-one/shared/utils/campaign-reddit-targeting-update.utils';
 import { CampaignService } from '@services/campaign.service';
-import { redditTargetingReadFailure, redditTargetingUpdateFailureOutcome } from '@shared/utils/campaign-reddit-targeting-update-error.utils';
-import { MessageService } from 'primeng/api';
-import { Subscription, take } from 'rxjs';
+import { redditTargetingReadFailure } from '@shared/utils/campaign-reddit-targeting-update-error.utils';
+import { Subscription } from 'rxjs';
 
 import { RedditGeoTargetsComponent } from '../reddit-geo-targets/reddit-geo-targets.component';
 import { RedditTargetingListsComponent } from '../reddit-targeting-lists/reddit-targeting-lists.component';
@@ -39,9 +41,11 @@ import { RedditTargetingListsComponent } from '../reddit-targeting-lists/reddit-
  * (`lfx-reddit-geo-targets`). A member campaign-service says cannot be changed is shown read-only with its reason, and a
  * location list the ad groups disagree on carries a warning.
  *
- * Save asks for confirmation, then sends only the members changed (`redditTargetingUpdateBody`) with the read's ETag as
- * If-Match, and reads the targeting again once it lands. campaign-service's 409 on the read is a not-editable state, not
- * a failure. The rules are `campaign-reddit-targeting-update.utils.ts`'s.
+ * Save asks for confirmation, then emits `submitTargeting` with only the members changed (`redditTargetingUpdateBody`)
+ * and the read's ETag. The parent owns the write, its pending state and its outcome, as for LinkedIn (#7404), so a list
+ * refresh that rebuilds this panel loses none of them; it bumps `savedCount` when a change lands and the panel reads the
+ * targeting again. campaign-service's 409 on the read is a not-editable state, not a failure. The rules are
+ * `campaign-reddit-targeting-update.utils.ts`'s.
  */
 @Component({
   selector: 'lfx-reddit-targeting-update-form',
@@ -50,7 +54,6 @@ import { RedditTargetingListsComponent } from '../reddit-targeting-lists/reddit-
 })
 export class RedditTargetingUpdateFormComponent implements OnInit {
   private readonly campaignService = inject(CampaignService);
-  private readonly messageService = inject(MessageService);
   private readonly destroyRef = inject(DestroyRef);
 
   public readonly projectSlug = input.required<string>();
@@ -59,11 +62,21 @@ export class RedditTargetingUpdateFormComponent implements OnInit {
   public readonly campaignName = input.required<string>();
   /** Whether interests are picked from Reddit's search (`redditTargetingLookupEnabled`, D24) instead of typed. */
   public readonly lookupEnabled = input(false);
+  /** The row's freshest ETag: once it is past the read's, Save is held until the targeting is read again. */
+  public readonly rowEtag = input<string | undefined>(undefined);
+  /** Whether the parent's write of this panel's change is in flight: the editors go inert and Save waits. */
+  public readonly pending = input(false);
+  /** The parent's reason Save waits (the row is conflicted, or another write on it is in flight), or `''`. */
+  public readonly blockedReason = input('');
+  /** The last failed or unconfirmed change, held by the parent so it outlives this panel. */
+  public readonly outcome = input<RedditTargetingUpdateOutcome | null>(null);
+  /** How many changes have landed on the row: each one makes the panel read the live targeting again. */
+  public readonly savedCount = input(0);
 
-  /** A change landed: the row's new ETag, for the parent's next write on the row. */
-  public readonly saved = output<string | undefined>();
-  /** A change was sent (`true`) or settled (`false`): the parent keeps the panel open and the row's other writes held meanwhile. */
-  public readonly pendingChange = output<boolean>();
+  /** Save was confirmed: the changed members and the read's ETag, for the parent to send. */
+  public readonly submitTargeting = output<RedditTargetingUpdateSubmission>();
+  /** The panel reads the targeting again, so the parent's kept outcome no longer describes what is shown. */
+  public readonly dismissOutcome = output<void>();
   public readonly cancelEdit = output<void>();
 
   protected readonly note = REDDIT_TARGETING_UPDATE_NOTE;
@@ -77,10 +90,8 @@ export class RedditTargetingUpdateFormComponent implements OnInit {
   protected readonly excludedGeolocations = signal<string[]>([]);
   /** Whether the confirm step is showing. */
   protected readonly confirming = signal(false);
-  protected readonly pending = signal(false);
   /** Whether Save was pressed, so the refusal is shown only once the operator tried. */
   protected readonly attempted = signal(false);
-  protected readonly outcome = signal<RedditTargetingUpdateOutcome | null>(null);
 
   protected readonly draft = computed<RedditTargetingUpdateDraft>(() => ({
     communities: this.lists().subreddits,
@@ -91,6 +102,15 @@ export class RedditTargetingUpdateFormComponent implements OnInit {
   protected readonly refusal = computed(() => {
     const start = this.read().start;
     return start === null ? null : redditTargetingUpdateDraftRefusal(start, this.draft());
+  });
+  /**
+   * Why Save is held, or `''`: the parent's reason (a conflict, another write on the row in flight), or a write on the
+   * row since the read, so Save would send lists made against old targeting.
+   */
+  protected readonly heldReason = computed(() => {
+    if (this.blockedReason() !== '') return this.blockedReason();
+    const start = this.read().start;
+    return start !== null && redditTargetingUpdateReadStale(start.etag, this.rowEtag()) ? LINKEDIN_TARGETING_UPDATE_BLOCKED_PREFILL_STALE_REASON : '';
   });
   /** The communities and interests campaign-service will not take, with why: shown read-only by the lists. */
   protected readonly lockedLists = computed<Partial<Record<'subreddits' | 'interests', string>>>(() => {
@@ -109,24 +129,52 @@ export class RedditTargetingUpdateFormComponent implements OnInit {
 
   /** The read in flight, cancelled by a newer one so an older answer can never replace it. */
   private readSubscription: Subscription | null = null;
-  /** Set once the panel is gone: a write that settles after it emits nothing and reads nothing. */
-  private destroyed = false;
+  /** The `savedCount` this panel last read at, so only a change landing after it reads again. */
+  private readAtSaves: number | null = null;
 
   public constructor() {
-    this.destroyRef.onDestroy(() => (this.destroyed = true));
+    effect(() => {
+      const saves = this.savedCount();
+      untracked(() => {
+        if (this.readAtSaves !== null && saves !== this.readAtSaves) this.loadLiveTargeting();
+      });
+    });
   }
 
   public ngOnInit(): void {
     // Inputs are not readable in a field initializer; the panel is created fresh on each opening, so each opening reads.
+    // The parent's kept outcome stays: a list refresh rebuilds the panel and must not lose it.
     this.loadLiveTargeting();
   }
 
+  /** Try again, Reload targeting: reads the targeting again, so the kept outcome no longer applies. */
+  protected reload(): void {
+    this.dismissOutcome.emit();
+    this.loadLiveTargeting();
+  }
+
+  /** Save: checks the change, then shows the confirm step. */
+  protected review(): void {
+    if (this.pending() || this.heldReason() !== '' || this.read().start === null) return;
+    this.attempted.set(true);
+    if (this.refusal() !== null) return;
+    this.confirming.set(true);
+  }
+
+  /** The confirm step's Change targeting: hands the changed members and the read's ETag to the parent, once. */
+  protected confirm(): void {
+    const start = this.read().start;
+    if (this.pending() || this.heldReason() !== '' || start === null || this.refusal() !== null) return;
+    this.confirming.set(false);
+    this.submitTargeting.emit({ redditTargeting: redditTargetingUpdateBody(start, this.draft()), etag: start.etag });
+  }
+
   /** Reads the live targeting and opens the editor on it; a failure leaves no editor, only the reason (and a retry). */
-  protected loadLiveTargeting(): void {
+  private loadLiveTargeting(): void {
     this.readSubscription?.unsubscribe();
+    this.readAtSaves = this.savedCount();
     this.confirming.set(false);
     this.attempted.set(false);
-    this.outcome.set(null);
     this.read.set({ status: 'loading', start: null, message: '' });
     this.readSubscription = this.campaignService
       .getRedditCampaignTargeting(this.projectSlug(), this.briefId(), this.campaignId())
@@ -147,71 +195,10 @@ export class RedditTargetingUpdateFormComponent implements OnInit {
       });
   }
 
-  /** Save: checks the change, then shows the confirm step. */
-  protected review(): void {
-    if (this.pending() || this.read().start === null) return;
-    this.attempted.set(true);
-    if (this.refusal() !== null) return;
-    this.confirming.set(true);
-  }
-
-  /** The confirm step's Change targeting: sends the changed members with the read's ETag, once. */
-  protected confirm(): void {
-    const start = this.read().start;
-    if (this.pending() || start === null || this.refusal() !== null) return;
-    const redditTargeting = redditTargetingUpdateBody(start, this.draft());
-    const campaignName = this.campaignName();
-    this.pending.set(true);
-    this.pendingChange.emit(true);
-    this.outcome.set(null);
-    // `take(1)`, not `takeUntilDestroyed`: closing the panel or switching tabs must not abort a write against live spend.
-    // The toast carries the outcome past the panel.
-    this.campaignService
-      .updateRedditCampaignTargeting({
-        projectSlug: this.projectSlug(),
-        briefId: this.briefId(),
-        campaignId: this.campaignId(),
-        redditTargeting,
-        etag: start.etag,
-      })
-      .pipe(take(1))
-      .subscribe({
-        next: (result) => {
-          this.messageService.add({
-            severity: 'success',
-            summary: `Targeting changed for ${campaignName}`,
-            detail: 'Reddit now targets the lists you saved.',
-            life: 5000,
-          });
-          if (this.destroyed) return;
-          this.pending.set(false);
-          // The ETag first, while the parent still holds the row: its next write needs it.
-          this.saved.emit(result.etag);
-          this.pendingChange.emit(false);
-          this.loadLiveTargeting();
-        },
-        error: (err: unknown) => {
-          const outcome = redditTargetingUpdateFailureOutcome(err);
-          this.messageService.add({
-            severity: outcome.state === 'unconfirmed' ? 'warn' : 'error',
-            summary: outcome.state === 'unconfirmed' ? `Targeting change not confirmed for ${campaignName}` : `Targeting not changed for ${campaignName}`,
-            detail: outcome.message,
-            sticky: true,
-          });
-          if (this.destroyed) return;
-          this.pending.set(false);
-          this.pendingChange.emit(false);
-          this.confirming.set(false);
-          this.outcome.set(outcome);
-        },
-      });
-  }
-
   private open(start: RedditTargetingUpdateStart): void {
     this.lists.set({ subreddits: [...start.draft.communities], interests: [...start.draft.interests] });
     this.geolocations.set([...start.draft.geolocations]);
     this.excludedGeolocations.set([...start.draft.excludedGeolocations]);
-    this.outcome.set(null);
     this.read.set({ status: 'loaded', start, message: '' });
   }
 }

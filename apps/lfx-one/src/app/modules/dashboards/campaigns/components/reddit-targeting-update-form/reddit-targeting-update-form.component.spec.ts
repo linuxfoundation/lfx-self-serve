@@ -6,7 +6,6 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import type { CampaignServiceRedditCampaignTargetingRead } from '@lfx-one/shared/interfaces';
 import { CampaignService } from '@services/campaign.service';
-import { MessageService } from 'primeng/api';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
@@ -38,25 +37,22 @@ const READ: CampaignServiceRedditCampaignTargetingRead = {
 describe('RedditTargetingUpdateFormComponent', () => {
   let fixture: ComponentFixture<RedditTargetingUpdateFormComponent>;
   let getRedditCampaignTargeting: Mock;
-  let updateRedditCampaignTargeting: Mock;
 
   const q = (testId: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
-  const click = (testId: string): void => {
+  const button = (testId: string): HTMLButtonElement => {
     const host = q(testId)!;
-    ((host.tagName === 'BUTTON' ? host : host.querySelector('button')) as HTMLButtonElement).click();
+    return (host.tagName === 'BUTTON' ? host : host.querySelector('button')) as HTMLButtonElement;
+  };
+  const click = (testId: string): void => {
+    button(testId).click();
     fixture.detectChanges();
   };
 
   beforeEach(async () => {
     getRedditCampaignTargeting = vi.fn(() => of(READ));
-    updateRedditCampaignTargeting = vi.fn(() => of({ campaignId: 'c-1', etag: '"5"', serviceStatus: 'active' }));
     await TestBed.configureTestingModule({
       imports: [RedditTargetingUpdateFormComponent],
-      providers: [
-        provideNoopAnimations(),
-        { provide: MessageService, useValue: { add: vi.fn() } },
-        { provide: CampaignService, useValue: { getRedditCampaignTargeting, updateRedditCampaignTargeting, searchRedditTargeting: vi.fn() } },
-      ],
+      providers: [provideNoopAnimations(), { provide: CampaignService, useValue: { getRedditCampaignTargeting, searchRedditTargeting: vi.fn() } }],
     }).compileComponents();
     fixture = TestBed.createComponent(RedditTargetingUpdateFormComponent);
     fixture.componentRef.setInput('projectSlug', 'tlf');
@@ -65,11 +61,9 @@ describe('RedditTargetingUpdateFormComponent', () => {
     fixture.componentRef.setInput('campaignName', 'KubeCon EU');
   });
 
-  it('opens on the live read, locks a non-editable member, and sends only the changed member after confirming', () => {
-    const saved = vi.fn();
-    const pendingChange = vi.fn();
-    fixture.componentInstance.saved.subscribe(saved);
-    fixture.componentInstance.pendingChange.subscribe(pendingChange);
+  it('opens on the live read, locks a non-editable member, emits only the changed member after confirming, and reads again once saved', () => {
+    const submitted = vi.fn();
+    fixture.componentInstance.submitTargeting.subscribe(submitted);
     fixture.detectChanges();
 
     expect(getRedditCampaignTargeting).toHaveBeenCalledWith('tlf', 'b-1', 'c-1');
@@ -80,18 +74,12 @@ describe('RedditTargetingUpdateFormComponent', () => {
     click('reddit-targeting-lists-interests-remove-technology_v3');
     click('reddit-targeting-update-save-c-1');
     expect(q('reddit-targeting-update-confirm-c-1')!.textContent).toContain('widen or narrow');
-    expect(updateRedditCampaignTargeting).not.toHaveBeenCalled();
+    expect(submitted).not.toHaveBeenCalled();
     click('reddit-targeting-update-confirm-submit-c-1');
 
-    expect(updateRedditCampaignTargeting).toHaveBeenCalledWith({
-      projectSlug: 'tlf',
-      briefId: 'b-1',
-      campaignId: 'c-1',
-      redditTargeting: { interests: [] },
-      etag: '"4"',
-    });
-    expect(saved).toHaveBeenCalledWith('"5"');
-    expect(pendingChange.mock.calls).toEqual([[true], [false]]);
+    expect(submitted).toHaveBeenCalledWith({ redditTargeting: { interests: [] }, etag: '"4"' });
+    fixture.componentRef.setInput('savedCount', 1);
+    fixture.detectChanges();
     expect(getRedditCampaignTargeting).toHaveBeenCalledTimes(2);
   });
 
@@ -105,13 +93,18 @@ describe('RedditTargetingUpdateFormComponent', () => {
     expect(q('reddit-targeting-update-save-c-1')).toBeNull();
   });
 
-  it('says to verify in Reddit Ads Manager when the change is not confirmed', () => {
-    updateRedditCampaignTargeting.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 0, error: null })));
+  it("goes inert while the parent's write is in flight, holds Save with the parent's reason, and shows the parent's outcome", () => {
+    fixture.componentRef.setInput('pending', true);
+    fixture.componentRef.setInput('outcome', { state: 'unconfirmed', message: 'Verify the targeting in Reddit Ads Manager.' });
     fixture.detectChanges();
-    click('reddit-targeting-lists-interests-remove-technology_v3');
-    click('reddit-targeting-update-save-c-1');
-    click('reddit-targeting-update-confirm-submit-c-1');
-
+    expect(q('reddit-targeting-update-editors-c-1')!.hasAttribute('inert')).toBe(true);
     expect(q('reddit-targeting-update-outcome-c-1')!.textContent).toContain('Reddit Ads Manager');
+
+    fixture.componentRef.setInput('pending', false);
+    fixture.componentRef.setInput('blockedReason', 'Another change to this campaign is still in progress.');
+    fixture.detectChanges();
+    expect(q('reddit-targeting-update-editors-c-1')!.hasAttribute('inert')).toBe(false);
+    expect(button('reddit-targeting-update-save-c-1').disabled).toBe(true);
+    expect(q('reddit-targeting-update-held-c-1')!.textContent).toContain('still in progress');
   });
 });

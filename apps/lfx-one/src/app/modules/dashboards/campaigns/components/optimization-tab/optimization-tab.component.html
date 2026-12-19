@@ -410,6 +410,15 @@
                       >{{ row.linkedInTargetingUnavailableReason }}</span
                     >
                   }
+                  <!-- Why a Reddit row's targeting cannot be changed (not on Reddit yet, adopted, or removed), #7525. -->
+                  @if (redditTargetingReasons()[row.campaign.id]; as reason) {
+                    <span
+                      class="text-xs text-gray-500"
+                      [id]="'campaign-rd-targeting-unavailable-' + row.campaign.id"
+                      [attr.data-testid]="'optimization-campaign-rd-targeting-unavailable-' + row.campaign.id"
+                      >{{ reason }}</span
+                    >
+                  }
                   <!-- Why a LinkedIn or Reddit row's end date cannot be changed (not on the platform yet, adopted, or removed). -->
                   @if (row.schedulePlatform !== null && row.scheduleUnavailableReason) {
                     <span
@@ -501,21 +510,20 @@
                       type="button"
                       (click)="toggleRedditTargetingEditor(row.campaign.id)"
                       [id]="'campaign-rd-targeting-edit-' + row.campaign.id"
-                      [disabled]="
-                        (redditTargetingReasons()[row.campaign.id] !== '' && !redditTargetingEditorOpen()[row.campaign.id]) ||
-                        !!redditTargetingPending()[row.campaign.id]
+                      [disabled]="!!redditTargetingPending()[row.campaign.id]"
+                      [attr.aria-disabled]="redditTargetingReasons()[row.campaign.id] !== '' && !redditTargetingEditorOpen()[row.campaign.id] ? 'true' : null"
+                      [attr.aria-expanded]="
+                        redditTargetingReasons()[row.campaign.id] === '' || redditTargetingEditorOpen()[row.campaign.id]
+                          ? !!redditTargetingEditorOpen()[row.campaign.id]
+                          : null
                       "
-                      [attr.aria-expanded]="!!redditTargetingEditorOpen()[row.campaign.id]"
                       [attr.aria-controls]="redditTargetingEditorOpen()[row.campaign.id] ? 'campaign-rd-targeting-panel-' + row.campaign.id : null"
                       [attr.aria-describedby]="redditTargetingReasons()[row.campaign.id] ? 'campaign-rd-targeting-unavailable-' + row.campaign.id : null"
                       [attr.aria-label]="'Change targeting for ' + row.campaign.campaign_name"
-                      class="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                      class="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                       [attr.data-testid]="'optimization-campaign-rd-targeting-edit-' + row.campaign.id">
                       Change targeting
                     </button>
-                    @if (redditTargetingReasons()[row.campaign.id]; as reason) {
-                      <span class="sr-only" [id]="'campaign-rd-targeting-unavailable-' + row.campaign.id">{{ reason }}</span>
-                    }
                   }
                   <!--
                     LinkedIn (#7462) and Reddit (#7515) rows: move the campaign's end date. Like the budget disclosure,
@@ -698,8 +706,13 @@
                   [campaignId]="row.campaign.id"
                   [campaignName]="row.campaign.campaign_name"
                   [lookupEnabled]="redditTargetingLookupEnabled()"
-                  (pendingChange)="redditTargetingPendingChange(row.campaign.id, $event)"
-                  (saved)="redditTargetingSaved(row.campaign.id, $event)"
+                  [rowEtag]="row.latestEtag"
+                  [pending]="!!redditTargetingPending()[row.campaign.id]"
+                  [blockedReason]="redditTargetingBlockedReasons()[row.campaign.id] ?? ''"
+                  [outcome]="redditTargetingOutcome()[row.campaign.id] ?? null"
+                  [savedCount]="redditTargetingSaves()[row.campaign.id] ?? 0"
+                  (submitTargeting)="changeRedditTargeting(row, $event)"
+                  (dismissOutcome)="dismissRedditTargetingOutcome(row.campaign.id)"
                   (cancelEdit)="cancelRedditTargetingEditor(row.campaign.id)" />
               }
               @if (scheduleEditorOpen()[row.campaign.id] && row.schedulePlatform; as schedulePlatform) {
