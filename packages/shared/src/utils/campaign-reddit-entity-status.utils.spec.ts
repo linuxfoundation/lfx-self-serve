@@ -293,7 +293,7 @@ describe('redditEntityFailureOutcome', () => {
     ['unconfirmed code', env(503, REDDIT_ENTITY_STATUS_UNCONFIRMED_CODE), 'unconfirmed', REDDIT_ENTITY_STATUS_OUTCOME_UNCONFIRMED],
     ['record unconfirmed', env(503, REDDIT_ENTITY_PAUSE_RECORD_UNCONFIRMED_CODE), 'partial', REDDIT_ENTITY_PAUSE_RECORD_OUTCOME_UNCONFIRMED],
     ['stale etag', env(412, 'CAMPAIGN_ETAG_STALE'), 'conflict', REDDIT_ENTITY_MESSAGES.stale],
-    ['missing etag', env(428, 'CAMPAIGN_ETAG_REQUIRED'), 'conflict', REDDIT_ENTITY_MESSAGES.stale],
+    ['missing etag', env(428, 'CAMPAIGN_ETAG_REQUIRED'), 'failed', REDDIT_ENTITY_MESSAGES.versionMissing],
     ['flag off upstream', env(400, 'BAD_REQUEST', 'per-ad status changes are disabled on this deployment'), 'failed', REDDIT_ENTITY_MESSAGES.disabled],
     ['not found', env(404, 'NOT_FOUND', 'no connection'), 'failed', REDDIT_ENTITY_MESSAGES.notFound],
     ['impersonating', env(403, 'IMPERSONATION_READ_ONLY'), 'failed', REDDIT_ENTITY_MESSAGES.impersonating],
@@ -324,6 +324,7 @@ describe('redditEntityValidatorAfter / redditEntityOutcomeTone', () => {
     ['failed', 500, 'hold', 'text-red-600'],
     ['failed', 409, 'keep', 'text-red-600'],
     ['failed', 400, 'keep', 'text-red-600'],
+    ['failed', 428, 'keep', 'text-red-600'],
   ] as const)('%s (%s)', (state, httpStatus, effect, tone) => {
     expect(redditEntityValidatorAfter(state, httpStatus)).toBe(effect);
     expect(redditEntityOutcomeTone(state)).toBe(tone);
