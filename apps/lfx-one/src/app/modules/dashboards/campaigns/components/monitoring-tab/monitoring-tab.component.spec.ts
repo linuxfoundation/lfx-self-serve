@@ -405,6 +405,15 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
       expect(fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-roas"]')).toBeNull();
     });
 
+    it('names a Google row by event and full campaign name, under a Report window column (#7246)', () => {
+      const cells = renderRow({ name: 'T&C | Evergreen | EMEA | Conversions | Intent | Search | CNCF', eventName: 'Evergreen' });
+      const fullName = fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-full-name"]')?.textContent?.trim();
+      const headers = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="monitoring-campaign-table"] th') as NodeListOf<HTMLElement>);
+      expect(fullName).toBe('T&C | Evergreen | EMEA | Conversions | Intent | Search | CNCF');
+      expect(cells[1]).toBe('Aug 1, 2026Aug 30, 2026');
+      expect(headers.map((th) => th.textContent?.trim()).slice(0, 2)).toEqual(['Campaign', 'Report window']);
+    });
+
     it('tags an account-wide Google row with its recording project, and a project-scoped one not at all (#6209)', () => {
       renderRow({ recordedProjectId: 'cncf' });
       expect(fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-provenance"]')?.textContent?.trim()).toBe('LFX: cncf');
