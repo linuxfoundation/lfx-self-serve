@@ -1011,6 +1011,14 @@
                   <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Creatives</th>
                   <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Leads</th>
                   <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Cost / lead</th>
+                  @for (column of view.engagementColumns ?? []; track column.key) {
+                    <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500" [attr.data-testid]="panel + '-col-' + column.key">
+                      {{ column.label }}
+                      @if (column.srLabel) {
+                        <span class="sr-only">{{ column.srLabel }}</span>
+                      }
+                    </th>
+                  }
                 }
                 @if (actPlatform) {
                   <th scope="col" class="px-4 py-3 text-xs font-medium text-gray-500"><span class="sr-only">Actions</span></th>
@@ -1081,6 +1089,9 @@
                     <td [class]="'px-4 py-3 text-right text-xs ' + costPerLead.className" [attr.data-testid]="panel + '-campaign-cost-per-lead'">
                       {{ costPerLead.text }}
                     </td>
+                  }
+                  @for (cell of row.engagement ?? []; track $index) {
+                    <td [class]="'px-4 py-3 text-right text-xs ' + cell.className" [attr.data-testid]="panel + '-campaign-engagement'">{{ cell.text }}</td>
                   }
                   @if (actPlatform) {
                     <td class="px-4 py-3">

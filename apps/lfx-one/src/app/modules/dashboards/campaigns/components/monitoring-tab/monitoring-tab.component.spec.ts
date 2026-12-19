@@ -835,6 +835,21 @@ describe.each(['linkedin', 'reddit', 'meta'] as const)('MonitoringTabComponent �
     expect(el('linkedin-kpi-leads')).toBeNull();
   });
 
+  it.runIf(platform === 'linkedin')('adds engagement columns by format, and none when campaign-service sent no engagement (#7549)', () => {
+    render([
+      campaign({ campaignName: 'P | Ev | NA | Aw | T | Video', engagement: { videoViews: 1200, reach: 400, frequency: 2.25 } }),
+      campaign({ campaignId: '2', campaignName: 'P | Ev | NA | Aw | T | Image', engagement: { reach: 50 } }),
+    ]);
+    expect(el('linkedin-col-videoViews')).not.toBeNull();
+    expect(el('linkedin-col-documentReads')).toBeNull();
+    const cells = [...fixture.nativeElement.querySelectorAll('[data-testid="linkedin-campaign-engagement"]')].map((n: Element) => n.textContent?.trim());
+    expect(cells).toEqual(['1,200', 'Not measured', '400', '2.3', '—', '—', '50', 'Not measured']);
+
+    render([campaign({})]);
+    expect(el('linkedin-col-reach')).toBeNull();
+    expect(el('linkedin-campaign-engagement')).toBeNull();
+  });
+
   it.runIf(platform !== 'linkedin')('has no Leads column or tile', () => {
     render([campaign({ leads: 5 })]);
     expect(el(`${platform}-campaign-leads`)).toBeNull();

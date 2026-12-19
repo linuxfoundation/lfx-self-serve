@@ -14,6 +14,7 @@ import {
   VALID_CAMPAIGN_STATUSES,
 } from '@lfx-one/shared/constants';
 import { linkedInCreativeReviewFromWire } from '@lfx-one/shared/utils/campaign-linkedin-creative-review.utils';
+import { linkedInEngagementFromWire } from '@lfx-one/shared/utils/campaign-linkedin-engagement-metrics.utils';
 import { redditAdReviewFromWire } from '@lfx-one/shared/utils/campaign-reddit-ad-review.utils';
 import { metaAdReviewFromWire, metaEffectiveStatusFromWire } from '@lfx-one/shared/utils/campaign-meta-ad-review.utils';
 import type {
@@ -202,6 +203,8 @@ function creativeReviewField(raw: unknown): Pick<LinkedInMonitorResponse['campai
  *   deployment enables it. `creativesMeasured` says whether it did: absent upstream is "Not read", never
  *   0; a present 0 is a measured zero (campaign-service raises the "No ad creatives" item for it).
  * - `leads` (#825) is passed on only when LinkedIn reported it, so an unreported count is not a 0.
+ * - `engagement` (lfx-v2-campaign-service#931) is passed on checked, field by field, and only when something in it
+ *   is usable: an older campaign-service sends none, and then the key stays absent.
  */
 export function toLinkedInMonitorResponse(payload: CampaignServiceAccountMonitor, accountLabel: string, pulledAt: string): LinkedInMonitorResponse {
   const body = toLegacyMonitorBody(payload);
@@ -216,6 +219,7 @@ export function toLinkedInMonitorResponse(payload: CampaignServiceAccountMonitor
       const pacingTrusted = !row.pacing_unknown && !row.fetch_failed;
       const creativeCount = linkedInMonitorCount(row.creative_count);
       const leads = linkedInMonitorCount(row.leads);
+      const engagement = linkedInEngagementFromWire(row.engagement);
       return {
         ...campaign,
         eventName: campaign.campaignName.split(' | ')[1] ?? campaign.campaignName,
@@ -226,6 +230,7 @@ export function toLinkedInMonitorResponse(payload: CampaignServiceAccountMonitor
         creativesMeasured: creativeCount !== undefined,
         ...(creativeCount === undefined ? {} : { creativeCount }),
         ...(leads === undefined ? {} : { leads }),
+        ...(engagement === undefined ? {} : { engagement }),
       };
     }),
   };

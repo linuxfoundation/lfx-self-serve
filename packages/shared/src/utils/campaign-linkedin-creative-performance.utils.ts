@@ -11,6 +11,7 @@ import type {
   CreativePerformanceTable,
   CreativePerformanceTableRow,
 } from '../interfaces/campaign.interface';
+import { linkedInEngagementCells, linkedInEngagementColumns, linkedInEngagementFromWire } from './campaign-linkedin-engagement-metrics.utils';
 import { linkedInCurrencyCode } from './campaign-linkedin-monitor.utils';
 
 // Deliberately NOT exported from the utils barrel, like its constants: import it by path.
@@ -27,14 +28,25 @@ export function buildCreativePerformanceTable(read: CampaignServiceCreativePerfo
     throw new Error('The creative performance read carried no creatives list');
   }
   const code = linkedInCurrencyCode(read.currency);
+  // Engagement (#7549): columns by the creatives' format; a campaign-service that sends none adds no column.
+  const sources = read.creatives.map((row) => ({ engagement: linkedInEngagementFromWire(row.engagement) }));
+  const engagementColumns = linkedInEngagementColumns(sources);
+  // A LinkedIn campaign has one ad format, so every creative is read as the format any of them showed: a video
+  // creative that has not been viewed yet reads 0 views, not a dash.
+  const keys = engagementColumns.map((column) => column.key);
+  const campaignFormat = [keys.includes('videoViews') ? 'video' : '', keys.includes('documentReads') ? 'document' : ''].join(' ');
   return {
-    rows: read.creatives.map(creativeRow),
+    rows: read.creatives.map((row, i) => ({
+      ...creativeRow(row),
+      engagement: linkedInEngagementCells({ ...sources[i], adFormat: campaignFormat }, engagementColumns),
+    })),
+    engagementColumns,
     spendLabel: code === null ? 'Spend (currency not reported)' : `Spend (${code})`,
     windowLabel: windowLabel(read.window_start, read.window_end),
   };
 }
 
-function creativeRow(row: CampaignServiceCreativePerformanceRow): CreativePerformanceTableRow {
+function creativeRow(row: CampaignServiceCreativePerformanceRow): Omit<CreativePerformanceTableRow, 'engagement'> {
   return {
     creativeId: row.creative_id,
     impressions: countText(row.impressions),

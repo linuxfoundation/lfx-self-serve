@@ -53,11 +53,13 @@ import {
   redditAdReviewBadge,
 } from '@lfx-one/shared/utils';
 import { googleMonitorRowName } from '@lfx-one/shared/utils/campaign-google-monitor-row.utils';
+import { linkedInEngagementCells, linkedInEngagementColumns } from '@lfx-one/shared/utils/campaign-linkedin-engagement-metrics.utils';
 import { metaAdReviewBadge } from '@lfx-one/shared/utils/campaign-meta-ad-review.utils';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
 
 import type {
+  LinkedInEngagementRowSource,
   AccountMonitorCampaignRowView,
   AccountMonitorKpisView,
   AccountMonitorLeadsKpiView,
@@ -1212,6 +1214,13 @@ export class MonitoringTabComponent implements OnInit {
       const perLead = this.linkedInAmountsInAccountCurrency()
         ? (this.namedCurrencyFormat(data.currency) ?? ((n: number): string => this.formatAccountAmount(n)))
         : (n: number): string => this.formatLinkedInCurrency(n);
+      // Engagement (#7549): the columns by the listed campaigns' formats (the name's format segment, or a video or
+      // document count above 0); none at all when campaign-service sent no engagement.
+      const engagementSource = (camp: LinkedInCampaignMetrics): LinkedInEngagementRowSource => ({
+        engagement: camp.engagement,
+        adFormat: parseCampaignName(camp.campaignName).adFormat,
+      });
+      const engagementColumns = linkedInEngagementColumns(data.campaigns.map(engagementSource));
       const view = this.buildAccountPanelView(
         data.campaigns,
         data.accountTotals,
@@ -1231,9 +1240,15 @@ export class MonitoringTabComponent implements OnInit {
               ? { text: 'Not read', className: 'text-gray-500' }
               : { text: String(camp.creativeCount ?? camp.creatives.length), className: 'text-gray-700' },
           ...this.linkedInLeadCells(camp, perLead),
+          // A row that could not be read is dashes, like its other metrics.
+          engagement: linkedInEngagementCells(engagementSource(camp), engagementColumns).map(
+            (text): MonitorCellView =>
+              camp.fetchFailed ? { text: '—', className: 'text-gray-500' } : { text, className: /^[0-9]/.test(text) ? 'text-gray-700' : 'text-gray-500' }
+          ),
         })
       );
-      return view.kpis ? { ...view, kpis: { ...view.kpis, leads: this.linkedInLeadsKpi(data.campaigns, perLead) } } : view;
+      const withColumns = { ...view, engagementColumns };
+      return view.kpis ? { ...withColumns, kpis: { ...view.kpis, leads: this.linkedInLeadsKpi(data.campaigns, perLead) } } : withColumns;
     });
   }
 
