@@ -2846,7 +2846,14 @@ export class ImplementationTabComponent implements OnInit {
    * not a number (`validity.badInput`, where `value` reads `''`), which holds Create rather than sending the default.
    */
   protected readonly googleCountdownDaysText = signal<string>('');
-  private readonly googleCountdownDaysBad = signal(false);
+  /**
+   * Reset whenever the days box is removed or re-shown (the countdown turned off, or Search left), because the box
+   * is then rebuilt from `googleCountdownDaysText`, so half-typed text no longer on screen never holds Create.
+   */
+  private readonly googleCountdownDaysBad = linkedSignal<boolean, boolean>({
+    source: () => this.googleCountdownShown() && this.googleCountdownOn(),
+    computation: () => false,
+  });
   /** The days before the event: `null` for blank (the default), `NaN` for a box that is not a number. */
   private readonly googleCountdownDaysBefore = computed<number | null>(() => {
     if (this.googleCountdownDaysBad()) return Number.NaN;
@@ -6683,11 +6690,14 @@ export class ImplementationTabComponent implements OnInit {
   /** The countdown headline's width as Google counts it, the countdown as 8 (`googleCountdownHeadlineWidth`). */
   protected readonly googleCountdownWidth = computed(() => googleCountdownHeadlineWidth(this.googleCountdownText()));
   /** The `headlineCountdown` the create sends, or `null` when the toggle is off or not offered. */
-  protected readonly googleCountdownRequest = computed(() =>
-    this.googleSearchAdsAvailable()
-      ? googleCountdownPayload(this.googleCountdownOn(), this.googleCountdownDate(), this.googleCountdownText(), this.googleCountdownDaysBefore())
-      : null
-  );
+  protected readonly googleCountdownRequest = computed(() => {
+    // Read first, on every evaluation (`canSubmit` reads this each check), so the half-typed flag sees the days
+    // box removed and resets (`googleCountdownDaysBad`), even while the countdown is off.
+    const daysBefore = this.googleCountdownDaysBefore();
+    return this.googleSearchAdsAvailable()
+      ? googleCountdownPayload(this.googleCountdownOn(), this.googleCountdownDate(), this.googleCountdownText(), daysBefore)
+      : null;
+  });
   /** The shared countdown refusal, or `null`; `canSubmit` blocks on it (`initGoogleCountdownError`). */
   protected readonly googleCountdownError: Signal<string | null> = this.initGoogleCountdownError();
   /**

@@ -339,6 +339,12 @@ describe('ImplementationTabComponent google bidding', () => {
     expect(c['googleCountdownError']()).toContain('whole number');
     c['onGoogleCountdownDays']({ target: { value: '', validity: { badInput: false } } } as unknown as Event);
     expect(c['googleCountdownError']()).toBeNull();
+    // Half-typed text dropped by turning the countdown off and on (the box is rebuilt) no longer holds Create.
+    c['onGoogleCountdownDays']({ target: { value: '', validity: { badInput: true } } } as unknown as Event);
+    toggle(false);
+    expect(c['canSubmit']()).toBe(true);
+    toggle(true);
+    expect(c['googleCountdownError']()).toBeNull();
 
     // A capability refresh that says no keeps the checked toggle shown and holds Create on the refusal.
     fixture.componentRef.setInput('googleCountdownEnabled', false);
