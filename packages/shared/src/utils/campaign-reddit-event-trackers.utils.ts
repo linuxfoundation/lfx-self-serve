@@ -40,25 +40,35 @@ function isTrackerType(value: string): value is RedditEventTrackerType {
 }
 
 /**
- * A field as Go's `encoding/json` decodes it into a struct: keys match ignoring case, and of several spellings the last in
- * the object wins. `undefined` when no key matches.
+ * A text field as campaign-service decodes it into a struct, or `null` where that decode fails. campaign-service
+ * re-marshals the config first, which sorts each object's keys, then `encoding/json` matches keys ignoring case: each
+ * spelling is applied in sorted order, so the last one wins. A `null` value leaves the field as it was, and a value that is
+ * not text fails the decode, whichever spelling carries it. `''` when no spelling sets it.
  */
-function goDecodedField(entry: Record<string, unknown>, key: string): unknown {
-  const keys = Object.keys(entry).filter((other) => foldKey(other) === foldKey(key));
-  return keys.length === 0 ? undefined : entry[keys[keys.length - 1]];
+function goDecodedText(entry: Record<string, unknown>, key: string): string | null {
+  let decoded = '';
+  for (const spelling of Object.keys(entry)
+    .filter((other) => foldKey(other) === foldKey(key))
+    .sort()) {
+    const value = entry[spelling];
+    if (value === null) continue;
+    if (typeof value !== 'string') return null;
+    decoded = value;
+  }
+  return decoded;
 }
 
 /**
- * An entry as campaign-service's decode into `[]EventTracker` reads it, or `null` where that decode fails: `type` and
- * `url` under any spelling (the last wins), `null` and a `null` field read as blank, and a field that is not text fails.
+ * An entry as campaign-service's decode into `[]EventTracker` reads it ({@link goDecodedText}), or `null` where that
+ * decode fails. A `null` entry reads as a blank tracker.
  */
 function decodedEntry(value: unknown): { type: string; url: string } | null {
   if (value === null) return { type: '', url: '' };
   const entry = plainRecord(value);
   if (!entry) return null;
-  const type = goDecodedField(entry, 'type') ?? '';
-  const url = goDecodedField(entry, 'url') ?? '';
-  return typeof type === 'string' && typeof url === 'string' ? { type, url } : null;
+  const type = goDecodedText(entry, 'type');
+  const url = goDecodedText(entry, 'url');
+  return type === null || url === null ? null : { type, url };
 }
 
 /**
@@ -79,7 +89,7 @@ export function redditEventTrackerUrlRefusal(value: string): string | null {
 /**
  * Why the create route refuses `raw`'s third-party trackers, or `null`. Typed runtime checks, since the route forwards
  * `redditConfig` as it comes. In campaign-service's order: a case variant of the key, whatever the flag; a value that is
- * not a list of `{type, url}` (each entry's keys read as Go decodes them, any case, the last spelling winning; `null`
+ * not a list of `{type, url}` (each entry's keys read as campaign-service decodes them, any case, the last in sorted order winning; `null`
  * included, since a field that is sent must mean something); an empty list; the
  * field while this deployment cannot send it (`enabled`), refused, never dropped; more than 10 trackers; then each
  * tracker's type (CLICK or VIEW, any case) and URL ({@link redditEventTrackerUrlRefusal}). Absent, nothing is checked.

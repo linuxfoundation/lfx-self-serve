@@ -27,9 +27,10 @@ describe('redditEventTrackersRefusal', () => {
     ],
     ['ı, which Go upper-cases to I', { eventTrackers: [{ type: 'clıck', url: 'https://t.example.org' }] }, true],
     // campaign-service does not refuse a repeat (D14).
-    // Go decodes entry keys ignoring case, the last spelling winning.
+    // campaign-service sorts the keys before Go decodes them ignoring case, so the last spelling in sorted order wins.
+    ['a lower-case url sorting after an invalid URL', { eventTrackers: [{ type: 'CLICK', url: 'https://t.example.org', URL: 'http://t.example.org' }] }, true],
+    ['a null spelling, which leaves the field as it was', { eventTrackers: [{ type: 'CLICK', Url: 'https://t.example.org', url: null }] }, true],
     ['entry keys in another case', { eventTrackers: [{ TYPE: 'CLICK', Url: 'https://t.example.org' }] }, true],
-    ['an invalid URL overridden by a later spelling', { eventTrackers: [{ type: 'CLICK', url: 'http://t.example.org', URL: 'https://t.example.org' }] }, true],
     ['a repeated tracker', { eventTrackers: [click('https://t.example.org'), click('https://t.example.org')] }, true],
     ['a port and an IPv6 host', { eventTrackers: [click('https://t.example.org:8443/x'), click('https://[2001:db8::1]/x')] }, true],
     ['an HTTPS scheme in upper case', { eventTrackers: [click('HTTPS://t.example.org')] }, true],
@@ -55,11 +56,12 @@ describe('redditEventTrackersRefusal', () => {
     ['a blank URL', { eventTrackers: [click('   ')] }, true, "Enter the tracker's URL"],
     ['a URL of 2049 characters', { eventTrackers: [click(`https://t.example.org/${'a'.repeat(2049 - 22)}`)] }, true, 'longer than 2048'],
     [
-      'a valid URL overridden by a later invalid spelling',
-      { eventTrackers: [{ type: 'CLICK', url: 'https://t.example.org', URL: 'http://t.example.org' }] },
+      'an invalid url sorting after a valid URL',
+      { eventTrackers: [{ type: 'CLICK', url: 'http://t.example.org', URL: 'https://t.example.org' }] },
       true,
       'full https://',
     ],
+    ['a spelling that is not text', { eventTrackers: [{ type: 'CLICK', url: 'https://t.example.org', URL: 1 }] }, true, 'list of {"type"'],
     ['an http URL', { eventTrackers: [click('http://t.example.org')] }, true, 'full https://'],
     ['a relative URL', { eventTrackers: [click('/pixel')] }, true, 'full https://'],
     ['no host', { eventTrackers: [click('https:///t.example.org')] }, true, 'full https://'],
