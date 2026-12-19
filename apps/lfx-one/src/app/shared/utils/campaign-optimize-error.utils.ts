@@ -24,7 +24,7 @@ import {
 } from '@lfx-one/shared/constants';
 import type { CampaignAdoptFailure, CampaignLiveMetricsState } from '@lfx-one/shared/interfaces';
 
-import { classifyCampaignWriteFailure, isBffErrorEnvelope, readCampaignWriteErrorMessage } from './campaign-write-error.utils';
+import { classifyCampaignWriteFailure, isBffErrorEnvelope, isImpersonationReadOnlyRefusal, readCampaignWriteErrorMessage } from './campaign-write-error.utils';
 
 /**
  * What the live-settings drawer says when the readback fails. Mapped by status to a fixed sentence,
@@ -120,6 +120,8 @@ export function campaignActResolveErrorMessage(error: unknown): string {
  * answer (400 malformed or unapproved, 404 proven absent, 409 slot taken / bound elsewhere / foreign
  * account / no usable connection, 503 not verifiable) says what to do next. A 400 or 409 also keeps
  * campaign-service's own sentence as `detail`, because only it says WHICH of those reasons applied.
+ * The BFF's impersonation refusal (a 403 with code `IMPERSONATION_READ_ONLY`, #7508) is decided by that code before
+ * the status map, and gets `CAMPAIGN_ADOPT_FAILURE_COPY.impersonating` rather than the 403's permission copy.
  */
 export function campaignAdoptFailure(error: unknown, platformLabel: string): CampaignAdoptFailure {
   const outcome = classifyCampaignWriteFailure(error, {
@@ -131,6 +133,10 @@ export function campaignAdoptFailure(error: unknown, platformLabel: string): Cam
   }
 
   const status = error instanceof HttpErrorResponse ? error.status : 0;
+  if (isImpersonationReadOnlyRefusal(error)) {
+    const { title, message } = CAMPAIGN_ADOPT_FAILURE_COPY.impersonating;
+    return { state: 'failed', title, message, detail: '' };
+  }
   const key = String(status);
   const copy =
     key === '400' || key === '403' || key === '404' || key === '409' || key === '503' ? CAMPAIGN_ADOPT_FAILURE_COPY[key] : CAMPAIGN_ADOPT_FAILURE_COPY.default;

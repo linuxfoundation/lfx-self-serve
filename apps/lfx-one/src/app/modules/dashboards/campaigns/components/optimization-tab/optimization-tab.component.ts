@@ -162,7 +162,7 @@ import { linkedInScheduleUpdateFailureOutcome } from '@shared/utils/campaign-lin
 import { linkedInTargetingUpdateFailureOutcome } from '@shared/utils/campaign-linkedin-targeting-update-error.utils';
 import { campaignBudgetFailureOutcome } from '@shared/utils/campaign-budget-error.utils';
 import { isDailyOnlyBudgetPlatform, readCampaignBudgetPacing } from '@shared/utils/campaign-budget-pacing.utils';
-import { classifyCampaignWriteFailure, isCampaignResumeRefusal } from '@shared/utils/campaign-write-error.utils';
+import { classifyCampaignWriteFailure, isCampaignResumeRefusal, isImpersonationReadOnlyRefusal } from '@shared/utils/campaign-write-error.utils';
 import { extractErrorMessage } from '@shared/utils/http-error.utils';
 import { CampaignLinkedInBidCurrencyService } from '@services/campaign-linkedin-bid-currency.service';
 import { CampaignKeywordTargetingService } from '@services/campaign-keyword-targeting.service';
@@ -1263,9 +1263,10 @@ export class OptimizationTabComponent implements OnInit {
           });
           const conflict = outcome.state === 'conflict';
           // A definite failure keeps the per-direction copy, which states which way it left the row,
-          // except a refused resume: its message already says so, and says where to resume instead.
+          // except a refused resume (its message already says so, and says where to resume instead)
+          // and the impersonation refusal (#7508), which retrying cannot get past.
           let message = CAMPAIGN_TOGGLE_FAILURE_MESSAGES[direction];
-          if (outcome.state !== 'failed' || isCampaignResumeRefusal(err)) {
+          if (outcome.state !== 'failed' || isCampaignResumeRefusal(err) || isImpersonationReadOnlyRefusal(err)) {
             message = outcome.message;
           }
           this.announceToggleFailure(campaignName, message, outcome.state === 'unconfirmed' ? 'warn' : 'error');
