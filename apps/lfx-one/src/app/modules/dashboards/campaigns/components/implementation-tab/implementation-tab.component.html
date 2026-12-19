@@ -3263,7 +3263,7 @@
                     aria-label="Countdown headline"
                     class="flex-1 rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900"
                     data-testid="implementation-countdown-text" />
-                  <span class="text-xs text-gray-400" data-testid="implementation-countdown-width"
+                  <span class="text-xs text-gray-500" data-testid="implementation-countdown-width"
                     >{{ googleCountdownWidth() }}/{{ charLimits.searchHeadline }}</span
                   >
                 </div>
@@ -3280,6 +3280,7 @@
                   <input
                     #countdownDays
                     id="implementation-countdown-days"
+                    aria-label="Start showing, days before the event"
                     type="number"
                     min="1"
                     step="1"

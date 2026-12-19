@@ -174,7 +174,8 @@ export function googleCountdownWire(countdown: unknown): GoogleHeadlineCountdown
 /**
  * A non-blocking note when the campaign never runs while the countdown shows, or `null`. Google Ads shows the countdown
  * headline from `daysBefore` days before the event (default 5) until the event starts, so a campaign that ends before
- * that window or starts on or after the event (`YYYY-MM-DD` dates) never serves it. A date that is not valid, a lead
+ * that window or starts on or after the event (`YYYY-MM-DD` dates) may not serve it; the note says "may" because
+ * Google's docs disagree on the countdown's time zone. A date that is not valid, a lead
  * that is not a whole number of days, or a window too far back to be a date gives no note: `googleCountdownRefusal`
  * names the first two, and the third cannot end before any campaign.
  */
@@ -189,7 +190,7 @@ export function googleCountdownWindowWarning(
   const valid = (d: string): boolean => ISO_DATE.test(d) && isCalendarDate(d);
   const start = googleAdsTrimSpace(campaignStartDate);
   if (valid(start) && start >= event) {
-    return `The campaign starts on ${start}, on or after the event starts (${event}), when Google Ads no longer shows the countdown headline. Turn the countdown off or start the campaign earlier.`;
+    return `The campaign starts on ${start}, on or after the event starts (${event}), so Google Ads may not show the countdown headline (its time zone for the countdown is not settled). Turn the countdown off or start the campaign earlier.`;
   }
   const end = googleAdsTrimSpace(campaignEndDate);
   const days = daysBefore ?? GOOGLE_COUNTDOWN_DEFAULT_DAYS_BEFORE;
@@ -200,5 +201,5 @@ export function googleCountdownWindowWarning(
   if (!Number.isFinite(firstShownAt.getTime()) || firstShownAt.getUTCFullYear() < 1000) return null;
   const firstShown = firstShownAt.toISOString().slice(0, 10);
   if (end >= firstShown) return null;
-  return `The campaign ends on ${end}, before the countdown first shows on ${firstShown} (${days} days before ${event}), so Google Ads will never show the countdown headline. Extend the campaign or show the countdown earlier.`;
+  return `The campaign ends on ${end}, before the countdown first shows on ${firstShown} (${days} days before ${event}), so Google Ads may not show the countdown headline (its time zone for the countdown is not settled). Extend the campaign or show the countdown earlier.`;
 }

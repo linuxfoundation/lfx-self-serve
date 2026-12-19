@@ -150,6 +150,9 @@ describe('googleCountdownWindowWarning', () => {
     // A lead past JavaScript's date range must not throw while rendering.
     ['lead out of date range', '2027-03-23', 1_000_000_000, '2027-03-01', '2027-03-10', null],
     ['lead before year 1000', '2027-03-23', 101_000_000, '2027-03-01', '2027-03-10', null],
+    // Google's docs disagree on the countdown's time zone, so both notes hedge rather than promise it never shows.
+    ['early end hedges', '2027-03-23', null, '2027-03-01', '2027-03-10', 'may not show the countdown headline'],
+    ['late start hedges', '2027-03-23', null, '2027-03-23', '2027-03-30', 'may not show the countdown headline'],
   ])('%s', (_, event, days, start, end, want) => {
     const got = googleCountdownWindowWarning(event, days, start, end);
     if (want === null) expect(got).toBeNull();
