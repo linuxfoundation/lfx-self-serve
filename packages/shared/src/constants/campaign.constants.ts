@@ -17,6 +17,7 @@ import type {
   BriefMetricsActionRule,
   CampaignBiddingPlatform,
   CampaignBiddingPlatformRule,
+  CampaignManualBidKind,
   CampaignBidType,
   CampaignBudgetType,
   CampaignBudgetTypeOption,
@@ -119,6 +120,7 @@ import type {
   RedditTargetingExclusionsDraft,
   RedditTargetingListView,
   RedditBidStrategy,
+  RedditManualBidType,
   RedditObjective,
   RedditObjectiveParams,
   RedditVideoGoal,
@@ -5259,6 +5261,41 @@ export const REDDIT_BID_STRATEGIES = ['targetCost', 'costCap'] as const;
 
 /** The objectives a Reddit bid strategy may go with (`reddit.ResolveCampaignBidStrategy`): campaign-service refuses Video Views and Lead Generation. */
 export const REDDIT_BID_STRATEGY_OBJECTIVES: readonly RedditObjective[] = ['awareness', 'traffic', 'conversions'];
+
+/**
+ * The bid types a Reddit manual bid can be in (`reddit.ManualBidSupported`, lfx-v2-campaign-service#943): `CPC` on the
+ * Traffic objective, and, with per-ad-group budgets and `REDDIT_MANUAL_CPM_CPV_ENABLED`, `CPM` on Awareness and `CPV15`
+ * on Video Views with the 15-second goal.
+ */
+export const REDDIT_MANUAL_BID_TYPES = ['CPC', 'CPM', 'CPV15'] as const;
+
+/** Reddit's documented manual CPM bid range, inclusive, in the ad account's currency (`reddit.CheckManualBidRange`, cs#943). */
+export const REDDIT_MANUAL_CPM_MIN_BID = 3.5;
+export const REDDIT_MANUAL_CPM_MAX_BID = 100;
+
+/** How the Reddit Bidding control reads for a manual bid other than a max CPC (#7562). */
+export const REDDIT_MANUAL_BID_KINDS: Readonly<Record<Exclude<RedditManualBidType, 'CPC'>, CampaignManualBidKind>> = {
+  CPM: {
+    noun: 'CPM bid',
+    manualLabel: 'Manual CPM bid',
+    amountLabel: 'CPM bid per 1,000 impressions (ad account currency)',
+    manualDescription: 'Bids a manual cost per 1,000 impressions on each ad group.',
+    limitText: 'Between 3.50 and 100 per 1,000 impressions, as Reddit documents.',
+    range: { min: REDDIT_MANUAL_CPM_MIN_BID, max: REDDIT_MANUAL_CPM_MAX_BID, text: '3.50 and 100 per 1,000 impressions' },
+  },
+  CPV15: {
+    noun: 'CPV bid',
+    manualLabel: 'Manual CPV bid',
+    amountLabel: 'CPV bid per 15-second view (ad account currency)',
+    manualDescription: 'Bids a manual cost per 15-second video view on each ad group.',
+    limitText: 'Charged per 15-second view. Reddit checks its own minimum when the campaign is created.',
+    range: null,
+  },
+};
+
+/** The Reddit Bidding control's limits line while manual CPM and CPV bids are offered and the choices make a max CPC (#7562). */
+export const REDDIT_MANUAL_BID_LIMIT_TEXT =
+  'Needs the Traffic objective, or, with per-ad-group budgets, Awareness (per 1,000 impressions) or Video Views with the 15-second goal (per 15-second view).';
 
 /** The Reddit bid strategy choices, with what each does, in picker order. */
 export const REDDIT_BID_STRATEGY_OPTIONS: readonly { value: RedditBidStrategy; label: string; description: string }[] = [

@@ -289,6 +289,26 @@ describe('ImplementationTabComponent reddit budget gate', () => {
     expect(geos).not.toContain('US');
   });
 
+  // #7562: the rules are table rows in `campaign-reddit-bid-strategy.utils.spec.ts`; this checks the flag, the objective and
+  // the per-ad-group budgets reach the Bidding control, the request and Create.
+  it('sends a manual CPM bid on Awareness with per-ad-group budgets, and holds Create without them', STATE_ONLY, () => {
+    fixture.componentRef.setInput('biddingEnabled', true);
+    fixture.componentRef.setInput('redditManualCpmCpvEnabled', true);
+    fixture.componentRef.setInput('redditAdGroupBudgetsEnabled', true);
+    setup(500);
+    const c = fixture.componentInstance as unknown as Record<string, any>;
+    c['redditObjective'].set('awareness');
+    c['redditAdGroupBudgets'].set({ enabled: true, communitiesUsd: null });
+    c['onBiddingChange']('reddit-ads', { strategy: 'manual', bidAmount: 5 });
+    expect(c['biddingViews']()['reddit-ads']).toMatchObject({ manualLabel: 'Manual CPM bid', error: null });
+    expect(c['buildCreateRequest'](['reddit-ads']).redditConfig.bidding).toEqual({ strategy: 'manual', bidAmount: 5 });
+    expect(canSubmit()).toBe(true);
+
+    c['redditAdGroupBudgets'].set({ enabled: false, communitiesUsd: null });
+    expect(c['biddingViews']()['reddit-ads'].error).toContain('per-ad-group budgets');
+    expect(canSubmit()).toBe(false);
+  });
+
   // D11: the rules are table rows in `campaign-reddit-bid-strategy.utils.spec.ts`; this checks the strategy reaches the request and Create.
   it('sends a held target cost as the Reddit bidding, and holds Create while it is refused', STATE_ONLY, () => {
     fixture.componentRef.setInput('biddingEnabled', true);

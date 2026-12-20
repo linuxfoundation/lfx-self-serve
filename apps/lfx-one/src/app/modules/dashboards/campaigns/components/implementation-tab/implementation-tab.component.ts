@@ -748,7 +748,9 @@ import {
   redditSubCountryGeoField,
   redditBidStrategyRefusal,
   redditBidStrategyShown,
+  redditBiddingView,
   redditBiddingWithStrategy,
+  redditManualBidContext,
   redditDemographicsCapability,
   emptyRedditDemographicsDraft,
   redditDemographicsBlock,
@@ -1515,6 +1517,12 @@ export class ImplementationTabComponent implements OnInit {
    * `null` until the parent has an answer, which offers today's four objectives.
    */
   public readonly redditLeadGenerationEnabled = input<boolean | null>(null);
+  /**
+   * Whether a Reddit create with per-ad-group budgets may bid a manual CPM (Awareness) or CPV15 (Video Views, 15-second
+   * goal) bid (`CampaignListResult.redditManualCpmCpvEnabled`, #7562). `null` until the parent has an answer, which keeps
+   * manual on Traffic only.
+   */
+  public readonly redditManualCpmCpvEnabled = input<boolean | null>(null);
   /**
    * Whether the Reddit pixel list is served (`CampaignListResult.redditPixelListEnabled`, #6108 row 5), so the pixel
    * override becomes a pick from the ad account's pixels. Read only together with `redditConversionPixelAvailable()`.
@@ -16378,6 +16386,8 @@ export class ImplementationTabComponent implements OnInit {
         this.linkedInConversionsAvailable() && this.linkedInTrafficManualBidAvailable()
       );
       if (linkedInManual !== null) views['linkedin-ads'] = { ...views['linkedin-ads'], manualDescription: linkedInManual };
+      // Reddit's Manual reads as the CPM or CPV15 bid it makes, while offered (#7562).
+      views['reddit-ads'] = redditBiddingView(views['reddit-ads'], this.biddingContext('reddit-ads'), this.redditManualCpmCpvEnabled());
       return views;
     });
   }
@@ -18933,8 +18943,14 @@ export class ImplementationTabComponent implements OnInit {
     switch (platform) {
       case 'meta-ads':
         return { objective: this.metaObjective(), dailyBudget: this.metaLifetimeBudget() ? null : this.metaBudgetUsd() };
+      // A manual CPM or CPV15 bid with per-ad-group budgets, while offered (#7562); otherwise the max CPC on Traffic.
       case 'reddit-ads':
-        return { objective: this.redditObjective() };
+        return redditManualBidContext({
+          objective: this.redditObjective(),
+          videoGoal: this.redditVideoGoalPayload().videoGoal ?? null,
+          adGroupBudgets: redditAdGroupBudgetsField(this.redditAdGroupBudgets(), this.redditAdGroupBudgetsContext()).adGroupBudgets !== undefined,
+          enabled: this.redditManualCpmCpvEnabled(),
+        });
       // X's manual bid may not exceed the daily budget (`twitterBidPlan`).
       case 'twitter-ads':
         return { dailyBudget: this.twitterBudgetAmount() };

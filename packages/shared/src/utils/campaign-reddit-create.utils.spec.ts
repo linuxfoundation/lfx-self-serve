@@ -32,6 +32,7 @@ const OFF: RedditCreateConfigCapabilities = {
   adGroupBudgets: false,
   spendCap: false,
   leadGeneration: false,
+  manualCpmCpv: false,
 };
 
 const ON: RedditCreateConfigCapabilities = {
@@ -59,6 +60,7 @@ const ON: RedditCreateConfigCapabilities = {
   adGroupBudgets: true,
   spendCap: true,
   leadGeneration: true,
+  manualCpmCpv: true,
 };
 
 const ASSET = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
