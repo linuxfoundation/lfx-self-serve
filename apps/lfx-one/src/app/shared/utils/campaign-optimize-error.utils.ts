@@ -127,6 +127,10 @@ function linkedInPerformanceFailure(error: unknown, copy: LinkedInPerformanceRea
   if (status === 501 || (status === 404 && code === copy.notServedCode)) {
     return { status: 'unavailable', table: null, message: copy.unavailable };
   }
+  // The BFF's own field refusal names what was wrong; it is not the upstream "LinkedIn campaigns only" 400.
+  if (status === 400 && code === ERROR_CODES.VALIDATION_ERROR) {
+    return { status: 'error', table: null, message: readCampaignWriteErrorMessage(body) ?? copy.fallback };
+  }
   const relayed = (status === 409 || status === 404) && isBffErrorEnvelope(body) ? readCampaignWriteErrorMessage(body) : undefined;
   if (relayed) {
     return { status: 'error', table: null, message: relayed };

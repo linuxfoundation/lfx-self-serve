@@ -140,6 +140,7 @@ describe('ApiClientService — transport failures are always classified', () => 
     expect(err).toBeInstanceOf(MicroserviceError);
     expect(err.statusCode).toBe(404);
     expect(err.originalError, 'the body-read failure was dropped').toBe(readError);
+    expect(err.toResponse()['error'], 'a cut-off 404 read like a verdict').toBe('The answer was cut off before it arrived. Please try again.');
   });
 
   it('marks a failed non-2xx body read in streamRequest as transport too', async () => {

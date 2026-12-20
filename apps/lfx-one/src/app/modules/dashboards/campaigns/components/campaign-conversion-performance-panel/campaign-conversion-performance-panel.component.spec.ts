@@ -118,4 +118,20 @@ describe('CampaignConversionPerformancePanelComponent (#7556)', () => {
     expect(document.activeElement).toBe(el('optimization-conversion-performance-unavailable-c-1'));
     fixture.nativeElement.remove();
   });
+
+  it('leaves focus where the user moved it before the withdrawn button re-renders', () => {
+    const answer = new Subject<CampaignServiceConversionPerformance>();
+    getCampaignConversionPerformance.mockReturnValue(answer);
+    const elsewhere = document.createElement('input');
+    document.body.append(fixture.nativeElement, elsewhere);
+    (el('optimization-conversion-performance-load-c-1') as HTMLButtonElement).focus();
+    click();
+    answer.error(new HttpErrorResponse({ status: 501 }));
+    elsewhere.focus();
+    fixture.detectChanges();
+    TestBed.tick();
+    expect(document.activeElement).toBe(elsewhere);
+    fixture.nativeElement.remove();
+    elsewhere.remove();
+  });
 });

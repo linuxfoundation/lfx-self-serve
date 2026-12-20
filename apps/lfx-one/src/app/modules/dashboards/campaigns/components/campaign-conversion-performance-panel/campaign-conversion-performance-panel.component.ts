@@ -72,7 +72,16 @@ export class CampaignConversionPerformancePanelComponent {
     if (state.status !== 'unavailable' || !button || button.ownerDocument.activeElement !== button) {
       return;
     }
-    afterNextRender(() => this.unavailableNote()?.nativeElement.focus(), { injector: this.injector });
+    const doc = button.ownerDocument;
+    // Only if removing the button dropped focus to the page: a user who moved on keeps their place.
+    afterNextRender(
+      () => {
+        if (doc.activeElement === null || doc.activeElement === doc.body) {
+          this.unavailableNote()?.nativeElement.focus();
+        }
+      },
+      { injector: this.injector }
+    );
   }
 
   private initState(): Signal<CampaignConversionPerformancePanelState> {

@@ -292,6 +292,15 @@ describe('campaignCreativePerformanceFailureState (#7535)', () => {
 });
 
 describe('campaignConversionPerformanceFailureState (#7556)', () => {
+  it("shows the BFF's own field refusal, not the LinkedIn-only sentence", () => {
+    const message = 'campaignId must be a campaign UUID';
+    expect(campaignConversionPerformanceFailureState(httpError(400, { error: message, code: 'VALIDATION_ERROR' }))).toEqual({
+      status: 'error',
+      table: null,
+      message,
+    });
+  });
+
   it.each([
     [
       'the BFF not-served 404 (flag off, or a campaign-service without the route)',
