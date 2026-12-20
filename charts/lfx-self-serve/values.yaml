@@ -932,6 +932,16 @@ environment:
   LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SPEND_CAP:
     value:
 
+  # Reddit lead generation objective (#7563, linuxfoundation/lfx-v2-campaign-service#946): accepts `redditConfig.objective`
+  # `lead_generation`, an offsite lead campaign optimizing toward the pixel's LEAD event, and offers "Lead Generation" in
+  # the Implement tab's Reddit objective select.
+  #
+  # A CAPABILITY flag of the Bidding kind: REQUIRES campaign-service DEPLOYED with `REDDIT_LEAD_GENERATION_ENABLED` on, and
+  # the create pipeline on. Off (the default), the select offers today's objectives and the create route refuses the
+  # objective with a 400, never dropping it. Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_LEAD_GENERATION:
+    value:
+
   # Reddit pixel list (#6108 row 5, linuxfoundation/lfx-v2-campaign-service#549): serves `GET /api/campaigns/reddit/pixels`,
   # the conversion pixels on the shared Reddit ad account, for a picker that fills the existing
   # `redditConfig.conversionPixelId` (still gated by LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CONVERSION_PIXEL's create path).

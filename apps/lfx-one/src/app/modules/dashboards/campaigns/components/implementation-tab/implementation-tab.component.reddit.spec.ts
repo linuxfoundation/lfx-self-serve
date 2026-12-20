@@ -358,8 +358,9 @@ describe('ImplementationTabComponent reddit budget gate', () => {
  */
 describe('ImplementationTabComponent reddit objective', () => {
   /** Mount with a persisted draft naming `objective`, as a tab revisit would. */
-  async function restoredWithObjective(objective: string): Promise<ComponentFixture<ImplementationTabComponent>> {
+  async function restoredWithObjective(objective: string, leadGenerationEnabled: boolean | null = null): Promise<ComponentFixture<ImplementationTabComponent>> {
     const restored = TestBed.createComponent(tabComponentUnderTest());
+    restored.componentRef.setInput('redditLeadGenerationEnabled', leadGenerationEnabled);
     // `headlines`, `descriptions` and `countryCode` are supplied because `applyDraft` consumes
     // all three unguarded — it iterates the copy arrays and patches `countryCode` straight onto
     // the form, which the Reddit geo preview then trims. Every draft `emitDraft` produces carries
@@ -448,6 +449,24 @@ describe('ImplementationTabComponent reddit objective', () => {
 
     expect((f.componentInstance as unknown as Record<string, any>)['redditObjective']()).toBe('traffic');
     expect(objectiveSelect(f).value).toBe('traffic');
+  });
+
+  // #7563: the flag reaches the select. The rule itself is `redditObjectiveOptions` in `campaign-reddit-form.utils.spec.ts`.
+  it('offers Lead Generation while the flag is on', async () => {
+    const select = objectiveSelect(await restoredWithObjective('lead_generation', true));
+
+    expect(Array.from(select.options).map((o) => o.value)).toEqual(['awareness', 'traffic', 'conversions', 'video_views', 'lead_generation']);
+    expect(select.value).toBe('lead_generation');
+    expect(select.options[select.selectedIndex].disabled).toBe(false);
+  });
+
+  it('keeps a restored Lead Generation visible but unavailable while the flag is off', async () => {
+    const select = objectiveSelect(await restoredWithObjective('lead_generation', false));
+    const chosen = select.options[select.selectedIndex];
+
+    expect(chosen.value).toBe('lead_generation');
+    expect(chosen.disabled).toBe(true);
+    expect(chosen.text).toContain('Lead Generation (no longer available)');
   });
 });
 

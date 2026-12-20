@@ -637,6 +637,7 @@ import {
   canSetRedditNegativeKeywordsAtCreate,
   canSetRedditAdGroupBudgets,
   canSetRedditSpendCap,
+  canSetRedditLeadGeneration,
   canSetRedditBudgetType,
   canSetRedditAdPerVariant,
   canSetRedditDemographics,
@@ -1631,7 +1632,7 @@ export class CampaignController {
         return;
       }
 
-      // Reddit's config refusals (#6108 rows 1-3 and 5-9, #7477's post options, trackers, sub-country exclusions, negative keywords, ad-group budgets and spend cap, plus `bidding`, the uploaded image and the per-campaign pixel):
+      // Reddit's config refusals (#6108 rows 1-3 and 5-9, #7477's post options, the lead generation objective (#7563), trackers, sub-country exclusions, negative keywords, ad-group budgets and spend cap, plus `bidding`, the uploaded image and the per-campaign pixel):
       // each feature refused, never dropped, while this deployment cannot send it, and held to campaign-service's rules,
       // in its PreflightCreate order. Only for a create that selects Reddit: campaign-service pre-checks and dispatches
       // only the selected platforms, so these refusals never block another platform's create. The rules are table rows
@@ -1663,6 +1664,7 @@ export class CampaignController {
         negativeKeywords: canSetRedditNegativeKeywordsAtCreate(),
         adGroupBudgets: canSetRedditAdGroupBudgets(),
         spendCap: canSetRedditSpendCap(),
+        leadGeneration: canSetRedditLeadGeneration(),
       });
       if (redditConfigRefused !== null) {
         throw ServiceValidationError.forField(redditConfigRefused.field, redditConfigRefused.message, {

@@ -1023,6 +1023,15 @@ export function canSetRedditSpendCap(): boolean {
 }
 
 /**
+ * Whether a Reddit create may carry `objective` `lead_generation` (#7563, campaign-service #946): the campaign-service
+ * create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_LEAD_GENERATION`, which follows campaign-service's
+ * `REDDIT_LEAD_GENERATION_ENABLED`. The legacy creator never makes one.
+ */
+export function canSetRedditLeadGeneration(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditLeadGeneration);
+}
+
+/**
  * Whether a Google create may reference uploaded images by asset id.
  *
  * Needs the campaign-service create path to serve the create AND the Google-assets flag. Unlike its
@@ -1836,6 +1845,7 @@ export class CampaignServiceClient {
         redditNegativeKeywordsAtCreateEnabled: canSetRedditNegativeKeywordsAtCreate(),
         redditAdGroupBudgetsEnabled: canSetRedditAdGroupBudgets(),
         redditSpendCapEnabled: canSetRedditSpendCap(),
+        redditLeadGenerationEnabled: canSetRedditLeadGeneration(),
         googleAssetUploadEnabled: canUseGoogleCreativeAssets(),
         metaCreativeEnabled: cutoverOwnsCreate(),
         metaAssetUploadEnabled: canUseMetaCreativeAssets(),
@@ -1977,6 +1987,7 @@ export class CampaignServiceClient {
       redditNegativeKeywordsAtCreateEnabled: canSetRedditNegativeKeywordsAtCreate(),
       redditAdGroupBudgetsEnabled: canSetRedditAdGroupBudgets(),
       redditSpendCapEnabled: canSetRedditSpendCap(),
+      redditLeadGenerationEnabled: canSetRedditLeadGeneration(),
       googleAssetUploadEnabled: canUseGoogleCreativeAssets(),
       metaCreativeEnabled: cutoverOwnsCreate(),
       metaAssetUploadEnabled: canUseMetaCreativeAssets(),

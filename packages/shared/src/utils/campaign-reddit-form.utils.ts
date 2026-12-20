@@ -166,12 +166,19 @@ export function redditVideoPostError(objective: RedditObjective, postUrl: string
 }
 
 /**
- * Whether a restored objective is no longer one the picker offers, so the control would show another while sending it.
- * The widening cast is deliberate: the constant is narrowed to `SelectableRedditObjective`, which would make `.includes()`
- * reject the very value asked about.
+ * The objectives the picker offers: `REDDIT_SELECTABLE_OBJECTIVES`, then Lead Generation on an explicit yes from
+ * `CampaignListResult.redditLeadGenerationEnabled` (#7563). While that is off or unanswered, the list is unchanged.
  */
-export function redditObjectiveIsUnavailable(objective: RedditObjective): boolean {
-  return !(REDDIT_SELECTABLE_OBJECTIVES as readonly RedditObjective[]).includes(objective);
+export function redditObjectiveOptions(leadGenerationEnabled: boolean | null): readonly RedditObjective[] {
+  return leadGenerationEnabled === true ? [...REDDIT_SELECTABLE_OBJECTIVES, 'lead_generation'] : REDDIT_SELECTABLE_OBJECTIVES;
+}
+
+/**
+ * Whether a restored objective is not one the picker offers now ({@link redditObjectiveOptions}), so the control would
+ * show another while sending it: a draft's Lead Generation while its flag is off or unanswered (#7563).
+ */
+export function redditObjectiveIsUnavailable(objective: RedditObjective, leadGenerationEnabled: boolean | null = null): boolean {
+  return !redditObjectiveOptions(leadGenerationEnabled).includes(objective);
 }
 
 /** Whether a restored call to action is no longer a Reddit label. `''` is the real "let upstream default" choice, never unavailable. */
@@ -187,6 +194,9 @@ export function redditCreateRefusal(input: RedditCreateRefusalInput): string | n
   if (input.budgetFloorWarning !== null) return `Reddit Ads: ${input.budgetFloorWarning}`;
   // No usable geo at all: the request would carry [''], which Reddit cannot target and the preview does not show.
   if (input.geoTargetCount === 0) return 'Reddit Ads: add a location, or a country code.';
+  // An objective the picker does not offer now, such as a draft's Lead Generation with its flag off (#7563): the create
+  // route refuses it, so it is held here rather than queued.
+  if (input.objectiveUnavailable === true) return 'Reddit Ads: this objective is not available now. Choose another objective.';
   // Video Views with no usable goal: both creators refuse it before anything is created, which would arrive as a dead job.
   // A kept carousel first: on Video Views a goal or a post would not make it sendable (#7481).
   if (input.carouselRefusal) return `Reddit Ads: ${input.carouselRefusal}`;

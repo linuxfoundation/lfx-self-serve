@@ -53,7 +53,8 @@ export function redditBidStrategyAmountError(strategy: RedditBidStrategy, amount
 
 /**
  * Why the held strategy holds Create, or `null` (none held, or one campaign-service would take). Held, never dropped: a
- * strategy the deployment has not confirmed, beside a manual bid, or with Video Views blocks Create with its fix.
+ * strategy the deployment has not confirmed, beside a manual bid, or with Video Views or Lead Generation blocks Create with
+ * its fix.
  */
 export function redditBidStrategyRefusal(input: RedditBidStrategyInput): string | null {
   const { strategy, amount } = input.draft;
