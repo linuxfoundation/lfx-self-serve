@@ -176,7 +176,7 @@ describe('MeetingComposerModalComponent (through the host, meetings-redesign on)
         meeting_type: 'Technical',
         visibility: 'private',
         restricted: true,
-        startDate: new Date(2030, 0, 8),
+        startDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
         startTime: '10:00 AM',
         timezone: 'America/New_York',
       });

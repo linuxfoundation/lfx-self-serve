@@ -1,6 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { RedditAdCreativeChange } from './campaign-reddit-ad-creative.interface';
+
 // Pausing or resuming one Reddit ad group or ad from Optimize (#7524), through campaign-service's
 // `toggle-reddit-ad-group-status` / `toggle-reddit-ad-status` (linuxfoundation/lfx-v2-campaign-service#908) and its
 // list read `GET .../reddit-entities` (linuxfoundation/lfx-v2-campaign-service#911). Behind campaign-service's
@@ -138,4 +140,10 @@ export interface RedditEntityPanelRequest {
   readStatus: string;
   question: string;
   confirmLabel: string;
+  /**
+   * Set on an ad's creative change (#7566, `redditAdCreativePanelRequest`) instead of a status change: the new post to
+   * send. `status` then repeats `readStatus` and is never sent. It shares the row's pending change and outcome with the
+   * status levers, so one write runs per row at a time.
+   */
+  creative?: RedditAdCreativeChange;
 }

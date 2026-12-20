@@ -21,6 +21,8 @@ import {
   RECURRING_MEETING_FEATURE,
   TIMEZONES,
   WEEKDAY_CODES,
+  ZOOM_EXPIRY_HORIZON_DAYS,
+  ZOOM_EXPIRY_MESSAGE,
 } from '@lfx-one/shared/constants';
 import { RecurrenceType } from '@lfx-one/shared/enums';
 import { getTimezoneUtcOffsetString, getWeekOfMonth } from '@lfx-one/shared/utils';
@@ -189,6 +191,12 @@ export class ComposerDateScheduleComponent implements OnInit {
   private readonly startTimeTouched = controlTouchedSignal(this.form, 'startTime');
   private readonly futureDateTimeGroupError = formErrorSignal(this.form, 'futureDateTime');
   protected readonly futureDateTimeError = computed(() => this.futureDateTimeGroupError() && (this.startDateTouched() || this.startTimeTouched()));
+  // Create and duplicate only: an edit is measured from the meeting's last start, which only the API can read (PCC-1739).
+  private readonly zoomExpiryHorizonGroupError = formErrorSignal(this.form, 'zoomExpiryHorizon');
+  protected readonly zoomExpiryHorizonError = computed(() => this.zoomExpiryHorizonGroupError() && (this.startDateTouched() || this.startTimeTouched()));
+  /** Shown on the schedule and edit forms, one-off and recurring alike. */
+  protected readonly zoomExpiryMessage = ZOOM_EXPIRY_MESSAGE;
+  protected readonly zoomExpiryHorizonDays = ZOOM_EXPIRY_HORIZON_DAYS;
   // Only an occurrence edit carries this validator — see `MeetingComposerFormService.occurrenceWallTimeValidator`.
   private readonly nonexistentWallTimeGroupError = formErrorSignal(this.form, 'nonexistentWallTime');
   protected readonly nonexistentWallTimeError = computed(() => this.nonexistentWallTimeGroupError() && (this.startDateTouched() || this.startTimeTouched()));

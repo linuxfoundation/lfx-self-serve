@@ -4,7 +4,7 @@ description: How to edit, cancel, duplicate, and delete project meetings in LFX 
 audience: [all]
 product_area: Meetings
 tags: [meetings, manage, edit, cancel, delete, duplicate, recurring, occurrence]
-last_updated: 2026-12-19
+last_updated: 2026-12-20
 intercom_collection: Meetings
 ---
 
@@ -35,6 +35,7 @@ Choose **Edit Meeting** from the **⋯** menu. The **Edit meeting** window opens
 
 - **Save changes** stays disabled until you change something.
 - You can only edit upcoming meetings. A meeting that has already run is a past meeting. See [Past Meetings](../past-meetings/).
+- Zoom deletes meetings that are not started for 12 months, so a date change can be refused if it is too far past the meeting's last start (or its creation, if it never started). The message includes the date the limit counts from. Choose an earlier date and save again.
 - If you see "You don't have permission to edit this meeting," ask an organizer to grant you access. The meeting is still there, but your access to change it isn't.
 - If someone else changed the meeting while you were editing it, a notice asks you to **Reload** to see the latest version. Your edits are lost, so make them again after reloading.
 

@@ -1493,6 +1493,16 @@ export function canChangeRedditEntityStatus(): boolean {
 }
 
 /**
+ * Whether one Reddit ad's creative may be changed from the Optimize tab (#7566):
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_CREATIVE_UPDATE`, which follows campaign-service's own
+ * `REDDIT_AD_CREATIVE_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#950), and only while campaign-service owns
+ * the create. The action lives in the Ad groups panel, so it shows only where `canChangeRedditEntityStatus` holds too.
+ */
+export function canChangeRedditAdCreative(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditAdCreativeUpdate);
+}
+
+/**
  * Whether a live Reddit campaign's keyword-targeting panel on Optimize offers **Add keywords** (#7495):
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_KEYWORD_ADD`, which follows campaign-service's own `REDDIT_KEYWORD_ADD_ENABLED`
  * (cs#891). No create-path condition: the lever addresses a campaign-service row by UUID.
@@ -1896,6 +1906,7 @@ export class CampaignServiceClient {
         googleScheduleUpdateEnabled: canUpdateGoogleSchedule(),
         redditTargetingUpdateEnabled: canUpdateRedditTargeting(),
         redditEntityStatusEnabled: canChangeRedditEntityStatus(),
+        redditAdCreativeUpdateEnabled: canChangeRedditAdCreative(),
         redditKeywordAddEnabled: canAddRedditKeywords(),
         googleKeywordAddEnabled: canAddGoogleKeywords(),
         microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
@@ -2040,6 +2051,7 @@ export class CampaignServiceClient {
       googleScheduleUpdateEnabled: canUpdateGoogleSchedule(),
       redditTargetingUpdateEnabled: canUpdateRedditTargeting(),
       redditEntityStatusEnabled: canChangeRedditEntityStatus(),
+      redditAdCreativeUpdateEnabled: canChangeRedditAdCreative(),
       redditKeywordAddEnabled: canAddRedditKeywords(),
       googleKeywordAddEnabled: canAddGoogleKeywords(),
       microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),

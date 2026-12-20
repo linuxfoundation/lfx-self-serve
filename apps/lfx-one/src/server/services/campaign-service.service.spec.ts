@@ -5209,6 +5209,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       googleScheduleUpdateEnabled: false,
       redditTargetingUpdateEnabled: false,
       redditEntityStatusEnabled: false,
+      redditAdCreativeUpdateEnabled: false,
       redditKeywordAddEnabled: false,
       googleKeywordAddEnabled: false,
       microsoftAssetUploadEnabled: false,
@@ -5995,6 +5996,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     ['redditSpendCapEnabled', ServerFeatureFlag.CampaignServiceRedditSpendCap],
     ['redditLeadGenerationEnabled', ServerFeatureFlag.CampaignServiceRedditLeadGeneration],
     ['redditManualCpmCpvEnabled', ServerFeatureFlag.CampaignServiceRedditManualCpmCpv],
+    ['redditAdCreativeUpdateEnabled', ServerFeatureFlag.CampaignServiceRedditAdCreativeUpdate],
     ['redditTargetingLookupEnabled', ServerFeatureFlag.CampaignServiceRedditTargetingLookup],
   ] as const)('reports %s from the cutover and %s', async (field, own) => {
     const read = async (cutover: boolean, enabled: boolean): Promise<boolean | undefined> => {
@@ -6361,6 +6363,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       googleScheduleUpdateEnabled: false,
       redditTargetingUpdateEnabled: false,
       redditEntityStatusEnabled: false,
+      redditAdCreativeUpdateEnabled: false,
       redditKeywordAddEnabled: false,
       googleKeywordAddEnabled: false,
       microsoftAssetUploadEnabled: false,

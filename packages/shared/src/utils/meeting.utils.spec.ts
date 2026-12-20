@@ -101,6 +101,7 @@ import {
   toMeetingApiVotingStatuses,
   meetingSelectionHasVotingFilter,
   transformV1SummaryToV2,
+  isZoomExpiryRefusal,
 } from './meeting.utils';
 
 /**
@@ -2366,5 +2367,22 @@ describe('getLatestResetSequence', () => {
     ['the highest sequence among several', [reset(3), reset(7), reset(5)], 7],
   ])('returns the right value for %s', (_name, resets, expected) => {
     expect(getLatestResetSequence({ response_resets: resets })).toBe(expected);
+  });
+});
+
+describe('isZoomExpiryRefusal', () => {
+  it('recognises the meetings API refusal', () => {
+    expect(
+      isZoomExpiryRefusal(
+        'start_time is more than 360 days after 2026-01-10: Zoom deletes meetings that are not started for 12 months, so schedule the meeting within 360 days'
+      )
+    ).toBe(true);
+  });
+
+  it('ignores other validation messages and empty values', () => {
+    expect(isZoomExpiryRefusal('start_time must be in the future')).toBe(false);
+    expect(isZoomExpiryRefusal('')).toBe(false);
+    expect(isZoomExpiryRefusal(undefined)).toBe(false);
+    expect(isZoomExpiryRefusal(null)).toBe(false);
   });
 });

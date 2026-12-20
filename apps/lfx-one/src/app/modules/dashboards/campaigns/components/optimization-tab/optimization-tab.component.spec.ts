@@ -5006,6 +5006,7 @@ describe('OptimizationTabComponent — Meta ad sets (#3299)', () => {
   let updateCampaignStatus: ReturnType<typeof vi.fn>;
   let getCampaignRecord: ReturnType<typeof vi.fn>;
   let updateRedditEntityStatus: ReturnType<typeof vi.fn>;
+  let changeRedditAdCreative: ReturnType<typeof vi.fn>;
   let messageAdd: ReturnType<typeof vi.fn>;
 
   const doc = (over: Partial<CampaignIndexDoc> = {}): CampaignIndexDoc => ({
@@ -5065,6 +5066,7 @@ describe('OptimizationTabComponent — Meta ad sets (#3299)', () => {
     // releases a hold by default.
     getCampaignRecord = vi.fn().mockReturnValue(NEVER);
     updateRedditEntityStatus = vi.fn().mockReturnValue(NEVER);
+    changeRedditAdCreative = vi.fn().mockReturnValue(NEVER);
     updateCampaignStatus = vi
       .fn()
       .mockReturnValue(of({ platform: 'meta-ads', campaignId: 'c-1', newStatus: 'PAUSED', success: true, serviceStatus: 'paused', etag: '"9"' }));
@@ -5099,6 +5101,7 @@ describe('OptimizationTabComponent — Meta ad sets (#3299)', () => {
             updateCampaignStatus,
             listRedditEntities: vi.fn().mockReturnValue(NEVER),
             updateRedditEntityStatus,
+            changeRedditAdCreative,
             getMonitorData: vi.fn().mockReturnValue(of(null)),
             getKeywords: vi.fn().mockReturnValue(of({ keywords: [] })),
             getMicrosoftKeywords: vi.fn().mockReturnValue(of(null)),
@@ -5225,6 +5228,20 @@ describe('OptimizationTabComponent — Meta ad sets (#3299)', () => {
       inFlight.complete();
       fixture.detectChanges();
       expect(panel.reloadToken()).toBe(1);
+    });
+
+    it("sends an ad's creative change (#7566) with the row's validator, and holds the row with no retry when it is unconfirmed", () => {
+      const creative = { headline: 'Hi', callToAction: 'Learn More', imageUrl: 'https://events.example.org/b.png' };
+      changeRedditAdCreative.mockReturnValue(
+        throwError(() => new HttpErrorResponse({ status: 503, error: { error: 'x', code: 'REDDIT_AD_CREATIVE_UNCONFIRMED' } }))
+      );
+      requestChange({ status: 'created_degraded' }, { ...request, id: 'a1', kind: 'ad', status: 'ACTIVE', readStatus: 'ACTIVE', creative });
+
+      expect(changeRedditAdCreative).toHaveBeenCalledWith('tlf', 'c-1', 'a1', { ...creative, briefId: 'b-1', etag: '"7"' });
+      expect(updateRedditEntityStatus).not.toHaveBeenCalled();
+      expect(getCampaignRecord).toHaveBeenCalledWith('tlf', 'b-1', 'c-1');
+      expect(q('reddit-entities-outcome-unconfirmed')!.textContent).toContain('Reddit Ads Manager');
+      expect(q('reddit-entities-panel-c-1')!.textContent).not.toContain('Retry');
     });
 
     it('gives the panel the campaign state: a created_degraded campaign refuses a resume without sending it', () => {

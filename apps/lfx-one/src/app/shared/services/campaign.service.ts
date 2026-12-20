@@ -192,6 +192,8 @@ import type {
   RedditKeywordsWindow,
   CampaignServiceRedditEntities,
   CampaignServiceRedditEntityStatusChange,
+  CampaignServiceRedditAdCreativeChange,
+  RedditAdCreativeChangeRequest,
   RedditEntityKind,
   RedditEntityRequestedStatus,
   RedditEntityStatusRequest,
@@ -1892,6 +1894,23 @@ export class CampaignService {
     const request: RedditEntityStatusRequest = body;
     return this.http.post<CampaignServiceRedditEntityStatusChange>(
       `/api/campaigns/${encodeURIComponent(campaignId)}/${redditEntityStatusPathSegment(kind)}/${encodeURIComponent(entityId)}/status`,
+      request,
+      { params: new HttpParams().set('project', projectSlug) }
+    );
+  }
+
+  /**
+   * Point ONE Reddit ad at a new image post (#7566). Never retried: every attempt authors another post, so an
+   * unconfirmed answer is checked in Reddit Ads Manager first.
+   */
+  public changeRedditAdCreative(
+    projectSlug: string,
+    campaignId: string,
+    adId: string,
+    request: RedditAdCreativeChangeRequest
+  ): Observable<CampaignServiceRedditAdCreativeChange> {
+    return this.http.post<CampaignServiceRedditAdCreativeChange>(
+      `/api/campaigns/${encodeURIComponent(campaignId)}/reddit-ads/${encodeURIComponent(adId)}/creative`,
       request,
       { params: new HttpParams().set('project', projectSlug) }
     );

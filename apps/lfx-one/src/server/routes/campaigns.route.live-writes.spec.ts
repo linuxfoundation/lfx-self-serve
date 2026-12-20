@@ -32,6 +32,7 @@ const handlers = vi.hoisted(() => {
     updateMetaAdSetStatus: ok(),
     updateMetaAdStatus: ok(),
     updateRedditEntityStatus: ok(),
+    changeRedditAdCreative: ok(),
   };
 });
 
@@ -55,6 +56,7 @@ vi.mock('../controllers/campaign-optimize.controller', () => ({
     public updateMetaAdSetStatus = handlers.updateMetaAdSetStatus;
     public updateMetaAdStatus = handlers.updateMetaAdStatus;
     public updateRedditEntityStatus = handlers.updateRedditEntityStatus;
+    public changeRedditAdCreative = handlers.changeRedditAdCreative;
   },
 }));
 vi.mock('../controllers/audience-builder.controller', () => ({ AudienceBuilderController: class {} }));
@@ -144,6 +146,7 @@ describe.each<{ method: 'POST' | 'PATCH'; path: string; handler: keyof typeof ha
   { method: 'POST', path: `/${campaignId}/meta-ad-sets/as-1/ads/ad-1/status`, handler: 'updateMetaAdStatus' },
   { method: 'POST', path: `/${campaignId}/reddit-ad-groups/g_1/status`, handler: 'updateRedditEntityStatus' },
   { method: 'POST', path: `/${campaignId}/reddit-ads/a_1/status`, handler: 'updateRedditEntityStatus' },
+  { method: 'POST', path: `/${campaignId}/reddit-ads/a_1/creative`, handler: 'changeRedditAdCreative' },
 ])('$method /api/campaigns$path', ({ method, path, handler }) => {
   it('refuses an impersonated caller with 403 IMPERSONATION_READ_ONLY before the controller runs, and admits anyone else', async () => {
     impersonating = true;
