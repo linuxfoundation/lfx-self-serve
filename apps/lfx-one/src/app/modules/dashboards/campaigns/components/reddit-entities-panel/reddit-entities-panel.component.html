@@ -144,7 +144,7 @@
               @if (editingCreative() === row.entity.id && creativeAdIds().has(row.entity.id)) {
                 <tr
                   class="border-b border-gray-100 bg-gray-50 last:border-0"
-                  [hidden]="creativeConfirming(row)"
+                  [hidden]="confirmingCreativeId() === row.entity.id"
                   [attr.data-testid]="'reddit-entity-creative-form-' + row.entity.id">
                   <td colspan="3" class="px-3 py-2">
                     <lfx-reddit-ad-creative-form
@@ -165,7 +165,7 @@
                   <tr class="border-b border-gray-100 bg-amber-50 last:border-0" [attr.data-testid]="'reddit-entity-confirm-' + row.entity.id">
                     <td colspan="3" class="px-3 py-2">
                       <div class="flex flex-wrap items-center justify-between gap-2">
-                        <p class="text-xs text-gray-800">{{ request.question }}</p>
+                        <p class="text-xs text-gray-800" [id]="'reddit-entity-confirm-question-' + row.entity.id">{{ request.question }}</p>
                         <div class="flex items-center gap-2">
                           <lfx-button
                             label="Cancel"
@@ -176,6 +176,7 @@
                             data-testid="reddit-entity-confirm-cancel" />
                           <lfx-button
                             [label]="request.confirmLabel"
+                            [ariaDescribedBy]="'reddit-entity-confirm-question-' + row.entity.id"
                             size="small"
                             [disabled]="locked()"
                             (onClick)="confirm()"

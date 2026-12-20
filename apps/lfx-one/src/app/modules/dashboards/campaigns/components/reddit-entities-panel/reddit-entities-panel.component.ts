@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { DatePipe } from '@angular/common';
-import { Component, computed, inject, input, output, Signal, signal } from '@angular/core';
+import { afterNextRender, Component, computed, ElementRef, inject, Injector, input, output, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { ButtonComponent } from '@components/button/button.component';
 import { TagComponent } from '@components/tag/tag.component';
@@ -51,6 +51,8 @@ import { RedditAdCreativeFormComponent } from '../reddit-ad-creative-form/reddit
 })
 export class RedditEntitiesPanelComponent {
   private readonly campaignService = inject(CampaignService);
+  private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
+  private readonly injector = inject(Injector);
 
   public readonly projectSlug = input.required<string>();
   public readonly briefId = input.required<string>();
@@ -85,6 +87,11 @@ export class RedditEntitiesPanelComponent {
   protected readonly rows: Signal<RedditEntityDisplayRow[]> = computed(() => toRedditEntityRows(this.data(), this.eligibility()));
   /** The ad whose creative form is open, or `null`. */
   protected readonly editingCreative = signal<string | null>(null);
+  /** The ad whose creative change is being confirmed, or `null`: its form is hidden behind the confirmation. */
+  protected readonly confirmingCreativeId: Signal<string | null> = computed(() => {
+    const request = this.confirming();
+    return request !== null && request.creative !== undefined ? request.id : null;
+  });
   /** The ads that offer **Change creative**, by id. */
   protected readonly creativeAdIds: Signal<ReadonlySet<string>> = computed(
     () =>
@@ -141,16 +148,17 @@ export class RedditEntitiesPanelComponent {
       return;
     }
     this.confirming.set(redditAdCreativePanelRequest(row, change));
-  }
-
-  /** Whether this ad's creative form is hidden behind its own confirmation. */
-  protected creativeConfirming(row: RedditEntityDisplayRow): boolean {
-    const request = this.confirming();
-    return request !== null && request.creative !== undefined && request.id === row.entity.id && request.kind === row.entity.kind;
+    // The focused Review change is now hidden: move focus to the confirmation, which reads its question.
+    this.focusAfterRender(`[data-testid="reddit-entity-confirm-${row.entity.id}"] [data-testid="reddit-entity-confirm-yes"] button`);
   }
 
   protected cancelConfirm(): void {
+    const creativeId = this.confirmingCreativeId();
     this.confirming.set(null);
+    if (creativeId !== null && this.editingCreative() === creativeId) {
+      // Back to the form it came from, where focus was.
+      this.focusAfterRender(`[data-testid="reddit-entity-creative-form-${creativeId}"] [data-testid="reddit-ad-creative-submit"] button`);
+    }
   }
 
   /**
@@ -228,5 +236,10 @@ export class RedditEntitiesPanelComponent {
           this.editingCreative.set(null);
         }
       });
+  }
+
+  /** Focuses the button `selector` finds in this panel once the next render has shown it. */
+  private focusAfterRender(selector: string): void {
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>(selector)?.focus(), { injector: this.injector });
   }
 }

@@ -107,11 +107,13 @@ describe('RedditEntitiesPanelComponent', () => {
     fixture.detectChanges();
     expect(el('reddit-entity-creative-form-a_1')?.hidden).toBe(true);
     expect(el('reddit-entity-confirm-a_1')?.textContent).toContain('no display URL');
+    expect(document.activeElement).toBe(el('reddit-entity-confirm-yes')?.querySelector('button'));
     expect(requests).toEqual([]);
 
-    // Cancel shows the same form instance again, so what was typed is kept.
+    // Cancel shows the same form instance again, so what was typed is kept, and focus returns to Review change.
     click('reddit-entity-confirm-cancel');
     expect(el('reddit-entity-creative-form-a_1')?.hidden).toBe(false);
+    expect(document.activeElement).toBe(el('reddit-ad-creative-submit')?.querySelector('button'));
     expect(fixture.debugElement.query(By.directive(RedditAdCreativeFormComponent)).componentInstance).toBe(form);
 
     form.submitted.emit(change);

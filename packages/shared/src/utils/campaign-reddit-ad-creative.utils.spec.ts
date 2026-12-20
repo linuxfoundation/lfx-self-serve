@@ -100,6 +100,24 @@ describe('redditAdCreativeDraftErrors', () => {
       { clickUrl: REDDIT_AD_CREATIVE_FIELD_MESSAGES.clickUrlQuery },
     ],
     ['an encoded semicolon in the destination query', { clickUrl: 'https://events.example.org/?sig=a%3Bb' }, {}],
+    ['a non-UTF-8 escape in the destination query, which Go accepts', { clickUrl: 'https://events.example.org/?q=%E9' }, {}],
+    [
+      'a truncated escape in the destination query',
+      { clickUrl: 'https://events.example.org/?q=%E' },
+      { clickUrl: REDDIT_AD_CREATIVE_FIELD_MESSAGES.clickUrlQuery },
+    ],
+    [
+      'a malformed escape in the destination path',
+      { clickUrl: 'https://events.example.org/%zz' },
+      { clickUrl: REDDIT_AD_CREATIVE_FIELD_MESSAGES.clickUrlInvalid },
+    ],
+    [
+      'a malformed escape in the destination fragment',
+      { clickUrl: 'https://events.example.org/#a%zz' },
+      { clickUrl: REDDIT_AD_CREATIVE_FIELD_MESSAGES.clickUrlInvalid },
+    ],
+    ['a malformed escape in the image path', { imageUrl: 'https://example.org/%zz.png' }, { imageUrl: REDDIT_AD_CREATIVE_FIELD_MESSAGES.imageUrlInvalid }],
+    ['a malformed escape in the image query, which url.Parse does not check', { imageUrl: 'https://example.org/a.png?x=%zz' }, {}],
     ['a semicolon in the destination path', { clickUrl: 'https://events.example.org/a;b?x=1' }, {}],
     ['a semicolon in the destination fragment', { clickUrl: 'https://events.example.org/?x=1#a;b' }, {}],
   ])('%s', (_name, overrides, expected) => {
@@ -156,15 +174,20 @@ describe('parseRedditAdCreativeChange', () => {
 
 describe('redditAdCreativeAssetOptions', () => {
   it('offers PNG and JPEG images only, with their size when recorded', () => {
-    const asset = (id: string, mimeType: string, size?: [number, number]): StoredCreativeAsset =>
-      ({ id, projectId: 'p', briefId: 'b', mimeType, byteSize: 1, checksum: 'c', width: size?.[0], height: size?.[1] }) as StoredCreativeAsset;
-    expect(
-      redditAdCreativeAssetOptions([
-        asset('11111111-aaaa', 'image/png', [1080, 1080]),
-        asset('22222222-bbbb', 'image/jpeg'),
-        asset('33333333-cccc', 'image/gif'),
-      ])
-    ).toEqual([
+    const asset = (id: string, mimeType: StoredCreativeAsset['mimeType'], size?: [number, number]): StoredCreativeAsset => ({
+      id,
+      projectId: 'p',
+      briefId: 'b',
+      mimeType,
+      byteSize: 1,
+      checksum: 'c',
+      width: size?.[0],
+      height: size?.[1],
+    });
+    // A type campaign-service may list but Reddit cannot take: outside the interface on purpose.
+    // @ts-expect-error -- 'image/gif' is not a CreativeAssetMimeType
+    const gif = asset('33333333-cccc', 'image/gif');
+    expect(redditAdCreativeAssetOptions([asset('11111111-aaaa', 'image/png', [1080, 1080]), asset('22222222-bbbb', 'image/jpeg'), gif])).toEqual([
       { value: '11111111-aaaa', label: 'PNG 1080×1080 (11111111)' },
       { value: '22222222-bbbb', label: 'JPEG (22222222)' },
     ]);

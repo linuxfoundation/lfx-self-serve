@@ -65,10 +65,15 @@ export function redditAdCreativeBlockedReason(eligibility: RedditEntityCampaignE
  * Whether `value` is an absolute http(s) URL with a host and no embedded user name or password, as campaign-service's
  * `validateImageURL` / `validateRegistrationURL` accept it. The raw text must start with `http://` or `https://`: the
  * WHATWG parser also accepts forms Go's `url.Parse` leaves host-less (`https:example.org`, `https:\\example.org`), and
- * the value is sent as typed.
+ * the value is sent as typed. Outside the query, every `%` must start a two-digit hex escape: Go's `url.Parse`
+ * refuses `%zz` in the path or fragment, which the WHATWG parser keeps. (`url.Parse` does not check the query.)
  */
 export function isRedditAdCreativeUrl(value: string): boolean {
   if (!/^https?:\/\//i.test(value)) {
+    return false;
+  }
+  const { beforeQuery, fragment } = splitRawUrl(value);
+  if (hasMalformedEscape(beforeQuery) || hasMalformedEscape(fragment)) {
     return false;
   }
   let parsed: URL;
@@ -308,27 +313,32 @@ export function redditAdCreativeFailureOutcome(failure: {
 }
 
 /**
- * Whether the URL's query passes Go's `url.ParseQuery`, as campaign-service requires of a click URL: every
- * `&`-separated pair decodes, and none holds a literal `;` (rejected since Go 1.17; `%3B` is fine). The query is what
- * `url.Parse` reads: after the first `?` that comes before any `#`.
+ * Whether the URL's query passes Go's `url.ParseQuery`, as campaign-service requires of a click URL: every `%` starts a
+ * two-digit hex escape, and no pair holds a literal `;` (rejected since Go 1.17; `%3B` is fine). Escapes are checked for
+ * syntax only, never decoded as UTF-8: Go accepts any escaped byte, such as `%E9`.
  */
 function hasWellFormedQuery(value: string): boolean {
+  const { query } = splitRawUrl(value);
+  return !query.includes(';') && !hasMalformedEscape(query);
+}
+
+/**
+ * The raw URL in the three parts Go's `url.Parse` reads: the fragment after the first `#`, the query after the first `?`
+ * before it, and everything before that (scheme, authority and path).
+ */
+function splitRawUrl(value: string): { beforeQuery: string; query: string; fragment: string } {
   const hash = value.indexOf('#');
   const beforeFragment = hash === -1 ? value : value.slice(0, hash);
+  const fragment = hash === -1 ? '' : value.slice(hash + 1);
   const start = beforeFragment.indexOf('?');
-  if (start === -1) {
-    return true;
-  }
-  const query = beforeFragment.slice(start + 1);
-  if (query.includes(';')) {
-    return false;
-  }
-  try {
-    query.split('&').forEach((pair) => decodeURIComponent(pair.replace(/\+/g, ' ')));
-    return true;
-  } catch {
-    return false;
-  }
+  return start === -1
+    ? { beforeQuery: beforeFragment, query: '', fragment }
+    : { beforeQuery: beforeFragment.slice(0, start), query: beforeFragment.slice(start + 1), fragment };
+}
+
+/** Whether some `%` in `text` does not start a two-digit hex escape (Go's "invalid URL escape"). */
+function hasMalformedEscape(text: string): boolean {
+  return /%(?![0-9A-Fa-f]{2})/.test(text);
 }
 
 function urlFieldError(value: string, invalid: string): string | null {
