@@ -287,6 +287,7 @@ import type {
   CampaignSchedulePlatform,
 } from '@lfx-one/shared/interfaces';
 import {
+  CAMPAIGN_CONVERSION_PERFORMANCE_NOT_SERVED_CODE,
   EMAIL_SECONDARY_LINK_LIMIT,
   ACCOUNT_MONITOR_DEFAULT_DAYS,
   ACCOUNT_MONITOR_MAX_DAYS,
@@ -4507,8 +4508,8 @@ export class CampaignController {
       return;
     }
 
-    // Absent selects campaign-service's default; anything PRESENT must be one whole number from 7 to 90,
-    // campaign-service's own bounds. A repeated or bracketed `days` (qs makes it an array or object) is
+    // Absent selects campaign-service's default; anything PRESENT must be one whole number within the
+    // account monitor's bounds, which campaign-service uses for this read too. A repeated or bracketed `days` (qs makes it an array or object) is
     // refused, never read as absent, and a bad value is this route's own 400 with its own sentence
     // rather than an upstream 400 the tab reads as "LinkedIn campaigns only".
     const daysParam: unknown = req.query['days'];
@@ -4526,6 +4527,97 @@ export class CampaignController {
       res.json(result);
     } catch (error) {
       next(notServedOr(error, operation, req, CAMPAIGN_CREATIVE_PERFORMANCE_NOT_SERVED_CODE));
+    }
+  }
+
+  /**
+   * Read ONE LinkedIn campaign's conversions per conversion rule on a brief (#7556, lfx-v2-campaign-service#938):
+   * the Optimize tab's conversions-by-rule table asks for it per row, on demand, because every read reaches LinkedIn.
+   *
+   * Gated and validated exactly as `getCampaignAdStrength`: behind `LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS`
+   * (404 while off), the campaign and `briefId` checked as UUIDs, `project` required. `?days=` is
+   * optional and, when given, must be a whole number from 7 to 90, campaign-service's own bounds; it picks
+   * 30 when it is absent. Upstream's refusals are relayed as they come, except a campaign-service that
+   * predates the route: its router's plain 404 becomes this route's not-served 404, which the tab reads
+   * as "not available yet" rather than an error.
+   */
+  public async getCampaignConversionPerformance(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_conversion_performance_read';
+    if (!isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceBriefs)) {
+      next(
+        new ResourceNotFoundError('Route', undefined, {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+          code: CAMPAIGN_CONVERSION_PERFORMANCE_NOT_SERVED_CODE,
+        })
+      );
+      return;
+    }
+
+    const campaignId = req.params['campaignId'];
+    if (typeof campaignId !== 'string' || !isCampaignServiceJobId(campaignId)) {
+      next(ServiceValidationError.forField('campaignId', 'campaignId must be a campaign UUID', { operation, service: 'campaign_controller', path: req.path }));
+      return;
+    }
+
+    const briefId = typeof req.query['briefId'] === 'string' ? req.query['briefId'].trim() : '';
+    if (!isCampaignServiceJobId(briefId)) {
+      next(
+        ServiceValidationError.forField('briefId', "the brief UUID is required to read a campaign's conversions per conversion rule", {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+
+    const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
+    if (projectSlug.length === 0) {
+      next(
+        ServiceValidationError.forField('project', 'no foundation is selected; reload the campaigns page from the sidebar', {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+
+    // Absent selects campaign-service's default; anything PRESENT must be one whole number from 7 to 90,
+    // campaign-service's own bounds. A repeated or bracketed `days` (qs makes it an array or object) is
+    // refused, never read as absent, and a bad value is this route's own 400 with its own sentence
+    // rather than an upstream 400 the tab reads as "LinkedIn campaigns only".
+    const daysParam: unknown = req.query['days'];
+    const rawDays = typeof daysParam === 'string' ? daysParam.trim() : '';
+    if (daysParam !== undefined && (!/^\d+$/.test(rawDays) || Number(rawDays) < ACCOUNT_MONITOR_MIN_DAYS || Number(rawDays) > ACCOUNT_MONITOR_MAX_DAYS)) {
+      next(
+        ServiceValidationError.forField('days', `days must be a whole number from ${ACCOUNT_MONITOR_MIN_DAYS} to ${ACCOUNT_MONITOR_MAX_DAYS}`, {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+    const days = rawDays === '' ? undefined : Number(rawDays);
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, projectSlug, days });
+    try {
+      const result = await this.campaignServiceClient.getCampaignConversionPerformance(req, projectSlug, briefId, campaignId, days);
+      // `conversion_rules` is required upstream; an empty body or one without the list is an unreadable
+      // answer, never "no conversions", which only a real empty list may say.
+      if (!Array.isArray(result?.conversion_rules)) {
+        throw new MicroserviceError('campaign-service returned an unreadable conversions-by-rule read.', 502, 'BAD_GATEWAY', {
+          operation,
+          service: 'campaign_controller',
+        });
+      }
+      logger.success(req, operation, startTime, { campaignId, briefId, projectSlug, rules: result.conversion_rules.length });
+      res.json(result);
+    } catch (error) {
+      next(notServedOr(error, operation, req, CAMPAIGN_CONVERSION_PERFORMANCE_NOT_SERVED_CODE));
     }
   }
 
@@ -12995,8 +13087,8 @@ function newsletterBriefRequestProblem(body: CampaignBriefRequest): { field: str
 /**
  * campaign-service answers its own 404s (no connection, campaign gone from the platform) with a JSON
  * error body. A 404 without one is the route not being there at all, such as a campaign-service that
- * predates it: that is "not served here", with the route's own code, not a sentence to relay. Any
- * other error is returned as it came.
+ * predates it: that is "not served here", with the route's own code, not a sentence to relay. A 404
+ * whose body could not be read is not that proof, and, like any other error, is returned as it came.
  */
 function notServedOr(error: unknown, operation: string, req: Request, code: string): unknown {
   const body: unknown = error instanceof MicroserviceError ? error.errorBody : undefined;

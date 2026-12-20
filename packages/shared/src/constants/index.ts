@@ -13,6 +13,7 @@ export * from './campaign-optimize.constants';
 export * from './campaign-google-lead-form.constants';
 export * from './campaign-keyword-history.constants';
 export * from './campaign-linkedin-schedule.constants';
+export * from './campaign-conversion-performance.constants';
 export * from './campaign-linkedin-engagement.constants';
 export * from './campaign-reddit-schedule.constants';
 export * from './campaign-google-schedule.constants';
