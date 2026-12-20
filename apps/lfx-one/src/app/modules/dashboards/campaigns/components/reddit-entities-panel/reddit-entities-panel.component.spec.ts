@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import type { CampaignServiceRedditEntities } from '@lfx-one/shared/interfaces';
+import type { CampaignServiceRedditEntities, RedditEntityPanelRequest } from '@lfx-one/shared/interfaces';
 import { CampaignService } from '@services/campaign.service';
 import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { RedditAdCreativeFormComponent } from '../reddit-ad-creative-form/reddit-ad-creative-form.component';
 import { RedditEntitiesPanelComponent } from './reddit-entities-panel.component';
 
 // Wiring only: which action each entity offers, the copy and how an answer reads are table-tested in
@@ -87,6 +89,27 @@ describe('RedditEntitiesPanelComponent', () => {
 
     expect(requests).toEqual([]);
     expect(listRedditEntities).toHaveBeenCalledTimes(2);
+  });
+
+  it("offers Change creative on read ads only where enabled, and hands the form's change to the tab after confirmation", () => {
+    expect(el('reddit-entity-creative-a_1')).toBeNull();
+    fixture.componentRef.setInput('creativeEnabled', true);
+    fixture.detectChanges();
+    expect(el('reddit-entity-creative-g_1')).toBeNull();
+    expect(el('reddit-entity-creative-a_2')).toBeNull();
+
+    const requests: RedditEntityPanelRequest[] = [];
+    fixture.componentInstance.changeRequested.subscribe((request) => requests.push(request));
+    click('reddit-entity-creative-a_1');
+    const change = { headline: 'Hi', callToAction: 'Learn More', imageUrl: 'https://events.example.org/b.png' };
+    fixture.debugElement.query(By.directive(RedditAdCreativeFormComponent)).componentInstance.submitted.emit(change);
+    fixture.detectChanges();
+    expect(el('reddit-entity-creative-form-a_1')).toBeNull();
+    expect(el('reddit-entity-confirm-a_1')?.textContent).toContain('no display URL');
+    expect(requests).toEqual([]);
+
+    click('reddit-entity-confirm-yes');
+    expect(requests).toEqual([expect.objectContaining({ id: 'a_1', kind: 'ad', readStatus: 'PAUSED', creative: change })]);
   });
 
   it('says so when LFX recorded no ad groups or ads', () => {

@@ -27,6 +27,7 @@ const {
   addGoogleKeywords,
   listRedditEntities,
   updateRedditEntityStatus,
+  changeRedditAdCreative,
   listAdoptableBriefs,
   isServerFeatureEnabled,
   logger,
@@ -47,6 +48,7 @@ const {
   addGoogleKeywords: vi.fn(),
   listRedditEntities: vi.fn(),
   updateRedditEntityStatus: vi.fn(),
+  changeRedditAdCreative: vi.fn(),
   listAdoptableBriefs: vi.fn(),
   isServerFeatureEnabled: vi.fn<(flag: unknown) => boolean>(() => false),
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
@@ -70,6 +72,7 @@ vi.mock('../services/campaign-optimize.service', () => ({
     public addGoogleKeywords = addGoogleKeywords;
     public listRedditEntities = listRedditEntities;
     public updateRedditEntityStatus = updateRedditEntityStatus;
+    public changeRedditAdCreative = changeRedditAdCreative;
     public listAdoptableBriefs = listAdoptableBriefs;
   },
 }));
@@ -571,6 +574,63 @@ describe('CampaignOptimizeController Reddit entity status (#7524)', () => {
 
     expectFieldError(next, field);
     expect(updateRedditEntityStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignOptimizeController Reddit ad creative (#7566)', () => {
+  const params = { campaignId: CAMPAIGN, adId: 'a_1' };
+  const body = { briefId: BRIEF, etag: '"7"', headline: ' Register now ', callToAction: 'sign up', imageUrl: 'https://events.example.org/b.png' };
+  // The gate is the create cutover AND the lever's own flag.
+  const flagsOn = (): void => {
+    isServerFeatureEnabled.mockImplementation(
+      (flag) =>
+        flag === ServerFeatureFlag.CampaignServiceRedditAdCreativeUpdate ||
+        flag === ServerFeatureFlag.CampaignServiceCreate ||
+        flag === ServerFeatureFlag.CampaignServiceBriefs ||
+        flag === ServerFeatureFlag.CampaignServiceJobs
+    );
+  };
+
+  it('answers 404 while the flag is off, or without the create cutover', async () => {
+    await controller.changeRedditAdCreative(buildReq({ params, body }), res, next);
+    isServerFeatureEnabled.mockImplementation((flag) => flag === ServerFeatureFlag.CampaignServiceRedditAdCreativeUpdate);
+    await controller.changeRedditAdCreative(buildReq({ params, body }), res, next);
+
+    expect(vi.mocked(next).mock.calls.map((call) => (call[0] as unknown) instanceof ResourceNotFoundError)).toEqual([true, true]);
+    expect(changeRedditAdCreative).not.toHaveBeenCalled();
+  });
+
+  it('sends the checked change with the etag for If-Match', async () => {
+    flagsOn();
+    changeRedditAdCreative.mockResolvedValue({ ad_id: 'a_1', post_id: 't3_n', click_url_changed: false, etag: '"7"' });
+
+    await controller.changeRedditAdCreative(buildReq({ params, body }), res, next);
+
+    expect(changeRedditAdCreative).toHaveBeenCalledWith(expect.anything(), {
+      projectSlug: 'tlf',
+      briefId: BRIEF,
+      campaignId: CAMPAIGN,
+      adId: 'a_1',
+      etag: '"7"',
+      change: { headline: 'Register now', callToAction: 'Sign Up', imageUrl: 'https://events.example.org/b.png' },
+    });
+    expect(res.json).toHaveBeenCalledWith({ ad_id: 'a_1', post_id: 't3_n', click_url_changed: false, etag: '"7"' });
+  });
+
+  it.each([
+    ['adId', { ...params, adId: '../x' }, body],
+    ['headline', params, { ...body, headline: '' }],
+    ['imageUrl', params, { ...body, imageAssetId: '0b7f6a7e-2c43-4a8e-9a3e-5c1d7f9b2e11' }],
+    ['clickUrl', params, { ...body, clickUrl: 'javascript:alert(1)' }],
+    ['etag', params, { ...body, etag: '' }],
+    ['etag', params, { ...body, etag: '"7"\r\nX-Injected: y' }],
+    ['briefId', params, { ...body, briefId: 'b-1' }],
+  ])('refuses a bad %s before any round trip', async (field, p, b) => {
+    flagsOn();
+    await controller.changeRedditAdCreative(buildReq({ params: p, body: b }), res, next);
+
+    expectFieldError(next, field);
+    expect(changeRedditAdCreative).not.toHaveBeenCalled();
   });
 });
 

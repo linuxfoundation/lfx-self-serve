@@ -52,6 +52,7 @@ import {
   REDDIT_ENTITY_PAUSE_RECORD_UNCONFIRMED_CODE,
   REDDIT_ENTITY_STATUS_UNCONFIRMED_CODE,
 } from '@lfx-one/shared/constants/campaign-reddit-entity-status.constants';
+import { REDDIT_AD_CREATIVE_UNCONFIRMED_CODE } from '@lfx-one/shared/constants/campaign-reddit-ad-creative.constants';
 import type { Request } from 'express';
 
 import { MicroserviceError } from '../errors/microservice.error';
@@ -533,6 +534,54 @@ describe('CampaignOptimizeService Reddit entity status (#7524)', () => {
   ])('classifies %s', async (_label, raw, code) => {
     proxyRequestWithResponse.mockRejectedValueOnce(raw);
     const caught = (await new CampaignOptimizeService().updateRedditEntityStatus(req, args).catch((e: unknown) => e)) as MicroserviceError;
+    expect(caught.toResponse()['code']).toBe(code);
+  });
+});
+
+describe('CampaignOptimizeService.changeRedditAdCreative', () => {
+  const args = {
+    projectSlug: 'tlf',
+    briefId: 'b-1',
+    campaignId: 'c-1',
+    adId: 'a_1',
+    etag: '"3"',
+    change: { headline: 'Hi', callToAction: 'Sign Up', imageAssetId: '0b7f6a7e-2c43-4a8e-9a3e-5c1d7f9b2e11' },
+  };
+
+  it("POSTs campaign-service's snake_case body to the ad's creative path with the etag as If-Match, and returns the ETag header", async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(
+      apiResponse({ campaign_id: 'c-1', ad_id: 'a_1', post_id: 't3_n', click_url_changed: false }, { etag: '"4"' })
+    );
+
+    const result = await new CampaignOptimizeService().changeRedditAdCreative(req, args);
+
+    const call = proxyRequestWithResponse.mock.calls[0];
+    expect(call[2]).toBe('/projects/tlf/briefs/b-1/campaigns/c-1/reddit-ads/a_1/creative');
+    expect(call[3]).toBe('POST');
+    expect(call[5]).toEqual({ headline: 'Hi', call_to_action: 'Sign Up', image_asset_id: '0b7f6a7e-2c43-4a8e-9a3e-5c1d7f9b2e11' });
+    expect(call[6]).toEqual({ 'If-Match': '"3"' });
+    expect(result.etag).toBe('"4"');
+  });
+
+  it.each([
+    ['a gateway page', gatewayError(502), REDDIT_AD_CREATIVE_UNCONFIRMED_CODE],
+    [
+      'an unconfirmed PATCH',
+      upstreamError(503, 'the new promoted post t3_n was created, but whether the ad now shows it is UNCONFIRMED'),
+      REDDIT_AD_CREATIVE_UNCONFIRMED_CODE,
+    ],
+    ['an unconfirmed post', upstreamError(503, 'creating the new promoted post is UNCONFIRMED — a post may exist'), REDDIT_AD_CREATIVE_UNCONFIRMED_CODE],
+    ['a stale etag', upstreamError(412, 'etag mismatch'), CAMPAIGN_ETAG_STALE_CODE],
+    ['a refused PATCH', upstreamError(503, 'the new promoted post t3_n was created, but Reddit refused to point the ad at it'), 'UPSTREAM'],
+    [
+      'a changed-but-unrecorded 503',
+      upstreamError(503, "the ad's creative WAS changed on Reddit (it now shows post t3_n), but the record could not be updated"),
+      'UPSTREAM',
+    ],
+    ['an invalid creative', upstreamError(400, 'the headline is too long — nothing was changed'), 'UPSTREAM'],
+  ])('classifies %s', async (_label, raw, code) => {
+    proxyRequestWithResponse.mockRejectedValueOnce(raw);
+    const caught = (await new CampaignOptimizeService().changeRedditAdCreative(req, args).catch((e: unknown) => e)) as MicroserviceError;
     expect(caught.toResponse()['code']).toBe(code);
   });
 });

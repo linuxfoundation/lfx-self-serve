@@ -1,0 +1,112 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div
+  class="flex flex-col gap-3"
+  role="group"
+  [attr.aria-label]="'New creative for the ad ' + adName()"
+  [attr.data-testid]="'reddit-ad-creative-form-' + adId()">
+  <p class="text-xs text-gray-700" data-testid="reddit-ad-creative-post-note">{{ postNote }}</p>
+
+  <div class="flex flex-col gap-1">
+    <label class="text-xs font-medium text-gray-700" [attr.for]="'reddit-ad-creative-headline-' + adId()">Headline</label>
+    <lfx-input-text
+      [form]="form"
+      control="headline"
+      [inputId]="'reddit-ad-creative-headline-' + adId()"
+      size="small"
+      [required]="true"
+      [invalid]="!!errors().headline"
+      [describedBy]="errors().headline ? 'reddit-ad-creative-headline-error-' + adId() : null"
+      dataTest="reddit-ad-creative-headline" />
+    @if (errors().headline; as error) {
+      <p class="text-xs text-red-600" [id]="'reddit-ad-creative-headline-error-' + adId()" data-testid="reddit-ad-creative-error-headline">{{ error }}</p>
+    }
+  </div>
+
+  <div class="flex flex-col gap-1">
+    <span class="text-xs font-medium text-gray-700" [id]="'reddit-ad-creative-cta-label-' + adId()">Call to action</span>
+    <lfx-select
+      [form]="form"
+      control="callToAction"
+      [options]="callToActionOptions"
+      [ariaLabelledBy]="'reddit-ad-creative-cta-label-' + adId()"
+      styleClass="w-full"
+      dataTest="reddit-ad-creative-cta" />
+    @if (errors().callToAction; as error) {
+      <p class="text-xs text-red-600" data-testid="reddit-ad-creative-error-callToAction">{{ error }}</p>
+    }
+  </div>
+
+  <div class="flex flex-col gap-1">
+    <span class="text-xs font-medium text-gray-700" [id]="'reddit-ad-creative-source-label-' + adId()">Image</span>
+    <lfx-select
+      [form]="form"
+      control="imageSource"
+      [options]="imageSourceOptions"
+      [ariaLabelledBy]="'reddit-ad-creative-source-label-' + adId()"
+      styleClass="w-full"
+      dataTest="reddit-ad-creative-image-source" />
+    @if (imageSource() === 'url') {
+      <lfx-input-text
+        [form]="form"
+        control="imageUrl"
+        type="url"
+        size="small"
+        placeholder="https://events.example.org/banner.png"
+        ariaLabel="Image URL"
+        [invalid]="!!errors().imageUrl"
+        dataTest="reddit-ad-creative-image-url" />
+      @if (errors().imageUrl; as error) {
+        <p class="text-xs text-red-600" data-testid="reddit-ad-creative-error-imageUrl">{{ error }}</p>
+      }
+    } @else {
+      @if (assetState() === 'loading') {
+        <p class="text-xs text-gray-500" data-testid="reddit-ad-creative-assets-loading">Loading the brief's stored images...</p>
+      } @else if (assetState() === 'error') {
+        <p class="text-xs text-red-600" role="alert" data-testid="reddit-ad-creative-assets-error">
+          The brief's stored images could not be read. Use an image URL instead.
+        </p>
+      } @else if (assetOptions().length === 0) {
+        <p class="text-xs text-gray-500" data-testid="reddit-ad-creative-assets-empty">
+          This brief has no stored PNG or JPEG images. Upload one on the Implement tab, or use an image URL.
+        </p>
+      } @else {
+        <lfx-select
+          [form]="form"
+          control="imageAssetId"
+          [options]="assetOptions()"
+          placeholder="Choose a stored image"
+          ariaLabel="Stored image"
+          [autoDisplayFirst]="false"
+          styleClass="w-full"
+          dataTest="reddit-ad-creative-image-asset" />
+      }
+      @if (errors().imageAssetId; as error) {
+        <p class="text-xs text-red-600" data-testid="reddit-ad-creative-error-imageAssetId">{{ error }}</p>
+      }
+    }
+  </div>
+
+  <div class="flex flex-col gap-1">
+    <label class="text-xs font-medium text-gray-700" [attr.for]="'reddit-ad-creative-click-url-' + adId()">Destination URL (optional)</label>
+    <lfx-input-text
+      [form]="form"
+      control="clickUrl"
+      type="url"
+      [inputId]="'reddit-ad-creative-click-url-' + adId()"
+      size="small"
+      [invalid]="!!errors().clickUrl"
+      [describedBy]="'reddit-ad-creative-click-url-note-' + adId()"
+      dataTest="reddit-ad-creative-click-url" />
+    <p class="text-xs text-gray-500" [id]="'reddit-ad-creative-click-url-note-' + adId()">{{ clickUrlNote }}</p>
+    @if (errors().clickUrl; as error) {
+      <p class="text-xs text-red-600" data-testid="reddit-ad-creative-error-clickUrl">{{ error }}</p>
+    }
+  </div>
+
+  <div class="flex items-center justify-end gap-2">
+    <lfx-button label="Cancel" size="small" severity="secondary" [text]="true" (onClick)="cancelled.emit()" data-testid="reddit-ad-creative-cancel" />
+    <lfx-button label="Review change" size="small" [disabled]="disabled()" (onClick)="submit()" data-testid="reddit-ad-creative-submit" />
+  </div>
+</div>

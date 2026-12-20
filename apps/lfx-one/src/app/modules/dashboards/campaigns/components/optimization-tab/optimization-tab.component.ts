@@ -168,6 +168,11 @@ import {
   redditEntitySuccessOutcome,
   redditEntityValidatorAfter,
 } from '@lfx-one/shared/utils/campaign-reddit-entity-status.utils';
+import {
+  redditAdCreativeAllowed,
+  redditAdCreativeFailureOutcome,
+  redditAdCreativeSuccessOutcome,
+} from '@lfx-one/shared/utils/campaign-reddit-ad-creative.utils';
 import { AdsCurrencyPipe, AdsPctPipe, EventLabelPipe, PacingClassPipe, PriorityClassPipe, QualityScoreClassPipe } from '@pipes/campaign-optimization.pipe';
 import { metaAdFailureOutcome, metaAdSetFailureOutcome, metaAdSetWriteLeftValidatorKnown } from '@shared/utils/campaign-ad-set-error.utils';
 import { campaignBidFailureOutcome } from '@shared/utils/campaign-bid-error.utils';
@@ -365,6 +370,11 @@ export class OptimizationTabComponent implements OnInit {
    * #7524): the BFF answers 404 for its read and levers while the flag is off.
    */
   public readonly redditEntityStatusEnabled = input(false);
+  /**
+   * Whether ads in that panel offer **Change creative** (`CampaignListResult.redditAdCreativeUpdateEnabled`, #7566): the
+   * BFF answers 404 for the change while its flag is off.
+   */
+  public readonly redditAdCreativeUpdateEnabled = input(false);
   /**
    * Whether Reddit rows offer **Change targeting** (`CampaignListResult.redditTargetingUpdateEnabled`, #7525): the BFF
    * answers 404 for a Reddit targeting read or change while its flag is off. Independent of `linkedInTargetingEnabled`.
@@ -1770,7 +1780,8 @@ export class OptimizationTabComponent implements OnInit {
   }
 
   /**
-   * Pause or resume one Reddit ad group or ad (#7524), or clear LFX's pause of it: the change the panel confirmed.
+   * Pause or resume one Reddit ad group or ad (#7524), or clear LFX's pause of it: the change the panel confirmed. A
+   * request carrying `creative` changes that ad's creative instead (#7566), on the same row state and validator rules.
    *
    * Built like the Meta ad-set change, on the same row state: the row's freshest validator goes out as `If-Match`
    * (never the panel's list ETag), one write per row at a time, and the pending change and its outcome are kept here,
@@ -1796,7 +1807,10 @@ export class OptimizationTabComponent implements OnInit {
       this.redditEntityOutcome.update((o) => ({ ...o, [id]: settle({ state: 'conflict', message: REDDIT_ENTITIES_BLOCKED_STALE_REASON }) }));
       return;
     }
-    if (!redditEntityDirectionAllowed(row.redditEntityEligibility, request.status)) {
+    const allowed = request.creative
+      ? redditAdCreativeAllowed(row.redditEntityEligibility)
+      : redditEntityDirectionAllowed(row.redditEntityEligibility, request.status);
+    if (!allowed) {
       this.redditEntityOutcome.update((o) => ({ ...o, [id]: settle({ state: 'failed', message: row.redditEntityEligibility.reason }) }));
       return;
     }
@@ -1833,6 +1847,36 @@ export class OptimizationTabComponent implements OnInit {
       }
     };
 
+    const failure = (err: unknown): { status: number; code: string | null; message: string | null; enveloped: boolean } => {
+      const body: unknown = err instanceof HttpErrorResponse ? err.error : undefined;
+      const enveloped = isBffErrorEnvelope(body);
+      return {
+        status: err instanceof HttpErrorResponse ? err.status : 0,
+        code: enveloped ? (body as { code: string }).code : null,
+        message: readCampaignWriteErrorMessage(body) ?? null,
+        enveloped,
+      };
+    };
+
+    // An ad's creative change (#7566): the same row state and validator rules, its own call and words. Never retried:
+    // each attempt authors another post, so an unconfirmed answer holds the row until it is read again.
+    if (request.creative) {
+      this.campaignService
+        .changeRedditAdCreative(this.projectSlug(), id, request.id, { ...request.creative, briefId: this.briefId(), etag })
+        .pipe(take(1))
+        .subscribe({
+          next: (result) => {
+            const answerEtag = typeof result?.etag === 'string' && result.etag !== '' ? result.etag : null;
+            finish(settle(redditAdCreativeSuccessOutcome(request, result)), 200, answerEtag);
+          },
+          error: (err: unknown) => {
+            const answer = failure(err);
+            finish(settle(redditAdCreativeFailureOutcome(answer)), answer.status, null);
+          },
+        });
+      return;
+    }
+
     // `take(1)`, not `takeUntilDestroyed`: a tab switch must not abort a write on a live campaign; the toast carries the outcome.
     this.campaignService
       .updateRedditEntityStatus(this.projectSlug(), id, request.kind, request.id, { briefId: this.briefId(), status: request.status, etag })
@@ -1844,16 +1888,8 @@ export class OptimizationTabComponent implements OnInit {
           finish(settle(outcome), 200, answerEtag);
         },
         error: (err: unknown) => {
-          const httpStatus = err instanceof HttpErrorResponse ? err.status : 0;
-          const body: unknown = err instanceof HttpErrorResponse ? err.error : undefined;
-          const enveloped = isBffErrorEnvelope(body);
-          const outcome = redditEntityFailureOutcome({
-            status: httpStatus,
-            code: enveloped ? (body as { code: string }).code : null,
-            message: readCampaignWriteErrorMessage(body) ?? null,
-            enveloped,
-          });
-          finish(settle(outcome), httpStatus, null);
+          const answer = failure(err);
+          finish(settle(redditEntityFailureOutcome(answer)), answer.status, null);
         },
       });
   }
@@ -4317,7 +4353,10 @@ export class OptimizationTabComponent implements OnInit {
 
   /** A Reddit ad-group or ad change's toast, which outlives the tab: sticky unless it took. */
   private announceRedditEntityOutcome(campaignName: string, request: RedditEntityPanelRequest, outcome: RedditEntityRowOutcome): void {
-    const noun = request.kind === 'ad_group' ? 'Ad group' : 'Ad';
+    let noun = request.kind === 'ad_group' ? 'Ad group' : 'Ad';
+    if (request.creative) {
+      noun = 'Ad creative';
+    }
     if (outcome.state === 'applied' || outcome.state === 'already') {
       this.messageService.add({ severity: 'success', summary: `${noun} changed in ${campaignName}`, detail: outcome.message, life: 5000 });
       return;

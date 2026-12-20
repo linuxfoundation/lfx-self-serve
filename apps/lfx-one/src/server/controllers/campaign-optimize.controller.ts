@@ -37,11 +37,13 @@ import type {
   RedditEntityKind,
   RedditEntityRequestedStatus,
   RedditEntityStatusRequest,
+  RedditAdCreativeChangeRequest,
   RedditKeywordsWindow,
 } from '@lfx-one/shared/interfaces';
 import { redditAudienceDimensionsFromQuery, redditAudienceReadsAdResults } from '@lfx-one/shared/utils/campaign-reddit-audience.utils';
 import { readGoogleKeywordAddBody } from '@lfx-one/shared/utils/campaign-google-keyword-add.utils';
 import { readRedditKeywordAddBody } from '@lfx-one/shared/utils/campaign-reddit-keyword-add.utils';
+import { parseRedditAdCreativeChange } from '@lfx-one/shared/utils/campaign-reddit-ad-creative.utils';
 import { isRedditEntityId } from '@lfx-one/shared/utils/campaign-reddit-entity-status.utils';
 import type { NextFunction, Request, Response } from 'express';
 
@@ -49,7 +51,7 @@ import { InvalidRequestError, ResourceNotFoundError, ServiceValidationError } fr
 import { isServerFeatureEnabled, ServerFeatureFlag } from '../helpers/server-feature-flag.helper';
 import { toRedditKeywordMetricsResponse } from '../services/campaign-insights-mapper';
 import { CampaignOptimizeService } from '../services/campaign-optimize.service';
-import { canChangeRedditEntityStatus, isCampaignServiceJobId } from '../services/campaign-service.service';
+import { canChangeRedditAdCreative, canChangeRedditEntityStatus, isCampaignServiceJobId } from '../services/campaign-service.service';
 import { logger } from '../services/logger.service';
 
 /**
@@ -474,6 +476,67 @@ export class CampaignOptimizeController {
     try {
       const result = await this.optimizeService.updateRedditEntityStatus(req, { projectSlug, briefId, campaignId, kind, entityId, status, etag });
       logger.success(req, operation, startTime, { campaignId, entityId, status, outcome: result.outcome, deliberatelyPaused: result.deliberately_paused });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * `POST /api/campaigns/:campaignId/reddit-ads/:adId/creative?project=` with `{ briefId, etag, headline, callToAction,
+   * imageUrl | imageAssetId, clickUrl? }` (#7566): point ONE Reddit ad at a new image post (campaign-service's
+   * `change-reddit-ad-creative`, linuxfoundation/lfx-v2-campaign-service#950). The etag is the campaign row's validator
+   * and goes upstream as `If-Match`. Every field is checked by `parseRedditAdCreativeChange`, campaign-service's own rules,
+   * before anything is sent. Behind `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_CREATIVE_UPDATE` (404 while off). The headline
+   * and URLs are never logged.
+   */
+  public async changeRedditAdCreative(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_reddit_ad_creative';
+    if (!canChangeRedditAdCreative()) {
+      next(new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_optimize_controller', path: req.path }));
+      return;
+    }
+    const campaignId = readCampaignId(req, operation, next);
+    if (!campaignId) {
+      return;
+    }
+    const adId = req.params['adId'];
+    if (!isRedditEntityId(adId)) {
+      next(fieldError('adId', 'adId must be a Reddit id: 1-64 letters, digits or underscores', operation, req));
+      return;
+    }
+    const body = readBody<RedditAdCreativeChangeRequest>(req, operation, next);
+    if (!body) {
+      return;
+    }
+    const parsed = parseRedditAdCreativeChange(body);
+    if ('field' in parsed) {
+      next(fieldError(parsed.field, parsed.message, operation, req));
+      return;
+    }
+    const projectSlug = readProject(req);
+    if (!projectSlug) {
+      next(fieldError('project', 'project is required', operation, req));
+      return;
+    }
+    const briefId = readBriefId(body.briefId, operation, req, next);
+    if (!briefId) {
+      return;
+    }
+    const etag = typeof body.etag === 'string' ? body.etag.trim() : '';
+    if (!etag) {
+      next(fieldError('etag', 'etag is required so a concurrent edit cannot be overwritten', operation, req));
+      return;
+    }
+    if (!CAMPAIGN_ETAG_HEADER_PATTERN.test(etag)) {
+      next(fieldError('etag', 'etag must be a valid HTTP header value', operation, req));
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, adId });
+    try {
+      const result = await this.optimizeService.changeRedditAdCreative(req, { projectSlug, briefId, campaignId, adId, change: parsed.change, etag });
+      logger.success(req, operation, startTime, { campaignId, adId, postId: result.post_id, clickUrlChanged: result.click_url_changed });
       res.json(result);
     } catch (error) {
       next(error);
