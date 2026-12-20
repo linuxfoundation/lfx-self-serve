@@ -24,7 +24,9 @@ export function buildConversionPerformanceTable(read: CampaignServiceConversionP
   }
   const code = linkedInCurrencyCode(read.currency);
   return {
-    rows: read.conversion_rules.map(ruleRow),
+    // A rule with no measured figure at all has nothing to report and is not listed (the caption says so);
+    // a rule that reports an explicit 0 is kept.
+    rows: read.conversion_rules.filter(hasMeasuredFigure).map(ruleRow),
     valueLabel: code === null ? 'Value (currency not reported)' : `Value (${code})`,
     windowLabel: linkedInPerformanceWindowLabel(read.window_start, read.window_end),
   };
@@ -44,6 +46,10 @@ function ruleRow(row: CampaignServiceConversionRuleRow): ConversionPerformanceTa
           row.conversion_value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 })
         : NOT_MEASURED,
   };
+}
+
+function hasMeasuredFigure(row: CampaignServiceConversionRuleRow): boolean {
+  return [row.conversions, row.post_click_conversions, row.post_view_conversions, row.conversion_value].some((v) => finite(v) && v >= 0);
 }
 
 function finite(value: unknown): value is number {

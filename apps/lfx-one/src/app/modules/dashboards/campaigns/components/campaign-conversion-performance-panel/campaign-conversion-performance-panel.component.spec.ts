@@ -101,4 +101,21 @@ describe('CampaignConversionPerformancePanelComponent (#7556)', () => {
     expect(el('optimization-conversion-performance-load-c-1')).toBeNull();
     expect(el('optimization-conversion-performance-error-c-1')).toBeNull();
   });
+
+  it('keeps keyboard focus on the button while reading, and moves it to the note when the button is withdrawn', () => {
+    const answer = new Subject<CampaignServiceConversionPerformance>();
+    getCampaignConversionPerformance.mockReturnValue(answer);
+    document.body.appendChild(fixture.nativeElement);
+    const button = el('optimization-conversion-performance-load-c-1') as HTMLButtonElement;
+    button.focus();
+    click();
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(button);
+    answer.error(new HttpErrorResponse({ status: 501 }));
+    fixture.detectChanges();
+    TestBed.tick();
+    expect(document.activeElement).toBe(el('optimization-conversion-performance-unavailable-c-1'));
+    fixture.nativeElement.remove();
+  });
 });

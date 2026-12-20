@@ -52,11 +52,18 @@ describe('buildConversionPerformanceTable (#7556)', () => {
   });
 
   it.each([
-    ['an absent count', { rule_id: '1' }, 'conversions'],
-    ['a negative count', { rule_id: '1', conversions: -1 }, 'conversions'],
-    ['a negative value', { rule_id: '1', conversion_value: -5 }, 'value'],
+    ['an absent count', { rule_id: '1', post_click_conversions: 0 }, 'conversions'],
+    ['a negative count', { rule_id: '1', conversions: -1, post_click_conversions: 0 }, 'conversions'],
+    ['a negative value', { rule_id: '1', conversion_value: -5, conversions: 0 }, 'value'],
   ] as const)('reads %s as not measured, never 0', (_name, row, field) => {
     expect(buildConversionPerformanceTable(read({ conversion_rules: [row] })).rows[0][field]).toBe(NOT_MEASURED);
+  });
+
+  it('leaves out a rule with nothing measured but keeps one that reports an explicit 0', () => {
+    const table = buildConversionPerformanceTable(
+      read({ conversion_rules: [{ rule_id: 'none' }, { rule_id: 'neg', conversions: -1, conversion_value: -2 }, { rule_id: 'zero', conversion_value: 0 }] })
+    );
+    expect(table.rows.map((r) => r.ruleId)).toEqual(['zero']);
   });
 
   it.each([

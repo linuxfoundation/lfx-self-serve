@@ -4,13 +4,16 @@
 <div class="flex flex-col gap-1" [attr.data-testid]="'optimization-conversion-performance-' + campaignId()">
   <div class="flex flex-wrap items-center gap-2">
     @if (canRead() && state().status !== 'unavailable') {
+      <!-- aria-disabled, not disabled, while a read is in flight, so keyboard focus stays on the button; load() ignores the click. -->
       <button
+        #loadButton
         type="button"
         (click)="load()"
-        [disabled]="state().status === 'loading'"
+        [attr.aria-disabled]="state().status === 'loading' ? 'true' : null"
         [attr.aria-busy]="state().status === 'loading' ? 'true' : null"
         [attr.aria-label]="buttonLabel() + ' for ' + campaignName()"
-        class="rounded-md border border-gray-300 bg-white px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+        [class.opacity-50]="state().status === 'loading'"
+        class="rounded-md border border-gray-300 bg-white px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
         [attr.data-testid]="'optimization-conversion-performance-load-' + campaignId()">
         @if (state().status === 'loading') {
           <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
@@ -27,7 +30,9 @@
           >
         }
         @case ('unavailable') {
-          <span class="text-gray-500" [attr.data-testid]="'optimization-conversion-performance-unavailable-' + campaignId()">{{ state().message }}</span>
+          <span #unavailableNote tabindex="-1" class="text-gray-500" [attr.data-testid]="'optimization-conversion-performance-unavailable-' + campaignId()">{{
+            state().message
+          }}</span>
         }
         @case ('ready') {
           <span class="sr-only" [attr.data-testid]="'optimization-conversion-performance-ready-' + campaignId()">{{ readyAnnouncement() }}</span>

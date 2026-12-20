@@ -1,14 +1,14 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, inject, input, linkedSignal, Signal } from '@angular/core';
+import { afterNextRender, Component, computed, ElementRef, inject, Injector, input, linkedSignal, Signal, viewChild } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { CAMPAIGN_CONVERSION_PERFORMANCE_PANEL_IDLE } from '@lfx-one/shared/constants';
 import type { CampaignConversionPerformancePanelState } from '@lfx-one/shared/interfaces';
 import { buildConversionPerformanceTable } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
 import { campaignConversionPerformanceFailureState } from '@shared/utils/campaign-optimize-error.utils';
-import { catchError, map, of, startWith, switchMap } from 'rxjs';
+import { catchError, map, of, startWith, switchMap, tap } from 'rxjs';
 
 /**
  * One LinkedIn campaign's conversions per conversion rule (#7556, lfx-v2-campaign-service#938), beside
@@ -25,6 +25,9 @@ import { catchError, map, of, startWith, switchMap } from 'rxjs';
 })
 export class CampaignConversionPerformancePanelComponent {
   private readonly campaignService = inject(CampaignService);
+  private readonly injector = inject(Injector);
+  private readonly loadButton = viewChild<ElementRef<HTMLButtonElement>>('loadButton');
+  private readonly unavailableNote = viewChild<ElementRef<HTMLElement>>('unavailableNote');
 
   public readonly projectSlug = input.required<string>();
   public readonly briefId = input.required<string>();
@@ -60,6 +63,18 @@ export class CampaignConversionPerformancePanelComponent {
     this.attempts.update((n) => n + 1);
   }
 
+  /**
+   * An `unavailable` answer removes the button. If it still had keyboard focus, focus moves to the note
+   * that replaces it, so a keyboard user keeps their place in the page.
+   */
+  private keepFocusWhenWithdrawn(state: CampaignConversionPerformancePanelState): void {
+    const button = this.loadButton()?.nativeElement;
+    if (state.status !== 'unavailable' || !button || button.ownerDocument.activeElement !== button) {
+      return;
+    }
+    afterNextRender(() => this.unavailableNote()?.nativeElement.focus(), { injector: this.injector });
+  }
+
   private initState(): Signal<CampaignConversionPerformancePanelState> {
     const request = computed(() => ({ projectSlug: this.projectSlug(), briefId: this.briefId(), campaignId: this.campaignId(), attempt: this.attempts() }));
     return toSignal(
@@ -72,6 +87,7 @@ export class CampaignConversionPerformancePanelComponent {
           return this.campaignService.getCampaignConversionPerformance(target.projectSlug, target.briefId, target.campaignId).pipe(
             map((read): CampaignConversionPerformancePanelState => ({ status: 'ready', table: buildConversionPerformanceTable(read), message: '' })),
             catchError((error: unknown) => of(campaignConversionPerformanceFailureState(error))),
+            tap((state) => this.keepFocusWhenWithdrawn(state)),
             startWith<CampaignConversionPerformancePanelState>({ status: 'loading', table: null, message: '' })
           );
         })
