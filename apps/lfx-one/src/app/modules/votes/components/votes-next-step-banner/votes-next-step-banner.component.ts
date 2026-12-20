@@ -85,6 +85,8 @@ export class VotesNextStepBannerComponent {
   private readonly remindMenu = viewChild<MenuComponent>('remindMenu');
   /** The control the panel is aligned against, captured while its click is still being dispatched. */
   private remindTrigger: HTMLElement | null = null;
+  /** The panel last shown, kept after it closes so focus left inside it can still be recognised while it is removed. */
+  private remindPanel: HTMLElement | null = null;
 
   /** Opens or closes the several-votes Remind menu against the clicked trigger; call it synchronously from the click. */
   protected toggleRemindMenu(event: Event): void {
@@ -95,6 +97,7 @@ export class VotesNextStepBannerComponent {
   /** Lines the panel's right edge up with the trigger's, next frame so it doesn't race PrimeNG's own `left` (see `VoteCreateMenuComponent.onShow`). */
   protected onRemindMenuShow(): void {
     this.remindMenuOpen.set(true);
+    this.remindPanel = this.remindMenu()?.overlayElement() ?? null;
     if (!isPlatformBrowser(this.platformId)) return;
     const trigger = this.remindTrigger;
     requestAnimationFrame(() => {
@@ -112,8 +115,18 @@ export class VotesNextStepBannerComponent {
     if (vote) this.extend.emit(vote);
   }
 
+  /**
+   * PrimeNG returns focus to the clicked element, here the button's non-focusable host, so Escape would leave focus on the page. When the
+   * menu closes with focus on the page or still in its own panel, it goes back to the Remind button (as `VotesPageHeaderComponent` does
+   * for Create vote); focus that moved anywhere else stays.
+   */
   protected onRemindMenuHide(): void {
     this.remindMenuOpen.set(false);
+    if (!isPlatformBrowser(this.platformId)) return;
+    const active = document.activeElement;
+    if (!active || active === document.body || this.remindPanel?.contains(active)) {
+      this.remindTrigger?.querySelector<HTMLButtonElement>('button')?.focus();
+    }
   }
 
   private initContainerClass(): Signal<string> {

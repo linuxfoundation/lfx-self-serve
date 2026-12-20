@@ -1548,6 +1548,8 @@ describe('VoteService', () => {
           as_of: '2026-10-09T12:00:00.000Z',
           below_quorum_closing_soon: [],
           closing_soon_awaiting_votes: [],
+          // The index rows carry no counts, so the open vote closing tomorrow is closing soon with unknown counts (#6223).
+          closing_soon_unknown_counts: 1,
           open_turnout: { responses: 0, invited: 0 },
           next_close_time: '2026-10-10T12:00:00Z',
         });
@@ -1696,6 +1698,8 @@ describe('VoteService', () => {
           // Turnout counts every open vote with known counts (viewer-only, fully voted and overdue ones included); next close is the earliest future one.
           expect(summary.open_turnout).toEqual({ responses: 26, invited: 63 });
           expect(summary.next_close_time).toBe(at(HOUR_MS));
+          // 'unknown' closes in the window with no invited count, so the banner must not call the scope all quiet.
+          expect(summary.closing_soon_unknown_counts).toBe(1);
         } finally {
           vi.restoreAllMocks();
         }

@@ -16,6 +16,7 @@ import {
   VOTE_INVITATION_COUNT_REFRESH_MS,
   VOTE_MANAGER_SORT_OPTIONS,
   VOTE_NEXT_STEP_KIND,
+  VOTE_NEXT_STEP_SUMMARY_REFRESH_MS,
   VOTE_SORT_DEFAULT_BY_TAB,
   VOTE_STATUS_COUNT_TRACK_MAX,
   VOTES_MANAGEMENT_LIST_TABS,
@@ -194,6 +195,8 @@ export class VotesDashboardComponent {
   private readonly submittedVoteIds = signal<ReadonlySet<string>>(new Set());
   /** New deadlines of votes extended here (#6223), by uid, applied to the next-step banner until the votes summary agrees. */
   private readonly extendedEndTimes = signal<ReadonlyMap<string, string>>(new Map());
+  /** Votes closed here (#6223), dropped from the next-step banner even while the votes summary still lists them as open; a close is final. */
+  private readonly closedVoteUids = signal<ReadonlySet<string>>(new Set());
   /** The redesigned rows' table, always rendered behind `[hidden]`, which owns the reminder and extend dialogs the banner reuses. */
   private readonly votesTable = viewChild(VotesTableComponent);
 
@@ -345,6 +348,7 @@ export class VotesDashboardComponent {
       });
 
     this.initInvitationCountRefresh();
+    this.initNextStepSummaryRefresh();
   }
 
   protected onManagementVoteStatClick(action: string): void {
@@ -478,6 +482,7 @@ export class VotesDashboardComponent {
   /** votes-table's voteClosed output: the shared refresh, plus refresh$ so the status-tab counts and paginator total
    *  (which fetch$ does not drive in the project and foundation lenses) are re-read. Keeps the current page. */
   protected onVoteClosed(vote?: Vote): void {
+    if (vote?.uid) this.closedVoteUids.update((uids) => new Set(uids).add(vote.uid));
     const scope = this.managementStatusCountsScope();
     // Keyed by the closed vote's own project, not the current selection: a close that finishes after an in-place
     // project switch belongs to the project it started in, whose count drain is the only one that can confirm it.
@@ -606,12 +611,16 @@ export class VotesDashboardComponent {
     return JSON.stringify([...normalizeVoteGroupNames(state.groups)].sort());
   }
 
-  /** Drops extend overrides the votes summary now agrees with: the vote is no longer listed as closing soon, or lists the new deadline. */
+  /**
+   * Drops extend overrides the votes summary now agrees with (it lists the new deadline) or that have passed. A vote missing from the
+   * summary keeps its override: a Group selection that excludes it proves nothing about the index, and an unlisted vote is unaffected.
+   */
   private pruneExtendedEndTimes(summary: VoteSummary): void {
     const times = this.extendedEndTimes();
     if (times.size === 0) return;
+    const nowMs = Date.now();
     const listed = new Map(summary.closing_soon_awaiting_votes.map((vote) => [vote.uid, vote.end_time]));
-    const pending = [...times].filter(([uid, endTime]) => listed.has(uid) && listed.get(uid) !== endTime);
+    const pending = [...times].filter(([uid, endTime]) => listed.get(uid) !== endTime && Date.parse(endTime) > nowMs);
     if (pending.length !== times.size) this.extendedEndTimes.set(new Map(pending));
   }
 
@@ -890,6 +899,28 @@ export class VotesDashboardComponent {
         try {
           this.fetch$.next();
           this.refresh$.next();
+        } finally {
+          this.backgroundRefresh = false;
+        }
+      });
+  }
+
+  /**
+   * Silently re-reads the votes summary behind a vote manager's next-step banner (#6223) every VOTE_NEXT_STEP_SUMMARY_REFRESH_MS, so a
+   * vote that enters the closing-soon window while the page stays open reaches the banner. Browser only; skipped while a read is in flight.
+   */
+  private initNextStepSummaryRefresh(): void {
+    if (!isPlatformBrowser(this.platformId)) return;
+    toObservable(this.managementSummaryScope)
+      .pipe(
+        switchMap((scope) => (scope && this.redesign() ? interval(VOTE_NEXT_STEP_SUMMARY_REFRESH_MS) : EMPTY)),
+        filter(() => !this.managementSummaryLoading()),
+        takeUntilDestroyed()
+      )
+      .subscribe(() => {
+        this.backgroundRefresh = true;
+        try {
+          this.managementSummaryRefresh$.next();
         } finally {
           this.backgroundRefresh = false;
         }
@@ -1347,7 +1378,9 @@ export class VotesDashboardComponent {
       if (!this.isManagementVotesLens() || !this.managesVotesInScope() || this.managementSummaryLoading()) return null;
       if (this.managementSummaryError()) return { kind: VOTE_NEXT_STEP_KIND.SUMMARY_ERROR };
       const summary = this.managementSummary();
-      return summary ? buildVoteManagerNextStep({ summary, nowMs: this.listNowMs(), extendedEndTimes: this.extendedEndTimes() }) : null;
+      return summary
+        ? buildVoteManagerNextStep({ summary, nowMs: this.listNowMs(), extendedEndTimes: this.extendedEndTimes(), closedVoteUids: this.closedVoteUids() })
+        : null;
     });
   }
 

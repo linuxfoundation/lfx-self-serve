@@ -6,7 +6,7 @@ import { Component, NO_ERRORS_SCHEMA, PLATFORM_ID, signal, WritableSignal } from
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
-import { VOTE_NEXT_STEP_KIND, VOTE_STATUS_COUNT_TRACK_MAX } from '@lfx-one/shared/constants';
+import { VOTE_NEXT_STEP_KIND, VOTE_NEXT_STEP_SUMMARY_REFRESH_MS, VOTE_STATUS_COUNT_TRACK_MAX } from '@lfx-one/shared/constants';
 import { PollStatus, PollType, VoteResponseStatus, VoteSort } from '@lfx-one/shared/enums';
 import { Committee, Lens, ProjectContext, Vote, VoteAwaitingVotesSummary, VoteNextStep, VoteSummary } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
@@ -39,6 +39,7 @@ const managerSummary = (overrides: Partial<VoteSummary> = {}): VoteSummary => ({
   as_of: new Date(NOW).toISOString(),
   below_quorum_closing_soon: [],
   closing_soon_awaiting_votes: [],
+  closing_soon_unknown_counts: 0,
   open_turnout: { responses: 6, invited: 10 },
   next_close_time: new Date(NOW + 2 * DAY_MS).toISOString(),
   ...overrides,
@@ -518,11 +519,36 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       // The refreshed summary still lags with the old deadline; the override keeps the vote out.
       expect(closingUids()).toEqual(['other']);
 
+      // A summary that omits the vote (e.g. a Group selection that excludes it) proves nothing: the override stays.
       voteService['getVotesSummaryByProject'] = vi.fn(() => of(managerSummary({ closing_soon_awaiting_votes: [listed[1]] })));
       call('retryManagementSummary');
       await settle();
-      expect(read<ReadonlyMap<string, string>>('extendedEndTimes').size).toBe(0);
+      expect(read<ReadonlyMap<string, string>>('extendedEndTimes').size).toBe(1);
       expect(closingUids()).toEqual(['other']);
+
+      voteService['getVotesSummaryByProject'] = vi.fn(() => of(managerSummary({ closing_soon_awaiting_votes: listed })));
+      call('retryManagementSummary');
+      await settle();
+      expect(closingUids()).toEqual(['other']);
+
+      // Once the summary lists the new deadline it agrees, and the override is dropped.
+      const caughtUp = { ...listed[0], end_time: vote('extended', 10).end_time };
+      voteService['getVotesSummaryByProject'] = vi.fn(() => of(managerSummary({ closing_soon_awaiting_votes: [caughtUp, listed[1]] })));
+      call('retryManagementSummary');
+      await settle();
+      expect(read<ReadonlyMap<string, string>>('extendedEndTimes').size).toBe(0);
+    });
+
+    it('drops a vote closed here from the banner while the summary still lists it as open (#6223)', async () => {
+      canWrite.set(true);
+      const listed = [awaiting('closing', 1), awaiting('other', 2)];
+      voteService['getVotesSummaryByProject'] = vi.fn(() => of(managerSummary({ closing_soon_awaiting_votes: listed })));
+      await management();
+
+      call('onVoteClosed', vote('closing', 1, { status: PollStatus.ENDED }));
+      await settle();
+      const step = read<VoteNextStep | null>('nextStep');
+      expect(step?.kind === VOTE_NEXT_STEP_KIND.CLOSING_SOON && step.votes.map((entry) => entry.uid)).toEqual(['other']);
     });
 
     it('leaves the legacy summary request unchanged for every viewer (#6223)', async () => {
@@ -553,6 +579,35 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
 
       call('clearRedesignFilters');
       expect(read<string | null>('redesignEmptyState')).toBeNull();
+    });
+  });
+
+  describe('state, manager summary refresh (#6223)', () => {
+    beforeEach(async () => {
+      TestBed.overrideProvider(PLATFORM_ID, { useValue: 'browser' });
+      await setup({ stateOnly: STATE_ONLY });
+    });
+
+    it('silently re-reads the summary on a timer so a vote entering the window reaches the banner', async () => {
+      canWrite.set(true);
+      await management();
+      const summaryCalls = vi.mocked(voteService['getVotesSummaryByProject'] as ReturnType<typeof vi.fn>);
+      const before = summaryCalls.mock.calls.length;
+      expect(read<VoteNextStep | null>('nextStep')?.kind).toBe(VOTE_NEXT_STEP_KIND.ALL_QUIET);
+
+      summaryCalls.mockImplementation(() => of(managerSummary({ closing_soon_awaiting_votes: [awaiting('entered', 2)] })));
+      await vi.advanceTimersByTimeAsync(VOTE_NEXT_STEP_SUMMARY_REFRESH_MS);
+      await settle();
+
+      expect(summaryCalls.mock.calls.length).toBe(before + 1);
+      expect(read<boolean>('managementSummaryLoading')).toBe(false);
+      expect(read<VoteNextStep | null>('nextStep')?.kind).toBe(VOTE_NEXT_STEP_KIND.CLOSING_SOON);
+    });
+
+    it('does not poll the summary for a viewer who cannot manage votes', async () => {
+      await management();
+      await vi.advanceTimersByTimeAsync(2 * VOTE_NEXT_STEP_SUMMARY_REFRESH_MS);
+      expect(voteService['getVotesSummaryByProject']).not.toHaveBeenCalled();
     });
   });
 

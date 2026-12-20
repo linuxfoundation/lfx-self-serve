@@ -46,6 +46,11 @@ export interface VoteSummary {
    * invited voters who haven't voted (#6223), closing soonest first. Only votes the caller can manage (per-vote writer access) are listed.
    */
   closing_soon_awaiting_votes: VoteAwaitingVotesSummary[];
+  /**
+   * Open votes that close within the same window but whose participation counts are unknown (counting, unavailable or count only),
+   * so they may still miss voters (#6223). An anonymous count, not writer-filtered; the banner never claims all quiet while it is above 0.
+   */
+  closing_soon_unknown_counts: number;
   /** Responses and invited voters summed over the open votes in scope with known counts (#6223), for the average turnout. */
   open_turnout: VoteTurnoutTotals;
   /** Earliest deadline after `as_of` among the open votes in scope (#6223), or null when none has one. */
@@ -94,6 +99,8 @@ export interface VoteTurnoutTotals {
 export interface VoteSummaryAttention<T extends Vote = Vote> {
   /** Open votes closing within `VOTE_DEADLINE_SOON_DAYS` with known counts and at least one invited voter who hasn't voted, soonest first */
   closingSoonCandidates: T[];
+  /** Open votes in the same window whose counts are unknown */
+  closingSoonUnknownCounts: number;
   /** Turnout over open votes with known counts against a positive electorate */
   openTurnout: VoteTurnoutTotals;
   /** Earliest future deadline among open votes, as indexed */
@@ -186,6 +193,8 @@ export interface VoteManagerNextStepInput {
   nowMs: number;
   /** New deadlines of votes extended on this page, by uid, applied until the summary catches up */
   extendedEndTimes: ReadonlyMap<string, string>;
+  /** Votes closed on this page, dropped from the banner even while the summary still lists them as open */
+  closedVoteUids: ReadonlySet<string>;
 }
 
 /** Input of `buildVoteMeNextStep` (#6223); every list comes from the same scope as the tab counts. */

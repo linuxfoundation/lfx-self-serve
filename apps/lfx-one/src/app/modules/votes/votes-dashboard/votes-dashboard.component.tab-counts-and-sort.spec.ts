@@ -94,6 +94,7 @@ describe('VotesDashboardComponent personal summary', () => {
                 as_of: new Date(NOW).toISOString(),
                 below_quorum_closing_soon: [],
                 closing_soon_awaiting_votes: [],
+                closing_soon_unknown_counts: 0,
                 open_turnout: { responses: 0, invited: 0 },
                 next_close_time: null,
               })

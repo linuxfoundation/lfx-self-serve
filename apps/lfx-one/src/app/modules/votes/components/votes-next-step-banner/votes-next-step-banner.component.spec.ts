@@ -165,6 +165,27 @@ describe('VotesNextStepBannerComponent (#6223)', () => {
       expect(trigger.querySelector('button')?.getAttribute('aria-expanded')).toBe('false');
     });
 
+    it('returns focus to the Remind button when the menu closes with focus on the page, and leaves focus that moved elsewhere', async () => {
+      await render(closingSoon([entry('a', 'Vote A', HOUR, 1, 4), entry('b', 'Vote B', 2 * HOUR, 1, 4)]));
+      vi.spyOn(fixture.componentInstance['remindMenu']()!, 'toggle').mockImplementation(() => undefined);
+      const button = el('votes-next-step-remind')!.querySelector('button')!;
+      el('votes-next-step-remind')!.click();
+
+      (document.activeElement as HTMLElement | null)?.blur();
+      fixture.componentInstance['onRemindMenuHide']();
+      expect(document.activeElement).toBe(button);
+
+      const elsewhere = document.createElement('input');
+      document.body.appendChild(elsewhere);
+      try {
+        elsewhere.focus();
+        fixture.componentInstance['onRemindMenuHide']();
+        expect(document.activeElement).toBe(elsewhere);
+      } finally {
+        elsewhere.remove();
+      }
+    });
+
     it('joins exactly two names with "and"', async () => {
       await render(closingSoon([entry('a', 'Vote A', HOUR, 1, 4), entry('b', 'Vote B', 2 * HOUR, 1, 4)]));
       expect(text('votes-next-step-detail')).toBe("Vote A and Vote B · 6 voters haven't voted");

@@ -314,7 +314,8 @@ export class VoteService {
    * the snapshot (`isVoteBelowQuorumClosingSoon`, the rule the list's amber rows use). `closing_soon_awaiting_votes` (#6223) lists open
    * votes of every type that close within that window and still miss voters (`collectVoteSummaryAttention`). Only votes the caller can
    * manage are named: one batched writer check runs on the union of both lists' candidates, skipped when there are none; a failed check
-   * counts as no access. `open_turnout` and `next_close_time` are anonymous aggregates over every open vote in scope.
+   * counts as no access. `closing_soon_unknown_counts`, `open_turnout` and `next_close_time` are anonymous aggregates over every open
+   * vote in scope.
    */
   public async getVotesSummary(req: Request, parent: string, groups: readonly string[] = []): Promise<VoteSummary> {
     const { filters, filtersOr } = buildVoteGroupFilterClauses(groups);
@@ -365,6 +366,7 @@ export class VoteService {
       as_of: new Date(nowMs).toISOString(),
       below_quorum_closing_soon: belowQuorum,
       closing_soon_awaiting_votes: closingSoonAwaiting,
+      closing_soon_unknown_counts: attention.closingSoonUnknownCounts,
       open_turnout: attention.openTurnout,
       next_close_time: attention.nextCloseTime,
     };
