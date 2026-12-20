@@ -1032,6 +1032,15 @@ export function canSetRedditLeadGeneration(): boolean {
 }
 
 /**
+ * Whether a Reddit create with per-ad-group budgets may bid a manual CPM (awareness) or CPV15 (15-second video views) bid
+ * (#7562, cs#943): the campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_MANUAL_CPM_CPV`, which follows
+ * campaign-service's `REDDIT_MANUAL_CPM_CPV_ENABLED`.
+ */
+export function canSetRedditManualCpmCpv(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditManualCpmCpv);
+}
+
+/**
  * Whether a Google create may reference uploaded images by asset id.
  *
  * Needs the campaign-service create path to serve the create AND the Google-assets flag. Unlike its
@@ -1846,6 +1855,7 @@ export class CampaignServiceClient {
         redditAdGroupBudgetsEnabled: canSetRedditAdGroupBudgets(),
         redditSpendCapEnabled: canSetRedditSpendCap(),
         redditLeadGenerationEnabled: canSetRedditLeadGeneration(),
+        redditManualCpmCpvEnabled: canSetRedditManualCpmCpv(),
         googleAssetUploadEnabled: canUseGoogleCreativeAssets(),
         metaCreativeEnabled: cutoverOwnsCreate(),
         metaAssetUploadEnabled: canUseMetaCreativeAssets(),
@@ -1988,6 +1998,7 @@ export class CampaignServiceClient {
       redditAdGroupBudgetsEnabled: canSetRedditAdGroupBudgets(),
       redditSpendCapEnabled: canSetRedditSpendCap(),
       redditLeadGenerationEnabled: canSetRedditLeadGeneration(),
+      redditManualCpmCpvEnabled: canSetRedditManualCpmCpv(),
       googleAssetUploadEnabled: canUseGoogleCreativeAssets(),
       metaCreativeEnabled: cutoverOwnsCreate(),
       metaAssetUploadEnabled: canUseMetaCreativeAssets(),

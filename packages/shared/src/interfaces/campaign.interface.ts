@@ -58,6 +58,7 @@ import type {
   REDDIT_LANGUAGES,
   REDDIT_PLACEMENTS,
   REDDIT_BID_STRATEGIES,
+  REDDIT_MANUAL_BID_TYPES,
   REDDIT_SELECTABLE_OBJECTIVES,
   REDDIT_VIDEO_GOALS,
   TWITTER_GOAL_WEBSITE_CONVERSIONS,
@@ -537,6 +538,20 @@ export type RedditBidStrategy = (typeof REDDIT_BID_STRATEGIES)[number];
 export interface RedditBidStrategyDraft {
   strategy: RedditBidStrategy | null;
   amount: number | null;
+}
+
+/** The bid type a Reddit manual bid is in (`reddit.ManualBidSupported`, lfx-v2-campaign-service#943) — see `REDDIT_MANUAL_BID_TYPES`. */
+export type RedditManualBidType = (typeof REDDIT_MANUAL_BID_TYPES)[number];
+
+/** What the Reddit Bidding control's manual bid depends on (#7562). */
+export interface RedditManualBidInput {
+  objective: RedditObjective;
+  /** The video goal the create sends, or `null` when it sends none. */
+  videoGoal: RedditVideoGoal | null;
+  /** Whether the create sends per-ad-group budgets (`redditAdGroupBudgetsField`), turning campaign budget optimization off. */
+  adGroupBudgets: boolean;
+  /** `CampaignListResult.redditManualCpmCpvEnabled`: `null` until a read has answered. */
+  enabled: boolean | null;
 }
 
 /** What `redditBidStrategyRefusal` and `redditBiddingWithStrategy` read: the strategy draft and what it depends on. */
@@ -1095,6 +1110,8 @@ export interface RedditCreateConfigCapabilities {
   spendCap: boolean;
   /** cs#946: `redditConfig.objective` `lead_generation` (#7563). */
   leadGeneration: boolean;
+  /** cs#943: a manual CPM (awareness) or CPV15 (15-second video views) bid with per-ad-group budgets (#7562). */
+  manualCpmCpv: boolean;
 }
 
 /** The three inputs needed to author a promoted post, once a creator has decided to author one. */
@@ -12008,6 +12025,13 @@ export interface CampaignListResult {
    */
   redditLeadGenerationEnabled?: boolean;
   /**
+   * Whether a Reddit create with per-ad-group budgets may bid a manual CPM (awareness) or CPV15 (15-second video views)
+   * bid (#7562): the campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_MANUAL_CPM_CPV`, which follows
+   * campaign-service's `REDDIT_MANUAL_CPM_CPV_ENABLED` (lfx-v2-campaign-service#943). Optional, so a BFF that predates it
+   * reads as unanswered.
+   */
+  redditManualCpmCpvEnabled?: boolean;
+  /**
    * Whether a Reddit create that authors its post makes one ad per variant (#6108 row 6): the campaign-service create path
    * AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_PER_VARIANT`, which follows campaign-service's own
    * `REDDIT_AD_PER_VARIANT_ENABLED`. On, the variants' headlines may be edited and the create route holds them to
@@ -12757,6 +12781,27 @@ export interface CampaignBiddingContext {
   dailyBudget?: number | null;
   /** Why the config's other choices take automatic bidding only (a LinkedIn lead gen create), or absent when manual can be sent. */
   manualRefusal?: string;
+  /**
+   * The manual bid's kind when the config's other choices make it something other than a max CPC (Reddit's CPM and CPV15
+   * bids, #7562), or absent for a max CPC. Present, the objective is already settled, and the kind's range applies.
+   */
+  manualBid?: CampaignManualBidKind;
+}
+
+/** A manual bid other than a max CPC (Reddit's CPM and CPV15 bids, #7562): how it reads and the range its platform documents. */
+export interface CampaignManualBidKind {
+  /** The bid in a sentence, lower case: `CPM bid`. */
+  noun: string;
+  /** The Manual option's label. */
+  manualLabel: string;
+  /** The amount field's label. */
+  amountLabel: string;
+  /** What Manual creates. */
+  manualDescription: string;
+  /** The limits line under the amount. */
+  limitText: string;
+  /** The documented range, inclusive, with how a message names it, or `null` when the platform's own rule is the only one. */
+  range: { min: number; max: number; text: string } | null;
 }
 
 /** What one platform accepts as a manual bid, and how the control describes it. */
@@ -12797,6 +12842,12 @@ export interface CampaignBiddingControlView {
   error: string | null;
   /** What Manual creates, when the platform's other choices change it from `CampaignBiddingPlatformRule.manualDescription`. */
   manualDescription?: string;
+  /** The Manual option's label, when it is not `Manual max CPC bid` (#7562). */
+  manualLabel?: string;
+  /** The amount field's label, when it is not the max CPC bid's (#7562). */
+  amountLabel?: string;
+  /** The limits line, when the platform's other choices change it from `CampaignBiddingPlatformRule.limitText` (#7562). */
+  limitText?: string;
 }
 
 // ---------------------------------------------------------------------------

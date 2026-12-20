@@ -657,6 +657,19 @@ export enum ServerFeatureFlag {
   CampaignServiceRedditLeadGeneration = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_LEAD_GENERATION',
 
   /**
+   * Reddit manual CPM and CPV15 bids (#7562, linuxfoundation/lfx-v2-campaign-service#943): with `redditConfig.adGroupBudgets`,
+   * a `bidding` of `{strategy: "manual", bidAmount}` on the awareness objective (CPM, 3.50 to 100) or on video_views with
+   * `videoGoal` VIDEO_VIEW_15S (CPV15), beside the max CPC on traffic.
+   *
+   * CAPABILITY flag of the Bidding kind: REQUIRES campaign-service DEPLOYED with `REDDIT_MANUAL_CPM_CPV_ENABLED` on, since
+   * campaign-service refuses such a bid with a 400 otherwise, and is only meaningful on the campaign-service create path
+   * (`cutoverOwnsCreate`). Off (the default), the Bidding control offers manual on Traffic only and the create route refuses
+   * a manual bid on any other objective with campaign-service's own 400, never dropping it. A request field only, so
+   * flipping it back strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceRedditManualCpmCpv = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_MANUAL_CPM_CPV',
+
+  /**
    * Offers a stored-image LIBRARY in each Google creative image slot — upload an image into the
    * brief's library, or pick a stored one that fits the slot — sent as `{ imageAssetId }` entries in
    * the slot's own array beside any pasted image URLs (`demandGenCreative.logoImages`,

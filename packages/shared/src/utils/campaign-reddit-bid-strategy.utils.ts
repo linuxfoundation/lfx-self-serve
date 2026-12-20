@@ -1,15 +1,31 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { CAMPAIGN_BIDDING_MAX_BID, CAMPAIGN_BIDDING_MICRO_SCALE, REDDIT_BID_STRATEGIES, REDDIT_BID_STRATEGY_OBJECTIVES } from '../constants/campaign.constants';
+import {
+  CAMPAIGN_BIDDING_MAX_BID,
+  CAMPAIGN_BIDDING_MICRO_SCALE,
+  CAMPAIGN_BIDDING_RULES,
+  REDDIT_BID_STRATEGIES,
+  REDDIT_BID_STRATEGY_OBJECTIVES,
+  REDDIT_MANUAL_BID_KINDS,
+  REDDIT_MANUAL_BID_LIMIT_TEXT,
+  REDDIT_MANUAL_CPM_MAX_BID,
+  REDDIT_MANUAL_CPM_MIN_BID,
+} from '../constants/campaign.constants';
 import type {
   CampaignBiddingConfig,
+  CampaignBiddingContext,
+  CampaignBiddingControlView,
   RedditBidStrategy,
   RedditBidStrategyDraft,
   RedditBidStrategyInput,
   RedditBiddingConfig,
   RedditConfigRefusal,
+  RedditManualBidInput,
+  RedditManualBidType,
 } from '../interfaces/campaign.interface';
+import { foldKey } from './campaign-linkedin-config.utils';
+import { goTrimSpace } from './campaign-linkedin.utils';
 
 /**
  * Reddit target cost and cost cap on create (D11): `redditConfig.bidding.strategy` `targetCost` (Reddit TARGET_CPX) or
@@ -100,4 +116,142 @@ export function redditBidStrategyFromDraft(value: unknown): RedditBidStrategyDra
     strategy: (REDDIT_BID_STRATEGIES as readonly unknown[]).includes(strategy) ? (strategy as RedditBidStrategy) : null,
     amount: typeof amount === 'number' && Number.isFinite(amount) ? amount : null,
   };
+}
+
+// === Manual CPM and CPV15 bids with per-ad-group budgets (#7562, lfx-v2-campaign-service#943) ===
+
+/**
+ * The bid type a Reddit manual bid is in, or `null` when the create cannot carry one (`reddit.ManualBidSupported`): CPC
+ * on Traffic whatever the budgets; with per-ad-group budgets (`adGroupBudgets`, campaign budget optimization off) also
+ * CPM on Awareness and CPV15 on Video Views with the 15-second goal, since Reddit's MANUAL_BIDDING is an ad-group
+ * strategy. Read as campaign-service reads it: no objective is Conversions, the objective is matched exactly, and the
+ * video goal trimmed and upper-cased.
+ */
+export function redditManualBidType(objective: string, videoGoal: string, adGroupBudgets: boolean): RedditManualBidType | null {
+  const effective = objective === '' ? CAMPAIGN_BIDDING_RULES['reddit-ads'].defaultObjective : objective;
+  if (effective === 'traffic') return 'CPC';
+  if (!adGroupBudgets) return null;
+  if (effective === 'awareness') return 'CPM';
+  if (effective === 'video_views' && goTrimSpace(videoGoal).toUpperCase() === 'VIDEO_VIEW_15S') return 'CPV15';
+  return null;
+}
+
+/**
+ * The Reddit Bidding control's context. While manual CPM and CPV bids are offered (an explicit yes from
+ * `CampaignListResult.redditManualCpmCpvEnabled`), a CPM or CPV15 bid carries its kind, and a create that can carry no
+ * manual bid says what it needs. Otherwise, and for a max CPC on Traffic, the objective alone, so the max CPC rule stands.
+ */
+export function redditManualBidContext(input: RedditManualBidInput): CampaignBiddingContext {
+  const { objective } = input;
+  if (input.enabled !== true) return { objective };
+  const type = redditManualBidType(objective, input.videoGoal ?? '', input.adGroupBudgets);
+  if (type === 'CPC') return { objective };
+  if (type !== null) return { objective, manualBid: REDDIT_MANUAL_BID_KINDS[type] };
+  return { objective, manualRefusal: redditManualBidUnavailable(input) };
+}
+
+/** Why the create takes no manual bid while CPM and CPV bids are offered, naming what is missing. */
+function redditManualBidUnavailable(input: RedditManualBidInput): string {
+  const fifteenSecond = input.videoGoal === 'VIDEO_VIEW_15S';
+  if (input.objective === 'awareness' || (input.objective === 'video_views' && fifteenSecond)) {
+    return 'A manual bid on this objective needs per-ad-group budgets. Turn them on, or choose Automatic.';
+  }
+  if (input.objective === 'video_views') {
+    return input.adGroupBudgets
+      ? 'A manual bid on Video Views needs the 15-second view goal. Choose it, or choose Automatic.'
+      : 'A manual bid on Video Views needs the 15-second view goal and per-ad-group budgets. Choose them, or choose Automatic.';
+  }
+  return 'Manual bidding on Reddit needs the Traffic objective, or, with per-ad-group budgets, Awareness or Video Views with the 15-second goal. Choose one, or use Automatic.';
+}
+
+/** The Reddit Bidding control's view: a CPM or CPV15 bid's own wording, or, while those are offered, the wider limits line. */
+export function redditBiddingView(view: CampaignBiddingControlView, context: CampaignBiddingContext, enabled: boolean | null): CampaignBiddingControlView {
+  const kind = context.manualBid;
+  if (kind) {
+    return { ...view, manualLabel: kind.manualLabel, amountLabel: kind.amountLabel, manualDescription: kind.manualDescription, limitText: kind.limitText };
+  }
+  return enabled === true ? { ...view, limitText: REDDIT_MANUAL_BID_LIMIT_TEXT } : view;
+}
+
+/** Whether `amount` passes campaign-service's own bid checks (`resolveBidding`), which run before the bid type's. */
+function sendableManualAmount(amount: unknown): amount is number {
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0 || amount > CAMPAIGN_BIDDING_MAX_BID) return false;
+  const scaled = Math.round(amount * CAMPAIGN_BIDDING_MICRO_SCALE);
+  return Number.isSafeInteger(scaled) && scaled / CAMPAIGN_BIDDING_MICRO_SCALE === amount;
+}
+
+/**
+ * `config`'s keys in the order campaign-service decodes them: it re-encodes the stored config with Go's `json.Marshal`
+ * (`marshalAny`), which sorts map keys by their bytes, so a later spelling of the same field wins in that order, not in
+ * the order the request sent them. Code point order is UTF-8 byte order.
+ */
+function goKeyOrder(config: Record<string, unknown>): string[] {
+  const points = (key: string): number[] => Array.from(key, (char) => char.codePointAt(0) ?? 0);
+  return Object.keys(config).sort((a, b) => {
+    const [x, y] = [points(a), points(b)];
+    for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i] - y[i];
+    return x.length - y.length;
+  });
+}
+
+/** The text `encoding/json` decodes into a Go string field: the last case-insensitive match holding text, else `''`. */
+function goStringField(config: Record<string, unknown>, name: string): string {
+  let value = '';
+  for (const key of goKeyOrder(config)) if (foldKey(key) === foldKey(name) && typeof config[key] === 'string') value = config[key] as string;
+  return value;
+}
+
+/** Whether `encoding/json` leaves a Go pointer field set: the last case-insensitive match is anything but `null`. */
+function goPointerSet(config: Record<string, unknown>, name: string): boolean {
+  let set = false;
+  for (const key of goKeyOrder(config)) if (foldKey(key) === foldKey(name)) set = config[key] !== null && config[key] !== undefined;
+  return set;
+}
+
+/** Whether `record` spells one of `names` in another letter case, which campaign-service's `checkBiddingShape` refuses first. */
+function hasCaseVariant(record: Record<string, unknown>, names: readonly string[]): boolean {
+  return Object.keys(record).some((key) => !names.includes(key) && names.some((name) => foldKey(name) === foldKey(key)));
+}
+
+/**
+ * The create route's check of a manual bid's bid type (`redditBidPlan`, cs#943), or `null`. Only a `manual` bid whose
+ * amount passes campaign-service's own amount checks (those are its 400) and that is not a max CPC on Traffic: refused
+ * while this deployment cannot send a CPM or CPV15 bid (`enabled`), with campaign-service's own CPC-only sentence; then
+ * without `adGroupBudgets`, on VIDEO_VIEW_6S or any other objective; then a CPM bid outside 3.50 to 100. `bidding`,
+ * `strategy` and `bidAmount` must be spelled exactly: campaign-service's `checkBiddingShape` refuses any other spelling
+ * first, so such a request is left to it. The other fields are read as it decodes them: any letter case, the last
+ * spelling in Go's key order.
+ */
+export function redditManualBidConfigRefusal(raw: unknown, enabled: boolean): RedditConfigRefusal | null {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const config = raw as Record<string, unknown>;
+  if (hasCaseVariant(config, ['bidding'])) return null;
+  const bidding: unknown = config['bidding'];
+  if (bidding === null || typeof bidding !== 'object' || Array.isArray(bidding)) return null;
+  if (hasCaseVariant(bidding as Record<string, unknown>, ['strategy', 'bidAmount'])) return null;
+  const { strategy, bidAmount } = bidding as Record<string, unknown>;
+  if (strategy !== 'manual' || !sendableManualAmount(bidAmount)) return null;
+  const objective = goStringField(config, 'objective');
+  if (redditManualBidType(objective, '', false) === 'CPC') return null;
+  if (!enabled) {
+    return {
+      field: BIDDING_FIELD,
+      message: 'manual bidding sets a cost-per-click bid, which needs objective "traffic"; use automatic bidding for this objective',
+    };
+  }
+  const type = redditManualBidType(objective, goStringField(config, 'videoGoal'), goPointerSet(config, 'adGroupBudgets'));
+  if (type === null) {
+    return {
+      field: BIDDING_FIELD,
+      message:
+        'manual bidding needs objective "traffic" (cost per click), or, with adGroupBudgets, objective "awareness" (cost per thousand impressions) or "video_views" with videoGoal VIDEO_VIEW_15S (cost per 15-second view); use automatic bidding for this objective',
+    };
+  }
+  if (type === 'CPM' && (bidAmount < REDDIT_MANUAL_CPM_MIN_BID || bidAmount > REDDIT_MANUAL_CPM_MAX_BID)) {
+    return {
+      field: BIDDING_FIELD,
+      message: 'a manual cost-per-thousand-impressions bid must be between 3.50 and 100 in the account currency (Reddit documents $3.50 to $100)',
+    };
+  }
+  return null;
 }

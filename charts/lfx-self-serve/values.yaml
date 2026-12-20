@@ -942,6 +942,16 @@ environment:
   LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_LEAD_GENERATION:
     value:
 
+  # Reddit manual CPM and CPV15 bids (#7562, linuxfoundation/lfx-v2-campaign-service#943): with per-ad-group budgets
+  # (`redditConfig.adGroupBudgets`), offers a manual bid on Awareness (CPM, 3.50 to 100 per 1,000 impressions) and on
+  # Video Views with the 15-second goal (CPV15, per 15-second view), beside the max CPC on Traffic.
+  #
+  # A CAPABILITY flag of the Bidding kind: REQUIRES campaign-service DEPLOYED with `REDDIT_MANUAL_CPM_CPV_ENABLED` on, and
+  # the create pipeline on. Off (the default), manual stays Traffic only and the create route refuses a manual bid on any
+  # other objective with campaign-service's own 400. Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_MANUAL_CPM_CPV:
+    value:
+
   # Reddit pixel list (#6108 row 5, linuxfoundation/lfx-v2-campaign-service#549): serves `GET /api/campaigns/reddit/pixels`,
   # the conversion pixels on the shared Reddit ad account, for a picker that fills the existing
   # `redditConfig.conversionPixelId` (still gated by LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CONVERSION_PIXEL's create path).

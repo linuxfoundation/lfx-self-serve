@@ -3,7 +3,7 @@
 
 import type { RedditConfigRefusal, RedditCreateConfigCapabilities } from '../interfaces/campaign.interface';
 import { redditAdPerVariantRefusal } from './campaign-reddit-ad-variants.utils';
-import { redditBidStrategyConfigRefusal } from './campaign-reddit-bid-strategy.utils';
+import { redditBidStrategyConfigRefusal, redditManualBidConfigRefusal } from './campaign-reddit-bid-strategy.utils';
 import { redditConversionEventRefusal } from './campaign-reddit-conversion-event.utils';
 import { redditCustomAudiencesRefusal } from './campaign-reddit-custom-audiences.utils';
 import { redditBudgetTypeRefusal, redditPlacementsRefusal } from './campaign-reddit-delivery.utils';
@@ -78,10 +78,11 @@ function redditConversionPixelRefusal(raw: unknown, enabled: boolean): RedditCon
  * Why the create route refuses `redditConfig`, or `null` (#6108 rows 1-3 and 5-9, plus the older bidding, uploaded image
  * and per-campaign pixel checks): each feature refused, never dropped, while this deployment cannot send it, and held to
  * campaign-service's rules, in its PreflightCreate order (internal/dispatch/reddit_asset.go): the bidding gate and the
- * negative keywords' shape (cs#901) among the raw shape checks; then bidding's target cost or cost cap, the conversion
- * event, the attribution window (#7477), the traffic goal (#7560), the lead generation objective's gate (cs#946), the
- * display URL (#7477), the third-party trackers (D14), custom audiences, exclusions, sub-country geo and its exclusions
- * (D12), the negative keywords' rules (cs#901), placements, comments (#7477),
+ * negative keywords' shape (cs#901) among the raw shape checks; then bidding's target cost or cost cap and a manual
+ * bid's type (CPM and CPV15 with per-ad-group budgets, cs#943), the conversion event, the attribution window (#7477), the
+ * traffic goal (#7560), the lead generation objective's gate (cs#946), the display URL (#7477), the third-party trackers
+ * (D14), custom audiences, exclusions, sub-country geo and its exclusions (D12), the negative keywords' rules (cs#901),
+ * placements, comments (#7477),
  * gender/languages/dayparting, budget type, the per-ad-group budgets and spend cap (cs#902), video, carousel, uploaded
  * image, and one ad per variant. The pixel comes last: campaign-service does not pre-check it. The first refusal wins.
  * The older features each check their own shape where their rules run, not in campaign-service's shape pass, so a create
@@ -97,6 +98,7 @@ export function redditCreateConfigRefusal(platforms: readonly unknown[], raw: un
     redditBiddingRefusal(raw, can.bidding) ??
     redditNegativeKeywordsShapeRefusal(raw) ??
     redditBidStrategyConfigRefusal(raw, can.bidStrategies) ??
+    redditManualBidConfigRefusal(raw, can.manualCpmCpv) ??
     redditConversionEventRefusal(raw, can.conversionEvent) ??
     redditAttributionWindowRefusal(raw, can.attributionWindow) ??
     redditTrafficGoalRefusal(raw, can.trafficGoal) ??
