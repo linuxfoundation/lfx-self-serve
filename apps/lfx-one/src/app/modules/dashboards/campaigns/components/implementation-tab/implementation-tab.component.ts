@@ -1486,11 +1486,14 @@ export class ImplementationTabComponent implements OnInit {
   public readonly redditAllowCommentsEnabled = input<boolean | null>(null);
   public readonly redditDisplayUrlEnabled = input<boolean | null>(null);
   public readonly redditAttributionWindowEnabled = input<boolean | null>(null);
-  /** All three, as the post option rules read them: only an explicit yes counts. */
+  /** Whether a Reddit traffic create may carry a traffic goal (`CampaignListResult.redditTrafficGoalEnabled`, #7560); `null` as above. */
+  public readonly redditTrafficGoalEnabled = input<boolean | null>(null);
+  /** All four, as the post option rules read them: only an explicit yes counts. */
   protected readonly redditPostOptionsCapabilities = computed<RedditPostOptionsCapabilities>(() => ({
     allowComments: this.redditAllowCommentsEnabled(),
     displayUrl: this.redditDisplayUrlEnabled(),
     attributionWindow: this.redditAttributionWindowEnabled(),
+    trafficGoal: this.redditTrafficGoalEnabled(),
   }));
   /**
    * Whether a Reddit create may carry third-party trackers (`CampaignListResult.redditEventTrackersEnabled`, D14) and
@@ -3186,9 +3189,9 @@ export class ImplementationTabComponent implements OnInit {
   );
   /** The Reddit budget type, placements, devices and expansion (#6108 row 5), kept whatever the capabilities say; only the request is gated. */
   protected readonly redditDelivery = signal<RedditDeliveryDraft>(redditBriefReset().delivery);
-  /** The Reddit comments, display URL and attribution window (#7477), kept whatever the capabilities say; only the request is gated. */
+  /** The Reddit comments, display URL, attribution window (#7477) and traffic goal (#7560), kept whatever the capabilities say; only the request is gated. */
   protected readonly redditPostOptions = signal<RedditPostOptionsDraft>(redditBriefReset().postOptions);
-  /** Which post options are offered: comments and the display URL for an authored post, the window for conversions. */
+  /** Which post options are offered: comments and the display URL for an authored post, the window for conversions, the goal for traffic. */
   protected readonly redditPostOptionsOffered = computed<RedditPostOptionsOffered>(() =>
     redditPostOptionsOffered(this.redditPostOptionsCapabilities(), { postUrl: this.redditPostUrl(), objective: this.redditObjective() })
   );
@@ -10672,7 +10675,7 @@ export class ImplementationTabComponent implements OnInit {
               ...redditDemographicsField(this.redditDemographics(), this.redditDemographicsEnabled()),
               // Only what differs from campaign-service's default, and nothing a capability does not confirm (#6108 row 5).
               ...redditDeliveryField(this.redditDelivery(), this.redditDeliveryCapabilities()),
-              // The comments, display URL and attribution window, each offered and other than its default (#7477).
+              // The comments, display URL, attribution window (#7477) and traffic goal (#7560), each offered and other than its default.
               ...redditPostOptionsField(this.redditPostOptions(), this.redditPostOptionsCapabilities(), {
                 postUrl: this.redditPostUrl(),
                 objective: this.redditObjective(),

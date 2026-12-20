@@ -1338,6 +1338,8 @@ export class CampaignsComponent {
   protected readonly briefCampaignsRedditAllowCommentsEnabled = signal<boolean | null>(null);
   protected readonly briefCampaignsRedditDisplayUrlEnabled = signal<boolean | null>(null);
   protected readonly briefCampaignsRedditAttributionWindowEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.redditTrafficGoalEnabled` (#7560): the Reddit traffic goal. */
+  protected readonly briefCampaignsRedditTrafficGoalEnabled = signal<boolean | null>(null);
   /** `CampaignListResult.redditEventTrackersEnabled` (D14) and `redditExcludedSubCountryGeoEnabled` (D12). */
   protected readonly briefCampaignsRedditEventTrackersEnabled = signal<boolean | null>(null);
   protected readonly briefCampaignsRedditExcludedSubCountryGeoEnabled = signal<boolean | null>(null);
@@ -4095,6 +4097,7 @@ export class CampaignsComponent {
         this.briefCampaignsRedditAllowCommentsEnabled.set(null);
         this.briefCampaignsRedditDisplayUrlEnabled.set(null);
         this.briefCampaignsRedditAttributionWindowEnabled.set(null);
+        this.briefCampaignsRedditTrafficGoalEnabled.set(null);
         this.briefCampaignsRedditEventTrackersEnabled.set(null);
         this.briefCampaignsRedditExcludedSubCountryGeoEnabled.set(null);
         this.briefCampaignsRedditNegativeKeywordsEnabled.set(null);
@@ -7484,6 +7487,7 @@ export class CampaignsComponent {
           this.briefCampaignsRedditAllowCommentsEnabled.set(result.redditAllowCommentsEnabled ?? null);
           this.briefCampaignsRedditDisplayUrlEnabled.set(result.redditDisplayUrlEnabled ?? null);
           this.briefCampaignsRedditAttributionWindowEnabled.set(result.redditAttributionWindowEnabled ?? null);
+          this.briefCampaignsRedditTrafficGoalEnabled.set(result.redditTrafficGoalEnabled ?? null);
           this.briefCampaignsRedditEventTrackersEnabled.set(result.redditEventTrackersEnabled ?? null);
           this.briefCampaignsRedditExcludedSubCountryGeoEnabled.set(result.redditExcludedSubCountryGeoEnabled ?? null);
           this.briefCampaignsRedditNegativeKeywordsEnabled.set(result.redditNegativeKeywordsAtCreateEnabled ?? null);
@@ -7589,6 +7593,7 @@ export class CampaignsComponent {
           this.briefCampaignsRedditAllowCommentsEnabled.set(null);
           this.briefCampaignsRedditDisplayUrlEnabled.set(null);
           this.briefCampaignsRedditAttributionWindowEnabled.set(null);
+          this.briefCampaignsRedditTrafficGoalEnabled.set(null);
           this.briefCampaignsRedditEventTrackersEnabled.set(null);
           this.briefCampaignsRedditExcludedSubCountryGeoEnabled.set(null);
           this.briefCampaignsRedditNegativeKeywordsEnabled.set(null);
@@ -7739,6 +7744,7 @@ export class CampaignsComponent {
       this.briefCampaignsRedditAllowCommentsEnabled.set(null);
       this.briefCampaignsRedditDisplayUrlEnabled.set(null);
       this.briefCampaignsRedditAttributionWindowEnabled.set(null);
+      this.briefCampaignsRedditTrafficGoalEnabled.set(null);
       this.briefCampaignsRedditEventTrackersEnabled.set(null);
       this.briefCampaignsRedditExcludedSubCountryGeoEnabled.set(null);
       this.briefCampaignsRedditNegativeKeywordsEnabled.set(null);
@@ -7859,6 +7865,7 @@ export class CampaignsComponent {
             this.briefCampaignsRedditAllowCommentsEnabled.set(result.redditAllowCommentsEnabled ?? null);
             this.briefCampaignsRedditDisplayUrlEnabled.set(result.redditDisplayUrlEnabled ?? null);
             this.briefCampaignsRedditAttributionWindowEnabled.set(result.redditAttributionWindowEnabled ?? null);
+            this.briefCampaignsRedditTrafficGoalEnabled.set(result.redditTrafficGoalEnabled ?? null);
             this.briefCampaignsRedditEventTrackersEnabled.set(result.redditEventTrackersEnabled ?? null);
             this.briefCampaignsRedditExcludedSubCountryGeoEnabled.set(result.redditExcludedSubCountryGeoEnabled ?? null);
             this.briefCampaignsRedditNegativeKeywordsEnabled.set(result.redditNegativeKeywordsAtCreateEnabled ?? null);
@@ -7962,6 +7969,7 @@ export class CampaignsComponent {
             this.briefCampaignsRedditAllowCommentsEnabled.set(null);
             this.briefCampaignsRedditDisplayUrlEnabled.set(null);
             this.briefCampaignsRedditAttributionWindowEnabled.set(null);
+            this.briefCampaignsRedditTrafficGoalEnabled.set(null);
             this.briefCampaignsRedditEventTrackersEnabled.set(null);
             this.briefCampaignsRedditExcludedSubCountryGeoEnabled.set(null);
             this.briefCampaignsRedditNegativeKeywordsEnabled.set(null);
