@@ -81,10 +81,14 @@ function toGitlabGroupError(error: unknown, operation: string): unknown {
   const mapped = toProjectClaError(error, operation);
   if (!(mapped instanceof MicroserviceError) || mapped.code !== PROJECT_CLA_ERROR_CODES.rejected || !(error instanceof MicroserviceError)) return mapped;
   // EasyCLA's rejection text can name another project that owns the group, which this caller may not be allowed to see.
+  const clientMessage = gitlabGroupRejectionCopy(producerMessageFrom(error.errorBody));
+  if (clientMessage === PROJECT_GITLAB_GROUP_COPY.disassociateBlocked) {
+    return new MicroserviceError(mapped.message, 409, PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories, { operation, service: SERVICE, clientMessage });
+  }
   return new MicroserviceError(mapped.message, mapped.statusCode, mapped.code, {
     operation,
     service: SERVICE,
-    clientMessage: gitlabGroupRejectionCopy(producerMessageFrom(error.errorBody)),
+    clientMessage,
     transportFailure: mapped.transportFailure,
   });
 }
@@ -576,12 +580,19 @@ export class ProjectClaService {
     });
   }
 
-  public async disassociateGitlabGroup(req: Request, projectSfid: string, groupId: number): Promise<void> {
+  public async disassociateGitlabGroup(req: Request, projectSfid: string, fullPath: string): Promise<void> {
     const operation = 'disassociate_project_gitlab_group';
     if (!(await this.projectClaAccessService.hasGitlabPermission(req, projectSfid, 'gitlabOrganizationDelete'))) {
       throw gitlabForbidden(operation, 'Failed to disassociate GitLab group: ACS does not allow removing GitLab groups');
     }
-    const group = await this.findOwnedGitlabGroup(req, projectSfid, groupId, operation);
+    // Keyed by full path, as PCC is: a group that is not authorized yet has no GitLab id.
+    const org = (await this.fetchGitlabOrganizations(req, projectSfid, operation)).find(
+      (candidate) => candidate.project_sfid === projectSfid && candidate.organization_full_path === fullPath
+    );
+    if (!org) {
+      throw new ResourceNotFoundError('GitLab group in this project', fullPath, { operation, service: SERVICE, code: PROJECT_CLA_ERROR_CODES.notFound });
+    }
+    const group = toProjectGitlabGroup(org, projectSfid, false);
     const block = githubOrgDisassociateBlock(group.repositories, PROJECT_GITLAB_GROUP_COPY.disassociateBlocked);
     if (block) {
       throw new MicroserviceError('GitLab group still has enforced repositories', 409, PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories, {

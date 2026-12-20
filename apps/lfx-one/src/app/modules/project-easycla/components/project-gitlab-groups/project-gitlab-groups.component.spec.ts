@@ -687,7 +687,29 @@ describe('ProjectGitlabGroupsComponent (#6712)', () => {
 
       expect(lastConfirmation().message).toContain('gitlab.com/synthetic-group');
       lastConfirmation().accept?.();
-      expect(disassociateGitlabGroup).toHaveBeenCalledWith(PROJECT_UID, 101);
+      expect(disassociateGitlabGroup).toHaveBeenCalledWith(PROJECT_UID, 'synthetic-group');
+    });
+
+    it('offers Disassociate on a group that is not authorized yet, and sends its full path', () => {
+      const fixture = mountFixture([], { groupId: 0, fullPath: 'pending-group/sub', installed: false, connectionStatus: 'no_connection' });
+      const host = fixture.nativeElement as HTMLElement;
+
+      (host.querySelector('[data-testid="project-gitlab-group-disassociate-pending-group/sub"] button') as HTMLButtonElement).click();
+      lastConfirmation().accept?.();
+
+      expect(disassociateGitlabGroup).toHaveBeenCalledWith(PROJECT_UID, 'pending-group/sub');
+    });
+
+    it('asks to unenforce first when the server refuses because repositories are still enabled', () => {
+      disassociateGitlabGroup.mockReturnValue(
+        throwError(() => new HttpErrorResponse({ status: 409, error: { code: PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories } }))
+      );
+      const component = mount([repo()]);
+
+      component['disassociate'](firstRow(component));
+      lastConfirmation().accept?.();
+
+      expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: PROJECT_GITLAB_GROUP_COPY.disassociateBlocked }));
     });
   });
 });

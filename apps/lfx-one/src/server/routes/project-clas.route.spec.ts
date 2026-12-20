@@ -362,7 +362,7 @@ describe('project lens EasyCLA routes (#6709)', () => {
         [method, `/cla-groups/${GROUP_ID}/github/repositories`],
         [method, `/cla-groups/${GROUP_ID}/github/organizations/synthetic-org/config`],
         [method, '/gitlab/groups'],
-        [method, '/gitlab/groups/101'],
+        [method, '/gitlab/groups?fullPath=synthetic-group'],
         [method, `/cla-groups/${GROUP_ID}/gitlab/repositories`],
         [method, `/cla-groups/${GROUP_ID}/gitlab/groups/101/config`],
       ])
@@ -729,15 +729,21 @@ describe('project lens EasyCLA routes (#6709)', () => {
       expect(updateGitlabGroupConfig).not.toHaveBeenCalled();
     });
 
-    it('disassociates a group by GitLab group id', async () => {
-      const { status } = await call('/gitlab/groups/101', 'DELETE');
+    it('disassociates a group by its full path', async () => {
+      const { status } = await call(`/gitlab/groups?fullPath=${encodeURIComponent('synthetic-group/sub')}`, 'DELETE');
 
       expect(status).toBe(204);
-      expect(disassociateGitlabGroup).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, 101);
+      expect(disassociateGitlabGroup).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, 'synthetic-group/sub');
     });
 
-    it('rejects a group id that is not digits without asking EasyCLA', async () => {
-      const { status } = await call('/gitlab/groups/abc', 'DELETE');
+    it.each([
+      ['no full path', '/gitlab/groups'],
+      ['an empty full path', '/gitlab/groups?fullPath='],
+      ['a padded full path', `/gitlab/groups?fullPath=${encodeURIComponent(' synthetic-group ')}`],
+      ['a repeated full path', '/gitlab/groups?fullPath=synthetic-group&fullPath=other-group'],
+      ['an overlong full path', `/gitlab/groups?fullPath=${'a'.repeat(256)}`],
+    ])('rejects %s without asking EasyCLA', async (_, path) => {
+      const { status } = await call(path, 'DELETE');
 
       expect(status).toBe(400);
       expect(disassociateGitlabGroup).not.toHaveBeenCalled();
@@ -746,7 +752,7 @@ describe('project lens EasyCLA routes (#6709)', () => {
     it('relays the refusal while repositories are still enforced', async () => {
       disassociateGitlabGroup.mockRejectedValue(new MicroserviceError('enforced', 409, PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories));
 
-      const { status, body } = await call('/gitlab/groups/101', 'DELETE');
+      const { status, body } = await call('/gitlab/groups?fullPath=synthetic-group', 'DELETE');
 
       expect(status).toBe(409);
       expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories);

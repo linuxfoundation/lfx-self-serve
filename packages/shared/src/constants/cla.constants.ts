@@ -1345,9 +1345,9 @@ export const PROJECT_REPOSITORIES_COPY = {
 
 export const PROJECT_GITLAB_GROUPS_LOADING_STATE: ProjectGitlabGroupsState = { kind: 'loading' };
 
-export const GITLAB_GROUP_URL_MAX_LENGTH = 'https://gitlab.com/'.length + 255;
+export const GITLAB_GROUP_PATH_MAX_LENGTH = 255;
 
-export const PROJECT_GITLAB_GROUP_REJECTIONS = [{ match: 'already taken by another project', copy: 'GitLab group already exists in another project' }] as const;
+export const GITLAB_GROUP_URL_MAX_LENGTH = 'https://gitlab.com/'.length + GITLAB_GROUP_PATH_MAX_LENGTH;
 
 export const PROJECT_GITLAB_GROUP_COPY = {
   heading: 'GitLab',
@@ -1428,3 +1428,8 @@ export const PROJECT_GITLAB_GROUP_COPY = {
   done: "I'm Done Installing",
   opensInNewTab: '(opens in a new tab)',
 } as const;
+
+export const PROJECT_GITLAB_GROUP_REJECTIONS = [
+  { match: 'already taken by another project', copy: 'GitLab group already exists in another project' },
+  { match: 'repositories are still enabled under the gitlab group', copy: PROJECT_GITLAB_GROUP_COPY.disassociateBlocked },
+] as const;

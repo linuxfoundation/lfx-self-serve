@@ -964,7 +964,7 @@ describe('ProjectClaService', () => {
         await expect(
           service.updateGitlabGroupConfig(req(), PROJECT_SFID, CLA_GROUP_ID, 101, { autoEnabled: false, branchProtectionEnabled: true })
         ).rejects.toMatchObject({ statusCode: 404 });
-        await expect(service.disassociateGitlabGroup(req(), PROJECT_SFID, 101)).rejects.toMatchObject({ statusCode: 404 });
+        await expect(service.disassociateGitlabGroup(req(), PROJECT_SFID, 'synthetic-group/sub')).rejects.toMatchObject({ statusCode: 404 });
         expect(writes()).toHaveLength(0);
       });
 
@@ -974,24 +974,64 @@ describe('ProjectClaService', () => {
         await expect(
           service.updateGitlabGroupConfig(req(), PROJECT_SFID, CLA_GROUP_ID, 101, { autoEnabled: false, branchProtectionEnabled: false })
         ).rejects.toMatchObject({ statusCode: 403, code: PROJECT_CLA_ERROR_CODES.forbidden });
-        await expect(service.disassociateGitlabGroup(req(), PROJECT_SFID, 101)).rejects.toMatchObject({ statusCode: 403 });
+        await expect(service.disassociateGitlabGroup(req(), PROJECT_SFID, 'synthetic-group/sub')).rejects.toMatchObject({ statusCode: 403 });
         expect(gatewayFetch).not.toHaveBeenCalled();
       });
 
       it('disassociates a group with no enforced repositories by its full path', async () => {
         listWith({ repositories: [{ repository_name: 'free', repository_gitlab_id: 7, enabled: false }] });
 
-        await service.disassociateGitlabGroup(req(), PROJECT_SFID, 101);
+        await service.disassociateGitlabGroup(req(), PROJECT_SFID, 'synthetic-group/sub');
 
         const [, url, options] = writes()[0];
         expect(url).toBe(`${GITLAB_URL}/organization?organization_full_path=synthetic-group%2Fsub`);
         expect(options.method).toBe('DELETE');
       });
 
+      it('disassociates a group that is not authorized yet and has no GitLab id', async () => {
+        listWith({ organization_external_id: 0, connection_status: 'no_connection' });
+
+        await service.disassociateGitlabGroup(req(), PROJECT_SFID, 'synthetic-group/sub');
+
+        expect(writes()).toHaveLength(1);
+        expect(writes()[0][1]).toBe(`${GITLAB_URL}/organization?organization_full_path=synthetic-group%2Fsub`);
+      });
+
+      it.each([
+        ['another path', 'synthetic-group'],
+        ['a path that differs in case', 'Synthetic-Group/Sub'],
+      ])('answers 404 without writing for %s', async (_, fullPath) => {
+        listWith({});
+
+        await expect(service.disassociateGitlabGroup(req(), PROJECT_SFID, fullPath)).rejects.toMatchObject({ statusCode: 404 });
+        expect(writes()).toHaveLength(0);
+      });
+
+      it('asks to unenforce first when EasyCLA refuses because repositories under the path are still enabled', async () => {
+        gatewayFetch.mockImplementation(async (_req: unknown, _url: string, options: { method?: string }) => {
+          if (options.method === 'DELETE') {
+            throw upstreamError(
+              400,
+              JSON.stringify({
+                message:
+                  'EasyCLA - 400 Bad Request - problem deleting Gitlab Group - error: the following repositories are still enabled under the GitLab Group/Organization: synthetic-group/sub - synthetic-group/sub/repo',
+              })
+            );
+          }
+          return { list: [{ project_sfid: PROJECT_SFID, organization_full_path: 'synthetic-group/sub', organization_external_id: 101 }] };
+        });
+
+        await expect(service.disassociateGitlabGroup(req(), PROJECT_SFID, 'synthetic-group/sub')).rejects.toMatchObject({
+          statusCode: 409,
+          code: PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories,
+          clientMessage: PROJECT_GITLAB_GROUP_COPY.disassociateBlocked,
+        });
+      });
+
       it('refuses to disassociate while any repository is enforced', async () => {
         listWith({ repositories: [{ repository_name: 'mine', repository_gitlab_id: 8, enabled: true, project_id: PROJECT_SFID, cla_group_id: CLA_GROUP_ID }] });
 
-        await expect(service.disassociateGitlabGroup(req(), PROJECT_SFID, 101)).rejects.toMatchObject({
+        await expect(service.disassociateGitlabGroup(req(), PROJECT_SFID, 'synthetic-group/sub')).rejects.toMatchObject({
           statusCode: 409,
           code: PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories,
           clientMessage: PROJECT_GITLAB_GROUP_COPY.disassociateBlocked,

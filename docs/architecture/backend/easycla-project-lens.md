@@ -22,6 +22,7 @@ Mounted at `/api/projects/:projectUid/easycla`, where `:projectUid` is the v2 pr
 | `PUT /cla-groups/:claGroupId/github/organizations/:organizationName/config` | Saves an organization's auto-enable and branch protection settings      |
 | `GET /gitlab/groups`                                                        | The project's GitLab groups (`ProjectGitlabGroupList`)                  |
 | `POST /gitlab/groups`                                                       | Connects a GitLab group to the project (`ProjectGitlabGroup`)           |
+| `DELETE /gitlab/groups?fullPath=<path>`                                     | Disassociates a GitLab group from the project, by its full path         |
 
 Every request passes these steps, in this order:
 

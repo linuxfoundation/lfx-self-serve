@@ -159,6 +159,15 @@ describe('ProjectEasyclaService', () => {
     expect(request.body).toEqual({ groupUrl: 'https://gitlab.com/synthetic-group' });
   });
 
+  it('disassociates a GitLab group by its full path (#7436)', () => {
+    const service = setUp();
+    service.disassociateGitlabGroup('project/1 a', 'synthetic-group/sub').subscribe();
+
+    const request = http.expectOne((candidate) => candidate.url === '/api/projects/project%2F1%20a/easycla/gitlab/groups').request;
+    expect(request.method).toBe('DELETE');
+    expect(request.params.get('fullPath')).toBe('synthetic-group/sub');
+  });
+
   it.each([
     [
       'enforces repositories for a CLA Group',

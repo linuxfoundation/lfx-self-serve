@@ -203,7 +203,7 @@ export class ProjectGitlabGroupsComponent {
       rejectLabel: this.copy.cancel,
       acceptButtonStyleClass: 'p-button-danger p-button-sm',
       rejectButtonStyleClass: 'p-button-secondary p-button-sm p-button-outlined',
-      accept: () => this.runDisassociate(row.groupId),
+      accept: () => this.runDisassociate(row.fullPath),
     });
   }
 
@@ -308,10 +308,10 @@ export class ProjectGitlabGroupsComponent {
       });
   }
 
-  private runDisassociate(groupId: number): void {
+  private runDisassociate(fullPath: string): void {
     this.enforcing.set(true);
     this.projectEasycla
-      .disassociateGitlabGroup(this.projectUid(), groupId)
+      .disassociateGitlabGroup(this.projectUid(), fullPath)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {

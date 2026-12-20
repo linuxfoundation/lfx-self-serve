@@ -100,8 +100,8 @@ export class ProjectEasyclaService {
     );
   }
 
-  public disassociateGitlabGroup(projectUid: string, groupId: number): Observable<void> {
-    return this.http.delete<void>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/gitlab/groups/${groupId}`);
+  public disassociateGitlabGroup(projectUid: string, fullPath: string): Observable<void> {
+    return this.http.delete<void>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/gitlab/groups`, { params: { fullPath } });
   }
 
   public setGitlabRepositoriesEnforced(projectUid: string, claGroupId: string, body: ProjectGitlabRepositoriesEnforce): Observable<void> {

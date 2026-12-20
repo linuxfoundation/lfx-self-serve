@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { GITHUB_REPOSITORY_ENFORCE_MAX, GITHUB_REPOSITORY_ID_PATTERN } from '@lfx-one/shared/constants';
+import { GITHUB_REPOSITORY_ENFORCE_MAX, GITHUB_REPOSITORY_ID_PATTERN, GITLAB_GROUP_PATH_MAX_LENGTH } from '@lfx-one/shared/constants';
 import type {
   ProjectClaGroupDetail,
   ProjectClaGroupList,
@@ -61,6 +61,13 @@ function gitlabGroupIdFrom(raw: unknown, operation: string): number {
     throw ServiceValidationError.forField('groupId', 'Invalid GitLab group id', { operation });
   }
   return id;
+}
+
+function gitlabGroupFullPathFrom(raw: unknown, operation: string): string {
+  if (typeof raw !== 'string' || raw.length === 0 || raw.length > GITLAB_GROUP_PATH_MAX_LENGTH || raw.trim() !== raw) {
+    throw ServiceValidationError.forField('fullPath', 'Invalid GitLab group full path', { operation });
+  }
+  return raw;
 }
 
 function githubConfigFrom(raw: unknown, operation: string): ProjectGithubOrganizationConfig {
@@ -255,11 +262,11 @@ export class ProjectClasController {
 
     try {
       const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
-      const groupId = gitlabGroupIdFrom(req.params['groupId'], operation);
+      const fullPath = gitlabGroupFullPathFrom(req.query['fullPath'], operation);
 
-      await this.projectClaService.disassociateGitlabGroup(req, projectSfid, groupId);
+      await this.projectClaService.disassociateGitlabGroup(req, projectSfid, fullPath);
 
-      logger.success(req, operation, startTime, { project_uid: req.params['projectUid'], group_id: groupId });
+      logger.success(req, operation, startTime, { project_uid: req.params['projectUid'], group_full_path: fullPath });
       res.status(204).end();
     } catch (error: unknown) {
       next(error);
