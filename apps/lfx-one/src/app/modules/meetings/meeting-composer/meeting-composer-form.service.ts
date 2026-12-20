@@ -1103,7 +1103,7 @@ export class MeetingComposerFormService {
         // measured from the meeting's last start, not from today, so the API's own sentence (which carries the
         // reference date) is shown, with the shared text as a fallback. Not shown for a stale save, which is no
         // longer their draft.
-        const apiDetail = getHttpErrorDetail(error, '');
+        const apiDetail = error instanceof HttpErrorResponse ? getHttpErrorDetail(error, '') : '';
         const isZoomExpiry = !isStale && error instanceof HttpErrorResponse && error.status === 400 && isZoomExpiryRefusal(apiDetail);
         let detail = `Failed to ${verb} meeting. Please try again.`;
         if (isStale) {

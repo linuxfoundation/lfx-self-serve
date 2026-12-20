@@ -1009,7 +1009,7 @@ describe('MeetingComposerFormService — save gate', () => {
   });
 
   it('lets every section through once the required ones are clear', () => {
-    service.form().patchValue({ startDate: new Date('2099-01-01'), startTime: '10:00 AM', timezone: 'America/New_York' });
+    service.form().patchValue({ startDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), startTime: '10:00 AM', timezone: 'America/New_York' });
 
     expect(service.sectionAdvanceLimit()).toBe(MEETING_COMPOSER_SECTIONS.length);
   });
@@ -1019,7 +1019,7 @@ describe('MeetingComposerFormService — save gate', () => {
   // `futureDateTimeValidator` reads that as nothing to check — which left Create enabled and posted an
   // empty `start_time`. The format validator is the only thing standing between the two.
   it('flags date-schedule when the typed start time is not a real time', () => {
-    service.form().patchValue({ startDate: new Date('2099-01-01'), startTime: '13:99 PM', timezone: 'America/New_York' });
+    service.form().patchValue({ startDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), startTime: '13:99 PM', timezone: 'America/New_York' });
 
     expect(service.form().get('startTime')?.hasError('invalidTimeFormat')).toBe(true);
     expect(service.isSectionValid('date-schedule')).toBe(false);
@@ -1027,7 +1027,7 @@ describe('MeetingComposerFormService — save gate', () => {
   });
 
   it('accepts a start time the picker actually produces', () => {
-    service.form().patchValue({ startDate: new Date('2099-01-01'), startTime: '10:00 AM', timezone: 'America/New_York' });
+    service.form().patchValue({ startDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), startTime: '10:00 AM', timezone: 'America/New_York' });
 
     expect(service.form().get('startTime')?.hasError('invalidTimeFormat')).toBe(false);
     expect(service.isSectionValid('date-schedule')).toBe(true);

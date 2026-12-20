@@ -176,7 +176,7 @@ describe('MeetingComposerModalComponent (through the host, meetings-redesign on)
         meeting_type: 'Technical',
         visibility: 'private',
         restricted: true,
-        startDate: new Date(2030, 0, 8),
+        startDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
         startTime: '10:00 AM',
         timezone: 'America/New_York',
       });
@@ -240,7 +240,7 @@ describe('MeetingComposerModalComponent (through the host, meetings-redesign on)
         meeting_type: 'Technical',
         visibility: 'private',
         restricted: true,
-        startDate: new Date(2030, 0, 8),
+        startDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
         startTime: '10:00 AM',
         recording_enabled: true,
         zoom_ai_enabled: true,
@@ -478,7 +478,9 @@ describe('MeetingComposerModalComponent (through the host, meetings-redesign on)
       await openEdit();
       vi.spyOn(formService, 'validateForSubmit').mockReturnValue(true);
       vi.spyOn(formService, 'submit').mockReturnValue(of(null));
-      formService.form().patchValue({ title: 'Renamed sync', startDate: new Date(2030, 0, 8), startTime: '10:00 AM', timezone: 'UTC' });
+      formService
+        .form()
+        .patchValue({ title: 'Renamed sync', startDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), startTime: '10:00 AM', timezone: 'UTC' });
 
       fixture.debugElement.componentInstance['onSubmit']();
       await flush();
