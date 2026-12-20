@@ -276,10 +276,12 @@ export class MeetingDetailsToolsComponent {
 
   /**
    * Whether the row's cached counts may stand in for this date: only the row's own date, before any change made in this drawer
-   * or earlier in this session, since a reopened row may still hold the counts from before a reconcile (#6979).
+   * or earlier in this session, since a reopened list row may still hold the counts from before a reconcile (#6979). A page's row
+   * is the past detail it just read, so an earlier change in the session does not make it stale.
    */
   private rowCountsFresh(pastMeetingId: string, version: number): boolean {
-    return version === 0 && pastMeetingId === this.context.rowPastMeetingId && !this.meetingService.changedPastMeetingIds().has(pastMeetingId);
+    if (version !== 0 || pastMeetingId !== this.context.rowPastMeetingId) return false;
+    return !!this.source.pastDetailSupplied || !this.meetingService.changedPastMeetingIds().has(pastMeetingId);
   }
 
   /** Counts the row already carries: the past feed's summary, or the ended meeting's own counts. */

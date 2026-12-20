@@ -373,8 +373,10 @@ export class MeetingDetailsContext {
         return version$.pipe(
           switchMap((version) => {
             // The row's own date may already carry them, as on the past meeting page, until a change made here, or earlier in
-            // this session (the reopened row may still hold the cached counts from before it), makes them stale (#6979).
-            const ownDate = version === 0 && pastMeetingId === this.rowPastMeetingId && !this.meetingService.changedPastMeetingIds().has(pastMeetingId);
+            // this session (a reopened list row may still hold the cached counts from before it), makes them stale (#6979). A
+            // page's row is the past detail it just read, so only a change made here makes it stale.
+            const unchanged = !!this.source.pastDetailSupplied || !this.meetingService.changedPastMeetingIds().has(pastMeetingId);
+            const ownDate = version === 0 && pastMeetingId === this.rowPastMeetingId && unchanged;
             const supplied = ownDate ? this.suppliedPastGuestFacts() : undefined;
             if (supplied) return of(supplied);
             // A list row carries the counts but never the hosts, so it reads the hosts alone rather than the whole list (#6979).

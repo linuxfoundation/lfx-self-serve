@@ -556,6 +556,19 @@ describe('MeetingDetailsToolsComponent', () => {
       else expect(find('meeting-details-attendance')).toBeNull();
     });
 
+    // A page's row is the past detail it just read, so a change earlier in the session does not make its counts stale (#6979).
+    it('keeps a page-supplied row’s counts for a failed read after a change earlier this session', async () => {
+      pastGuestFacts.set(null);
+      changedIds.set(new Set(['synthetic-meeting-1762362000000']));
+      TestBed.overrideProvider(MeetingDetailsSource, {
+        useValue: { applySummaryChange, restoredArtifactsOf: () => restoredKinds, hostRef: { closed, close: closeDialog }, pastDetailSupplied: true },
+      });
+      await render({ participant_count: 8, attended_count: 2 }, 'ended');
+
+      expect(text('meetings-home-attendance-label')).toBe('2 of 8 attended · 25%');
+      expect(meetingService['getPastMeetingById']).not.toHaveBeenCalled();
+    });
+
     it('reloads the counts and avatars in place when the participants change', async () => {
       pastGuestFacts.set({ participant_count: 2, attended_count: 0 });
       await render({}, 'ended');

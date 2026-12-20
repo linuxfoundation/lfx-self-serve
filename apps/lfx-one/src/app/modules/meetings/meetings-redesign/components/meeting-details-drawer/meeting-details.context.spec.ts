@@ -352,6 +352,17 @@ describe('MeetingDetailsContext', () => {
       expect(context.pastGuestFacts()).toEqual({ roster_hosts: undefined, participant_count: 6, attended_count: 3 });
     });
 
+    // The page read its detail after any earlier change in the session, so that change does not make it stale (#6979).
+    it('keeps a page-supplied detail for a date whose participants changed earlier this session', () => {
+      sourceExtras = { pastDetailSupplied: true };
+      changedPastMeetingIds.set(new Set(['past-1']));
+      const context = create(buildRow({ ...SHARED_PAST, participant_count: 6, attended_count: 3 } as Meeting));
+      TestBed.tick();
+
+      expect(publicPastMeeting).not.toHaveBeenCalled();
+      expect(context.pastGuestFacts()).toEqual({ roster_hosts: undefined, participant_count: 6, attended_count: 3 });
+    });
+
     it('reads a page-supplied detail again when it has no counts, since the server could not count', () => {
       sourceExtras = { pastDetailSupplied: true };
       publicPastMeeting$ = respondWith({ participant_count: 4, attended_count: 2 });
