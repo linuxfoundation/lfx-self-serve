@@ -48,16 +48,18 @@ describe('CampaignGoogleSearchTermsPanelComponent (#7555)', () => {
   let getCampaignSearchTerms: ReturnType<typeof vi.fn>;
   let submit: ReturnType<typeof vi.fn>;
   let requests: WritableSignal<Record<string, unknown>>;
+  let held: WritableSignal<boolean>;
 
   beforeEach(async () => {
     getCampaignSearchTerms = vi.fn(() => of(READ));
     submit = vi.fn(() => true);
     requests = signal<Record<string, unknown>>({});
+    held = signal(false);
     const negativeKeywords = {
       requests,
       reservations: signal({}),
       pendingWrites: signal({}),
-      isWriteHeld: () => false,
+      isWriteHeld: () => held(),
       submit,
     };
     await TestBed.configureTestingModule({
@@ -115,22 +117,25 @@ describe('CampaignGoogleSearchTermsPanelComponent (#7555)', () => {
     );
   });
 
-  it('says on the row when the add was refused because another keyword change had started', () => {
+  it('says on the row when the add was refused because another keyword change had started, until that change ends', () => {
     submit.mockReturnValue(false);
     load();
     const confirmation = fixture.debugElement.injector.get(ConfirmationService);
     vi.spyOn(confirmation, 'confirm').mockImplementation((c: Confirmation) => {
+      held.set(true); // another keyword write of the campaign starts while the dialog is open
       c.accept?.();
       return confirmation;
     });
     el('optimization-search-term-add-negative-c-1-0')?.querySelector('button')?.click();
     fixture.detectChanges();
     expect(el('optimization-search-term-negative-not-sent-c-1-0')?.textContent).toContain('Not sent');
-    // The competing write then adds the same term: the newer outcome supersedes the note.
+    // The other write settles and adds the same term: the note gives way to the current state.
+    held.set(false);
     requests.set({
       [campaignNegativeKeywordsKey('tlf', 'b-1', 'c-1')]: {
         pending: false,
         sent: ['kubecon tickets'],
+        settleCount: 1,
         keywordOutcomes: { 'kubecon tickets': { outcome: 'APPLIED', label: 'Added', detail: '', seq: 1 } },
       },
     });

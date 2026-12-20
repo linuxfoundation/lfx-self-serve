@@ -10,7 +10,7 @@ import {
   CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES,
 } from '@lfx-one/shared/constants';
 import type { CampaignGoogleSearchTermsPanelState, GoogleSearchTermsDisplayRow } from '@lfx-one/shared/interfaces';
-import { buildGoogleSearchTermsTable, googleSearchTermLastOutcome, googleSearchTermNegativeAction, negativeKeywordOutcomesSeq } from '@lfx-one/shared/utils';
+import { buildGoogleSearchTermsTable, googleSearchTermNegativeAction, negativeKeywordOutcomesSeq } from '@lfx-one/shared/utils';
 import { CampaignNegativeKeywordsService } from '@services/campaign-negative-keywords.service';
 import { CampaignService } from '@services/campaign.service';
 import { campaignGoogleSearchTermsFailureState } from '@shared/utils/campaign-google-search-terms-error.utils';
@@ -61,11 +61,11 @@ export class CampaignGoogleSearchTermsPanelComponent {
 
   /**
    * Terms whose confirmed add went nowhere because another keyword write of the campaign had started, keyed
-   * by campaign and term so a note never shows on another row's campaign, with the term's newest outcome
-   * sequence number then: a later outcome for the term (the editor added it, say) supersedes the note.
-   * Cleared on the next try.
+   * by campaign and term so a note never shows on another row's campaign, with the campaign request's settle
+   * count then. A note shows only while that other write still holds the campaign and nothing has settled
+   * since: once it ends (or Refresh drops the request) the row's own state is current again. Cleared on the next try.
    */
-  private readonly notSent: WritableSignal<Record<string, { message: string; seq: number }>> = signal({});
+  private readonly notSent: WritableSignal<Record<string, { message: string; settleCount: number }>> = signal({});
 
   protected readonly state: Signal<CampaignGoogleSearchTermsPanelState> = this.initState();
   protected readonly buttonLabel: Signal<string> = computed(() => (this.state().status === 'idle' ? 'Show search terms' : 'Refresh search terms'));
@@ -102,8 +102,7 @@ export class CampaignGoogleSearchTermsPanelComponent {
     // Google lists the term as one of the campaign's keywords: the negative stops that keyword serving for this search.
     const keywordWarning = row.added ? ' It is also a keyword of this campaign, which then stops serving for this search.' : '';
     const noteKey = this.noteKey(submission.campaignId, row.negativeText);
-    const outcomeSeqAtRefusal = (): number =>
-      googleSearchTermLastOutcome(row.negativeText, this.negativeKeywordsService.requests()[this.requestKey()] ?? null, 0)?.seq ?? 0;
+    const settleCountNow = (): number => this.negativeKeywordsService.requests()[this.requestKey()]?.settleCount ?? 0;
     this.confirmationService.confirm({
       key: this.confirmKey(),
       header: 'Add a negative keyword?',
@@ -119,7 +118,7 @@ export class CampaignGoogleSearchTermsPanelComponent {
         this.notSent.update((all) => {
           const next = { ...all };
           delete next[noteKey];
-          return sent ? next : { ...next, [noteKey]: { message: CAMPAIGN_GOOGLE_SEARCH_TERM_NEGATIVE_NOT_SENT_MESSAGE, seq: outcomeSeqAtRefusal() } };
+          return sent ? next : { ...next, [noteKey]: { message: CAMPAIGN_GOOGLE_SEARCH_TERM_NEGATIVE_NOT_SENT_MESSAGE, settleCount: settleCountNow() } };
         });
       },
     });
@@ -153,8 +152,8 @@ export class CampaignGoogleSearchTermsPanelComponent {
           ? googleSearchTermNegativeAction(row.negativeText, request, held, readAfterSeq)
           : googleSearchTermNegativeAction('', null, false);
         const note = sendable ? notSent[this.noteKey(campaignId, row.negativeText)] : undefined;
-        const superseded = note === undefined || (googleSearchTermLastOutcome(row.negativeText, request, 0)?.seq ?? 0) > note.seq;
-        return { ...row, action, notSentMessage: superseded ? '' : note.message };
+        const current = note !== undefined && held && (request?.settleCount ?? 0) === note.settleCount;
+        return { ...row, action, notSentMessage: current ? note.message : '' };
       });
     });
   }
