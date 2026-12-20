@@ -59,6 +59,7 @@ describe('googleKeywordAddBlockedReason', () => {
   it.each([
     ['nothing staged', [], 'Enter at least one'],
     ['a character Google refuses', [e('c#')], 'letters, digits'],
+    ['a zero-width no-break space', [e('cloud\ufeffnative')], 'letters, digits'],
     ['text over 80 characters', [e('a'.repeat(81))], 'longer than 80'],
     ['a bid under the minimum', [e('kubecon', 'Exact', 0.001)], 'from 0.01'],
     ['one keyword with two bids', [e('KubeCon', 'Exact', 1), e('kubecon', 'Exact', 2)], 'different bids'],

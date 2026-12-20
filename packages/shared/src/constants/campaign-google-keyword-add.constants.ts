@@ -16,9 +16,10 @@ export const GOOGLE_KEYWORD_ADD_MAX_LENGTH = 80;
 
 /**
  * The characters a keyword added here may hold: letters, combining marks, digits, spaces and `& ' . -`. campaign-service's
- * `keyword-addition-input.text` pattern, the same rule as its negative add.
+ * `keyword-addition-input.text` pattern, the same rule as its negative add. Tested against the normalized text, whose only
+ * whitespace is a plain space, so a character such as U+FEFF that JavaScript's `\s` counts as a space is refused.
  */
-export const GOOGLE_KEYWORD_ADD_TEXT_PATTERN = /^[\p{L}\p{M}\p{N}\s&'.-]+$/u;
+export const GOOGLE_KEYWORD_ADD_TEXT_PATTERN = /^[\p{L}\p{M}\p{N} &'.-]+$/u;
 
 /** The match types, in the order the editor offers them (campaign-service's `Exact`, `Phrase`, `Broad`). */
 export const GOOGLE_KEYWORD_MATCH_TYPES: readonly GoogleKeywordMatchType[] = ['Phrase', 'Exact', 'Broad'];
