@@ -195,8 +195,8 @@ export class VotesDashboardComponent {
   private readonly submittedVoteIds = signal<ReadonlySet<string>>(new Set());
   /** New deadlines of votes extended here (#6223), by uid, applied to the next-step banner until the votes summary agrees. */
   private readonly extendedEndTimes = signal<ReadonlyMap<string, string>>(new Map());
-  /** Indexed deadlines of votes closed here (#6223), by uid, dropped from the next-step banner even while the votes summary still counts them as open; a close is final. */
-  private readonly closedVoteDeadlines = signal<ReadonlyMap<string, string>>(new Map());
+  /** Votes closed here (#6223), dropped from the next-step banner even while the votes summary still lists them as open; a close is final. */
+  private readonly closedVoteUids = signal<ReadonlySet<string>>(new Set());
   /** The redesigned rows' table, always rendered behind `[hidden]`, which owns the reminder and extend dialogs the banner reuses. */
   private readonly votesTable = viewChild(VotesTableComponent);
 
@@ -321,6 +321,11 @@ export class VotesDashboardComponent {
       : `${this.voteLabelPlural} for this project or foundation will appear here.`;
   });
   protected readonly tabEmptyCopy: Signal<{ heading: string; description: string }> = this.initTabEmptyCopy();
+  /**
+   * Indexed deadlines of closes made here that the status counts have not confirmed as ended yet (#6223), in the current project and
+   * filters: the manager banner treats a summary next close equal to one of them as stale. Retired with the tracked close.
+   */
+  private readonly unconfirmedClosedDeadlines: Signal<readonly string[]> = this.initUnconfirmedClosedDeadlines();
   /** The redesign's next-step banner state (#6223), or null for no banner. */
   protected readonly nextStep: Signal<VoteNextStep | null> = this.initNextStep();
 
@@ -482,7 +487,7 @@ export class VotesDashboardComponent {
   /** votes-table's voteClosed output: the shared refresh, plus refresh$ so the status-tab counts and paginator total
    *  (which fetch$ does not drive in the project and foundation lenses) are re-read. Keeps the current page. */
   protected onVoteClosed(vote?: Vote): void {
-    if (vote?.uid) this.closedVoteDeadlines.update((deadlines) => new Map(deadlines).set(vote.uid, vote.end_time ?? ''));
+    if (vote?.uid) this.closedVoteUids.update((uids) => new Set(uids).add(vote.uid));
     const scope = this.managementStatusCountsScope();
     // Keyed by the closed vote's own project, not the current selection: a close that finishes after an in-place
     // project switch belongs to the project it started in, whose count drain is the only one that can confirm it.
@@ -1383,9 +1388,20 @@ export class VotesDashboardComponent {
             summary,
             nowMs: this.listNowMs(),
             extendedEndTimes: this.extendedEndTimes(),
-            closedVoteDeadlines: this.closedVoteDeadlines(),
+            closedVoteUids: this.closedVoteUids(),
+            unconfirmedClosedDeadlines: this.unconfirmedClosedDeadlines(),
           })
         : null;
+    });
+  }
+
+  private initUnconfirmedClosedDeadlines(): Signal<readonly string[]> {
+    return computed(() => {
+      const scope = this.managementStatusCountsScope();
+      if (!this.redesign() || !scope) return [];
+      const scopeKey = `${scope.lens}:${scope.uid}`;
+      const inFilters = new Set(this.closedVoteUidsForFilters(scopeKey, scope));
+      return (this.closedVotesByManagementScope().get(scopeKey) ?? []).filter((vote) => inFilters.has(vote.uid) && vote.end_time).map((vote) => vote.end_time);
     });
   }
 

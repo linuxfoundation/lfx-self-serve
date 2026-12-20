@@ -85,17 +85,23 @@ export function toVoteAwaitingVotesSummary(vote: Vote, nowMs: number): VoteAwait
 /**
  * The manager banner's state (#6223): the first of closing soon, then all quiet, that applies; null when there is no open vote
  * @description Deadlines in `extendedEndTimes` replace the summary's, so a vote extended beyond the window leaves the banner before
- * the index catches up; votes in `closedVoteDeadlines` leave it at once, and a closed vote the summary still lists leaves the all-quiet
- * count and turnout too. Entries whose deadline has passed are dropped too. All quiet is never claimed while a vote in the window has
- * unknown counts, and its next close time is left out while it is the stale deadline of a vote extended or closed here. A closed vote the
- * summary does not list may still be in its open count until the index catches up: nothing says whether it already left. #7445 inserts
- * drafts and results between the two states.
+ * the index catches up; votes in `closedVoteUids` leave it at once, and a closed vote the summary still lists leaves the all-quiet count
+ * and turnout too. Entries whose deadline has passed are dropped too. All quiet is never claimed while a vote in the window has unknown
+ * counts, and its next close time is left out while it is the stale deadline of a vote extended or closed here: a listed entry's, or one of
+ * `unconfirmedClosedDeadlines` (closes the index has not confirmed yet). A closed vote the summary does not list may still be in its open
+ * count until the index catches up: nothing says whether it already left. #7445 inserts drafts and results between the two states.
  */
-export function buildVoteManagerNextStep({ summary, nowMs, extendedEndTimes, closedVoteDeadlines }: VoteManagerNextStepInput): VoteNextStep | null {
+export function buildVoteManagerNextStep({
+  summary,
+  nowMs,
+  extendedEndTimes,
+  closedVoteUids,
+  unconfirmedClosedDeadlines,
+}: VoteManagerNextStepInput): VoteNextStep | null {
   const windowEndMs = nowMs + VOTE_DEADLINE_SOON_DAYS * MS_IN_DAY;
-  const closedListed = summary.closing_soon_awaiting_votes.filter((entry) => closedVoteDeadlines.has(entry.uid));
+  const closedListed = summary.closing_soon_awaiting_votes.filter((entry) => closedVoteUids.has(entry.uid));
   const votes = summary.closing_soon_awaiting_votes
-    .filter((entry) => !closedVoteDeadlines.has(entry.uid))
+    .filter((entry) => !closedVoteUids.has(entry.uid))
     .map((entry) => {
       const extended = extendedEndTimes.get(entry.uid);
       return extended && extended !== entry.end_time ? { ...entry, end_time: extended } : entry;
@@ -119,8 +125,10 @@ export function buildVoteManagerNextStep({ summary, nowMs, extendedEndTimes, clo
   if (openCount <= 0 || summary.closing_soon_unknown_counts > 0) return null;
   // The summary's next close may be the old deadline of a vote extended or closed here, which the index has not caught up with yet.
   const staleDeadline =
-    [...closedVoteDeadlines.values()].includes(summary.next_close_time ?? '') ||
-    summary.closing_soon_awaiting_votes.some((entry) => entry.end_time === summary.next_close_time && extendedEndTimes.has(entry.uid));
+    unconfirmedClosedDeadlines.includes(summary.next_close_time ?? '') ||
+    summary.closing_soon_awaiting_votes.some(
+      (entry) => entry.end_time === summary.next_close_time && (closedVoteUids.has(entry.uid) || extendedEndTimes.has(entry.uid))
+    );
   // A listed entry is still counted open by the summary, so its known counts are still in the turnout.
   const turnout = closedListed.reduce(
     (sum, entry) => ({ responses: Math.max(0, sum.responses - entry.responses), invited: Math.max(0, sum.invited - entry.invited) }),

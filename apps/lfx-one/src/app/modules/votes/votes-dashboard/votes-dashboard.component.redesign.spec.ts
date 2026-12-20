@@ -551,6 +551,28 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       expect(step?.kind === VOTE_NEXT_STEP_KIND.CLOSING_SOON && step.votes.map((entry) => entry.uid)).toEqual(['other']);
     });
 
+    it("hides an unconfirmed close's deadline as the next close, and restores it once the index confirms the close (#6223)", async () => {
+      canWrite.set(true);
+      await management();
+      const nextClose = (): string | null | false => {
+        const step = read<VoteNextStep | null>('nextStep');
+        return step?.kind === VOTE_NEXT_STEP_KIND.ALL_QUIET && step.nextCloseTime;
+      };
+      // managerSummary's next close is two days out, the same instant as this closed vote's deadline.
+      expect(nextClose()).toBe(vote('shared', 2).end_time);
+
+      call('onVoteClosed', vote('shared', 2, { status: PollStatus.ENDED }));
+      await settle();
+      expect(nextClose()).toBeNull();
+
+      voteService['getVoteStatusCountsByProject'] = vi.fn(() =>
+        of({ all: 9, active: 4, disabled: 2, ended: 3, indexed_statuses: { shared: PollStatus.ENDED } })
+      );
+      (dashboard as unknown as { refresh$: { next(): void } }).refresh$.next();
+      await settle();
+      expect(nextClose()).toBe(vote('shared', 2).end_time);
+    });
+
     it('leaves the legacy summary request unchanged for every viewer (#6223)', async () => {
       fixture.componentRef.setInput('redesign', false);
       await management();
