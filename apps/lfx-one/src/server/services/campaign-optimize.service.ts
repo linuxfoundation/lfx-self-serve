@@ -32,6 +32,7 @@ import {
   META_AD_SET_PAUSE_RECORD_UNCONFIRMED_MARKER,
   META_AD_SET_STATUS_UNCONFIRMED_OUTCOME,
   META_AD_STATUS_UNCONFIRMED_OUTCOME,
+  REDDIT_AD_CREATIVE_UNCONFIRMED_OUTCOME,
 } from '@lfx-one/shared/constants';
 import {
   GOOGLE_KEYWORD_ADD_OUTCOME_UNCONFIRMED,
@@ -42,6 +43,8 @@ import type {
   CampaignAdoptableBrief,
   CampaignServiceRedditEntities,
   CampaignServiceRedditEntityStatusChange,
+  CampaignServiceRedditAdCreativeChange,
+  RedditAdCreativeChange,
   RedditEntityKind,
   RedditEntityRequestedStatus,
   CampaignAdoptPlatform,
@@ -80,6 +83,7 @@ import {
   REDDIT_ENTITY_STATUS_UNCONFIRMED_OUTCOME,
 } from '@lfx-one/shared/constants/campaign-reddit-entity-status.constants';
 import { withAdoptedMarker } from '@lfx-one/shared/utils/campaign-optimize.utils';
+import { toCampaignServiceRedditAdCreativeBody } from '@lfx-one/shared/utils/campaign-reddit-ad-creative.utils';
 import { redditEntityStatusPathSegment } from '@lfx-one/shared/utils/campaign-reddit-entity-status.utils';
 import {
   googleKeywordAddAnswerReadable,
@@ -677,6 +681,47 @@ export class CampaignOptimizeService {
         }
       }
       throw failure;
+    }
+  }
+
+  /**
+   * Change ONE Reddit ad's creative (`change-reddit-ad-creative`, linuxfoundation/lfx-v2-campaign-service#950):
+   * campaign-service authors a new image post (comments off, no display URL) and points the ad at it. Guarded like the
+   * status levers: the campaign row's ETag goes as `If-Match`, and the answer's ETag header is the row's version after
+   * the call (new only when the row records the ad's post).
+   *
+   * Failures are classified by `asLeverFailure`: a write that may have reached Reddit (campaign-service's "UNCONFIRMED"
+   * 503s, or no answer at all) becomes `REDDIT_AD_CREATIVE_UNCONFIRMED`. Every other answer keeps campaign-service's own
+   * sentence, including a 409 or 503 saying the creative WAS changed on Reddit, which the panel reads as partial.
+   */
+  public async changeRedditAdCreative(
+    req: Request,
+    params: CampaignServiceCampaignTarget & { adId: string; change: RedditAdCreativeChange; etag: string }
+  ): Promise<CampaignServiceRedditAdCreativeChange> {
+    const operation = 'change_reddit_ad_creative';
+    const path = `${campaignPath(params)}/reddit-ads/${encodePathSegment(params.adId)}/creative`;
+    // Ids and which fields are sent only: never the headline or URLs.
+    logger.debug(req, operation, 'Sending a Reddit ad creative change to campaign-service', {
+      campaign_id: params.campaignId,
+      ad_id: params.adId,
+      image_asset: params.change.imageAssetId !== undefined,
+      click_url_supplied: params.change.clickUrl !== undefined,
+    });
+    try {
+      const response = await this.microserviceProxy.proxyRequestWithResponse<CampaignServiceRedditAdCreativeChange>(
+        req,
+        'LFX_V2_CAMPAIGN_SERVICE',
+        path,
+        'POST',
+        undefined,
+        toCampaignServiceRedditAdCreativeBody(params.change),
+        { 'If-Match': params.etag }
+      );
+      // An empty or JSON-null 200 still returns: the missing answer is classified as unconfirmed by
+      // `redditAdCreativeSuccessOutcome`, never as a failure, since Reddit may already have changed the ad.
+      return { ...response.data, etag: readEtag(response) ?? response.data?.etag };
+    } catch (error) {
+      throw asLeverFailure(error, operation, REDDIT_AD_CREATIVE_UNCONFIRMED_OUTCOME);
     }
   }
 

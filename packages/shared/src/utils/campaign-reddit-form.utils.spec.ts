@@ -14,6 +14,7 @@ import {
   redditBudgetIsUsable,
   redditCallToActionIsUnavailable,
   redditCreateRefusal,
+  redditObjectiveOptions,
   redditEffectiveGeoTargets,
   redditEffectiveKeywords,
   redditEffectiveSubreddits,
@@ -185,6 +186,23 @@ describe('stale objective and call to action', () => {
     expect(redditObjectiveIsUnavailable('legacy' as never)).toBe(true);
   });
 
+  // #7563: Lead Generation only on an explicit yes; otherwise today's four, unchanged.
+  it.each([
+    [true, [...REDDIT_SELECTABLE_OBJECTIVES, 'lead_generation']],
+    [false, [...REDDIT_SELECTABLE_OBJECTIVES]],
+    [null, [...REDDIT_SELECTABLE_OBJECTIVES]],
+  ] as const)('offers lead generation only on a yes (%s)', (enabled, expected) => {
+    expect(redditObjectiveOptions(enabled)).toEqual(expected);
+  });
+
+  it.each([
+    [true, false],
+    [false, true],
+    [null, true],
+  ] as const)('a restored lead generation with the flag %s is unavailable: %s', (enabled, unavailable) => {
+    expect(redditObjectiveIsUnavailable('lead_generation', enabled)).toBe(unavailable);
+  });
+
   it.each([
     ['', false],
     ['Learn More', false],
@@ -228,6 +246,8 @@ describe('redditCreateRefusal', () => {
     ['nothing wrong', {}, null],
     ['an unusable budget', { budgetUsd: 0 }, 'Reddit Ads: set a budget Reddit accepts.'],
     ['no geo', { geoTargetCount: 0 }, 'Reddit Ads: add a location, or a country code.'],
+    ['an unavailable objective (#7563)', { objectiveUnavailable: true }, 'Reddit Ads: this objective is not available now. Choose another objective.'],
+    ['an unavailable objective, after the geo', { geoTargetCount: 0, objectiveUnavailable: true }, 'Reddit Ads: add a location, or a country code.'],
     ['a goal error', { videoGoalError: 'x' }, 'Reddit Ads: fix the Video Views goal.'],
     [
       'a kept carousel, before the Video Views goal and post errors (#7481)',

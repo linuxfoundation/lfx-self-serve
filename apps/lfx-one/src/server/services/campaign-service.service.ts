@@ -132,6 +132,8 @@ import type {
   CampaignServiceGoogleAdsUserLists,
   CampaignServiceMetaCustomAudiences,
   CampaignServiceRedditCustomAudiences,
+  CampaignServiceRedditRetargetingAudience,
+  CampaignServiceRedditRetargetingAudienceCreate,
   CampaignServiceRedditPixels,
   CampaignServiceLinkedInAudiences,
   CampaignServiceLinkedInConversions,
@@ -838,6 +840,16 @@ export function canSetRedditCustomAudiences(): boolean {
 }
 
 /**
+ * Whether `POST /api/campaigns/reddit/retargeting-audiences` is served (#7567, campaign-service #951). Needs the
+ * campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AUDIENCE_CREATE`, which follows campaign-service's
+ * own `REDDIT_AUDIENCE_CREATE_ENABLED`: campaign-service refuses the create while that is off. The caller also needs
+ * `global_marketing_ops` on the project, checked by the controller.
+ */
+export function canCreateRedditRetargetingAudience(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditAudienceCreate);
+}
+
+/**
  * Whether a Reddit create may carry `excludedSubreddits` / `excludedGeoTargets` (#6108 row 3, campaign-service #549).
  * Needs the campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_EXCLUSIONS`, which follows
  * campaign-service's own `REDDIT_TARGETING_EXCLUSIONS_ENABLED`: campaign-service refuses both while that is off, and the
@@ -984,6 +996,14 @@ export function canSetRedditAttributionWindow(): boolean {
 }
 
 /**
+ * Whether a Reddit traffic create may carry `trafficGoal` (#7560, campaign-service #942): the campaign-service create path
+ * AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TRAFFIC_GOAL`, which follows campaign-service's `REDDIT_TRAFFIC_GOAL_ENABLED`.
+ */
+export function canSetRedditTrafficGoal(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditTrafficGoal);
+}
+
+/**
  * Whether a Reddit create may carry `eventTrackers` (D14, campaign-service #861): the campaign-service create path AND
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_EVENT_TRACKERS`, which follows campaign-service's `REDDIT_EVENT_TRACKERS_ENABLED`.
  */
@@ -1012,6 +1032,24 @@ export function canSetRedditAdGroupBudgets(): boolean {
 /** @see canSetRedditNegativeKeywordsAtCreate — `spendCap` (cs#902), after `REDDIT_SPEND_CAP_ENABLED`. */
 export function canSetRedditSpendCap(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditSpendCap);
+}
+
+/**
+ * Whether a Reddit create may carry `objective` `lead_generation` (#7563, campaign-service #946): the campaign-service
+ * create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_LEAD_GENERATION`, which follows campaign-service's
+ * `REDDIT_LEAD_GENERATION_ENABLED`. The legacy creator never makes one.
+ */
+export function canSetRedditLeadGeneration(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditLeadGeneration);
+}
+
+/**
+ * Whether a Reddit create with per-ad-group budgets may bid a manual CPM (awareness) or CPV15 (15-second video views) bid
+ * (#7562, cs#943): the campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_MANUAL_CPM_CPV`, which follows
+ * campaign-service's `REDDIT_MANUAL_CPM_CPV_ENABLED`.
+ */
+export function canSetRedditManualCpmCpv(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditManualCpmCpv);
 }
 
 /**
@@ -1455,6 +1493,16 @@ export function canChangeRedditEntityStatus(): boolean {
 }
 
 /**
+ * Whether one Reddit ad's creative may be changed from the Optimize tab (#7566):
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_CREATIVE_UPDATE`, which follows campaign-service's own
+ * `REDDIT_AD_CREATIVE_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#950), and only while campaign-service owns
+ * the create. The action lives in the Ad groups panel, so it shows only where `canChangeRedditEntityStatus` holds too.
+ */
+export function canChangeRedditAdCreative(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditAdCreativeUpdate);
+}
+
+/**
  * Whether a live Reddit campaign's keyword-targeting panel on Optimize offers **Add keywords** (#7495):
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_KEYWORD_ADD`, which follows campaign-service's own `REDDIT_KEYWORD_ADD_ENABLED`
  * (cs#891). No create-path condition: the lever addresses a campaign-service row by UUID.
@@ -1819,14 +1867,18 @@ export class CampaignServiceClient {
         redditVideoEnabled: canSetRedditVideo(),
         redditCarouselEnabled: canSetRedditCarousel(),
         redditPixelListEnabled: canListRedditPixels(),
+        redditRetargetingAudienceCreateEnabled: canCreateRedditRetargetingAudience(),
         redditAllowCommentsEnabled: canSetRedditAllowComments(),
         redditDisplayUrlEnabled: canSetRedditDisplayUrl(),
         redditAttributionWindowEnabled: canSetRedditAttributionWindow(),
+        redditTrafficGoalEnabled: canSetRedditTrafficGoal(),
         redditEventTrackersEnabled: canSetRedditEventTrackers(),
         redditExcludedSubCountryGeoEnabled: canSetRedditSubCountryExclusions(),
         redditNegativeKeywordsAtCreateEnabled: canSetRedditNegativeKeywordsAtCreate(),
         redditAdGroupBudgetsEnabled: canSetRedditAdGroupBudgets(),
         redditSpendCapEnabled: canSetRedditSpendCap(),
+        redditLeadGenerationEnabled: canSetRedditLeadGeneration(),
+        redditManualCpmCpvEnabled: canSetRedditManualCpmCpv(),
         googleAssetUploadEnabled: canUseGoogleCreativeAssets(),
         metaCreativeEnabled: cutoverOwnsCreate(),
         metaAssetUploadEnabled: canUseMetaCreativeAssets(),
@@ -1854,6 +1906,7 @@ export class CampaignServiceClient {
         googleScheduleUpdateEnabled: canUpdateGoogleSchedule(),
         redditTargetingUpdateEnabled: canUpdateRedditTargeting(),
         redditEntityStatusEnabled: canChangeRedditEntityStatus(),
+        redditAdCreativeUpdateEnabled: canChangeRedditAdCreative(),
         redditKeywordAddEnabled: canAddRedditKeywords(),
         googleKeywordAddEnabled: canAddGoogleKeywords(),
         microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
@@ -1959,14 +2012,18 @@ export class CampaignServiceClient {
       redditVideoEnabled: canSetRedditVideo(),
       redditCarouselEnabled: canSetRedditCarousel(),
       redditPixelListEnabled: canListRedditPixels(),
+      redditRetargetingAudienceCreateEnabled: canCreateRedditRetargetingAudience(),
       redditAllowCommentsEnabled: canSetRedditAllowComments(),
       redditDisplayUrlEnabled: canSetRedditDisplayUrl(),
       redditAttributionWindowEnabled: canSetRedditAttributionWindow(),
+      redditTrafficGoalEnabled: canSetRedditTrafficGoal(),
       redditEventTrackersEnabled: canSetRedditEventTrackers(),
       redditExcludedSubCountryGeoEnabled: canSetRedditSubCountryExclusions(),
       redditNegativeKeywordsAtCreateEnabled: canSetRedditNegativeKeywordsAtCreate(),
       redditAdGroupBudgetsEnabled: canSetRedditAdGroupBudgets(),
       redditSpendCapEnabled: canSetRedditSpendCap(),
+      redditLeadGenerationEnabled: canSetRedditLeadGeneration(),
+      redditManualCpmCpvEnabled: canSetRedditManualCpmCpv(),
       googleAssetUploadEnabled: canUseGoogleCreativeAssets(),
       metaCreativeEnabled: cutoverOwnsCreate(),
       metaAssetUploadEnabled: canUseMetaCreativeAssets(),
@@ -1994,6 +2051,7 @@ export class CampaignServiceClient {
       googleScheduleUpdateEnabled: canUpdateGoogleSchedule(),
       redditTargetingUpdateEnabled: canUpdateRedditTargeting(),
       redditEntityStatusEnabled: canChangeRedditEntityStatus(),
+      redditAdCreativeUpdateEnabled: canChangeRedditAdCreative(),
       redditKeywordAddEnabled: canAddRedditKeywords(),
       googleKeywordAddEnabled: canAddGoogleKeywords(),
       microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
@@ -5103,6 +5161,34 @@ export class CampaignServiceClient {
       'LFX_V2_CAMPAIGN_SERVICE',
       `/projects/${encodePathSegment(projectSlug)}/reddit-ads/custom-audiences`,
       'GET'
+    );
+  }
+
+  /**
+   * Create a Reddit retargeting audience on the ad account a create for this project uses
+   * (`create-reddit-ads-retargeting-audience`, linuxfoundation/lfx-v2-campaign-service#951), for the custom-audience
+   * picker's "Create audience" (#7567). Upstream answers it on `global_marketing_ops` of the path project, the relation the
+   * BFF checks first. Sent once and never retried: campaign-service's 503 says the audience may exist, and every failure
+   * is left to the caller as it came.
+   */
+  public async createRedditRetargetingAudience(
+    req: Request,
+    projectSlug: string,
+    payload: CampaignServiceRedditRetargetingAudienceCreate
+  ): Promise<CampaignServiceRedditRetargetingAudience> {
+    if (projectSlug === '') {
+      throw ServiceValidationError.forField('project', 'A Reddit audience create requires the project it belongs to.', {
+        operation: 'create_reddit_retargeting_audience',
+        service: 'campaign_service_client',
+      });
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceRedditRetargetingAudience>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/reddit-ads/retargeting-audiences`,
+      'POST',
+      undefined,
+      payload
     );
   }
 

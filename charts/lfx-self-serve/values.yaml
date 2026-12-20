@@ -791,6 +791,18 @@ environment:
   LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CUSTOM_AUDIENCES:
     value:
 
+  # Reddit retargeting audience create (#7567, linuxfoundation/lfx-v2-campaign-service#951): serves
+  # `POST /api/campaigns/reddit/retargeting-audiences` and offers "Create audience" beside the Reddit custom-audience
+  # picker, making a website-visitor (pixel) or campaign-engagement audience on the shared Reddit ad account and selecting
+  # it. Only to `global_marketing_ops` on the project, and only where the picker shows
+  # (LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CUSTOM_AUDIENCES).
+  #
+  # A CAPABILITY flag of the Bidding kind: REQUIRES campaign-service DEPLOYED with `REDDIT_AUDIENCE_CREATE_ENABLED` on and
+  # the create pipeline on. Off (the default), the route answers 404 and the action is hidden. Each create makes an
+  # audience on Reddit, so turning it back off removes nothing already made. Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AUDIENCE_CREATE:
+    value: "false"
+
   # Reddit targeting exclusions (#6108 row 3, linuxfoundation/lfx-v2-campaign-service#549): accepts
   # `redditConfig.excludedSubreddits` (at most 100 subreddit names, optionally after r/) and
   # `redditConfig.excludedGeoTargets` (at most 50 ISO 3166-1 alpha-2 codes). Neither may also be targeted.
@@ -930,6 +942,26 @@ environment:
   # has not yet confirmed Reddit's field name live: turn this on after one paused staging create. Same accepted values
   # as the flags above.
   LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SPEND_CAP:
+    value:
+
+  # Reddit lead generation objective (#7563, linuxfoundation/lfx-v2-campaign-service#946): accepts `redditConfig.objective`
+  # `lead_generation`, an offsite lead campaign optimizing toward the pixel's LEAD event, and offers "Lead Generation" in
+  # the Implement tab's Reddit objective select.
+  #
+  # A CAPABILITY flag of the Bidding kind: REQUIRES campaign-service DEPLOYED with `REDDIT_LEAD_GENERATION_ENABLED` on, and
+  # the create pipeline on. Off (the default), the select offers today's objectives and the create route refuses the
+  # objective with a 400, never dropping it. Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_LEAD_GENERATION:
+    value:
+
+  # Reddit manual CPM and CPV15 bids (#7562, linuxfoundation/lfx-v2-campaign-service#943): with per-ad-group budgets
+  # (`redditConfig.adGroupBudgets`), offers a manual bid on Awareness (CPM, 3.50 to 100 per 1,000 impressions) and on
+  # Video Views with the 15-second goal (CPV15, per 15-second view), beside the max CPC on Traffic.
+  #
+  # A CAPABILITY flag of the Bidding kind: REQUIRES campaign-service DEPLOYED with `REDDIT_MANUAL_CPM_CPV_ENABLED` on, and
+  # the create pipeline on. Off (the default), manual stays Traffic only and the create route refuses a manual bid on any
+  # other objective with campaign-service's own 400. Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_MANUAL_CPM_CPV:
     value:
 
   # Reddit pixel list (#6108 row 5, linuxfoundation/lfx-v2-campaign-service#549): serves `GET /api/campaigns/reddit/pixels`,
@@ -1256,6 +1288,21 @@ environment:
   # strands nothing. Order: set campaign-service's flag and pass a paused staging probe, THEN this. Same accepted values
   # as the flags above.
   LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ENTITY_STATUS:
+    value:
+
+  # Changing ONE Reddit ad's creative on Optimize (#7566): `POST /api/campaigns/:campaignId/reddit-ads/:adId/creative`,
+  # proxied to campaign-service's `change-reddit-ad-creative` (linuxfoundation/lfx-v2-campaign-service#950), and the
+  # **Change creative** action on ads in the Reddit **Ad groups** panel. campaign-service writes a NEW image post (comments
+  # off, no display URL, whatever the original create set) and points the ad at it; the old post is not deleted.
+  #
+  # REQUIRES a campaign-service release carrying #950 DEPLOYED with `REDDIT_AD_CREATIVE_UPDATE_ENABLED` on (otherwise every
+  # change is answered with campaign-service's 400), `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ENTITY_STATUS` on (the action
+  # lives in that panel), and the create pipeline on (CREATE, BRIEFS, JOBS). Off (the default), the route answers 404 and
+  # the action is hidden. A stored image (instead of an image URL) also needs
+  # `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ASSETS`; without it only an image URL is offered and the route refuses
+  # `imageAssetId`. A write lever only, so turning it off strands nothing. Order: set campaign-service's flag and
+  # pass a paused staging probe, THEN this. Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_CREATIVE_UPDATE:
     value:
 
   # Offers Meta ad set audience targeting on the Implement tab (#5905), sent as

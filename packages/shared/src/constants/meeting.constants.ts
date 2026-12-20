@@ -1199,3 +1199,17 @@ export const MEETING_MATERIALS_UPDATED_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Shown when an attachment's scope change was refused because the attachment changed after it was read for the edit. */
 export const MEETING_ATTACHMENT_STALE_WRITE_MESSAGE = 'An attachment was changed by someone else while saving, so its scope was not updated. Please try again.';
+
+/**
+ * How many days ahead of its last start (or of its creation, if it was never started) a meeting may be
+ * scheduled. Zoom deletes a meeting that is not started for about 12 months, with no warning, and the
+ * meetings API refuses a start beyond this limit. Keep in sync with `DefaultZoomExpiryHorizonDays` in
+ * itx-service-zoom; the API is the source of truth (PCC-1739).
+ */
+export const ZOOM_EXPIRY_HORIZON_DAYS = 360;
+
+/** Part of the sentence the meetings API puts in its 400 when it refuses a start beyond the Zoom expiry limit. */
+export const ZOOM_EXPIRY_REFUSAL_MARKER = 'not started for 12 months';
+
+/** Shown on the schedule form as a notice, and as the error when a start is beyond the limit. Same wording as PCC. */
+export const ZOOM_EXPIRY_MESSAGE = `Zoom deletes meetings that are not started for 12 months, so a meeting can't be scheduled or moved more than ${ZOOM_EXPIRY_HORIZON_DAYS} days ahead.`;

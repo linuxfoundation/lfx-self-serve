@@ -190,7 +190,7 @@ export function redditDraftRestore(draft: RedditDraftSnapshot): RedditDraftResto
   if (editedGeoTargets !== undefined) restore.editedGeoTargets = editedGeoTargets;
   const delivery = redditDeliveryFromDraft(draft);
   if (delivery !== undefined) restore.delivery = delivery;
-  // The comments, display URL and attribution window (#7477) when they are an object, each unreadable value at its default.
+  // The comments, display URL, attribution window (#7477) and traffic goal (#7560) when they are an object, each unreadable value at its default.
   const postOptions = redditPostOptionsFromDraft(draft.redditPostOptions);
   if (postOptions !== undefined) restore.postOptions = postOptions;
   const eventTrackers = redditEventTrackersFromDraft(draft.redditEventTrackers);

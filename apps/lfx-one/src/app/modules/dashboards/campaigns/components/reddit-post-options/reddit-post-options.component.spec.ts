@@ -33,25 +33,28 @@ describe('RedditPostOptionsComponent', () => {
   });
 
   it('carries each control to the model', () => {
-    render({ allowComments: true, displayUrl: true, attributionWindow: true });
+    render({ allowComments: true, displayUrl: true, attributionWindow: true, trafficGoal: true });
 
     emit('reddit-post-options-allow-comments', 'checkedChange', true);
     emit('reddit-post-options-display-url', 'valueChange', 'https://events.example.org');
     emit('reddit-post-options-attribution-window', 'valueChange', 'SEVEN_DAY_CLICKS');
+    emit('reddit-post-options-traffic-goal', 'valueChange', 'LANDING_PAGE_VISIT');
 
     expect(fixture.componentInstance.postOptions()).toEqual({
       allowComments: true,
       displayUrl: 'https://events.example.org',
       attributionWindow: 'SEVEN_DAY_CLICKS',
+      trafficGoal: 'LANDING_PAGE_VISIT',
     });
   });
 
   it('shows only the offered options, and nothing when none is', () => {
-    render({ allowComments: false, displayUrl: false, attributionWindow: true });
+    render({ allowComments: false, displayUrl: false, attributionWindow: true, trafficGoal: false });
     expect(query('reddit-post-options-attribution-window')).not.toBeNull();
     expect(query('reddit-post-options-allow-comments')).toBeNull();
+    expect(query('reddit-post-options-traffic-goal')).toBeNull();
 
-    render({ allowComments: false, displayUrl: false, attributionWindow: false });
+    render({ allowComments: false, displayUrl: false, attributionWindow: false, trafficGoal: false });
     expect(query('reddit-post-options')).toBeNull();
   });
 });

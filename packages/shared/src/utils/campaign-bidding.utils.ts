@@ -33,7 +33,8 @@ export function defaultCampaignBiddingDraft(): CampaignBiddingDraft {
  * Automatic is always sendable. Manual needs a finite amount greater than zero, within the
  * platform's bounds, at the platform's precision, and — per platform — the right objective (Meta,
  * Reddit) and a budget that fits the bid (Meta's daily budget of at least 5× the bid, X's bid of at
- * most the daily budget). A context `manualRefusal` (a LinkedIn lead gen create) refuses manual outright.
+ * most the daily budget). A context `manualRefusal` (a LinkedIn lead gen create) refuses manual outright, and a context
+ * `manualBid` (a Reddit CPM or CPV15 bid, #7562) names the bid and holds it to its own range instead of the objective rule.
  */
 export function campaignBiddingError(platform: CampaignBiddingPlatform, draft: CampaignBiddingDraft, context: CampaignBiddingContext = {}): string | null {
   if (draft.strategy === 'automatic') {
@@ -44,22 +45,28 @@ export function campaignBiddingError(platform: CampaignBiddingPlatform, draft: C
   }
   const rule = CAMPAIGN_BIDDING_RULES[platform];
   const amount = draft.bidAmount;
+  const kind = context.manualBid;
+  const noun = kind?.noun ?? 'max CPC bid';
   if (typeof amount !== 'number' || !Number.isFinite(amount)) {
-    return 'Enter a max CPC bid for manual bidding, or choose Automatic.';
+    return `Enter a ${noun} for manual bidding, or choose Automatic.`;
   }
   if (amount <= 0) {
-    return 'The max CPC bid must be greater than zero.';
+    return `The ${noun} must be greater than zero.`;
   }
   if (amount < rule.minBid) {
-    return `The max CPC bid must be at least ${rule.minBid}.`;
+    return `The ${noun} must be at least ${rule.minBid}.`;
   }
   if (amount > rule.maxBid) {
-    return `The max CPC bid can be at most ${rule.maxBid.toLocaleString('en-US')}.`;
+    return `The ${noun} can be at most ${rule.maxBid.toLocaleString('en-US')}.`;
   }
   if (!isWholeMultiple(amount, rule.scale)) {
     return rule.scale === CAMPAIGN_BIDDING_CENT_SCALE
       ? 'Use at most two decimal places. The bid is never rounded.'
       : 'Use at most six decimal places. The bid is never rounded.';
+  }
+  // A kind other than a max CPC (Reddit's CPM and CPV15, #7562) was chosen for the objective already, and has its own range.
+  if (kind) {
+    return kind.range !== null && (amount < kind.range.min || amount > kind.range.max) ? `The ${noun} must be between ${kind.range.text}.` : null;
   }
   const objectiveError = manualObjectiveError(rule, context.objective);
   if (objectiveError !== null) {

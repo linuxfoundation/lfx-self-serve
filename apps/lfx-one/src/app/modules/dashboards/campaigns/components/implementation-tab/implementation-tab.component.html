@@ -6607,7 +6607,7 @@
                 (change)="onRedditObjectiveChange($event)"
                 class="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 data-testid="implementation-reddit-objective">
-                @for (objective of redditObjectiveOptions; track objective) {
+                @for (objective of redditObjectiveOptions(); track objective) {
                   <option [value]="objective" [selected]="objective === redditObjective()">{{ redditObjectiveLabels[objective] }}</option>
                 }
                 <!--
@@ -6699,6 +6699,7 @@
             <lfx-reddit-custom-audiences
               [projectSlug]="activeFoundationSlug()"
               [enabled]="redditCustomAudiencesAvailable()"
+              [createEnabled]="redditRetargetingAudienceCreateEnabled() === true"
               [audiences]="redditCustomAudiences()"
               (audiencesChange)="onRedditCustomAudiencesChange($event)" />
             @if (redditCustomAudiencesBlock(); as block) {
@@ -6988,7 +6989,7 @@
               </div>
             }
 
-            <!-- Comments, display URL and attribution window (#7477), each only where offered; every control starts on
+            <!-- Comments, display URL, attribution window (#7477) and traffic goal (#7560), each only where offered; every control starts on
                  campaign-service's default, which the request leaves out. -->
             <lfx-reddit-post-options
               class="mt-2"

@@ -47,6 +47,7 @@ import type {
   MICROSOFT_KEYWORDS_WINDOWS,
   MONITOR_DATE_RANGE_OPTIONS,
   REDDIT_ATTRIBUTION_WINDOWS,
+  REDDIT_TRAFFIC_GOALS,
   REDDIT_EVENT_TRACKER_TYPES,
   REDDIT_ADGROUP_BUDGET_KEYS,
   REDDIT_BUDGET_TYPES,
@@ -57,6 +58,7 @@ import type {
   REDDIT_LANGUAGES,
   REDDIT_PLACEMENTS,
   REDDIT_BID_STRATEGIES,
+  REDDIT_MANUAL_BID_TYPES,
   REDDIT_SELECTABLE_OBJECTIVES,
   REDDIT_VIDEO_GOALS,
   TWITTER_GOAL_WEBSITE_CONVERSIONS,
@@ -523,7 +525,11 @@ export interface GoogleHeadlineJob {
  */
 export type CampaignDeliveryType = 'paid-marketing' | 'email' | 'survey' | 'newsletter';
 
-export type RedditObjective = 'awareness' | 'traffic' | 'conversions' | 'video_views';
+/**
+ * `lead_generation` (#7563, linuxfoundation/lfx-v2-campaign-service#946) is Reddit's LEAD_GENERATION objective as an offsite
+ * lead campaign, optimizing toward the pixel's LEAD event. Offered only while `CampaignListResult.redditLeadGenerationEnabled`.
+ */
+export type RedditObjective = 'awareness' | 'traffic' | 'conversions' | 'video_views' | 'lead_generation';
 
 /** A Reddit campaign bid strategy (D11, lfx-v2-campaign-service#883) — see `REDDIT_BID_STRATEGIES`. */
 export type RedditBidStrategy = (typeof REDDIT_BID_STRATEGIES)[number];
@@ -532,6 +538,20 @@ export type RedditBidStrategy = (typeof REDDIT_BID_STRATEGIES)[number];
 export interface RedditBidStrategyDraft {
   strategy: RedditBidStrategy | null;
   amount: number | null;
+}
+
+/** The bid type a Reddit manual bid is in (`reddit.ManualBidSupported`, lfx-v2-campaign-service#943) — see `REDDIT_MANUAL_BID_TYPES`. */
+export type RedditManualBidType = (typeof REDDIT_MANUAL_BID_TYPES)[number];
+
+/** What the Reddit Bidding control's manual bid depends on (#7562). */
+export interface RedditManualBidInput {
+  objective: RedditObjective;
+  /** The video goal the create sends, or `null` when it sends none. */
+  videoGoal: RedditVideoGoal | null;
+  /** Whether the create sends per-ad-group budgets (`redditAdGroupBudgetsField`), turning campaign budget optimization off. */
+  adGroupBudgets: boolean;
+  /** `CampaignListResult.redditManualCpmCpvEnabled`: `null` until a read has answered. */
+  enabled: boolean | null;
 }
 
 /** What `redditBidStrategyRefusal` and `redditBiddingWithStrategy` read: the strategy draft and what it depends on. */
@@ -984,6 +1004,8 @@ export interface RedditCreateRefusalInput {
   creativeAvailable: boolean;
   /** Why the pasted image is not a size Reddit image ads work in (`redditImageSizeRefusal`, #7304), or `null`. */
   imageSizeRefusal: string | null;
+  /** The objective is one the picker does not offer now (`redditObjectiveIsUnavailable`), such as a draft's Lead Generation with its flag off (#7563); absent reads as `false`. */
+  objectiveUnavailable?: boolean;
 }
 
 /** One image size Reddit image ads work in (#7304, `REDDIT_IMAGE_SIZES`). */
@@ -1074,6 +1096,8 @@ export interface RedditCreateConfigCapabilities {
   allowComments: boolean;
   displayUrl: boolean;
   attributionWindow: boolean;
+  /** #7560: `redditConfig.trafficGoal`. */
+  trafficGoal: boolean;
   /** D14: `redditConfig.eventTrackers`. */
   eventTrackers: boolean;
   /** D12: `redditConfig.excludedSubCountryGeoTargets`. */
@@ -1084,6 +1108,10 @@ export interface RedditCreateConfigCapabilities {
   adGroupBudgets: boolean;
   /** cs#902: `redditConfig.spendCap`. */
   spendCap: boolean;
+  /** cs#946: `redditConfig.objective` `lead_generation` (#7563). */
+  leadGeneration: boolean;
+  /** cs#943: a manual CPM (awareness) or CPV15 (15-second video views) bid with per-ad-group budgets (#7562). */
+  manualCpmCpv: boolean;
 }
 
 /** The three inputs needed to author a promoted post, once a creator has decided to author one. */
@@ -2335,8 +2363,8 @@ export interface CampaignImplementationDraft {
   redditPlatforms?: RedditDevicePlatform[];
   redditExpandTargeting?: boolean;
   /**
-   * The Reddit comments, display URL and attribution window (#7477), carried only once one differs from its default and
-   * kept whatever the capabilities say; only the request is gated on them.
+   * The Reddit comments, display URL, attribution window (#7477) and traffic goal (#7560), carried only once one differs
+   * from its default and kept whatever the capabilities say; only the request is gated on them.
    */
   redditPostOptions?: RedditPostOptionsDraft;
   /** The Reddit third-party trackers (D14), carried only when non-empty and kept whatever the capability says. */
@@ -4350,6 +4378,12 @@ export interface RedditCampaignCreateRequest {
    */
   attributionWindow?: RedditAttributionWindow;
   /**
+   * The traffic objective's optimization goal (#7560, campaign-service #942), sent as the campaign's and the ad group's
+   * `optimization_goal`; omitted is `CLICKS`. Traffic only. Only while `CampaignListResult.redditTrafficGoalEnabled`: the
+   * create route refuses it otherwise, `CLICKS` included (`redditPostOptionsRefusal`).
+   */
+  trafficGoal?: RedditTrafficGoal;
+  /**
    * Third-party click and impression trackers sent on every ad the create makes (D14, campaign-service #861): at most 10,
    * each an absolute https URL with no credentials, at most 2048 characters. Reddit must accept each URL's domain, which
    * campaign-service checks before it creates anything. Only while `CampaignListResult.redditEventTrackersEnabled`
@@ -5339,7 +5373,7 @@ export interface RedditDraftState {
   /** The target countries once the operator edited them (#7423), else `null`: unedited countries stay the brief's, out of the draft. */
   editedGeoTargets: string[] | null;
   delivery: RedditDeliveryDraft;
-  /** The comments, display URL and attribution window (#7477), kept whatever the capabilities say. */
+  /** The comments, display URL, attribution window (#7477) and traffic goal (#7560), kept whatever the capabilities say. */
   postOptions: RedditPostOptionsDraft;
   /** The third-party trackers (D14), kept whatever the capability says. */
   eventTrackers: RedditEventTracker[];
@@ -5392,7 +5426,7 @@ export interface RedditDraftRestore {
   editedGeoTargets?: string[];
   /** The budget type, placements, devices and expansion; absent when the draft carries none of them. */
   delivery?: RedditDeliveryDraft;
-  /** The comments, display URL and attribution window (#7477); absent when the draft carries none. */
+  /** The comments, display URL, attribution window (#7477) and traffic goal (#7560); absent when the draft carries none. */
   postOptions?: RedditPostOptionsDraft;
   /** The third-party trackers (D14); absent when the draft carries none. */
   eventTrackers?: RedditEventTracker[];
@@ -5438,7 +5472,7 @@ export interface RedditBriefReset extends RedditBriefSeed {
   /** No target cost or cost cap (D11). */
   bidStrategy: RedditBidStrategyDraft;
   delivery: RedditDeliveryDraft;
-  /** Comments off, no display URL, Reddit's default attribution window (#7477). */
+  /** Comments off, no display URL, Reddit's default attribution window (#7477) and traffic goal (#7560). */
   postOptions: RedditPostOptionsDraft;
   /** No third-party trackers (D14). */
   eventTrackers: RedditEventTracker[];
@@ -5637,18 +5671,23 @@ export interface RedditDeliveryCapabilities {
 /** A Reddit attribution window (`REDDIT_ATTRIBUTION_WINDOWS`, #7477). */
 export type RedditAttributionWindow = (typeof REDDIT_ATTRIBUTION_WINDOWS)[number];
 
-/** The Reddit post options as the Implement tab holds them (#7477). Every value is campaign-service's default until changed. */
+/** A Reddit traffic objective's optimization goal (`REDDIT_TRAFFIC_GOALS`, #7560). */
+export type RedditTrafficGoal = (typeof REDDIT_TRAFFIC_GOALS)[number];
+
+/** The Reddit post options as the Implement tab holds them (#7477, #7560). Every value is campaign-service's default until changed. */
 export interface RedditPostOptionsDraft {
   allowComments: boolean;
   displayUrl: string;
   attributionWindow: RedditAttributionWindow;
+  trafficGoal: RedditTrafficGoal;
 }
 
-/** The three capabilities the Reddit post options answer to (#7477); `null` is unanswered, read as no. */
+/** The capabilities the Reddit post options answer to (#7477, #7560); `null` is unanswered, read as no. */
 export interface RedditPostOptionsCapabilities {
   allowComments: boolean | null;
   displayUrl: boolean | null;
   attributionWindow: boolean | null;
+  trafficGoal: boolean | null;
 }
 
 /** What the Reddit post options depend on elsewhere in the Reddit section (#7477): the existing post, and the objective. */
@@ -5657,15 +5696,16 @@ export interface RedditPostOptionsContext {
   objective: RedditObjective;
 }
 
-/** Which Reddit post options the Implement tab offers (#7477, `redditPostOptionsOffered`). */
+/** Which Reddit post options the Implement tab offers (#7477, #7560, `redditPostOptionsOffered`). */
 export interface RedditPostOptionsOffered {
   allowComments: boolean;
   displayUrl: boolean;
   attributionWindow: boolean;
+  trafficGoal: boolean;
 }
 
-/** The `redditConfig` keys a Reddit create carries for the post options (#7477); each omitted at its default. */
-export type RedditPostOptionsField = Pick<RedditCampaignCreateRequest, 'allowComments' | 'displayUrl' | 'attributionWindow'>;
+/** The `redditConfig` keys a Reddit create carries for the post options (#7477, #7560); each omitted at its default. */
+export type RedditPostOptionsField = Pick<RedditCampaignCreateRequest, 'allowComments' | 'displayUrl' | 'attributionWindow' | 'trafficGoal'>;
 
 /** When a Reddit third-party tracker is called (`REDDIT_EVENT_TRACKER_TYPES`, D14): on a click, or on an impression. */
 export type RedditEventTrackerType = (typeof REDDIT_EVENT_TRACKER_TYPES)[number];
@@ -11755,6 +11795,13 @@ export interface CampaignListResult {
    */
   redditEntityStatusEnabled?: boolean;
   /**
+   * Whether ads in a Reddit row's **Ad groups** panel offer **Change creative** (#7566):
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_CREATIVE_UPDATE`, which follows campaign-service's own
+   * `REDDIT_AD_CREATIVE_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#950), while campaign-service owns the
+   * create. Optional, so a BFF that predates it reads as off.
+   */
+  redditAdCreativeUpdateEnabled?: boolean;
+  /**
    * Whether a Reddit row's keyword-targeting panel on the Optimize tab offers **Add keywords** (#7495):
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_KEYWORD_ADD`, which follows campaign-service's own `REDDIT_KEYWORD_ADD_ENABLED`
    * (cs#891). Optional, so a BFF that predates it reads as off.
@@ -11956,6 +12003,12 @@ export interface CampaignListResult {
   redditDisplayUrlEnabled?: boolean;
   redditAttributionWindowEnabled?: boolean;
   /**
+   * Whether a Reddit traffic create may carry `redditConfig.trafficGoal` (#7560): the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TRAFFIC_GOAL`, which follows campaign-service's `REDDIT_TRAFFIC_GOAL_ENABLED`.
+   * Optional, so a BFF that predates it reads as unanswered.
+   */
+  redditTrafficGoalEnabled?: boolean;
+  /**
    * Whether a Reddit create may carry `redditConfig.eventTrackers` (D14) and `excludedSubCountryGeoTargets` (D12): the
    * campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_EVENT_TRACKERS` and
    * `_SUBCOUNTRY_EXCLUSIONS`, which follow campaign-service's `REDDIT_EVENT_TRACKERS_ENABLED` and
@@ -11972,6 +12025,26 @@ export interface CampaignListResult {
   redditNegativeKeywordsAtCreateEnabled?: boolean;
   redditAdGroupBudgetsEnabled?: boolean;
   redditSpendCapEnabled?: boolean;
+  /**
+   * Whether a Reddit create may carry `redditConfig.objective` `lead_generation` (#7563): the campaign-service create path
+   * AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_LEAD_GENERATION`, which follows campaign-service's `REDDIT_LEAD_GENERATION_ENABLED`
+   * (cs#946). Optional, so a BFF that predates it reads as unanswered.
+   */
+  redditLeadGenerationEnabled?: boolean;
+  /**
+   * Whether a Reddit create with per-ad-group budgets may bid a manual CPM (awareness) or CPV15 (15-second video views)
+   * bid (#7562): the campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_MANUAL_CPM_CPV`, which follows
+   * campaign-service's `REDDIT_MANUAL_CPM_CPV_ENABLED` (lfx-v2-campaign-service#943). Optional, so a BFF that predates it
+   * reads as unanswered.
+   */
+  redditManualCpmCpvEnabled?: boolean;
+  /**
+   * Whether `POST /api/campaigns/reddit/retargeting-audiences` is served (#7567): the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AUDIENCE_CREATE`, which follows campaign-service's `REDDIT_AUDIENCE_CREATE_ENABLED`
+   * (lfx-v2-campaign-service#951). The create also needs `global_marketing_ops` on the project, so the picker offers it
+   * only beside `redditCustomAudiencesEnabled`. Optional, so a BFF that predates it reads as unanswered.
+   */
+  redditRetargetingAudienceCreateEnabled?: boolean;
   /**
    * Whether a Reddit create that authors its post makes one ad per variant (#6108 row 6): the campaign-service create path
    * AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_PER_VARIANT`, which follows campaign-service's own
@@ -12722,6 +12795,27 @@ export interface CampaignBiddingContext {
   dailyBudget?: number | null;
   /** Why the config's other choices take automatic bidding only (a LinkedIn lead gen create), or absent when manual can be sent. */
   manualRefusal?: string;
+  /**
+   * The manual bid's kind when the config's other choices make it something other than a max CPC (Reddit's CPM and CPV15
+   * bids, #7562), or absent for a max CPC. Present, the objective is already settled, and the kind's range applies.
+   */
+  manualBid?: CampaignManualBidKind;
+}
+
+/** A manual bid other than a max CPC (Reddit's CPM and CPV15 bids, #7562): how it reads and the range its platform documents. */
+export interface CampaignManualBidKind {
+  /** The bid in a sentence, lower case: `CPM bid`. */
+  noun: string;
+  /** The Manual option's label. */
+  manualLabel: string;
+  /** The amount field's label. */
+  amountLabel: string;
+  /** What Manual creates. */
+  manualDescription: string;
+  /** The limits line under the amount. */
+  limitText: string;
+  /** The documented range, inclusive, with how a message names it, or `null` when the platform's own rule is the only one. */
+  range: { min: number; max: number; text: string } | null;
 }
 
 /** What one platform accepts as a manual bid, and how the control describes it. */
@@ -12762,6 +12856,12 @@ export interface CampaignBiddingControlView {
   error: string | null;
   /** What Manual creates, when the platform's other choices change it from `CampaignBiddingPlatformRule.manualDescription`. */
   manualDescription?: string;
+  /** The Manual option's label, when it is not `Manual max CPC bid` (#7562). */
+  manualLabel?: string;
+  /** The amount field's label, when it is not the max CPC bid's (#7562). */
+  amountLabel?: string;
+  /** The limits line, when the platform's other choices change it from `CampaignBiddingPlatformRule.limitText` (#7562). */
+  limitText?: string;
 }
 
 // ---------------------------------------------------------------------------

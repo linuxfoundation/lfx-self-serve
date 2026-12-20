@@ -148,6 +148,15 @@ router.get('/meta/custom-audiences', requireMetaCustomAudiencesAccess, (req, res
 // custom audiences are off. Ahead of `router.use(requireCampaignManager)` for the same reason as the lists above.
 router.get('/reddit/custom-audiences', requireRedditCustomAudiencesAccess, (req, res, next) => campaignController.getRedditCustomAudiences(req, res, next));
 
+// Creates a Reddit retargeting audience on the ad account a create uses, for "Create audience" beside the picker above
+// (#7567). The audience lands on the account every foundation shares: answered only to `global_marketing_ops` on the
+// project, as campaign-service's gateway answers (lfx-v2-campaign-service#951). 404 while the create is off. Ahead of
+// `router.use(requireCampaignManager)` for the same reason as the lists above, behind the picker's own guard. Refused while
+// impersonating (#7508/#7502): it creates an audience on the shared ad account under the impersonated manager's access.
+router.post('/reddit/retargeting-audiences', requireRedditCustomAudiencesAccess, blockDuringImpersonation, (req, res, next) =>
+  campaignController.createRedditRetargetingAudience(req, res, next)
+);
+
 // The conversion pixels on the Reddit ad account a create uses, for the `conversionPixelId` picker (#6108 row 5). The ad
 // account is shared, so the list names every foundation's pixels: answered only to `global_marketing_ops` on the project,
 // as campaign-service answers (lfx-v2-campaign-service#549). 404 while the pixel list is off. Ahead of
@@ -442,6 +451,9 @@ router.post('/:campaignId/reddit-ad-groups/:entityId/status', blockDuringImperso
 router.post('/:campaignId/reddit-ads/:entityId/status', blockDuringImpersonation, (req, res, next) =>
   optimizeController.updateRedditEntityStatus(req, res, next, 'ad')
 );
+// One Reddit ad's creative (#7566); 404 while LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_CREATIVE_UPDATE is off. The row's
+// validator comes from the body (`etag`) as If-Match; a 503 that may have reached Reddit answers REDDIT_AD_CREATIVE_UNCONFIRMED.
+router.post('/:campaignId/reddit-ads/:adId/creative', blockDuringImpersonation, (req, res, next) => optimizeController.changeRedditAdCreative(req, res, next));
 
 // --- Audience Builder ------------------------------------------------------
 //

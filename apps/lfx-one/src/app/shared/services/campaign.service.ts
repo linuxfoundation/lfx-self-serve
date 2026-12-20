@@ -132,6 +132,8 @@ import {
   KeywordMetricsResponse,
   MetaCustomAudiencesResult,
   RedditCustomAudiencesResult,
+  RedditRetargetingAudienceCreateRequest,
+  RedditRetargetingAudienceResult,
   RedditPixelsResult,
   MetaLeadFormsResult,
   MetaPixelsResult,
@@ -190,6 +192,8 @@ import type {
   RedditKeywordsWindow,
   CampaignServiceRedditEntities,
   CampaignServiceRedditEntityStatusChange,
+  CampaignServiceRedditAdCreativeChange,
+  RedditAdCreativeChangeRequest,
   RedditEntityKind,
   RedditEntityRequestedStatus,
   RedditEntityStatusRequest,
@@ -940,6 +944,15 @@ export class CampaignService {
    */
   public getRedditCustomAudiences(projectSlug: string): Observable<RedditCustomAudiencesResult> {
     return this.http.get<RedditCustomAudiencesResult>('/api/campaigns/reddit/custom-audiences', { params: { project: projectSlug } });
+  }
+
+  /**
+   * Creates a Reddit retargeting audience on the ad account a create for this project uses (#7567), for "Create audience"
+   * beside the picker. Never retried here: only a definite refusal proves nothing was created, and any other failure may
+   * have made it (`redditRetargetingAudienceCreateFailure`). A coded 403 without `global_marketing_ops`, and a 404 while the create is off.
+   */
+  public createRedditRetargetingAudience(projectSlug: string, request: RedditRetargetingAudienceCreateRequest): Observable<RedditRetargetingAudienceResult> {
+    return this.http.post<RedditRetargetingAudienceResult>('/api/campaigns/reddit/retargeting-audiences', request, { params: { project: projectSlug } });
   }
 
   /**
@@ -1881,6 +1894,23 @@ export class CampaignService {
     const request: RedditEntityStatusRequest = body;
     return this.http.post<CampaignServiceRedditEntityStatusChange>(
       `/api/campaigns/${encodeURIComponent(campaignId)}/${redditEntityStatusPathSegment(kind)}/${encodeURIComponent(entityId)}/status`,
+      request,
+      { params: new HttpParams().set('project', projectSlug) }
+    );
+  }
+
+  /**
+   * Point ONE Reddit ad at a new image post (#7566). Never retried: every attempt authors another post, so an
+   * unconfirmed answer is checked in Reddit Ads Manager first.
+   */
+  public changeRedditAdCreative(
+    projectSlug: string,
+    campaignId: string,
+    adId: string,
+    request: RedditAdCreativeChangeRequest
+  ): Observable<CampaignServiceRedditAdCreativeChange> {
+    return this.http.post<CampaignServiceRedditAdCreativeChange>(
+      `/api/campaigns/${encodeURIComponent(campaignId)}/reddit-ads/${encodeURIComponent(adId)}/creative`,
       request,
       { params: new HttpParams().set('project', projectSlug) }
     );

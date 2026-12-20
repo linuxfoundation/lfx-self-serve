@@ -29,6 +29,7 @@ import {
   MIN_EMAIL_REMINDER_HOURS,
   MIN_EMAIL_REMINDER_MINUTES,
   YOUTUBE_MAX_MEETING_TITLE_LENGTH,
+  ZOOM_EXPIRY_MESSAGE,
 } from '@lfx-one/shared/constants';
 import { CancelOnCommitteeRemoval, MeetingType, MeetingVisibility } from '@lfx-one/shared/enums';
 import {
@@ -75,6 +76,7 @@ import {
   isRecurrenceNeverEndSentinel,
   isSameMinute,
   isSameOccurrenceId,
+  isZoomExpiryRefusal,
   mapRecurrenceToFormValue,
   markMeetingFormForValidation,
   normalizeMeetingApiVotingStatuses,
@@ -85,10 +87,17 @@ import {
   toZonedDateCarrier,
   wallTimeExistsInTimezone,
 } from '@lfx-one/shared/utils';
-import { editModeDateTimeValidator, futureDateTimeValidator, recurrenceMatchesStartDateValidator, timeFormatValidator } from '@lfx-one/shared/validators';
+import {
+  editModeDateTimeValidator,
+  futureDateTimeValidator,
+  recurrenceMatchesStartDateValidator,
+  timeFormatValidator,
+  zoomExpiryHorizonValidator,
+} from '@lfx-one/shared/validators';
 import { CommitteeService } from '@services/committee.service';
 import { MeetingService } from '@services/meeting.service';
 import { ProjectContextService } from '@services/project-context.service';
+import { getHttpErrorDetail } from '@shared/utils/http-error.utils';
 import { MessageService } from 'primeng/api';
 import {
   catchError,
@@ -682,6 +691,9 @@ export class MeetingComposerFormService {
           // and `populateFormWithMeetingData` patches whatever is stored verbatim.
           !(form.get('early_join_time_minutes')?.invalid ?? true) &&
           !form.errors?.['futureDateTime'] &&
+          // Same reason as the two checks around it: a group-level error, so without this the section
+          // reports complete while Save stays disabled for a reason nothing on screen explains.
+          !form.errors?.['zoomExpiryHorizon'] &&
           // recurrenceMatchesStartDateValidator is a group-level cross-field validator -- it sets
           // form.errors, not startDate/startTime's own .valid, so without this the section could
           // report complete while Save stayed disabled for a reason nothing on screen explained
@@ -1086,11 +1098,20 @@ export class MeetingComposerFormService {
         // draft failing and hit Save again — that would duplicate the meeting.
         const pastVerb = wasEditMode ? 'updated' : 'created';
         const verb = wasEditMode ? 'update' : 'create';
-        this.messageService.add({
-          severity: 'error',
-          summary: 'Error',
-          detail: isStale ? `An earlier meeting could not be ${pastVerb}. Your current draft is unaffected.` : `Failed to ${verb} meeting. Please try again.`,
-        });
+        // The meetings API refuses a start beyond Zoom's 12-month expiry. It is the one 400 here that tells the
+        // organizer exactly what to change, so say it rather than the generic retry text (PCC-1739). An edit is
+        // measured from the meeting's last start, not from today, so the API's own sentence (which carries the
+        // reference date) is shown, with the shared text as a fallback. Not shown for a stale save, which is no
+        // longer their draft.
+        const apiDetail = error instanceof HttpErrorResponse ? getHttpErrorDetail(error, '') : '';
+        const isZoomExpiry = !isStale && error instanceof HttpErrorResponse && error.status === 400 && isZoomExpiryRefusal(apiDetail);
+        let detail = `Failed to ${verb} meeting. Please try again.`;
+        if (isStale) {
+          detail = `An earlier meeting could not be ${pastVerb}. Your current draft is unaffected.`;
+        } else if (isZoomExpiry) {
+          detail = apiDetail || ZOOM_EXPIRY_MESSAGE;
+        }
+        this.messageService.add({ severity: 'error', summary: 'Error', detail });
         return EMPTY;
       }),
       finalize(() => {
@@ -1499,7 +1520,7 @@ export class MeetingComposerFormService {
       // effectiveStartDateForRecurrenceCheck here instead would throw -- this validator runs
       // synchronously as part of the `this.form` signal's own initializer, before originalStartTime,
       // seriesOriginStartTime, isEditMode and the other signals that method reads are assigned.
-      { validators: [futureDateTimeValidator(), recurrenceMatchesStartDateValidator()] }
+      { validators: [futureDateTimeValidator(), zoomExpiryHorizonValidator(), recurrenceMatchesStartDateValidator()] }
     );
   }
 
@@ -2731,7 +2752,9 @@ export class MeetingComposerFormService {
     if (this.isEditMode() && originalStartTime) {
       form.setValidators(editModeDateTimeValidator(originalStartTime));
     } else {
-      form.setValidators(futureDateTimeValidator());
+      // A new or duplicated meeting is measured from now. An edit is not checked here: its limit depends on the
+      // meeting's last start, which only the API can read, so the API's refusal is shown instead (PCC-1739).
+      form.setValidators([futureDateTimeValidator(), zoomExpiryHorizonValidator()]);
     }
 
     if (this.isOccurrenceEdit()) {

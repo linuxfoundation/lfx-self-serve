@@ -17,6 +17,7 @@ import type {
   BriefMetricsActionRule,
   CampaignBiddingPlatform,
   CampaignBiddingPlatformRule,
+  CampaignManualBidKind,
   CampaignBidType,
   CampaignBudgetType,
   CampaignBudgetTypeOption,
@@ -104,6 +105,7 @@ import type {
   RedditCustomAudienceListView,
   RedditDeliveryDraft,
   RedditAttributionWindow,
+  RedditTrafficGoal,
   RedditEventTrackerType,
   RedditAdGroupBudgetsDraft,
   RedditPostOptionsDraft,
@@ -118,6 +120,7 @@ import type {
   RedditTargetingExclusionsDraft,
   RedditTargetingListView,
   RedditBidStrategy,
+  RedditManualBidType,
   RedditObjective,
   RedditObjectiveParams,
   RedditVideoGoal,
@@ -5208,6 +5211,9 @@ export const REDDIT_OBJECTIVE_PARAMS: Readonly<Record<RedditObjective, RedditObj
   // `resolveRedditOptimizationGoal` rather than baked in here. Mirrors the same deliberate omission
   // in `redditObjectiveParams` upstream (`internal/platform/reddit/client.go`).
   video_views: { redditObjective: 'VIDEO_VIEWABLE_IMPRESSIONS', bidType: 'CPM', bidValue: 3_000_000 },
+  // An offsite lead campaign (cs#946): no lead form, since Reddit retired form create; it optimizes toward, and its
+  // metrics count, the pixel's LEAD event, bidding CPM like conversions. Created only through campaign-service.
+  lead_generation: { redditObjective: 'LEAD_GENERATION', bidType: 'CPM', bidValue: 3_000_000, optimizationGoal: 'LEAD' },
 } as const;
 
 export const REDDIT_OBJECTIVE_LABELS: Readonly<Record<RedditObjective, string>> = {
@@ -5215,6 +5221,7 @@ export const REDDIT_OBJECTIVE_LABELS: Readonly<Record<RedditObjective, string>> 
   traffic: 'Traffic',
   conversions: 'Conversions',
   video_views: 'Video Views',
+  lead_generation: 'Lead Generation',
 } as const;
 
 /**
@@ -5229,10 +5236,12 @@ export const REDDIT_OBJECTIVE_LABELS: Readonly<Record<RedditObjective, string>> 
 export const DEFAULT_REDDIT_OBJECTIVE: RedditObjective = 'conversions';
 
 /**
- * The objectives the picker offers, as distinct from the four `RedditObjective` admits.
+ * The objectives the picker always offers, as distinct from the five `RedditObjective` admits.
  *
- * Today that is all four. `video_views` was withheld until the form could collect the `videoGoal`
- * it requires — Reddit has no bare `VIDEO_VIEWS` optimization goal, so both creators refuse that
+ * Today that is the first four. `lead_generation` (#7563) is added by `redditObjectiveOptions` only while
+ * `CampaignListResult.redditLeadGenerationEnabled`, since campaign-service refuses it with its gate off.
+ *
+ * `video_views` was withheld until the form could collect the `videoGoal` it requires — Reddit has no bare `VIDEO_VIEWS` optimization goal, so both creators refuse that
  * objective without a goal from `REDDIT_VIDEO_GOALS`. The implementation tab now shows a goal picker
  * for it and blocks the create until one is chosen, so it is offered.
  *
@@ -5250,8 +5259,43 @@ export const REDDIT_SELECTABLE_OBJECTIVES = ['awareness', 'traffic', 'conversion
  */
 export const REDDIT_BID_STRATEGIES = ['targetCost', 'costCap'] as const;
 
-/** The objectives a Reddit bid strategy may go with (`reddit.ResolveCampaignBidStrategy`): campaign-service refuses Video Views. */
+/** The objectives a Reddit bid strategy may go with (`reddit.ResolveCampaignBidStrategy`): campaign-service refuses Video Views and Lead Generation. */
 export const REDDIT_BID_STRATEGY_OBJECTIVES: readonly RedditObjective[] = ['awareness', 'traffic', 'conversions'];
+
+/**
+ * The bid types a Reddit manual bid can be in (`reddit.ManualBidSupported`, lfx-v2-campaign-service#943): `CPC` on the
+ * Traffic objective, and, with per-ad-group budgets and `REDDIT_MANUAL_CPM_CPV_ENABLED`, `CPM` on Awareness and `CPV15`
+ * on Video Views with the 15-second goal.
+ */
+export const REDDIT_MANUAL_BID_TYPES = ['CPC', 'CPM', 'CPV15'] as const;
+
+/** Reddit's documented manual CPM bid range, inclusive, in the ad account's currency (`reddit.CheckManualBidRange`, cs#943). */
+export const REDDIT_MANUAL_CPM_MIN_BID = 3.5;
+export const REDDIT_MANUAL_CPM_MAX_BID = 100;
+
+/** How the Reddit Bidding control reads for a manual bid other than a max CPC (#7562). */
+export const REDDIT_MANUAL_BID_KINDS: Readonly<Record<Exclude<RedditManualBidType, 'CPC'>, CampaignManualBidKind>> = {
+  CPM: {
+    noun: 'CPM bid',
+    manualLabel: 'Manual CPM bid',
+    amountLabel: 'CPM bid per 1,000 impressions (ad account currency)',
+    manualDescription: 'Bids a manual cost per 1,000 impressions on each ad group.',
+    limitText: 'Between 3.50 and 100 per 1,000 impressions, as Reddit documents.',
+    range: { min: REDDIT_MANUAL_CPM_MIN_BID, max: REDDIT_MANUAL_CPM_MAX_BID, text: '3.50 and 100 per 1,000 impressions' },
+  },
+  CPV15: {
+    noun: 'CPV bid',
+    manualLabel: 'Manual CPV bid',
+    amountLabel: 'CPV bid per 15-second view (ad account currency)',
+    manualDescription: 'Bids a manual cost per 15-second video view on each ad group.',
+    limitText: 'Charged per 15-second view. Reddit checks its own minimum when the campaign is created.',
+    range: null,
+  },
+};
+
+/** The Reddit Bidding control's limits line while manual CPM and CPV bids are offered and the choices make a max CPC (#7562). */
+export const REDDIT_MANUAL_BID_LIMIT_TEXT =
+  'Needs the Traffic objective, or, with per-ad-group budgets, Awareness (per 1,000 impressions) or Video Views with the 15-second goal (per 15-second view).';
 
 /** The Reddit bid strategy choices, with what each does, in picker order. */
 export const REDDIT_BID_STRATEGY_OPTIONS: readonly { value: RedditBidStrategy; label: string; description: string }[] = [
@@ -6133,16 +6177,28 @@ export const REDDIT_ATTRIBUTION_WINDOW_LABELS: Readonly<Record<RedditAttribution
   SEVEN_DAY_CLICKS_ONE_DAY_VIEW: '7 days after a click, 1 day after a view',
   SEVEN_DAY_CLICKS: '7 days after a click only',
 };
+/**
+ * The optimization goals a Reddit traffic create may choose (#7560, linuxfoundation/lfx-v2-campaign-service#942), as
+ * campaign-service's `reddit.TrafficGoals` lists them: the first is the traffic objective's default.
+ */
+export const REDDIT_TRAFFIC_GOALS = ['CLICKS', 'LANDING_PAGE_VISIT'] as const;
+/** What the Implement tab calls each Reddit traffic goal (#7560). */
+export const REDDIT_TRAFFIC_GOAL_LABELS: Readonly<Record<RedditTrafficGoal, string>> = {
+  CLICKS: 'Clicks',
+  LANDING_PAGE_VISIT: 'Landing-page visits',
+};
 /** Campaign-service's longest Reddit display URL, in characters (`reddit.MaxDisplayURLRunes`, #7477). */
 export const REDDIT_DISPLAY_URL_MAX_LENGTH = 2048;
 /**
- * The Reddit post options a fresh form starts from (#7477): comments off, no display URL and Reddit's default attribution
- * window, which is what campaign-service sends when a create carries none of them.
+ * The Reddit post options a fresh form starts from (#7477, #7560): comments off, no display URL, Reddit's default
+ * attribution window and the traffic objective's default goal, which is what campaign-service sends when a create carries
+ * none of them.
  */
 export const DEFAULT_REDDIT_POST_OPTIONS: Readonly<RedditPostOptionsDraft> = {
   allowComments: false,
   displayUrl: '',
   attributionWindow: 'SEVEN_DAY_CLICKS_ONE_DAY_VIEW',
+  trafficGoal: 'CLICKS',
 };
 /** When a Reddit third-party tracker is called (D14), campaign-service's `reddit.EventTrackerTypes`. */
 export const REDDIT_EVENT_TRACKER_TYPES = ['CLICK', 'VIEW'] as const;

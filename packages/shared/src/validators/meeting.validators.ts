@@ -3,6 +3,7 @@
 
 import { AbstractControl, ValidationErrors, ValidatorFn } from '@angular/forms';
 
+import { ZOOM_EXPIRY_HORIZON_DAYS } from '../constants/meeting.constants';
 import { combineDateTime, isDateTimeInFutureForTimezone } from '../utils/date-time.utils';
 
 /**
@@ -33,6 +34,38 @@ export function futureDateTimeValidator(): ValidatorFn {
     }
 
     return null;
+  };
+}
+
+/**
+ * Validator for a new meeting: the start must not be more than ZOOM_EXPIRY_HORIZON_DAYS ahead.
+ * @description Zoom deletes a meeting that is not started for about 12 months. A new meeting has never been
+ * started, so the limit is measured from now. Edit mode does not use this: an edit is measured from the
+ * meeting's last start, which only the API can read, so the API's refusal is shown instead (PCC-1739).
+ */
+export function zoomExpiryHorizonValidator(): ValidatorFn {
+  return (control: AbstractControl): ValidationErrors | null => {
+    const formGroup = control as any; // FormGroup
+    const startDate = formGroup.get?.('startDate')?.value;
+    const startTime = formGroup.get?.('startTime')?.value;
+    const timezone = formGroup.get?.('timezone')?.value;
+
+    if (!startDate || !startTime || !timezone) {
+      return null; // Don't validate if values are not set
+    }
+
+    const combinedDateTime = combineDateTime(startDate, startTime, timezone);
+    if (!combinedDateTime) {
+      return null; // Invalid time format
+    }
+
+    const startMs = new Date(combinedDateTime).getTime();
+    if (Number.isNaN(startMs)) {
+      return null;
+    }
+
+    // Exactly the limit is allowed, which matches the API.
+    return startMs > Date.now() + ZOOM_EXPIRY_HORIZON_DAYS * 24 * 60 * 60 * 1000 ? { zoomExpiryHorizon: true } : null;
   };
 }
 

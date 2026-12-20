@@ -113,25 +113,59 @@
                         [attr.title]="action.blockedReason || null"
                         [attr.aria-describedby]="action.blockedReason ? 'reddit-entities-eligibility-' + campaignId() : null"
                         [attr.aria-label]="action.label + ' ' + row.name"
-                        [attr.aria-busy]="pending()?.id === row.entity.id && pending()?.status === action.status ? 'true' : null"
+                        [attr.aria-busy]="pending()?.id === row.entity.id && !pending()?.creative && pending()?.status === action.status ? 'true' : null"
                         class="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
                         [attr.data-testid]="'reddit-entity-action-' + row.entity.id + '-' + action.status">
-                        @if (pending()?.id === row.entity.id && pending()?.status === action.status) {
+                        @if (pending()?.id === row.entity.id && !pending()?.creative && pending()?.status === action.status) {
                           <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
                         }
                         {{ action.label }}
                       </button>
                     }
+                    @if (creativeAdIds().has(row.entity.id)) {
+                      <button
+                        type="button"
+                        (click)="openCreative(row)"
+                        [disabled]="locked() || creativeBlockedReason() !== '' || editingCreative() === row.entity.id"
+                        [attr.title]="creativeBlockedReason() || null"
+                        [attr.aria-label]="'Change creative of ' + row.name"
+                        [attr.aria-busy]="pending()?.id === row.entity.id && pending()?.creative ? 'true' : null"
+                        class="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                        [attr.data-testid]="'reddit-entity-creative-' + row.entity.id">
+                        @if (pending()?.id === row.entity.id && pending()?.creative) {
+                          <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
+                        }
+                        Change creative
+                      </button>
+                    }
                   </div>
                 </td>
               </tr>
+              @if (editingCreative() === row.entity.id && creativeAdIds().has(row.entity.id)) {
+                <tr
+                  class="border-b border-gray-100 bg-gray-50 last:border-0"
+                  [hidden]="confirmingCreativeId() === row.entity.id"
+                  [attr.data-testid]="'reddit-entity-creative-form-' + row.entity.id">
+                  <td colspan="3" class="px-3 py-2">
+                    <lfx-reddit-ad-creative-form
+                      [projectSlug]="projectSlug()"
+                      [briefId]="briefId()"
+                      [adId]="row.entity.id"
+                      [adName]="row.name"
+                      [disabled]="locked()"
+                      [assetsEnabled]="creativeAssetsEnabled()"
+                      (submitted)="askCreative(row, $event)"
+                      (cancelled)="closeCreative()" />
+                  </td>
+                </tr>
+              }
               <!-- The confirmation step: nothing is sent until it is confirmed. -->
               @if (confirming(); as request) {
                 @if (request.id === row.entity.id && request.kind === row.entity.kind) {
                   <tr class="border-b border-gray-100 bg-amber-50 last:border-0" [attr.data-testid]="'reddit-entity-confirm-' + row.entity.id">
                     <td colspan="3" class="px-3 py-2">
                       <div class="flex flex-wrap items-center justify-between gap-2">
-                        <p class="text-xs text-gray-800">{{ request.question }}</p>
+                        <p class="text-xs text-gray-800" [id]="'reddit-entity-confirm-question-' + row.entity.id">{{ request.question }}</p>
                         <div class="flex items-center gap-2">
                           <lfx-button
                             label="Cancel"
@@ -142,6 +176,7 @@
                             data-testid="reddit-entity-confirm-cancel" />
                           <lfx-button
                             [label]="request.confirmLabel"
+                            [ariaDescribedBy]="'reddit-entity-confirm-question-' + row.entity.id"
                             size="small"
                             [disabled]="locked()"
                             (onClick)="confirm()"

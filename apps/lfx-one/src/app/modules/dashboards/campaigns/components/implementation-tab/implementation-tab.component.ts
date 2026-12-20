@@ -242,7 +242,6 @@ import {
   REDDIT_CONVERSION_EVENTS,
   REDDIT_MAX_BUDGET_USD,
   REDDIT_OBJECTIVE_LABELS,
-  REDDIT_SELECTABLE_OBJECTIVES,
   REDDIT_VIDEO_GOAL_LABELS,
   REDDIT_VIDEO_GOALS,
   googleAdsDecodedText,
@@ -749,7 +748,9 @@ import {
   redditSubCountryGeoField,
   redditBidStrategyRefusal,
   redditBidStrategyShown,
+  redditBiddingView,
   redditBiddingWithStrategy,
+  redditManualBidContext,
   redditDemographicsCapability,
   emptyRedditDemographicsDraft,
   redditDemographicsBlock,
@@ -787,6 +788,7 @@ import {
   redditImageUploadStatusMessage,
   redditNoAdWarning,
   redditObjectiveIsUnavailable,
+  redditObjectiveOptions,
   redditVideoGoalError,
   redditVideoPostError,
   emptyRedditVideoPostDraft,
@@ -1428,6 +1430,11 @@ export class ImplementationTabComponent implements OnInit {
   /** @see redditCustomAudiencesEnabled — an explicit yes, never a `null`. */
   protected readonly redditCustomAudiencesAvailable = computed<boolean>(() => redditCustomAudiencesCapability(this.redditCustomAudiencesEnabled()));
   /**
+   * Whether this deployment serves the Reddit retargeting audience create (`CampaignListResult.redditRetargetingAudienceCreateEnabled`,
+   * #7567), offered as "Create audience" in the custom-audience picker, which shows only on `redditCustomAudiencesAvailable`.
+   */
+  public readonly redditRetargetingAudienceCreateEnabled = input<boolean | null>(null);
+  /**
    * Whether this deployment sends Reddit excluded communities and countries (`CampaignListResult.redditTargetingExclusionsEnabled`,
    * #6108 row 3). `null` until the parent has an answer, which withholds the boxes and holds any entries.
    */
@@ -1486,11 +1493,14 @@ export class ImplementationTabComponent implements OnInit {
   public readonly redditAllowCommentsEnabled = input<boolean | null>(null);
   public readonly redditDisplayUrlEnabled = input<boolean | null>(null);
   public readonly redditAttributionWindowEnabled = input<boolean | null>(null);
-  /** All three, as the post option rules read them: only an explicit yes counts. */
+  /** Whether a Reddit traffic create may carry a traffic goal (`CampaignListResult.redditTrafficGoalEnabled`, #7560); `null` as above. */
+  public readonly redditTrafficGoalEnabled = input<boolean | null>(null);
+  /** All four, as the post option rules read them: only an explicit yes counts. */
   protected readonly redditPostOptionsCapabilities = computed<RedditPostOptionsCapabilities>(() => ({
     allowComments: this.redditAllowCommentsEnabled(),
     displayUrl: this.redditDisplayUrlEnabled(),
     attributionWindow: this.redditAttributionWindowEnabled(),
+    trafficGoal: this.redditTrafficGoalEnabled(),
   }));
   /**
    * Whether a Reddit create may carry third-party trackers (`CampaignListResult.redditEventTrackersEnabled`, D14) and
@@ -1507,6 +1517,17 @@ export class ImplementationTabComponent implements OnInit {
   public readonly redditNegativeKeywordsEnabled = input<boolean | null>(null);
   public readonly redditAdGroupBudgetsEnabled = input<boolean | null>(null);
   public readonly redditSpendCapEnabled = input<boolean | null>(null);
+  /**
+   * Whether the Reddit objective select offers Lead Generation (`CampaignListResult.redditLeadGenerationEnabled`, #7563).
+   * `null` until the parent has an answer, which offers today's four objectives.
+   */
+  public readonly redditLeadGenerationEnabled = input<boolean | null>(null);
+  /**
+   * Whether a Reddit create with per-ad-group budgets may bid a manual CPM (Awareness) or CPV15 (Video Views, 15-second
+   * goal) bid (`CampaignListResult.redditManualCpmCpvEnabled`, #7562). `null` until the parent has an answer, which keeps
+   * manual on Traffic only.
+   */
+  public readonly redditManualCpmCpvEnabled = input<boolean | null>(null);
   /**
    * Whether the Reddit pixel list is served (`CampaignListResult.redditPixelListEnabled`, #6108 row 5), so the pixel
    * override becomes a pick from the ad account's pixels. Read only together with `redditConversionPixelAvailable()`.
@@ -2374,11 +2395,11 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly redditMaxBudget = REDDIT_MAX_BUDGET_USD;
   protected readonly redditObjectiveLabels = REDDIT_OBJECTIVE_LABELS;
   /**
-   * Read from `REDDIT_SELECTABLE_OBJECTIVES`, not from the labels map's keys, for the reason
-   * `metaObjectiveOptions` is: the labels map stays total over `RedditObjective` so a withheld
-   * objective would still render a name. Today the list holds all four objectives.
+   * Read from `redditObjectiveOptions` (`REDDIT_SELECTABLE_OBJECTIVES`, plus Lead Generation on the flag's yes, #7563),
+   * not from the labels map's keys, for the reason `metaObjectiveOptions` is: the labels map stays total over
+   * `RedditObjective` so a withheld objective still renders a name.
    */
-  protected readonly redditObjectiveOptions = REDDIT_SELECTABLE_OBJECTIVES;
+  protected readonly redditObjectiveOptions = computed(() => redditObjectiveOptions(this.redditLeadGenerationEnabled()));
   /** The goals offered for `video_views`, and their readable names. */
   protected readonly redditVideoGoalOptions = REDDIT_VIDEO_GOALS;
   protected readonly redditVideoGoalLabels = REDDIT_VIDEO_GOAL_LABELS;
@@ -2395,9 +2416,9 @@ export class ImplementationTabComponent implements OnInit {
   /** Named in the empty option's label, so "send nothing" shows what upstream will apply. */
   protected readonly redditDefaultCallToAction = DEFAULT_REDDIT_CALL_TO_ACTION;
   /**
-   * True when the current objective is one the picker does not offer. Latent today — every
-   * `RedditObjective` is selectable now that `video_views` has its goal picker — and kept so an
-   * objective withheld later fails safe rather than silently showing index 0.
+   * True when the current objective is one the picker does not offer now: a draft's Lead Generation
+   * while its flag is off or unanswered (#7563). It also holds Create (`redditCreateRefusal`), since
+   * the create route refuses that objective.
    *
    * Exactly the Meta case, and it fails the same way if left out: the template binds `[selected]`
    * per `<option>` rather than `[value]` on the select, so with no matching option the browser
@@ -2406,7 +2427,7 @@ export class ImplementationTabComponent implements OnInit {
    * overwrites the stored value for good. A disabled option is what keeps the two in step.
    * The rule itself is `redditObjectiveIsUnavailable` in `campaign-reddit-form.utils` (#5980).
    */
-  protected readonly redditObjectiveIsUnavailable = computed(() => redditObjectiveIsUnavailable(this.redditObjective()));
+  protected readonly redditObjectiveIsUnavailable = computed(() => redditObjectiveIsUnavailable(this.redditObjective(), this.redditLeadGenerationEnabled()));
   /**
    * The same guard for the call to action, because the exposure is the same one.
    *
@@ -2417,8 +2438,7 @@ export class ImplementationTabComponent implements OnInit {
    * it ends in a campaign built on the wrong objective; here it ends in an upstream refusal, since
    * `redditCTAs` rejects any label outside the set.
    *
-   * Both guards are latent today: `REDDIT_SELECTABLE_OBJECTIVES` currently offers every
-   * `RedditObjective`, and `REDDIT_CALL_TO_ACTIONS` is the whole upstream set, so a stale CTA only
+   * This guard is latent today: `REDDIT_CALL_TO_ACTIONS` is the whole upstream set, so a stale CTA only
    * becomes possible once Reddit retires a label. Guarded anyway: the failure is identical in kind
    * and the control is a sibling of the objective's, so the two should not drift.
    *
@@ -3186,9 +3206,9 @@ export class ImplementationTabComponent implements OnInit {
   );
   /** The Reddit budget type, placements, devices and expansion (#6108 row 5), kept whatever the capabilities say; only the request is gated. */
   protected readonly redditDelivery = signal<RedditDeliveryDraft>(redditBriefReset().delivery);
-  /** The Reddit comments, display URL and attribution window (#7477), kept whatever the capabilities say; only the request is gated. */
+  /** The Reddit comments, display URL, attribution window (#7477) and traffic goal (#7560), kept whatever the capabilities say; only the request is gated. */
   protected readonly redditPostOptions = signal<RedditPostOptionsDraft>(redditBriefReset().postOptions);
-  /** Which post options are offered: comments and the display URL for an authored post, the window for conversions. */
+  /** Which post options are offered: comments and the display URL for an authored post, the window for conversions, the goal for traffic. */
   protected readonly redditPostOptionsOffered = computed<RedditPostOptionsOffered>(() =>
     redditPostOptionsOffered(this.redditPostOptionsCapabilities(), { postUrl: this.redditPostUrl(), objective: this.redditObjective() })
   );
@@ -6199,6 +6219,7 @@ export class ImplementationTabComponent implements OnInit {
               : this.redditNoAdWarning(),
           creativeAvailable: this.redditCreativeAvailable(),
           imageSizeRefusal: this.redditImageSizeError(),
+          objectiveUnavailable: this.redditObjectiveIsUnavailable(),
         })
       : null;
     if (redditRefusal !== null) return redditRefusal;
@@ -10652,7 +10673,7 @@ export class ImplementationTabComponent implements OnInit {
               // Sent even when `redditObjectiveIsUnavailable()`, and that is the deliberate half:
               // omitting the field would fall back to `conversions` and quietly build a campaign the
               // operator never chose, against an objective the select is showing them as
-              // "(no longer available)". Unreachable today — every objective is selectable.
+              // "(no longer available)". Create is held meanwhile (`objectiveUnavailable`, #7563).
               objective: this.redditObjective(),
               // Only with `video_views`: both creators require it there and ignore it elsewhere, so
               // a goal left over from an earlier Video Views choice is not sent with another
@@ -10672,7 +10693,7 @@ export class ImplementationTabComponent implements OnInit {
               ...redditDemographicsField(this.redditDemographics(), this.redditDemographicsEnabled()),
               // Only what differs from campaign-service's default, and nothing a capability does not confirm (#6108 row 5).
               ...redditDeliveryField(this.redditDelivery(), this.redditDeliveryCapabilities()),
-              // The comments, display URL and attribution window, each offered and other than its default (#7477).
+              // The comments, display URL, attribution window (#7477) and traffic goal (#7560), each offered and other than its default.
               ...redditPostOptionsField(this.redditPostOptions(), this.redditPostOptionsCapabilities(), {
                 postUrl: this.redditPostUrl(),
                 objective: this.redditObjective(),
@@ -16370,6 +16391,8 @@ export class ImplementationTabComponent implements OnInit {
         this.linkedInConversionsAvailable() && this.linkedInTrafficManualBidAvailable()
       );
       if (linkedInManual !== null) views['linkedin-ads'] = { ...views['linkedin-ads'], manualDescription: linkedInManual };
+      // Reddit's Manual reads as the CPM or CPV15 bid it makes, while offered (#7562).
+      views['reddit-ads'] = redditBiddingView(views['reddit-ads'], this.biddingContext('reddit-ads'), this.redditManualCpmCpvEnabled());
       return views;
     });
   }
@@ -18925,8 +18948,14 @@ export class ImplementationTabComponent implements OnInit {
     switch (platform) {
       case 'meta-ads':
         return { objective: this.metaObjective(), dailyBudget: this.metaLifetimeBudget() ? null : this.metaBudgetUsd() };
+      // A manual CPM or CPV15 bid with per-ad-group budgets, while offered (#7562); otherwise the max CPC on Traffic.
       case 'reddit-ads':
-        return { objective: this.redditObjective() };
+        return redditManualBidContext({
+          objective: this.redditObjective(),
+          videoGoal: this.redditVideoGoalPayload().videoGoal ?? null,
+          adGroupBudgets: redditAdGroupBudgetsField(this.redditAdGroupBudgets(), this.redditAdGroupBudgetsContext()).adGroupBudgets !== undefined,
+          enabled: this.redditManualCpmCpvEnabled(),
+        });
       // X's manual bid may not exceed the daily budget (`twitterBidPlan`).
       case 'twitter-ads':
         return { dailyBudget: this.twitterBudgetAmount() };
