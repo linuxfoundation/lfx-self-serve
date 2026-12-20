@@ -6,6 +6,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { REDDIT_RETARGETING_AUDIENCE_CREATE_UNCONFIRMED } from '@lfx-one/shared/constants';
 import type { RedditRetargetingAudienceCreateRequest, RedditRetargetingAudienceResult } from '@lfx-one/shared/interfaces';
 import { CampaignService } from '@services/campaign.service';
+import { RedditRetargetingAudienceCreateGuardService } from '@services/reddit-retargeting-audience-create-guard.service';
 import { Observable, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -80,16 +81,25 @@ describe('RedditRetargetingAudienceCreateComponent', () => {
     call('onCreate');
     expect(create).toHaveBeenCalledTimes(1);
 
+    // The lock outlives the form: a remount (a tab switch) still offers only Reload audiences.
+    fixture.destroy();
+    fixture = TestBed.createComponent(RedditRetargetingAudienceCreateComponent);
+    fixture.componentRef.setInput('projectSlug', 'tlf');
+    fixture.componentInstance.reloadRequested.subscribe(reload);
+    fixture.detectChanges();
+    expect(query('reddit-retargeting-audience-create-open')).toBeNull();
+
     query('reddit-retargeting-audience-create-reload')?.click();
     fixture.detectChanges();
-    expect(reload).toHaveBeenCalledTimes(1);
+    const reloadId = reload.mock.calls[0][0] as number;
     // A reload that has not succeeded (loading or failed) keeps offering only Reload audiences.
     expect(query('reddit-retargeting-audience-create-reload')).not.toBeNull();
     expect(query('reddit-retargeting-audience-create-submit')).toBeNull();
 
-    fixture.componentRef.setInput('successfulReads', 1);
+    TestBed.inject(RedditRetargetingAudienceCreateGuardService).readSucceeded('tlf', reloadId);
     fixture.detectChanges();
     expect(query('reddit-retargeting-audience-create')).toBeNull();
+    expect(query('reddit-retargeting-audience-create-open')).not.toBeNull();
   });
 
   it('holds Create audience with the reason while the targeted list is full', () => {

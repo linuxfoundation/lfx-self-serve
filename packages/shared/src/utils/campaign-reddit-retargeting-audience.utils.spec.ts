@@ -21,7 +21,7 @@ import {
   redditRetargetingAudienceDraftCheck,
   redditRetargetingAudienceFromPayload,
   redditRetargetingAudienceOption,
-  redditRetargetingAudienceReloadConfirmed,
+  redditRetargetingAudienceCreateLockReleased,
 } from './campaign-reddit-retargeting-audience.utils';
 
 const PIXEL = { name: 'KubeCon site visitors 30d', type: 'PIXEL_RETARGETING', lookbackWindowDays: 30, conversionEvents: ['PAGE_VISIT', 'SIGN_UP'] };
@@ -245,24 +245,30 @@ describe('redditCustomAudiencePickerMemory', () => {
     truncated: false,
     reason: null,
   });
-  const HELD = { audiences: [OPTION], successfulReads: 2 };
+  const HELD = { projectSlug: 'tlf', audiences: [OPTION] };
+  const EMPTY_CNCF = { projectSlug: 'cncf', audiences: [] };
 
-  it.each<[string, RedditCustomAudiencePickerState, typeof HELD | undefined, typeof HELD]>([
-    ['the first state, before any read', picker('idle'), undefined, { audiences: [], successfulReads: 0 }],
-    ['a reload that is loading', picker('loading'), HELD, HELD],
-    ['a reload that failed', picker('unavailable'), HELD, HELD],
-    ['a successful read, even an empty one', picker('loaded'), HELD, { audiences: [], successfulReads: 3 }],
-  ])('keeps the last successful read across %s', (_name, state, previous, memory) => {
-    expect(redditCustomAudiencePickerMemory(state, previous)).toEqual(memory);
+  it.each<[string, string, RedditCustomAudiencePickerState, typeof HELD | undefined, typeof HELD]>([
+    ['the first state, before any read', 'tlf', picker('idle'), undefined, { projectSlug: 'tlf', audiences: [] }],
+    ['a reload that is loading', 'tlf', picker('loading'), HELD, HELD],
+    ['a reload that failed', 'tlf', picker('unavailable'), HELD, HELD],
+    ['a successful read, even an empty one', 'tlf', picker('loaded'), HELD, { projectSlug: 'tlf', audiences: [] }],
+    ["another project's read that is loading", 'cncf', picker('loading'), HELD, EMPTY_CNCF],
+    ["another project's read that failed", 'cncf', picker('unavailable'), HELD, EMPTY_CNCF],
+  ])('reads %s', (_name, projectSlug, state, previous, memory) => {
+    expect(redditCustomAudiencePickerMemory(projectSlug, state, previous)).toEqual(memory);
   });
 });
 
-describe('redditRetargetingAudienceReloadConfirmed', () => {
-  it.each<[string, number | null, number, boolean]>([
-    ['no reload asked for', null, 4, false],
-    ['a reload still loading or failed', 4, 4, false],
-    ['a successful read since the reload', 4, 5, true],
-  ])('reads %s', (_name, awaitedFrom, reads, confirmed) => {
-    expect(redditRetargetingAudienceReloadConfirmed(awaitedFrom, reads)).toBe(confirmed);
+describe('redditRetargetingAudienceCreateLockReleased', () => {
+  const failure = { state: 'unconfirmed' as const, message: REDDIT_RETARGETING_AUDIENCE_CREATE_UNCONFIRMED };
+  it.each<[string, { failure: typeof failure; awaitedReload: number | null } | null, number, boolean]>([
+    ['no lock', null, 3, false],
+    ['a lock before Reload audiences, on any read', { failure, awaitedReload: null }, 3, false],
+    ['the first read, a project switch or a remount (reload 0)', { failure, awaitedReload: 3 }, 0, false],
+    ['an older reload', { failure, awaitedReload: 3 }, 2, false],
+    ['the reload the lock asked for', { failure, awaitedReload: 3 }, 3, true],
+  ])('reads %s', (_name, lock, reload, released) => {
+    expect(redditRetargetingAudienceCreateLockReleased(lock, reload)).toBe(released);
   });
 });

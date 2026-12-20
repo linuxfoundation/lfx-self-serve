@@ -6,6 +6,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { DEFAULT_REDDIT_CUSTOM_AUDIENCES, REDDIT_CUSTOM_AUDIENCE_PICKER_REASONS } from '@lfx-one/shared/constants';
 import type { RedditCustomAudiencesDraft, RedditCustomAudiencesResult } from '@lfx-one/shared/interfaces';
 import { CampaignService } from '@services/campaign.service';
+import { RedditRetargetingAudienceCreateGuardService } from '@services/reddit-retargeting-audience-create-guard.service';
 import { UiComboboxComponent } from '@shared/uikit/combobox/combobox.component';
 import { Observable, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -97,6 +98,13 @@ describe('RedditCustomAudiencesComponent', () => {
     expect(audiences().customAudienceIds).toEqual(['ca.2002']);
     expect(query('reddit-custom-audiences-customAudienceIds-ca.2002')?.textContent).toContain('Site visitors');
     expect(getRedditCustomAudiences).toHaveBeenCalledTimes(2);
+
+    // Reload audiences reads the list for the reload id it was given, which releases the project's unconfirmed create.
+    const guard = TestBed.inject(RedditRetargetingAudienceCreateGuardService);
+    guard.hold('tlf', { state: 'unconfirmed', message: 'may exist' });
+    (fixture.componentInstance as unknown as Record<string, (...args: unknown[]) => void>)['onReloadAudiences'](guard.requestReload('tlf'));
+    fixture.detectChanges();
+    expect(guard.lockFor('tlf')).toBeNull();
   });
 
   it('keeps labels across a failed reload, and holds Create audience while the targeted list is full', () => {
@@ -121,6 +129,11 @@ describe('RedditCustomAudiencesComponent', () => {
     expect(query('reddit-custom-audiences-customAudienceIds-aud_registrants')?.textContent).toContain('Past registrants');
     expect(query('reddit-custom-audiences-add-error')?.textContent).toContain('Site visitors (ca.2002)');
     expect(audiences().customAudienceIds).not.toContain('ca.2002');
+
+    // Another project's read that fails keeps none of the previous project's names.
+    fixture.componentRef.setInput('projectSlug', 'cncf');
+    fixture.detectChanges();
+    expect(query('reddit-custom-audiences-customAudienceIds-aud_registrants')?.textContent?.trim()).toBe('aud_registrants');
   });
 
   it('keeps the typed boxes when the list cannot be read', () => {

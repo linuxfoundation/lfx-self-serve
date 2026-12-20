@@ -32,9 +32,10 @@ import {
   redditRetargetingAudienceOption,
 } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
+import { RedditRetargetingAudienceCreateGuardService } from '@services/reddit-retargeting-audience-create-guard.service';
 import { UiComboboxComponent } from '@shared/uikit/combobox/combobox.component';
 import { UiOptionComponent } from '@shared/uikit/select/option.component';
-import { catchError, map, of, startWith, switchMap } from 'rxjs';
+import { catchError, map, of, startWith, switchMap, tap } from 'rxjs';
 
 import { RedditRetargetingAudienceCreateComponent } from '../reddit-retargeting-audience-create/reddit-retargeting-audience-create.component';
 
@@ -54,6 +55,7 @@ import { RedditRetargetingAudienceCreateComponent } from '../reddit-retargeting-
 })
 export class RedditCustomAudiencesComponent {
   private readonly campaignService = inject(CampaignService);
+  private readonly createGuard = inject(RedditRetargetingAudienceCreateGuardService);
 
   public readonly projectSlug = input.required<string>();
   public readonly enabled = input<boolean>(false);
@@ -66,8 +68,11 @@ export class RedditCustomAudiencesComponent {
   protected readonly addError = signal<string | null>(null);
   /** Audiences created here (#7567), labelled before the list is read again. */
   private readonly createdAudiences = signal<RedditCustomAudienceOption[]>([]);
-  /** Bumped to read the audience list again. */
-  private readonly reloadToken = signal(0);
+  /**
+   * The reload the current read serves: a fresh id from `RedditRetargetingAudienceCreateGuardService` to read the list
+   * again, back to `0` on a project switch, so only the read a Reload audiences asked for can release an unconfirmed create.
+   */
+  private readonly reloadToken = linkedSignal<string, number>({ source: this.projectSlug, computation: () => 0 });
 
   protected readonly pickerEmpty = REDDIT_CUSTOM_AUDIENCE_PICKER_EMPTY;
   protected readonly pickerLoading = REDDIT_CUSTOM_AUDIENCE_PICKER_LOADING;
@@ -77,21 +82,25 @@ export class RedditCustomAudiencesComponent {
   protected readonly refusal = computed<string | null>(() => redditCustomAudiencesDraftRefusal(this.audiences()));
   /** Whether either list holds a pick, which keeps the lists (and their Remove) on screen without the capability. */
   protected readonly hasPicks = computed<boolean>(() => redditCustomAudiencesPicked(this.audiences()));
-  protected readonly picker: Signal<RedditCustomAudiencePickerState> = this.initPicker();
+  /** The current read and the project it is for. */
+  private readonly pickerRead: Signal<{ projectSlug: string; state: RedditCustomAudiencePickerState }> = this.initPicker();
+  protected readonly picker: Signal<RedditCustomAudiencePickerState> = computed(() => this.pickerRead().state);
   /**
-   * The last successful read and how many reads succeeded: a reload that is loading or failed keeps the previous
-   * audiences, so picks keep their labels, and "Create audience" learns from the count when a reload succeeded.
+   * The last successful read of the current project: a reload that is loading or failed keeps the previous audiences, so
+   * picks keep their labels, and another project's read starts empty, so no chip keeps the previous project's names.
    */
-  protected readonly pickerMemory = linkedSignal<RedditCustomAudiencePickerState, RedditCustomAudiencePickerMemory>({
-    source: this.picker,
-    computation: (picker, previous) => redditCustomAudiencePickerMemory(picker, previous?.value),
+  private readonly pickerMemory = linkedSignal<{ projectSlug: string; state: RedditCustomAudiencePickerState }, RedditCustomAudiencePickerMemory>({
+    source: this.pickerRead,
+    computation: (read, previous) => redditCustomAudiencePickerMemory(read.projectSlug, read.state, previous?.value),
   });
   /** Why "Create audience" is held, or `null`: the created audience is added to the targeted list, which is full. */
   protected readonly createRefusal = computed<string | null>(() => redditRetargetingAudienceCreateCapacityRefusal(this.audiences()));
   /** Each listed audience's label, by id; a typed id the list does not hold shows as itself. */
-  private readonly audienceLabels: Signal<Map<string, string>> = computed(
-    () => new Map([...this.createdAudiences(), ...this.pickerMemory().audiences].map((a) => [a.id, this.audienceLabel(a)] as const))
-  );
+  private readonly audienceLabels: Signal<Map<string, string>> = computed(() => {
+    const memory = this.pickerMemory();
+    const read = memory.projectSlug === this.projectSlug() ? memory.audiences : [];
+    return new Map([...this.createdAudiences(), ...read].map((a) => [a.id, this.audienceLabel(a)] as const));
+  });
   /** The listed audiences not yet in either list: the rows each box still offers. */
   protected readonly pickerOptions: Signal<MetaCustomAudienceChipView[]> = computed(() => {
     const { customAudienceIds, excludedCustomAudienceIds } = this.audiences();
@@ -135,11 +144,12 @@ export class RedditCustomAudiencesComponent {
     if (error === null && !held.customAudienceIds.includes(audience.id)) {
       this.audiences.update((current) => ({ ...current, customAudienceIds: [...current.customAudienceIds, audience.id] }));
     }
-    this.onReloadAudiences();
+    this.onReloadAudiences(this.createGuard.nextReloadId());
   }
 
-  protected onReloadAudiences(): void {
-    this.reloadToken.update((token) => token + 1);
+  /** Reads the list again, serving `reload` (an id from `RedditRetargetingAudienceCreateGuardService`). */
+  protected onReloadAudiences(reload: number): void {
+    this.reloadToken.set(reload);
   }
 
   protected onRemoveAudience(key: RedditCustomAudienceListKey, id: string): void {
@@ -151,7 +161,7 @@ export class RedditCustomAudiencesComponent {
    * the boxes show only to a caller the route admits, so a 403 or 404 here is the deployment or the gateway and reads
    * as unavailable.
    */
-  private initPicker(): Signal<RedditCustomAudiencePickerState> {
+  private initPicker(): Signal<{ projectSlug: string; state: RedditCustomAudiencePickerState }> {
     const state = (status: RedditCustomAudiencePickerState['status'], reason: string | null = null): RedditCustomAudiencePickerState => ({
       status,
       audiences: [],
@@ -161,9 +171,11 @@ export class RedditCustomAudiencesComponent {
     const trigger = computed(() => ({ projectSlug: this.projectSlug(), shown: this.enabled(), reload: this.reloadToken() }));
     return toSignal(
       toObservable(trigger).pipe(
-        switchMap(({ projectSlug, shown }) => {
-          if (projectSlug === '' || !shown) return of(state('idle'));
+        switchMap(({ projectSlug, shown, reload }) => {
+          if (projectSlug === '' || !shown) return of({ projectSlug, state: state('idle') });
           return this.campaignService.getRedditCustomAudiences(projectSlug).pipe(
+            // The read succeeded for this project and this reload: an unconfirmed create waiting on it can go.
+            tap(() => this.createGuard.readSucceeded(projectSlug, reload)),
             map((result): RedditCustomAudiencePickerState => ({ status: 'loaded', audiences: result.audiences, truncated: result.truncated, reason: null })),
             catchError((err: unknown) => {
               console.error('Failed to read the Reddit custom audiences:', err);
@@ -172,11 +184,12 @@ export class RedditCustomAudiencesComponent {
                 status === 403 || status === 404 ? REDDIT_CUSTOM_AUDIENCE_PICKER_REASONS.unavailable : REDDIT_CUSTOM_AUDIENCE_PICKER_REASONS.failed;
               return of(state('unavailable', reason));
             }),
-            startWith(state('loading'))
+            startWith(state('loading')),
+            map((pickerState) => ({ projectSlug, state: pickerState }))
           );
         })
       ),
-      { initialValue: state('idle') }
+      { initialValue: { projectSlug: '', state: state('idle') } }
     );
   }
 

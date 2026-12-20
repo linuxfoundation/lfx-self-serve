@@ -83,8 +83,17 @@ export interface RedditRetargetingAudienceCreateFailure {
   message: string;
 }
 
-/** What the custom-audience picker keeps of its last successful read (#7567): its audiences and how many reads succeeded. */
+/** What the custom-audience picker keeps of its last successful read (#7567): the project it read and its audiences. */
 export interface RedditCustomAudiencePickerMemory {
+  projectSlug: string;
   audiences: RedditCustomAudienceOption[];
-  successfulReads: number;
+}
+
+/**
+ * A create whose outcome is unknown, held for its project (#7567) so no second create is sent: the failure shown, and the
+ * reload (an id from Reload audiences) whose successful read lets it go, or `null` until Reload audiences is selected.
+ */
+export interface RedditRetargetingAudienceCreateLock {
+  failure: RedditRetargetingAudienceCreateFailure;
+  awaitedReload: number | null;
 }

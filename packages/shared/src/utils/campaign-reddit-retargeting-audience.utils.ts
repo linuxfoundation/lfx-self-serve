@@ -18,6 +18,7 @@ import type {
   RedditRetargetingAudienceCheck,
   RedditRetargetingAudienceCreateFailure,
   RedditCustomAudiencePickerMemory,
+  RedditRetargetingAudienceCreateLock,
   RedditRetargetingAudienceCreateRequest,
   RedditRetargetingAudienceDraft,
   RedditRetargetingAudienceResult,
@@ -258,21 +259,25 @@ export function redditCreatedAudienceAddRefusal(audiences: RedditCustomAudiences
 }
 
 /**
- * The picker's memory of its last successful read: a read that is loading or failed keeps the previous audiences (so
- * picks already held keep their labels across a reload) and the count of successful reads, which a successful read bumps.
+ * The picker's memory of its last successful read, given the project the current read is for. A read that is loading or
+ * failed keeps the previous audiences of the same project, so picks already held keep their labels across a reload; a
+ * read for another project starts empty, so no chip carries the previous project's names.
  */
 export function redditCustomAudiencePickerMemory(
+  projectSlug: string,
   picker: RedditCustomAudiencePickerState,
   previous: RedditCustomAudiencePickerMemory | undefined
 ): RedditCustomAudiencePickerMemory {
-  const held = previous ?? { audiences: [], successfulReads: 0 };
-  return picker.status === 'loaded' ? { audiences: picker.audiences, successfulReads: held.successfulReads + 1 } : held;
+  if (picker.status === 'loaded') return { projectSlug, audiences: picker.audiences };
+  return previous?.projectSlug === projectSlug ? previous : { projectSlug, audiences: [] };
 }
 
 /**
- * Whether an unconfirmed create can be let go: a successful read of the audience list has landed since Reload audiences
- * was selected at `awaitedFrom` successful reads. Until then (and after a failed reload) the form offers only Reload.
+ * Whether a successful read of a project's audience list lets that project's unconfirmed create go: only the read that
+ * served the reload the lock asked for (`awaitedReload`). A read nobody asked for through Reload audiences (the first
+ * read, a project switch, a remount, which all read as reload `0`) or an older reload leaves the lock, and with it only
+ * Reload audiences, in place.
  */
-export function redditRetargetingAudienceReloadConfirmed(awaitedFrom: number | null, successfulReads: number): boolean {
-  return awaitedFrom !== null && successfulReads > awaitedFrom;
+export function redditRetargetingAudienceCreateLockReleased(lock: RedditRetargetingAudienceCreateLock | null, reload: number): boolean {
+  return lock !== null && lock.awaitedReload !== null && lock.awaitedReload === reload;
 }

@@ -1,7 +1,7 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-@if (!open()) {
+@if (!open() && !unconfirmed()) {
   <lfx-ui-button
     class="self-start"
     variant="secondary"
@@ -80,7 +80,7 @@
     @if (refusal(); as refused) {
       <p role="alert" class="text-xs text-red-600" data-testid="reddit-retargeting-audience-create-refusal">{{ refused }}</p>
     }
-    @if (failure()?.state !== 'unconfirmed' && capacityRefusal(); as full) {
+    @if (!unconfirmed() && capacityRefusal(); as full) {
       <p class="text-xs text-gray-500" data-testid="reddit-retargeting-audience-create-full">{{ full }}</p>
     }
     @if (failure(); as failed) {
@@ -94,7 +94,7 @@
       </p>
     }
     <div class="flex flex-wrap gap-2">
-      @if (failure()?.state === 'unconfirmed') {
+      @if (unconfirmed()) {
         <lfx-ui-button variant="secondary" size="small" (click)="onReload()" data-testid="reddit-retargeting-audience-create-reload">
           Reload audiences
         </lfx-ui-button>
