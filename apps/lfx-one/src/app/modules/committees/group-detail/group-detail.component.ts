@@ -3,9 +3,23 @@
 
 import { DialogRef } from '@angular/cdk/dialog';
 import { CdkMenuTrigger } from '@angular/cdk/menu';
-import { NgTemplateOutlet } from '@angular/common';
+import { isPlatformBrowser, NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Signal, signal, TemplateRef, viewChild } from '@angular/core';
+import {
+  afterNextRender,
+  afterRenderEffect,
+  Component,
+  computed,
+  DestroyRef,
+  ElementRef,
+  inject,
+  PLATFORM_ID,
+  Signal,
+  signal,
+  TemplateRef,
+  untracked,
+  viewChild,
+} from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, NavigationStart, Router } from '@angular/router';
 import { ToastMessageComponent } from '@components/toast-message/toast-message.component';
@@ -24,6 +38,7 @@ import {
   canManageCommitteeMembers,
   committeeRouteIdMatches,
   getGroupBehavioralClass,
+  isDayHeadingStuck,
   voteMethodCreateLabel,
 } from '@lfx-one/shared/utils';
 import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
@@ -54,7 +69,7 @@ import { RouteLoadingComponent } from '@components/loading/route-loading.compone
 import { UserService } from '@services/user.service';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { ToastModule } from 'primeng/toast';
-import { distinctUntilChanged, filter, finalize, map, skip, Subscription, take } from 'rxjs';
+import { distinctUntilChanged, EMPTY, filter, finalize, map, Observable, skip, Subscription, switchMap, take } from 'rxjs';
 
 import { CommitteeViewComponent } from '../committee-view/committee-view.component';
 import { AddMemberDialogComponent } from '../components/add-member-dialog/add-member-dialog.component';
@@ -126,6 +141,7 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   private readonly groupService = inject(CommitteeService);
   private readonly navigator = inject(Router);
   private readonly pageDestroyRef = inject(DestroyRef);
+  private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly modal = inject(UiModalService);
   private readonly uiToast = inject(UiToastService);
   private readonly surveyApi = inject(SurveyService);
@@ -136,6 +152,8 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   private readonly pageRoute = inject(ActivatedRoute);
   private readonly membersTab = viewChild(GroupMembersComponent);
   private readonly documentsTab = viewChild(GroupDocumentsComponent);
+  private readonly meetingsTab = viewChild(GroupMeetingsComponent);
+  private readonly header = viewChild<ElementRef<HTMLElement>>('header');
   private readonly drawer = inject(UiDrawerService);
   private readonly leaveDialog = viewChild.required<TemplateRef<unknown>>('leaveDialog');
   private readonly deleteDialog = viewChild.required<TemplateRef<unknown>>('deleteDialog');
@@ -156,8 +174,13 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   protected readonly idPrefix = 'group-detail';
   /** Where the sticky header stops: below the mobile menu bar and impersonation banner. */
   protected readonly stickyTop = signal(0);
+  /** Measured sticky header height; the Meetings tab's day headings stick right below it. */
+  protected readonly headerHeight = signal(0);
+  protected readonly dayHeadingTop: Signal<number> = computed(() => this.stickyTop() + this.headerHeight());
   /** True once the page has scrolled past the top; shows the fade under the header. */
   protected readonly scrolled = signal(false);
+  /** True while a Meetings tab day heading is stuck under the header; the fade then sits under the heading. */
+  protected readonly dayHeadingStuck = signal(false);
   /** The sticky header cancels the column's top padding only when no banner or notice sits above it. */
   protected readonly headerFirst: Signal<boolean> = computed(() => !this.pendingInvitation() && !(this.fromMeLens && this.committee()?.project_name));
   protected readonly deleting = signal(false);
@@ -202,6 +225,26 @@ export class GroupDetailComponent extends CommitteeViewComponent {
   public constructor() {
     super();
     afterNextRender(() => this.measure());
+    // The header renders once the group loads and changes height with it, so observe whichever element is there.
+    toObservable(this.header)
+      .pipe(
+        switchMap((header) =>
+          header && this.isBrowser
+            ? new Observable<void>((subscriber) => {
+                const observer = new ResizeObserver(() => subscriber.next());
+                observer.observe(header.nativeElement);
+                return () => observer.disconnect();
+              })
+            : EMPTY
+        ),
+        takeUntilDestroyed(this.pageDestroyRef)
+      )
+      .subscribe(() => this.measure());
+    // The Meetings list comes and goes with the tab without a scroll, so re-check the stuck day heading then.
+    afterRenderEffect(() => {
+      this.meetingsTab()?.list();
+      untracked(() => this.updateScroll());
+    });
     // The page is reused across groups, so a dialog opened for one group closes when another loads.
     toObservable(computed(() => this.committee()?.uid))
       .pipe(distinctUntilChanged(), skip(1), takeUntilDestroyed(this.pageDestroyRef))
@@ -462,11 +505,14 @@ export class GroupDetailComponent extends CommitteeViewComponent {
     // The layout's mobile menu bar is `sticky top-0` (below the banner while impersonating) and hidden on desktop.
     const menuBar = document.querySelector<HTMLElement>('[data-testid="mobile-menu-button"]')?.parentElement;
     this.stickyTop.set((this.viewer.impersonating() ? IMPERSONATION_BANNER_HEIGHT_PX : 0) + (menuBar?.offsetHeight ?? 0));
+    this.headerHeight.set(this.header()?.nativeElement.offsetHeight ?? 0);
     this.updateScroll();
   }
 
   protected updateScroll(): void {
     this.scrolled.set(window.scrollY > 2);
+    const list = this.meetingsTab()?.list()?.nativeElement.getBoundingClientRect();
+    this.dayHeadingStuck.set(!!list && isDayHeadingStuck(list.top, list.bottom, this.dayHeadingTop()));
   }
 
   private initTypeBadge(): Signal<GroupDetailTypeBadge | null> {

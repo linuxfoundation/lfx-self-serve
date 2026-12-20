@@ -725,6 +725,31 @@ environment:
   LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE:
     value:
 
+  # Offers a "Count down to the event" toggle on a Google Search create (G12, #7529): one extra responsive
+  # search ad headline carrying Google's countdown ad customizer, sent as `googleAdsConfig.headlineCountdown`.
+  #
+  # A CAPABILITY flag, like GOOGLE_GEO_TARGET_TYPE: REQUIRES a campaign-service release with #916 DEPLOYED and
+  # campaign-service's own GOOGLE_ADS_COUNTDOWN_ENABLED set to "true" (otherwise it refuses the field), and the
+  # create pipeline on. Off (the default), the tab offers no toggle and the create route refuses
+  # `headlineCountdown` with a 400, never dropping it. A field only, so turning it back off strands nothing.
+  # Order: deploy that campaign-service release; run the Google Ads validateOnly probe in campaign-service
+  # PR #923's description and confirm it passes; only then turn GOOGLE_ADS_COUNTDOWN_ENABLED on; THEN set this.
+  # Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_COUNTDOWN:
+    value:
+
+  # Google Display frequency cap (G13, #7531, linuxfoundation/lfx-v2-campaign-service#920): offers "Limit how often one
+  # person sees the ads" on a Display create, at most N impressions per person per day, week or month, sent as
+  # `googleAdsConfig.frequencyCap`.
+  #
+  # A CAPABILITY flag, like GOOGLE_GEO_TARGET_TYPE: REQUIRES a campaign-service release with #920 DEPLOYED with
+  # GOOGLE_ADS_FREQUENCY_CAP_ENABLED on (otherwise it refuses the field) and the create pipeline on. Off (the default),
+  # the tab offers no cap and the create route refuses `googleFrequencyCap` with a 400, never dropping it. A field only,
+  # so turning it back off strands nothing. Order: deploy that campaign-service release with its flag on, THEN set this.
+  # Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_FREQUENCY_CAP:
+    value:
+
   # Offers an image UPLOAD in the Reddit section of the create flow (decision D3): the operator
   # picks a PNG/JPEG (up to 10 MB), it is stored by campaign-service against the brief, and the
   # create sends its id as `redditConfig.imageAssetId` instead of a pasted `imageUrl`. The pasted
@@ -861,6 +886,52 @@ environment:
   LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_VIDEO:
     value:
 
+  # Reddit carousel posts (#7481, linuxfoundation/lfx-v2-campaign-service#661): accepts `redditConfig.carouselCards`,
+  # 2 to 6 cards each naming a stored PNG or JPEG of the brief, a headline and a destination URL, and offers the
+  # carousel editor on the Implement tab.
+  #
+  # A CAPABILITY flag of the Bidding kind: REQUIRES campaign-service DEPLOYED with `REDDIT_CAROUSEL_ENABLED` on, the
+  # create pipeline on, and LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ASSETS on, since Reddit fetches each card's image from a
+  # signed URL. Off (the default), the create route refuses the field with a 400, never dropping it. On, it also refuses
+  # what campaign-service would: a carousel beside a post URL, an image or a video, with 2 or more variants while
+  # REDDIT_AD_PER_VARIANT is on, outside 2 to 6 cards, or a card without an image id, a headline (at most 180
+  # characters) or an absolute http or https destination. Fields only, so turning it back off strands nothing.
+  # campaign-service has not yet sent a carousel post live: turn this on after one paused staging create.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CAROUSEL:
+    value:
+
+  # Reddit negative keywords at create (#7516, linuxfoundation/lfx-v2-campaign-service#901): accepts
+  # `redditConfig.negativeKeywords`, 1 to 60 `{text, matchType: "Broad"}` entries excluded on the keyword ad group, and
+  # offers the negative keyword editor on the Implement tab. Only on a create with keywords and no communities.
+  #
+  # A CAPABILITY flag of the Bidding kind: REQUIRES campaign-service DEPLOYED with
+  # `REDDIT_NEGATIVE_KEYWORDS_AT_CREATE_ENABLED` on, and the create pipeline on. Off (the default), the create route
+  # refuses the field with a 400, never dropping it. Fields only, so turning it back off strands nothing. Order: set
+  # campaign-service's flag and pass a paused staging create, THEN this. Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_NEGATIVE_KEYWORDS_AT_CREATE:
+    value:
+
+  # Reddit per-ad-group budgets (#7516, linuxfoundation/lfx-v2-campaign-service#902): accepts
+  # `redditConfig.adGroupBudgets`, which turns campaign budget optimization off ({communities, keywords} on a create with
+  # both, else {adGroup}, adding up to the budget), and offers the toggle on the Implement tab. Never with an attribution
+  # window, a dayparting schedule or a target cost or cost cap.
+  #
+  # A CAPABILITY flag of the Bidding kind: REQUIRES campaign-service DEPLOYED with `REDDIT_ADGROUP_BUDGETS_ENABLED` on,
+  # and the create pipeline on. Off (the default), the create route refuses the field with a 400, never dropping it.
+  # Fields only, so turning it back off strands nothing. Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ADGROUP_BUDGETS:
+    value:
+
+  # Reddit campaign spend cap (#7516, linuxfoundation/lfx-v2-campaign-service#902): accepts `redditConfig.spendCap`, in
+  # the ad account's currency, and offers the box on the Implement tab.
+  #
+  # A CAPABILITY flag of the Bidding kind: REQUIRES campaign-service DEPLOYED with `REDDIT_SPEND_CAP_ENABLED` on, and the
+  # create pipeline on. Off (the default), the create route refuses the field with a 400, never dropping it. campaign-service
+  # has not yet confirmed Reddit's field name live: turn this on after one paused staging create. Same accepted values
+  # as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SPEND_CAP:
+    value:
+
   # Reddit pixel list (#6108 row 5, linuxfoundation/lfx-v2-campaign-service#549): serves `GET /api/campaigns/reddit/pixels`,
   # the conversion pixels on the shared Reddit ad account, for a picker that fills the existing
   # `redditConfig.conversionPixelId` (still gated by LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CONVERSION_PIXEL's create path).
@@ -870,6 +941,14 @@ environment:
   # create pipeline on. Off (the default), the read answers 404. A read only, so turning it back off strands nothing.
   # Order: set campaign-service's flag and pass its live probe, THEN this. Same accepted values as the flags above.
   LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_PIXEL_LIST:
+    value:
+
+  # Reddit results by ad group and by ad on the Monitor (#7494, linuxfoundation/lfx-v2-campaign-service#890): the Reddit
+  # audience panel offers an "Ad groups and ads" set. A CAPABILITY flag: REQUIRES campaign-service DEPLOYED with
+  # `REDDIT_AUDIENCE_AD_DIMENSIONS_ENABLED` on. Off (the default), the set is not offered and the audience route refuses
+  # `ad_group` and `ad` before any round trip. A read only, so turning it back off strands nothing. Same accepted values
+  # as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_RESULTS:
     value:
 
   # Offers a stored-image LIBRARY in each Google creative image slot (Demand Gen, Performance Max
@@ -1090,6 +1169,93 @@ environment:
   # traffic with a manual bid with a 400, as before. Fields only, so turning it back off strands nothing.
   # Order: set campaign-service's flag and pass its paused probe, THEN this. Same accepted values as the flags above.
   LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_TRAFFIC_MANUAL_BID:
+    value:
+
+  # LinkedIn end-date change on Optimize (#7462, LinkedIn brief row L20): `PATCH /api/campaigns/:campaignId/schedule`,
+  # proxied to campaign-service's `update-campaign-schedule` (linuxfoundation/lfx-v2-campaign-service#877), and the
+  # **Change end date** control on LinkedIn rows of the Optimize tab.
+  #
+  # REQUIRES campaign-service v1.0.72 or later DEPLOYED with `LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED` on: otherwise every
+  # change is answered with campaign-service's 400 naming that flag (the panel says the change is not turned on yet). Off
+  # (the default), the route answers 404 and the control is hidden. A write lever only, so turning it off strands nothing.
+  # Order: set campaign-service's flag and pass its paused probe, THEN this. Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE:
+    value:
+
+  # Reddit end-date change on Optimize (#7515): the same `PATCH /api/campaigns/:campaignId/schedule` for a Reddit
+  # campaign, proxied to the Reddit arm of campaign-service's `update-campaign-schedule`
+  # (linuxfoundation/lfx-v2-campaign-service#903), and the **Change end date** control on Reddit rows of the Optimize
+  # tab. Reddit stops a campaign at 00:00 UTC of its end date, and the panel says so.
+  #
+  # REQUIRES a campaign-service release carrying #903 DEPLOYED with `REDDIT_SCHEDULE_UPDATE_ENABLED` on: otherwise every
+  # Reddit change is answered with campaign-service's 400 naming that flag (the panel says the change is not turned on
+  # yet). Off (the default), the route answers 404 for a Reddit change and Reddit rows hide the control; LinkedIn rows
+  # follow their own flag. A write lever only, so turning it off strands nothing. Order: set campaign-service's flag and
+  # pass its paused probe, THEN this. Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SCHEDULE_UPDATE:
+    value:
+
+  # Google Ads flight-date change on Optimize (#7548): the same `PATCH /api/campaigns/:campaignId/schedule` for a Google
+  # Ads campaign, with an optional new start date, proxied to the Google Ads arm of campaign-service's
+  # `update-campaign-schedule` (linuxfoundation/lfx-v2-campaign-service#925), and the **Change end date** control on
+  # Google Ads rows of the Optimize tab. Dates are in the ad account's time zone; a start moves only before the campaign
+  # starts, which campaign-service checks (409 otherwise).
+  #
+  # REQUIRES a campaign-service release carrying #925 DEPLOYED with `GOOGLE_ADS_SCHEDULE_UPDATE_ENABLED` on: otherwise
+  # every Google Ads change is answered with campaign-service's 400 naming that flag. Off (the default), the route answers
+  # 404 for a Google Ads change and Google Ads rows hide the control; other platforms follow their own flags. A write
+  # lever only, so turning it off strands nothing. Order: set campaign-service's flag and pass its paused probe, THEN this.
+  # Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_SCHEDULE_UPDATE:
+    value:
+
+  # Reddit targeting change on Optimize (#7525): `GET` and `PATCH /api/campaigns/:campaignId/targeting` for a Reddit
+  # campaign (`platform: reddit-ads`), proxied to the Reddit arm of campaign-service's `get-campaign-targeting` (#912) and
+  # `update-campaign-targeting` (linuxfoundation/lfx-v2-campaign-service#909), and the **Change targeting** control on
+  # Reddit rows of the Optimize tab: communities, interests, locations and excluded locations, each sent only if changed.
+  #
+  # REQUIRES a campaign-service release carrying #909 and #912 DEPLOYED with `REDDIT_TARGETING_UPDATE_ENABLED` on:
+  # otherwise every Reddit read and change is answered with campaign-service's 400 naming that flag. Off (the default),
+  # both routes answer 404 for a Reddit request and Reddit rows hide the control; LinkedIn rows follow
+  # LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_TARGETING, and neither flag opens the other platform. A write lever only, so
+  # turning it off strands nothing. Order: set campaign-service's flag and pass its paused probe, THEN this. Same
+  # accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_UPDATE:
+    value:
+
+  # Reddit keyword add on Optimize (#7495): `POST /api/campaigns/:campaignId/keyword-targeting/additions`, proxied to
+  # campaign-service's `add-keyword-targeting` (linuxfoundation/lfx-v2-campaign-service#891), and the **Add keywords**
+  # control in a Reddit row's keyword-targeting panel.
+  #
+  # REQUIRES a campaign-service release carrying #891 DEPLOYED with `REDDIT_KEYWORD_ADD_ENABLED` and
+  # `REDDIT_KEYWORD_TARGETING_WRITES_ENABLED` on: otherwise every add is answered with campaign-service's 400. Off (the
+  # default), the route answers 404 and the control is hidden. A write lever only, so turning it off strands nothing.
+  # Order: set campaign-service's flags and pass a paused staging probe, THEN this. Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_KEYWORD_ADD:
+    value:
+
+  # Google keyword add on Optimize (G28, #7543): `POST /api/campaigns/:campaignId/google-keywords/additions`, proxied to
+  # campaign-service's `add-keyword-targeting` with `keyword_entries` (linuxfoundation/lfx-v2-campaign-service#926), and
+  # the **Add keywords** control on Google Search rows of the Optimize tab.
+  #
+  # REQUIRES a campaign-service release carrying #926 DEPLOYED with `GOOGLE_ADS_KEYWORD_ADD_ENABLED` on: otherwise every
+  # add is answered with campaign-service's 400. Off (the default), the route answers 404 and the control is hidden. A
+  # write lever only, so turning it off strands nothing. Order: set campaign-service's flag and pass a paused probe, THEN
+  # this. Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_KEYWORD_ADD:
+    value:
+
+  # Pausing or resuming ONE Reddit ad group or ad on Optimize (#7524): `GET /api/campaigns/:campaignId/reddit-entities`
+  # and `POST /api/campaigns/:campaignId/reddit-{ad-groups|ads}/:entityId/status`, proxied to campaign-service's
+  # `list-reddit-entities` (linuxfoundation/lfx-v2-campaign-service#911) and `toggle-reddit-ad-group-status` /
+  # `toggle-reddit-ad-status` (#908), and the **Ad groups** control on Reddit rows of the Optimize tab.
+  #
+  # REQUIRES a campaign-service release carrying #908 and #913 (the list, cs#911) DEPLOYED with
+  # `REDDIT_ENTITY_STATUS_ENABLED` on: otherwise campaign-service refuses the list and every change with a 400, which the
+  # BFF answers in its own words and the panel shows as "not turned on for this deployment yet". Off (the default), the routes answer 404 and the control is hidden. A write lever only, so turning it off
+  # strands nothing. Order: set campaign-service's flag and pass a paused staging probe, THEN this. Same accepted values
+  # as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ENTITY_STATUS:
     value:
 
   # Offers Meta ad set audience targeting on the Implement tab (#5905), sent as

@@ -1,8 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { MeetingRegistrant, MeetingRsvp } from '@lfx-one/shared/interfaces';
-import { selectApplicableRsvp } from '@lfx-one/shared/utils';
+import { MeetingRegistrant, MeetingResponseReset, MeetingRsvp } from '@lfx-one/shared/interfaces';
+import { filterStaleRsvps, selectApplicableRsvp, selectPreviousRsvp } from '@lfx-one/shared/utils';
 
 /**
  * Filters RSVPs down to those belonging to a currently-active registrant.
@@ -35,13 +35,18 @@ export function filterRsvpsToActiveRegistrants(rsvps: MeetingRsvp[], registrants
  * @param rsvps - RSVPs already filtered to active registrants (see {@link filterRsvpsToActiveRegistrants})
  * @param occurrenceId - Optional occurrence id (seconds or ms) to resolve each registrant's RSVP against
  * @param allDatesOnly - Without an occurrence, select only series-wide (`all`) responses before choosing the newest
+ * @param responseResets - The meeting's `response_resets`; answers made stale for `occurrenceId` are ignored
+ * @param freshnessOccurrenceId - The date answers are judged against when no `occurrenceId` is given: a one-off meeting's
+ *   own start. Used for staleness only, never for choosing among answers.
  */
 export function attachRsvpsToRegistrants<T extends MeetingRegistrant>(
   registrants: T[],
   rsvps: MeetingRsvp[],
   occurrenceId?: string,
-  allDatesOnly: boolean = false
-): (T & { rsvp: MeetingRsvp | null })[] {
+  allDatesOnly: boolean = false,
+  responseResets: MeetingResponseReset[] = [],
+  freshnessOccurrenceId?: string
+): (T & { rsvp: MeetingRsvp | null; previous_rsvp: MeetingRsvp | null })[] {
   const rsvpsByRegistrant = new Map<string, MeetingRsvp[]>();
   for (const rsvp of rsvps) {
     if (allDatesOnly && !occurrenceId && rsvp.scope !== 'all') continue;
@@ -55,8 +60,10 @@ export function attachRsvpsToRegistrants<T extends MeetingRegistrant>(
   return registrants.map((registrant) => {
     const registrantRsvps = rsvpsByRegistrant.get(registrant.uid);
     if (!registrantRsvps || registrantRsvps.length === 0) {
-      return { ...registrant, rsvp: null };
+      return { ...registrant, rsvp: null, previous_rsvp: null };
     }
-    return { ...registrant, rsvp: selectApplicableRsvp(occurrenceId, registrantRsvps) };
+    const judgedAt = occurrenceId ?? freshnessOccurrenceId;
+    const rsvp = selectApplicableRsvp(occurrenceId, filterStaleRsvps(registrantRsvps, judgedAt, responseResets));
+    return { ...registrant, rsvp, previous_rsvp: rsvp ? null : selectPreviousRsvp(judgedAt, registrantRsvps, responseResets) };
   });
 }

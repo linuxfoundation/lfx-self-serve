@@ -147,9 +147,9 @@ describe('CampaignLiveMetricsComponent (#3299)', () => {
     expect(getCampaignMetrics).toHaveBeenCalledTimes(1);
   });
 
-  // LinkedIn reports `costInUsd` whatever the account bills in; every other platform, the account's own.
+  // Without a named currency LinkedIn's cost claims no currency (#7397); every other platform's reads as the account's own.
   it.each([
-    ['linkedin-ads', 'Cost (USD)'],
+    ['linkedin-ads', 'Cost (currency not reported)'],
     ['meta-ads', 'Cost (ad account currency)'],
     ['reddit-ads', 'Cost (ad account currency)'],
   ])('labels the cost of a %s row %s', (platform, label) => {
@@ -157,6 +157,22 @@ describe('CampaignLiveMetricsComponent (#3299)', () => {
     load();
 
     expect(text('optimization-campaign-live-cost-label-c-1')).toBe(label);
+  });
+
+  // The per-brief metrics row names LinkedIn's account currency on the row's cost (#7397).
+  it("labels a LinkedIn brief-wide row's cost with the currency the read names", () => {
+    fixture.componentRef.setInput('platform', 'linkedin-ads');
+    fixture.componentRef.setInput('briefRow', { campaign_id: 'c-1', platform: 'linkedin-ads', status: 'ok', metrics: { ...METRICS, currency: 'EUR' } });
+    fixture.detectChanges();
+
+    expect(text('optimization-campaign-live-cost-label-c-1')).toBe('Cost (EUR)');
+    // #7535, #7556: a LinkedIn row carries the creative and conversions-by-rule tables; other platforms do not (checked below).
+    expect(q('optimization-creative-performance-c-1')).not.toBeNull();
+    expect(q('optimization-conversion-performance-c-1')).not.toBeNull();
+    fixture.componentRef.setInput('platform', 'google-ads');
+    fixture.detectChanges();
+    expect(q('optimization-creative-performance-c-1')).toBeNull();
+    expect(q('optimization-conversion-performance-c-1')).toBeNull();
   });
 
   // A row the brief-wide read could not measure states its reason, and a click asks for the precise one.
@@ -391,5 +407,22 @@ describe('CampaignLiveMetricsComponent (#3299)', () => {
     fixture.detectChanges();
     expect(q('optimization-campaign-live-conversion-value-c-1')).toBeNull();
     expect(q('optimization-campaign-live-roas-c-1')).toBeNull();
+  });
+
+  /** #7470: Reddit's extra counters render from the helper's list; a field campaign-service left out shows nothing. */
+  it('shows the Reddit counters campaign-service sent, and none it left out', () => {
+    fixture.componentRef.setInput('platform', 'reddit-ads');
+    fixture.componentRef.setInput('briefRow', {
+      campaign_id: 'c-1',
+      platform: 'reddit-ads',
+      status: 'ok',
+      metrics: { ...METRICS, conversions_status: 'reported', conversions: 4, reach: 41_000, frequency: 2.5 },
+    } as BriefMetricsRow);
+    fixture.detectChanges();
+
+    expect(text('optimization-campaign-live-cpa-c-1')).toBe('321.14');
+    expect(text('optimization-campaign-live-reach-c-1')).toBe('41,000');
+    expect(text('optimization-campaign-live-frequency-c-1')).toBe('2.50');
+    expect(q('optimization-campaign-live-video-started-c-1')).toBeNull();
   });
 });

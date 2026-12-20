@@ -21,6 +21,8 @@ describe('linkedInObjectiveRefusal', () => {
     ['conversions without an objective', cfg({ conversions: ['104012', '107620'] })],
     ['20 distinct ids and duplicates up to 40', cfg({ conversions: [...ids(20), ...ids(20)] })],
     ['the largest int64 id', cfg({ conversions: ['9223372036854775807'] })],
+    // Engagement (campaign-service#836) is `linkedInEngagementRefusal`'s, so it rides neither this flag nor these rules.
+    ['engagement, even with a manual bid', cfg({ objective: 'engagement', bidding: manual })],
   ])('accepts %s', (_label, raw) => {
     expect(linkedInObjectiveRefusal(raw, true)).toBeNull();
   });
@@ -36,6 +38,7 @@ describe('linkedInObjectiveRefusal', () => {
     // Then the flag: refused, never dropped.
     ['conversions while off', cfg({ conversions: ['104012'] }), false, C],
     ['traffic while off', cfg({ objective: 'traffic' }), false, O],
+    ['conversions beside engagement while off', cfg({ objective: 'engagement', conversions: ['104012'] }), false, C],
     // Then campaign-service's rules.
     ['an empty list', cfg({ conversions: [] }), true, C],
     ['more than 40 entries', cfg({ conversions: Array(41).fill('1') }), true, C],

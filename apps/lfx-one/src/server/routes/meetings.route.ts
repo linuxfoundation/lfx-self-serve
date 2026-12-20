@@ -96,6 +96,9 @@ router.post('/:uid/messages', blockDuringImpersonation, meetingMessageRateLimite
 // Meeting attachment routes
 router.get('/:uid/attachments', (req, res, next) => meetingController.getMeetingAttachments(req, res, next));
 
+// Files emailed to a governing board's mailing lists for one occurrence (read-only)
+router.get('/:uid/mailing-list-materials', (req, res, next) => meetingController.getMeetingMailingListMaterials(req, res, next));
+
 router.post('/:uid/attachments', (req, res, next) => meetingController.createMeetingAttachment(req, res, next));
 
 // Upload a file attachment: presigns internally then streams directly to S3 (server-side upload)

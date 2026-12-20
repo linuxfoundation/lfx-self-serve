@@ -109,6 +109,49 @@ describe('toMetaMonitorResponse / toRedditMonitorResponse', () => {
     expect(result.accountTotals.conversionsMeasured).toBe(false);
   });
 
+  it("carries a Reddit row's ad review only when campaign-service read it (#862)", () => {
+    const result = toRedditMonitorResponse(
+      payload({ campaigns: [row({ ads_rejected: 1, ads_pending_review: 0, ad_rejection_reasons: ['BROKEN_URL'] }), row()] }),
+      'The Linux Foundation',
+      PULLED_AT
+    );
+
+    expect(result.campaigns[0].adReview).toEqual({ rejected: 1, pendingReview: 0, rejectionReasons: ['BROKEN_URL'] });
+    expect(result.campaigns[1]).not.toHaveProperty('adReview');
+  });
+
+  it("carries a Meta row's ad review and effective status only when campaign-service sent them (#919)", () => {
+    const result = toMetaMonitorResponse(
+      payload({
+        campaigns: [
+          row({
+            ads_rejected: 1,
+            ads_pending_review: 0,
+            ads_with_issues: 2,
+            ad_rejection_reasons: ['Alcohol'],
+            ad_issue_summaries: ['Payment issue'],
+            effective_status: 'WITH_ISSUES',
+          }),
+          row(),
+        ],
+      }),
+      'LF Core',
+      PULLED_AT
+    );
+
+    expect(result.campaigns[0].metaAdReview).toEqual({
+      rejected: 1,
+      pendingReview: 0,
+      withIssues: 2,
+      rejectionReasons: ['Alcohol'],
+      issueSummaries: ['Payment issue'],
+    });
+    expect(result.campaigns[0].effectiveStatus).toBe('WITH_ISSUES');
+    // An older campaign-service, or a review it did not read, adds neither key.
+    expect(result.campaigns[1]).not.toHaveProperty('metaAdReview');
+    expect(result.campaigns[1]).not.toHaveProperty('effectiveStatus');
+  });
+
   it('zeroes pacing for a row campaign-service could not pace or could not read', () => {
     const result = toRedditMonitorResponse(
       payload({ campaigns: [row({ pacing_unknown: true, pacing_pct: 412 }), row({ fetch_failed: true, pacing_pct: 63 })] }),
@@ -137,7 +180,7 @@ describe('toMetaMonitorResponse / toRedditMonitorResponse', () => {
 });
 
 describe('toLinkedInMonitorResponse', () => {
-  it('keeps pacing unrounded, derives eventName as the legacy engine did, and reports no creatives', () => {
+  it('keeps pacing unrounded, derives eventName as the legacy engine did, and marks an unread creative count as not read', () => {
     const result = toLinkedInMonitorResponse(
       payload({
         campaigns: [
@@ -155,9 +198,38 @@ describe('toLinkedInMonitorResponse', () => {
     expect(result.campaigns[2].pacingLabel).toBeUndefined();
     expect(result.campaigns.map((c) => c.eventName)).toEqual(['KubeCon NA 2026', 'Brand awareness', 'OSS EU']);
     expect(result.campaigns.every((c) => c.creatives.length === 0)).toBe(true);
-    expect(result.campaigns.every((c) => c.creativesMeasured === false)).toBe(true);
+    // No creative_count upstream: not read, never 0.
+    expect(result.campaigns.every((c) => c.creativesMeasured === false && c.creativeCount === undefined)).toBe(true);
     expect(result.campaigns[0].pacingLabel).toBe('constrained');
     expect(result.accountTotals.campaignCount).toBe(1);
+  });
+
+  it('passes on a read creative count and reported leads, a present 0 included, and drops malformed ones (#7397)', () => {
+    const result = toLinkedInMonitorResponse(
+      payload({
+        campaigns: [row({ creative_count: 3, leads: 14 }), row({ creative_count: 0, leads: 0 }), row({ creative_count: -1, leads: 2.5 })],
+      }),
+      'LF LinkedIn',
+      PULLED_AT
+    );
+
+    expect(result.campaigns.map((c) => [c.creativesMeasured, c.creativeCount, c.leads])).toEqual([
+      [true, 3, 14],
+      [true, 0, 0],
+      [false, undefined, undefined],
+    ]);
+  });
+
+  it('passes on checked engagement, and leaves the key absent when campaign-service sent none (#7549)', () => {
+    const result = toLinkedInMonitorResponse(
+      payload({ campaigns: [row({ engagement: { video_views: 40, reach: -1, frequency: 2.5 } }), row({}), row({ engagement: { reach: 'x' } as never })] }),
+      'LF LinkedIn',
+      PULLED_AT
+    );
+
+    expect(result.campaigns[0].engagement).toEqual({ videoViews: 40, frequency: 2.5 });
+    expect('engagement' in result.campaigns[1]).toBe(false);
+    expect('engagement' in result.campaigns[2]).toBe(false);
   });
 
   it("keeps upstream's action-item order, which ranks MED between HIGH and LOW (#3018)", () => {
@@ -174,6 +246,35 @@ describe('toLinkedInMonitorResponse', () => {
     );
 
     expect(result.actionItems.map((a) => a.priority)).toEqual(['HIGH', 'MED', 'LOW']);
+  });
+
+  it('maps the ad review campaign-service read, keeps its item, and leaves the key absent when none was sent (#874)', () => {
+    const review = {
+      serving_state: 'all_rejected',
+      serving: 0,
+      rejected: 1,
+      in_review: 0,
+      held: 0,
+      paused: 0,
+      campaign_hold: 0,
+      archived: 0,
+      unknown: 0,
+      creatives: [{ creative_id: '1', state: 'rejected', review_status: 'rejected', rejection_reasons: ['MISLEADING_CLAIMS'] }],
+      creatives_truncated: false,
+    };
+    const issue = "All 1 ad(s) rejected by LinkedIn's review — campaign cannot deliver — MISLEADING_CLAIMS";
+    const result = toLinkedInMonitorResponse(
+      payload({
+        campaigns: [row({ creative_review: review }), row({ platform_campaign_id: '2' })],
+        action_items: [{ campaign_id: '120210000000001', campaign_name: 'A', priority: 'HIGH', issue, action: 'Fix each rejected ad' }],
+      }),
+      'LF LinkedIn',
+      PULLED_AT
+    );
+
+    expect(result.campaigns[0].creativeReview).toMatchObject({ servingState: 'all_rejected', rejected: 1, rejectionReasons: ['MISLEADING_CLAIMS'] });
+    expect('creativeReview' in result.campaigns[1]).toBe(false);
+    expect(result.actionItems).toEqual([{ priority: 'HIGH', campaignName: 'A', issue, action: 'Fix each rejected ad' }]);
   });
 });
 
@@ -367,6 +468,45 @@ describe('toGoogleMonitorResponse', () => {
     expect(result.accountTotals).toEqual({ budgetDay: 150, spend: 1890, impressions: 48_200, clicks: 3110, conversions: 12.5, conversionsMeasured: true });
     // campaign-service names no currency for Google, so the amounts are the connected account's own.
     expect(result.amountsInAccountCurrency).toBe(true);
+  });
+
+  it('carries Google status, conversion value and Search impression share when sent, and leaves them absent otherwise (#7398)', () => {
+    const result = toGoogleMonitorResponse(
+      googlePayload({
+        campaigns: [
+          googleRow({
+            primary_status: 'LIMITED',
+            primary_status_reasons: ['HAS_ADS_DISAPPROVED'],
+            conversion_value: 1875,
+            search_impression_share: 0.62,
+            search_budget_lost_impression_share: 0.21,
+            search_rank_lost_impression_share: 0.17,
+          }),
+          googleRow({ platform_campaign_id: '2', primary_status_reasons: [] }),
+        ],
+        totals: { spend: 1890, impressions: 48_200, clicks: 3110, conversions: 12.5, conversion_value: 26_500, campaign_count: 2 },
+      }),
+      PULLED_AT
+    );
+
+    expect(result.campaigns[0]).toMatchObject({
+      primaryStatus: 'LIMITED',
+      primaryStatusReasons: ['HAS_ADS_DISAPPROVED'],
+      conversionValue: 1875,
+      searchImpressionShare: 0.62,
+      searchBudgetLostImpressionShare: 0.21,
+      searchRankLostImpressionShare: 0.17,
+    });
+    for (const key of ['primaryStatus', 'primaryStatusReasons', 'conversionValue', 'searchImpressionShare']) {
+      expect(result.campaigns[1]).not.toHaveProperty(key);
+    }
+    expect(result.accountTotals.conversionValue).toBe(26_500);
+    expect(toGoogleMonitorResponse(googlePayload(), PULLED_AT).accountTotals).not.toHaveProperty('conversionValue');
+    // The disapproved ad adds a HIGH item after campaign-service's own.
+    expect(result.actionItems.map((item) => [item.priority, item.campaignId])).toEqual([
+      ['MED', '24183781329'],
+      ['HIGH', '24183781329'],
+    ]);
   });
 
   it('falls back to the whole name for a name outside the convention, and to unknown for an unrecognised status', () => {

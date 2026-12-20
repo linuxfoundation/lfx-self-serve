@@ -1,6 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { DocsVariantFlag } from '../interfaces';
+import { MEETINGS_REDESIGN_FLAG } from './feature-flags.constants';
+
 /**
  * Public URL prefix for the documentation portal. Every article URL is
  * composed as `DOCS_ROUTE_PREFIX + '/' + slug` (or just `DOCS_ROUTE_PREFIX`
@@ -147,3 +150,10 @@ export const DOCS_EXTERNAL_LINK_REL = 'noopener noreferrer';
 
 /** `target` value the docs build adds to every external link in article HTML. */
 export const DOCS_EXTERNAL_LINK_TARGET = '_blank';
+
+/**
+ * Feature flags that may gate `index.<flag>.md` article variants, by docs topic.
+ * @description The server evaluates `flag` for signed-in readers of `/docs/<topic>/**` into `serverFlag`, so the first render
+ * already shows the right text; a variant whose flag is not listed here is never shown.
+ */
+export const DOCS_VARIANT_FLAGS: readonly DocsVariantFlag[] = [{ topic: 'meetings', flag: MEETINGS_REDESIGN_FLAG, serverFlag: 'meetingsRedesign' }];

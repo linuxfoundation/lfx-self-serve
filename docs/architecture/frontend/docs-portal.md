@@ -116,12 +116,22 @@ The main content area is identical in both states — only the rail swaps. This 
 | [`modules/docs/services/docs-search.service.ts`](../../../apps/lfx-one/src/app/modules/docs/services/docs-search.service.ts)       | Lazy MiniSearch loader + snippet helper              |
 | [`modules/docs/resolvers/docs-article.resolver.ts`](../../../apps/lfx-one/src/app/modules/docs/resolvers/docs-article.resolver.ts) | Slug normalization + `/docs/not-found` fallback      |
 
+## Flag-gated variants
+
+An article can carry a second text for readers who have a feature flag on, so a flagged redesign can ship its own docs without changing what everyone else reads.
+
+- **Authoring.** Put `index.<flag>.md` next to the article's `index.md`, e.g. `docs/user/meetings/dashboard/index.meetings-redesign.md`. It takes the same front-matter. The flag must be listed in `DOCS_VARIANT_FLAGS` (`docs.constant.ts`) under the article's topic; a variant of an unlisted flag is never shown, and the build warns about it (`build-manifest.mjs` mirrors the list as `DOCS_VARIANT_FLAG_TOPICS`, kept in step by its spec).
+- **Build.** `walk-source.mjs` reads the file as a record with `variantFlag`; `build-manifest.mjs` renders it like an article and attaches it to the article's `variants` (title, description, body HTML, headings, last updated). A variant without an `index.md` beside it fails the build. The article keeps its URL, topic, breadcrumb and siblings, and the search index, sitemap and coverage check read only the main text.
+- **Who sees it.** The page shows it only to signed-in readers with the flag on. Signed-out readers, crawlers and the Intercom help center, which crawls the public pages, always get the main text. This gates what is rendered, not who can read it: variant text ships in the public docs bundle like every article, so never put anything in a variant that must not be public.
+- **Runtime.** `docsArticleResolver` picks the variant. On the server, `resolveSsrFlags` evaluates the topic's flag for signed-in readers of `/docs/<topic>/**` into `ServerRequestFlags`, and the resolver hands its decision to the browser in TransferState, so hydration never swaps texts. Later client navigations ask `FeatureFlagService` once it is ready. A non-production QA override travels as the same cookie the meetings pages use.
+- **At general availability.** Replace `index.md` with the variant's text, delete the variant file, and drop the flag from `DOCS_VARIANT_FLAGS` when no variants use it.
+
 ## Contracts
 
 - [`docs-manifest.schema.json`](../../../specs/001-public-docs-portal/contracts/docs-manifest.schema.json) — manifest shape (Draft 2020-12).
 - [`search-index.schema.json`](../../../specs/001-public-docs-portal/contracts/search-index.schema.json) — search-index file shape.
 - [`docs.interface.ts`](../../../packages/shared/src/interfaces/docs.interface.ts) — TypeScript mirror of the schemas, consumed by both the build script and the Angular runtime.
-- [`docs.constant.ts`](../../../packages/shared/src/constants/docs.constant.ts) — `DOCS_ROUTE_PREFIX`, `DOCS_TAXONOMY_ORDER`, and the article HTML allowlist (`DOCS_HTML_*`, `DOCS_HEADING_ID_PATTERN`).
+- [`docs.constant.ts`](../../../packages/shared/src/constants/docs.constant.ts) — `DOCS_ROUTE_PREFIX`, `DOCS_TAXONOMY_ORDER`, the article HTML allowlist (`DOCS_HTML_*`, `DOCS_HEADING_ID_PATTERN`), and `DOCS_VARIANT_FLAGS`.
 
 ## Adding content
 

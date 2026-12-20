@@ -28,7 +28,7 @@
       </span>
     }
   </div>
-  <p class="text-xs text-gray-500">Keywords get their own ad group. With none, the campaign targets its communities and interests only.</p>
+  <p class="text-xs text-gray-500">{{ hint() }}</p>
   @if (addError(); as error) {
     <p role="alert" class="text-xs text-red-600" data-testid="reddit-keywords-add-error">{{ error }}</p>
   }

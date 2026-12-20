@@ -237,6 +237,12 @@ describe('linkedInCreateRefusal', () => {
       { textAdsWithLeadGen: true, textAds: { count: 1, textInvalid: false, manualBid: false } },
       'LinkedIn Ads: lead generation campaigns have no Text Ads. Choose single image or video ads as the ad format.',
     ],
+    // Likewise Engagement (campaign-service#836), which refuses the manual bid Text Ads need.
+    [
+      'Text Ads beside Engagement',
+      { textAdsWithEngagement: true, textAds: { count: 1, textInvalid: false, manualBid: false } },
+      'LinkedIn Ads: Engagement campaigns have no Text Ads. Choose another campaign objective, or single image, video or carousel ads as the ad format.',
+    ],
     ['Text Ads with no variants', { variantCount: 0, textAds: { count: 1, textInvalid: false, manualBid: true } }, null],
     [
       'Text Ads without a manual bid',

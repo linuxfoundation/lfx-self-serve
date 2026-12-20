@@ -3,6 +3,7 @@
 
 import {
   CAMPAIGN_BID_OUTCOME_UNCONFIRMED,
+  LINKEDIN_TARGETING_UPDATE_OUTCOME_UNCONFIRMED,
   CAMPAIGN_TWITTER_WEB_EVENT_TAG_ENV,
   CAMPAIGN_BUDGET_OUTCOME_UNCONFIRMED,
   CAMPAIGN_CREATE_STALE_BRIEF_MESSAGE,
@@ -50,6 +51,8 @@ import {
   LINKEDIN_AD_ACCOUNT_ID_PATTERN,
   CAMPAIGN_BRIEF_STORED_COPY_FIELDS,
   CAMPAIGN_BRIEF_TYPED_COPY,
+  LINKEDIN_SCHEDULE_UPDATE_PLATFORM,
+  REDDIT_TARGETING_SEARCH_LIMIT,
 } from '@lfx-one/shared/constants';
 import { encodePathSegment } from '../helpers/url-validation';
 import { normalizeTwitterWebEventTag, twitterWebsiteConversionsDeployment } from '@lfx-one/shared/utils/campaign-twitter-event-goal.utils';
@@ -62,6 +65,8 @@ import { metaTargetingSearchAllowed } from '@lfx-one/shared/utils/campaign-meta-
 import { canonicalHttpUrl } from '@lfx-one/shared/utils/url.utils';
 import { restoreGoogleStructuredSnippets } from '@lfx-one/shared/utils/campaign-google-extensions.utils';
 import { isCreativeAssetRole } from '@lfx-one/shared/utils/campaign-creative-asset-role.utils';
+import { campaignScheduleUpdateCopy } from '@lfx-one/shared/utils/campaign-schedule-update.utils';
+import { REDDIT_TARGETING_UPDATE_OUTCOME_UNCONFIRMED } from '@lfx-one/shared/constants/campaign-reddit-targeting-update.constants';
 import {
   briefMergeRefusal,
   briefPlatformOverlap,
@@ -87,6 +92,9 @@ import type {
   CampaignBriefMergeRequest,
   CampaignBriefOutput,
   CampaignBidUpdateParams,
+  LinkedInTargetingUpdateParams,
+  RedditTargetingUpdateParams,
+  CampaignServiceRedditCampaignTargetingRead,
   CampaignBriefPersistResult,
   CampaignBudgetUpdateParams,
   CampaignDeliveryType,
@@ -111,6 +119,9 @@ import type {
   CampaignServiceAudience,
   CampaignServiceCampaign,
   CampaignServiceAdStrength,
+  CampaignServiceCreativePerformance,
+  CampaignServiceConversionPerformance,
+  CampaignServiceSearchTerms,
   CampaignServiceCampaignMetrics,
   CampaignServiceCampaignResolution,
   CampaignServiceAccessibleAccounts,
@@ -127,6 +138,8 @@ import type {
   CampaignServiceLinkedInLeadForms,
   LinkedInTargetingSearchFacet,
   CampaignServiceMetaLeadForms,
+  CampaignServiceMetaPixels,
+  CampaignServiceMetaPublisherBlockLists,
   CampaignServiceLinkedInAdsCreateAccount,
   CampaignServiceConnection,
   CampaignServiceCreateResult,
@@ -180,9 +193,13 @@ import type {
   StoredCreativeDocument,
   StoredCreativeVideo,
   CampaignServiceLinkedInTargetingEntities,
+  CampaignServiceLinkedInTargetingRead,
   CampaignServiceMetaTargetingSearch,
+  CampaignServiceRedditTargetingSearch,
   MetaTargetingSearchType,
+  RedditTargetingSearchType,
   NewsletterBriefNoteLinks,
+  LinkedInScheduleUpdateParams,
 } from '@lfx-one/shared/interfaces';
 import { MULTI_CAMPAIGN_PLATFORMS_ENV } from '../constants/campaign-multi.constants';
 import { HUBSPOT_EMAIL_SEARCH_TIMEOUT_MS } from '../constants/campaign-newsletter.constants';
@@ -757,6 +774,26 @@ export function canSetGoogleGeoTargetType(): boolean {
 }
 
 /**
+ * Whether a Google create may carry `headlineCountdown` (G12, #7529). Needs the campaign-service create path
+ * AND `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_COUNTDOWN`, which says the deployed campaign-service includes
+ * linuxfoundation/lfx-v2-campaign-service#916 with `GOOGLE_ADS_COUNTDOWN_ENABLED` on: otherwise it refuses
+ * the field, and the legacy creator ignores it.
+ */
+export function canSetGoogleCountdown(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleCountdown);
+}
+
+/**
+ * Whether a Google Display create may carry `googleFrequencyCap` (#7531). Needs the campaign-service create path AND
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_FREQUENCY_CAP`, which says the deployed campaign-service includes
+ * linuxfoundation/lfx-v2-campaign-service#920 with `GOOGLE_ADS_FREQUENCY_CAP_ENABLED` on: otherwise it refuses the
+ * field, and the legacy creator ignores it.
+ */
+export function canSetGoogleFrequencyCap(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleFrequencyCap);
+}
+
+/**
  * Whether a Reddit create may reference an uploaded image by `imageAssetId` (decision D3).
  *
  * Needs the campaign-service create path to serve the create AND the Reddit-assets flag, which
@@ -821,6 +858,16 @@ export function canSetRedditSubCountryGeo(): boolean {
 }
 
 /**
+ * Whether a Reddit create may bid with a target cost or a cost cap (`redditConfig.bidding.strategy` `targetCost` or
+ * `costCap`, D11, campaign-service #883). Needs the bidding capability (`canCreateWithBidding`, which already requires the
+ * campaign-service create path) AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_BID_STRATEGIES`, which follows campaign-service's
+ * own `REDDIT_BID_STRATEGIES_ENABLED`: campaign-service refuses both strategies while that is off.
+ */
+export function canSetRedditBidStrategies(): boolean {
+  return canCreateWithBidding() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditBidStrategies);
+}
+
+/**
  * Whether campaign-service resolves a Reddit create's `subreddits` and `interests` before creating anything (#6108 row 4,
  * campaign-service #573), so the Implement tab may offer them for editing. Needs the campaign-service create path AND
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_RESOLUTION`, which follows campaign-service's own
@@ -828,6 +875,21 @@ export function canSetRedditSubCountryGeo(): boolean {
  */
 export function canResolveRedditTargeting(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditTargetingResolution);
+}
+
+/**
+ * Whether the Reddit targeting search answers at all (D24, campaign-service #875): the campaign-service create path AND
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_LOOKUP`, which follows campaign-service's own
+ * `REDDIT_TARGETING_LOOKUP_ENABLED`. Served as `redditTargetingLookupEnabled`.
+ */
+export function canSearchRedditTargeting(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditTargetingLookup);
+}
+
+/** Whether a Reddit targeting search of `type` may be sent: the search, and the list its options fill (locations the sub-country list, interests the resolved interests). */
+export function canSearchRedditTargetingType(type: RedditTargetingSearchType): boolean {
+  if (!canSearchRedditTargeting()) return false;
+  return type === 'location' ? canSetRedditSubCountryGeo() : canResolveRedditTargeting();
 }
 
 /**
@@ -883,6 +945,15 @@ export function canSetRedditVideo(): boolean {
 }
 
 /**
+ * Whether a Reddit create may carry `carouselCards` (#7481, campaign-service #661). Needs the Reddit creative asset path
+ * (`canUseRedditCreativeAssets`), since Reddit fetches each card's image from a signed URL, AND
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CAROUSEL`, which follows campaign-service's own `REDDIT_CAROUSEL_ENABLED`.
+ */
+export function canSetRedditCarousel(): boolean {
+  return canUseRedditCreativeAssets() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditCarousel);
+}
+
+/**
  * Whether the Reddit pixel picker's read is served (#6108 row 5, campaign-service #549). Needs the campaign-service create
  * path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_PIXEL_LIST`, which follows campaign-service's own
  * `REDDIT_PIXEL_LIST_ENABLED`: campaign-service refuses the read while that is off. The caller also needs
@@ -891,6 +962,56 @@ export function canSetRedditVideo(): boolean {
  */
 export function canListRedditPixels(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditPixelList);
+}
+
+/**
+ * Whether a Reddit create may carry `allowComments`, `displayUrl` and `attributionWindow` (#7477, campaign-service #853,
+ * #859, #855). Each needs the campaign-service create path AND its own `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_*` flag, which
+ * follows campaign-service's own: campaign-service refuses the field while that is off, and the legacy creator ignores it.
+ */
+export function canSetRedditAllowComments(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditAllowComments);
+}
+
+/** @see canSetRedditAllowComments — `displayUrl`. */
+export function canSetRedditDisplayUrl(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditDisplayUrl);
+}
+
+/** @see canSetRedditAllowComments — `attributionWindow`. */
+export function canSetRedditAttributionWindow(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditAttributionWindow);
+}
+
+/**
+ * Whether a Reddit create may carry `eventTrackers` (D14, campaign-service #861): the campaign-service create path AND
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_EVENT_TRACKERS`, which follows campaign-service's `REDDIT_EVENT_TRACKERS_ENABLED`.
+ */
+export function canSetRedditEventTrackers(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditEventTrackers);
+}
+
+/** @see canSetRedditEventTrackers — `excludedSubCountryGeoTargets` (D12, #865), after `REDDIT_SUBCOUNTRY_EXCLUSIONS_ENABLED`. */
+export function canSetRedditSubCountryExclusions(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditSubCountryExclusions);
+}
+
+/**
+ * Whether a Reddit create may carry `negativeKeywords` (cs#901): the campaign-service create path AND
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_NEGATIVE_KEYWORDS_AT_CREATE`, which follows `REDDIT_NEGATIVE_KEYWORDS_AT_CREATE_ENABLED`.
+ */
+export function canSetRedditNegativeKeywordsAtCreate(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditNegativeKeywordsAtCreate);
+}
+
+/** @see canSetRedditNegativeKeywordsAtCreate — `adGroupBudgets` (cs#902), after `REDDIT_ADGROUP_BUDGETS_ENABLED`. */
+export function canSetRedditAdGroupBudgets(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditAdGroupBudgets);
+}
+
+/** @see canSetRedditNegativeKeywordsAtCreate — `spendCap` (cs#902), after `REDDIT_SPEND_CAP_ENABLED`. */
+export function canSetRedditSpendCap(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditSpendCap);
 }
 
 /**
@@ -1022,6 +1143,25 @@ export function canSetMetaOptimizationGoal(): boolean {
  */
 export function canSetMetaLeadForm(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaLeadForms);
+}
+
+/** Whether `GET /api/campaigns/meta/pixels` answers and the Implement tab offers the Meta pixel picker (#7418). */
+export function canListMetaPixels(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaPixelList);
+}
+
+/**
+ * Whether a Meta create may carry `metaConfig.spendCap`, `brandSafety` and `advantageCreative` (#7418), one flag each,
+ * each also needing the campaign-service create path. The brand-safety flag also answers the block list read.
+ */
+export function canSetMetaSpendCap(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaSpendCap);
+}
+export function canSetMetaBrandSafety(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaBrandSafety);
+}
+export function canSetMetaAdvantageCreative(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaAdvantageCreative);
 }
 
 /**
@@ -1248,6 +1388,88 @@ export function canSetLinkedInDeliveryOptions(): boolean {
  */
 export function canSetLinkedInTrafficManualBid(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceLinkedInTrafficManualBid);
+}
+
+/**
+ * Whether a LinkedIn create may name `objective: "engagement"` for image, video and carousel ads (campaign-service#836).
+ * `cutoverOwnsCreate()` and nothing else, like `canSetLinkedInVariantCopy`: campaign-service takes it with no flag of its
+ * own, and the LEGACY creator ignores the objective and would create a Website visits campaign.
+ */
+export function canSetLinkedInEngagement(): boolean {
+  return cutoverOwnsCreate();
+}
+
+/**
+ * Whether a LinkedIn create may carry `locationFacet`, permanent location only (campaign-service#837). `cutoverOwnsCreate()`
+ * and nothing else: campaign-service takes it with no flag of its own, and the LEGACY creator ignores it and would target
+ * recent visitors too.
+ */
+export function canSetLinkedInLocationFacet(): boolean {
+  return cutoverOwnsCreate();
+}
+
+/**
+ * Whether a live LinkedIn campaign's end date may be changed from the Optimize tab (LinkedIn brief row L20, #7462):
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE`, which follows campaign-service's own
+ * `LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED`. No create-path condition: the lever addresses a campaign-service row by UUID.
+ */
+export function canUpdateLinkedInSchedule(): boolean {
+  return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceLinkedInScheduleUpdate);
+}
+
+/**
+ * Whether a live Reddit campaign's end date may be changed from the Optimize tab (#7515):
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SCHEDULE_UPDATE`, which follows campaign-service's own
+ * `REDDIT_SCHEDULE_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#903). No create-path condition.
+ */
+export function canUpdateRedditSchedule(): boolean {
+  return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditScheduleUpdate);
+}
+
+/**
+ * Whether a live Google Ads campaign's flight dates may be changed from the Optimize tab (#7548):
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_SCHEDULE_UPDATE`, which follows campaign-service's own
+ * `GOOGLE_ADS_SCHEDULE_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#925). No create-path condition.
+ */
+export function canUpdateGoogleSchedule(): boolean {
+  return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleScheduleUpdate);
+}
+
+/**
+ * Whether a live Reddit campaign's targeting may be read and changed from the Optimize tab (#7525):
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_UPDATE`, which follows campaign-service's own
+ * `REDDIT_TARGETING_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#909, #912). No create-path condition, and
+ * independent of LinkedIn's targeting flag.
+ */
+export function canUpdateRedditTargeting(): boolean {
+  return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditTargetingUpdate);
+}
+
+/**
+ * Whether one Reddit ad group or ad may be paused or resumed from the Optimize tab (#7524):
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ENTITY_STATUS`, which follows campaign-service's own `REDDIT_ENTITY_STATUS_ENABLED`
+ * (linuxfoundation/lfx-v2-campaign-service#908, #911). No create-path condition.
+ */
+export function canChangeRedditEntityStatus(): boolean {
+  return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditEntityStatus);
+}
+
+/**
+ * Whether a live Reddit campaign's keyword-targeting panel on Optimize offers **Add keywords** (#7495):
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_KEYWORD_ADD`, which follows campaign-service's own `REDDIT_KEYWORD_ADD_ENABLED`
+ * (cs#891). No create-path condition: the lever addresses a campaign-service row by UUID.
+ */
+export function canAddRedditKeywords(): boolean {
+  return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditKeywordAdd);
+}
+
+/**
+ * Whether a live Google Search row on Optimize offers **Add keywords** (G28, #7543):
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_KEYWORD_ADD`, which follows campaign-service's own `GOOGLE_ADS_KEYWORD_ADD_ENABLED`
+ * (cs#926).
+ */
+export function canAddGoogleKeywords(): boolean {
+  return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleKeywordAdd);
 }
 
 /**
@@ -1584,14 +1806,27 @@ export class CampaignServiceClient {
         redditConversionEventEnabled: canSetRedditConversionEvent(),
         redditTargetingExclusionsEnabled: canSetRedditTargetingExclusions(),
         redditSubCountryGeoEnabled: canSetRedditSubCountryGeo(),
+        redditTargetingLookupEnabled: canSearchRedditTargeting(),
+        redditBidStrategiesEnabled: canSetRedditBidStrategies(),
         googleGeoTargetTypeEnabled: canSetGoogleGeoTargetType(),
+        googleCountdownEnabled: canSetGoogleCountdown(),
+        googleFrequencyCapEnabled: canSetGoogleFrequencyCap(),
         redditTargetingResolutionEnabled: canResolveRedditTargeting(),
         redditPlacementsEnabled: canSetRedditPlacements(),
         redditBudgetTypeEnabled: canSetRedditBudgetType(),
         redditAdPerVariantEnabled: canSetRedditAdPerVariant(),
         redditDemographicsEnabled: canSetRedditDemographics(),
         redditVideoEnabled: canSetRedditVideo(),
+        redditCarouselEnabled: canSetRedditCarousel(),
         redditPixelListEnabled: canListRedditPixels(),
+        redditAllowCommentsEnabled: canSetRedditAllowComments(),
+        redditDisplayUrlEnabled: canSetRedditDisplayUrl(),
+        redditAttributionWindowEnabled: canSetRedditAttributionWindow(),
+        redditEventTrackersEnabled: canSetRedditEventTrackers(),
+        redditExcludedSubCountryGeoEnabled: canSetRedditSubCountryExclusions(),
+        redditNegativeKeywordsAtCreateEnabled: canSetRedditNegativeKeywordsAtCreate(),
+        redditAdGroupBudgetsEnabled: canSetRedditAdGroupBudgets(),
+        redditSpendCapEnabled: canSetRedditSpendCap(),
         googleAssetUploadEnabled: canUseGoogleCreativeAssets(),
         metaCreativeEnabled: cutoverOwnsCreate(),
         metaAssetUploadEnabled: canUseMetaCreativeAssets(),
@@ -1612,6 +1847,15 @@ export class CampaignServiceClient {
         linkedInBoostEnabled: canSetLinkedInBoost(),
         linkedInDeliveryOptionsEnabled: canSetLinkedInDeliveryOptions(),
         linkedInTrafficManualBidEnabled: canSetLinkedInTrafficManualBid(),
+        linkedInEngagementEnabled: canSetLinkedInEngagement(),
+        linkedInLocationFacetEnabled: canSetLinkedInLocationFacet(),
+        linkedInScheduleUpdateEnabled: canUpdateLinkedInSchedule(),
+        redditScheduleUpdateEnabled: canUpdateRedditSchedule(),
+        googleScheduleUpdateEnabled: canUpdateGoogleSchedule(),
+        redditTargetingUpdateEnabled: canUpdateRedditTargeting(),
+        redditEntityStatusEnabled: canChangeRedditEntityStatus(),
+        redditKeywordAddEnabled: canAddRedditKeywords(),
+        googleKeywordAddEnabled: canAddGoogleKeywords(),
         microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
         biddingEnabled: canCreateWithBidding(),
         microsoftScheduleEnabled: canCreateMicrosoftSchedule(),
@@ -1632,6 +1876,10 @@ export class CampaignServiceClient {
         metaAdScheduleEnabled: canSetMetaAdSchedule(),
         metaFrequencyCapEnabled: canSetMetaFrequencyCap(),
         metaCarouselEnabled: canSetMetaCarousel(),
+        metaPixelListEnabled: canListMetaPixels(),
+        metaSpendCapEnabled: canSetMetaSpendCap(),
+        metaBrandSafetyEnabled: canSetMetaBrandSafety(),
+        metaAdvantageCreativeEnabled: canSetMetaAdvantageCreative(),
         metaVideoEnabled: canSetMetaVideo(),
         // Per caller, so never granted here: `CampaignController.listBriefCampaigns` sets it.
         googleAudienceSegmentsEnabled: false,
@@ -1698,14 +1946,27 @@ export class CampaignServiceClient {
       redditConversionEventEnabled: canSetRedditConversionEvent(),
       redditTargetingExclusionsEnabled: canSetRedditTargetingExclusions(),
       redditSubCountryGeoEnabled: canSetRedditSubCountryGeo(),
+      redditTargetingLookupEnabled: canSearchRedditTargeting(),
+      redditBidStrategiesEnabled: canSetRedditBidStrategies(),
       googleGeoTargetTypeEnabled: canSetGoogleGeoTargetType(),
+      googleCountdownEnabled: canSetGoogleCountdown(),
+      googleFrequencyCapEnabled: canSetGoogleFrequencyCap(),
       redditTargetingResolutionEnabled: canResolveRedditTargeting(),
       redditPlacementsEnabled: canSetRedditPlacements(),
       redditBudgetTypeEnabled: canSetRedditBudgetType(),
       redditAdPerVariantEnabled: canSetRedditAdPerVariant(),
       redditDemographicsEnabled: canSetRedditDemographics(),
       redditVideoEnabled: canSetRedditVideo(),
+      redditCarouselEnabled: canSetRedditCarousel(),
       redditPixelListEnabled: canListRedditPixels(),
+      redditAllowCommentsEnabled: canSetRedditAllowComments(),
+      redditDisplayUrlEnabled: canSetRedditDisplayUrl(),
+      redditAttributionWindowEnabled: canSetRedditAttributionWindow(),
+      redditEventTrackersEnabled: canSetRedditEventTrackers(),
+      redditExcludedSubCountryGeoEnabled: canSetRedditSubCountryExclusions(),
+      redditNegativeKeywordsAtCreateEnabled: canSetRedditNegativeKeywordsAtCreate(),
+      redditAdGroupBudgetsEnabled: canSetRedditAdGroupBudgets(),
+      redditSpendCapEnabled: canSetRedditSpendCap(),
       googleAssetUploadEnabled: canUseGoogleCreativeAssets(),
       metaCreativeEnabled: cutoverOwnsCreate(),
       metaAssetUploadEnabled: canUseMetaCreativeAssets(),
@@ -1726,6 +1987,15 @@ export class CampaignServiceClient {
       linkedInBoostEnabled: canSetLinkedInBoost(),
       linkedInDeliveryOptionsEnabled: canSetLinkedInDeliveryOptions(),
       linkedInTrafficManualBidEnabled: canSetLinkedInTrafficManualBid(),
+      linkedInEngagementEnabled: canSetLinkedInEngagement(),
+      linkedInLocationFacetEnabled: canSetLinkedInLocationFacet(),
+      linkedInScheduleUpdateEnabled: canUpdateLinkedInSchedule(),
+      redditScheduleUpdateEnabled: canUpdateRedditSchedule(),
+      googleScheduleUpdateEnabled: canUpdateGoogleSchedule(),
+      redditTargetingUpdateEnabled: canUpdateRedditTargeting(),
+      redditEntityStatusEnabled: canChangeRedditEntityStatus(),
+      redditKeywordAddEnabled: canAddRedditKeywords(),
+      googleKeywordAddEnabled: canAddGoogleKeywords(),
       microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
       biddingEnabled: canCreateWithBidding(),
       microsoftScheduleEnabled: canCreateMicrosoftSchedule(),
@@ -1746,6 +2016,10 @@ export class CampaignServiceClient {
       metaAdScheduleEnabled: canSetMetaAdSchedule(),
       metaFrequencyCapEnabled: canSetMetaFrequencyCap(),
       metaCarouselEnabled: canSetMetaCarousel(),
+      metaPixelListEnabled: canListMetaPixels(),
+      metaSpendCapEnabled: canSetMetaSpendCap(),
+      metaBrandSafetyEnabled: canSetMetaBrandSafety(),
+      metaAdvantageCreativeEnabled: canSetMetaAdvantageCreative(),
       metaVideoEnabled: canSetMetaVideo(),
       // Per caller, so never granted here: `CampaignController.listBriefCampaigns` sets it.
       googleAudienceSegmentsEnabled: false,
@@ -3003,6 +3277,54 @@ export class CampaignServiceClient {
   }
 
   /**
+   * Change a live LinkedIn or Reddit campaign's END DATE (`update-campaign-schedule`; LinkedIn brief row L20,
+   * linuxfoundation/lfx-v2-campaign-service#877; Reddit, #903), then campaign-service records it on the row.
+   *
+   * The bid change's sibling, with the same wire facts: a DISPATCHING write that campaign-service sends to the platform
+   * first and persists only once the platform confirms, `If-Match` required (428 missing, 412 stale), and the fresh ETag taken off
+   * the response header. `end_date` is `YYYY-MM-DD`; a LinkedIn campaign runs through 23:59:59.999 UTC of that day, and
+   * a Reddit campaign (and every ad group it recorded) stops at 00:00 UTC of it; a Google Ads campaign runs through the
+   * end of it in the ad account's time zone, and may also take `start_date` (#925). `params.platform` is not sent:
+   * campaign-service routes by the row's own platform. It only picks the unconfirmed wording.
+   *
+   * Upstream owns every refusal (its per-platform gates `LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED`,
+   * `REDDIT_SCHEDULE_UPDATE_ENABLED` and `GOOGLE_ADS_SCHEDULE_UPDATE_ENABLED`, a start change once a campaign started, a past date or one not after the start, each platform's lifetime floor, an ended,
+   * archived, adopted or daily-capped lifetime campaign) and its message passes through
+   * untouched. A failure nobody answered is rewritten as the platform's `outcomeUnconfirmed`, as for the bid.
+   */
+  public async updateCampaignSchedule(req: Request, params: LinkedInScheduleUpdateParams): Promise<CampaignServiceCampaign> {
+    const path =
+      `/projects/${encodePathSegment(params.projectSlug)}` +
+      `/briefs/${encodePathSegment(params.briefId)}` +
+      `/campaigns/${encodePathSegment(params.campaignId)}/schedule`;
+
+    logger.debug(req, 'update_campaign_schedule', 'Sending end-date change to campaign-service', {
+      campaign_id: params.campaignId,
+      brief_id: params.briefId,
+      end_date: params.endDate,
+      start_date: params.startDate,
+    });
+
+    try {
+      const response = await this.microserviceProxy.proxyRequestWithResponse<CampaignServiceCampaign>(
+        req,
+        'LFX_V2_CAMPAIGN_SERVICE',
+        path,
+        'PATCH',
+        // `query` is the FIFTH argument and `data` the SIXTH, as for the budget change.
+        undefined,
+        // `start_date` only when a Google Ads start is moved (#7548): campaign-service refuses it on any other platform.
+        params.startDate === undefined ? { end_date: params.endDate } : { end_date: params.endDate, start_date: params.startDate },
+        { 'If-Match': params.etag }
+      );
+      return { ...response.data, etag: readEtag(response) ?? response.data.etag };
+    } catch (error) {
+      const unconfirmed = campaignScheduleUpdateCopy(params.platform ?? LINKEDIN_SCHEDULE_UPDATE_PLATFORM).outcomeUnconfirmed;
+      throw asUnconfirmedWriteFailure(error, 'update_campaign_schedule', unconfirmed);
+    }
+  }
+
+  /**
    * Change how much a campaign may spend on its ad platform, then persist the new amount.
    *
    * Same shape as `toggleCampaignStatus`: a DISPATCHING write that campaign-service sends to the
@@ -3091,6 +3413,113 @@ export class CampaignServiceClient {
       return { ...response.data, etag: readEtag(response) ?? response.data.etag };
     } catch (error) {
       throw asUnconfirmedWriteFailure(error, 'update_campaign_bid', CAMPAIGN_BID_OUTCOME_UNCONFIRMED);
+    }
+  }
+
+  /**
+   * A LinkedIn campaign's live targeting (`get-campaign-targeting`, lfx-v2-campaign-service#896, #7505), in the update's
+   * request shape, for the Optimize panel to open on. A pure read: campaign-service reads LinkedIn once and writes nothing.
+   * Addressed by the project slug like the update, since its `global_marketing_ops` check is keyed by it (403 without the
+   * role, 503 when it cannot be checked). The ETag comes off the response header, as the update's does.
+   */
+  public async getCampaignTargeting(
+    req: Request,
+    params: Pick<LinkedInTargetingUpdateParams, 'projectSlug' | 'briefId' | 'campaignId'>
+  ): Promise<CampaignServiceLinkedInTargetingRead | CampaignServiceRedditCampaignTargetingRead> {
+    const path =
+      `/projects/${encodePathSegment(params.projectSlug)}` +
+      `/briefs/${encodePathSegment(params.briefId)}` +
+      `/campaigns/${encodePathSegment(params.campaignId)}/targeting`;
+
+    logger.debug(req, 'get_campaign_targeting', 'Reading live targeting from campaign-service', {
+      campaign_id: params.campaignId,
+      brief_id: params.briefId,
+    });
+
+    const response = await this.microserviceProxy.proxyRequestWithResponse<CampaignServiceLinkedInTargetingRead | CampaignServiceRedditCampaignTargetingRead>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      path,
+      'GET'
+    );
+    return { ...response.data, etag: readEtag(response) ?? response.data.etag };
+  }
+
+  /**
+   * Replace a LinkedIn campaign's whole audience targeting and locations (`update-campaign-targeting`, cs#666, #7404).
+   *
+   * The bid change's sibling, with the same wire facts: campaign-service writes LinkedIn first and records the change
+   * only once LinkedIn confirms, `If-Match` is required (428 missing, 412 stale) and the fresh ETag comes off the
+   * response header. The project goes upstream as its slug, which campaign-service's segment-role check is keyed by.
+   * Upstream owns every refusal (another platform, its own flag off, an adopted or unprovisioned campaign, LinkedIn's
+   * refusal of the targeting, 403 for segments without `global_marketing_ops`) and its message passes through
+   * untouched. A failure nobody answered is rewritten as `LINKEDIN_TARGETING_UPDATE_OUTCOME_UNCONFIRMED`.
+   */
+  public async updateCampaignTargeting(req: Request, params: LinkedInTargetingUpdateParams): Promise<CampaignServiceCampaign> {
+    const path =
+      `/projects/${encodePathSegment(params.projectSlug)}` +
+      `/briefs/${encodePathSegment(params.briefId)}` +
+      `/campaigns/${encodePathSegment(params.campaignId)}/targeting`;
+
+    logger.debug(req, 'update_campaign_targeting', 'Sending targeting change to campaign-service', {
+      campaign_id: params.campaignId,
+      brief_id: params.briefId,
+      clause_count: params.targeting.include.length,
+      geo_target_count: params.geoTargets.length,
+    });
+
+    try {
+      const response = await this.microserviceProxy.proxyRequestWithResponse<CampaignServiceCampaign>(
+        req,
+        'LFX_V2_CAMPAIGN_SERVICE',
+        path,
+        'PATCH',
+        // `query` is the FIFTH argument and `data` the SIXTH, as for the budget change.
+        undefined,
+        { targeting: params.targeting, geo_targets: params.geoTargets },
+        { 'If-Match': params.etag }
+      );
+      return { ...response.data, etag: readEtag(response) ?? response.data.etag };
+    } catch (error) {
+      throw asUnconfirmedWriteFailure(error, 'update_campaign_targeting', LINKEDIN_TARGETING_UPDATE_OUTCOME_UNCONFIRMED);
+    }
+  }
+
+  /**
+   * Change a live Reddit campaign's targeting (the Reddit arm of `update-campaign-targeting`,
+   * linuxfoundation/lfx-v2-campaign-service#909, #7525): `{reddit_targeting}` with only the members to replace.
+   *
+   * The LinkedIn change's sibling, with the same wire facts: `If-Match` required (428 missing, 412 stale) and the fresh
+   * ETag taken off the response header. campaign-service writes each ad group, re-reads it to confirm, and answers 503
+   * when a write was unconfirmed or partially applied; its message passes through. A failure nobody answered is
+   * rewritten as `REDDIT_TARGETING_UPDATE_OUTCOME_UNCONFIRMED`, which says to verify in Reddit Ads Manager.
+   */
+  public async updateRedditCampaignTargeting(req: Request, params: RedditTargetingUpdateParams): Promise<CampaignServiceCampaign> {
+    const path =
+      `/projects/${encodePathSegment(params.projectSlug)}` +
+      `/briefs/${encodePathSegment(params.briefId)}` +
+      `/campaigns/${encodePathSegment(params.campaignId)}/targeting`;
+
+    logger.debug(req, 'update_reddit_campaign_targeting', 'Sending Reddit targeting change to campaign-service', {
+      campaign_id: params.campaignId,
+      brief_id: params.briefId,
+      members: Object.keys(params.redditTargeting),
+    });
+
+    try {
+      const response = await this.microserviceProxy.proxyRequestWithResponse<CampaignServiceCampaign>(
+        req,
+        'LFX_V2_CAMPAIGN_SERVICE',
+        path,
+        'PATCH',
+        // `query` is the FIFTH argument and `data` the SIXTH, as for the budget change.
+        undefined,
+        { reddit_targeting: params.redditTargeting },
+        { 'If-Match': params.etag }
+      );
+      return { ...response.data, etag: readEtag(response) ?? response.data.etag };
+    } catch (error) {
+      throw asUnconfirmedWriteFailure(error, 'update_reddit_campaign_targeting', REDDIT_TARGETING_UPDATE_OUTCOME_UNCONFIRMED);
     }
   }
 
@@ -3746,9 +4175,9 @@ export class CampaignServiceClient {
    * Read live metrics for EVERY campaign on a brief, in one request.
    *
    * This is the read that makes campaign-service's `action_items` reachable at all. Until now
-   * nothing in this app called it: the Optimize tab derives its action items from FOUR separate
-   * rule engines in this BFF (`campaign-metrics.service.ts`, `linkedin-ads.service.ts`,
-   * `reddit-ads.service.ts`, `meta-ads.service.ts`), which disagree with each other and with
+   * nothing in this app called it: the Optimize tab derived its action items from FOUR separate
+   * rule engines in this BFF (`campaign-metrics.service.ts`, `linkedin-ads.service.ts` — whose analytics
+   * read was removed in #7528 — `reddit-ads.service.ts`, `meta-ads.service.ts`), which disagree with each other and with
    * campaign-service on the low-CTR threshold, the impression floor beneath which CTR is not
    * judged, and whether a paused campaign raises anything at all.
    *
@@ -3817,8 +4246,8 @@ export class CampaignServiceClient {
    * 500/503 for an unusable connection or a failed platform read. They are thrown, not mapped, so
    * the error middleware relays campaign-service's own status and sentence.
    *
-   * A pure read upstream; nothing is persisted. `cost_micros` is USD on LinkedIn and the ad
-   * account's own currency elsewhere; the response names neither.
+   * A pure read upstream; nothing is persisted. `cost_micros` is in the ad account's own currency;
+   * LinkedIn names it in `currency` (lfx-v2-campaign-service#825), every other platform names none.
    *
    * The Optimize tab shows a row's counters from the brief-wide read it already makes, and calls
    * this only when the operator refreshes one row, or asks about a row the brief-wide read could not
@@ -3926,6 +4355,120 @@ export class CampaignServiceClient {
       'LFX_V2_CAMPAIGN_SERVICE',
       `/projects/${encodePathSegment(projectSlug)}/briefs/${encodePathSegment(briefId)}/campaigns/${encodePathSegment(campaignId)}/ad-strength`,
       'GET'
+    );
+  }
+
+  /**
+   * One LinkedIn campaign's performance per creative over the trailing `days` (lfx-v2-campaign-service#917):
+   * one live LinkedIn Ad Analytics read, never persisted. campaign-service answers 400 for any other
+   * platform or a `days` outside 7..90, 409 for an unprovisioned campaign or one under another
+   * account, 404 with no connection, and 5xx for a connection or platform failure. A campaign-service
+   * that predates the route answers its router's plain 404; the controller tells that one apart.
+   * They are thrown, not mapped, so the error middleware relays campaign-service's status and sentence.
+   */
+  public async getCampaignCreativePerformance(
+    req: Request,
+    projectSlug: string,
+    briefId: string,
+    campaignId: string,
+    days?: number
+  ): Promise<CampaignServiceCreativePerformance> {
+    // Refused rather than sent, as `getCampaignAdStrength` refuses: an empty segment makes a different route.
+    for (const [field, value] of [
+      ['project', projectSlug],
+      ['briefId', briefId],
+      ['campaignId', campaignId],
+    ] as const) {
+      if (value === '') {
+        throw ServiceValidationError.forField(field, 'A creative performance read requires the project, the brief and the campaign it is scoped to.', {
+          operation: 'campaign_creative_performance_read',
+          service: 'campaign_service',
+        });
+      }
+    }
+    // `days` goes in the proxy's query argument, as `getCampaignMetrics` sends `window`: the proxy refuses a path holding `?`.
+    return this.microserviceProxy.proxyRequest<CampaignServiceCreativePerformance>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/briefs/${encodePathSegment(briefId)}/campaigns/${encodePathSegment(campaignId)}/creative-performance`,
+      'GET',
+      days === undefined ? undefined : { days }
+    );
+  }
+
+  /**
+   * One LinkedIn campaign's conversions per conversion rule over the trailing `days` (lfx-v2-campaign-service#938):
+   * one live LinkedIn Ad Analytics read, never persisted. campaign-service answers 400 for any other
+   * platform or a `days` outside 7..90, 409 for an unprovisioned campaign or one under another
+   * account, 404 with no connection, and 5xx for a connection or platform failure. A campaign-service
+   * that predates the route answers its router's plain 404; the controller tells that one apart.
+   * They are thrown, not mapped, so the error middleware relays campaign-service's status and sentence.
+   */
+  public async getCampaignConversionPerformance(
+    req: Request,
+    projectSlug: string,
+    briefId: string,
+    campaignId: string,
+    days?: number
+  ): Promise<CampaignServiceConversionPerformance> {
+    // Refused rather than sent, as `getCampaignAdStrength` refuses: an empty segment makes a different route.
+    for (const [field, value] of [
+      ['project', projectSlug],
+      ['briefId', briefId],
+      ['campaignId', campaignId],
+    ] as const) {
+      if (value === '') {
+        throw ServiceValidationError.forField(field, 'A conversion performance read requires the project, the brief and the campaign it is scoped to.', {
+          operation: 'campaign_conversion_performance_read',
+          service: 'campaign_service',
+        });
+      }
+    }
+    // `days` goes in the proxy's query argument, as `getCampaignMetrics` sends `window`: the proxy refuses a path holding `?`.
+    return this.microserviceProxy.proxyRequest<CampaignServiceConversionPerformance>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/briefs/${encodePathSegment(briefId)}/campaigns/${encodePathSegment(campaignId)}/conversion-performance`,
+      'GET',
+      days === undefined ? undefined : { days }
+    );
+  }
+
+  /**
+   * One Google Ads campaign's search terms over the trailing `days` (lfx-v2-campaign-service#935): one live
+   * search_term_view read, never persisted. campaign-service answers 400 for any other platform or a `days`
+   * outside 7..90, 409 for an unprovisioned campaign or one under another customer, 404 with no connection or
+   * when Google no longer holds the campaign, and 5xx for a connection or platform failure. A campaign-service
+   * that predates the route answers its router's plain 404; the controller tells that one apart. They are
+   * thrown, not mapped, so the error middleware relays campaign-service's status and sentence.
+   */
+  public async getCampaignSearchTerms(
+    req: Request,
+    projectSlug: string,
+    briefId: string,
+    campaignId: string,
+    days?: number
+  ): Promise<CampaignServiceSearchTerms> {
+    // Refused rather than sent, as `getCampaignCreativePerformance` refuses: an empty segment makes a different route.
+    for (const [field, value] of [
+      ['project', projectSlug],
+      ['briefId', briefId],
+      ['campaignId', campaignId],
+    ] as const) {
+      if (value === '') {
+        throw ServiceValidationError.forField(field, 'A search terms read requires the project, the brief and the campaign it is scoped to.', {
+          operation: 'campaign_search_terms_read',
+          service: 'campaign_service',
+        });
+      }
+    }
+    // `days` goes in the proxy's query argument: the proxy refuses a path holding `?`.
+    return this.microserviceProxy.proxyRequest<CampaignServiceSearchTerms>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/briefs/${encodePathSegment(briefId)}/campaigns/${encodePathSegment(campaignId)}/search-terms`,
+      'GET',
+      days === undefined ? undefined : { days }
     );
   }
 
@@ -4606,6 +5149,46 @@ export class CampaignServiceClient {
   }
 
   /**
+   * The pixels of the Meta ad account a create for this project uses (`list-meta-pixels`, lfx-v2-campaign-service#846), for
+   * the Implement tab's pixel picker (#7418). Upstream answers it on `global_marketing_ops` of the path project, the
+   * relation the BFF checks first. Failures are left to the caller.
+   */
+  public async listMetaPixels(req: Request, projectSlug: string): Promise<CampaignServiceMetaPixels> {
+    if (projectSlug === '') {
+      throw ServiceValidationError.forField('project', 'A pixel read requires the project it belongs to.', {
+        operation: 'list_meta_pixels',
+        service: 'campaign_service_client',
+      });
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceMetaPixels>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/meta-ads/pixels`,
+      'GET'
+    );
+  }
+
+  /**
+   * The Publisher Block Lists of the Meta ad account a create for this project uses (`list-meta-publisher-block-lists`,
+   * lfx-v2-campaign-service#848), for the brand-safety picker (#7418). Upstream answers it on `global_marketing_ops` of
+   * the path project, and with a 400 while `META_BRAND_SAFETY_ENABLED` is off. Failures are left to the caller.
+   */
+  public async listMetaPublisherBlockLists(req: Request, projectSlug: string): Promise<CampaignServiceMetaPublisherBlockLists> {
+    if (projectSlug === '') {
+      throw ServiceValidationError.forField('project', 'A block list read requires the project it belongs to.', {
+        operation: 'list_meta_publisher_block_lists',
+        service: 'campaign_service_client',
+      });
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceMetaPublisherBlockLists>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/meta-ads/publisher-block-lists`,
+      'GET'
+    );
+  }
+
+  /**
    * LinkedIn targeting entities matching `query` for one facet (`search-linkedin-ads-targeting-entities`, #585, #643):
    * the Implement tab's location search uses `facet=locations` (#5545), and its targeting editor the other searchable
    * facets (`LINKEDIN_TARGETING_SEARCH_FACETS`, #5764 rows 8–11). Unflagged upstream; answered on
@@ -4726,6 +5309,34 @@ export class CampaignServiceClient {
       `/projects/${encodePathSegment(projectSlug)}/meta-ads/targeting-search`,
       'GET',
       { type, query }
+    );
+  }
+
+  /**
+   * Reddit's targeting taxonomy for the Implement tab's Reddit pickers (D24): `search-reddit-ads-targeting`
+   * (linuxfoundation/lfx-v2-campaign-service#875). `location` searches regions, cities and DMAs in `country`; `interest`
+   * searches interests (cached upstream for 10 minutes). Upstream answers it on `campaign_manager` of the path project,
+   * with the same credentials a create uses, and never logs the query. Failures are left to the caller.
+   */
+  public async searchRedditTargeting(
+    req: Request,
+    projectSlug: string,
+    type: RedditTargetingSearchType,
+    query: string,
+    country?: string
+  ): Promise<CampaignServiceRedditTargetingSearch> {
+    if (projectSlug === '') {
+      throw ServiceValidationError.forField('project', 'A targeting search requires the project it is made for.', {
+        operation: 'search_reddit_targeting',
+        service: 'campaign_service_client',
+      });
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceRedditTargetingSearch>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/reddit-ads/targeting-search`,
+      'GET',
+      country === undefined ? { type, query, limit: REDDIT_TARGETING_SEARCH_LIMIT } : { type, query, country, limit: REDDIT_TARGETING_SEARCH_LIMIT }
     );
   }
 

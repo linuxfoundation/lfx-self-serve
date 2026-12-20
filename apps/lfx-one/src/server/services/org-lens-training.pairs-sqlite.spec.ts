@@ -739,3 +739,92 @@ describe('People › Trainees over the same pairs as the stats', () => {
     expect(response.formerOnPeopleList).toEqual({ people: 1, pairs: 1 });
   });
 });
+
+describe('a CDP company reads its own pairs and people only, by name and without titles', () => {
+  const CDP = 'cdp-1';
+  const OTHER_CDP = 'cdp-2';
+
+  beforeEach(() => {
+    // The file's own beforeEach has opened the database and wired the Snowflake mock to it.
+    database.exec(`
+      CREATE TABLE CDP_PEOPLE_TRAINING_PAIRS (
+        TIME_RANGE TEXT, CDP_ID TEXT, PERSON_KEY TEXT, COURSE_KEY TEXT, PAIR_KEY TEXT, IS_ON_PEOPLE_LIST INTEGER, IS_CERTIFIED INTEGER,
+        TRAINING_TAB TEXT, COURSE_NAME TEXT, COURSE_LEVEL TEXT, COURSE_FORMAT TEXT, PROJECT_ID TEXT, PROJECT_NAME TEXT,
+        FOUNDATION_ID TEXT, FOUNDATION_NAME TEXT, DBT_RUN_AT TEXT, LAST_ACTIVITY_TS TEXT
+      );
+      CREATE TABLE CDP_PEOPLE_ALL_RANGES (CDP_ID TEXT, TIME_RANGE TEXT, PROJECT_SCOPE TEXT, IS_FORMER INTEGER, PERSON_KEY TEXT, NAME TEXT, TITLE TEXT);
+    `);
+    const insertPair = database.prepare('INSERT INTO CDP_PEOPLE_TRAINING_PAIRS VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+    for (const [cdp, person, certified] of [
+      [CDP, 'cdp:member-1', 1],
+      [CDP, 'cdp:member-2', 1],
+      [CDP, 'cdp:member-3', 0],
+      [OTHER_CDP, 'cdp:member-9', 1],
+    ] as const) {
+      insertPair.run(
+        'all',
+        cdp,
+        person,
+        'cka',
+        `${person}|cka`,
+        1,
+        certified,
+        'certifications',
+        'Kubernetes Admin',
+        null,
+        'Exam',
+        'proj-a',
+        'Project a',
+        'f-a',
+        'Foundation a',
+        '2026-11-25 04:15:00',
+        PAIR_ACTIVITY
+      );
+    }
+    const insertPerson = database.prepare('INSERT INTO CDP_PEOPLE_ALL_RANGES VALUES (?, ?, ?, ?, ?, ?, ?)');
+    // The roster carries a title and one learner with no name; a CDP read must surface neither the title nor the key.
+    insertPerson.run(CDP, 'all', 'all', 0, 'cdp:member-1', 'Ada Lovelace', 'Staff Engineer');
+    insertPerson.run(CDP, 'all', 'all', 0, 'cdp:member-2', null, 'Engineer');
+    insertPerson.run(CDP, 'all', 'all', 1, 'cdp:member-3', 'Former Person', null);
+    insertPerson.run(OTHER_CDP, 'all', 'all', 0, 'cdp:member-9', 'Someone Else', null);
+
+    vi.mocked(withOrgCache).mockImplementation(async (_org, _key, _ttl, fetcher) => fetcher());
+  });
+
+  it("counts the company's own pairs in the stats and the drawer, never another company's", async () => {
+    const stats = await service.getCdpTrainingStats(CDP, query({}));
+    const drawer = await service.getCdpGroupEmployees({} as never, CDP, query({}), {
+      groupBy: 'course',
+      groupValue: 'Kubernetes Admin',
+      tab: 'certifications',
+      status: 'completed',
+    });
+
+    expect(stats.certifications).toBe(2);
+    expect(drawer.total).toBe(2);
+    expect(drawer.data.map((employee) => employee.name)).not.toContain('Someone Else');
+  });
+
+  it('names current learners without a title, and labels a learner with no name without sending the person key', async () => {
+    const drawer = await service.getCdpGroupEmployees({} as never, CDP, query({}), {
+      groupBy: 'course',
+      groupValue: 'Kubernetes Admin',
+      tab: 'certifications',
+      status: 'completed',
+    });
+
+    expect(drawer.data).toEqual([
+      { contactId: 'cdp:member-1', name: 'Ada Lovelace', jobTitle: null },
+      { contactId: 'unnamed-1', name: 'Learner', jobTitle: null, openable: false },
+    ]);
+    expect(JSON.stringify(drawer)).not.toContain('cdp:member-2');
+  });
+
+  it('classifies pairs into the same tab in the stats and the group totals', async () => {
+    const stats = await service.getCdpTrainingStats(CDP, query({}));
+    const groups = await service.getCdpGroups({} as never, CDP, query({}), { groupBy: 'course', tab: 'certifications' });
+
+    expect(groups.totals.completed).toBe(stats.certifications);
+    expect(groups.totals.coursesTaken).toBe(stats.coursesTaken);
+  });
+});

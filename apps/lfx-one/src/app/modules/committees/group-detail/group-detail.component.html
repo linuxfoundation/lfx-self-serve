@@ -98,13 +98,16 @@
 
         <!-- Sticky header; its negative margins cancel the padding above so it spans the column. -->
         <div
+          #header
           class="sticky z-[6] -mx-[20px] flex flex-col gap-[16px] bg-white px-[20px] pt-[24px] min-[641px]:-mx-[40px] min-[641px]:px-[40px]"
           [style.top.px]="stickyTop()"
           [style.margin-top.px]="headerFirst() ? -24 : -16"
           data-testid="group-detail-header">
+          <!-- The fade drops 44px, the pinned day label's height in lfx-meetings-day-group, while one is stuck. -->
           <span
             class="pointer-events-none absolute inset-x-0 top-full h-[32px] bg-gradient-to-b from-white via-white/85 to-white/0 transition-opacity duration-200 motion-reduce:transition-none"
             [class.opacity-0]="!scrolled()"
+            [class.mt-[44px]]="dayHeadingStuck() && activeTab() === 'meetings'"
             aria-hidden="true"></span>
           <div class="flex flex-wrap items-center justify-between gap-[12px]">
             <lfx-ui-button class="-ml-[8px]" size="small" variant="tertiary" icon="fa-light fa-angle-left" (click)="goBack()" data-testid="group-detail-back">{{
@@ -370,7 +373,8 @@
                 [isVisitor]="isVisitorForPrivacy()"
                 [initialTimeFilter]="meetingsTimeFilter()"
                 [meetings]="upcomingMeetingsFiltered()"
-                [meetingsLoading]="meetingsLoading()" />
+                [meetingsLoading]="meetingsLoading()"
+                [stickyTop]="dayHeadingTop()" />
             }
             @case ('surveys') {
               <lfx-group-surveys

@@ -23,7 +23,7 @@ const ORG_UID = '0014100000Te0pnAAB';
 const RESPONSE = {
   accountId: ORG_UID,
   accountName: 'Acme',
-  statStrip: { governanceRoles: { total: 2, boardMembers: 1, committeeMembers: 1 } },
+  statStrip: { foundations: { total: 2, breakdown: {} } },
   rows: [
     { foundationId: 'f1', foundationName: 'CNCF', contactEmail: 'ada@acme.example', projects: [{ projectName: 'K8s', fullName: 'Ada Lovelace', commits: 4 }] },
   ],
@@ -48,7 +48,7 @@ describe('OrgLensFoundationsController all employee view', () => {
     const body = (await call('employee')) as typeof RESPONSE;
 
     expect(JSON.stringify(body)).not.toMatch(/ada@acme\.example|Ada Lovelace/);
-    expect(body.statStrip.governanceRoles.total).toBe(2);
+    expect(body.statStrip.foundations.total).toBe(2);
     expect(body.rows[0].projects[0]).toEqual({ projectName: 'K8s', commits: 4 });
   });
 });

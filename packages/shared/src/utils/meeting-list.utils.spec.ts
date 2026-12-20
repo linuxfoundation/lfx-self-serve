@@ -23,6 +23,7 @@ import {
   getMeetingDayBucket,
   getMeetingGroupCategories,
   getMeetingGroupNames,
+  isDayHeadingStuck,
   getMeetingGroupType,
   getMeetingGroupTypes,
   getMeetingHomeRowLink,
@@ -1159,5 +1160,17 @@ describe('toCancelledSeriesHomeRow', () => {
 
   it('is null without a valid start', () => {
     expect(toCancelledSeriesHomeRow(buildMeeting({ start_time: '' }))).toBeNull();
+  });
+});
+
+describe('isDayHeadingStuck', () => {
+  it.each([
+    [300, 900, 215, false],
+    [235, 900, 215, true],
+    [100, 900, 215, true],
+    [100, 216, 215, true],
+    [100, 215, 215, false],
+  ])('list %i–%i under edge %i is stuck %s', (top, bottom, edge, stuck) => {
+    expect(isDayHeadingStuck(top, bottom, edge)).toBe(stuck);
   });
 });

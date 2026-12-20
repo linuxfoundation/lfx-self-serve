@@ -22,6 +22,9 @@ import {
   KEYWORD_TARGETING_REMOVAL_OUTCOME_UNCONFIRMED,
   KEYWORD_TARGETING_REMOVAL_UNCONFIRMED_CODE,
   KEYWORD_TARGETING_REMOVAL_UNCONFIRMED_OUTCOME,
+  REDDIT_KEYWORD_ADD_OUTCOME_UNCONFIRMED,
+  REDDIT_KEYWORD_ADD_UNCONFIRMED_CODE,
+  REDDIT_KEYWORD_ADD_UNCONFIRMED_OUTCOME,
   META_AD_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
   META_AD_PAUSE_RECORD_UNCONFIRMED_CODE,
   META_AD_SET_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
@@ -30,8 +33,17 @@ import {
   META_AD_SET_STATUS_UNCONFIRMED_OUTCOME,
   META_AD_STATUS_UNCONFIRMED_OUTCOME,
 } from '@lfx-one/shared/constants';
+import {
+  GOOGLE_KEYWORD_ADD_OUTCOME_UNCONFIRMED,
+  GOOGLE_KEYWORD_ADD_UNCONFIRMED_CODE,
+  GOOGLE_KEYWORD_ADD_UNCONFIRMED_OUTCOME,
+} from '@lfx-one/shared/constants/campaign-google-keyword-add.constants';
 import type {
   CampaignAdoptableBrief,
+  CampaignServiceRedditEntities,
+  CampaignServiceRedditEntityStatusChange,
+  RedditEntityKind,
+  RedditEntityRequestedStatus,
   CampaignAdoptPlatform,
   CampaignAudiencePlatform,
   CampaignLeverUnconfirmedOutcome,
@@ -43,6 +55,8 @@ import type {
   CampaignServiceCampaignTarget,
   CampaignServiceKeywordTargeting,
   CampaignServiceKeywordTargetingRemovalResult,
+  CampaignServiceKeywordTargetingAdditions,
+  GoogleKeywordAddEntry,
   CampaignServiceKeywordTargetingRemovals,
   CampaignServiceMetaAds,
   CampaignServiceMetaAdSets,
@@ -54,9 +68,25 @@ import type {
   KeywordTargetingRemovalItem,
   MetaAdSetStatus,
   QueryServiceResponse,
+  RedditAudienceDimension,
   RedditKeywordsWindow,
 } from '@lfx-one/shared/interfaces';
+import {
+  REDDIT_ENTITIES_READ_FAILURES,
+  REDDIT_ENTITY_DISABLED_MARKER,
+  REDDIT_ENTITY_PAUSE_RECORD_MARKER,
+  REDDIT_ENTITY_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
+  REDDIT_ENTITY_PAUSE_RECORD_UNCONFIRMED_CODE,
+  REDDIT_ENTITY_STATUS_UNCONFIRMED_OUTCOME,
+} from '@lfx-one/shared/constants/campaign-reddit-entity-status.constants';
 import { withAdoptedMarker } from '@lfx-one/shared/utils/campaign-optimize.utils';
+import { redditEntityStatusPathSegment } from '@lfx-one/shared/utils/campaign-reddit-entity-status.utils';
+import {
+  googleKeywordAddAnswerReadable,
+  googleKeywordAddConflictFor,
+  googleKeywordAdditionInput,
+} from '@lfx-one/shared/utils/campaign-google-keyword-add.utils';
+import { redditKeywordAddAnswerReadable, redditKeywordAddConflictFor } from '@lfx-one/shared/utils/campaign-reddit-keyword-add.utils';
 import type { Request } from 'express';
 
 import { MicroserviceError } from '../errors/microservice.error';
@@ -99,7 +129,8 @@ export class CampaignOptimizeService {
     req: Request,
     projectSlug: string,
     platform: P,
-    window?: string
+    window?: string,
+    dimensions?: readonly RedditAudienceDimension[]
   ): Promise<CampaignServicePlatformAudienceMap[P]> {
     if (projectSlug === '') {
       throw ServiceValidationError.forField('project', 'An audience read requires the project it is scoped to.', {
@@ -113,14 +144,18 @@ export class CampaignOptimizeService {
         service: 'campaign_optimize_service',
       });
     }
-    logger.debug(req, 'get_platform_audience', 'Reading audience demographics from campaign-service', { platform, window });
+    logger.debug(req, 'get_platform_audience', 'Reading audience demographics from campaign-service', { platform, window, dimensions });
+    // `dimensions` (Reddit only, #866/#879) goes out as a repeated query parameter, as campaign-service's design reads it.
+    const query: Record<string, string | string[]> = {};
+    if (window) query['window'] = window;
+    if (dimensions && dimensions.length > 0) query['dimensions'] = [...dimensions];
     try {
       return await this.microserviceProxy.proxyRequest<CampaignServicePlatformAudienceMap[P]>(
         req,
         'LFX_V2_CAMPAIGN_SERVICE',
         `/projects/${encodePathSegment(projectSlug)}/${platform}/audience`,
         'GET',
-        window ? { window } : undefined
+        Object.keys(query).length > 0 ? query : undefined
       );
     } catch (error) {
       // An answered 400 or 409 each becomes ONE fixed message although campaign-service means
@@ -207,11 +242,17 @@ export class CampaignOptimizeService {
 
   /**
    * The campaign's current configuration on its platform, compared field by field with what the
-   * row recorded. A pure read upstream: nothing is written to the platform or the row.
+   * row recorded. A pure read upstream: nothing is written to the platform or the row. `signal`
+   * aborts it when the browser that asked has gone (#7397), so it stops holding a platform read.
    */
-  public async getCampaignSettings(req: Request, ref: CampaignServiceCampaignTarget): Promise<CampaignServiceSettingsReadback> {
+  public async getCampaignSettings(req: Request, ref: CampaignServiceCampaignTarget, signal?: AbortSignal): Promise<CampaignServiceSettingsReadback> {
     logger.debug(req, 'get_campaign_settings', 'Reading campaign settings from campaign-service', { campaign_id: ref.campaignId });
-    return this.microserviceProxy.proxyRequest<CampaignServiceSettingsReadback>(req, 'LFX_V2_CAMPAIGN_SERVICE', `${campaignPath(ref)}/settings`, 'GET');
+    const path = `${campaignPath(ref)}/settings`;
+    return signal
+      ? this.microserviceProxy.proxyRequest<CampaignServiceSettingsReadback>(req, 'LFX_V2_CAMPAIGN_SERVICE', path, 'GET', undefined, undefined, undefined, {
+          signal,
+        })
+      : this.microserviceProxy.proxyRequest<CampaignServiceSettingsReadback>(req, 'LFX_V2_CAMPAIGN_SERVICE', path, 'GET');
   }
 
   /** A Meta campaign's ad sets with their delivery over `window`, read live. */
@@ -448,6 +489,198 @@ export class CampaignOptimizeService {
   }
 
   /**
+   * Add positive keywords to a live Reddit campaign's keyword ad group (#7495, campaign-service `add-keyword-targeting`,
+   * cs#891). The keywords arrive already normalized (`readRedditKeywordAddBody`), so campaign-service names exactly
+   * these, in this order. The campaign row is read first and a campaign on any other platform is refused (400), so this
+   * Reddit flag never opens upstream's X add.
+   *
+   * No `If-Match` and no revision: upstream persists nothing for this lever and serializes its writes per ad group
+   * itself. A failure nobody answered, or an answered 503 that says the additions are unconfirmed, becomes
+   * `REDDIT_KEYWORD_ADD_UNCONFIRMED_CODE`. An answered 409 with one of campaign-service's known sentences gets its own
+   * code (`redditKeywordAddConflictFor`), so the panel can word it without showing upstream text. An answer that cannot
+   * be read positionally (another campaign, another count, or any result naming another keyword) is refused as
+   * unconfirmed, because the keywords may have been added and nothing in such a body says which.
+   */
+  public async addRedditKeywordTargeting(
+    req: Request,
+    params: CampaignServiceCampaignTarget & { keywords: string[] }
+  ): Promise<CampaignServiceKeywordTargetingAdditions> {
+    const operation = 'add_reddit_keyword_targeting';
+    const path = `${campaignPath(params)}/keyword-targeting/additions`;
+    // The upstream operation also serves X behind campaign-service's own X gate. This route and its flag are Reddit's,
+    // so the campaign row is read first and anything else is refused before the write.
+    const campaign = await this.getCampaign(req, params);
+    if (campaign.platform !== 'reddit-ads') {
+      throw ServiceValidationError.forField('campaignId', 'Keywords can be added here only to a Reddit campaign.', {
+        operation,
+        service: 'campaign_optimize_service',
+        path,
+      });
+    }
+    logger.debug(req, operation, 'Sending keyword additions to campaign-service', { campaign_id: params.campaignId, count: params.keywords.length });
+
+    let response: CampaignServiceKeywordTargetingAdditions;
+    try {
+      response = await this.microserviceProxy.proxyRequest<CampaignServiceKeywordTargetingAdditions>(req, 'LFX_V2_CAMPAIGN_SERVICE', path, 'POST', undefined, {
+        keywords: params.keywords,
+      });
+    } catch (error) {
+      const failure = asLeverFailure(error, operation, REDDIT_KEYWORD_ADD_UNCONFIRMED_OUTCOME);
+      if (failure === error && error instanceof MicroserviceError && error.statusCode === 409 && upstreamAnswered(error)) {
+        const known = redditKeywordAddConflictFor((error.errorBody as { message?: unknown } | undefined)?.message);
+        if (known) {
+          throw rewrap(error, operation, known.code, known.message);
+        }
+      }
+      throw failure;
+    }
+
+    if (!redditKeywordAddAnswerReadable(params.campaignId, params.keywords, response)) {
+      logger.warning(req, operation, 'Upstream answered with a result set that cannot be read positionally', {
+        campaign_id: params.campaignId,
+        echoed_campaign_id: response?.campaign_id,
+        requested: params.keywords.length,
+        returned: Array.isArray(response?.results) ? response.results.length : null,
+      });
+      throw new MicroserviceError('Keyword addition confirmation did not match the request', 502, REDDIT_KEYWORD_ADD_UNCONFIRMED_CODE, {
+        operation,
+        service: 'campaign_optimize_service',
+        path,
+        clientMessage: REDDIT_KEYWORD_ADD_OUTCOME_UNCONFIRMED,
+      });
+    }
+    return response;
+  }
+
+  /**
+   * Add keywords to an ad group of a live Google Ads Search campaign (G28, #7543; campaign-service `add-keyword-targeting`
+   * with `keyword_entries`, cs#926). The entries arrive already normalized (`readGoogleKeywordAddBody`), so
+   * campaign-service answers exactly these, in this order. The campaign row is read first and a campaign on any other
+   * platform is refused (400), so this Google flag never opens the X or Reddit add.
+   *
+   * No `If-Match`: upstream persists nothing for this lever. A failure nobody answered, or an answered 503 that says the
+   * additions are unconfirmed, becomes `GOOGLE_KEYWORD_ADD_UNCONFIRMED_CODE`. An answered 409 with one of
+   * campaign-service's known sentences gets its own code (`googleKeywordAddConflictFor`). An answer that cannot be read
+   * positionally is refused as unconfirmed, because keywords may have been added and nothing in such a body says which.
+   */
+  public async addGoogleKeywords(
+    req: Request,
+    params: CampaignServiceCampaignTarget & { adGroupId?: string; entries: GoogleKeywordAddEntry[] }
+  ): Promise<CampaignServiceKeywordTargetingAdditions> {
+    const operation = 'add_google_keywords';
+    const path = `${campaignPath(params)}/keyword-targeting/additions`;
+    const campaign = await this.getCampaign(req, params);
+    if (campaign.platform !== 'google-ads') {
+      throw ServiceValidationError.forField('campaignId', 'Keywords can be added here only to a Google Ads campaign.', {
+        operation,
+        service: 'campaign_optimize_service',
+        path,
+      });
+    }
+    logger.debug(req, operation, 'Sending Google keyword additions to campaign-service', { campaign_id: params.campaignId, count: params.entries.length });
+
+    let response: CampaignServiceKeywordTargetingAdditions;
+    try {
+      response = await this.microserviceProxy.proxyRequest<CampaignServiceKeywordTargetingAdditions>(req, 'LFX_V2_CAMPAIGN_SERVICE', path, 'POST', undefined, {
+        keyword_entries: params.entries.map(googleKeywordAdditionInput),
+        ...(params.adGroupId ? { ad_group_id: params.adGroupId } : {}),
+      });
+    } catch (error) {
+      const failure = asLeverFailure(error, operation, GOOGLE_KEYWORD_ADD_UNCONFIRMED_OUTCOME);
+      if (failure === error && error instanceof MicroserviceError && error.statusCode === 409 && upstreamAnswered(error)) {
+        const known = googleKeywordAddConflictFor((error.errorBody as { message?: unknown } | undefined)?.message);
+        if (known) {
+          throw rewrap(error, operation, known.code, known.message);
+        }
+      }
+      throw failure;
+    }
+
+    if (!googleKeywordAddAnswerReadable(params.campaignId, params.entries, response)) {
+      logger.warning(req, operation, 'Upstream answered with a result set that cannot be read positionally', {
+        campaign_id: params.campaignId,
+        echoed_campaign_id: response?.campaign_id,
+        requested: params.entries.length,
+        returned: Array.isArray(response?.results) ? response.results.length : null,
+      });
+      throw new MicroserviceError('Keyword addition confirmation did not match the request', 502, GOOGLE_KEYWORD_ADD_UNCONFIRMED_CODE, {
+        operation,
+        service: 'campaign_optimize_service',
+        path,
+        clientMessage: GOOGLE_KEYWORD_ADD_OUTCOME_UNCONFIRMED,
+      });
+    }
+    return response;
+  }
+
+  /**
+   * A Reddit campaign's recorded ad groups and ads (`list-reddit-entities`, cs#911), each with Reddit's configured status
+   * and whether LFX holds it paused on purpose. A read. The response's ETag header (the campaign row's version when it was
+   * read) is carried in the body as `etag` for reference only: the Optimize tab sends each lever its row's own validator,
+   * never this one. A failure is answered with a fixed
+   * sentence (`asRedditEntitiesReadFailure`), never campaign-service's own, which names its env var.
+   */
+  public async listRedditEntities(req: Request, ref: CampaignServiceCampaignTarget): Promise<CampaignServiceRedditEntities> {
+    const operation = 'list_reddit_entities';
+    logger.debug(req, operation, 'Reading Reddit ad groups and ads from campaign-service', { campaign_id: ref.campaignId });
+    try {
+      const response = await this.microserviceProxy.proxyRequestWithResponse<CampaignServiceRedditEntities>(
+        req,
+        'LFX_V2_CAMPAIGN_SERVICE',
+        `${campaignPath(ref)}/reddit-entities`,
+        'GET'
+      );
+      return { ...response.data, etag: readEtag(response) ?? undefined };
+    } catch (error) {
+      throw asRedditEntitiesReadFailure(error, operation);
+    }
+  }
+
+  /**
+   * Pause or resume ONE ad group or ad of a Reddit campaign (`toggle-reddit-ad-group-status` / `toggle-reddit-ad-status`,
+   * cs#908). Guarded like the Meta levers: the campaign row's ETag goes as `If-Match` (428 without it, 412 when stale),
+   * and the answer's ETag header is the row's version after the call (new when the deliberate-pause record changed).
+   *
+   * Failures are classified by `asLeverFailure` with the Reddit marker: a write that may have reached Reddit becomes
+   * `REDDIT_ENTITY_STATUS_UNCONFIRMED`. After that, an answered 503 saying Reddit holds the status but the pause record
+   * "could not be confirmed" (or failed) becomes `REDDIT_ENTITY_PAUSE_RECORD_UNCONFIRMED`: partially applied. Every
+   * other answer, a 409 included, keeps campaign-service's own fixed sentence.
+   */
+  public async updateRedditEntityStatus(
+    req: Request,
+    params: CampaignServiceCampaignTarget & { kind: RedditEntityKind; entityId: string; status: RedditEntityRequestedStatus; etag: string }
+  ): Promise<CampaignServiceRedditEntityStatusChange> {
+    const operation = params.kind === 'ad_group' ? 'update_reddit_ad_group_status' : 'update_reddit_ad_status';
+    const path = `${campaignPath(params)}/${redditEntityStatusPathSegment(params.kind)}/${encodePathSegment(params.entityId)}/status`;
+    logger.debug(req, operation, 'Sending a Reddit entity status change to campaign-service', {
+      campaign_id: params.campaignId,
+      entity_id: params.entityId,
+      status: params.status,
+    });
+    try {
+      const response = await this.microserviceProxy.proxyRequestWithResponse<CampaignServiceRedditEntityStatusChange>(
+        req,
+        'LFX_V2_CAMPAIGN_SERVICE',
+        path,
+        'POST',
+        undefined,
+        { status: params.status },
+        { 'If-Match': params.etag }
+      );
+      return { ...response.data, etag: readEtag(response) ?? response.data.etag };
+    } catch (error) {
+      const failure = asLeverFailure(error, operation, REDDIT_ENTITY_STATUS_UNCONFIRMED_OUTCOME);
+      if (failure === error && error instanceof MicroserviceError && error.statusCode === 503 && upstreamAnswered(error)) {
+        const upstreamMessage = (error.errorBody as { message?: unknown } | undefined)?.message;
+        if (typeof upstreamMessage === 'string' && REDDIT_ENTITY_PAUSE_RECORD_MARKER.test(upstreamMessage)) {
+          throw rewrap(error, operation, REDDIT_ENTITY_PAUSE_RECORD_UNCONFIRMED_CODE, REDDIT_ENTITY_PAUSE_RECORD_OUTCOME_UNCONFIRMED);
+        }
+      }
+      throw failure;
+    }
+  }
+
+  /**
    * Sends one ad-set or ad status change with the row's ETag as `If-Match`, and classifies its
    * failure: `asLeverFailure` first, then an answered 503 that says only the deliberate-pause record
    * "could not be confirmed" becomes `kind.recordCode`, so the UI asks for it to be re-read.
@@ -584,6 +817,36 @@ export function asAudienceReadFailure(error: unknown, operation: string): unknow
     }
   }
   return rewrap(error, operation, getCodeForStatus(error.statusCode), CAMPAIGN_AUDIENCE_FAILED_MESSAGE);
+}
+
+/**
+ * The error a failed Reddit entity list read should surface, in fixed words so campaign-service's sentence (which names
+ * its env var on a flag-off 400) never reaches the browser. Only campaign-service's own answer earns a specific code:
+ * 400 is the flag off (`REDDIT_ENTITY_DISABLED_MARKER`) or not a Reddit campaign, 404 a missing campaign or Reddit connection, 409 a
+ * campaign or connection that cannot be read together. Everything else keeps its status and the code that status maps
+ * to, with a generic message.
+ */
+export function asRedditEntitiesReadFailure(error: unknown, operation: string): unknown {
+  if (!(error instanceof MicroserviceError)) {
+    return error;
+  }
+  if (upstreamAnswered(error)) {
+    const upstreamMessage = (error.errorBody as { message?: unknown } | undefined)?.message;
+    switch (error.statusCode) {
+      case 400: {
+        const known =
+          typeof upstreamMessage === 'string' && REDDIT_ENTITY_DISABLED_MARKER.test(upstreamMessage)
+            ? REDDIT_ENTITIES_READ_FAILURES.disabled
+            : REDDIT_ENTITIES_READ_FAILURES.refused;
+        return rewrap(error, operation, known.code, known.message);
+      }
+      case 404:
+        return rewrap(error, operation, REDDIT_ENTITIES_READ_FAILURES.notFound.code, REDDIT_ENTITIES_READ_FAILURES.notFound.message);
+      case 409:
+        return rewrap(error, operation, REDDIT_ENTITIES_READ_FAILURES.conflict.code, REDDIT_ENTITIES_READ_FAILURES.conflict.message);
+    }
+  }
+  return rewrap(error, operation, getCodeForStatus(error.statusCode), REDDIT_ENTITIES_READ_FAILURES.failed.message);
 }
 
 function rewrap(error: MicroserviceError, operation: string, code: string, clientMessage: string): MicroserviceError {

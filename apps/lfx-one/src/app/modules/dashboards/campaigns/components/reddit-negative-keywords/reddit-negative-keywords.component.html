@@ -1,0 +1,48 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-2" data-testid="reddit-negative-keywords">
+  @if (offered()) {
+    <lfx-ui-combobox
+      #box
+      freeText
+      size="small"
+      [label]="'Negative keywords (' + negatives().length + '/' + maxNegatives + ')'"
+      [disabled]="unavailable() !== null && negatives().length === 0"
+      [error]="refusal() ?? addError() ?? ''"
+      placeholder="Enter a keyword to exclude, e.g. jobs"
+      emptyText="Press Enter to add"
+      (valueChange)="onAdd($event, box)"
+      data-testid="reddit-negative-keywords-add" />
+    <div class="flex flex-wrap items-center gap-2">
+      @for (negative of negatives(); track $index; let i = $index) {
+        <span
+          class="inline-flex items-center gap-1 rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-700"
+          [attr.data-testid]="'reddit-negative-keywords-' + i">
+          {{ negative }}
+          <button
+            type="button"
+            (click)="onRemove(i)"
+            class="ml-0.5 text-gray-500 hover:text-gray-800"
+            [attr.aria-label]="'Remove ' + negative"
+            [attr.data-testid]="'reddit-negative-keywords-remove-' + i">
+            <i class="fa-light fa-xmark text-[10px]" aria-hidden="true"></i>
+          </button>
+        </span>
+      }
+    </div>
+    @if (unavailable(); as reason) {
+      <p class="text-xs text-gray-500" data-testid="reddit-negative-keywords-unavailable">{{ reason }}</p>
+    } @else {
+      <p class="text-xs text-gray-500" data-testid="reddit-negative-keywords-hint">
+        Searches matching these are left out of the keyword ad group. Reddit has no match types, so each excludes any search containing it.
+      </p>
+    }
+  } @else {
+    <!-- Held in a draft while this deployment cannot send them: Create waits, and Remove clears them. -->
+    <div class="flex items-start justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 p-3" data-testid="reddit-negative-keywords-held">
+      <p class="text-xs text-amber-900">This draft holds {{ negatives().length }} Reddit negative keywords, which this deployment cannot send now.</p>
+      <lfx-ui-button variant="secondary" size="small" (click)="removeAll()" data-testid="reddit-negative-keywords-remove-all">Remove</lfx-ui-button>
+    </div>
+  }
+</div>

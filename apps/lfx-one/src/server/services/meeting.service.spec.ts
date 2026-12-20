@@ -54,6 +54,10 @@ vi.mock('@lfx-one/shared/utils', async () => ({
   selectPrimaryPastMeetingSummary: vi.fn(),
   // Exercise the actual occurrence resolver with the real roster/page-walk path.
   selectApplicableRsvp: (await vi.importActual<typeof RsvpCalculator>('@lfx-one/shared/utils/rsvp-calculator.util')).selectApplicableRsvp,
+  selectPreviousRsvp: (await vi.importActual<typeof RsvpCalculator>('@lfx-one/shared/utils/rsvp-calculator.util')).selectPreviousRsvp,
+  filterStaleRsvps: (await vi.importActual<typeof RsvpCalculator>('@lfx-one/shared/utils/rsvp-calculator.util')).filterStaleRsvps,
+  // Real freshness id: a one-off meeting is judged against its own start.
+  resolveRsvpFreshnessOccurrenceId: (meeting: { start_time?: string }) => String(Date.parse(meeting.start_time ?? '')),
   // The real unit-normalising comparison: a registrant row and the client can hold the same occurrence in seconds vs milliseconds.
   isSameOccurrenceId: (await vi.importActual<typeof RsvpCalculator>('@lfx-one/shared/utils/rsvp-calculator.util')).isSameOccurrenceId,
 }));
@@ -1058,6 +1062,29 @@ describe('MeetingService.getMeetingRegistrants', () => {
     await expect(service.getMeetingRegistrants(req, 'meeting-1', false, undefined, true)).rejects.toThrow('query service down');
   });
 
+  describe('when the meeting read that supplies response resets fails', () => {
+    beforeEach(() => {
+      const rsvp = { id: 'rsvp-1', registrant_id: 'a', response_type: 'accepted', scope: 'all', created_at: '2026-01-01T00:00:00Z' };
+      proxyRequest.mockImplementation((_req: unknown, _svc: string, _path: string, _method: string, params?: { type?: string }) => {
+        if (params?.type === 'v1_meeting_registrant') return Promise.resolve({ resources: [registrantRecord('a')] });
+        if (params?.type === 'v1_meeting_rsvp') return Promise.resolve({ resources: [{ id: 'v1_meeting_rsvp:rsvp-1', data: rsvp }] });
+        return Promise.reject(new Error('meeting read unavailable'));
+      });
+    });
+
+    it('rejects for a strict caller instead of treating stale answers as current', async () => {
+      await expect(service.getMeetingRegistrants(req, 'meeting-1', true, undefined, false, undefined, undefined, false, true)).rejects.toThrow(
+        'meeting read unavailable'
+      );
+    });
+
+    it('keeps the answers visible for a display read, even one that needs the complete roster', async () => {
+      const result = await service.getMeetingRegistrants(req, 'meeting-1', true, undefined, true);
+
+      expect(result[0].rsvp?.id).toBe('rsvp-1');
+    });
+  });
+
   it('stops paging once the roster exceeds maxResults, without fetching remaining pages', async () => {
     proxyRequest
       .mockResolvedValueOnce({ resources: [registrantRecord('a'), registrantRecord('b')], page_token: 'next' })
@@ -1155,9 +1182,10 @@ describe('MeetingService.getMeetingRegistrants', () => {
 
     const result = await service.getMeetingRegistrants(req, 'meeting-1', true);
 
-    // Exactly 2 proxyRequest calls total: one roster page, one RSVP page. Prior to the dedup fix,
-    // includeRsvp routed through getMeetingRsvps, which re-walked the roster a second time.
-    expect(proxyRequest).toHaveBeenCalledTimes(2);
+    // 3 proxyRequest calls: one roster page, one RSVP page, and the meeting read that supplies its
+    // response resets. Prior to the dedup fix, includeRsvp routed through getMeetingRsvps, which
+    // re-walked the roster a second time.
+    expect(proxyRequest).toHaveBeenCalledTimes(3);
     expect(result).toHaveLength(2);
     expect((result[0] as any).rsvp).toBeTruthy();
     expect((result[1] as any).rsvp).toBeNull();
@@ -1173,9 +1201,11 @@ describe('MeetingService.getMeetingRegistrants', () => {
   });
 
   it('rejects instead of silently returning registrants without RSVP data when failOnPartial is true', async () => {
-    proxyRequest
-      .mockResolvedValueOnce({ resources: [registrantRecord('a')] }) // roster page
-      .mockRejectedValueOnce(new Error('rsvp fetch down')); // getRawMeetingRsvps: rsvp page
+    proxyRequest.mockImplementation((_req: unknown, _svc: string, _path: string, _method: string, params?: { type?: string }) => {
+      if (params?.type === 'v1_meeting_registrant') return Promise.resolve({ resources: [registrantRecord('a')] });
+      if (params?.type === 'v1_meeting_rsvp') return Promise.reject(new Error('rsvp fetch down'));
+      return Promise.resolve({ resources: [{ data: { id: 'meeting-1', start_time: '2099-01-01T10:00:00Z' } }] });
+    });
 
     await expect(service.getMeetingRegistrants(req, 'meeting-1', true, undefined, true)).rejects.toThrow('rsvp fetch down');
   });
@@ -1740,8 +1770,21 @@ describe('MeetingService narrow join-page queries (#6978)', () => {
     proxyRequest.mockResolvedValue({ resources: [{ data: rsvp }] });
 
     expect((await service.getMeetingRsvpForCurrentUser(req, 'meeting-1'))?.id).toBe('rsvp-1');
-    expect(proxyRequest).toHaveBeenCalledTimes(1);
+    // The viewer's own RSVP query, plus the meeting read that supplies its response resets.
+    expect(proxyRequest).toHaveBeenCalledTimes(2);
     expect(proxyRequest.mock.calls[0][4]).toEqual({ type: 'v1_meeting_rsvp', tags: 'meeting_id:meeting-1', filters_or: ['registrant_id:reg-1'] });
+  });
+
+  it('keeps the answer visible when the meeting read that supplies response resets fails', async () => {
+    vi.mocked(getEffectiveEmail).mockReturnValue('synthetic@example.com');
+    const service = new MeetingService();
+    vi.spyOn(service, 'getMeetingRegistrantsForUser').mockResolvedValue([{ uid: 'reg-1' } as MeetingRegistrant]);
+    const rsvp = { id: 'rsvp-1', registrant_id: 'reg-1', response_type: 'accepted', scope: 'all', created_at: '2026-01-01T00:00:00Z' } as MeetingRsvp;
+    proxyRequest.mockImplementation((_req: unknown, _svc: string, _path: string, _method: string, params?: { type?: string }) =>
+      params?.type === 'v1_meeting_rsvp' ? Promise.resolve({ resources: [{ data: rsvp }] }) : Promise.reject(new Error('meeting read unavailable'))
+    );
+
+    expect((await service.getMeetingRsvpForCurrentUser(req, 'meeting-1'))?.id).toBe('rsvp-1');
   });
 });
 

@@ -4,16 +4,19 @@
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { CREATIVE_ASSET_WRONG_TYPE_MESSAGE, GOOGLE_ASSET_PLAN_SLOT_CONTROLS, GOOGLE_CREATIVE_FIELD_SPECS } from '@lfx-one/shared/constants';
-import type { CampaignBriefOutput, CampaignImplementationDraft } from '@lfx-one/shared/interfaces';
+import type { CampaignBriefOutput, CampaignImplementationDraft, CreativeAssetUploadResult } from '@lfx-one/shared/interfaces';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
-import { MessageService } from 'primeng/api';
+import { Confirmation, ConfirmationService, MessageService } from 'primeng/api';
 import { of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { GoogleCreativeImageLibraryComponent } from '../google-creative-image-library/google-creative-image-library.component';
 import { ImplementationTabComponent } from './implementation-tab.component';
 import {
+  DISPLAY_COMPLETE,
   GOOGLE_BASE_DRAFT,
   SEED_KEYWORD,
   stubCreativeLibraryUpload,
@@ -155,6 +158,10 @@ describe('ImplementationTabComponent google stored images', () => {
     expect(slot.options.map((o: { value: string }) => o.value)).toEqual([WIDE_LOGO]);
     expect(slot.requirement).toBe('4:1 (within 1%), at least 512x128 px, up to 5 MB');
     expect(c['googleImageSlots']()['displayCreative.squareLogoImages'].options.map((o: { value: string }) => o.value)).toEqual([SQUARE_LOGO]);
+    // #7459: a misfit upload is offered as a crop into the channel's open slots of its own kind on 1.91:1, 1:1 or 4:5.
+    const cropKeys = (key: string): string[] => c['googleImageSlots']()[key].cropTargets.map((t: { key: string }) => t.key);
+    expect(cropKeys('displayCreative.squareMarketingImages')).toEqual(['displayCreative.squareMarketingImages', 'displayCreative.marketingImages']);
+    expect(cropKeys(SLOT)).toEqual(['displayCreative.squareLogoImages']);
   });
 
   it('sends a picked image as { imageAssetId } after the pasted URLs, and persists it in the draft', STATE_ONLY, async () => {
@@ -222,6 +229,13 @@ describe('ImplementationTabComponent google stored images', () => {
     c['onGoogleImageUploadCancel']();
     expect(cancelCreativeAssetUpload).toHaveBeenCalledWith('google');
     expect(c['googleImageUploadStatus']()).toBe('idle');
+
+    // #7459: a chosen image still in its crop panel holds Create too, until it is uploaded or cancelled.
+    const before = c['canSubmit']();
+    c['onGoogleImageCropPending'](SLOT, true);
+    expect(c['canSubmit']()).toBe(false);
+    c['onGoogleImageCropPending'](SLOT, false);
+    expect(c['canSubmit']()).toBe(before);
   });
 
   it('blocks Create on a failed upload for the brief, until Remove', async () => {
@@ -580,6 +594,81 @@ describe('ImplementationTabComponent google stored images', () => {
       });
     });
 
+    /** #7387: a slot holding one stored image twice (a restored draft) is flagged and holds Create, as the BFF refuses it. */
+    it('flags one stored image held twice in a slot and holds Create', STATE_ONLY, async () => {
+      const { c } = await mount(true);
+      c['campaignForm'].controls.displayCreative.patchValue(DISPLAY_COMPLETE);
+      c['googleHeldImages'].update((held: Record<string, unknown[]>) => ({
+        ...held,
+        'displayCreative.logoImages': [
+          { id: WIDE_LOGO, name: '', briefId: BRIEF_ID },
+          { id: WIDE_LOGO, name: '', briefId: BRIEF_ID },
+        ],
+      }));
+
+      expect(c['creativeFieldErrors']()['displayCreative.logoImages']).toContain('repeats an earlier image');
+      expect(c['googleCreativeError']()).toContain('repeats an earlier image');
+      expect(c['createBlockedReason']()).toContain('Display ad: Entry 2 in');
+      expect(c['canSubmit']()).toBe(false);
+
+      // A touched textarea over its own count still says the reason Create gives for the slot.
+      const logos = c['campaignForm'].controls.displayCreative.controls.logoImages;
+      logos.setValue(Array.from({ length: 6 }, (_, i) => `https://cdn.example.org/logo-${i}.png`).join('\n'));
+      logos.markAsTouched();
+      expect(c['createBlockedReason']()).toContain('repeats an earlier image');
+      expect(c['creativeFieldErrors']()['displayCreative.logoImages']).toContain('repeats an earlier image');
+      expect(c['googleCreativeError']()).toContain('repeats an earlier image');
+    });
+
+    /**
+     * #7387: the Demand Gen video ad's field says exactly what its judge says, for the same inputs — the
+     * logo slot counted over pasted URLs and stored images together, and copy lines normalised as the
+     * judge normalises them (Go's trim drops a lone U+0085; a lone surrogate decodes to U+FFFD).
+     */
+    describe('the video ad field agrees with the video judge', () => {
+      const VIDEO = {
+        youtubeVideoIds: 'dQw4w9WgXcQ',
+        headlines: 'Join us in Salt Lake City',
+        longHeadlines: 'Four days of cloud native talks and labs',
+        descriptions: 'Register today',
+        businessName: 'Acme',
+        callToAction: 'SIGN_UP',
+        logoImages: 'https://cdn.example.org/logo.png',
+      };
+      it.each<[string, Partial<typeof VIDEO>, number, 'logoImages' | 'headlines' | 'youtubeVideoIds', string | null]>([
+        ['two pasted logos', { logoImages: 'https://cdn.example.org/a.png\nhttps://cdn.example.org/b.png' }, 0, 'logoImages', '2 are set'],
+        ['a stored logo beside a malformed pasted URL', { logoImages: 'http://cdn.example.org/a.png' }, 1, 'logoImages', '2 are set'],
+        ['a malformed pasted logo', { logoImages: 'http://cdn.example.org/a.png' }, 0, 'logoImages', 'well-formed https image URL'],
+        ['one stored logo and nothing pasted', { logoImages: '' }, 1, 'logoImages', null],
+        ['one stored logo held twice', { logoImages: '' }, 2, 'logoImages', '2 are set'],
+        ['a repeat before a long line', { headlines: `Join us\nJOIN US\n${'h'.repeat(41)}` }, 0, 'headlines', 'headline 2 repeats'],
+        ['a long line before a repeat', { headlines: `${'h'.repeat(41)}\nJoin us\nJOIN US` }, 0, 'headlines', 'headline 1 is longer'],
+        ['a repeat past a line Go trims to nothing', { headlines: 'Join us\n\u0085\nJOIN US' }, 0, 'headlines', 'headline 2 repeats'],
+        ['two lines one lone surrogate apart', { headlines: 'Register\ud800\nRegister\ud801' }, 0, 'headlines', 'headline 2 repeats'],
+        ['more headlines than the ad takes', { headlines: 'a\nb\nc\nd\ne\nf' }, 0, 'headlines', 'at most 5 headlines'],
+        ['five headlines and a line Go trims to nothing', { headlines: 'a\nb\nc\nd\ne\n\u0085' }, 0, 'headlines', null],
+        ['a 40-wide headline with a trailing U+0085', { headlines: `${'h'.repeat(40)}\u0085` }, 0, 'headlines', null],
+        ['one logo and a line Go trims to nothing', { logoImages: 'https://cdn.example.org/a.png\n\u0085' }, 0, 'logoImages', null],
+        ['a repeated YouTube id', { youtubeVideoIds: 'dQw4w9WgXcQ\ndQw4w9WgXcQ' }, 0, 'youtubeVideoIds', 'YouTube video 2'],
+      ])('%s', STATE_ONLY, async (_name, patch, held, control, cause) => {
+        const { f, c } = await mount(true);
+        c['campaignForm'].patchValue({ includeDisplay: false, includeDemandGen: true, demandGenAdFormat: 'video' });
+        f.detectChanges();
+        c['campaignForm'].controls.demandGenVideoCreative.patchValue({ ...VIDEO, ...patch });
+        c['googleHeldImages'].update((current: Record<string, unknown[]>) => ({
+          ...current,
+          'demandGenVideoCreative.logoImages': Array.from({ length: held }, () => ({ id: SQUARE_LOGO, name: '', briefId: BRIEF_ID })),
+        }));
+
+        const judge = c['googleCreativeError']();
+        expect(c['creativeFieldErrors']()[`demandGenVideoCreative.${control}`] ?? null).toBe(judge);
+        if (cause === null) {
+          expect(judge).toBeNull();
+          expect(c['campaignForm'].controls.demandGenVideoCreative.controls[control].valid).toBe(true);
+        } else expect(judge).toContain(cause);
+      });
+    });
+
     /** Pasted URLs fill a slot whatever the library answers; held images count only where the request would send them. */
     it('counts pasted URLs with the library off, and ignores held images it would not send', STATE_ONLY, async () => {
       const { c } = await mount(false);
@@ -656,6 +745,173 @@ describe('ImplementationTabComponent google stored images', () => {
 
       const off = await mount(false);
       expect(off.c['googleSuggestionTargets']()).toEqual([]);
+    });
+  });
+  /** Named Display ad groups (#7402): each group's image slots take the single ad's picker, and the copy starts a group from it. */
+  describe('named Display ad groups', () => {
+    const GROUP_SLOT = 'displayAdGroups[0].logoImages';
+    const splitInto = (c: Record<string, any>, count: number): void => {
+      c['campaignForm'].controls.displayAdGroupsSplit.setValue(true);
+      c['onDisplayAdGroupsSplitChange']();
+      for (let i = 1; i < count; i++) c['addDisplayAdGroup']();
+    };
+
+    it('renders the picker on each group image slot and the copy action once the single ad holds something', async () => {
+      const { f, c } = await mount(true);
+      splitInto(c, 1);
+      f.detectChanges();
+      expect(q(f, 'implementation-display-ad-group-copy-single-0')).toBeNull();
+      c['onGoogleImagePick'](SLOT, WIDE_LOGO);
+      f.detectChanges();
+
+      expect(q(f, `google-image-library-${GROUP_SLOT}`)).not.toBeNull();
+      // The accessible name keeps the visible label whole (WCAG 2.5.3) and adds the group.
+      expect(q(f, 'implementation-display-ad-group-copy-single-0')?.querySelector('button')?.getAttribute('aria-label')).toBe(
+        'Copy the single ad into this group (ad group 1)'
+      );
+    });
+
+    it('drops an upload aimed at a group when another brief is seeded, and keeps it on a same-brief re-seed', STATE_ONLY, async () => {
+      const upload$ = new Subject<unknown>();
+      uploadCreativeAsset.mockReturnValue(upload$);
+      const { f, c } = await mount(true);
+      splitInto(c, 1);
+      c['onGoogleImageUpload'](GROUP_SLOT, new File([new Uint8Array(16)], 'l.png', { type: 'image/png' }));
+      expect(c['googleImageUploadSlot']()).toBe(GROUP_SLOT);
+
+      // A re-seed of the same brief keeps the upload, so the draft restore can resume it.
+      c['resetGoogleFields']();
+      expect(c['googleImageUploadSlot']()).toBe(GROUP_SLOT);
+      expect(c['googleImageUploadStatus']()).toBe('uploading');
+
+      f.componentRef.setInput('briefPersistence', { status: 'saved', briefId: 'b-other', message: null, approved: true });
+      c['resetGoogleFields']();
+      upload$.next({ id: UPLOADED, mimeType: 'image/png', byteSize: 16, checksum: 'ab', created: true });
+
+      expect(c['googleImageUploadSlot']()).toBe('');
+      expect(c['googleImageUploadStatus']()).toBe('idle');
+      expect(c['googleHeldImages']()[GROUP_SLOT]).toBeUndefined();
+    });
+
+    it('follows a resumed group upload once, so removing an earlier group moves its image rather than duplicating it', STATE_ONLY, async () => {
+      const upload$ = new Subject<CreativeAssetUploadResult>();
+      const { c } = await mount(true);
+      splitInto(c, 2);
+      // The upload as first followed, then followed again by the draft restore after a same-brief re-seed.
+      c['followGoogleImageUpload'](upload$, BRIEF_ID, 'l.png', 'displayAdGroups[1].logoImages');
+      c['followGoogleImageUpload'](upload$, BRIEF_ID, 'l.png', 'displayAdGroups[1].logoImages');
+      c['removeDisplayAdGroup'](0);
+      upload$.next({ id: UPLOADED, mimeType: 'image/png', byteSize: 16, checksum: 'ab', created: true });
+
+      expect(c['googleHeldImages']()['displayAdGroups[0].logoImages']).toEqual([{ id: UPLOADED, name: 'l.png', briefId: BRIEF_ID }]);
+      expect(c['googleHeldImages']()['displayAdGroups[1].logoImages']).toBeUndefined();
+    });
+
+    it("wires a group picker's crop: an open crop is marked for Create to wait on, and a confirmed one uploads into the group", async () => {
+      const { f, c } = await mount(true);
+      splitInto(c, 1);
+      f.detectChanges();
+      const picker = f.debugElement
+        .queryAll(By.directive(GoogleCreativeImageLibraryComponent))
+        .find((node) => (node.componentInstance as GoogleCreativeImageLibraryComponent).slot().key === GROUP_SLOT);
+      expect(picker).toBeDefined();
+      const library = picker!.componentInstance as GoogleCreativeImageLibraryComponent;
+
+      // The mark Create waits on while a crop is open; the group being in reach is what makes it hold.
+      library.cropPending.emit(true);
+      expect(c['googleImageCropPending']().has(GROUP_SLOT)).toBe(true);
+      expect(c['googleCreativeGroupsInReach']().has(GROUP_SLOT.split('.')[0])).toBe(true);
+
+      const file = new File([new Uint8Array(16)], 'cropped.png', { type: 'image/png' });
+      library.cropUpload.emit({ slotKey: GROUP_SLOT, file });
+      expect(uploadCreativeAsset).toHaveBeenCalledWith(file, 'tlf', BRIEF_ID, 'google', 'logo');
+      expect(c['googleHeldImages']()[GROUP_SLOT]).toEqual([{ id: UPLOADED, name: 'cropped.png', briefId: BRIEF_ID }]);
+    });
+
+    it('closes open group crops when a group is removed or copied over, so none lands in a shifted group', async () => {
+      const { f, c } = await mount(true);
+      splitInto(c, 2);
+      c['onGoogleImagePick'](SLOT, WIDE_LOGO);
+      f.detectChanges();
+      const pickerFor = (key: string): GoogleCreativeImageLibraryComponent | undefined =>
+        f.debugElement
+          .queryAll(By.directive(GoogleCreativeImageLibraryComponent))
+          .map((node) => node.componentInstance as GoogleCreativeImageLibraryComponent)
+          .find((library) => library.slot().key === key);
+      const secondGroup = 'displayAdGroups[1].logoImages';
+
+      // A crop open in the second group, then the first group removed: the second's picker is remounted (its crop
+      // closed) and the mark under its old positional key is gone.
+      const before = pickerFor(secondGroup);
+      before!.cropPending.emit(true);
+      c['removeDisplayAdGroup'](0);
+      f.detectChanges();
+      expect(c['googleImageCropPending']().size).toBe(0);
+      expect(pickerFor(GROUP_SLOT)).not.toBe(before);
+
+      // A crop open in a group, then the single ad copied into it: closed the same way.
+      const open = pickerFor(GROUP_SLOT);
+      open!.cropPending.emit(true);
+      c['applyDisplaySingleAdCopy'](c['campaignForm'].controls.displayAdGroups.at(0));
+      f.detectChanges();
+      expect(c['googleImageCropPending']().size).toBe(0);
+      expect(pickerFor(GROUP_SLOT)).not.toBe(open);
+    });
+
+    it('sends a group pick as { imageAssetId } in that group, and copies the single ad in', STATE_ONLY, async () => {
+      const { c, latest } = await mount(true);
+      splitInto(c, 2);
+      c['onGoogleImagePick']('displayAdGroups[1].logoImages', WIDE_LOGO);
+      expect(c['googleDisplayAdGroupsPayload']().displayAdGroups[1].creative.logoImages).toEqual([{ imageAssetId: WIDE_LOGO }]);
+      expect(latest()?.googleImageAssets?.['displayAdGroups[1].logoImages']).toEqual([{ id: WIDE_LOGO, name: '', briefId: BRIEF_ID }]);
+
+      c['campaignForm'].controls.displayCreative.controls.headlines.setValue('Join us');
+      c['onGoogleImagePick']('displayCreative.squareLogoImages', SQUARE_LOGO);
+      c['copyDisplaySingleAdIntoGroup'](0);
+      const group = c['googleDisplayAdGroupsPayload']().displayAdGroups[0].creative;
+      expect(group.headlines).toEqual(['Join us']);
+      expect(group.squareLogoImages).toEqual([{ imageAssetId: SQUARE_LOGO }]);
+    });
+
+    it('asks before copying over a group that holds text, and copies only once accepted', STATE_ONLY, async () => {
+      const { f, c } = await mount(true);
+      splitInto(c, 1);
+      const confirmations: Confirmation[] = [];
+      f.debugElement.injector.get(ConfirmationService).requireConfirmation$.subscribe((confirmation) => {
+        if (confirmation) confirmations.push(confirmation);
+      });
+      const groupHeadlines = c['campaignForm'].controls.displayAdGroups.at(0).controls.creative.controls.headlines;
+      c['campaignForm'].controls.displayCreative.controls.headlines.setValue('Single');
+      groupHeadlines.setValue('Mine');
+
+      c['copyDisplaySingleAdIntoGroup'](0);
+      expect(confirmations.map((confirmation) => confirmation.key)).toEqual(['display-ad-group-copy']);
+      expect(groupHeadlines.value).toBe('Mine');
+
+      confirmations[0].accept?.();
+      expect(groupHeadlines.value).toBe('Single');
+    });
+
+    it("moves a later group's images down when an earlier group is removed", STATE_ONLY, async () => {
+      const { c } = await mount(true);
+      splitInto(c, 2);
+      c['onGoogleImagePick'](GROUP_SLOT, SQUARE_LOGO);
+      c['onGoogleImagePick']('displayAdGroups[1].logoImages', WIDE_LOGO);
+      c['removeDisplayAdGroup'](0);
+
+      expect(c['googleHeldImages']()).toEqual({ [GROUP_SLOT]: [{ id: WIDE_LOGO, name: '', briefId: BRIEF_ID }] });
+    });
+
+    it('lands an upload still running for a later group in that group after an earlier one is removed', STATE_ONLY, async () => {
+      const upload = new Subject<{ id: string; mimeType: string; byteSize: number; checksum: string; created: boolean }>();
+      uploadCreativeAsset.mockReturnValue(upload);
+      const { c } = await mount(true);
+      splitInto(c, 2);
+      c['onGoogleImageUpload']('displayAdGroups[1].logoImages', new File(['x'], 'logo.png', { type: 'image/png' }));
+      c['removeDisplayAdGroup'](0);
+      upload.next({ id: UPLOADED, mimeType: 'image/png', byteSize: 16, checksum: 'ab', created: true });
+
+      expect(c['googleHeldImages']()).toEqual({ [GROUP_SLOT]: [{ id: UPLOADED, name: 'logo.png', briefId: BRIEF_ID }] });
     });
   });
 });

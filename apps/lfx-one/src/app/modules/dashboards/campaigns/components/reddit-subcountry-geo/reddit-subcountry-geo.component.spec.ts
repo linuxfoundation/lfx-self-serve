@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { CampaignService } from '@services/campaign.service';
 import { UiComboboxComponent } from '@shared/uikit/combobox/combobox.component';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,7 +22,11 @@ describe('RedditSubCountryGeoComponent', () => {
   };
 
   beforeEach(async () => {
-    await TestBed.configureTestingModule({ imports: [RedditSubCountryGeoComponent] }).compileComponents();
+    // The search box is only rendered: its service is never called here.
+    await TestBed.configureTestingModule({
+      imports: [RedditSubCountryGeoComponent],
+      providers: [{ provide: CampaignService, useValue: {} }],
+    }).compileComponents();
     fixture = TestBed.createComponent(RedditSubCountryGeoComponent);
     fixture.componentRef.setInput('locations', []);
     fixture.componentRef.setInput('excludedGeoTargets', ['CA']);
@@ -41,5 +46,27 @@ describe('RedditSubCountryGeoComponent', () => {
     fixture.detectChanges();
     expect(fixture.componentInstance.locations()).toEqual([]);
     expect(query('reddit-subcountry-geo-add-error')).toBeNull();
+  });
+
+  it('with the lookup on, searches in the picked geo target country and adds a picked location under its name', () => {
+    fixture.componentRef.setInput('lookupEnabled', true);
+    fixture.componentRef.setInput('projectSlug', 'tlf');
+    fixture.componentRef.setInput('geoTargets', ['US', 'GB']);
+    fixture.detectChanges();
+    expect(query('reddit-subcountry-geo-add')).toBeNull();
+    expect(query('reddit-subcountry-geo-search')).not.toBeNull();
+
+    query('reddit-subcountry-geo-country-GB')?.click();
+    fixture.detectChanges();
+    expect(query('reddit-subcountry-geo-country-GB')?.getAttribute('aria-pressed')).toBe('true');
+
+    (fixture.componentInstance as unknown as Record<string, (...args: unknown[]) => void>)['onPick']({
+      id: 'US-VA',
+      label: 'Virginia · region',
+      entry: 'US-VA',
+    });
+    fixture.detectChanges();
+    expect(fixture.componentInstance.locations()).toEqual(['US-VA']);
+    expect(query('reddit-subcountry-geo-US-VA')?.textContent).toContain('Virginia · region (US-VA)');
   });
 });

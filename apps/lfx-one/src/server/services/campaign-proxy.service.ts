@@ -40,6 +40,7 @@ import {
   CAMPAIGN_NEWSLETTER_SUGGESTION_KINDS,
   LINKEDIN_CHAR_LIMITS,
   REDDIT_GENERATED_HEADLINE_MAX_CHARS,
+  REDDIT_HEADLINE_REWRITE_MAX_TOKENS,
   SOCIAL_AD_MIN_VARIANTS,
   TWITTER_GENERATED_TWEET_MAX_CHARS,
 } from '@lfx-one/shared/constants';
@@ -69,6 +70,7 @@ import {
   googleCopyRuleRewriteTargets,
 } from '@lfx-one/shared/utils/campaign-google-copy-rule-rewrite.utils';
 import { googleEventCallToAction, holdGoogleLinesToCopyRules } from '@lfx-one/shared/utils/campaign-google-copy-rules.utils';
+import { googleBusinessNameWithin, googleFoundationBusinessName } from '@lfx-one/shared/utils/campaign-google-business-name.utils';
 import { campaignRegistrationUrlOrPage } from '@lfx-one/shared/utils/campaign-event-details.utils';
 import { campaignBriefHubSpotToken } from '@lfx-one/shared/utils/campaign-hubspot-utm.utils';
 import { normalizeGoogleBriefTargetingFields } from '@lfx-one/shared/utils/campaign-brief-targeting.utils';
@@ -101,6 +103,11 @@ import {
   googleDescriptionsToRewrite,
 } from '@lfx-one/shared/utils/campaign-google-description-rewrite.utils';
 import { describedGoogleSitelinks, googleSitelinkDescriptionPrompt } from '@lfx-one/shared/utils/campaign-google-sitelink-descriptions.utils';
+import {
+  acceptedRedditHeadlineRewrites,
+  redditHeadlineRewritePrompt,
+  redditHeadlinesToRewrite,
+} from '@lfx-one/shared/utils/campaign-reddit-headline-rewrite.utils';
 import {
   keywordHistoryLowPerformers,
   keywordHistoryPromptBlock,
@@ -713,7 +720,7 @@ GOOGLE DEMAND GEN (key: "google_display" — runs on YouTube, Discover, Gmail, D
 - Headline content: these ads reach people who are not searching for the event, so each headline must give them a reason to click: what they will learn, who they will meet at an event, or what they can do afterwards. Write about the event or program itself, not its logistics. At most ONE of the 5 headlines may name a city or dates; never write a headline that is only a place and a date (e.g. "Barcelona, March 15-18"). At least ONE headline must name the event itself (e.g. "KubeCon Europe 2027"), since people who do not know it see nothing else; one that is only a place and a date is removed.
 - descriptions: 5 variations, ${googleDescriptionLengthPrompt(GENERATED_GOOGLE_COPY_WIDTHS.demandGenDescription, shortWidth)}
 - long_headlines: ${GOOGLE_BRIEF_LONG_HEADLINE_COUNT} variations, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.displayLongHeadline} characters (STRICT; used as Performance Max's long headlines and the Display ad's one long headline): each one complete sentence that names the event and gives a different reason to attend. Never a count of attendees, speakers or sessions.
-- business_name: ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.businessName} chars — use the event's parent organization (e.g. "CNCF" for KubeCon). Default to "Linux Foundation" only if no specific foundation is identifiable.
+- business_name: ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.businessName} chars — the organization presenting the event, by its full name when that fits in ${GENERATED_GOOGLE_COPY_WIDTHS.businessName} characters, otherwise by its short name (e.g. "CNCF" for KubeCon, since "Cloud Native Computing Foundation" is too long). Default to "Linux Foundation" only if no specific foundation is identifiable.
 - call_to_action: one of ${GOOGLE_SHARED_CALLS_TO_ACTION.map((option) => `"${option.value}"`).join(', ')} (exactly as written; Google Ads refuses any other text, "Register" included; used on the Demand Gen image ad and the Display ad). For an event, a registration button: ${GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION.map((option) => `"${option}"`).join(' or ')}, never "Learn More"
 `;
 }
@@ -733,7 +740,7 @@ const COPY_GOOGLE_EVENT_RULES_SECTION = `
 - Never mention scholarships, financial aid or fee waivers.
 - Never mention any other event, city or year: only this event's own name, city and year.
 - Never use em dashes or pipe characters.
-- Name only the organization presenting the event, spelled out where it fits. Never mention the Linux Foundation unless it presents the event.
+- Name only the organization presenting the event: its full name where it fits the line's limit, otherwise its short name (e.g. "CNCF"). Never mention the Linux Foundation unless it presents the event.
 - A line with early bird or urgency wording, scholarships, another event, city or year, or the Linux Foundation where it does not present the event is removed. Em dashes and pipes are replaced with commas.`;
 
 const COPY_LINKEDIN_SECTION = `
@@ -767,7 +774,7 @@ REDDIT COPY RULES:
 - Plain and specific, no marketing jargon, no ALL CAPS, no hype
 - Every headline names the event by its name: an image post shows only the headline, so one that does not gets the name put at its start
 - Give the event dates only where they fit alongside the call to action. Any date must be one of the event's own dates; another day is removed
-- Write complete sentences that end inside the limit: text over it is cut back to its last complete sentence
+- Write each headline as one complete sentence that ends inside the limit. Count its characters: a headline with no complete sentence inside the limit is rewritten once and otherwise left out, not cut
 - NEVER use em-dashes (—) or en-dashes (–) — use commas or periods`;
 
 /**
@@ -2256,8 +2263,19 @@ export class CampaignProxyService {
 
           withoutUnplannedGoogleCopy(structured, googleTypes);
           await rewriteGoogleDescriptions(req, structured, signal);
+          await rewriteRedditHeadlines(req, structured, signal);
           await rewriteGoogleCopyRuleBreaks(req, structured, eventDetails ? googleBriefEventFacts(eventDetails) : undefined, body.programType, signal);
-          truncateAdCopy(structured, eventDetails ? googleBriefEventFacts(eventDetails) : undefined, body.programType);
+          truncateAdCopy(
+            structured,
+            eventDetails ? googleBriefEventFacts(eventDetails) : undefined,
+            body.programType,
+            // The event's name as the HubSpot lookup above reads it: a refinement, or a failed extraction, has no
+            // extracted name, and the URL's slug still says KubeCon where the project slug may only say tlf.
+            googleFoundationBusinessName(
+              (eventDetails?.['name'] as string) || extractEventNameFromUrl(pageUrl || body.url) || extractEventNameFromUrl(body.url),
+              foundationSlug
+            )
+          );
           // An event's countries stay in its region (#6861, B4); a course's stay global, as its LinkedIn strategy's do.
           // Without the event's details (this route's own refine mode skips extraction) the host is unknown, and the
           // filter would drop India from an India-hosted brief, so the model's countries are left as they are.
@@ -2477,7 +2495,8 @@ export class CampaignProxyService {
   public async *streamRefinedBrief(
     req: Request,
     body: CampaignBriefRefineRequest,
-    signal: AbortSignal
+    signal: AbortSignal,
+    foundationSlug = ''
   ): AsyncGenerator<{ type: CampaignSSEEventType; data: unknown }> {
     checkRequiredEnv(req);
 
@@ -2534,6 +2553,7 @@ export class CampaignProxyService {
           const structured = JSON.parse(text) as Record<string, unknown>;
           withoutUnplannedGoogleCopy(structured, googleTypes);
           await rewriteGoogleDescriptions(req, structured, signal);
+          await rewriteRedditHeadlines(req, structured, signal);
           await rewriteGoogleCopyRuleBreaks(
             req,
             structured,
@@ -2541,7 +2561,12 @@ export class CampaignProxyService {
             body.programType,
             signal
           );
-          truncateAdCopy(structured, body.eventDetails ? googleBriefEventFacts(body.eventDetails) : undefined, body.programType);
+          truncateAdCopy(
+            structured,
+            body.eventDetails ? googleBriefEventFacts(body.eventDetails) : undefined,
+            body.programType,
+            googleFoundationBusinessName(body.eventDetails?.name, foundationSlug)
+          );
           if (body.programType !== 'education' && body.eventDetails) {
             holdSocialBriefGeosToVenueRegion(structured, googleBriefEventFacts(body.eventDetails).countryCode);
           }
@@ -3364,6 +3389,68 @@ async function rewriteGoogleDescriptions(req: Request, structured: Record<string
 }
 
 /**
+ * Send the generated Reddit headlines whose first sentence runs past {@link REDDIT_GENERATED_HEADLINE_MAX_CHARS} back to
+ * the model once, in one call, to be rewritten as one sentence that fits (#7476). `checkRedditGeneratedVariants` leaves
+ * such a headline out rather than ship a word-cut fragment, so without this a brief whose every headline was one long
+ * sentence came back with no Reddit copy. Runs before {@link truncateAdCopy}, so a rewrite gets the same date and
+ * event-name checks as any other headline.
+ *
+ * Every `reddit_promoted` block is read, top-level and the older nesting under `platforms`, as `truncateAdCopy` reads them.
+ * A rewrite is kept only when it fits and ends as a full sentence ({@link acceptedRedditHeadlineRewrites}). When nothing
+ * needs it no call is made; when the call fails or its answer cannot be read, the headlines stay as they are and the
+ * check leaves them out as before. The counts are logged, never the copy, so an empty Reddit list can be told apart:
+ * the model wrote none, or every headline was too long and the rewrite did not save it.
+ */
+async function rewriteRedditHeadlines(req: Request, structured: Record<string, unknown>, signal: AbortSignal): Promise<void> {
+  const nested = structured['platforms'];
+  const sources = [structured, nested !== null && typeof nested === 'object' && !Array.isArray(nested) ? (nested as Record<string, unknown>) : undefined];
+  // The model's own arrays, so an accepted rewrite lands in the copy the brief returns.
+  const variantLists = sources.flatMap((source) => {
+    const block = source?.['reddit_promoted'];
+    const variants = block !== null && typeof block === 'object' && !Array.isArray(block) ? (block as Record<string, unknown>)['variants'] : undefined;
+    return Array.isArray(variants) ? [variants] : [];
+  });
+  for (const variants of variantLists) {
+    const targets = redditHeadlinesToRewrite(variants);
+    if (targets.length === 0) continue;
+
+    let reply: string;
+    try {
+      const { system, user } = redditHeadlineRewritePrompt(targets);
+      reply = await aiChat(system, user, signal, REDDIT_HEADLINE_REWRITE_MAX_TOKENS);
+    } catch (error) {
+      if (signal.aborted) return;
+      logger.warning(req, 'campaign_brief_reddit_headline_rewrite', 'Reddit headline rewrite failed, keeping the generated headlines', {
+        err: error,
+        variants: variants.length,
+        overLimit: targets.length,
+      });
+      continue;
+    }
+    // Parsed apart from the call, and logged without the error: a JSON.parse error quotes part of the answer, which is copy.
+    let answer: unknown;
+    try {
+      answer = JSON.parse(stripJsonFences(reply));
+    } catch {
+      logger.warning(req, 'campaign_brief_reddit_headline_rewrite', 'Reddit headline rewrite answer was not JSON, keeping the generated headlines', {
+        variants: variants.length,
+        overLimit: targets.length,
+      });
+      continue;
+    }
+    const accepted = acceptedRedditHeadlineRewrites(targets, answer);
+    for (const rewrite of accepted) {
+      variants[rewrite.index] = { ...(variants[rewrite.index] as Record<string, unknown>), headline: rewrite.text };
+    }
+    logger.info(req, 'campaign_brief_reddit_headline_rewrite', 'Rewrote generated Reddit headlines whose first sentence ran past the limit', {
+      variants: variants.length,
+      overLimit: targets.length,
+      rewritten: accepted.length,
+    });
+  }
+}
+
+/**
  * The drafted sitelinks with two description lines each (#7093), written in one model call from each sitelink's label
  * and page path and the event's name, city and dates. The paid-media reviewer's ad copy rules (#6995, A6) give every sitelink two lines of up to 35.
  * A sitelink keeps a pair only when both lines pass {@link describedGoogleSitelinks}; when the call fails or its answer
@@ -3432,8 +3519,17 @@ async function describeSitelinks(
  * Before any of that, an event brief's Google copy is held to the reviewer's hard-fail rules (#6995, A6,
  * {@link holdGoogleLinesToCopyRules}): a line that breaks one is dropped, whatever that leaves. A course brief is not
  * (`programType` 'education'): its copy may offer a bundle discount.
+ *
+ * The business name is kept when it fits Google's 25 and never cut at a word: one too wide, or one the rules drop, is
+ * replaced by `foundationBusinessName` ({@link googleFoundationBusinessName}, #7401), or left empty without one. A
+ * Search-only plan has no Demand Gen block to carry it, so its Search block does.
  */
-export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBriefEventFacts, programType?: CampaignProgramType): void {
+export function truncateAdCopy(
+  obj: Record<string, unknown>,
+  event?: GoogleBriefEventFacts,
+  programType?: CampaignProgramType,
+  foundationBusinessName = ''
+): void {
   const googleWidth = (char: string): number => googleAdsTextWeight(char);
   const days = parseGoogleEventDayRange(event?.dates);
   // Fitted, then checked against the event's dates and chosen so each ad keeps its minimum, in one pass (B2, B10, #6794).
@@ -3447,9 +3543,6 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
       .filter((line): line is string => typeof line === 'string')
       .map((line) => fitAdCopyToWidth(line, max, charWidth))
       .filter((line) => line !== '');
-  const fitField = (rec: Record<string, unknown>, key: string, max: number, charWidth?: (char: string) => number): void => {
-    if (typeof rec[key] === 'string') rec[key] = fitAdCopyToWidth(rec[key] as string, max, charWidth);
-  };
 
   const nested = obj['platforms'] as Record<string, unknown> | undefined;
   const pick = (...keys: string[]): Record<string, unknown> | undefined => firstCopyBlock(obj, keys);
@@ -3481,6 +3574,15 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
   for (const copy of eventRules ? all('google_display', 'demand_gen') : []) copy['call_to_action'] = googleEventCallToAction(copy['call_to_action']);
 
   const widths = GENERATED_GOOGLE_COPY_WIDTHS;
+  // The business name (#7401): the model's when it fits, never cut at a word, otherwise the foundation's. The
+  // foundation's is held to the same rules, so a project's event never falls back to "Linux Foundation".
+  const [ruledFoundationName] = eventRules ? holdGoogleLinesToCopyRules([foundationBusinessName], facts) : [foundationBusinessName];
+  const fallbackBusinessName = googleBusinessNameWithin(ruledFoundationName, '', widths.businessName);
+  const fitBusinessName = (rec: Record<string, unknown>): void => {
+    if (typeof rec['business_name'] === 'string' || fallbackBusinessName !== '') {
+      rec['business_name'] = googleBusinessNameWithin(rec['business_name'], fallbackBusinessName, widths.businessName);
+    }
+  };
   for (const gs of all('google_search')) {
     normalizeGoogleBriefTargetingFields(gs, event?.countryCode);
     if (Array.isArray(gs['headlines'])) gs['headlines'] = fitLines(gs['headlines'], widths.searchHeadline, googleWidth);
@@ -3496,7 +3598,7 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
     if (Array.isArray(gd['headlines'])) gd['headlines'] = fitLines(gd['headlines'], widths.demandGenHeadline, googleWidth);
     if (Array.isArray(gd['descriptions']))
       gd['descriptions'] = fitDescriptions(gd['descriptions'], widths.demandGenDescription, GOOGLE_DEMAND_GEN_IMAGE_AD_LINES.minDescriptions);
-    fitField(gd, 'business_name', widths.businessName, googleWidth);
+    fitBusinessName(gd);
     // The brief's long headlines (#7041, #7086): they seed Performance Max's long headlines, and the display ad takes the
     // first. None is required: Performance Max falls back to the Demand Gen headlines, the display ad to the event's facts.
     // Capped after the date check, so a line it drops leaves room for the next.
@@ -3527,9 +3629,17 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
       holdToCopyRules(gd);
       if (Array.isArray(gd['headlines'])) gd['headlines'] = fitLines(gd['headlines'], widths.demandGenHeadline, googleWidth);
       if (Array.isArray(gd['long_headlines'])) gd['long_headlines'] = fitLines(gd['long_headlines'], widths.displayLongHeadline, googleWidth);
-      fitField(gd, 'business_name', widths.businessName, googleWidth);
+      fitBusinessName(gd);
     }
   }
+  // A Search-only plan has no Demand Gen block to carry the business name, so the Search block carries the foundation's
+  // (#7401): the Implement tab seeds the Search, Display and Performance Max business names from it, and Create no
+  // longer waits on a blank one. Never a Demand Gen block, which would plan Demand Gen copy the operator did not ask for.
+  // Fitted like the Demand Gen name, not only filled when missing: a refine sends the saved Search block back to the
+  // model, which can return its name rewritten or too wide.
+  const searchCopy = pick('google_search');
+  // The rules above have already run on it (holdToCopyRules covers the business name).
+  if (searchCopy && !pick('google_display', 'demand_gen')) fitBusinessName(searchCopy);
 
   // The same sentence, date and event-name checks for the other platforms' variants (#6860).
   const checkVariants = (copy: Record<string, unknown>, fields: SocialAdCopyField[]): void => {

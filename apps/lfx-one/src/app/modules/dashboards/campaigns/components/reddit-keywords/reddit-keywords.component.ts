@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, model, signal } from '@angular/core';
+import { Component, input, model, signal } from '@angular/core';
 import { redditKeywordAddRefusal, redditKeywordEntry, redditKeywordHeld } from '@lfx-one/shared/utils';
 import { UiComboboxComponent } from '@shared/uikit/combobox/combobox.component';
 
@@ -18,6 +18,8 @@ import { UiComboboxComponent } from '@shared/uikit/combobox/combobox.component';
 })
 export class RedditKeywordsComponent {
   public readonly keywords = model.required<string[]>();
+  /** The line under the list: what the keywords do where this editor is used (Implement by default; Optimize passes its own). */
+  public readonly hint = input('Keywords get their own ad group. With none, the campaign targets its communities and interests only.');
 
   /** Why the last typed keyword was not added, or `null`. */
   protected readonly addError = signal<string | null>(null);

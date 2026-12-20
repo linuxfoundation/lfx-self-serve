@@ -46,7 +46,6 @@ vi.mock('../services/campaign-proxy.service', () => ({
 }));
 vi.mock('../services/campaign-metrics.service', () => ({
   CampaignMetricsService: class {},
-  LinkedInMetricsService: class {},
   RedditMetricsService: class {},
   MetaMetricsService: class {},
 }));

@@ -343,6 +343,33 @@ export enum ServerFeatureFlag {
   CampaignServiceGoogleGeoTargetType = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE',
 
   /**
+   * Offers the countdown-to-the-event headline on a Google Search create (G12, #7529), sent as
+   * `googleAdsConfig.headlineCountdown`.
+   *
+   * A CAPABILITY flag, like `CampaignServiceGoogleGeoTargetType`: it says the DEPLOYED campaign-service is a
+   * release that includes linuxfoundation/lfx-v2-campaign-service#916 AND has its own
+   * `GOOGLE_ADS_COUNTDOWN_ENABLED` on. Without both, campaign-service refuses the field, so every create
+   * that carries it would fail. Only meaningful on the campaign-service create path (`cutoverOwnsCreate`).
+   * Off (the default), the Implement tab offers no toggle and the create route refuses the field with a
+   * 400, never dropping it. A request field only, so flipping it back strands nothing. Same accepted values
+   * as the flags above.
+   */
+  CampaignServiceGoogleCountdown = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_COUNTDOWN',
+
+  /**
+   * Google Display frequency cap (G13, #7531, linuxfoundation/lfx-v2-campaign-service#920): accept `googleFrequencyCap`,
+   * sent as `googleAdsConfig.frequencyCap` — at most N impressions per person per day, week or month, Display only.
+   *
+   * A CAPABILITY flag, like `CampaignServiceGoogleGeoTargetType`: it says the DEPLOYED campaign-service includes #920
+   * with `GOOGLE_ADS_FREQUENCY_CAP_ENABLED` on. Otherwise campaign-service refuses the field, so every create that
+   * carries it would fail. Only meaningful on the campaign-service create path (`cutoverOwnsCreate`). Off (the
+   * default), the Implement tab offers no cap and the create route refuses the field with a 400, never dropping it,
+   * since dropping it would show the ads more often than asked. A request field only, so flipping it back strands
+   * nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceGoogleFrequencyCap = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_FREQUENCY_CAP',
+
+  /**
    * Offers an image UPLOAD in the Reddit section of the create flow, sent as
    * `redditConfig.imageAssetId` instead of a pasted `imageUrl` (decision D3).
    *
@@ -413,6 +440,31 @@ export enum ServerFeatureFlag {
    * back strands nothing. Same accepted values as the flags above.
    */
   CampaignServiceRedditSubCountryGeo = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SUBCOUNTRY_GEO',
+
+  /**
+   * Reddit targeting search (D24, linuxfoundation/lfx-v2-campaign-service#875): `GET /api/campaigns/reddit/targeting-search`
+   * answers, so the Implement tab picks Reddit regions, cities and DMAs, and interests, by name instead of typed ids.
+   *
+   * A CAPABILITY flag that follows campaign-service's `REDDIT_TARGETING_LOOKUP_ENABLED`: it changes no request field.
+   * REQUIRES campaign-service DEPLOYED with that flag on, since campaign-service answers 400 otherwise, and is only
+   * meaningful on the campaign-service create path (`cutoverOwnsCreate`). Each kind also needs the list it fills:
+   * locations the sub-country flag, interests the targeting resolution flag. Served as `redditTargetingLookupEnabled`.
+   * Off (the default), the route answers 404 and the typed-id field and typed interests stay as they are. A read only,
+   * so flipping it back strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceRedditTargetingLookup = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_LOOKUP',
+
+  /**
+   * Reddit target cost and cost cap (D11, linuxfoundation/lfx-v2-campaign-service#883): accept `targetCost` and `costCap`
+   * as `redditConfig.bidding.strategy`, each with `bidAmount`, on top of automatic bidding.
+   *
+   * A CAPABILITY flag of the Bidding kind: REQUIRES campaign-service DEPLOYED with `REDDIT_BID_STRATEGIES_ENABLED` on,
+   * since campaign-service refuses both strategies with a 400 otherwise, and is only meaningful with the bidding
+   * capability on the campaign-service create path: the legacy creator ignores `bidding`. Off (the default), the create
+   * route refuses both, never dropping them. Keep it off until campaign-service's flag is on and probed. A request field
+   * only, so flipping it back strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceRedditBidStrategies = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_BID_STRATEGIES',
 
   /**
    * Reddit community and interest resolution (#6108 row 4, linuxfoundation/lfx-v2-campaign-service#573): campaign-service
@@ -499,6 +551,18 @@ export enum ServerFeatureFlag {
   CampaignServiceRedditVideo = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_VIDEO',
 
   /**
+   * Reddit carousel posts (#7481, linuxfoundation/lfx-v2-campaign-service#661): a create may carry
+   * `redditConfig.carouselCards`, 2 to 6 cards each naming a stored PNG or JPEG of the brief, a headline and a destination.
+   *
+   * A CAPABILITY flag of the Bidding kind: REQUIRES campaign-service DEPLOYED with `REDDIT_CAROUSEL_ENABLED` on, since it
+   * refuses the field with a 400 otherwise. Reddit fetches each card's image from a signed URL, so `canSetRedditCarousel`
+   * also needs `CampaignServiceRedditAssets`. Off (the default), the create route refuses the field, never drops it. On,
+   * it refuses what campaign-service would (`redditCarouselRefusal`). Request fields only, so flipping it back strands
+   * nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceRedditCarousel = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CAROUSEL',
+
+  /**
    * Reddit pixel list (#6108 row 5, linuxfoundation/lfx-v2-campaign-service#549): answer
    * `GET /api/campaigns/reddit/pixels` (404 while off), the conversion pixels on the Reddit ad account a create uses, so a
    * picker can fill the existing `redditConfig.conversionPixelId`. Choosing a pixel stays gated by
@@ -511,6 +575,61 @@ export enum ServerFeatureFlag {
    * values as the flags above.
    */
   CampaignServiceRedditPixelList = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_PIXEL_LIST',
+
+  /**
+   * Reddit results by ad group and by ad on the Monitor (#7494, linuxfoundation/lfx-v2-campaign-service#890): the
+   * Reddit audience panel offers an "Ad groups and ads" set, read as `dimensions=ad_group&dimensions=ad`.
+   *
+   * A CAPABILITY flag: REQUIRES campaign-service DEPLOYED with `REDDIT_AUDIENCE_AD_DIMENSIONS_ENABLED` on, which answers
+   * both with a 400 otherwise. Off (the default), the panel does not offer the set and the audience route refuses either
+   * dimension before any round trip. A read only, so flipping it back strands nothing. Same accepted values as the flags
+   * above.
+   */
+  CampaignServiceRedditAdResults = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_RESULTS',
+
+  /**
+   * Reddit post options (#7477, linuxfoundation/lfx-v2-campaign-service#853, #859, #855): accept
+   * `redditConfig.allowComments` (comments on the authored post), `redditConfig.displayUrl` (the URL shown in place of the
+   * destination) and `redditConfig.attributionWindow` (the conversions attribution window), one flag each.
+   *
+   * CAPABILITY flags of the Bidding kind: each REQUIRES campaign-service DEPLOYED with its own `REDDIT_ALLOW_COMMENTS_ENABLED`,
+   * `REDDIT_DISPLAY_URL_ENABLED` or `REDDIT_ATTRIBUTION_WINDOW_ENABLED` on, since campaign-service refuses the field with a
+   * 400 otherwise, and is only meaningful on the campaign-service create path (`cutoverOwnsCreate`): the legacy creator
+   * ignores them. Off (the default), the create route refuses the field with a 400, never dropping it. Request fields
+   * only, so flipping one back strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceRedditAllowComments = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ALLOW_COMMENTS',
+  CampaignServiceRedditDisplayUrl = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_DISPLAY_URL',
+  CampaignServiceRedditAttributionWindow = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ATTRIBUTION_WINDOW',
+
+  /**
+   * Reddit third-party trackers (D14, linuxfoundation/lfx-v2-campaign-service#861) and region, city and DMA exclusions (D12,
+   * #865): accept `redditConfig.eventTrackers` and `redditConfig.excludedSubCountryGeoTargets`, one flag each.
+   *
+   * CAPABILITY flags of the Bidding kind: each REQUIRES campaign-service DEPLOYED with its own
+   * `REDDIT_EVENT_TRACKERS_ENABLED` or `REDDIT_SUBCOUNTRY_EXCLUSIONS_ENABLED` on, since campaign-service refuses the field
+   * with a 400 otherwise, and is only meaningful on the campaign-service create path (`cutoverOwnsCreate`). Off (the
+   * default), the create route refuses the field with a 400, never dropping it. Request fields only, so flipping one back
+   * strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceRedditEventTrackers = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_EVENT_TRACKERS',
+  CampaignServiceRedditSubCountryExclusions = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SUBCOUNTRY_EXCLUSIONS',
+
+  /**
+   * Reddit negative keywords at create (linuxfoundation/lfx-v2-campaign-service#901), per-ad-group budgets with campaign
+   * budget optimization off, and the campaign spend cap (#902): accept `redditConfig.negativeKeywords`, `adGroupBudgets`
+   * and `spendCap`, one flag each.
+   *
+   * CAPABILITY flags of the Bidding kind: each REQUIRES campaign-service DEPLOYED with its own
+   * `REDDIT_NEGATIVE_KEYWORDS_AT_CREATE_ENABLED`, `REDDIT_ADGROUP_BUDGETS_ENABLED` or `REDDIT_SPEND_CAP_ENABLED` on, since
+   * campaign-service refuses the field with a 400 otherwise, and is only meaningful on the campaign-service create path
+   * (`cutoverOwnsCreate`). Off (the default), the create route refuses the field with a 400, never dropping it, and the
+   * Implement tab hides its control and holds Create on a draft that holds a value. Request fields only, so flipping one
+   * back strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceRedditNegativeKeywordsAtCreate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_NEGATIVE_KEYWORDS_AT_CREATE',
+  CampaignServiceRedditAdGroupBudgets = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ADGROUP_BUDGETS',
+  CampaignServiceRedditSpendCap = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SPEND_CAP',
 
   /**
    * Offers a stored-image LIBRARY in each Google creative image slot — upload an image into the
@@ -766,6 +885,91 @@ export enum ServerFeatureFlag {
   CampaignServiceLinkedInTrafficManualBid = 'LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_TRAFFIC_MANUAL_BID',
 
   /**
+   * LinkedIn end-date change on Optimize (LinkedIn brief row L20, #7462): `PATCH /api/campaigns/:campaignId/schedule`,
+   * proxied to campaign-service's `update-campaign-schedule` (linuxfoundation/lfx-v2-campaign-service#877), and the
+   * **Change end date** control on LinkedIn rows of the Optimize tab.
+   *
+   * REQUIRES campaign-service v1.0.72 or later DEPLOYED with `LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED` on, since
+   * campaign-service answers every change with a 400 naming that flag otherwise. Off (the default), the route answers 404
+   * and the control is hidden. A write lever, not a create field, so flipping it back strands nothing. Same accepted
+   * values as the flags above.
+   */
+  CampaignServiceLinkedInScheduleUpdate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE',
+
+  /**
+   * Reddit end-date change on Optimize (#7515): the same `PATCH /api/campaigns/:campaignId/schedule` for a request whose
+   * `platform` is `reddit-ads`, proxied to the Reddit arm of campaign-service's `update-campaign-schedule`
+   * (linuxfoundation/lfx-v2-campaign-service#903), and the **Change end date** control on Reddit rows of the Optimize tab.
+   *
+   * REQUIRES campaign-service with #903 DEPLOYED with `REDDIT_SCHEDULE_UPDATE_ENABLED` on, since campaign-service answers
+   * every Reddit change with a 400 naming that flag otherwise. Off (the default), the route answers 404 for a Reddit
+   * change and the control is hidden on Reddit rows; LinkedIn's flag alone governs LinkedIn rows. A write lever, not a
+   * create field, so flipping it back strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceRedditScheduleUpdate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SCHEDULE_UPDATE',
+
+  /**
+   * Google Ads flight-date change on Optimize (#7548): the same `PATCH /api/campaigns/:campaignId/schedule` for a request
+   * whose `platform` is `google-ads`, with an optional `startDate`, proxied to the Google Ads arm of campaign-service's
+   * `update-campaign-schedule` (linuxfoundation/lfx-v2-campaign-service#925), and the **Change end date** control (with an optional start date) on Google
+   * Ads rows of the Optimize tab.
+   *
+   * REQUIRES campaign-service with #925 DEPLOYED with `GOOGLE_ADS_SCHEDULE_UPDATE_ENABLED` on, since campaign-service
+   * answers every Google Ads change with a 400 naming that flag otherwise. Off (the default), the route answers 404 for a
+   * Google Ads change and the control is hidden on Google Ads rows. A write lever, not a create field, so flipping it back
+   * strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceGoogleScheduleUpdate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_SCHEDULE_UPDATE',
+
+  /**
+   * Reddit targeting change on Optimize (#7525): `GET` and `PATCH /api/campaigns/:campaignId/targeting` for a request whose
+   * `platform` is `reddit-ads`, proxied to the Reddit arm of campaign-service's `get-campaign-targeting` (#912) and
+   * `update-campaign-targeting` (linuxfoundation/lfx-v2-campaign-service#909), and the **Change targeting** control on
+   * Reddit rows of the Optimize tab.
+   *
+   * REQUIRES campaign-service with #909 and #912 DEPLOYED with `REDDIT_TARGETING_UPDATE_ENABLED` on, since campaign-service
+   * answers every Reddit read and change with a 400 naming that flag otherwise. Off (the default), both routes answer 404
+   * for a Reddit request and the control is hidden on Reddit rows; LinkedIn's targeting flag alone governs LinkedIn rows,
+   * and neither flag opens the other platform. A write lever, not a create field, so flipping it back strands nothing.
+   */
+  CampaignServiceRedditTargetingUpdate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_UPDATE',
+
+  /**
+   * Reddit keyword add on Optimize (#7495): `POST /api/campaigns/:campaignId/keyword-targeting/additions`, proxied to
+   * campaign-service's `add-keyword-targeting` (linuxfoundation/lfx-v2-campaign-service#891), and the **Add keywords**
+   * control in a Reddit row's keyword-targeting panel.
+   *
+   * REQUIRES a campaign-service release carrying #891 DEPLOYED with `REDDIT_KEYWORD_ADD_ENABLED` and
+   * `REDDIT_KEYWORD_TARGETING_WRITES_ENABLED` on, since campaign-service answers every add with a 400 otherwise. Off (the
+   * default), the route answers 404 and the control is hidden. A write lever only, so turning it off strands nothing.
+   * Same accepted values as the flags above.
+   */
+  CampaignServiceRedditKeywordAdd = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_KEYWORD_ADD',
+
+  /**
+   * Google keyword add on Optimize (G28, #7543): `POST /api/campaigns/:campaignId/google-keywords/additions`, proxied to
+   * campaign-service's `add-keyword-targeting` with `keyword_entries` (linuxfoundation/lfx-v2-campaign-service#926), and
+   * the **Add keywords** control on Google Search rows of the Optimize tab.
+   *
+   * REQUIRES a campaign-service release carrying #926 DEPLOYED with `GOOGLE_ADS_KEYWORD_ADD_ENABLED` on, since
+   * campaign-service answers every Google add with a 400 otherwise. Off (the default), the route answers 404 and the
+   * control is hidden. A write lever only, so turning it off strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceGoogleKeywordAdd = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_KEYWORD_ADD',
+
+  /**
+   * Pausing or resuming ONE Reddit ad group or ad on Optimize (#7524): `GET /api/campaigns/:campaignId/reddit-entities`
+   * and `POST /api/campaigns/:campaignId/reddit-{ad-groups|ads}/:entityId/status`, proxied to campaign-service's
+   * `list-reddit-entities` (linuxfoundation/lfx-v2-campaign-service#911) and `toggle-reddit-ad-group-status` /
+   * `toggle-reddit-ad-status` (#908), and the **Ad groups** control on Reddit rows of the Optimize tab.
+   *
+   * REQUIRES a campaign-service release carrying #908 and #911 DEPLOYED with `REDDIT_ENTITY_STATUS_ENABLED` on, since
+   * campaign-service answers every read and change with a 400 otherwise. Off (the default), the routes answer 404 and the
+   * control is hidden. A write lever only, so turning it off strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceRedditEntityStatus = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ENTITY_STATUS',
+
+  /**
    * Offers Meta ad set audience targeting on the Implement tab (#5905), sent as `metaConfig.targeting`:
    * age range, gender and Advantage+ audience to every campaign manager, and included/excluded custom
    * audiences (picked from `GET /api/campaigns/meta/custom-audiences`) only to a caller holding
@@ -808,6 +1012,29 @@ export enum ServerFeatureFlag {
    * read only, so flipping it back strands nothing. Same accepted values as the flags above.
    */
   CampaignServiceMetaLeadForms = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_LEAD_FORMS',
+
+  /**
+   * Open the Meta pixel read (`GET /api/campaigns/meta/pixels`, 404 while off) and offer the Implement tab's pixel picker
+   * in place of the typed Pixel ID box (#7418, Meta brief E6). Answered only on `global_marketing_ops`; anyone else, and
+   * any failed read, still types the id. REQUIRES campaign-service v1.0.69 DEPLOYED (`list-meta-pixels`, unflagged
+   * upstream). A read only: `metaConfig.pixelId` is sent as before, so flipping it back strands nothing.
+   */
+  CampaignServiceMetaPixelList = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_PIXEL_LIST',
+
+  /**
+   * The Meta campaign spend cap, ad set brand safety and Advantage+ creative on the Implement tab (#7418, Meta brief E7
+   * and E8), sent as `metaConfig.spendCap`, `brandSafety` and `advantageCreative`, one flag each. The brand-safety flag
+   * also opens the block list read (`GET /api/campaigns/meta/publisher-block-lists`).
+   *
+   * CAPABILITY flags of the Bidding kind: each REQUIRES campaign-service v1.0.69 DEPLOYED with its own
+   * `META_SPEND_CAP_ENABLED`, `META_BRAND_SAFETY_ENABLED` or `META_ADVANTAGE_CREATIVE_ENABLED` on, since campaign-service
+   * refuses the field (and the block list read) with a 400 otherwise, and is only meaningful while the create cutover
+   * is on (`cutoverOwnsCreate`). Off (the default), the control is hidden and the create route refuses the field with a
+   * 400, never dropping it. A request field and a read only, so flipping one back strands nothing.
+   */
+  CampaignServiceMetaSpendCap = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_SPEND_CAP',
+  CampaignServiceMetaBrandSafety = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_BRAND_SAFETY',
+  CampaignServiceMetaAdvantageCreative = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_ADVANTAGE_CREATIVE',
 
   /**
    * Meta detailed targeting (#5904 row 4): accept `metaConfig.targeting.interests`, `behaviors` with

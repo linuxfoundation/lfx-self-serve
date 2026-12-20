@@ -33,6 +33,7 @@ import { getStringQueryParam, validateRequiredParameter, validateUidParameter } 
 import { AccessCheckService } from '../services/access-check.service';
 import { AttendanceReconciliationService } from '../services/attendance-reconciliation.service';
 import { logger } from '../services/logger.service';
+import { MailingListMaterialsService } from '../services/mailing-list-materials.service';
 import { MeetingService } from '../services/meeting.service';
 import { UserService } from '../services/user.service';
 import { getEffectiveEmail } from '../utils/auth-helper';
@@ -45,6 +46,7 @@ export class PastMeetingController {
   private accessCheckService: AccessCheckService = new AccessCheckService();
   private attendanceReconciliationService: AttendanceReconciliationService = new AttendanceReconciliationService();
   private userService: UserService = new UserService();
+  private mailingListMaterialsService: MailingListMaterialsService = new MailingListMaterialsService();
 
   /**
    * GET /past-meetings
@@ -861,6 +863,40 @@ export class PastMeetingController {
       });
 
       res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * GET /past-meetings/:uid/mailing-list-materials
+   * Files emailed to a governing board's mailing lists that belong to this past meeting. Read-only; an empty list when
+   * the meeting has no governing board, nothing arrived for it, or the feature is off.
+   */
+  public async getPastMeetingMailingListMaterials(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { uid } = req.params;
+    const startTime = logger.startOperation(req, 'get_past_meeting_mailing_list_materials', {
+      past_meeting_id: uid,
+    });
+
+    try {
+      if (
+        !validateUidParameter(uid, req, next, {
+          operation: 'get_past_meeting_mailing_list_materials',
+          service: 'past_meeting_controller',
+        })
+      ) {
+        return;
+      }
+
+      const materials = await this.mailingListMaterialsService.getForPastMeeting(req, uid);
+
+      logger.success(req, 'get_past_meeting_mailing_list_materials', startTime, {
+        past_meeting_id: uid,
+        material_count: materials.length,
+      });
+
+      res.json(materials);
     } catch (error) {
       next(error);
     }

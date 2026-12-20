@@ -9,12 +9,12 @@ import {
   ORG_LENS_TIME_RANGE_QUERY_PARAM,
   ORG_TRAINING_COMPANY_QUERY_PARAM,
   ORG_TRAINING_FILTER_KEYS,
-  ORG_TRAINING_PEOPLE_VIEW,
   ORG_TRAINING_PEOPLE_VIEW_QUERY_PARAM,
   ORG_TRAINING_VIEW_QUERY_PARAMS,
 } from '@lfx-one/shared/constants';
 import type {
   OrgLensTimeRange,
+  OrgTrainingCdpView,
   OrgTrainingFilterOptions,
   OrgTrainingGroupEmployeesParams,
   OrgTrainingGroupEmployeesResponse,
@@ -37,11 +37,14 @@ import { Observable } from 'rxjs';
 export class OrgLensTrainingService {
   private readonly http = inject(HttpClient);
 
-  /** `peopleView`: a CDP company's People → Trainees cards, which its Overview tile's read does not answer (lfx-self-serve#2092). */
-  public getTrainingStats(orgUid: string, query: OrgTrainingStatsQuery, company = '', peopleView = false): Observable<OrgTrainingStats> {
+  /**
+   * `cdpView`: the page a CDP company's request comes from (People → Trainees or Training & Certification), whose
+   * people-list stats its Overview tile's read does not answer (lfx-self-serve#2092).
+   */
+  public getTrainingStats(orgUid: string, query: OrgTrainingStatsQuery, company = '', cdpView?: OrgTrainingCdpView): Observable<OrgTrainingStats> {
     const params = this.queryParams(query, company);
     return this.http.get<OrgTrainingStats>(`${this.baseUrl(orgUid)}/stats`, {
-      params: peopleView ? params.set(ORG_TRAINING_PEOPLE_VIEW_QUERY_PARAM, ORG_TRAINING_PEOPLE_VIEW) : params,
+      params: cdpView ? params.set(ORG_TRAINING_PEOPLE_VIEW_QUERY_PARAM, cdpView) : params,
     });
   }
 
@@ -50,9 +53,10 @@ export class OrgLensTrainingService {
     return this.http.get<OrgTrainingMonthly>(`${this.baseUrl(orgUid)}/monthly`, { params: this.queryParams(query, company) });
   }
 
-  public getFilterOptions(orgUid: string, range: OrgLensTimeRange): Observable<OrgTrainingFilterOptions> {
+  public getFilterOptions(orgUid: string, range: OrgLensTimeRange, cdpView?: OrgTrainingCdpView): Observable<OrgTrainingFilterOptions> {
+    const params = strictHttpParams().set(ORG_LENS_TIME_RANGE_QUERY_PARAM, range);
     return this.http.get<OrgTrainingFilterOptions>(`${this.baseUrl(orgUid)}/filter-options`, {
-      params: strictHttpParams().set(ORG_LENS_TIME_RANGE_QUERY_PARAM, range),
+      params: cdpView ? params.set(ORG_TRAINING_PEOPLE_VIEW_QUERY_PARAM, cdpView) : params,
     });
   }
 

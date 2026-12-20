@@ -188,11 +188,14 @@ export function redditCreateRefusal(input: RedditCreateRefusalInput): string | n
   // No usable geo at all: the request would carry [''], which Reddit cannot target and the preview does not show.
   if (input.geoTargetCount === 0) return 'Reddit Ads: add a location, or a country code.';
   // Video Views with no usable goal: both creators refuse it before anything is created, which would arrive as a dead job.
+  // A kept carousel first: on Video Views a goal or a post would not make it sendable (#7481).
+  if (input.carouselRefusal) return `Reddit Ads: ${input.carouselRefusal}`;
   if (input.videoGoalError !== null) return 'Reddit Ads: fix the Video Views goal.';
   // Video Views without a post would build an image-post ad or no ad, never a video view.
   if (input.videoPostError !== null) return 'Reddit Ads: Video Views needs a video post.';
   // A stored video post that cannot go out (`redditVideoPostCreateRefusal`, #6108 row 8): an incomplete pair, a stale pick, or an image beside it.
   if (input.videoAssetRefusal !== null) return `Reddit Ads: ${input.videoAssetRefusal}`;
+  // A carousel that cannot go out (`redditCarouselCreateRefusal`, #7481): a card without an image, headline or link, a stale pick, or a post beside it.
   // No post and no image: the campaign and ad group would be created with no ad, so nothing serves (#6877).
   // An image is named only where its control is offered, as `redditNoAdWarning` names it.
   if (input.noAdWarning !== null)
@@ -211,6 +214,10 @@ export function redditCreateRefusal(input: RedditCreateRefusalInput): string | n
   if (input.targetingExclusionsRefusal !== null) return `Reddit Ads: ${input.targetingExclusionsRefusal}`;
   // Regions, cities and DMAs campaign-service would refuse (`redditSubCountryGeoDraftRefusal`, #6108 row 7), in its order.
   if (input.subCountryGeoRefusal !== null) return `Reddit Ads: ${input.subCountryGeoRefusal}`;
+  // Excluded regions, cities and DMAs campaign-service would refuse (`redditExcludedSubCountryGeoDraftRefusal`, D12).
+  if (input.excludedSubCountryGeoRefusal !== null) return `Reddit Ads: ${input.excludedSubCountryGeoRefusal}`;
+  // A target cost or cost cap that cannot be sent (`redditBidStrategyRefusal`, D11): held, never dropped.
+  if (input.bidStrategyRefusal !== null) return `Reddit Ads: ${input.bidStrategyRefusal}`;
   // At least one placement and one device (`redditDeliveryRefusal`, #6108 row 5).
   if (input.deliveryRefusal !== null) return `Reddit Ads: ${input.deliveryRefusal}`;
   // Gender, languages or schedule the deployment has not confirmed: held, never dropped (`redditDemographicsBlock`).
@@ -218,6 +225,15 @@ export function redditCreateRefusal(input: RedditCreateRefusalInput): string | n
   // Gender, languages and schedule campaign-service would refuse (`redditDemographicsDraftRefusal`, #6108 row 9), after
   // the placements as campaign-service checks them.
   if (input.demographicsRefusal !== null) return `Reddit Ads: ${input.demographicsRefusal}`;
+  // A display URL campaign-service would refuse, or one off the registration URL's domain (`redditPostOptionsDraftRefusal`, #7477).
+  if (input.postOptionsRefusal !== null) return `Reddit Ads: ${input.postOptionsRefusal}`;
+  // Third-party trackers campaign-service would refuse (`redditEventTrackersDraftRefusal`, D14).
+  if (input.eventTrackersRefusal !== null) return `Reddit Ads: ${input.eventTrackersRefusal}`;
+  // Negative keywords campaign-service would refuse, or held while this deployment cannot send them (cs#901).
+  if (input.negativeKeywordsRefusal !== null) return `Reddit Ads: ${input.negativeKeywordsRefusal}`;
+  // Per-ad-group budgets and the spend cap, likewise (cs#902).
+  if (input.adGroupBudgetsRefusal !== null) return `Reddit Ads: ${input.adGroupBudgetsRefusal}`;
+  if (input.spendCapRefusal !== null) return `Reddit Ads: ${input.spendCapRefusal}`;
   // Variants campaign-service would refuse while each becomes its own ad (`redditAdPerVariantRefusal`, #6108 row 6).
   if (input.variantsRefusal !== null) return `Reddit Ads: ${input.variantsRefusal}`;
   return null;

@@ -65,8 +65,8 @@
         </dd>
       </div>
       <!--
-        No currency symbol; the label names the currency: USD on LinkedIn, the ad account's own
-        (which the read does not name) elsewhere. Omitted on the email channel, which bills nothing per send.
+        No currency symbol; the label names the ad account's currency where LinkedIn's read reports it, and
+        says the currency was not reported where LinkedIn names none; other platforms say "ad account currency". Omitted on the email channel, which bills nothing per send.
       -->
       @if (counters.cost !== null) {
         <div class="flex flex-col">
@@ -111,6 +111,18 @@
           <dd class="text-sm font-medium text-gray-900" [attr.data-testid]="'optimization-campaign-live-roas-' + campaignId()">{{ counters.roas }}</dd>
         </div>
       }
+      <!--
+        Platform-specific counters (#7470): Reddit's CPA, reach, frequency, engaged clicks and video
+        counters. Only measured ones are listed; an absent value is hidden, never shown as 0.
+      -->
+      @for (extra of counters.extras; track extra.key) {
+        <div class="flex flex-col">
+          <dt class="text-xs text-gray-500">{{ extra.label }}</dt>
+          <dd class="text-sm font-medium text-gray-900" [attr.data-testid]="'optimization-campaign-live-' + extra.key + '-' + campaignId()">
+            {{ extra.value }}
+          </dd>
+        </div>
+      }
     </dl>
     <p class="text-xs text-gray-500" [attr.data-testid]="'optimization-campaign-live-window-' + campaignId()">
       @if (counters.isEmail) {
@@ -119,5 +131,15 @@
         Live from the platform over {{ counters.windowLabel }}. Nothing is saved.
       }
     </p>
+  }
+  @if (platform() === 'linkedin-ads') {
+    <!-- LinkedIn only (#7535): performance per creative, read on its own and only when asked. -->
+    <lfx-campaign-creative-performance-panel [projectSlug]="projectSlug()" [briefId]="briefId()" [campaignId]="campaignId()" [campaignName]="campaignName()" />
+    <!-- LinkedIn only (#7556): conversions by conversion rule, below the creative table and read the same way. -->
+    <lfx-campaign-conversion-performance-panel
+      [projectSlug]="projectSlug()"
+      [briefId]="briefId()"
+      [campaignId]="campaignId()"
+      [campaignName]="campaignName()" />
   }
 </div>

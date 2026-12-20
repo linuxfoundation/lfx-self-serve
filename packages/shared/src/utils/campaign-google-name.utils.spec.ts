@@ -11,6 +11,7 @@ import {
   campaignNameTargeting,
   googleDemandGenAdGroupNameField,
   googleDemandGenSingleAdGroupBoundName,
+  googleDisplayAdGroupNameField,
   googleCampaignConventionName,
 } from './campaign-google-name.utils';
 
@@ -145,6 +146,22 @@ describe('googleDemandGenAdGroupNameField (#7206)', () => {
 
   it('sends nothing when the campaign is split into named ad groups, which keep their own names', () => {
     expect(googleDemandGenAdGroupNameField('retargeting', [{ name: 'EU' }])).toEqual({});
+  });
+});
+
+describe('googleDisplayAdGroupNameField (#7400)', () => {
+  it.each([
+    ['retargeting', undefined, 'Retargeting'],
+    ['intent', [], 'Intent'],
+    ['other', null, 'Other'],
+    [undefined, undefined, 'Prospecting'],
+    ['not-a-choice', 'not-a-list', 'Prospecting'],
+  ] as const)('names the single ad group by targeting %s (groups %s) as %s', (targeting, groups, label) => {
+    expect(googleDisplayAdGroupNameField(targeting, groups)).toEqual({ displayAdGroupName: label });
+  });
+
+  it('sends nothing when the campaign is split into named ad groups, which keep their own names', () => {
+    expect(googleDisplayAdGroupNameField('retargeting', [{ name: 'EU' }])).toEqual({});
   });
 });
 

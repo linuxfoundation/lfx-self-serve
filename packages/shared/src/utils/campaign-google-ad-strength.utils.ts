@@ -1,7 +1,16 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { AdStrengthSummary, AdStrengthSummaryItem, AdStrengthVerdict, CampaignServiceAdStrength } from '../interfaces/campaign.interface';
+import { GOOGLE_AD_APPROVAL_LABELS } from '../constants/campaign.constants';
+import type {
+  AdStrengthSummary,
+  AdStrengthSummaryItem,
+  AdStrengthVerdict,
+  CampaignServiceAdStrength,
+  GoogleAdApprovalStatus,
+  GoogleAdApprovalVerdict,
+  GoogleAdReviewStatus,
+} from '../interfaces/campaign.interface';
 
 /**
  * Google Ad Strength rules (#7137, Jessica's ad copy rules, rule 7: "fix the ads until Ad Strength is
@@ -34,6 +43,37 @@ export function adStrengthVerdict(strength: string | null | undefined): AdStreng
 }
 
 /**
+ * How an ad's policy approval is shown (#7398), from campaign-service's `approval_status` and `review_status`, or
+ * `null` when Google said nothing usable. A disapproved ad under appeal says so; an ad with no verdict yet that Google
+ * is still reviewing reads "Under review". UNSPECIFIED and UNKNOWN are not a verdict and show nothing.
+ */
+export function googleAdApprovalVerdict(
+  approval: GoogleAdApprovalStatus | null | undefined,
+  review: GoogleAdReviewStatus | null | undefined
+): GoogleAdApprovalVerdict | null {
+  const known = approval ? GOOGLE_AD_APPROVAL_LABELS[approval] : undefined;
+  if (known) {
+    const disapproved = approval === 'DISAPPROVED';
+    const label = disapproved && review === 'UNDER_APPEAL' ? `${known.label} (under appeal)` : known.label;
+    return { label, tone: known.tone, disapproved };
+  }
+  if (review === 'REVIEW_IN_PROGRESS') {
+    return { label: 'Under review', tone: 'neutral', disapproved: false };
+  }
+  return null;
+}
+
+/** Worst first: a disapproval outweighs a limited approval, which outweighs a pending review, then an approval. */
+const APPROVAL_TONE_RANK: Record<GoogleAdApprovalVerdict['tone'], number> = { bad: 0, warn: 1, neutral: 2, good: 3 };
+
+function worstApproval(approvals: readonly (GoogleAdApprovalVerdict | null)[]): GoogleAdApprovalVerdict | null {
+  return approvals.reduce<GoogleAdApprovalVerdict | null>(
+    (worst, a) => (a !== null && (worst === null || APPROVAL_TONE_RANK[a.tone] < APPROVAL_TONE_RANK[worst.tone]) ? a : worst),
+    null
+  );
+}
+
+/**
  * The campaign-level view of a read. `overall` is the weakest item (lowest rank), so one Poor ad
  * makes the campaign Poor however many Excellent ones sit beside it; with no items it is "Not
  * rated". Suggestions are listed once each, in the order first seen.
@@ -55,14 +95,26 @@ export function summariseAdStrength(read: CampaignServiceAdStrength): AdStrength
       const name = total > 1 ? `${ad.ad_group_name} (ad ${nth} of ${total})` : ad.ad_group_name;
       return {
         rank: v.rank,
-        item: { key: `ad-${ad.ad_group_id}-${ad.ad_id}`, name, verdict: adStrengthVerdict(ad.ad_strength), actionItems: ad.action_items },
+        item: {
+          key: `ad-${ad.ad_group_id}-${ad.ad_id}`,
+          name,
+          verdict: adStrengthVerdict(ad.ad_strength),
+          actionItems: ad.action_items,
+          approval: googleAdApprovalVerdict(ad.approval_status, ad.review_status),
+        },
       };
     }),
     ...read.asset_groups.map((group) => {
       const v = rankedVerdict(group.ad_strength);
       return {
         rank: v.rank,
-        item: { key: `ag-${group.asset_group_id}`, name: group.asset_group_name, verdict: adStrengthVerdict(group.ad_strength), actionItems: [] },
+        item: {
+          key: `ag-${group.asset_group_id}`,
+          name: group.asset_group_name,
+          verdict: adStrengthVerdict(group.ad_strength),
+          actionItems: [],
+          approval: null,
+        },
       };
     }),
   ];
@@ -84,6 +136,8 @@ export function summariseAdStrength(read: CampaignServiceAdStrength): AdStrength
     overall,
     items: ranked.map((r) => r.item),
     needsWorkCount: ranked.filter((r) => r.item.verdict.needsWork).length,
+    disapprovedCount: ranked.filter((r) => r.item.approval?.disapproved === true).length,
+    approval: worstApproval(ranked.map((r) => r.item.approval)),
     actionItems,
     truncated: read.truncated,
   };

@@ -925,6 +925,58 @@ describe('UserService.getUserMeetings my_rsvp enrichment', () => {
     expect(result.my_rsvps?.map((rsvp) => rsvp.id)).toEqual(['series', 'single']);
   });
 
+  it('treats a stale series answer as unanswered for this date, even with a fresh answer for another date', async () => {
+    const occurrenceId = String(Math.floor(Date.parse(tomorrow) / 1000));
+    const otherDate = new Date(Date.parse(tomorrow) + 7 * 24 * 60 * 60 * 1000).toISOString();
+    const otherOccurrenceId = String(Math.floor(Date.parse(otherDate) / 1000));
+    const meeting: Partial<Meeting> = {
+      id: 'synthetic-weekly',
+      start_time: tomorrow,
+      duration: 60,
+      recurrence: { type: 2, repeat_interval: 1 },
+      occurrences: [
+        { occurrence_id: occurrenceId, start_time: tomorrow, duration: 60 },
+        { occurrence_id: otherOccurrenceId, start_time: otherDate, duration: 60 },
+      ],
+      response_resets: [{ from_occurrence_id: occurrenceId, single_occurrence: true, ics_sequence: 3, reset_at: '2026-01-02T00:00:00Z' }],
+    };
+    const series: Partial<MeetingRsvp> = {
+      id: 'series',
+      meeting_id: meeting.id,
+      registrant_id: 'reg-1',
+      response_type: 'declined',
+      scope: 'all',
+      ics_sequence: 1,
+    };
+    const elsewhere: Partial<MeetingRsvp> = {
+      ...series,
+      id: 'elsewhere',
+      response_type: 'accepted',
+      scope: 'single',
+      occurrence_id: otherOccurrenceId,
+      ics_sequence: 3,
+    };
+    proxyRequest.mockImplementation((_req: Request, _svc: string, _path: string, _method: string, params?: { type?: string }) => {
+      if (params?.type === 'v1_meeting') return queryPage([meeting]);
+      if (params?.type === 'v1_meeting_registrant') return queryPage([{ uid: 'reg-1', meeting_id: meeting.id }]);
+      if (params?.type === 'v1_meeting_rsvp') return queryPage([series, elsewhere]);
+      return queryPage([]);
+    });
+    const service = new UserService();
+    Object.assign(service, {
+      meetingService: { getMeetingProjectName: async (_req: Request, items: Meeting[]) => items, getCommitteeNameMap: async () => new Map<string, string>() },
+      accessCheckService: {
+        addAccessToResources: async (_req: Request, items: Meeting[]) => items,
+        addPastMeetingSummaryAccessToResources: async (_req: Request, items: Meeting[]) => items,
+      },
+    });
+
+    const [result] = await service.getUserMeetings(req);
+
+    expect(result.my_rsvp).toBeNull();
+    expect(result.my_previous_rsvp?.id).toBe('series');
+  });
+
   it.each(['identity-rsvp', 'registrant', 'registrant-rsvp', 'empty'])(
     'distinguishes unavailable prerequisite enrichment from a successful empty lookup (%s)',
     async (lookup) => {

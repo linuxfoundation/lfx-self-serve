@@ -6,6 +6,9 @@ import { ApiClientConfig, ApiRequestOptions, ApiResponse } from '@lfx-one/shared
 import { MicroserviceError } from '../errors';
 import { getHttpErrorCode } from '../helpers/http-status.helper';
 
+/** What the client reads when an upstream 4xx arrived but its body could not be read: retryable, never a verdict. */
+const BODY_READ_CUT_OFF_MESSAGE = 'The answer was cut off before it arrived. Please try again.';
+
 export class ApiClientService {
   private readonly config: Required<ApiClientConfig>;
 
@@ -186,6 +189,8 @@ export class ApiClientService {
             service: 'api_client_service',
             path: url,
             originalError: readError instanceof Error ? readError : undefined,
+            // The status arrived, its explanation did not: say so, rather than relay a bare "Not Found".
+            clientMessage: BODY_READ_CUT_OFF_MESSAGE,
           });
         }
         const timedOut = readError instanceof Error && (readError.name === 'AbortError' || readError.name === 'TimeoutError');
@@ -278,7 +283,8 @@ export class ApiClientService {
     const requestInit: RequestInit = {
       method,
       headers,
-      signal: AbortSignal.timeout(timeoutMs),
+      // A caller's signal (a client disconnect) aborts alongside the timeout, never instead of it.
+      signal: options?.signal ? AbortSignal.any([AbortSignal.timeout(timeoutMs), options.signal]) : AbortSignal.timeout(timeoutMs),
     };
 
     if (data && (method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE')) {
@@ -345,6 +351,8 @@ export class ApiClientService {
               service: 'api_client_service',
               path: url,
               originalError: readError instanceof Error ? readError : undefined,
+              // The status arrived, its explanation did not: say so, rather than relay a bare "Not Found".
+              clientMessage: BODY_READ_CUT_OFF_MESSAGE,
               retryAfter: response.headers.get('Retry-After'),
             });
           }

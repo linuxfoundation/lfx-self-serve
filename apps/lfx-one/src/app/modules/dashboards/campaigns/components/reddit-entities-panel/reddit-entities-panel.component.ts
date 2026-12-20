@@ -1,0 +1,163 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { DatePipe } from '@angular/common';
+import { Component, computed, inject, input, output, Signal, signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
+import { ButtonComponent } from '@components/button/button.component';
+import { TagComponent } from '@components/tag/tag.component';
+import {
+  REDDIT_ENTITY_HELD_LABEL,
+  REDDIT_ENTITY_HELD_TOOLTIP,
+  REDDIT_ENTITY_MESSAGES,
+} from '@lfx-one/shared/constants/campaign-reddit-entity-status.constants';
+import type {
+  CampaignServiceRedditEntities,
+  RedditEntityAction,
+  RedditEntityCampaignEligibility,
+  RedditEntityDisplayRow,
+  RedditEntityPanelRequest,
+  RedditEntityRowOutcome,
+} from '@lfx-one/shared/interfaces';
+import { redditEntityPanelRequest, redditEntityRequestStillCurrent, toRedditEntityRows } from '@lfx-one/shared/utils/campaign-reddit-entity-status.utils';
+import { CampaignService } from '@services/campaign.service';
+import { extractErrorMessage } from '@shared/utils/http-error.utils';
+import { catchError, EMPTY, map, of, switchMap } from 'rxjs';
+
+/**
+ * A Reddit campaign's recorded ad groups, with their ads nested, on the Optimize tab (#7524): each with Reddit's
+ * status, a **Paused by LFX** marker where campaign-service holds it paused on purpose, and Pause or Resume behind a
+ * confirmation step. An entity campaign-service could not read, or found elsewhere, is shown read-only with its reason.
+ *
+ * Owns its READ and the confirmation step only, like the Meta ad-set panel. A confirmed change is emitted
+ * (`changeRequested`) and the Optimize tab sends it through the row's guarded write path: the row's validator, its
+ * one-write-at-a-time rule, its holds after an unknown outcome. The tab keeps the change in flight (`pending`) and how
+ * it ended (`outcome`), so both outlive this panel, and bumps `reloadToken` after every write on the row (this panel's
+ * or any other) so the list is read again and an open confirmation is dropped. The list's own ETag is never used for a write or handed to the row. The rules (which action an entity offers
+ * in the campaign's state, the copy) are in `campaign-reddit-entity-status.utils`.
+ */
+@Component({
+  selector: 'lfx-reddit-entities-panel',
+  imports: [ButtonComponent, DatePipe, TagComponent],
+  templateUrl: './reddit-entities-panel.component.html',
+})
+export class RedditEntitiesPanelComponent {
+  private readonly campaignService = inject(CampaignService);
+
+  public readonly projectSlug = input.required<string>();
+  public readonly briefId = input.required<string>();
+  public readonly campaignId = input.required<string>();
+  public readonly campaignName = input.required<string>();
+  /** Why nothing can be changed right now (another write on the row, a stale or held validator), or `''`. */
+  public readonly blockedReason = input('');
+  /** Which directions campaign-service accepts in the campaign's state; a refused one is disabled with its reason. */
+  public readonly eligibility = input<RedditEntityCampaignEligibility>({ pause: true, resume: true, reason: '' });
+  /** The change the tab has in flight for this campaign, or `null`. */
+  public readonly pending = input<RedditEntityPanelRequest | null>(null);
+  /** How the campaign's last change ended, kept by the tab. */
+  public readonly outcome = input<RedditEntityRowOutcome | null>(null);
+  /** Bumped by the tab after every write on the row (this panel's, a campaign toggle, a budget...): the list is read again. */
+  public readonly reloadToken = input(0);
+
+  public readonly closePanel = output<void>();
+  /** A confirmed change, for the tab to send. */
+  public readonly changeRequested = output<RedditEntityPanelRequest>();
+
+  protected readonly heldLabel = REDDIT_ENTITY_HELD_LABEL;
+  protected readonly heldTooltip = REDDIT_ENTITY_HELD_TOOLTIP;
+
+  protected readonly state = signal<'idle' | 'loading' | 'loaded' | 'error'>('idle');
+  protected readonly data = signal<CampaignServiceRedditEntities | null>(null);
+  protected readonly errorMessage = signal('');
+  protected readonly confirming = signal<RedditEntityPanelRequest | null>(null);
+  protected readonly rows: Signal<RedditEntityDisplayRow[]> = computed(() => toRedditEntityRows(this.data(), this.eligibility()));
+  /** Whether no action may be pressed right now. */
+  protected readonly locked: Signal<boolean> = computed(() => this.pending() !== null || this.blockedReason() !== '' || this.state() === 'loading');
+
+  private readonly retries = signal(0);
+
+  public constructor() {
+    this.initLoad();
+  }
+
+  /** The first click on an action: asks for confirmation; nothing is sent yet. */
+  protected ask(row: RedditEntityDisplayRow, action: RedditEntityAction): void {
+    if (this.locked() || action.blockedReason !== '') {
+      return;
+    }
+    this.confirming.set(redditEntityPanelRequest(row, action));
+  }
+
+  protected cancelConfirm(): void {
+    this.confirming.set(null);
+  }
+
+  /**
+   * Hands the confirmed change to the tab, which sends it, but only while the latest read still shows the entity in the
+   * status the confirmation was built on. Otherwise nothing is sent and the list is read again.
+   */
+  protected confirm(): void {
+    const request = this.confirming();
+    if (request === null || this.locked()) {
+      return;
+    }
+    this.confirming.set(null);
+    if (!redditEntityRequestStillCurrent(request, this.data())) {
+      this.retry();
+      return;
+    }
+    this.changeRequested.emit(request);
+  }
+
+  protected retry(): void {
+    this.retries.update((n) => n + 1);
+  }
+
+  protected close(): void {
+    if (this.pending() === null) {
+      this.closePanel.emit();
+    }
+  }
+
+  /**
+   * One read per (campaign, reload token, retry). `switchMap`, so a superseded read never lands over a newer one. Every
+   * read clears an open confirmation: it was asked against the old list, and the entity may have changed since (a
+   * "Clear LFX pause" confirmed against a list where Reddit now reports it PAUSED would be a real resume).
+   */
+  private initLoad(): void {
+    toObservable(
+      computed(() => ({
+        projectSlug: this.projectSlug(),
+        briefId: this.briefId(),
+        campaignId: this.campaignId(),
+        reloadToken: this.reloadToken(),
+        retries: this.retries(),
+      }))
+    )
+      .pipe(
+        switchMap(({ projectSlug, briefId, campaignId }) => {
+          this.confirming.set(null);
+          if (projectSlug === '' || briefId === '' || campaignId === '') {
+            this.state.set('idle');
+            return EMPTY;
+          }
+          // The previous list stays on screen while it is re-read.
+          this.state.set('loading');
+          return this.campaignService.listRedditEntities(projectSlug, briefId, campaignId).pipe(
+            map((data) => ({ data, error: '' })),
+            catchError((err: unknown) => of({ data: null, error: extractErrorMessage(err, REDDIT_ENTITY_MESSAGES.readFailed) }))
+          );
+        }),
+        takeUntilDestroyed()
+      )
+      .subscribe(({ data, error }) => {
+        this.errorMessage.set(error);
+        if (data === null) {
+          this.state.set('error');
+          return;
+        }
+        this.data.set(data);
+        this.state.set('loaded');
+      });
+  }
+}
