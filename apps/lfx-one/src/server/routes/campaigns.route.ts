@@ -371,6 +371,10 @@ router.get('/:campaignId/creative-performance', (req, res, next) => campaignCont
 // Behind LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS — 404 while it is off. No fixed `/<segment>/conversion-performance`
 // route exists for this one to shadow.
 router.get('/:campaignId/conversion-performance', (req, res, next) => campaignController.getCampaignConversionPerformance(req, res, next));
+// One Google Ads campaign's search terms (`get-campaign-search-terms`, #7555): the Optimize tab's per-row search
+// terms table. Takes `?project=&briefId=` and an optional `?days=`. Behind LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS —
+// 404 while it is off. No fixed `/<segment>/search-terms` route exists for this one to shadow.
+router.get('/:campaignId/search-terms', (req, res, next) => campaignController.getCampaignSearchTerms(req, res, next));
 // Abandon one campaign whose create was left unresolved (`abandon-campaign`, #7148): the Implement tab's
 // "Already created" row. Query `?project=`, body `{ briefId, etag }`. Behind LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS.
 // No fixed `/<segment>/abandon` POST exists for this one to shadow.

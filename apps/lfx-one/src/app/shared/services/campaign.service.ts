@@ -166,6 +166,7 @@ import type {
   CampaignServiceAdStrength,
   CampaignServiceCreativePerformance,
   CampaignServiceConversionPerformance,
+  CampaignServiceSearchTerms,
   CampaignServiceCampaignMetrics,
   CampaignServiceCampaignResolution,
   CampaignServiceKeywordTargeting,
@@ -1475,6 +1476,21 @@ export class CampaignService {
     return this.http.get<CampaignServiceConversionPerformance>(`/api/campaigns/${encodeURIComponent(campaignId)}/conversion-performance`, { params }).pipe(
       catchError((error) => {
         console.error('Failed to read campaign conversion performance', error);
+        return throwError(() => error);
+      })
+    );
+  }
+
+  /**
+   * Reads one Google Ads campaign's search terms (#7555). Every read reaches Google, so the Optimize tab calls
+   * it per row, only when the operator asks. No window is sent, so campaign-service reads its default 30 days.
+   * The error is logged and rethrown; the caller decides what the row shows.
+   */
+  public getCampaignSearchTerms(projectSlug: string, briefId: string, campaignId: string): Observable<CampaignServiceSearchTerms> {
+    const params = new HttpParams().set('project', projectSlug).set('briefId', briefId);
+    return this.http.get<CampaignServiceSearchTerms>(`/api/campaigns/${encodeURIComponent(campaignId)}/search-terms`, { params }).pipe(
+      catchError((error) => {
+        console.error('Failed to read campaign search terms', error);
         return throwError(() => error);
       })
     );

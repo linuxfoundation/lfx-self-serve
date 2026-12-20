@@ -8,7 +8,7 @@ import type {
   ConversionPerformanceTable,
   ConversionPerformanceTableRow,
 } from '../interfaces/campaign.interface';
-import { linkedInPerformanceWindowLabel } from './campaign-linkedin-creative-performance.utils';
+import { utcWindowLabel } from './campaign-linkedin-creative-performance.utils';
 import { linkedInCurrencyCode } from './campaign-linkedin-monitor.utils';
 
 /**
@@ -28,7 +28,7 @@ export function buildConversionPerformanceTable(read: CampaignServiceConversionP
     // a rule that reports an explicit 0 is kept.
     rows: read.conversion_rules.filter(hasMeasuredFigure).map(ruleRow),
     valueLabel: code === null ? 'Value (currency not reported)' : `Value (${code})`,
-    windowLabel: linkedInPerformanceWindowLabel(read.window_start, read.window_end),
+    windowLabel: utcWindowLabel(read.window_start, read.window_end),
   };
 }
 

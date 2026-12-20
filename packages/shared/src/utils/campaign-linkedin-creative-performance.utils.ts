@@ -43,7 +43,7 @@ export function buildCreativePerformanceTable(read: CampaignServiceCreativePerfo
     })),
     engagementColumns,
     spendLabel: code === null ? 'Spend (currency not reported)' : `Spend (${code})`,
-    windowLabel: linkedInPerformanceWindowLabel(read.window_start, read.window_end),
+    windowLabel: utcWindowLabel(read.window_start, read.window_end),
   };
 }
 
@@ -67,11 +67,8 @@ function countText(value: unknown): string {
   return finite(value) && value >= 0 ? value.toLocaleString('en-US') : CREATIVE_PERFORMANCE_NOT_MEASURED;
 }
 
-/**
- * "20 Nov – 19 Dec 2026 (UTC)"; the raw dates when either is not a `YYYY-MM-DD` day. Shared with the
- * conversions-by-rule table (#7556), which reads the same window.
- */
-export function linkedInPerformanceWindowLabel(start: string, end: string): string {
+/** "20 Nov – 19 Dec 2026 (UTC)"; the raw dates when either is not a `YYYY-MM-DD` day. Shared with the Google search terms table. */
+export function utcWindowLabel(start: string, end: string): string {
   const s = dayParts(start);
   const e = dayParts(end);
   if (s === null || e === null) {

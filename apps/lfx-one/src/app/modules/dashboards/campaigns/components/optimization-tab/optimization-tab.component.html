@@ -703,6 +703,15 @@
                 [campaignName]="row.campaign.campaign_name"
                 [platform]="row.campaign.platform"
                 [briefRow]="briefMetricsRowsById()[row.campaign.id] ?? null" />
+              @if (row.campaign.platform === 'google-ads') {
+                <!-- Google Ads only (#7555): the campaign's search terms, read on their own and only when asked. -->
+                <lfx-campaign-google-search-terms-panel
+                  [projectSlug]="projectSlug()"
+                  [briefId]="briefId()"
+                  [campaignId]="row.campaign.id"
+                  [campaignName]="row.campaign.campaign_name"
+                  [negativesAvailable]="row.negativeKeywordsAvailable" />
+              }
               @if (budgetEditorOpen()[row.campaign.id]) {
                 <lfx-campaign-budget-form
                   [id]="'campaign-budget-panel-' + row.campaign.id"
