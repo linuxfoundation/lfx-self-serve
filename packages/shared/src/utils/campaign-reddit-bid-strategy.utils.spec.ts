@@ -192,8 +192,13 @@ describe('manual CPM and CPV15 bids (#7562, cs#943)', () => {
     ['adGroupBudgets null is none', { objective: 'awareness', adGroupBudgets: null, ...manual(5) }, true, UNSUPPORTED],
     ['awareness with adGroupBudgets', { objective: 'awareness', ...budgets, ...manual(5) }, true, null],
     ['a case-variant objective and adGroupBudgets decode as Go reads them', { Objective: 'awareness', AdGroupBudgets: {}, ...manual(5) }, true, null],
-    ['case-variant bidding keys decode as Go reads them', { objective: 'awareness', Bidding: { Strategy: 'manual', BidAmount: 5 } }, true, UNSUPPORTED],
-    ['case-variant bidding keys while the flag is off', { Objective: 'awareness', BIDDING: { strategy: 'manual', bidamount: 5 } }, false, CPC_ONLY],
+    [
+      'a case-variant bidding is left to campaign-service, which refuses the spelling',
+      { objective: 'awareness', Bidding: { strategy: 'manual', bidAmount: 5 } },
+      true,
+      null,
+    ],
+    ['case-variant keys inside bidding are left to it too', { Objective: 'awareness', bidding: { Strategy: 'manual', bidamount: 5 } }, false, null],
     [
       'a null spelling later in Go key order clears bidding',
       { objective: 'awareness', Bidding: { strategy: 'manual', bidAmount: 5 }, bidding: null },

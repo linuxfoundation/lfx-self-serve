@@ -208,39 +208,28 @@ function goPointerSet(config: Record<string, unknown>, name: string): boolean {
   return set;
 }
 
-/**
- * The fields `encoding/json` leaves in a Go pointer-to-struct field, keyed by folded name, or `null` when it stays nil:
- * every case-insensitive match in turn, a `null` clearing it and an object decoding its own keys over what is there.
- */
-function goStructField(config: Record<string, unknown>, name: string): Record<string, unknown> | null {
-  let fields: Record<string, unknown> | null = null;
-  for (const key of goKeyOrder(config)) {
-    if (foldKey(key) !== foldKey(name)) continue;
-    const entry = config[key];
-    if (entry === null) fields = null;
-    else if (typeof entry === 'object' && !Array.isArray(entry)) {
-      const object = entry as Record<string, unknown>;
-      fields ??= {};
-      for (const inner of goKeyOrder(object)) fields[foldKey(inner)] = object[inner];
-    }
-  }
-  return fields;
+/** Whether `record` spells one of `names` in another letter case, which campaign-service's `checkBiddingShape` refuses first. */
+function hasCaseVariant(record: Record<string, unknown>, names: readonly string[]): boolean {
+  return Object.keys(record).some((key) => !names.includes(key) && names.some((name) => foldKey(name) === foldKey(key)));
 }
 
 /**
  * The create route's check of a manual bid's bid type (`redditBidPlan`, cs#943), or `null`. Only a `manual` bid whose
  * amount passes campaign-service's own amount checks (those are its 400) and that is not a max CPC on Traffic: refused
  * while this deployment cannot send a CPM or CPV15 bid (`enabled`), with campaign-service's own CPC-only sentence; then
- * without `adGroupBudgets`, on VIDEO_VIEW_6S or any other objective; then a CPM bid outside 3.50 to 100. Every field,
- * `bidding`'s own included, is read as campaign-service decodes it: any letter case, the last spelling in Go's key order.
+ * without `adGroupBudgets`, on VIDEO_VIEW_6S or any other objective; then a CPM bid outside 3.50 to 100. `bidding`,
+ * `strategy` and `bidAmount` must be spelled exactly: campaign-service's `checkBiddingShape` refuses any other spelling
+ * first, so such a request is left to it. The other fields are read as it decodes them: any letter case, the last
+ * spelling in Go's key order.
  */
 export function redditManualBidConfigRefusal(raw: unknown, enabled: boolean): RedditConfigRefusal | null {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const config = raw as Record<string, unknown>;
-  const bidding = goStructField(config, 'bidding');
-  if (bidding === null) return null;
-  const strategy = bidding[foldKey('strategy')];
-  const bidAmount = bidding[foldKey('bidAmount')];
+  if (hasCaseVariant(config, ['bidding'])) return null;
+  const bidding: unknown = config['bidding'];
+  if (bidding === null || typeof bidding !== 'object' || Array.isArray(bidding)) return null;
+  if (hasCaseVariant(bidding as Record<string, unknown>, ['strategy', 'bidAmount'])) return null;
+  const { strategy, bidAmount } = bidding as Record<string, unknown>;
   if (strategy !== 'manual' || !sendableManualAmount(bidAmount)) return null;
   const objective = goStringField(config, 'objective');
   if (redditManualBidType(objective, '', false) === 'CPC') return null;
