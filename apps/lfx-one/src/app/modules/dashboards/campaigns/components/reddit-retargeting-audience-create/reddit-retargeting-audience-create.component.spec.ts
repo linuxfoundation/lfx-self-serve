@@ -66,7 +66,7 @@ describe('RedditRetargetingAudienceCreateComponent', () => {
     expect(query('reddit-retargeting-audience-create')).toBeNull();
   });
 
-  it('offers only Reload audiences after an unconfirmed create, never sending it again', () => {
+  it('offers only Reload audiences after an unconfirmed create until a reload succeeds, never sending it again', () => {
     create.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503, error: { message: 'may exist' } })));
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const reload = vi.fn();
@@ -81,6 +81,26 @@ describe('RedditRetargetingAudienceCreateComponent', () => {
     expect(create).toHaveBeenCalledTimes(1);
 
     query('reddit-retargeting-audience-create-reload')?.click();
+    fixture.detectChanges();
     expect(reload).toHaveBeenCalledTimes(1);
+    // A reload that has not succeeded (loading or failed) keeps offering only Reload audiences.
+    expect(query('reddit-retargeting-audience-create-reload')).not.toBeNull();
+    expect(query('reddit-retargeting-audience-create-submit')).toBeNull();
+
+    fixture.componentRef.setInput('successfulReads', 1);
+    fixture.detectChanges();
+    expect(query('reddit-retargeting-audience-create')).toBeNull();
+  });
+
+  it('holds Create audience with the reason while the targeted list is full', () => {
+    fixture.componentRef.setInput('capacityRefusal', 'The targeted audiences already hold 100.');
+    fixture.detectChanges();
+
+    expect(query('reddit-retargeting-audience-create-open')?.querySelector('button')?.disabled).toBe(true);
+    expect(query('reddit-retargeting-audience-create-full')?.textContent).toContain('already hold 100');
+    call('onOpen');
+    call('onNameChange', 'Site visitors');
+    call('onCreate');
+    expect(create).not.toHaveBeenCalled();
   });
 });

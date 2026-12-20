@@ -7,10 +7,14 @@
     variant="secondary"
     size="small"
     icon="fa-light fa-plus"
+    [disabled]="capacityRefusal() !== null"
     (click)="onOpen()"
     data-testid="reddit-retargeting-audience-create-open">
     Create audience
   </lfx-ui-button>
+  @if (capacityRefusal(); as full) {
+    <p class="text-xs text-gray-500" data-testid="reddit-retargeting-audience-create-full">{{ full }}</p>
+  }
 } @else {
   <div class="flex flex-col gap-3 rounded-md border border-gray-200 p-3" data-testid="reddit-retargeting-audience-create">
     <p class="text-xs text-gray-500">
@@ -76,6 +80,9 @@
     @if (refusal(); as refused) {
       <p role="alert" class="text-xs text-red-600" data-testid="reddit-retargeting-audience-create-refusal">{{ refused }}</p>
     }
+    @if (failure()?.state !== 'unconfirmed' && capacityRefusal(); as full) {
+      <p class="text-xs text-gray-500" data-testid="reddit-retargeting-audience-create-full">{{ full }}</p>
+    }
     @if (failure(); as failed) {
       <p
         role="alert"
@@ -92,7 +99,12 @@
           Reload audiences
         </lfx-ui-button>
       } @else {
-        <lfx-ui-button size="small" [loading]="submitting()" (click)="onCreate()" data-testid="reddit-retargeting-audience-create-submit">
+        <lfx-ui-button
+          size="small"
+          [loading]="submitting()"
+          [disabled]="capacityRefusal() !== null"
+          (click)="onCreate()"
+          data-testid="reddit-retargeting-audience-create-submit">
           Create audience
         </lfx-ui-button>
         <lfx-ui-button variant="tertiary" size="small" [disabled]="submitting()" (click)="onCancel()" data-testid="reddit-retargeting-audience-create-cancel">

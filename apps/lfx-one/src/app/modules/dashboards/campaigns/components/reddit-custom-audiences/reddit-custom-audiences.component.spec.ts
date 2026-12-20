@@ -99,6 +99,30 @@ describe('RedditCustomAudiencesComponent', () => {
     expect(getRedditCustomAudiences).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps labels across a failed reload, and holds Create audience while the targeted list is full', () => {
+    const full = Array.from({ length: 99 }, (_, i) => `aud_${i}`);
+    render(true, { customAudienceIds: ['aud_registrants', ...full] });
+    fixture.componentRef.setInput('createEnabled', true);
+    fixture.detectChanges();
+    expect(query('reddit-retargeting-audience-create-full')?.textContent).toContain('already hold 100');
+
+    getRedditCustomAudiences.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    (fixture.componentInstance as unknown as Record<string, (...args: unknown[]) => void>)['onAudienceCreated']({
+      accountId: 't2_synthaccount',
+      id: 'ca.2002',
+      name: 'Site visitors',
+      type: 'PIXEL_RETARGETING',
+      status: 'PENDING',
+    });
+    fixture.detectChanges();
+
+    expect(getRedditCustomAudiences).toHaveBeenCalledTimes(2);
+    expect(query('reddit-custom-audiences-customAudienceIds-aud_registrants')?.textContent).toContain('Past registrants');
+    expect(query('reddit-custom-audiences-add-error')?.textContent).toContain('Site visitors (ca.2002)');
+    expect(audiences().customAudienceIds).not.toContain('ca.2002');
+  });
+
   it('keeps the typed boxes when the list cannot be read', () => {
     getRedditCustomAudiences.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
     vi.spyOn(console, 'error').mockImplementation(() => undefined);

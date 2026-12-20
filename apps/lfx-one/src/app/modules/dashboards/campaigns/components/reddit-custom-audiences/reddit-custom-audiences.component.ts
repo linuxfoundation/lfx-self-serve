@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, inject, input, model, signal, Signal } from '@angular/core';
+import { Component, computed, inject, input, linkedSignal, model, signal, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import {
   MAX_REDDIT_CUSTOM_AUDIENCE_IDS,
@@ -17,14 +17,18 @@ import type {
   RedditCustomAudienceListKey,
   RedditCustomAudienceListState,
   RedditCustomAudienceOption,
+  RedditCustomAudiencePickerMemory,
   RedditCustomAudiencePickerState,
   RedditCustomAudiencesDraft,
   RedditRetargetingAudienceResult,
 } from '@lfx-one/shared/interfaces';
 import {
+  redditCreatedAudienceAddRefusal,
   redditCustomAudienceAddRefusal,
+  redditCustomAudiencePickerMemory,
   redditCustomAudiencesDraftRefusal,
   redditCustomAudiencesPicked,
+  redditRetargetingAudienceCreateCapacityRefusal,
   redditRetargetingAudienceOption,
 } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
@@ -74,9 +78,19 @@ export class RedditCustomAudiencesComponent {
   /** Whether either list holds a pick, which keeps the lists (and their Remove) on screen without the capability. */
   protected readonly hasPicks = computed<boolean>(() => redditCustomAudiencesPicked(this.audiences()));
   protected readonly picker: Signal<RedditCustomAudiencePickerState> = this.initPicker();
+  /**
+   * The last successful read and how many reads succeeded: a reload that is loading or failed keeps the previous
+   * audiences, so picks keep their labels, and "Create audience" learns from the count when a reload succeeded.
+   */
+  protected readonly pickerMemory = linkedSignal<RedditCustomAudiencePickerState, RedditCustomAudiencePickerMemory>({
+    source: this.picker,
+    computation: (picker, previous) => redditCustomAudiencePickerMemory(picker, previous?.value),
+  });
+  /** Why "Create audience" is held, or `null`: the created audience is added to the targeted list, which is full. */
+  protected readonly createRefusal = computed<string | null>(() => redditRetargetingAudienceCreateCapacityRefusal(this.audiences()));
   /** Each listed audience's label, by id; a typed id the list does not hold shows as itself. */
   private readonly audienceLabels: Signal<Map<string, string>> = computed(
-    () => new Map([...this.createdAudiences(), ...this.picker().audiences].map((a) => [a.id, this.audienceLabel(a)] as const))
+    () => new Map([...this.createdAudiences(), ...this.pickerMemory().audiences].map((a) => [a.id, this.audienceLabel(a)] as const))
   );
   /** The listed audiences not yet in either list: the rows each box still offers. */
   protected readonly pickerOptions: Signal<MetaCustomAudienceChipView[]> = computed(() => {
@@ -109,11 +123,14 @@ export class RedditCustomAudiencesComponent {
     box.writeValue(null);
   }
 
-  /** Adds an audience made by "Create audience" (#7567) to the targeted list, as a pick would be, and reads the list again. */
+  /**
+   * Adds an audience made by "Create audience" (#7567) to the targeted list, as a pick would be, and reads the list again.
+   * When it cannot be added (the list filled while the create was in flight), the error names the created audience.
+   */
   protected onAudienceCreated(audience: RedditRetargetingAudienceResult): void {
     this.createdAudiences.update((held) => [...held.filter((a) => a.id !== audience.id), redditRetargetingAudienceOption(audience)]);
     const held = this.audiences();
-    const error = redditCustomAudienceAddRefusal(held, 'customAudienceIds', audience.id);
+    const error = redditCreatedAudienceAddRefusal(held, audience);
     this.addError.set(error);
     if (error === null && !held.customAudienceIds.includes(audience.id)) {
       this.audiences.update((current) => ({ ...current, customAudienceIds: [...current.customAudienceIds, audience.id] }));

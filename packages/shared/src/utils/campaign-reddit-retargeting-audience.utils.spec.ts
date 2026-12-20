@@ -9,13 +9,19 @@ import {
   REDDIT_RETARGETING_AUDIENCE_CREATE_UNCONFIRMED,
 } from '../constants/campaign-reddit-retargeting-audience.constants';
 import type { RedditRetargetingAudienceDraft } from '../interfaces/campaign-reddit-retargeting-audience.interface';
+import { DEFAULT_REDDIT_CUSTOM_AUDIENCES, MAX_REDDIT_CUSTOM_AUDIENCE_IDS } from '../constants/campaign.constants';
+import type { RedditCustomAudienceOption, RedditCustomAudiencePickerState } from '../interfaces/campaign.interface';
 import {
+  redditCreatedAudienceAddRefusal,
+  redditCustomAudiencePickerMemory,
   redditRetargetingAudienceCheck,
+  redditRetargetingAudienceCreateCapacityRefusal,
   redditRetargetingAudienceCreateFailure,
   redditRetargetingAudienceCreatePayload,
   redditRetargetingAudienceDraftCheck,
   redditRetargetingAudienceFromPayload,
   redditRetargetingAudienceOption,
+  redditRetargetingAudienceReloadConfirmed,
 } from './campaign-reddit-retargeting-audience.utils';
 
 const PIXEL = { name: 'KubeCon site visitors 30d', type: 'PIXEL_RETARGETING', lookbackWindowDays: 30, conversionEvents: ['PAGE_VISIT', 'SIGN_UP'] };
@@ -198,5 +204,65 @@ describe('redditRetargetingAudienceCreateFailure', () => {
     ['no answer', 0, false, null, { state: 'unconfirmed', message: REDDIT_RETARGETING_AUDIENCE_CREATE_UNCONFIRMED }],
   ])('reads %s', (_name, status, envelope, message, failure) => {
     expect(redditRetargetingAudienceCreateFailure(status, envelope, message)).toEqual(failure);
+  });
+});
+
+const targeted = (n: number): typeof DEFAULT_REDDIT_CUSTOM_AUDIENCES => ({
+  ...DEFAULT_REDDIT_CUSTOM_AUDIENCES,
+  customAudienceIds: Array.from({ length: n }, (_, i) => `aud_${i}`),
+});
+const RESULT = { accountId: 't2_acct', id: 'ca.1001', name: 'Site visitors', type: 'PIXEL_RETARGETING', status: 'PENDING' };
+
+describe('redditRetargetingAudienceCreateCapacityRefusal', () => {
+  const FULL = 'The targeted audiences already hold 100. Remove one before you create an audience, so it can be added.';
+  it.each<[string, number, string | null]>([
+    ['an empty targeted list', 0, null],
+    ['one short of the cap', MAX_REDDIT_CUSTOM_AUDIENCE_IDS - 1, null],
+    ['a full targeted list', MAX_REDDIT_CUSTOM_AUDIENCE_IDS, FULL],
+  ])('reads %s', (_name, held, refusal) => {
+    expect(redditRetargetingAudienceCreateCapacityRefusal(targeted(held))).toBe(refusal);
+  });
+});
+
+describe('redditCreatedAudienceAddRefusal', () => {
+  const NAMED =
+    'Reddit created Site visitors (ca.1001), but it was not added to the targeted audiences. At most 100 audiences per list. Make room, then pick it or enter ca.1001.';
+  const fullWithIt = { ...DEFAULT_REDDIT_CUSTOM_AUDIENCES, customAudienceIds: [...targeted(MAX_REDDIT_CUSTOM_AUDIENCE_IDS - 1).customAudienceIds, 'ca.1001'] };
+  it.each<[string, typeof DEFAULT_REDDIT_CUSTOM_AUDIENCES, string | null]>([
+    ['room in the targeted list', targeted(1), null],
+    ['a full list that already holds it', fullWithIt, null],
+    ['a list that filled while the create was in flight', targeted(MAX_REDDIT_CUSTOM_AUDIENCE_IDS), NAMED],
+  ])('reads %s', (_name, held, refusal) => {
+    expect(redditCreatedAudienceAddRefusal(held, RESULT)).toBe(refusal);
+  });
+});
+
+describe('redditCustomAudiencePickerMemory', () => {
+  const OPTION: RedditCustomAudienceOption = { id: 'aud_1', name: 'Registrants', type: 'CUSTOMER_LIST', status: 'VALID', sizeLower: null, sizeUpper: null };
+  const picker = (status: RedditCustomAudiencePickerState['status'], audiences: RedditCustomAudienceOption[] = []): RedditCustomAudiencePickerState => ({
+    status,
+    audiences,
+    truncated: false,
+    reason: null,
+  });
+  const HELD = { audiences: [OPTION], successfulReads: 2 };
+
+  it.each<[string, RedditCustomAudiencePickerState, typeof HELD | undefined, typeof HELD]>([
+    ['the first state, before any read', picker('idle'), undefined, { audiences: [], successfulReads: 0 }],
+    ['a reload that is loading', picker('loading'), HELD, HELD],
+    ['a reload that failed', picker('unavailable'), HELD, HELD],
+    ['a successful read, even an empty one', picker('loaded'), HELD, { audiences: [], successfulReads: 3 }],
+  ])('keeps the last successful read across %s', (_name, state, previous, memory) => {
+    expect(redditCustomAudiencePickerMemory(state, previous)).toEqual(memory);
+  });
+});
+
+describe('redditRetargetingAudienceReloadConfirmed', () => {
+  it.each<[string, number | null, number, boolean]>([
+    ['no reload asked for', null, 4, false],
+    ['a reload still loading or failed', 4, 4, false],
+    ['a successful read since the reload', 4, 5, true],
+  ])('reads %s', (_name, awaitedFrom, reads, confirmed) => {
+    expect(redditRetargetingAudienceReloadConfirmed(awaitedFrom, reads)).toBe(confirmed);
   });
 });

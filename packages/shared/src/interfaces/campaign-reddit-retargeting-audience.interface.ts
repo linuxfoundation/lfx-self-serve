@@ -6,6 +6,7 @@ import type {
   REDDIT_RETARGETING_CONVERSION_EVENTS,
   REDDIT_RETARGETING_TRACKING_TYPES,
 } from '../constants/campaign-reddit-retargeting-audience.constants';
+import type { RedditCustomAudienceOption } from './campaign.interface';
 
 /** A Reddit retargeting audience type (`REDDIT_RETARGETING_AUDIENCE_TYPES`, #7567). */
 export type RedditRetargetingAudienceType = (typeof REDDIT_RETARGETING_AUDIENCE_TYPES)[number];
@@ -80,4 +81,10 @@ export type RedditRetargetingAudienceCheck =
 export interface RedditRetargetingAudienceCreateFailure {
   state: 'failed' | 'unconfirmed';
   message: string;
+}
+
+/** What the custom-audience picker keeps of its last successful read (#7567): its audiences and how many reads succeeded. */
+export interface RedditCustomAudiencePickerMemory {
+  audiences: RedditCustomAudienceOption[];
+  successfulReads: number;
 }

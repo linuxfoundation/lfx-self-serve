@@ -151,8 +151,9 @@ router.get('/reddit/custom-audiences', requireRedditCustomAudiencesAccess, (req,
 // Creates a Reddit retargeting audience on the ad account a create uses, for "Create audience" beside the picker above
 // (#7567). The audience lands on the account every foundation shares: answered only to `global_marketing_ops` on the
 // project, as campaign-service's gateway answers (lfx-v2-campaign-service#951). 404 while the create is off. Ahead of
-// `router.use(requireCampaignManager)` for the same reason as the lists above, behind the picker's own guard.
-router.post('/reddit/retargeting-audiences', requireRedditCustomAudiencesAccess, (req, res, next) =>
+// `router.use(requireCampaignManager)` for the same reason as the lists above, behind the picker's own guard. Refused while
+// impersonating (#7508/#7502): it creates an audience on the shared ad account under the impersonated manager's access.
+router.post('/reddit/retargeting-audiences', requireRedditCustomAudiencesAccess, blockDuringImpersonation, (req, res, next) =>
   campaignController.createRedditRetargetingAudience(req, res, next)
 );
 

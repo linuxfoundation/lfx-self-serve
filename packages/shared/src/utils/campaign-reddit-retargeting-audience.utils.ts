@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { REDDIT_CUSTOM_AUDIENCE_ID_PATTERN } from '../constants/campaign.constants';
+import { MAX_REDDIT_CUSTOM_AUDIENCE_IDS, REDDIT_CUSTOM_AUDIENCE_ID_PATTERN } from '../constants/campaign.constants';
 import {
   MAX_REDDIT_RETARGETING_AUDIENCE_NAME_LENGTH,
   MAX_REDDIT_RETARGETING_CAMPAIGN_IDS,
@@ -17,12 +17,14 @@ import type {
   CampaignServiceRedditRetargetingAudienceCreate,
   RedditRetargetingAudienceCheck,
   RedditRetargetingAudienceCreateFailure,
+  RedditCustomAudiencePickerMemory,
   RedditRetargetingAudienceCreateRequest,
   RedditRetargetingAudienceDraft,
   RedditRetargetingAudienceResult,
   RedditRetargetingAudienceType,
 } from '../interfaces/campaign-reddit-retargeting-audience.interface';
-import type { RedditCustomAudienceOption } from '../interfaces/campaign.interface';
+import type { RedditCustomAudienceOption, RedditCustomAudiencePickerState, RedditCustomAudiencesDraft } from '../interfaces/campaign.interface';
+import { redditCustomAudienceAddRefusal } from './campaign-reddit-custom-audiences.utils';
 
 /**
  * Creating a Reddit retargeting audience from the custom-audience picker (#7567), through campaign-service's
@@ -232,4 +234,45 @@ export function redditRetargetingAudienceCreateFailure(status: number, envelope:
     return { state: 'failed', message: message?.trim() || REDDIT_RETARGETING_AUDIENCE_CREATE_FAILURE_FALLBACK };
   }
   return { state: 'unconfirmed', message: REDDIT_RETARGETING_AUDIENCE_CREATE_UNCONFIRMED };
+}
+
+/**
+ * Why "Create audience" is held, or `null`. A created audience is added to the targeted list, so while that list holds
+ * `MAX_REDDIT_CUSTOM_AUDIENCE_IDS` a create would leave the new audience on Reddit but outside the campaign. Checked
+ * before the create is sent.
+ */
+export function redditRetargetingAudienceCreateCapacityRefusal(audiences: RedditCustomAudiencesDraft): string | null {
+  if (audiences.customAudienceIds.length < MAX_REDDIT_CUSTOM_AUDIENCE_IDS) return null;
+  return `The targeted audiences already hold ${MAX_REDDIT_CUSTOM_AUDIENCE_IDS}. Remove one before you create an audience, so it can be added.`;
+}
+
+/**
+ * Why a created audience could not be added to the targeted list, or `null` when it can (`redditCustomAudienceAddRefusal`),
+ * for example when the list filled while the create was in flight. The audience exists on Reddit, so the message names
+ * it and says how to add it, rather than dropping it silently.
+ */
+export function redditCreatedAudienceAddRefusal(audiences: RedditCustomAudiencesDraft, audience: RedditRetargetingAudienceResult): string | null {
+  const refusal = redditCustomAudienceAddRefusal(audiences, 'customAudienceIds', audience.id);
+  if (refusal === null) return null;
+  return `Reddit created ${audience.name} (${audience.id}), but it was not added to the targeted audiences. ${refusal} Make room, then pick it or enter ${audience.id}.`;
+}
+
+/**
+ * The picker's memory of its last successful read: a read that is loading or failed keeps the previous audiences (so
+ * picks already held keep their labels across a reload) and the count of successful reads, which a successful read bumps.
+ */
+export function redditCustomAudiencePickerMemory(
+  picker: RedditCustomAudiencePickerState,
+  previous: RedditCustomAudiencePickerMemory | undefined
+): RedditCustomAudiencePickerMemory {
+  const held = previous ?? { audiences: [], successfulReads: 0 };
+  return picker.status === 'loaded' ? { audiences: picker.audiences, successfulReads: held.successfulReads + 1 } : held;
+}
+
+/**
+ * Whether an unconfirmed create can be let go: a successful read of the audience list has landed since Reload audiences
+ * was selected at `awaitedFrom` successful reads. Until then (and after a failed reload) the form offers only Reload.
+ */
+export function redditRetargetingAudienceReloadConfirmed(awaitedFrom: number | null, successfulReads: number): boolean {
+  return awaitedFrom !== null && successfulReads > awaitedFrom;
 }

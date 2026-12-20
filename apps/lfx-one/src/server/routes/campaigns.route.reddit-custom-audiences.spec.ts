@@ -97,10 +97,15 @@ const { apiErrorHandler } = await import('../middleware/error-handler.middleware
 
 let server: Server;
 let baseUrl: string;
+let impersonating = false;
 
 beforeAll(async () => {
   const app = express();
   app.use(express.json());
+  app.use((req, _res, next) => {
+    req.impersonationActive = impersonating;
+    next();
+  });
   app.use('/api/campaigns', campaignsRouter);
   app.use(apiErrorHandler);
   await new Promise<void>((resolve) => {
@@ -117,6 +122,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  impersonating = false;
   isServerFeatureEnabled.mockImplementation(() => true);
   checkProjectGlobalMarketingOpsStrict.mockResolvedValue(true);
 });
@@ -192,6 +198,16 @@ describe('POST /api/campaigns/reddit/retargeting-audiences', () => {
     expect(refused.status).toBe(400);
     expect(JSON.stringify(await refused.json())).toContain('lookbackWindowDays');
     expect(checkProjectGlobalMarketingOpsStrict).not.toHaveBeenCalled();
+    expect(svcCreate).not.toHaveBeenCalled();
+  });
+
+  it('refuses an impersonated caller with 403 IMPERSONATION_READ_ONLY, sending nothing (#7508/#7502)', async () => {
+    impersonating = true;
+
+    const refused = await postAudience(PIXEL_AUDIENCE);
+
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ code: 'IMPERSONATION_READ_ONLY' });
     expect(svcCreate).not.toHaveBeenCalled();
   });
 

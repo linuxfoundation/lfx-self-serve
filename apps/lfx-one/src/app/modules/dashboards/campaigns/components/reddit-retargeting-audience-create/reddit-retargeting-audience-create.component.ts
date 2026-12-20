@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, DestroyRef, inject, input, output, signal } from '@angular/core';
+import { Component, computed, DestroyRef, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   DEFAULT_REDDIT_RETARGETING_AUDIENCE_DRAFT,
@@ -23,7 +23,7 @@ import type {
   RedditRetargetingConversionEvent,
   RedditRetargetingTrackingType,
 } from '@lfx-one/shared/interfaces';
-import { redditRetargetingAudienceCreateFailure, redditRetargetingAudienceDraftCheck } from '@lfx-one/shared/utils';
+import { redditRetargetingAudienceCreateFailure, redditRetargetingAudienceDraftCheck, redditRetargetingAudienceReloadConfirmed } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiCheckboxComponent } from '@shared/uikit/checkbox/checkbox.component';
@@ -40,7 +40,9 @@ import { extractFieldOrEnvelopeMessage } from '@shared/utils/http-error.utils';
  * `POST /api/campaigns/reddit/retargeting-audiences`, then emits it so the picker selects it. The parent shows this only
  * where the picker shows and the create is served. The rules live in `campaign-reddit-retargeting-audience.utils.ts`.
  * The create is sent once: a definite refusal (a 4xx in the BFF's envelope, other than a 408 or 429) can be fixed and
- * sent again, but any other failure offers only Reload audiences, since sending again could make a second audience.
+ * sent again, but any other failure offers only Reload audiences, since sending again could make a second audience, and
+ * keeps offering only that until the picker reports a successful read of the list. Nothing is sent while the targeted
+ * list is full (`capacityRefusal`), because the new audience could not be added to it.
  */
 @Component({
   selector: 'lfx-reddit-retargeting-audience-create',
@@ -52,6 +54,10 @@ export class RedditRetargetingAudienceCreateComponent {
   private readonly destroyRef = inject(DestroyRef);
 
   public readonly projectSlug = input.required<string>();
+  /** How many reads of the audience list have succeeded, from the picker: a rise after Reload audiences settles an unconfirmed create. */
+  public readonly successfulReads = input<number>(0);
+  /** Why the create is held (the targeted list is full), or `null`; from `redditRetargetingAudienceCreateCapacityRefusal`. */
+  public readonly capacityRefusal = input<string | null>(null);
 
   /** The audience Reddit created. */
   public readonly created = output<RedditRetargetingAudienceResult>();
@@ -71,10 +77,24 @@ export class RedditRetargetingAudienceCreateComponent {
   /** Whether Create was selected once, which starts showing the form's refusal. */
   protected readonly attempted = signal(false);
   protected readonly failure = signal<RedditRetargetingAudienceCreateFailure | null>(null);
+  /** `successfulReads` when Reload audiences was last selected after an unconfirmed create, or `null`. */
+  private readonly reloadAwaitedFrom = signal<number | null>(null);
 
   protected readonly check = computed<RedditRetargetingAudienceCheck>(() => redditRetargetingAudienceDraftCheck(this.draft()));
   protected readonly refusal = computed<string | null>(() => (this.attempted() ? this.check().error : null));
   protected readonly lookbackHint = computed<string>(() => `1 to ${MAX_REDDIT_RETARGETING_LOOKBACK_DAYS[this.draft().type]} days.`);
+
+  public constructor() {
+    // Lets an unconfirmed create go only once a reload has read the list, so the operator can look for the audience there.
+    effect(() => {
+      if (!redditRetargetingAudienceReloadConfirmed(this.reloadAwaitedFrom(), this.successfulReads())) return;
+      untracked(() => {
+        this.reloadAwaitedFrom.set(null);
+        this.failure.set(null);
+        this.open.set(false);
+      });
+    });
+  }
 
   protected onOpen(): void {
     this.draft.set({ ...DEFAULT_REDDIT_RETARGETING_AUDIENCE_DRAFT });
@@ -116,7 +136,7 @@ export class RedditRetargetingAudienceCreateComponent {
   protected onCreate(): void {
     this.attempted.set(true);
     const { request } = this.check();
-    if (request === null || this.submitting() || this.failure()?.state === 'unconfirmed') return;
+    if (request === null || this.submitting() || this.failure()?.state === 'unconfirmed' || this.capacityRefusal() !== null) return;
     this.submitting.set(true);
     this.failure.set(null);
     this.campaignService
@@ -138,9 +158,9 @@ export class RedditRetargetingAudienceCreateComponent {
       });
   }
 
+  /** Asks the picker to read the list again; the unconfirmed outcome stays until that read succeeds. */
   protected onReload(): void {
-    this.open.set(false);
-    this.failure.set(null);
+    this.reloadAwaitedFrom.set(this.successfulReads());
     this.reloadRequested.emit();
   }
 }
