@@ -104,14 +104,6 @@
                         <span class="font-medium">{{ row.action.outcomeLabel }}.</span> {{ row.action.outcomeDetail }}
                       </p>
                     }
-                    @if (row.notSentMessage) {
-                      <p
-                        role="alert"
-                        class="max-w-xs text-right text-xs text-red-600"
-                        [attr.data-testid]="'optimization-search-term-negative-not-sent-' + campaignId() + '-' + i">
-                        {{ row.notSentMessage }}
-                      </p>
-                    }
                   </div>
                 </td>
               </tr>

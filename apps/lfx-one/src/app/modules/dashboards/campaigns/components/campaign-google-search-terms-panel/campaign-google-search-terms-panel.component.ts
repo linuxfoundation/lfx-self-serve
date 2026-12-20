@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, inject, input, linkedSignal, Signal, signal, untracked, WritableSignal } from '@angular/core';
+import { Component, computed, inject, input, linkedSignal, Signal, untracked } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ButtonComponent } from '@components/button/button.component';
 import {
@@ -15,7 +15,7 @@ import { CampaignNegativeKeywordsService } from '@services/campaign-negative-key
 import { CampaignService } from '@services/campaign.service';
 import { campaignGoogleSearchTermsFailureState } from '@shared/utils/campaign-google-search-terms-error.utils';
 import { campaignNegativeKeywordsKey, negativeKeywordUnconfirmedAdvice } from '@shared/utils/campaign-negative-keywords.utils';
-import { ConfirmationService } from 'primeng/api';
+import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { catchError, defer, map, of, startWith, switchMap } from 'rxjs';
 
@@ -40,6 +40,7 @@ export class CampaignGoogleSearchTermsPanelComponent {
   private readonly campaignService = inject(CampaignService);
   private readonly negativeKeywordsService = inject(CampaignNegativeKeywordsService);
   private readonly confirmationService = inject(ConfirmationService);
+  private readonly messageService = inject(MessageService);
 
   public readonly projectSlug = input.required<string>();
   public readonly briefId = input.required<string>();
@@ -58,14 +59,6 @@ export class CampaignGoogleSearchTermsPanelComponent {
     source: () => JSON.stringify([this.projectSlug(), this.briefId(), this.campaignId()]),
     computation: () => 0,
   });
-
-  /**
-   * Terms whose confirmed add went nowhere because another keyword write of the campaign had started, keyed
-   * by campaign and term so a note never shows on another row's campaign, with the campaign request's settle
-   * count then. A note shows only while that other write still holds the campaign and nothing has settled
-   * since: once it ends (or Refresh drops the request) the row's own state is current again. Cleared on the next try.
-   */
-  private readonly notSent: WritableSignal<Record<string, { message: string; settleCount: number }>> = signal({});
 
   protected readonly state: Signal<CampaignGoogleSearchTermsPanelState> = this.initState();
   protected readonly buttonLabel: Signal<string> = computed(() => (this.state().status === 'idle' ? 'Show search terms' : 'Refresh search terms'));
@@ -101,8 +94,6 @@ export class CampaignGoogleSearchTermsPanelComponent {
     const verifyFirst = row.action.outcomeTone === 'warning' ? ` ${negativeKeywordUnconfirmedAdvice('google-ads')}` : '';
     // Google lists the term as one of the campaign's keywords: the negative stops that keyword serving for this search.
     const keywordWarning = row.added ? ' It is also a keyword of this campaign, which then stops serving for this search.' : '';
-    const noteKey = this.noteKey(submission.campaignId, row.negativeText);
-    const settleCountNow = (): number => this.negativeKeywordsService.requests()[this.requestKey()]?.settleCount ?? 0;
     this.confirmationService.confirm({
       key: this.confirmKey(),
       header: 'Add a negative keyword?',
@@ -112,24 +103,22 @@ export class CampaignGoogleSearchTermsPanelComponent {
       acceptButtonStyleClass: 'p-button-sm',
       rejectButtonStyleClass: 'p-button-outlined p-button-sm',
       // The service refuses (returns false) when another keyword write of the campaign started while the
-      // dialog was open: say so on the row, or the operator would believe the term was added.
+      // dialog was open: say so once, or the operator would believe the term was added. A toast, not a row
+      // note, because nothing about the refusal stays true once that other write ends.
       accept: () => {
-        const sent = this.negativeKeywordsService.submit(submission);
-        this.notSent.update((all) => {
-          const next = { ...all };
-          delete next[noteKey];
-          return sent ? next : { ...next, [noteKey]: { message: CAMPAIGN_GOOGLE_SEARCH_TERM_NEGATIVE_NOT_SENT_MESSAGE, settleCount: settleCountNow() } };
-        });
+        if (!this.negativeKeywordsService.submit(submission)) {
+          this.messageService.add({
+            severity: 'error',
+            summary: `"${row.negativeText}" not added to ${submission.campaignName}`,
+            detail: CAMPAIGN_GOOGLE_SEARCH_TERM_NEGATIVE_NOT_SENT_MESSAGE,
+          });
+        }
       },
     });
   }
 
   private requestKey(): string {
     return campaignNegativeKeywordsKey(this.projectSlug(), this.briefId(), this.campaignId());
-  }
-
-  private noteKey(campaignId: string, negativeText: string): string {
-    return JSON.stringify([this.projectSlug(), this.briefId(), campaignId, negativeText]);
   }
 
   private initRows(): Signal<GoogleSearchTermsDisplayRow[]> {
@@ -145,15 +134,12 @@ export class CampaignGoogleSearchTermsPanelComponent {
       // Reads the holds' signals, so a hold taken or released elsewhere re-renders the rows.
       const held = this.negativeKeywordsService.isWriteHeld(projectSlug, campaignId);
       const offered = this.negativesAvailable();
-      const notSent = this.notSent();
       return table.rows.map((row) => {
         const sendable = row.negative === 'available' && offered;
         const action = sendable
           ? googleSearchTermNegativeAction(row.negativeText, request, held, readAfterSeq)
           : googleSearchTermNegativeAction('', null, false);
-        const note = sendable ? notSent[this.noteKey(campaignId, row.negativeText)] : undefined;
-        const current = note !== undefined && held && (request?.settleCount ?? 0) === note.settleCount;
-        return { ...row, action, notSentMessage: current ? note.message : '' };
+        return { ...row, action };
       });
     });
   }

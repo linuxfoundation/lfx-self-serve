@@ -13512,8 +13512,6 @@ export interface CampaignGoogleSearchTermsPanelState {
 /** One search terms table row with its "Add as negative" action, as the panel renders it. */
 export interface GoogleSearchTermsDisplayRow extends GoogleSearchTermsTableRow {
   action: GoogleSearchTermNegativeAction;
-  /** The last confirmed add that went nowhere, because another keyword write of the campaign had started; `''` otherwise. */
-  notSentMessage: string;
 }
 
 /** The "Add as negative" action of one search terms row, from the negative-keyword request state. */
