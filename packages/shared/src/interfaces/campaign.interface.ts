@@ -5348,7 +5348,7 @@ export interface RedditDraftState {
   /** The target countries once the operator edited them (#7423), else `null`: unedited countries stay the brief's, out of the draft. */
   editedGeoTargets: string[] | null;
   delivery: RedditDeliveryDraft;
-  /** The comments, display URL and attribution window (#7477), kept whatever the capabilities say. */
+  /** The comments, display URL, attribution window (#7477) and traffic goal (#7560), kept whatever the capabilities say. */
   postOptions: RedditPostOptionsDraft;
   /** The third-party trackers (D14), kept whatever the capability says. */
   eventTrackers: RedditEventTracker[];
