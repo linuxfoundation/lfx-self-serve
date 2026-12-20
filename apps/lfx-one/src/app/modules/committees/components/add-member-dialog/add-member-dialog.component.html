@@ -127,7 +127,7 @@
               </div>
               <span class="text-sm text-gray-500 truncate">{{ result.email }}</span>
               @if (!result.lfAccount) {
-                <span class="text-xs text-gray-500" [attr.data-testid]="'add-member-result-unlinked-' + index">{{ unlinkedNote }}</span>
+                <span class="text-xs text-gray-500" [attr.data-testid]="'add-member-result-unlinked-' + index">{{ unlinkedNote() }}</span>
               }
             </div>
 

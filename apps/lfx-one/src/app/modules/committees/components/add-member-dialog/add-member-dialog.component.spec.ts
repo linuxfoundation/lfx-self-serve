@@ -569,6 +569,26 @@ describe('AddMemberDialogComponent search and LF account lookup (#7229)', () => 
     );
     expect(element.querySelector(`[data-testid="add-member-result-unlinked-${linkedIndex}"]`)).toBeNull();
   });
+
+  it('tells an invite-only member to invite an unlinked result by email, not add them', async () => {
+    const unlinked = row({ uid: 'member-4', email: 'grace@acme-motors.example', first_name: 'Grace', username: null });
+    const { fixture, search } = await setup({
+      committee: { uid: COMMITTEE_UID, name: 'Example Group', writer: false },
+      mode: 'invite',
+      groupRows: [unlinked],
+      render: true,
+    });
+
+    search('Grace');
+
+    const element: HTMLElement = fixture.nativeElement;
+    const rows = Array.from(element.querySelectorAll('[role="option"]'));
+    const unlinkedIndex = rows.findIndex((option) => option.textContent?.includes('grace@acme-motors.example'));
+    expect(unlinkedIndex).toBeGreaterThanOrEqual(0);
+    expect(element.querySelector(`[data-testid="add-member-result-unlinked-${unlinkedIndex}"]`)?.textContent?.trim()).toBe(
+      'Not linked to an LF account. Invite them by their account email to link it.'
+    );
+  });
 });
 
 describe('AddMemberDialogComponent account invite reconcile (#7277)', () => {

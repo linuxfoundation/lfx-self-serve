@@ -23,6 +23,9 @@ export const PEOPLE_SEARCH_UNLINKED_MARKER = 'Not linked to an LF account.';
 /** Marker plus remedy on an unlinked result row, for a picker that can add a person by email. */
 export const PEOPLE_SEARCH_UNLINKED_NOTE = `${PEOPLE_SEARCH_UNLINKED_MARKER} Add them by their account email to link it.`;
 
+/** Marker plus remedy on an unlinked result row, for a picker that can only invite a person by email. */
+export const PEOPLE_SEARCH_UNLINKED_INVITE_NOTE = `${PEOPLE_SEARCH_UNLINKED_MARKER} Invite them by their account email to link it.`;
+
 /** Lead of the no-results title; `formatPeopleSearchEmptyTitle` appends the quoted query. */
 export const PEOPLE_SEARCH_EMPTY_PREFIX = 'No one you can see matches';
 
