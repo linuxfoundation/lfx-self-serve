@@ -144,12 +144,17 @@ describe('toVoteAwaitingVotesSummary (#6223)', () => {
 
 describe('buildVoteManagerNextStep (#6223)', () => {
   const none = new Map<string, string>();
-  const noneClosed = new Set<string>();
+  const noneClosed = new Map<string, string>();
 
   it('shows closing soon first, summing turnout and missing voters', () => {
     const votes = [entry(), entry({ uid: 'b', name: 'Vote B', end_time: at(2 * DAY), responses: 6, invited: 19, not_responded: 13 })];
     expect(
-      buildVoteManagerNextStep({ summary: summary({ closing_soon_awaiting_votes: votes }), nowMs: NOW, extendedEndTimes: none, closedVoteUids: noneClosed })
+      buildVoteManagerNextStep({
+        summary: summary({ closing_soon_awaiting_votes: votes }),
+        nowMs: NOW,
+        extendedEndTimes: none,
+        closedVoteDeadlines: noneClosed,
+      })
     ).toEqual({
       kind: VOTE_NEXT_STEP_KIND.CLOSING_SOON,
       votes,
@@ -166,7 +171,7 @@ describe('buildVoteManagerNextStep (#6223)', () => {
       summary: summary({ closing_soon_awaiting_votes: [entry({ end_time: endTime })] }),
       nowMs: NOW,
       extendedEndTimes: none,
-      closedVoteUids: noneClosed,
+      closedVoteDeadlines: noneClosed,
     });
     expect(step?.kind).toBe(VOTE_NEXT_STEP_KIND.ALL_QUIET);
   });
@@ -176,7 +181,7 @@ describe('buildVoteManagerNextStep (#6223)', () => {
       summary: summary({ closing_soon_awaiting_votes: [entry(), entry({ uid: 'b', end_time: at(2 * DAY) })] }),
       nowMs: NOW,
       extendedEndTimes: new Map([['a', at(10 * DAY)]]),
-      closedVoteUids: noneClosed,
+      closedVoteDeadlines: noneClosed,
     });
     expect(step?.kind === VOTE_NEXT_STEP_KIND.CLOSING_SOON && step.votes.map((v) => v.uid)).toEqual(['b']);
   });
@@ -186,7 +191,7 @@ describe('buildVoteManagerNextStep (#6223)', () => {
       summary: summary({ closing_soon_awaiting_votes: [entry(), entry({ uid: 'b', end_time: at(DAY) })] }),
       nowMs: NOW,
       extendedEndTimes: new Map([['a', at(2 * DAY)]]),
-      closedVoteUids: noneClosed,
+      closedVoteDeadlines: noneClosed,
     });
     expect(step?.kind === VOTE_NEXT_STEP_KIND.CLOSING_SOON && step.votes.map((v) => [v.uid, v.end_time])).toEqual([
       ['b', at(DAY)],
@@ -195,7 +200,7 @@ describe('buildVoteManagerNextStep (#6223)', () => {
   });
 
   it('shows all quiet with the open count, turnout and next close time', () => {
-    expect(buildVoteManagerNextStep({ summary: summary(), nowMs: NOW, extendedEndTimes: none, closedVoteUids: noneClosed })).toEqual({
+    expect(buildVoteManagerNextStep({ summary: summary(), nowMs: NOW, extendedEndTimes: none, closedVoteDeadlines: noneClosed })).toEqual({
       kind: VOTE_NEXT_STEP_KIND.ALL_QUIET,
       openCount: 5,
       turnout: { responses: 29, invited: 50 },
@@ -211,7 +216,7 @@ describe('buildVoteManagerNextStep (#6223)', () => {
       summary: summary({ next_close_time: nextCloseTime }),
       nowMs: NOW,
       extendedEndTimes: none,
-      closedVoteUids: noneClosed,
+      closedVoteDeadlines: noneClosed,
     });
     expect(step?.kind === VOTE_NEXT_STEP_KIND.ALL_QUIET && step.nextCloseTime).toBeNull();
   });
@@ -221,7 +226,7 @@ describe('buildVoteManagerNextStep (#6223)', () => {
       summary: summary({ closing_soon_awaiting_votes: [entry(), entry({ uid: 'b', end_time: at(2 * DAY) })] }),
       nowMs: NOW,
       extendedEndTimes: none,
-      closedVoteUids: new Set(['a']),
+      closedVoteDeadlines: new Map([['a', at(7 * HOUR)]]),
     });
     expect(closingSoon?.kind === VOTE_NEXT_STEP_KIND.CLOSING_SOON && closingSoon.votes.map((v) => v.uid)).toEqual(['b']);
 
@@ -229,9 +234,35 @@ describe('buildVoteManagerNextStep (#6223)', () => {
       summary: summary({ active_votes: 2, closing_soon_awaiting_votes: [entry()], next_close_time: at(7 * HOUR) }),
       nowMs: NOW,
       extendedEndTimes: none,
-      closedVoteUids: new Set(['a']),
+      closedVoteDeadlines: new Map([['a', at(7 * HOUR)]]),
     });
-    expect(quiet).toEqual({ kind: VOTE_NEXT_STEP_KIND.ALL_QUIET, openCount: 1, turnout: { responses: 29, invited: 50 }, nextCloseTime: null });
+    // Its known counts leave the turnout with it: 29/50 less its 9/14.
+    expect(quiet).toEqual({ kind: VOTE_NEXT_STEP_KIND.ALL_QUIET, openCount: 1, turnout: { responses: 20, invited: 36 }, nextCloseTime: null });
+  });
+
+  it('reports the turnout of the votes it still counts after a listed vote is closed', () => {
+    const step = buildVoteManagerNextStep({
+      summary: summary({
+        active_votes: 2,
+        closing_soon_awaiting_votes: [entry({ responses: 10, invited: 100, not_responded: 90 })],
+        open_turnout: { responses: 20, invited: 110 },
+      }),
+      nowMs: NOW,
+      extendedEndTimes: none,
+      closedVoteDeadlines: new Map([['a', at(7 * HOUR)]]),
+    });
+    expect(step?.kind === VOTE_NEXT_STEP_KIND.ALL_QUIET && [step.openCount, getVoteTurnoutPercent(step.turnout)]).toEqual([1, 100]);
+  });
+
+  it('leaves out the next close while it is the deadline of a closed vote the summary does not list', () => {
+    const step = buildVoteManagerNextStep({
+      summary: summary({ next_close_time: at(5 * DAY) }),
+      nowMs: NOW,
+      extendedEndTimes: none,
+      closedVoteDeadlines: new Map([['unlisted', at(5 * DAY)]]),
+    });
+    // The open count stays the summary's: nothing says whether the index has already dropped an unlisted vote.
+    expect(step?.kind === VOTE_NEXT_STEP_KIND.ALL_QUIET && [step.openCount, step.nextCloseTime]).toEqual([5, null]);
   });
 
   it('shows no banner once the only open vote is closed here', () => {
@@ -239,7 +270,7 @@ describe('buildVoteManagerNextStep (#6223)', () => {
       summary: summary({ active_votes: 1, closing_soon_awaiting_votes: [entry()] }),
       nowMs: NOW,
       extendedEndTimes: none,
-      closedVoteUids: new Set(['a']),
+      closedVoteDeadlines: new Map([['a', at(7 * HOUR)]]),
     });
     expect(step).toBeNull();
   });
@@ -249,7 +280,7 @@ describe('buildVoteManagerNextStep (#6223)', () => {
       summary: summary({ closing_soon_awaiting_votes: [entry()], next_close_time: at(7 * HOUR) }),
       nowMs: NOW,
       extendedEndTimes: new Map([['a', at(10 * DAY)]]),
-      closedVoteUids: noneClosed,
+      closedVoteDeadlines: noneClosed,
     });
     expect(step?.kind === VOTE_NEXT_STEP_KIND.ALL_QUIET && step.nextCloseTime).toBeNull();
   });
@@ -259,20 +290,20 @@ describe('buildVoteManagerNextStep (#6223)', () => {
       summary: summary({ closing_soon_unknown_counts: 1 }),
       nowMs: NOW,
       extendedEndTimes: none,
-      closedVoteUids: noneClosed,
+      closedVoteDeadlines: noneClosed,
     });
     expect(quiet).toBeNull();
     const closingSoon = buildVoteManagerNextStep({
       summary: summary({ closing_soon_unknown_counts: 1, closing_soon_awaiting_votes: [entry()] }),
       nowMs: NOW,
       extendedEndTimes: none,
-      closedVoteUids: noneClosed,
+      closedVoteDeadlines: noneClosed,
     });
     expect(closingSoon?.kind).toBe(VOTE_NEXT_STEP_KIND.CLOSING_SOON);
   });
 
   it('shows no banner with no open votes', () => {
-    expect(buildVoteManagerNextStep({ summary: summary({ active_votes: 0 }), nowMs: NOW, extendedEndTimes: none, closedVoteUids: noneClosed })).toBeNull();
+    expect(buildVoteManagerNextStep({ summary: summary({ active_votes: 0 }), nowMs: NOW, extendedEndTimes: none, closedVoteDeadlines: noneClosed })).toBeNull();
   });
 });
 

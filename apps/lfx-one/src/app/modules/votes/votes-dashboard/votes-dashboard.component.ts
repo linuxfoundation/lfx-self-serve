@@ -195,8 +195,8 @@ export class VotesDashboardComponent {
   private readonly submittedVoteIds = signal<ReadonlySet<string>>(new Set());
   /** New deadlines of votes extended here (#6223), by uid, applied to the next-step banner until the votes summary agrees. */
   private readonly extendedEndTimes = signal<ReadonlyMap<string, string>>(new Map());
-  /** Votes closed here (#6223), dropped from the next-step banner even while the votes summary still lists them as open; a close is final. */
-  private readonly closedVoteUids = signal<ReadonlySet<string>>(new Set());
+  /** Indexed deadlines of votes closed here (#6223), by uid, dropped from the next-step banner even while the votes summary still counts them as open; a close is final. */
+  private readonly closedVoteDeadlines = signal<ReadonlyMap<string, string>>(new Map());
   /** The redesigned rows' table, always rendered behind `[hidden]`, which owns the reminder and extend dialogs the banner reuses. */
   private readonly votesTable = viewChild(VotesTableComponent);
 
@@ -482,7 +482,7 @@ export class VotesDashboardComponent {
   /** votes-table's voteClosed output: the shared refresh, plus refresh$ so the status-tab counts and paginator total
    *  (which fetch$ does not drive in the project and foundation lenses) are re-read. Keeps the current page. */
   protected onVoteClosed(vote?: Vote): void {
-    if (vote?.uid) this.closedVoteUids.update((uids) => new Set(uids).add(vote.uid));
+    if (vote?.uid) this.closedVoteDeadlines.update((deadlines) => new Map(deadlines).set(vote.uid, vote.end_time ?? ''));
     const scope = this.managementStatusCountsScope();
     // Keyed by the closed vote's own project, not the current selection: a close that finishes after an in-place
     // project switch belongs to the project it started in, whose count drain is the only one that can confirm it.
@@ -1379,7 +1379,12 @@ export class VotesDashboardComponent {
       if (this.managementSummaryError()) return { kind: VOTE_NEXT_STEP_KIND.SUMMARY_ERROR };
       const summary = this.managementSummary();
       return summary
-        ? buildVoteManagerNextStep({ summary, nowMs: this.listNowMs(), extendedEndTimes: this.extendedEndTimes(), closedVoteUids: this.closedVoteUids() })
+        ? buildVoteManagerNextStep({
+            summary,
+            nowMs: this.listNowMs(),
+            extendedEndTimes: this.extendedEndTimes(),
+            closedVoteDeadlines: this.closedVoteDeadlines(),
+          })
         : null;
     });
   }

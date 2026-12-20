@@ -193,8 +193,8 @@ export interface VoteManagerNextStepInput {
   nowMs: number;
   /** New deadlines of votes extended on this page, by uid, applied until the summary catches up */
   extendedEndTimes: ReadonlyMap<string, string>;
-  /** Votes closed on this page, dropped from the banner even while the summary still lists them as open */
-  closedVoteUids: ReadonlySet<string>;
+  /** Deadlines (as indexed) of votes closed on this page, by uid: dropped from the banner even while the summary still counts them as open */
+  closedVoteDeadlines: ReadonlyMap<string, string>;
 }
 
 /** Input of `buildVoteMeNextStep` (#6223); every list comes from the same scope as the tab counts. */
