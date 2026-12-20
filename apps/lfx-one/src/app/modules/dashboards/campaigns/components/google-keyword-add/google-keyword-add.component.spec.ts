@@ -131,6 +131,13 @@ describe('GoogleKeywordAddComponent', () => {
     expect(addGoogle).toHaveBeenCalledWith(expect.objectContaining({ entries: [{ text: 'ebpf', matchType: 'Phrase', cpcBid: 3 }] }));
   });
 
+  it('blocks the add on a bid that is not a number, rather than sending no bid', () => {
+    const component = create([]);
+    component.stage('ebpf');
+    component.setBid(0, '1e');
+    expect(component.exposedCanAdd()).toBe(false);
+  });
+
   it('sends no ad group unless one is picked, even when the report shows only one, leaving the choice to campaign-service', () => {
     const component = create([{ id: '10', name: 'Event' }]);
     component.stage('ebpf');

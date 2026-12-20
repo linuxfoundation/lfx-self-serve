@@ -86,6 +86,12 @@ export class CampaignKeywordTargetingService {
    * The Google campaigns (by Google id) with an add running, from every (project, brief) key: a pause or removal of their
    * keywords waits for it even after the open brief or the campaign list changes.
    */
+  /**
+   * How many Optimize keyword pauses and removals are running per Google campaign (by Google id). Kept here, not in the
+   * Optimize tab, because those requests outlive a tab switch (`take(1)`): a remounted **Add keywords** stays held (G28).
+   */
+  private readonly googleKeywordActionCounts = signal<Record<string, number>>({});
+  public readonly googleKeywordActionsRunning: Signal<Record<string, number>> = this.googleKeywordActionCounts.asReadonly();
   public readonly googleAddsPendingByPlatformId: Signal<Record<string, true>> = computed(() => {
     const out: Record<string, true> = {};
     for (const addition of Object.values(this.googleAddState())) {
@@ -235,6 +241,28 @@ export class CampaignKeywordTargetingService {
           });
         },
       });
+  }
+
+  /** Counts an Optimize keyword pause or removal once per Google campaign id it touches (one id per keyword sent). */
+  public holdGoogleKeywordAdd(googleCampaignIds: readonly string[]): void {
+    this.googleKeywordActionCounts.update((running) => {
+      const next = { ...running };
+      for (const id of googleCampaignIds) next[id] = (next[id] ?? 0) + 1;
+      return next;
+    });
+  }
+
+  /** Releases what {@link holdGoogleKeywordAdd} counted, when the request settles. */
+  public releaseGoogleKeywordAdd(googleCampaignIds: readonly string[]): void {
+    this.googleKeywordActionCounts.update((running) => {
+      const next = { ...running };
+      for (const id of googleCampaignIds) {
+        const left = (next[id] ?? 0) - 1;
+        if (left > 0) next[id] = left;
+        else delete next[id];
+      }
+      return next;
+    });
   }
 
   public setScope(projectSlug: string, briefId: string): void {
