@@ -4,7 +4,7 @@ description: How to create a project meeting in LFX Self Serve and choose its se
 audience: [all]
 product_area: Meetings
 tags: [meetings, schedule, create, recurring, zoom, recording, ai summary, agenda]
-last_updated: 2026-12-19
+last_updated: 2026-12-20
 intercom_collection: Meetings
 ---
 
@@ -37,7 +37,7 @@ A new meeting starts with nothing chosen for **Visibility** or **Join restrictio
 
 ### Date & schedule
 
-- **Start date** and **Start time** (required). The time must be in the future.
+- **Start date** and **Start time** (required). The time must be in the future and no more than 360 days ahead. Zoom deletes meetings that are not started for 12 months, so a new meeting can't be scheduled further out than that.
 - **Duration** (required): 15 min, 30 min, 45 min, 1 hour, 90 min, 2 hours, or **Custom** from 5 to 600 minutes.
 - **Timezone** (required).
 - **Early join**: how long before the start time guests can join: 10 min (the default), 15 min, 30 min, or 1 hour. This is useful for informal networking before the official start.
