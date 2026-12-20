@@ -179,6 +179,7 @@ import type {
   CampaignServiceSettingsReadback,
   KeywordTargetingRemovalsRequest,
   RedditKeywordAddRequest,
+  GoogleKeywordAddRequest,
   MetaAdSetStatusParams,
   MetaAdSetStatusRequest,
   MetaAdStatusParams,
@@ -1896,6 +1897,16 @@ export class CampaignService {
     request: RedditKeywordAddRequest
   ): Observable<CampaignServiceKeywordTargetingAdditions> {
     return this.http.post<CampaignServiceKeywordTargetingAdditions>(`/api/campaigns/${encodeURIComponent(campaignId)}/keyword-targeting/additions`, request, {
+      params: new HttpParams().set('project', projectSlug),
+    });
+  }
+
+  /**
+   * Add keywords to an ad group of a live Google Ads Search campaign (G28, #7543). POSITIONAL: `results[i]` answers
+   * `entries[i]`.
+   */
+  public addGoogleKeywords(projectSlug: string, campaignId: string, request: GoogleKeywordAddRequest): Observable<CampaignServiceKeywordTargetingAdditions> {
+    return this.http.post<CampaignServiceKeywordTargetingAdditions>(`/api/campaigns/${encodeURIComponent(campaignId)}/google-keywords/additions`, request, {
       params: new HttpParams().set('project', projectSlug),
     });
   }
