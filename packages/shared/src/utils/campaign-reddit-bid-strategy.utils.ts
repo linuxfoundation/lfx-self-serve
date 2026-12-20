@@ -180,32 +180,67 @@ function sendableManualAmount(amount: unknown): amount is number {
   return Number.isSafeInteger(scaled) && scaled / CAMPAIGN_BIDDING_MICRO_SCALE === amount;
 }
 
+/**
+ * `config`'s keys in the order campaign-service decodes them: it re-encodes the stored config with Go's `json.Marshal`
+ * (`marshalAny`), which sorts map keys by their bytes, so a later spelling of the same field wins in that order, not in
+ * the order the request sent them. Code point order is UTF-8 byte order.
+ */
+function goKeyOrder(config: Record<string, unknown>): string[] {
+  const points = (key: string): number[] => Array.from(key, (char) => char.codePointAt(0) ?? 0);
+  return Object.keys(config).sort((a, b) => {
+    const [x, y] = [points(a), points(b)];
+    for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i] - y[i];
+    return x.length - y.length;
+  });
+}
+
 /** The text `encoding/json` decodes into a Go string field: the last case-insensitive match holding text, else `''`. */
 function goStringField(config: Record<string, unknown>, name: string): string {
   let value = '';
-  for (const [key, entry] of Object.entries(config)) if (foldKey(key) === foldKey(name) && typeof entry === 'string') value = entry;
+  for (const key of goKeyOrder(config)) if (foldKey(key) === foldKey(name) && typeof config[key] === 'string') value = config[key] as string;
   return value;
 }
 
 /** Whether `encoding/json` leaves a Go pointer field set: the last case-insensitive match is anything but `null`. */
 function goPointerSet(config: Record<string, unknown>, name: string): boolean {
   let set = false;
-  for (const [key, entry] of Object.entries(config)) if (foldKey(key) === foldKey(name)) set = entry !== null && entry !== undefined;
+  for (const key of goKeyOrder(config)) if (foldKey(key) === foldKey(name)) set = config[key] !== null && config[key] !== undefined;
   return set;
+}
+
+/**
+ * The fields `encoding/json` leaves in a Go pointer-to-struct field, keyed by folded name, or `null` when it stays nil:
+ * every case-insensitive match in turn, a `null` clearing it and an object decoding its own keys over what is there.
+ */
+function goStructField(config: Record<string, unknown>, name: string): Record<string, unknown> | null {
+  let fields: Record<string, unknown> | null = null;
+  for (const key of goKeyOrder(config)) {
+    if (foldKey(key) !== foldKey(name)) continue;
+    const entry = config[key];
+    if (entry === null) fields = null;
+    else if (typeof entry === 'object' && !Array.isArray(entry)) {
+      const object = entry as Record<string, unknown>;
+      fields ??= {};
+      for (const inner of goKeyOrder(object)) fields[foldKey(inner)] = object[inner];
+    }
+  }
+  return fields;
 }
 
 /**
  * The create route's check of a manual bid's bid type (`redditBidPlan`, cs#943), or `null`. Only a `manual` bid whose
  * amount passes campaign-service's own amount checks (those are its 400) and that is not a max CPC on Traffic: refused
  * while this deployment cannot send a CPM or CPV15 bid (`enabled`), with campaign-service's own CPC-only sentence; then
- * without `adGroupBudgets`, on VIDEO_VIEW_6S or any other objective; then a CPM bid outside 3.50 to 100.
+ * without `adGroupBudgets`, on VIDEO_VIEW_6S or any other objective; then a CPM bid outside 3.50 to 100. Every field,
+ * `bidding`'s own included, is read as campaign-service decodes it: any letter case, the last spelling in Go's key order.
  */
 export function redditManualBidConfigRefusal(raw: unknown, enabled: boolean): RedditConfigRefusal | null {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const config = raw as Record<string, unknown>;
-  const bidding: unknown = config['bidding'];
-  if (bidding === null || typeof bidding !== 'object') return null;
-  const { strategy, bidAmount } = bidding as Record<string, unknown>;
+  const bidding = goStructField(config, 'bidding');
+  if (bidding === null) return null;
+  const strategy = bidding[foldKey('strategy')];
+  const bidAmount = bidding[foldKey('bidAmount')];
   if (strategy !== 'manual' || !sendableManualAmount(bidAmount)) return null;
   const objective = goStringField(config, 'objective');
   if (redditManualBidType(objective, '', false) === 'CPC') return null;
