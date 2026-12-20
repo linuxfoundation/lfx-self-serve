@@ -575,7 +575,8 @@ behind a confirmation. Turn campaign-service's flag on first and pass a paused s
 release carrying #950) and applies only while campaign-service owns the create. Off (the default),
 `POST /api/campaigns/:campaignId/reddit-ads/:adId/creative` answers 404 and the **Ad groups** panel offers no **Change
 creative**. On, with `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ENTITY_STATUS` also on, each ad read from Reddit offers it: a new
-image post with comments off and no display URL. Turn campaign-service's flag on first and pass a paused staging probe.
+image post with comments off and no display URL. A stored image instead of an image URL also needs
+`LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ASSETS`. Turn campaign-service's flag on first and pass a paused staging probe.
 
 `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CONVERSION_EVENT` is of the Bidding kind too (campaign-service with
 `REDDIT_CONVERSION_EVENT_ENABLED` on). Off (the default), the Implement tab hides the conversion event picker and the

@@ -1016,8 +1016,9 @@ export enum ServerFeatureFlag {
    * REQUIRES a campaign-service release carrying #950 DEPLOYED with `REDDIT_AD_CREATIVE_UPDATE_ENABLED` on, since
    * campaign-service answers every change with a 400 otherwise, and the panel itself, so
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ENTITY_STATUS` on too. Applies only while campaign-service owns the create
-   * (`cutoverOwnsCreate`). Off (the default), the route answers 404 and the action is hidden. A write lever only, so
-   * turning it off strands nothing. Same accepted values as the flags above.
+   * (`cutoverOwnsCreate`). Off (the default), the route answers 404 and the action is hidden. A stored image also needs
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ASSETS`; without it only an image URL is offered and `imageAssetId` is refused.
+   * A write lever only, so turning it off strands nothing. Same accepted values as the flags above.
    */
   CampaignServiceRedditAdCreativeUpdate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_CREATIVE_UPDATE',
 

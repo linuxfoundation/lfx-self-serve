@@ -1,14 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, DestroyRef, inject, input, output, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, input, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup } from '@angular/forms';
 import { ButtonComponent } from '@components/button/button.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
 import { SelectComponent } from '@components/select/select.component';
-import { REDDIT_CALL_TO_ACTIONS } from '@lfx-one/shared/constants';
-import { REDDIT_AD_CREATIVE_CLICK_URL_NOTE, REDDIT_AD_CREATIVE_POST_NOTE } from '@lfx-one/shared/constants/campaign-reddit-ad-creative.constants';
+import { REDDIT_CALL_TO_ACTIONS, REDDIT_AD_CREATIVE_CLICK_URL_NOTE, REDDIT_AD_CREATIVE_POST_NOTE } from '@lfx-one/shared/constants';
 import type {
   RedditAdCreativeAssetOption,
   RedditAdCreativeChange,
@@ -16,12 +15,7 @@ import type {
   RedditAdCreativeFieldErrors,
   RedditAdCreativeImageSource,
 } from '@lfx-one/shared/interfaces';
-import {
-  emptyRedditAdCreativeDraft,
-  redditAdCreativeAssetOptions,
-  redditAdCreativeChangeFromDraft,
-  redditAdCreativeDraftErrors,
-} from '@lfx-one/shared/utils/campaign-reddit-ad-creative.utils';
+import { emptyRedditAdCreativeDraft, redditAdCreativeAssetOptions, redditAdCreativeChangeFromDraft, redditAdCreativeDraftErrors } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
 
 /**
@@ -46,6 +40,11 @@ export class RedditAdCreativeFormComponent {
   public readonly adName = input.required<string>();
   /** Whether nothing may be submitted right now (another write on the row). */
   public readonly disabled = input(false);
+  /**
+   * Whether an image stored for the brief may be sent (`CampaignListResult.redditAssetUploadEnabled`): campaign-service
+   * refuses `image_asset_id` without its asset URL signing. Off, only an image URL is offered.
+   */
+  public readonly assetsEnabled = input(false);
 
   public readonly submitted = output<RedditAdCreativeChange>();
   public readonly cancelled = output<void>();
@@ -53,10 +52,14 @@ export class RedditAdCreativeFormComponent {
   protected readonly postNote = REDDIT_AD_CREATIVE_POST_NOTE;
   protected readonly clickUrlNote = REDDIT_AD_CREATIVE_CLICK_URL_NOTE;
   protected readonly callToActionOptions = REDDIT_CALL_TO_ACTIONS.map((label) => ({ label, value: label }));
-  protected readonly imageSourceOptions: { label: string; value: RedditAdCreativeImageSource }[] = [
-    { label: 'Image URL', value: 'url' },
-    { label: 'Stored image', value: 'asset' },
-  ];
+  protected readonly imageSourceOptions = computed<{ label: string; value: RedditAdCreativeImageSource }[]>(() =>
+    this.assetsEnabled()
+      ? [
+          { label: 'Image URL', value: 'url' },
+          { label: 'Stored image', value: 'asset' },
+        ]
+      : [{ label: 'Image URL', value: 'url' }]
+  );
 
   protected readonly form = new FormGroup({
     headline: new FormControl('', { nonNullable: true }),
@@ -74,7 +77,7 @@ export class RedditAdCreativeFormComponent {
   public constructor() {
     this.form.controls.imageSource.valueChanges.pipe(takeUntilDestroyed()).subscribe((source) => {
       this.imageSource.set(source);
-      if (source === 'asset' && (this.assetState() === 'idle' || this.assetState() === 'error')) {
+      if (source === 'asset' && this.assetsEnabled() && (this.assetState() === 'idle' || this.assetState() === 'error')) {
         this.loadAssets();
       }
     });

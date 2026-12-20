@@ -5,9 +5,7 @@ import type { CampaignLeverUnconfirmedOutcome } from '../interfaces/campaign-opt
 
 // Changing one Reddit ad's creative from Optimize (#7566), through campaign-service's `change-reddit-ad-creative`
 // (linuxfoundation/lfx-v2-campaign-service#950). Behind campaign-service's `REDDIT_AD_CREATIVE_UPDATE_ENABLED` and this
-// app's `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_CREATIVE_UPDATE`.
-//
-// Deep-imported, not re-exported from the constants barrel, like the other Reddit lever constants.
+// app's `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_CREATIVE_UPDATE`. Re-exported from the constants barrel.
 
 /** The longest image or destination URL campaign-service accepts (`MaxLength(2048)` in `design/brief.go`). */
 export const REDDIT_AD_CREATIVE_MAX_URL_LENGTH = 2048;

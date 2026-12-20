@@ -32,6 +32,7 @@ import {
   META_AD_SET_PAUSE_RECORD_UNCONFIRMED_MARKER,
   META_AD_SET_STATUS_UNCONFIRMED_OUTCOME,
   META_AD_STATUS_UNCONFIRMED_OUTCOME,
+  REDDIT_AD_CREATIVE_UNCONFIRMED_OUTCOME,
 } from '@lfx-one/shared/constants';
 import {
   GOOGLE_KEYWORD_ADD_OUTCOME_UNCONFIRMED,
@@ -81,7 +82,6 @@ import {
   REDDIT_ENTITY_PAUSE_RECORD_UNCONFIRMED_CODE,
   REDDIT_ENTITY_STATUS_UNCONFIRMED_OUTCOME,
 } from '@lfx-one/shared/constants/campaign-reddit-entity-status.constants';
-import { REDDIT_AD_CREATIVE_UNCONFIRMED_OUTCOME } from '@lfx-one/shared/constants/campaign-reddit-ad-creative.constants';
 import { withAdoptedMarker } from '@lfx-one/shared/utils/campaign-optimize.utils';
 import { toCampaignServiceRedditAdCreativeBody } from '@lfx-one/shared/utils/campaign-reddit-ad-creative.utils';
 import { redditEntityStatusPathSegment } from '@lfx-one/shared/utils/campaign-reddit-entity-status.utils';

@@ -20,7 +20,7 @@ import type {
   RedditEntityPanelRequest,
   RedditEntityRowOutcome,
 } from '@lfx-one/shared/interfaces';
-import { redditAdCreativeBlockedReason, redditAdCreativeOffered, redditAdCreativePanelRequest } from '@lfx-one/shared/utils/campaign-reddit-ad-creative.utils';
+import { redditAdCreativeBlockedReason, redditAdCreativeOffered, redditAdCreativePanelRequest } from '@lfx-one/shared/utils';
 import { redditEntityPanelRequest, redditEntityRequestStillCurrent, toRedditEntityRows } from '@lfx-one/shared/utils/campaign-reddit-entity-status.utils';
 import { CampaignService } from '@services/campaign.service';
 import { extractErrorMessage } from '@shared/utils/http-error.utils';
@@ -68,6 +68,8 @@ export class RedditEntitiesPanelComponent {
   public readonly reloadToken = input(0);
   /** Whether ads offer **Change creative** (`CampaignListResult.redditAdCreativeUpdateEnabled`, #7566). */
   public readonly creativeEnabled = input(false);
+  /** Whether that form may send an image stored for the brief (`CampaignListResult.redditAssetUploadEnabled`). */
+  public readonly creativeAssetsEnabled = input(false);
 
   public readonly closePanel = output<void>();
   /** A confirmed change, for the tab to send. */
@@ -124,12 +126,18 @@ export class RedditEntitiesPanelComponent {
     this.editingCreative.set(null);
   }
 
-  /** The form's valid change: asks for confirmation, like a status change; nothing is sent yet. */
+  /**
+   * The form's valid change: asks for confirmation, like a status change; nothing is sent yet. A re-read since the form
+   * opened may have withdrawn the action (the ad archived, the campaign's state changed): then the form closes unsent.
+   */
   protected askCreative(row: RedditEntityDisplayRow, change: RedditAdCreativeChange): void {
     if (this.locked()) {
       return;
     }
     this.editingCreative.set(null);
+    if (this.creativeBlockedReason() !== '' || !this.creativeAdIds().has(row.entity.id)) {
+      return;
+    }
     this.confirming.set(redditAdCreativePanelRequest(row, change));
   }
 
@@ -203,6 +211,11 @@ export class RedditEntitiesPanelComponent {
         }
         this.data.set(data);
         this.state.set('loaded');
+        // A creative form for an ad the new read no longer offers it on (archived, deleted, unread) is closed.
+        const editing = this.editingCreative();
+        if (editing !== null && !this.creativeAdIds().has(editing)) {
+          this.editingCreative.set(null);
+        }
       });
   }
 }

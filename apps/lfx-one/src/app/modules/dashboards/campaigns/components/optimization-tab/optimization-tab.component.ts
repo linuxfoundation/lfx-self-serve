@@ -154,6 +154,9 @@ import {
   metaAdSetDirectionAllowed,
   monitorAccountPickerOptions,
   monitorAccountPickerSelection,
+  redditAdCreativeAllowed,
+  redditAdCreativeFailureOutcome,
+  redditAdCreativeSuccessOutcome,
 } from '@lfx-one/shared/utils';
 import { googleKeywordAddAdGroups, googleKeywordAddOfferedFor } from '@lfx-one/shared/utils/campaign-google-keyword-add.utils';
 import { REDDIT_ENTITIES_BLOCKED_STALE_REASON } from '@lfx-one/shared/constants/campaign-reddit-entity-status.constants';
@@ -168,11 +171,6 @@ import {
   redditEntitySuccessOutcome,
   redditEntityValidatorAfter,
 } from '@lfx-one/shared/utils/campaign-reddit-entity-status.utils';
-import {
-  redditAdCreativeAllowed,
-  redditAdCreativeFailureOutcome,
-  redditAdCreativeSuccessOutcome,
-} from '@lfx-one/shared/utils/campaign-reddit-ad-creative.utils';
 import { AdsCurrencyPipe, AdsPctPipe, EventLabelPipe, PacingClassPipe, PriorityClassPipe, QualityScoreClassPipe } from '@pipes/campaign-optimization.pipe';
 import { metaAdFailureOutcome, metaAdSetFailureOutcome, metaAdSetWriteLeftValidatorKnown } from '@shared/utils/campaign-ad-set-error.utils';
 import { campaignBidFailureOutcome } from '@shared/utils/campaign-bid-error.utils';
@@ -375,6 +373,8 @@ export class OptimizationTabComponent implements OnInit {
    * BFF answers 404 for the change while its flag is off.
    */
   public readonly redditAdCreativeUpdateEnabled = input(false);
+  /** Whether that change may use an image stored for the brief (`CampaignListResult.redditAssetUploadEnabled`). */
+  public readonly redditAssetUploadEnabled = input(false);
   /**
    * Whether Reddit rows offer **Change targeting** (`CampaignListResult.redditTargetingUpdateEnabled`, #7525): the BFF
    * answers 404 for a Reddit targeting read or change while its flag is off. Independent of `linkedInTargetingEnabled`.

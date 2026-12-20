@@ -45,6 +45,7 @@ import {
   META_AD_STATUS_UNCONFIRMED_CODE,
   REDDIT_KEYWORD_ADD_OUTCOME_UNCONFIRMED,
   REDDIT_KEYWORD_ADD_UNCONFIRMED_CODE,
+  REDDIT_AD_CREATIVE_UNCONFIRMED_CODE,
 } from '@lfx-one/shared/constants';
 import { GOOGLE_KEYWORD_ADD_OUTCOME_UNCONFIRMED, GOOGLE_KEYWORD_ADD_UNCONFIRMED_CODE } from '@lfx-one/shared/constants/campaign-google-keyword-add.constants';
 import {
@@ -52,7 +53,6 @@ import {
   REDDIT_ENTITY_PAUSE_RECORD_UNCONFIRMED_CODE,
   REDDIT_ENTITY_STATUS_UNCONFIRMED_CODE,
 } from '@lfx-one/shared/constants/campaign-reddit-entity-status.constants';
-import { REDDIT_AD_CREATIVE_UNCONFIRMED_CODE } from '@lfx-one/shared/constants/campaign-reddit-ad-creative.constants';
 import type { Request } from 'express';
 
 import { MicroserviceError } from '../errors/microservice.error';
@@ -579,6 +579,7 @@ describe('CampaignOptimizeService.changeRedditAdCreative', () => {
       'UPSTREAM',
     ],
     ['an invalid creative', upstreamError(400, 'the headline is too long — nothing was changed'), 'UPSTREAM'],
+    ['a forbidden write', upstreamError(403, 'not allowed to change this campaign'), 'UPSTREAM'],
   ])('classifies %s', async (_label, raw, code) => {
     proxyRequestWithResponse.mockRejectedValueOnce(raw);
     const caught = (await new CampaignOptimizeService().changeRedditAdCreative(req, args).catch((e: unknown) => e)) as MicroserviceError;

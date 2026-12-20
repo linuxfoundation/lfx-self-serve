@@ -845,6 +845,7 @@
                   [outcome]="redditEntityOutcome()[row.campaign.id] ?? null"
                   [reloadToken]="redditEntitiesReload()[row.campaign.id] ?? 0"
                   [creativeEnabled]="redditAdCreativeUpdateEnabled()"
+                  [creativeAssetsEnabled]="redditAssetUploadEnabled()"
                   (changeRequested)="changeRedditEntityStatus(row, $event)"
                   (closePanel)="cancelRedditEntitiesPanel(row.campaign.id)" />
               }

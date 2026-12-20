@@ -3,7 +3,7 @@
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { REDDIT_AD_CREATIVE_FIELD_MESSAGES, REDDIT_AD_CREATIVE_POST_NOTE } from '@lfx-one/shared/constants/campaign-reddit-ad-creative.constants';
+import { REDDIT_AD_CREATIVE_FIELD_MESSAGES, REDDIT_AD_CREATIVE_POST_NOTE } from '@lfx-one/shared/constants';
 import type { RedditAdCreativeChange } from '@lfx-one/shared/interfaces';
 import { CampaignService } from '@services/campaign.service';
 import { of } from 'rxjs';
@@ -55,9 +55,14 @@ describe('RedditAdCreativeFormComponent', () => {
     expect(emitted).toEqual([{ headline: 'Register now', callToAction: 'Learn More', imageUrl: 'https://events.example.org/b.png' }]);
   });
 
-  it("reads the brief's stored images only when that source is chosen, and sends the one picked", () => {
+  it('offers stored images only when the deployment allows them, reads them only when that source is chosen, and sends the one picked', () => {
     const emitted: RedditAdCreativeChange[] = [];
     fixture.componentInstance.submitted.subscribe((change) => emitted.push(change));
+    expect(fixture.componentInstance['imageSourceOptions']().map((option) => option.value)).toEqual(['url']);
+
+    fixture.componentRef.setInput('assetsEnabled', true);
+    fixture.detectChanges();
+    expect(fixture.componentInstance['imageSourceOptions']().map((option) => option.value)).toEqual(['url', 'asset']);
     expect(listCreativeAssets).not.toHaveBeenCalled();
 
     fixture.componentInstance['form'].patchValue({ headline: 'Hi', imageSource: 'asset' });

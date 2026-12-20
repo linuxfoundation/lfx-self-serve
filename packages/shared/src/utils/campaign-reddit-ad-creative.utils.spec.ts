@@ -85,11 +85,17 @@ describe('redditAdCreativeDraftErrors', () => {
     ['no image URL', { imageUrl: '' }, { imageUrl: REDDIT_AD_CREATIVE_FIELD_MESSAGES.imageUrlRequired }],
     ['a relative image URL', { imageUrl: '/banner.png' }, { imageUrl: REDDIT_AD_CREATIVE_FIELD_MESSAGES.imageUrlInvalid }],
     ['an ftp image URL', { imageUrl: 'ftp://example.org/a.png' }, { imageUrl: REDDIT_AD_CREATIVE_FIELD_MESSAGES.imageUrlInvalid }],
+    ['an image URL without the // after the scheme', { imageUrl: 'https:example.org/a.png' }, { imageUrl: REDDIT_AD_CREATIVE_FIELD_MESSAGES.imageUrlInvalid }],
     ['credentials in the image URL', { imageUrl: 'https://u:p@example.org/a.png' }, { imageUrl: REDDIT_AD_CREATIVE_FIELD_MESSAGES.imageUrlInvalid }],
     ['a 2049-character image URL', { imageUrl: `https://example.org/${'a'.repeat(2029)}` }, { imageUrl: REDDIT_AD_CREATIVE_FIELD_MESSAGES.urlTooLong }],
     ['no stored image picked', { imageSource: 'asset', imageAssetId: '' }, { imageAssetId: REDDIT_AD_CREATIVE_FIELD_MESSAGES.imageAssetRequired }],
     ['a valid destination', { clickUrl: 'https://events.example.org/register?utm_source=reddit' }, {}],
     ['a bad destination', { clickUrl: 'events.example.org' }, { clickUrl: REDDIT_AD_CREATIVE_FIELD_MESSAGES.clickUrlInvalid }],
+    [
+      'a destination with a malformed query',
+      { clickUrl: 'https://events.example.org/?t=%zz' },
+      { clickUrl: REDDIT_AD_CREATIVE_FIELD_MESSAGES.clickUrlInvalid },
+    ],
   ])('%s', (_name, overrides, expected) => {
     expect(redditAdCreativeDraftErrors(draft(overrides))).toEqual(expected);
   });

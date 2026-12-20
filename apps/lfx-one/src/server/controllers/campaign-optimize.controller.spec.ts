@@ -625,6 +625,8 @@ describe('CampaignOptimizeController Reddit ad creative (#7566)', () => {
     ['etag', params, { ...body, etag: '' }],
     ['etag', params, { ...body, etag: '"7"\r\nX-Injected: y' }],
     ['briefId', params, { ...body, briefId: 'b-1' }],
+    // The Reddit assets flag is off in flagsOn, so a stored image is refused.
+    ['imageAssetId', params, { briefId: BRIEF, etag: '"7"', headline: 'Hi', imageAssetId: '0b7f6a7e-2c43-4a8e-9a3e-5c1d7f9b2e11' }],
   ])('refuses a bad %s before any round trip', async (field, p, b) => {
     flagsOn();
     await controller.changeRedditAdCreative(buildReq({ params: p, body: b }), res, next);

@@ -31,8 +31,7 @@ import type {
 import { codePointLength, isUuid } from './string.utils';
 
 // Rules for changing one Reddit ad's creative from Optimize (#7566), mirroring campaign-service's
-// `change-reddit-ad-creative` (linuxfoundation/lfx-v2-campaign-service#950). Deep-imported, like the Reddit entity
-// status rules, so they stay out of the initial bundle.
+// `change-reddit-ad-creative` (linuxfoundation/lfx-v2-campaign-service#950). Re-exported from the utils barrel.
 
 /** An empty form: the default call to action, an image URL, and the ad's destination kept. */
 export function emptyRedditAdCreativeDraft(): RedditAdCreativeDraft {
@@ -60,8 +59,16 @@ export function redditAdCreativeBlockedReason(eligibility: RedditEntityCampaignE
   return redditAdCreativeAllowed(eligibility) ? '' : eligibility.reason;
 }
 
-/** Whether `value` is an absolute http(s) URL with a host and no embedded user name or password. */
+/**
+ * Whether `value` is an absolute http(s) URL with a host and no embedded user name or password, as campaign-service's
+ * `validateImageURL` / `validateRegistrationURL` accept it. The raw text must start with `http://` or `https://`: the
+ * WHATWG parser also accepts forms Go's `url.Parse` leaves host-less (`https:example.org`, `https:\\example.org`), and
+ * the value is sent as typed.
+ */
 export function isRedditAdCreativeUrl(value: string): boolean {
+  if (!/^https?:\/\//i.test(value)) {
+    return false;
+  }
   let parsed: URL;
   try {
     parsed = new URL(value);
@@ -103,7 +110,9 @@ export function redditAdCreativeDraftErrors(draft: RedditAdCreativeDraft): Reddi
   }
   const clickUrl = draft.clickUrl.trim();
   if (clickUrl !== '') {
-    const clickError = urlFieldError(clickUrl, REDDIT_AD_CREATIVE_FIELD_MESSAGES.clickUrlInvalid);
+    const clickError =
+      urlFieldError(clickUrl, REDDIT_AD_CREATIVE_FIELD_MESSAGES.clickUrlInvalid) ??
+      (hasWellFormedQuery(clickUrl) ? null : REDDIT_AD_CREATIVE_FIELD_MESSAGES.clickUrlInvalid);
     if (clickError !== null) {
       errors.clickUrl = clickError;
     }
@@ -282,6 +291,22 @@ export function redditAdCreativeFailureOutcome(failure: {
     return { state: 'failed', message: REDDIT_AD_CREATIVE_MESSAGES.forbidden };
   }
   return { state: 'failed', message: message === null ? REDDIT_AD_CREATIVE_MESSAGES.failedFallback : sentence(message) };
+}
+
+/** Whether every `&`-separated pair of the URL's query decodes, as Go's `url.ParseQuery` requires of a click URL. */
+function hasWellFormedQuery(value: string): boolean {
+  const start = value.indexOf('?');
+  if (start === -1) {
+    return true;
+  }
+  const end = value.indexOf('#', start);
+  const query = value.slice(start + 1, end === -1 ? undefined : end);
+  try {
+    query.split('&').forEach((pair) => decodeURIComponent(pair.replace(/\+/g, ' ')));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function urlFieldError(value: string, invalid: string): string | null {

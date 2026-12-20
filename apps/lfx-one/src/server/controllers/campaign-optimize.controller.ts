@@ -51,7 +51,12 @@ import { InvalidRequestError, ResourceNotFoundError, ServiceValidationError } fr
 import { isServerFeatureEnabled, ServerFeatureFlag } from '../helpers/server-feature-flag.helper';
 import { toRedditKeywordMetricsResponse } from '../services/campaign-insights-mapper';
 import { CampaignOptimizeService } from '../services/campaign-optimize.service';
-import { canChangeRedditAdCreative, canChangeRedditEntityStatus, isCampaignServiceJobId } from '../services/campaign-service.service';
+import {
+  canChangeRedditAdCreative,
+  canChangeRedditEntityStatus,
+  canUseRedditCreativeAssets,
+  isCampaignServiceJobId,
+} from '../services/campaign-service.service';
 import { logger } from '../services/logger.service';
 
 /**
@@ -486,8 +491,8 @@ export class CampaignOptimizeController {
    * `POST /api/campaigns/:campaignId/reddit-ads/:adId/creative?project=` with `{ briefId, etag, headline, callToAction,
    * imageUrl | imageAssetId, clickUrl? }` (#7566): point ONE Reddit ad at a new image post (campaign-service's
    * `change-reddit-ad-creative`, linuxfoundation/lfx-v2-campaign-service#950). The etag is the campaign row's validator
-   * and goes upstream as `If-Match`. Every field is checked by `parseRedditAdCreativeChange`, campaign-service's own rules,
-   * before anything is sent. Behind `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_CREATIVE_UPDATE` (404 while off). The headline
+   * and goes upstream as `If-Match`. Every field is checked by `parseRedditAdCreativeChange`, which mirrors
+   * campaign-service's rules, before anything is sent; a stored image also needs `canUseRedditCreativeAssets`. Behind `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_CREATIVE_UPDATE` (404 while off). The headline
    * and URLs are never logged.
    */
   public async changeRedditAdCreative(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -512,6 +517,11 @@ export class CampaignOptimizeController {
     const parsed = parseRedditAdCreativeChange(body);
     if ('field' in parsed) {
       next(fieldError(parsed.field, parsed.message, operation, req));
+      return;
+    }
+    // A stored image needs campaign-service's asset URL signing, as on create: refused here rather than by its 400.
+    if (parsed.change.imageAssetId !== undefined && !canUseRedditCreativeAssets()) {
+      next(fieldError('imageAssetId', 'Stored images are not available for Reddit on this deployment; use an image URL', operation, req));
       return;
     }
     const projectSlug = readProject(req);

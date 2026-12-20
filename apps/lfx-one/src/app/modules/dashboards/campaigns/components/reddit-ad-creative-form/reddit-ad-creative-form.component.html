@@ -43,7 +43,7 @@
     <lfx-select
       [form]="form"
       control="imageSource"
-      [options]="imageSourceOptions"
+      [options]="imageSourceOptions()"
       [ariaLabelledBy]="'reddit-ad-creative-source-label-' + adId()"
       styleClass="w-full"
       dataTest="reddit-ad-creative-image-source" />
