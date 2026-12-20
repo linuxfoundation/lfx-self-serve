@@ -118,6 +118,7 @@ describe('the create route (redditCreateConfigRefusal)', () => {
     allowComments: false,
     displayUrl: false,
     attributionWindow: false,
+    trafficGoal: false,
     eventTrackers: false,
     excludedSubCountryGeo: false,
     negativeKeywords: false,

@@ -25,6 +25,7 @@ const OFF: RedditCreateConfigCapabilities = {
   allowComments: false,
   displayUrl: false,
   attributionWindow: false,
+  trafficGoal: false,
   eventTrackers: false,
   excludedSubCountryGeo: false,
   negativeKeywords: false,
@@ -50,6 +51,7 @@ const ON: RedditCreateConfigCapabilities = {
   allowComments: true,
   displayUrl: true,
   attributionWindow: true,
+  trafficGoal: true,
   eventTrackers: true,
   excludedSubCountryGeo: true,
   negativeKeywords: true,
@@ -77,6 +79,7 @@ const HELD: [string, Record<string, unknown>, string][] = [
   ['comments on the post (#7477)', { allowComments: true }, 'redditConfig.allowComments'],
   ['a display URL', { displayUrl: 'https://events.example.org' }, 'redditConfig.displayUrl'],
   ['an attribution window', { attributionWindow: 'SEVEN_DAY_CLICKS' }, 'redditConfig.attributionWindow'],
+  ['a traffic goal (#7560)', { objective: 'traffic', trafficGoal: 'LANDING_PAGE_VISIT' }, 'redditConfig.trafficGoal'],
   ['a third-party tracker (D14)', { eventTrackers: [{ type: 'CLICK', url: 'https://t.example.org' }] }, 'redditConfig.eventTrackers'],
   ['a negative keyword (cs#901)', { keywords: ['kubernetes'], negativeKeywords: [{ text: 'jobs', matchType: 'Broad' }] }, 'redditConfig.negativeKeywords'],
   ['per-ad-group budgets (cs#902)', { budgetUsd: 50, adGroupBudgets: { adGroup: 50 } }, 'redditConfig.adGroupBudgets'],
@@ -120,6 +123,13 @@ describe('redditCreateConfigRefusal', () => {
       { attributionWindow: 'SEVEN_DAY_CLICKS', displayUrl: 'https://e.example.org' },
       'redditConfig.attributionWindow',
     ],
+    // #7560: the traffic goal right after the attribution window, before the display URL.
+    [
+      'an attribution window before a traffic goal',
+      { attributionWindow: 'SEVEN_DAY_CLICKS', trafficGoal: 'LANDING_PAGE_VISIT' },
+      'redditConfig.attributionWindow',
+    ],
+    ['a traffic goal before a display URL', { objective: 'traffic', trafficGoal: 'NOPE', displayUrl: 'https://e.example.org' }, 'redditConfig.trafficGoal'],
     [
       'a display URL before trackers',
       { displayUrl: 'https://e.example.org', eventTrackers: [{ type: 'CLICK', url: 'https://t.example.org' }] },

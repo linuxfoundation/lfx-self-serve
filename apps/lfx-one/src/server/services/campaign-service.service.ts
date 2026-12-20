@@ -984,6 +984,14 @@ export function canSetRedditAttributionWindow(): boolean {
 }
 
 /**
+ * Whether a Reddit traffic create may carry `trafficGoal` (#7560, campaign-service #942): the campaign-service create path
+ * AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TRAFFIC_GOAL`, which follows campaign-service's `REDDIT_TRAFFIC_GOAL_ENABLED`.
+ */
+export function canSetRedditTrafficGoal(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditTrafficGoal);
+}
+
+/**
  * Whether a Reddit create may carry `eventTrackers` (D14, campaign-service #861): the campaign-service create path AND
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_EVENT_TRACKERS`, which follows campaign-service's `REDDIT_EVENT_TRACKERS_ENABLED`.
  */
@@ -1822,6 +1830,7 @@ export class CampaignServiceClient {
         redditAllowCommentsEnabled: canSetRedditAllowComments(),
         redditDisplayUrlEnabled: canSetRedditDisplayUrl(),
         redditAttributionWindowEnabled: canSetRedditAttributionWindow(),
+        redditTrafficGoalEnabled: canSetRedditTrafficGoal(),
         redditEventTrackersEnabled: canSetRedditEventTrackers(),
         redditExcludedSubCountryGeoEnabled: canSetRedditSubCountryExclusions(),
         redditNegativeKeywordsAtCreateEnabled: canSetRedditNegativeKeywordsAtCreate(),
@@ -1962,6 +1971,7 @@ export class CampaignServiceClient {
       redditAllowCommentsEnabled: canSetRedditAllowComments(),
       redditDisplayUrlEnabled: canSetRedditDisplayUrl(),
       redditAttributionWindowEnabled: canSetRedditAttributionWindow(),
+      redditTrafficGoalEnabled: canSetRedditTrafficGoal(),
       redditEventTrackersEnabled: canSetRedditEventTrackers(),
       redditExcludedSubCountryGeoEnabled: canSetRedditSubCountryExclusions(),
       redditNegativeKeywordsAtCreateEnabled: canSetRedditNegativeKeywordsAtCreate(),

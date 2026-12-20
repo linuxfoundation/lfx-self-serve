@@ -104,6 +104,7 @@ import type {
   RedditCustomAudienceListView,
   RedditDeliveryDraft,
   RedditAttributionWindow,
+  RedditTrafficGoal,
   RedditEventTrackerType,
   RedditAdGroupBudgetsDraft,
   RedditPostOptionsDraft,
@@ -6133,16 +6134,28 @@ export const REDDIT_ATTRIBUTION_WINDOW_LABELS: Readonly<Record<RedditAttribution
   SEVEN_DAY_CLICKS_ONE_DAY_VIEW: '7 days after a click, 1 day after a view',
   SEVEN_DAY_CLICKS: '7 days after a click only',
 };
+/**
+ * The optimization goals a Reddit traffic create may choose (#7560, linuxfoundation/lfx-v2-campaign-service#942), as
+ * campaign-service's `reddit.TrafficGoals` lists them: the first is the traffic objective's default.
+ */
+export const REDDIT_TRAFFIC_GOALS = ['CLICKS', 'LANDING_PAGE_VISIT'] as const;
+/** What the Implement tab calls each Reddit traffic goal (#7560). */
+export const REDDIT_TRAFFIC_GOAL_LABELS: Readonly<Record<RedditTrafficGoal, string>> = {
+  CLICKS: 'Clicks',
+  LANDING_PAGE_VISIT: 'Landing-page visits',
+};
 /** Campaign-service's longest Reddit display URL, in characters (`reddit.MaxDisplayURLRunes`, #7477). */
 export const REDDIT_DISPLAY_URL_MAX_LENGTH = 2048;
 /**
- * The Reddit post options a fresh form starts from (#7477): comments off, no display URL and Reddit's default attribution
- * window, which is what campaign-service sends when a create carries none of them.
+ * The Reddit post options a fresh form starts from (#7477, #7560): comments off, no display URL, Reddit's default
+ * attribution window and the traffic objective's default goal, which is what campaign-service sends when a create carries
+ * none of them.
  */
 export const DEFAULT_REDDIT_POST_OPTIONS: Readonly<RedditPostOptionsDraft> = {
   allowComments: false,
   displayUrl: '',
   attributionWindow: 'SEVEN_DAY_CLICKS_ONE_DAY_VIEW',
+  trafficGoal: 'CLICKS',
 };
 /** When a Reddit third-party tracker is called (D14), campaign-service's `reddit.EventTrackerTypes`. */
 export const REDDIT_EVENT_TRACKER_TYPES = ['CLICK', 'VIEW'] as const;

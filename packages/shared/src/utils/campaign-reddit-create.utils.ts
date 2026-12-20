@@ -12,7 +12,12 @@ import { redditAdGroupBudgetsRefusal } from './campaign-reddit-adgroup-budgets.u
 import { redditEventTrackersRefusal } from './campaign-reddit-event-trackers.utils';
 import { redditNegativeKeywordsRefusal, redditNegativeKeywordsShapeRefusal } from './campaign-reddit-negative-keywords.utils';
 import { redditSpendCapRefusal } from './campaign-reddit-spend-cap.utils';
-import { redditAllowCommentsRefusal, redditAttributionWindowRefusal, redditDisplayUrlRefusal } from './campaign-reddit-post-options.utils';
+import {
+  redditAllowCommentsRefusal,
+  redditAttributionWindowRefusal,
+  redditDisplayUrlRefusal,
+  redditTrafficGoalRefusal,
+} from './campaign-reddit-post-options.utils';
 import { redditExcludedSubCountryGeoRefusal } from './campaign-reddit-subcountry-exclusions.utils';
 import { redditSubCountryGeoRefusal } from './campaign-reddit-subcountry-geo.utils';
 import { redditTargetingExclusionsRefusal } from './campaign-reddit-targeting-exclusions.utils';
@@ -73,8 +78,9 @@ function redditConversionPixelRefusal(raw: unknown, enabled: boolean): RedditCon
  * and per-campaign pixel checks): each feature refused, never dropped, while this deployment cannot send it, and held to
  * campaign-service's rules, in its PreflightCreate order (internal/dispatch/reddit_asset.go): the bidding gate and the
  * negative keywords' shape (cs#901) among the raw shape checks; then bidding's target cost or cost cap, the conversion
- * event, the attribution window and display URL (#7477), the third-party trackers (D14), custom audiences, exclusions,
- * sub-country geo and its exclusions (D12), the negative keywords' rules (cs#901), placements, comments (#7477),
+ * event, the attribution window (#7477), the traffic goal (#7560), the display URL (#7477), the third-party trackers
+ * (D14), custom audiences, exclusions, sub-country geo and its exclusions (D12), the negative keywords' rules (cs#901),
+ * placements, comments (#7477),
  * gender/languages/dayparting, budget type, the per-ad-group budgets and spend cap (cs#902), video, carousel, uploaded
  * image, and one ad per variant. The pixel comes last: campaign-service does not pre-check it. The first refusal wins.
  * The older features each check their own shape where their rules run, not in campaign-service's shape pass, so a create
@@ -92,6 +98,7 @@ export function redditCreateConfigRefusal(platforms: readonly unknown[], raw: un
     redditBidStrategyConfigRefusal(raw, can.bidStrategies) ??
     redditConversionEventRefusal(raw, can.conversionEvent) ??
     redditAttributionWindowRefusal(raw, can.attributionWindow) ??
+    redditTrafficGoalRefusal(raw, can.trafficGoal) ??
     redditDisplayUrlRefusal(raw, can.displayUrl) ??
     redditEventTrackersRefusal(raw, can.eventTrackers) ??
     redditCustomAudiencesRefusal(raw, can.customAudiences) ??

@@ -603,6 +603,18 @@ export enum ServerFeatureFlag {
   CampaignServiceRedditAttributionWindow = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ATTRIBUTION_WINDOW',
 
   /**
+   * Reddit traffic goal (#7560, linuxfoundation/lfx-v2-campaign-service#942): accept `redditConfig.trafficGoal` (`CLICKS`
+   * or `LANDING_PAGE_VISIT`, a traffic campaign's optimization goal) on a traffic create.
+   *
+   * CAPABILITY flag of the Bidding kind: REQUIRES campaign-service DEPLOYED with `REDDIT_TRAFFIC_GOAL_ENABLED` on, since
+   * campaign-service refuses the field with a 400 otherwise, and is only meaningful on the campaign-service create path
+   * (`cutoverOwnsCreate`): the legacy creator ignores it. Off (the default), the create route refuses the field with a
+   * 400, never dropping it. A request field only, so flipping it back strands nothing. Same accepted values as the flags
+   * above.
+   */
+  CampaignServiceRedditTrafficGoal = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TRAFFIC_GOAL',
+
+  /**
    * Reddit third-party trackers (D14, linuxfoundation/lfx-v2-campaign-service#861) and region, city and DMA exclusions (D12,
    * #865): accept `redditConfig.eventTrackers` and `redditConfig.excludedSubCountryGeoTargets`, one flag each.
    *

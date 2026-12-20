@@ -1486,11 +1486,14 @@ export class ImplementationTabComponent implements OnInit {
   public readonly redditAllowCommentsEnabled = input<boolean | null>(null);
   public readonly redditDisplayUrlEnabled = input<boolean | null>(null);
   public readonly redditAttributionWindowEnabled = input<boolean | null>(null);
-  /** All three, as the post option rules read them: only an explicit yes counts. */
+  /** Whether a Reddit traffic create may carry a traffic goal (`CampaignListResult.redditTrafficGoalEnabled`, #7560); `null` as above. */
+  public readonly redditTrafficGoalEnabled = input<boolean | null>(null);
+  /** All four, as the post option rules read them: only an explicit yes counts. */
   protected readonly redditPostOptionsCapabilities = computed<RedditPostOptionsCapabilities>(() => ({
     allowComments: this.redditAllowCommentsEnabled(),
     displayUrl: this.redditDisplayUrlEnabled(),
     attributionWindow: this.redditAttributionWindowEnabled(),
+    trafficGoal: this.redditTrafficGoalEnabled(),
   }));
   /**
    * Whether a Reddit create may carry third-party trackers (`CampaignListResult.redditEventTrackersEnabled`, D14) and

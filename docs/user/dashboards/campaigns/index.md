@@ -56,11 +56,12 @@ While the page checks whether these settings can be sent, **Create Campaign** wa
 
 Where your deployment supports Reddit target cost and cost cap, the Reddit section has a **Target cost or cost cap** list under **Bidding** while bidding is **Automatic** and the objective is **Awareness**, **Traffic** or **Conversions**. It starts on **No target**, which leaves Reddit to bid as the **Bidding** choice says. Choose **Target cost** to have Reddit aim for an average cost per result, or **Cost cap** to get as many results as it can without paying more than that per result, then enter the amount in the ad account's currency, for example `2.50`. The amount must be above zero and at most 1,000,000, with up to six decimal places; it is never rounded. A target cost or cost cap stays on screen, and **Create Campaign** stays unavailable with the reason, while bidding is **Manual**, the objective is **Video Views**, the amount is missing or out of range, or your deployment cannot send it: fix that, or choose **No target**. It is saved with the draft.
 
-Where each is turned on, the Reddit section also has three optional settings, applied when the campaign is created. A setting that is not turned on is not shown, and the campaign uses Reddit's default for it:
+Where each is turned on, the Reddit section also has four optional settings, applied when the campaign is created. A setting that is not turned on is not shown, and the campaign uses Reddit's default for it:
 
 - **Allow comments on the ad's post**: off by default, so people can't comment on the post LFX creates for the ad. Not shown when you enter a post URL, since that post is not changed.
 - **Display URL**: the address Reddit shows on the ad in place of the registration URL. It must be a full `https://` (or `http://`) address on the registration URL's domain, such as `https://events.example.org` for a registration page on that site; otherwise **Create Campaign** stays unavailable and the field says why. Not shown when you enter a post URL.
 - **Attribution window**: for the **Conversions** objective only, which conversions Reddit counts: **7 days after a click, 1 day after a view** (Reddit's default) or **7 days after a click only**. It can't be changed after the campaign is created.
+- **Optimize for**: for the **Traffic** objective only, what Reddit delivers the campaign toward: **Clicks** (Reddit's default), anyone who clicks the ad, or **Landing-page visits**, people who go on to load the landing page.
 
 Two more Reddit settings appear only where your deployment turns them on:
 
