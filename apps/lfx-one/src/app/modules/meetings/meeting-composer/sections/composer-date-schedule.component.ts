@@ -21,6 +21,7 @@ import {
   RECURRING_MEETING_FEATURE,
   TIMEZONES,
   WEEKDAY_CODES,
+  ZOOM_EXPIRY_HORIZON_DAYS,
   ZOOM_EXPIRY_MESSAGE,
 } from '@lfx-one/shared/constants';
 import { RecurrenceType } from '@lfx-one/shared/enums';
@@ -195,6 +196,7 @@ export class ComposerDateScheduleComponent implements OnInit {
   protected readonly zoomExpiryHorizonError = computed(() => this.zoomExpiryHorizonGroupError() && (this.startDateTouched() || this.startTimeTouched()));
   /** Shown on the schedule and edit forms, one-off and recurring alike. */
   protected readonly zoomExpiryMessage = ZOOM_EXPIRY_MESSAGE;
+  protected readonly zoomExpiryHorizonDays = ZOOM_EXPIRY_HORIZON_DAYS;
   // Only an occurrence edit carries this validator — see `MeetingComposerFormService.occurrenceWallTimeValidator`.
   private readonly nonexistentWallTimeGroupError = formErrorSignal(this.form, 'nonexistentWallTime');
   protected readonly nonexistentWallTimeError = computed(() => this.nonexistentWallTimeGroupError() && (this.startDateTouched() || this.startTimeTouched()));

@@ -66,13 +66,10 @@
         This time doesn't exist in the series timezone on that date (clocks move forward). Pick another time.
       </lfx-ui-error>
     }
-    <p
-      class="text-xs"
-      [class.text-red-600]="zoomExpiryHorizonError()"
-      [class.text-gray-500]="!zoomExpiryHorizonError()"
-      data-testid="composer-zoom-expiry-notice">
-      {{ zoomExpiryMessage }}
-    </p>
+    <p class="text-xs text-gray-500" data-testid="composer-zoom-expiry-notice">{{ zoomExpiryMessage }}</p>
+    @if (zoomExpiryHorizonError()) {
+      <lfx-ui-error size="field" data-testid="composer-zoom-expiry-error">Choose a start no more than {{ zoomExpiryHorizonDays }} days ahead.</lfx-ui-error>
+    }
   </div>
 
   <div class="flex flex-col gap-2">

@@ -691,6 +691,9 @@ export class MeetingComposerFormService {
           // and `populateFormWithMeetingData` patches whatever is stored verbatim.
           !(form.get('early_join_time_minutes')?.invalid ?? true) &&
           !form.errors?.['futureDateTime'] &&
+          // Same reason as the two checks around it: a group-level error, so without this the section
+          // reports complete while Save stays disabled for a reason nothing on screen explains.
+          !form.errors?.['zoomExpiryHorizon'] &&
           // recurrenceMatchesStartDateValidator is a group-level cross-field validator -- it sets
           // form.errors, not startDate/startTime's own .valid, so without this the section could
           // report complete while Save stayed disabled for a reason nothing on screen explained
@@ -1095,15 +1098,18 @@ export class MeetingComposerFormService {
         // draft failing and hit Save again — that would duplicate the meeting.
         const pastVerb = wasEditMode ? 'updated' : 'created';
         const verb = wasEditMode ? 'update' : 'create';
-        // The meetings API refuses a start more than ~360 days ahead (Zoom deletes meetings that are not started
-        // for 12 months). It is the one 400 here that tells the organizer exactly what to change, so say it
-        // rather than the generic retry text (PCC-1739). Not shown for a stale save, which is no longer their draft.
-        const isZoomExpiry = !isStale && error instanceof HttpErrorResponse && error.status === 400 && isZoomExpiryRefusal(getHttpErrorDetail(error, ''));
+        // The meetings API refuses a start beyond Zoom's 12-month expiry. It is the one 400 here that tells the
+        // organizer exactly what to change, so say it rather than the generic retry text (PCC-1739). An edit is
+        // measured from the meeting's last start, not from today, so the API's own sentence (which carries the
+        // reference date) is shown, with the shared text as a fallback. Not shown for a stale save, which is no
+        // longer their draft.
+        const apiDetail = getHttpErrorDetail(error, '');
+        const isZoomExpiry = !isStale && error instanceof HttpErrorResponse && error.status === 400 && isZoomExpiryRefusal(apiDetail);
         let detail = `Failed to ${verb} meeting. Please try again.`;
         if (isStale) {
           detail = `An earlier meeting could not be ${pastVerb}. Your current draft is unaffected.`;
         } else if (isZoomExpiry) {
-          detail = ZOOM_EXPIRY_MESSAGE;
+          detail = apiDetail || ZOOM_EXPIRY_MESSAGE;
         }
         this.messageService.add({ severity: 'error', summary: 'Error', detail });
         return EMPTY;

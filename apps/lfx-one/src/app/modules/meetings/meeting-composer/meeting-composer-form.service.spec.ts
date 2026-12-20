@@ -269,6 +269,61 @@ describe('MeetingComposerFormService — submit generation guard', () => {
   });
 });
 
+describe('MeetingComposerFormService — Zoom expiry refusal toast', () => {
+  let service: MeetingComposerFormService;
+  let createMeeting: ReturnType<typeof vi.fn>;
+  let messageAdd: ReturnType<typeof vi.fn>;
+
+  const REFUSAL = 'start_time is more than 360 days after 2026-01-10: Zoom deletes meetings that are not started for 12 months';
+  const badRequest = (message: string) => new HttpErrorResponse({ status: 400, error: { error: message } });
+
+  beforeEach(() => {
+    createMeeting = vi.fn();
+    messageAdd = vi.fn();
+
+    TestBed.configureTestingModule({
+      providers: [
+        MeetingComposerFormService,
+        { provide: MessageService, useValue: { add: messageAdd } },
+        { provide: CommitteeService, useValue: {} },
+        { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
+        { provide: MeetingService, useValue: { createMeeting } },
+      ],
+    });
+
+    service = TestBed.inject(MeetingComposerFormService);
+    service.initialize({ mode: 'create', projectUid: 'project-1' });
+    service.form().patchValue({ title: 'Composer meeting', meeting_type: 'Technical' });
+  });
+
+  it("shows the API's own sentence when the API refuses the start", () => {
+    createMeeting.mockReturnValue(throwError(() => badRequest(REFUSAL)));
+
+    service.submit().subscribe();
+
+    expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: REFUSAL }));
+  });
+
+  it('shows the generic text for any other 400', () => {
+    createMeeting.mockReturnValue(throwError(() => badRequest('title is required')));
+
+    service.submit().subscribe();
+
+    expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ detail: 'Failed to create meeting. Please try again.' }));
+  });
+
+  it('keeps the stale wording when the refusal arrives after the composer reopened', () => {
+    const created = new Subject<Meeting>();
+    createMeeting.mockReturnValue(created);
+
+    service.submit().subscribe();
+    service.initialize({ mode: 'create', projectUid: 'project-1' });
+    created.error(badRequest(REFUSAL));
+
+    expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ detail: 'An earlier meeting could not be created. Your current draft is unaffected.' }));
+  });
+});
+
 /**
  * Covers the attachment-deletion queue across a save.
  * @description `processAttachmentOperations` snapshots the queue up front, so what survives the pass is
@@ -878,6 +933,22 @@ describe('MeetingComposerFormService — save gate', () => {
 
     expect(service.form().valid).toBe(false);
     expect(service.isSectionValid('date-schedule')).toBe(false);
+  });
+
+  // The expiry horizon is a group-level error (like futureDateTime), so the date controls' own `.valid`
+  // never reflects it: without a check in the section the rail reports complete while Save stays disabled.
+  it('flags date-schedule when the start is beyond the Zoom expiry horizon, and clears once it is inside', () => {
+    const daysAhead = (days: number): Date => new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+
+    service.form().patchValue({ startDate: daysAhead(400), startTime: '10:00 AM', timezone: 'America/New_York', duration: 60 });
+
+    expect(service.form().errors?.['zoomExpiryHorizon']).toBe(true);
+    expect(service.isSectionValid('date-schedule')).toBe(false);
+
+    service.form().patchValue({ startDate: daysAhead(30) });
+
+    expect(service.form().errors?.['zoomExpiryHorizon']).toBeUndefined();
+    expect(service.isSectionValid('date-schedule')).toBe(true);
   });
 
   it('flags agenda-resources when the agenda exceeds the cap', () => {
