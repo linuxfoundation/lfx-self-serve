@@ -124,6 +124,7 @@ describe('the create route (redditCreateConfigRefusal)', () => {
     negativeKeywords: false,
     adGroupBudgets: false,
     spendCap: false,
+    leadGeneration: false,
   });
 
   it.each<[string, boolean, string | null]>([

@@ -5209,6 +5209,9 @@ export const REDDIT_OBJECTIVE_PARAMS: Readonly<Record<RedditObjective, RedditObj
   // `resolveRedditOptimizationGoal` rather than baked in here. Mirrors the same deliberate omission
   // in `redditObjectiveParams` upstream (`internal/platform/reddit/client.go`).
   video_views: { redditObjective: 'VIDEO_VIEWABLE_IMPRESSIONS', bidType: 'CPM', bidValue: 3_000_000 },
+  // An offsite lead campaign (cs#946): no lead form, since Reddit retired form create; it optimizes toward, and its
+  // metrics count, the pixel's LEAD event, bidding CPM like conversions. Created only through campaign-service.
+  lead_generation: { redditObjective: 'LEAD_GENERATION', bidType: 'CPM', bidValue: 3_000_000, optimizationGoal: 'LEAD' },
 } as const;
 
 export const REDDIT_OBJECTIVE_LABELS: Readonly<Record<RedditObjective, string>> = {
@@ -5216,6 +5219,7 @@ export const REDDIT_OBJECTIVE_LABELS: Readonly<Record<RedditObjective, string>> 
   traffic: 'Traffic',
   conversions: 'Conversions',
   video_views: 'Video Views',
+  lead_generation: 'Lead Generation',
 } as const;
 
 /**
@@ -5230,10 +5234,12 @@ export const REDDIT_OBJECTIVE_LABELS: Readonly<Record<RedditObjective, string>> 
 export const DEFAULT_REDDIT_OBJECTIVE: RedditObjective = 'conversions';
 
 /**
- * The objectives the picker offers, as distinct from the four `RedditObjective` admits.
+ * The objectives the picker always offers, as distinct from the five `RedditObjective` admits.
  *
- * Today that is all four. `video_views` was withheld until the form could collect the `videoGoal`
- * it requires — Reddit has no bare `VIDEO_VIEWS` optimization goal, so both creators refuse that
+ * Today that is the first four. `lead_generation` (#7563) is added by `redditObjectiveOptions` only while
+ * `CampaignListResult.redditLeadGenerationEnabled`, since campaign-service refuses it with its gate off.
+ *
+ * `video_views` was withheld until the form could collect the `videoGoal` it requires — Reddit has no bare `VIDEO_VIEWS` optimization goal, so both creators refuse that
  * objective without a goal from `REDDIT_VIDEO_GOALS`. The implementation tab now shows a goal picker
  * for it and blocks the create until one is chosen, so it is offered.
  *

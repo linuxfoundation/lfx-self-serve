@@ -644,6 +644,19 @@ export enum ServerFeatureFlag {
   CampaignServiceRedditSpendCap = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SPEND_CAP',
 
   /**
+   * The Reddit lead generation objective (#7563, linuxfoundation/lfx-v2-campaign-service#946): accept
+   * `redditConfig.objective` `lead_generation`, Reddit's LEAD_GENERATION objective as an offsite lead campaign that
+   * optimizes toward the pixel's LEAD event, and offer "Lead Generation" in the Implement tab's Reddit objective select.
+   *
+   * A CAPABILITY flag of the Bidding kind: REQUIRES campaign-service DEPLOYED with `REDDIT_LEAD_GENERATION_ENABLED` on,
+   * since campaign-service refuses the objective with a 400 otherwise, and is only meaningful on the campaign-service
+   * create path (`cutoverOwnsCreate`). Off (the default), the select offers today's four objectives and the create route
+   * refuses the objective with a 400, never dropping it. A request value only, so flipping it back strands nothing
+   * already created. Same accepted values as the flags above.
+   */
+  CampaignServiceRedditLeadGeneration = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_LEAD_GENERATION',
+
+  /**
    * Offers a stored-image LIBRARY in each Google creative image slot — upload an image into the
    * brief's library, or pick a stored one that fits the slot — sent as `{ imageAssetId }` entries in
    * the slot's own array beside any pasted image URLs (`demandGenCreative.logoImages`,

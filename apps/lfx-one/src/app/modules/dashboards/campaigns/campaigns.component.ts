@@ -1347,6 +1347,8 @@ export class CampaignsComponent {
   protected readonly briefCampaignsRedditNegativeKeywordsEnabled = signal<boolean | null>(null);
   protected readonly briefCampaignsRedditAdGroupBudgetsEnabled = signal<boolean | null>(null);
   protected readonly briefCampaignsRedditSpendCapEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.redditLeadGenerationEnabled` (#7563): whether the Reddit objective select offers Lead Generation. */
+  protected readonly briefCampaignsRedditLeadGenerationEnabled = signal<boolean | null>(null);
   /** `CampaignListResult.redditAdPerVariantEnabled` (#6108 row 6): whether the Reddit variants' headlines are editable, one ad each. */
   protected readonly briefCampaignsRedditAdPerVariantEnabled = signal<boolean | null>(null);
   /** `CampaignListResult.redditTargetingResolutionEnabled` (#6108 row 4): whether the Reddit subreddits and interests are editable. */
@@ -4103,6 +4105,7 @@ export class CampaignsComponent {
         this.briefCampaignsRedditNegativeKeywordsEnabled.set(null);
         this.briefCampaignsRedditAdGroupBudgetsEnabled.set(null);
         this.briefCampaignsRedditSpendCapEnabled.set(null);
+        this.briefCampaignsRedditLeadGenerationEnabled.set(null);
         this.briefCampaignsRedditAdPerVariantEnabled.set(null);
         this.briefCampaignsRedditTargetingResolutionEnabled.set(null);
         this.briefCampaignsRedditVideoEnabled.set(null);
@@ -7493,6 +7496,7 @@ export class CampaignsComponent {
           this.briefCampaignsRedditNegativeKeywordsEnabled.set(result.redditNegativeKeywordsAtCreateEnabled ?? null);
           this.briefCampaignsRedditAdGroupBudgetsEnabled.set(result.redditAdGroupBudgetsEnabled ?? null);
           this.briefCampaignsRedditSpendCapEnabled.set(result.redditSpendCapEnabled ?? null);
+          this.briefCampaignsRedditLeadGenerationEnabled.set(result.redditLeadGenerationEnabled ?? null);
           this.briefCampaignsRedditAdPerVariantEnabled.set(result.redditAdPerVariantEnabled ?? null);
           this.briefCampaignsRedditTargetingResolutionEnabled.set(result.redditTargetingResolutionEnabled ?? null);
           this.briefCampaignsRedditVideoEnabled.set(result.redditVideoEnabled ?? null);
@@ -7599,6 +7603,7 @@ export class CampaignsComponent {
           this.briefCampaignsRedditNegativeKeywordsEnabled.set(null);
           this.briefCampaignsRedditAdGroupBudgetsEnabled.set(null);
           this.briefCampaignsRedditSpendCapEnabled.set(null);
+          this.briefCampaignsRedditLeadGenerationEnabled.set(null);
           this.briefCampaignsRedditAdPerVariantEnabled.set(null);
           this.briefCampaignsRedditTargetingResolutionEnabled.set(null);
           this.briefCampaignsRedditVideoEnabled.set(null);
@@ -7750,6 +7755,7 @@ export class CampaignsComponent {
       this.briefCampaignsRedditNegativeKeywordsEnabled.set(null);
       this.briefCampaignsRedditAdGroupBudgetsEnabled.set(null);
       this.briefCampaignsRedditSpendCapEnabled.set(null);
+      this.briefCampaignsRedditLeadGenerationEnabled.set(null);
       this.briefCampaignsRedditAdPerVariantEnabled.set(null);
       this.briefCampaignsRedditTargetingResolutionEnabled.set(null);
       this.briefCampaignsRedditVideoEnabled.set(null);
@@ -7871,6 +7877,7 @@ export class CampaignsComponent {
             this.briefCampaignsRedditNegativeKeywordsEnabled.set(result.redditNegativeKeywordsAtCreateEnabled ?? null);
             this.briefCampaignsRedditAdGroupBudgetsEnabled.set(result.redditAdGroupBudgetsEnabled ?? null);
             this.briefCampaignsRedditSpendCapEnabled.set(result.redditSpendCapEnabled ?? null);
+            this.briefCampaignsRedditLeadGenerationEnabled.set(result.redditLeadGenerationEnabled ?? null);
             this.briefCampaignsRedditAdPerVariantEnabled.set(result.redditAdPerVariantEnabled ?? null);
             this.briefCampaignsRedditTargetingResolutionEnabled.set(result.redditTargetingResolutionEnabled ?? null);
             this.briefCampaignsRedditVideoEnabled.set(result.redditVideoEnabled ?? null);
@@ -7975,6 +7982,7 @@ export class CampaignsComponent {
             this.briefCampaignsRedditNegativeKeywordsEnabled.set(null);
             this.briefCampaignsRedditAdGroupBudgetsEnabled.set(null);
             this.briefCampaignsRedditSpendCapEnabled.set(null);
+            this.briefCampaignsRedditLeadGenerationEnabled.set(null);
             this.briefCampaignsRedditAdPerVariantEnabled.set(null);
             this.briefCampaignsRedditTargetingResolutionEnabled.set(null);
             this.briefCampaignsRedditVideoEnabled.set(null);

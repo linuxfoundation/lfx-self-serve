@@ -31,6 +31,7 @@ const OFF: RedditCreateConfigCapabilities = {
   negativeKeywords: false,
   adGroupBudgets: false,
   spendCap: false,
+  leadGeneration: false,
 };
 
 const ON: RedditCreateConfigCapabilities = {
@@ -57,6 +58,7 @@ const ON: RedditCreateConfigCapabilities = {
   negativeKeywords: true,
   adGroupBudgets: true,
   spendCap: true,
+  leadGeneration: true,
 };
 
 const ASSET = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
@@ -80,6 +82,7 @@ const HELD: [string, Record<string, unknown>, string][] = [
   ['a display URL', { displayUrl: 'https://events.example.org' }, 'redditConfig.displayUrl'],
   ['an attribution window', { attributionWindow: 'SEVEN_DAY_CLICKS' }, 'redditConfig.attributionWindow'],
   ['a traffic goal (#7560)', { objective: 'traffic', trafficGoal: 'LANDING_PAGE_VISIT' }, 'redditConfig.trafficGoal'],
+  ['the lead generation objective (#7563)', { objective: 'lead_generation' }, 'redditConfig.objective'],
   ['a third-party tracker (D14)', { eventTrackers: [{ type: 'CLICK', url: 'https://t.example.org' }] }, 'redditConfig.eventTrackers'],
   ['a negative keyword (cs#901)', { keywords: ['kubernetes'], negativeKeywords: [{ text: 'jobs', matchType: 'Broad' }] }, 'redditConfig.negativeKeywords'],
   ['per-ad-group budgets (cs#902)', { budgetUsd: 50, adGroupBudgets: { adGroup: 50 } }, 'redditConfig.adGroupBudgets'],
@@ -118,6 +121,13 @@ describe('redditCreateConfigRefusal', () => {
       { objective: 'conversions', conversionEvent: 'LEAD', attributionWindow: 'SEVEN_DAY_CLICKS' },
       'redditConfig.conversionEvent',
     ],
+    // cs#946: the lead generation gate after the attribution window and before the display URL.
+    [
+      'an attribution window before the lead generation objective',
+      { objective: 'lead_generation', attributionWindow: 'SEVEN_DAY_CLICKS' },
+      'redditConfig.attributionWindow',
+    ],
+    ['the lead generation objective before a display URL', { objective: 'lead_generation', displayUrl: 'https://e.example.org' }, 'redditConfig.objective'],
     [
       'an attribution window before a display URL',
       { attributionWindow: 'SEVEN_DAY_CLICKS', displayUrl: 'https://e.example.org' },

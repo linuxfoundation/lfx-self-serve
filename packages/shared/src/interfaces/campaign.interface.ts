@@ -524,7 +524,11 @@ export interface GoogleHeadlineJob {
  */
 export type CampaignDeliveryType = 'paid-marketing' | 'email' | 'survey' | 'newsletter';
 
-export type RedditObjective = 'awareness' | 'traffic' | 'conversions' | 'video_views';
+/**
+ * `lead_generation` (#7563, linuxfoundation/lfx-v2-campaign-service#946) is Reddit's LEAD_GENERATION objective as an offsite
+ * lead campaign, optimizing toward the pixel's LEAD event. Offered only while `CampaignListResult.redditLeadGenerationEnabled`.
+ */
+export type RedditObjective = 'awareness' | 'traffic' | 'conversions' | 'video_views' | 'lead_generation';
 
 /** A Reddit campaign bid strategy (D11, lfx-v2-campaign-service#883) — see `REDDIT_BID_STRATEGIES`. */
 export type RedditBidStrategy = (typeof REDDIT_BID_STRATEGIES)[number];
@@ -985,6 +989,8 @@ export interface RedditCreateRefusalInput {
   creativeAvailable: boolean;
   /** Why the pasted image is not a size Reddit image ads work in (`redditImageSizeRefusal`, #7304), or `null`. */
   imageSizeRefusal: string | null;
+  /** The objective is one the picker does not offer now (`redditObjectiveIsUnavailable`), such as a draft's Lead Generation with its flag off (#7563); absent reads as `false`. */
+  objectiveUnavailable?: boolean;
 }
 
 /** One image size Reddit image ads work in (#7304, `REDDIT_IMAGE_SIZES`). */
@@ -1087,6 +1093,8 @@ export interface RedditCreateConfigCapabilities {
   adGroupBudgets: boolean;
   /** cs#902: `redditConfig.spendCap`. */
   spendCap: boolean;
+  /** cs#946: `redditConfig.objective` `lead_generation` (#7563). */
+  leadGeneration: boolean;
 }
 
 /** The three inputs needed to author a promoted post, once a creator has decided to author one. */
@@ -11993,6 +12001,12 @@ export interface CampaignListResult {
   redditNegativeKeywordsAtCreateEnabled?: boolean;
   redditAdGroupBudgetsEnabled?: boolean;
   redditSpendCapEnabled?: boolean;
+  /**
+   * Whether a Reddit create may carry `redditConfig.objective` `lead_generation` (#7563): the campaign-service create path
+   * AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_LEAD_GENERATION`, which follows campaign-service's `REDDIT_LEAD_GENERATION_ENABLED`
+   * (cs#946). Optional, so a BFF that predates it reads as unanswered.
+   */
+  redditLeadGenerationEnabled?: boolean;
   /**
    * Whether a Reddit create that authors its post makes one ad per variant (#6108 row 6): the campaign-service create path
    * AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_PER_VARIANT`, which follows campaign-service's own
