@@ -4,6 +4,7 @@
 import { CAMPAIGN_GOOGLE_SEARCH_TERM_STATUS_LABELS as STATUS_LABELS } from '../constants/campaign-google-search-terms.constants';
 import { MAX_GOOGLE_NEGATIVE_KEYWORD_TEXT_LENGTH } from '../constants/campaign.constants';
 import type {
+  CampaignNegativeKeywordLastOutcome,
   CampaignNegativeKeywordsRequestState,
   CampaignServiceSearchTermRow,
   CampaignServiceSearchTerms,
@@ -61,26 +62,59 @@ function searchTermRow(row: CampaignServiceSearchTermRow): GoogleSearchTermsTabl
 }
 
 /**
+ * The last outcome recorded for a term in the campaign's negative-keyword request, matched without regard to
+ * case as Google matches keywords, and only when it settled AFTER `readAfterSeq`: an outcome older than the
+ * search terms read on screen is superseded by that read (a negative removed in Google Ads since reads as
+ * not excluded again).
+ */
+export function googleSearchTermLastOutcome(
+  negativeText: string,
+  request: CampaignNegativeKeywordsRequestState | null,
+  readAfterSeq: number
+): CampaignNegativeKeywordLastOutcome | null {
+  if (request === null) {
+    return null;
+  }
+  const wanted = negativeText.toLowerCase();
+  let last: CampaignNegativeKeywordLastOutcome | null = null;
+  for (const [text, outcome] of Object.entries(request.keywordOutcomes)) {
+    if (text.toLowerCase() === wanted && outcome.seq > readAfterSeq && (last === null || outcome.seq > last.seq)) {
+      last = outcome;
+    }
+  }
+  return last;
+}
+
+/** The newest outcome sequence number in a request, 0 when none settled: a read started now supersedes them all. */
+export function negativeKeywordOutcomesSeq(request: CampaignNegativeKeywordsRequestState | null): number {
+  return request === null ? 0 : Object.values(request.keywordOutcomes).reduce((max, outcome) => Math.max(max, outcome.seq), 0);
+}
+
+/**
  * The "Add as negative" action of one sendable, not-yet-excluded term, from the campaign's negative-keyword
- * request state (the root `CampaignNegativeKeywordsService`): busy while any keyword write of the campaign
- * is out, `negative` once this term was added or found already present, and otherwise available with the
- * last outcome (refused, or not confirmed) beside it.
+ * request state (the root `CampaignNegativeKeywordsService`): `negative` once this term was added or found
+ * already present after the read on screen, busy while any keyword write of the campaign is out (sending
+ * when this term is in it), and otherwise available with the last outcome (refused, or not confirmed) beside it.
  */
 export function googleSearchTermNegativeAction(
   negativeText: string,
   request: CampaignNegativeKeywordsRequestState | null,
-  writeHeld: boolean
+  writeHeld: boolean,
+  readAfterSeq = 0
 ): GoogleSearchTermNegativeAction {
   const none: GoogleSearchTermNegativeAction = { state: 'none', sending: false, outcomeLabel: '', outcomeDetail: '', outcomeTone: 'none' };
   if (negativeText === '') {
     return none;
   }
-  if (request?.pending) {
-    return { ...none, state: 'busy', sending: request.sent.includes(negativeText) };
-  }
-  const last = request === null || !Object.hasOwn(request.keywordOutcomes, negativeText) ? null : request.keywordOutcomes[negativeText];
-  if (last !== null && (last.outcome === 'APPLIED' || last.outcome === 'ALREADY_PRESENT')) {
+  const wanted = negativeText.toLowerCase();
+  const sending = request?.pending === true && request.sent.some((text) => text.toLowerCase() === wanted);
+  const last = googleSearchTermLastOutcome(negativeText, request, readAfterSeq);
+  // A confirmed negative stays shown while another write runs; only a resend of this very term hides it.
+  if (!sending && last !== null && (last.outcome === 'APPLIED' || last.outcome === 'ALREADY_PRESENT')) {
     return { ...none, state: 'negative', outcomeLabel: last.label };
+  }
+  if (request?.pending) {
+    return { ...none, state: 'busy', sending };
   }
   const state = writeHeld ? 'busy' : 'available';
   if (last === null) {

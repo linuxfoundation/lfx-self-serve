@@ -13494,6 +13494,11 @@ export interface CampaignGoogleSearchTermsPanelState {
   status: 'idle' | 'loading' | 'ready' | 'error' | 'unavailable';
   table: GoogleSearchTermsTable | null;
   message: string;
+  /**
+   * The newest negative-keyword outcome sequence number when the read on screen began: outcomes up to it are
+   * superseded by the read, so only later ones change a row. Absent (0) before a read.
+   */
+  readAfterSeq?: number;
 }
 
 /** One search terms table row with its "Add as negative" action, as the panel renders it. */

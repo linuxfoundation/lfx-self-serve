@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, inject, input, linkedSignal, Signal, signal, WritableSignal } from '@angular/core';
+import { Component, computed, inject, input, linkedSignal, Signal, signal, untracked, WritableSignal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ButtonComponent } from '@components/button/button.component';
 import {
@@ -10,14 +10,14 @@ import {
   CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES,
 } from '@lfx-one/shared/constants';
 import type { CampaignGoogleSearchTermsPanelState, GoogleSearchTermsDisplayRow } from '@lfx-one/shared/interfaces';
-import { buildGoogleSearchTermsTable, googleSearchTermNegativeAction } from '@lfx-one/shared/utils';
+import { buildGoogleSearchTermsTable, googleSearchTermLastOutcome, googleSearchTermNegativeAction, negativeKeywordOutcomesSeq } from '@lfx-one/shared/utils';
 import { CampaignNegativeKeywordsService } from '@services/campaign-negative-keywords.service';
 import { CampaignService } from '@services/campaign.service';
 import { campaignGoogleSearchTermsFailureState } from '@shared/utils/campaign-google-search-terms-error.utils';
 import { campaignNegativeKeywordsKey, negativeKeywordUnconfirmedAdvice } from '@shared/utils/campaign-negative-keywords.utils';
 import { ConfirmationService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
-import { catchError, map, of, startWith, switchMap } from 'rxjs';
+import { catchError, defer, map, of, startWith, switchMap } from 'rxjs';
 
 /**
  * One Google Ads campaign's search terms (#7555, lfx-v2-campaign-service#935), under the Optimize tab row:
@@ -60,10 +60,12 @@ export class CampaignGoogleSearchTermsPanelComponent {
   });
 
   /**
-   * Terms whose confirmed add went nowhere because another keyword write of the campaign had started,
-   * keyed by campaign and term so a note never shows on another row's campaign. Cleared on the next try.
+   * Terms whose confirmed add went nowhere because another keyword write of the campaign had started, keyed
+   * by campaign and term so a note never shows on another row's campaign, with the term's newest outcome
+   * sequence number then: a later outcome for the term (the editor added it, say) supersedes the note.
+   * Cleared on the next try.
    */
-  private readonly notSent: WritableSignal<Record<string, string>> = signal({});
+  private readonly notSent: WritableSignal<Record<string, { message: string; seq: number }>> = signal({});
 
   protected readonly state: Signal<CampaignGoogleSearchTermsPanelState> = this.initState();
   protected readonly buttonLabel: Signal<string> = computed(() => (this.state().status === 'idle' ? 'Show search terms' : 'Refresh search terms'));
@@ -100,6 +102,8 @@ export class CampaignGoogleSearchTermsPanelComponent {
     // Google lists the term as one of the campaign's keywords: the negative stops that keyword serving for this search.
     const keywordWarning = row.added ? ' It is also a keyword of this campaign, which then stops serving for this search.' : '';
     const noteKey = this.noteKey(submission.campaignId, row.negativeText);
+    const outcomeSeqAtRefusal = (): number =>
+      googleSearchTermLastOutcome(row.negativeText, this.negativeKeywordsService.requests()[this.requestKey()] ?? null, 0)?.seq ?? 0;
     this.confirmationService.confirm({
       key: this.confirmKey(),
       header: 'Add a negative keyword?',
@@ -115,10 +119,14 @@ export class CampaignGoogleSearchTermsPanelComponent {
         this.notSent.update((all) => {
           const next = { ...all };
           delete next[noteKey];
-          return sent ? next : { ...next, [noteKey]: CAMPAIGN_GOOGLE_SEARCH_TERM_NEGATIVE_NOT_SENT_MESSAGE };
+          return sent ? next : { ...next, [noteKey]: { message: CAMPAIGN_GOOGLE_SEARCH_TERM_NEGATIVE_NOT_SENT_MESSAGE, seq: outcomeSeqAtRefusal() } };
         });
       },
     });
+  }
+
+  private requestKey(): string {
+    return campaignNegativeKeywordsKey(this.projectSlug(), this.briefId(), this.campaignId());
   }
 
   private noteKey(campaignId: string, negativeText: string): string {
@@ -133,18 +141,20 @@ export class CampaignGoogleSearchTermsPanelComponent {
       }
       const projectSlug = this.projectSlug();
       const campaignId = this.campaignId();
-      const request = this.negativeKeywordsService.requests()[campaignNegativeKeywordsKey(projectSlug, this.briefId(), campaignId)] ?? null;
+      const request = this.negativeKeywordsService.requests()[this.requestKey()] ?? null;
+      const readAfterSeq = this.state().readAfterSeq ?? 0;
       // Reads the holds' signals, so a hold taken or released elsewhere re-renders the rows.
       const held = this.negativeKeywordsService.isWriteHeld(projectSlug, campaignId);
       const offered = this.negativesAvailable();
       const notSent = this.notSent();
       return table.rows.map((row) => {
         const sendable = row.negative === 'available' && offered;
-        return {
-          ...row,
-          action: sendable ? googleSearchTermNegativeAction(row.negativeText, request, held) : googleSearchTermNegativeAction('', null, false),
-          notSentMessage: sendable ? (notSent[this.noteKey(campaignId, row.negativeText)] ?? '') : '',
-        };
+        const action = sendable
+          ? googleSearchTermNegativeAction(row.negativeText, request, held, readAfterSeq)
+          : googleSearchTermNegativeAction('', null, false);
+        const note = sendable ? notSent[this.noteKey(campaignId, row.negativeText)] : undefined;
+        const superseded = note === undefined || (googleSearchTermLastOutcome(row.negativeText, request, 0)?.seq ?? 0) > note.seq;
+        return { ...row, action, notSentMessage: superseded ? '' : note.message };
       });
     });
   }
@@ -158,8 +168,15 @@ export class CampaignGoogleSearchTermsPanelComponent {
           if (target.attempt === 0) {
             return of(CAMPAIGN_GOOGLE_SEARCH_TERMS_PANEL_IDLE);
           }
-          return this.campaignService.getCampaignSearchTerms(target.projectSlug, target.briefId, target.campaignId).pipe(
-            map((read): CampaignGoogleSearchTermsPanelState => ({ status: 'ready', table: buildGoogleSearchTermsTable(read), message: '' })),
+          // Outcomes that settled before this read began are superseded by what Google reports in it.
+          return defer(() => {
+            const readAfterSeq = untracked(() => negativeKeywordOutcomesSeq(this.negativeKeywordsService.requests()[this.requestKey()] ?? null));
+            return this.campaignService
+              .getCampaignSearchTerms(target.projectSlug, target.briefId, target.campaignId)
+              .pipe(
+                map((read): CampaignGoogleSearchTermsPanelState => ({ status: 'ready', table: buildGoogleSearchTermsTable(read), message: '', readAfterSeq }))
+              );
+          }).pipe(
             catchError((error: unknown) => of(campaignGoogleSearchTermsFailureState(error))),
             startWith<CampaignGoogleSearchTermsPanelState>({ status: 'loading', table: null, message: '' })
           );

@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { CampaignNegativeKeywordsRequestState, CampaignServiceSearchTermRow, CampaignServiceSearchTerms } from '../interfaces/campaign.interface';
-import { buildGoogleSearchTermsTable, googleSearchTermNegativeAction } from './campaign-google-search-terms.utils';
+import { buildGoogleSearchTermsTable, googleSearchTermNegativeAction, negativeKeywordOutcomesSeq } from './campaign-google-search-terms.utils';
 
 function term(overrides: Partial<CampaignServiceSearchTermRow> = {}): CampaignServiceSearchTermRow {
   return {
@@ -119,5 +119,26 @@ describe('googleSearchTermNegativeAction', () => {
     expect(googleSearchTermNegativeAction('kubecon tickets', outcome('ALREADY_PRESENT'), false).state).toBe('negative');
     expect(googleSearchTermNegativeAction('kubecon tickets', outcome('FAILED'), false)).toMatchObject({ state: 'available', outcomeTone: 'error' });
     expect(googleSearchTermNegativeAction('kubecon tickets', outcome('UNCONFIRMED'), false)).toMatchObject({ state: 'available', outcomeTone: 'warning' });
+  });
+
+  it('keeps a confirmed negative shown while another write runs, and matches outcomes without regard to case', () => {
+    const applied = { 'KubeCon Tickets': { outcome: 'APPLIED' as const, label: 'Added', detail: '', seq: 3 } };
+    expect(googleSearchTermNegativeAction('kubecon tickets', request({ pending: true, sent: ['other'], keywordOutcomes: applied }), true).state).toBe(
+      'negative'
+    );
+    expect(
+      googleSearchTermNegativeAction('kubecon tickets', request({ pending: true, sent: ['KUBECON TICKETS'], keywordOutcomes: applied }), true)
+    ).toMatchObject({
+      state: 'busy',
+      sending: true,
+    });
+  });
+
+  it('lets a read begun after an outcome supersede it, and keeps an outcome that settled after the read began', () => {
+    const applied = request({ keywordOutcomes: { 'kubecon tickets': { outcome: 'APPLIED', label: 'Added', detail: '', seq: 5 } } });
+    expect(googleSearchTermNegativeAction('kubecon tickets', applied, false, 5).state).toBe('available');
+    expect(googleSearchTermNegativeAction('kubecon tickets', applied, false, 4).state).toBe('negative');
+    expect(negativeKeywordOutcomesSeq(applied)).toBe(5);
+    expect(negativeKeywordOutcomesSeq(null)).toBe(0);
   });
 });

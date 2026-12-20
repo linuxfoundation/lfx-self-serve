@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { signal } from '@angular/core';
+import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CAMPAIGN_GOOGLE_SEARCH_TERMS_NOT_SERVED_CODE } from '@lfx-one/shared/constants';
 import type { CampaignServiceSearchTerms } from '@lfx-one/shared/interfaces';
 import { CampaignNegativeKeywordsService } from '@services/campaign-negative-keywords.service';
 import { CampaignService } from '@services/campaign.service';
+import { campaignNegativeKeywordsKey } from '@shared/utils/campaign-negative-keywords.utils';
 import { Confirmation, ConfirmationService } from 'primeng/api';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -46,12 +47,14 @@ describe('CampaignGoogleSearchTermsPanelComponent (#7555)', () => {
   let fixture: ComponentFixture<CampaignGoogleSearchTermsPanelComponent>;
   let getCampaignSearchTerms: ReturnType<typeof vi.fn>;
   let submit: ReturnType<typeof vi.fn>;
+  let requests: WritableSignal<Record<string, unknown>>;
 
   beforeEach(async () => {
     getCampaignSearchTerms = vi.fn(() => of(READ));
     submit = vi.fn(() => true);
+    requests = signal<Record<string, unknown>>({});
     const negativeKeywords = {
-      requests: signal({}),
+      requests,
       reservations: signal({}),
       pendingWrites: signal({}),
       isWriteHeld: () => false,
@@ -123,6 +126,17 @@ describe('CampaignGoogleSearchTermsPanelComponent (#7555)', () => {
     el('optimization-search-term-add-negative-c-1-0')?.querySelector('button')?.click();
     fixture.detectChanges();
     expect(el('optimization-search-term-negative-not-sent-c-1-0')?.textContent).toContain('Not sent');
+    // The competing write then adds the same term: the newer outcome supersedes the note.
+    requests.set({
+      [campaignNegativeKeywordsKey('tlf', 'b-1', 'c-1')]: {
+        pending: false,
+        sent: ['kubecon tickets'],
+        keywordOutcomes: { 'kubecon tickets': { outcome: 'APPLIED', label: 'Added', detail: '', seq: 1 } },
+      },
+    });
+    fixture.detectChanges();
+    expect(el('optimization-search-term-negative-not-sent-c-1-0')).toBeNull();
+    expect(el('optimization-search-term-negative-c-1-0')?.textContent).toContain('Added');
   });
 
   it('on a campaign-service without the read, says so quietly and withdraws the button, with no error', () => {
