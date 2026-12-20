@@ -11,8 +11,6 @@ import type {
 import { linkedInPerformanceWindowLabel } from './campaign-linkedin-creative-performance.utils';
 import { linkedInCurrencyCode } from './campaign-linkedin-monitor.utils';
 
-// Deliberately NOT exported from the utils barrel, like the creative table's: import it by path.
-
 /**
  * One LinkedIn campaign's conversions per conversion rule (lfx-v2-campaign-service#938) as the Optimize
  * tab's conversions-by-rule table shows it. Rows keep campaign-service's order (conversions, then value,

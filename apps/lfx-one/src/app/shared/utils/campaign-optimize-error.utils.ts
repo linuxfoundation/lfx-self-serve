@@ -21,6 +21,11 @@ import {
   CAMPAIGN_SETTINGS_READ_ERRORS,
   CAMPAIGN_SETTINGS_READ_FALLBACK,
   ERROR_CODES,
+  CAMPAIGN_CONVERSION_PERFORMANCE_NOT_SERVED_CODE,
+  CAMPAIGN_CONVERSION_PERFORMANCE_READ_CONFLICT_FALLBACK,
+  CAMPAIGN_CONVERSION_PERFORMANCE_READ_ERRORS,
+  CAMPAIGN_CONVERSION_PERFORMANCE_READ_FALLBACK,
+  CAMPAIGN_CONVERSION_PERFORMANCE_UNAVAILABLE_MESSAGE,
 } from '@lfx-one/shared/constants';
 import {
   CAMPAIGN_CREATIVE_PERFORMANCE_NOT_SERVED_CODE,
@@ -29,13 +34,6 @@ import {
   CAMPAIGN_CREATIVE_PERFORMANCE_READ_FALLBACK,
   CAMPAIGN_CREATIVE_PERFORMANCE_UNAVAILABLE_MESSAGE,
 } from '@lfx-one/shared/constants/campaign-creative-performance.constants';
-import {
-  CAMPAIGN_CONVERSION_PERFORMANCE_NOT_SERVED_CODE,
-  CAMPAIGN_CONVERSION_PERFORMANCE_READ_CONFLICT_FALLBACK,
-  CAMPAIGN_CONVERSION_PERFORMANCE_READ_ERRORS,
-  CAMPAIGN_CONVERSION_PERFORMANCE_READ_FALLBACK,
-  CAMPAIGN_CONVERSION_PERFORMANCE_UNAVAILABLE_MESSAGE,
-} from '@lfx-one/shared/constants/campaign-conversion-performance.constants';
 import type {
   CampaignAdoptFailure,
   CampaignConversionPerformancePanelState,
@@ -114,55 +112,60 @@ export function campaignAdStrengthReadErrorMessage(error: unknown): string {
     : CAMPAIGN_AD_STRENGTH_READ_FALLBACK;
 }
 
-/**
- * What the creative table (#7535) shows when its read fails. A deployment that does not serve the read
- * yet — the BFF's own not-served 404 (its flag off, or a campaign-service predating
- * lfx-v2-campaign-service#917) or a 501 — is `unavailable`: a quiet note and no button, never an error.
- * A 409's and campaign-service's own 404's sentence is kept, taken only from the BFF's envelope;
- * every other status maps to a fixed sentence.
- */
-export function campaignCreativePerformanceFailureState(error: unknown): CampaignCreativePerformancePanelState {
-  const status = error instanceof HttpErrorResponse ? error.status : 0;
-  const body: unknown = error instanceof HttpErrorResponse ? error.error : undefined;
-  const code = isBffErrorEnvelope(body) ? (body as { code?: unknown }).code : undefined;
-  if (status === 501 || (status === 404 && code === CAMPAIGN_CREATIVE_PERFORMANCE_NOT_SERVED_CODE)) {
-    return { status: 'unavailable', table: null, message: CAMPAIGN_CREATIVE_PERFORMANCE_UNAVAILABLE_MESSAGE };
-  }
-  const relayed = (status === 409 || status === 404) && isBffErrorEnvelope(body) ? readCampaignWriteErrorMessage(body) : undefined;
-  if (relayed) {
-    return { status: 'error', table: null, message: relayed };
-  }
-  if (status === 409) {
-    return { status: 'error', table: null, message: CAMPAIGN_CREATIVE_PERFORMANCE_READ_CONFLICT_FALLBACK };
-  }
-  const message = Object.prototype.hasOwnProperty.call(CAMPAIGN_CREATIVE_PERFORMANCE_READ_ERRORS, status)
-    ? CAMPAIGN_CREATIVE_PERFORMANCE_READ_ERRORS[status]
-    : CAMPAIGN_CREATIVE_PERFORMANCE_READ_FALLBACK;
-  return { status: 'error', table: null, message };
+/** The sentences one LinkedIn per-campaign performance read (#7535, #7556) shows when it fails. */
+interface LinkedInPerformanceReadCopy {
+  notServedCode: string;
+  unavailable: string;
+  errors: Readonly<Record<number, string>>;
+  fallback: string;
+  conflictFallback: string;
 }
 
 /**
- * What the conversions-by-rule table (#7556) shows when its read fails: the creative table's mapping,
- * with its own not-served code (a campaign-service predating lfx-v2-campaign-service#938) and sentences.
+ * What a LinkedIn per-campaign performance table shows when its read fails. A deployment that does not
+ * serve the read yet — the BFF's own not-served 404 for THIS read (its flag off, or a campaign-service
+ * predating the route) or a 501 — is `unavailable`: a quiet note and no button, never an error. A 409's
+ * and campaign-service's own 404's sentence is kept, taken only from the BFF's envelope; every other
+ * status maps to a fixed sentence.
  */
-export function campaignConversionPerformanceFailureState(error: unknown): CampaignConversionPerformancePanelState {
+function linkedInPerformanceFailure(error: unknown, copy: LinkedInPerformanceReadCopy): { status: 'unavailable' | 'error'; table: null; message: string } {
   const status = error instanceof HttpErrorResponse ? error.status : 0;
   const body: unknown = error instanceof HttpErrorResponse ? error.error : undefined;
   const code = isBffErrorEnvelope(body) ? (body as { code?: unknown }).code : undefined;
-  if (status === 501 || (status === 404 && code === CAMPAIGN_CONVERSION_PERFORMANCE_NOT_SERVED_CODE)) {
-    return { status: 'unavailable', table: null, message: CAMPAIGN_CONVERSION_PERFORMANCE_UNAVAILABLE_MESSAGE };
+  if (status === 501 || (status === 404 && code === copy.notServedCode)) {
+    return { status: 'unavailable', table: null, message: copy.unavailable };
   }
   const relayed = (status === 409 || status === 404) && isBffErrorEnvelope(body) ? readCampaignWriteErrorMessage(body) : undefined;
   if (relayed) {
     return { status: 'error', table: null, message: relayed };
   }
   if (status === 409) {
-    return { status: 'error', table: null, message: CAMPAIGN_CONVERSION_PERFORMANCE_READ_CONFLICT_FALLBACK };
+    return { status: 'error', table: null, message: copy.conflictFallback };
   }
-  const message = Object.prototype.hasOwnProperty.call(CAMPAIGN_CONVERSION_PERFORMANCE_READ_ERRORS, status)
-    ? CAMPAIGN_CONVERSION_PERFORMANCE_READ_ERRORS[status]
-    : CAMPAIGN_CONVERSION_PERFORMANCE_READ_FALLBACK;
+  const message = Object.prototype.hasOwnProperty.call(copy.errors, status) ? copy.errors[status] : copy.fallback;
   return { status: 'error', table: null, message };
+}
+
+/** What the creative table (#7535) shows when its read fails (lfx-v2-campaign-service#917). */
+export function campaignCreativePerformanceFailureState(error: unknown): CampaignCreativePerformancePanelState {
+  return linkedInPerformanceFailure(error, {
+    notServedCode: CAMPAIGN_CREATIVE_PERFORMANCE_NOT_SERVED_CODE,
+    unavailable: CAMPAIGN_CREATIVE_PERFORMANCE_UNAVAILABLE_MESSAGE,
+    errors: CAMPAIGN_CREATIVE_PERFORMANCE_READ_ERRORS,
+    fallback: CAMPAIGN_CREATIVE_PERFORMANCE_READ_FALLBACK,
+    conflictFallback: CAMPAIGN_CREATIVE_PERFORMANCE_READ_CONFLICT_FALLBACK,
+  });
+}
+
+/** What the conversions-by-rule table (#7556) shows when its read fails (lfx-v2-campaign-service#938). */
+export function campaignConversionPerformanceFailureState(error: unknown): CampaignConversionPerformancePanelState {
+  return linkedInPerformanceFailure(error, {
+    notServedCode: CAMPAIGN_CONVERSION_PERFORMANCE_NOT_SERVED_CODE,
+    unavailable: CAMPAIGN_CONVERSION_PERFORMANCE_UNAVAILABLE_MESSAGE,
+    errors: CAMPAIGN_CONVERSION_PERFORMANCE_READ_ERRORS,
+    fallback: CAMPAIGN_CONVERSION_PERFORMANCE_READ_FALLBACK,
+    conflictFallback: CAMPAIGN_CONVERSION_PERFORMANCE_READ_CONFLICT_FALLBACK,
+  });
 }
 
 /**

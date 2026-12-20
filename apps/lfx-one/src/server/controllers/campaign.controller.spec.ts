@@ -6,6 +6,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  CAMPAIGN_CONVERSION_PERFORMANCE_NOT_SERVED_CODE,
   CAMPAIGN_BUDGET_X_CONFLICT_MESSAGE,
   CAMPAIGN_EMAIL_HERO_IMAGE_ALT_MAX_LENGTH,
   CAMPAIGN_EMAIL_HERO_IMAGE_EMPTY_MESSAGE,
@@ -59,7 +60,6 @@ import {
   CAMPAIGN_ABANDON_NOT_SERVED_CODE,
   CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE,
 } from '@lfx-one/shared/constants';
-import { CAMPAIGN_CONVERSION_PERFORMANCE_NOT_SERVED_CODE } from '@lfx-one/shared/constants/campaign-conversion-performance.constants';
 import { CAMPAIGN_CREATIVE_PERFORMANCE_NOT_SERVED_CODE } from '@lfx-one/shared/constants/campaign-creative-performance.constants';
 import type { CampaignBriefOutput } from '@lfx-one/shared/interfaces';
 

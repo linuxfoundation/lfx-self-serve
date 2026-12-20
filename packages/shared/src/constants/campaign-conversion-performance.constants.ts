@@ -4,7 +4,6 @@
 import type { CampaignConversionPerformancePanelState } from '../interfaces/campaign.interface';
 
 // LinkedIn's conversions by conversion rule on the Optimize tab (#7556, lfx-v2-campaign-service#938).
-// Deliberately NOT exported from the constants barrel, for the creative table's reason: import it by path.
 
 /**
  * The code on the BFF's own 404 when this deployment does not serve the per-rule read: its briefs flag is

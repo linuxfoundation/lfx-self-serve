@@ -287,6 +287,7 @@ import type {
   CampaignSchedulePlatform,
 } from '@lfx-one/shared/interfaces';
 import {
+  CAMPAIGN_CONVERSION_PERFORMANCE_NOT_SERVED_CODE,
   EMAIL_SECONDARY_LINK_LIMIT,
   ACCOUNT_MONITOR_DEFAULT_DAYS,
   ACCOUNT_MONITOR_MAX_DAYS,
@@ -529,7 +530,6 @@ import {
   GOOGLE_SCHEDULE_UPDATE_PLATFORM,
   GOOGLE_SCHEDULE_UPDATE_START_INVALID_MESSAGE,
 } from '@lfx-one/shared/constants';
-import { CAMPAIGN_CONVERSION_PERFORMANCE_NOT_SERVED_CODE } from '@lfx-one/shared/constants/campaign-conversion-performance.constants';
 import { CAMPAIGN_CREATIVE_PERFORMANCE_NOT_SERVED_CODE } from '@lfx-one/shared/constants/campaign-creative-performance.constants';
 
 import { META_ACCOUNTS, REDDIT_ACCOUNTS } from '../constants';
