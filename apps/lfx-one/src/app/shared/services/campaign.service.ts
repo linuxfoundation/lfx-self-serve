@@ -1224,8 +1224,15 @@ export class CampaignService {
    * the caller can tell a refusal from a 412 and from an outcome nobody could confirm.
    */
   public updateCampaignSchedule(params: LinkedInScheduleUpdateParams): Observable<LinkedInScheduleUpdateResult> {
-    const { projectSlug, briefId, campaignId, endDate, etag, platform } = params;
-    const body: LinkedInScheduleUpdateRequest = platform === undefined ? { briefId, etag, endDate } : { briefId, etag, endDate, platform };
+    const { projectSlug, briefId, campaignId, endDate, etag, platform, startDate } = params;
+    const body: LinkedInScheduleUpdateRequest = {
+      briefId,
+      etag,
+      endDate,
+      ...(platform === undefined ? {} : { platform }),
+      // Google Ads only (#7548): a new start for a campaign that has not started.
+      ...(startDate === undefined ? {} : { startDate }),
+    };
     return this.http.patch<LinkedInScheduleUpdateResult>(`/api/campaigns/${encodeURIComponent(campaignId)}/schedule`, body, {
       params: new HttpParams().set('project', projectSlug),
     });

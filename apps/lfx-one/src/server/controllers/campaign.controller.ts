@@ -284,6 +284,7 @@ import type {
   MetaPublisherBlockListsResult,
   LinkedInScheduleUpdateRequest,
   LinkedInScheduleUpdateResult,
+  CampaignSchedulePlatform,
 } from '@lfx-one/shared/interfaces';
 import {
   EMAIL_SECONDARY_LINK_LIMIT,
@@ -525,6 +526,8 @@ import {
   CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE,
   LINKEDIN_SCHEDULE_UPDATE_PLATFORM,
   REDDIT_SCHEDULE_UPDATE_PLATFORM,
+  GOOGLE_SCHEDULE_UPDATE_PLATFORM,
+  GOOGLE_SCHEDULE_UPDATE_START_INVALID_MESSAGE,
 } from '@lfx-one/shared/constants';
 import { CAMPAIGN_CREATIVE_PERFORMANCE_NOT_SERVED_CODE } from '@lfx-one/shared/constants/campaign-creative-performance.constants';
 
@@ -588,6 +591,7 @@ import {
   canSetLinkedInTargetCost,
   canUpdateLinkedInSchedule,
   canUpdateRedditSchedule,
+  canUpdateGoogleSchedule,
   canUpdateRedditTargeting,
   canSearchGoogleGeoTargets,
   canSetGoogleGeoTargetType,
@@ -7178,9 +7182,10 @@ export class CampaignController {
   }
 
   /**
-   * Change a live LinkedIn or Reddit campaign's end date through campaign-service's `update-campaign-schedule`
-   * (linuxfoundation/lfx-v2-campaign-service#877, LinkedIn brief row L20, #7462; Reddit, #903, #7515), for the Optimize
-   * tab.
+   * Change a live LinkedIn, Reddit or Google Ads campaign's end date through campaign-service's `update-campaign-schedule`
+   * (linuxfoundation/lfx-v2-campaign-service#877, LinkedIn brief row L20, #7462; Reddit, #903, #7515; Google Ads, #925,
+   * #7548, which may also move a start that has not come: the optional `startDate`, refused here for any other platform
+   * and shape-checked like the end), for the Optimize tab.
    *
    * Validated like the bid change. The end date is refused here only when it is not a date
    * (`linkedInScheduleEndDateShapeRefusal`: a `YYYY-MM-DD` calendar date), as campaign-service refuses it before resolving
@@ -7191,18 +7196,20 @@ export class CampaignController {
    * unchanged through `apiErrorHandler`.
    *
    * GATES. The body's optional `platform` (`linkedin-ads` when absent, so a browser bundle that predates Reddit keeps
-   * working) picks this app's flag: `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE` or
-   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SCHEDULE_UPDATE`, 404 while the picked one is off. That flag is a ROLLOUT gate
+   * working) picks this app's flag: `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE`,
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SCHEDULE_UPDATE` or `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_SCHEDULE_UPDATE`, 404
+   * while the picked one is off. That flag is a ROLLOUT gate
    * only: it decides which rows show the control and which requests this route forwards. It is not an enforcement
    * boundary, because the platform is the caller's claim (this BFF reads no campaign row) and is never sent upstream; a
    * request without `platform` reaches a Reddit row under the LinkedIn flag alone. The ENFORCING gate is
-   * campaign-service's per-platform flag (`LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED`, `REDDIT_SCHEDULE_UPDATE_ENABLED`),
+   * campaign-service's per-platform flag (`LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED`, `REDDIT_SCHEDULE_UPDATE_ENABLED`,
+   * `GOOGLE_ADS_SCHEDULE_UPDATE_ENABLED`),
    * applied to the row's own platform, which answers 400 while it is off. A claim that does not match the row is logged
    * once the row comes back.
    */
   public async updateCampaignSchedule(req: Request, res: Response, next: NextFunction): Promise<void> {
     const operation = 'campaign_schedule_update';
-    if (!canUpdateLinkedInSchedule() && !canUpdateRedditSchedule()) {
+    if (!canUpdateLinkedInSchedule() && !canUpdateRedditSchedule() && !canUpdateGoogleSchedule()) {
       next(this.monitorDisabledError(operation));
       return;
     }
@@ -7223,15 +7230,15 @@ export class CampaignController {
       next(
         ServiceValidationError.forField(
           'platform',
-          `platform must be one of: ${LINKEDIN_SCHEDULE_UPDATE_PLATFORM}, ${REDDIT_SCHEDULE_UPDATE_PLATFORM}`,
+          `platform must be one of: ${LINKEDIN_SCHEDULE_UPDATE_PLATFORM}, ${REDDIT_SCHEDULE_UPDATE_PLATFORM}, ${GOOGLE_SCHEDULE_UPDATE_PLATFORM}`,
           context
         )
       );
       return;
     }
     const platform = body.platform ?? LINKEDIN_SCHEDULE_UPDATE_PLATFORM;
-    // Each platform behind its own flag: LinkedIn's alone never opens Reddit, nor Reddit's LinkedIn.
-    const platformEnabled = platform === REDDIT_SCHEDULE_UPDATE_PLATFORM ? canUpdateRedditSchedule() : canUpdateLinkedInSchedule();
+    // Each platform behind its own flag: no platform's flag opens another's.
+    const platformEnabled = scheduleUpdateFlagFor(platform);
     if (!platformEnabled) {
       next(this.monitorDisabledError(operation));
       return;
@@ -7242,6 +7249,20 @@ export class CampaignController {
       return;
     }
     const endDate = (body.endDate as string).trim();
+    // A start moves only on Google Ads (#7548); campaign-service would refuse it anyway, but say so before the write.
+    let startDate: string | undefined;
+    // Absent, empty or blank keeps the start.
+    if (body.startDate !== undefined && !(typeof body.startDate === 'string' && body.startDate.trim() === '')) {
+      if (platform !== GOOGLE_SCHEDULE_UPDATE_PLATFORM) {
+        next(ServiceValidationError.forField('startDate', 'startDate can be changed for Google Ads campaigns only', context));
+        return;
+      }
+      if (linkedInScheduleEndDateShapeRefusal(body.startDate) !== null) {
+        next(ServiceValidationError.forField('startDate', GOOGLE_SCHEDULE_UPDATE_START_INVALID_MESSAGE, context));
+        return;
+      }
+      startDate = (body.startDate as string).trim();
+    }
 
     // Refused rather than defaulted, as for the bid: a guessed brief addresses a route that 404s, and a missing
     // If-Match is a 428 upstream.
@@ -7267,9 +7288,17 @@ export class CampaignController {
       return;
     }
 
-    const startTime = logger.startOperation(req, operation, { campaignId, briefId, endDate, platform });
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, endDate, startDate, platform });
     try {
-      const campaign = await this.campaignServiceClient.updateCampaignSchedule(req, { projectSlug, briefId, campaignId, endDate, etag, platform });
+      const campaign = await this.campaignServiceClient.updateCampaignSchedule(req, {
+        projectSlug,
+        briefId,
+        campaignId,
+        endDate,
+        etag,
+        platform,
+        ...(startDate === undefined ? {} : { startDate }),
+      });
       // A log, not a refusal: the platform already moved. See the docblock.
       if (campaign.platform && campaign.platform !== platform) {
         logger.warning(req, operation, 'changed the end date of a campaign whose platform differs from the one requested', {
@@ -7279,8 +7308,14 @@ export class CampaignController {
         });
       }
       // `etag` and `serviceStatus` come from the ROW; `endDate` echoes the request, which the platform confirmed.
-      const result: LinkedInScheduleUpdateResult = { campaignId, endDate, etag: campaign.etag, serviceStatus: campaign.status };
-      logger.success(req, operation, startTime, { campaignId, endDate, platform });
+      const result: LinkedInScheduleUpdateResult = {
+        campaignId,
+        endDate,
+        ...(startDate === undefined ? {} : { startDate }),
+        etag: campaign.etag,
+        serviceStatus: campaign.status,
+      };
+      logger.success(req, operation, startTime, { campaignId, endDate, startDate, platform });
       res.json(result);
     } catch (error) {
       next(error);
@@ -12896,4 +12931,11 @@ function notServedOr(error: unknown, operation: string, req: Request, code: stri
     return new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_controller', path: req.path, code });
   }
   return error;
+}
+
+/** This app's rollout flag for one platform's date change (#7462, #7515, #7548). */
+function scheduleUpdateFlagFor(platform: CampaignSchedulePlatform): boolean {
+  if (platform === REDDIT_SCHEDULE_UPDATE_PLATFORM) return canUpdateRedditSchedule();
+  if (platform === GOOGLE_SCHEDULE_UPDATE_PLATFORM) return canUpdateGoogleSchedule();
+  return canUpdateLinkedInSchedule();
 }

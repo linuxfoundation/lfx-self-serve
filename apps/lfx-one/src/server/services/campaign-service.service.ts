@@ -1425,6 +1425,15 @@ export function canUpdateRedditSchedule(): boolean {
 }
 
 /**
+ * Whether a live Google Ads campaign's flight dates may be changed from the Optimize tab (#7548):
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_SCHEDULE_UPDATE`, which follows campaign-service's own
+ * `GOOGLE_ADS_SCHEDULE_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#925). No create-path condition.
+ */
+export function canUpdateGoogleSchedule(): boolean {
+  return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleScheduleUpdate);
+}
+
+/**
  * Whether a live Reddit campaign's targeting may be read and changed from the Optimize tab (#7525):
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_UPDATE`, which follows campaign-service's own
  * `REDDIT_TARGETING_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#909, #912). No create-path condition, and
@@ -1840,6 +1849,7 @@ export class CampaignServiceClient {
         linkedInLocationFacetEnabled: canSetLinkedInLocationFacet(),
         linkedInScheduleUpdateEnabled: canUpdateLinkedInSchedule(),
         redditScheduleUpdateEnabled: canUpdateRedditSchedule(),
+        googleScheduleUpdateEnabled: canUpdateGoogleSchedule(),
         redditTargetingUpdateEnabled: canUpdateRedditTargeting(),
         redditEntityStatusEnabled: canChangeRedditEntityStatus(),
         redditKeywordAddEnabled: canAddRedditKeywords(),
@@ -1979,6 +1989,7 @@ export class CampaignServiceClient {
       linkedInLocationFacetEnabled: canSetLinkedInLocationFacet(),
       linkedInScheduleUpdateEnabled: canUpdateLinkedInSchedule(),
       redditScheduleUpdateEnabled: canUpdateRedditSchedule(),
+      googleScheduleUpdateEnabled: canUpdateGoogleSchedule(),
       redditTargetingUpdateEnabled: canUpdateRedditTargeting(),
       redditEntityStatusEnabled: canChangeRedditEntityStatus(),
       redditKeywordAddEnabled: canAddRedditKeywords(),
@@ -3270,11 +3281,12 @@ export class CampaignServiceClient {
    * The bid change's sibling, with the same wire facts: a DISPATCHING write that campaign-service sends to the platform
    * first and persists only once the platform confirms, `If-Match` required (428 missing, 412 stale), and the fresh ETag taken off
    * the response header. `end_date` is `YYYY-MM-DD`; a LinkedIn campaign runs through 23:59:59.999 UTC of that day, and
-   * a Reddit campaign (and every ad group it recorded) stops at 00:00 UTC of it. `params.platform` is not sent:
+   * a Reddit campaign (and every ad group it recorded) stops at 00:00 UTC of it; a Google Ads campaign runs through the
+   * end of it in the ad account's time zone, and may also take `start_date` (#925). `params.platform` is not sent:
    * campaign-service routes by the row's own platform. It only picks the unconfirmed wording.
    *
-   * Upstream owns every refusal (its per-platform gates `LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED` and
-   * `REDDIT_SCHEDULE_UPDATE_ENABLED`, a past date or one not after the start, each platform's lifetime floor, an ended,
+   * Upstream owns every refusal (its per-platform gates `LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED`,
+   * `REDDIT_SCHEDULE_UPDATE_ENABLED` and `GOOGLE_ADS_SCHEDULE_UPDATE_ENABLED`, a start change once a campaign started, a past date or one not after the start, each platform's lifetime floor, an ended,
    * archived, adopted or daily-capped lifetime campaign) and its message passes through
    * untouched. A failure nobody answered is rewritten as the platform's `outcomeUnconfirmed`, as for the bid.
    */
@@ -3288,6 +3300,7 @@ export class CampaignServiceClient {
       campaign_id: params.campaignId,
       brief_id: params.briefId,
       end_date: params.endDate,
+      start_date: params.startDate,
     });
 
     try {
@@ -3298,7 +3311,8 @@ export class CampaignServiceClient {
         'PATCH',
         // `query` is the FIFTH argument and `data` the SIXTH, as for the budget change.
         undefined,
-        { end_date: params.endDate },
+        // `start_date` only when a Google Ads start is moved (#7548): campaign-service refuses it on any other platform.
+        params.startDate === undefined ? { end_date: params.endDate } : { end_date: params.endDate, start_date: params.startDate },
         { 'If-Match': params.etag }
       );
       return { ...response.data, etag: readEtag(response) ?? response.data.etag };

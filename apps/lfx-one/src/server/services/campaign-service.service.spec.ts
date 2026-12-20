@@ -4595,6 +4595,14 @@ describe('CampaignServiceClient.updateCampaignSchedule', () => {
     expect(result.etag).toBe('"4"');
   });
 
+  it('sends start_date beside end_date for a Google Ads start change (#7548)', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse({ id: 'c-1', platform: 'google-ads', status: 'active', version: 4 }, { etag: '"4"' }));
+
+    await new CampaignServiceClient().updateCampaignSchedule(req, { ...args, platform: 'google-ads', startDate: '2027-03-01' });
+
+    expect(proxyRequestWithResponse.mock.calls[0][5]).toEqual({ end_date: '2027-03-31', start_date: '2027-03-01' });
+  });
+
   it("passes campaign-service's 400 through, and reports an unanswered failure as an unconfirmed END-DATE change", async () => {
     const gate =
       'the requested end date is not accepted: LinkedIn end-date updates are disabled on this deployment (LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED is not "true")';
@@ -5194,6 +5202,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       linkedInLocationFacetEnabled: false,
       linkedInScheduleUpdateEnabled: false,
       redditScheduleUpdateEnabled: false,
+      googleScheduleUpdateEnabled: false,
       redditTargetingUpdateEnabled: false,
       redditEntityStatusEnabled: false,
       redditKeywordAddEnabled: false,
@@ -6337,6 +6346,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       linkedInLocationFacetEnabled: false,
       linkedInScheduleUpdateEnabled: false,
       redditScheduleUpdateEnabled: false,
+      googleScheduleUpdateEnabled: false,
       redditTargetingUpdateEnabled: false,
       redditEntityStatusEnabled: false,
       redditKeywordAddEnabled: false,

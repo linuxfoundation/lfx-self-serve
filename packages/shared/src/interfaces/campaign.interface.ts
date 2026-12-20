@@ -9384,6 +9384,11 @@ export interface CampaignServiceAccountMonitorCampaign {
   /** LinkedIn only (#825): lead gen form submissions over the window. ABSENT when LinkedIn did not report the metric — never 0. */
   leads?: number;
   /**
+   * LinkedIn only (lfx-v2-campaign-service#931): engagement counts, reach and frequency over the window. ABSENT on an
+   * older campaign-service and when nothing was measured; each field is absent when not measured, never 0.
+   */
+  engagement?: CampaignServiceLinkedInEngagement;
+  /**
    * LinkedIn only (lfx-v2-campaign-service#874): whether the campaign's ads are serving, and why not (LinkedIn's
    * review status, rejection reasons and serving holds). Present exactly when `creative_count` is above 0; ABSENT
    * otherwise: not read, never "serving".
@@ -10125,6 +10130,8 @@ export interface AccountMonitorCampaignRowView {
   leads: MonitorCellView | null;
   /** LinkedIn only: spend over leads, or a dash when there are no leads to divide by. Null on every other platform. */
   costPerLead: MonitorCellView | null;
+  /** LinkedIn only (#7549): one cell per column of the panel's `engagementColumns`, in order. Absent elsewhere. */
+  engagement?: MonitorCellView[];
 }
 
 /** An ad-platform panel, rendered. `kpis` is null when no totals arrived. */
@@ -10135,6 +10142,8 @@ export interface AccountMonitorPanelView {
   empty: boolean;
   /** No rows, but the totals show delivery: the note shown under the KPI strip in place of the table (#7189); else null. */
   emptyListNote: string | null;
+  /** LinkedIn only (#7549): the engagement columns this table shows, empty when campaign-service sent none. Absent elsewhere. */
+  engagementColumns?: LinkedInEngagementColumn[];
 }
 
 /** The Google Ads panel's KPI tiles. */
@@ -10466,6 +10475,8 @@ export interface LinkedInCampaignMetrics {
   creativeCount?: number;
   /** Campaign-service path only: lead gen form submissions over the window. ABSENT when LinkedIn did not report them — never 0. */
   leads?: number;
+  /** Campaign-service path only (#7549): engagement counts, reach and frequency; ABSENT when campaign-service sent none. */
+  engagement?: LinkedInEngagement;
 }
 
 export interface LinkedInAccountTotals {
@@ -11723,6 +11734,13 @@ export interface CampaignListResult {
    * reads as off.
    */
   redditScheduleUpdateEnabled?: boolean;
+  /**
+   * Whether Google Ads rows on the Optimize tab offer **Change end date**, with an optional start date (#7548):
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_SCHEDULE_UPDATE`, which follows campaign-service's own
+   * `GOOGLE_ADS_SCHEDULE_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#925). Optional, so a BFF that predates
+   * it reads as off.
+   */
+  googleScheduleUpdateEnabled?: boolean;
   /**
    * Whether Reddit rows on the Optimize tab offer **Change targeting** (#7525):
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_UPDATE`, which follows campaign-service's own
@@ -13283,6 +13301,55 @@ export interface CampaignAdStrengthPanelState {
 }
 
 /**
+ * LinkedIn engagement over a monitor window as campaign-service sends it (lfx-v2-campaign-service#931). Every
+ * field is ABSENT when LinkedIn did not report it: not measured, never 0. `reach` and `frequency` are present only
+ * where the deployment reads reach. Which counts mean anything depends on the ad's format.
+ */
+export interface CampaignServiceLinkedInEngagement {
+  video_views?: number;
+  video_completions?: number;
+  landing_page_clicks?: number;
+  total_engagements?: number;
+  /** Document ad reads to 25%; LinkedIn has no "document opened" metric. */
+  document_first_quartile_completions?: number;
+  document_completions?: number;
+  /** LinkedIn's estimate of unique members reached. */
+  reach?: number;
+  /** Impressions per member reached. */
+  frequency?: number;
+}
+
+/** {@link CampaignServiceLinkedInEngagement} checked and in the UI's names; a field is absent when not measured. */
+export interface LinkedInEngagement {
+  videoViews?: number;
+  videoCompletions?: number;
+  landingPageClicks?: number;
+  totalEngagements?: number;
+  documentReads?: number;
+  documentCompletions?: number;
+  reach?: number;
+  frequency?: number;
+}
+
+/** One engagement column of a LinkedIn table (#7549). */
+export type LinkedInEngagementColumnKey = keyof LinkedInEngagement;
+
+/** A row an engagement table is built from: its counts, and the ad format its name states when known. */
+export interface LinkedInEngagementRowSource {
+  engagement?: LinkedInEngagement;
+  /** Free text (the campaign name's format segment, for one); only "video" and "document" in it are read. */
+  adFormat?: string;
+}
+
+/** An engagement column as a table heads it. */
+export interface LinkedInEngagementColumn {
+  key: LinkedInEngagementColumnKey;
+  label: string;
+  /** Read by screen readers after the label, e.g. what "Doc. 25%" means; empty when the label says it all. */
+  srLabel: string;
+}
+
+/**
  * One LinkedIn creative's delivery over the window (lfx-v2-campaign-service#917). Counts LinkedIn did
  * not report are ABSENT, never 0; `spend` is absent when LinkedIn's value was null or would not parse.
  */
@@ -13298,6 +13365,8 @@ export interface CampaignServiceCreativePerformanceRow {
   conversions?: number;
   leads?: number;
   lead_form_opens?: number;
+  /** lfx-v2-campaign-service#931: the creative's engagement counts, reach and frequency; ABSENT when nothing was measured or on an older campaign-service. */
+  engagement?: CampaignServiceLinkedInEngagement;
 }
 
 /**
@@ -13328,11 +13397,15 @@ export interface CreativePerformanceTableRow {
   spend: string;
   conversions: string;
   leads: string;
+  /** #7549: one text per column of the table's `engagementColumns`, in order. */
+  engagement: string[];
 }
 
 /** The creative table for one campaign: its rows plus what they cover. */
 export interface CreativePerformanceTable {
   rows: CreativePerformanceTableRow[];
+  /** #7549: the engagement columns shown, by the creatives' format; empty when campaign-service sent none. */
+  engagementColumns: LinkedInEngagementColumn[];
   /** "Spend (EUR)", or "Spend (currency not reported)". */
   spendLabel: string;
   /** "1 Dec – 30 Dec 2026 (UTC)" style caption of the window read. */
