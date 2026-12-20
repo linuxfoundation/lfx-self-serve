@@ -187,6 +187,7 @@ export * from './campaign-reddit-create-gate.utils';
 export * from './campaign-microsoft-create-gate.utils';
 export * from './campaign-reddit-conversion-event.utils';
 export * from './campaign-reddit-custom-audiences.utils';
+export * from './campaign-reddit-retargeting-audience.utils';
 export * from './campaign-reddit-targeting-exclusions.utils';
 export * from './campaign-reddit-subcountry-geo.utils';
 export * from './campaign-reddit-subcountry-exclusions.utils';

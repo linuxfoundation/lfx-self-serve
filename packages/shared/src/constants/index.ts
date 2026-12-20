@@ -19,6 +19,7 @@ export * from './campaign-reddit-schedule.constants';
 export * from './campaign-google-schedule.constants';
 export * from './campaign-schedule-update.constants';
 export * from './campaign-reddit-keyword-add.constants';
+export * from './campaign-reddit-retargeting-audience.constants';
 export * from './campaign-reddit-ad-creative.constants';
 export * from './calendar-colors.constants';
 export * from './chunk-load.constants';

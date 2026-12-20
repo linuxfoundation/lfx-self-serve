@@ -148,6 +148,15 @@ router.get('/meta/custom-audiences', requireMetaCustomAudiencesAccess, (req, res
 // custom audiences are off. Ahead of `router.use(requireCampaignManager)` for the same reason as the lists above.
 router.get('/reddit/custom-audiences', requireRedditCustomAudiencesAccess, (req, res, next) => campaignController.getRedditCustomAudiences(req, res, next));
 
+// Creates a Reddit retargeting audience on the ad account a create uses, for "Create audience" beside the picker above
+// (#7567). The audience lands on the account every foundation shares: answered only to `global_marketing_ops` on the
+// project, as campaign-service's gateway answers (lfx-v2-campaign-service#951). 404 while the create is off. Ahead of
+// `router.use(requireCampaignManager)` for the same reason as the lists above, behind the picker's own guard. Refused while
+// impersonating (#7508/#7502): it creates an audience on the shared ad account under the impersonated manager's access.
+router.post('/reddit/retargeting-audiences', requireRedditCustomAudiencesAccess, blockDuringImpersonation, (req, res, next) =>
+  campaignController.createRedditRetargetingAudience(req, res, next)
+);
+
 // The conversion pixels on the Reddit ad account a create uses, for the `conversionPixelId` picker (#6108 row 5). The ad
 // account is shared, so the list names every foundation's pixels: answered only to `global_marketing_ops` on the project,
 // as campaign-service answers (lfx-v2-campaign-service#549). 404 while the pixel list is off. Ahead of

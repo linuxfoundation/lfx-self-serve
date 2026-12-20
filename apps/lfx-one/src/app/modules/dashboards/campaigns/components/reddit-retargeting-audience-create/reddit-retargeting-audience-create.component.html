@@ -1,0 +1,119 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+@if (!open() && !held()) {
+  <lfx-ui-button
+    class="self-start"
+    variant="secondary"
+    size="small"
+    icon="fa-light fa-plus"
+    [disabled]="capacityRefusal() !== null"
+    (click)="onOpen()"
+    data-testid="reddit-retargeting-audience-create-open">
+    Create audience
+  </lfx-ui-button>
+  @if (capacityRefusal(); as full) {
+    <p class="text-xs text-gray-500" data-testid="reddit-retargeting-audience-create-full">{{ full }}</p>
+  }
+  @if (createdNote(); as note) {
+    <p role="status" class="text-xs text-gray-700" data-testid="reddit-retargeting-audience-create-created">{{ note }}</p>
+  }
+} @else {
+  <div class="flex flex-col gap-3 rounded-md border border-gray-200 p-3" data-testid="reddit-retargeting-audience-create">
+    <p class="text-xs text-gray-500">
+      Creates a retargeting audience on the shared Reddit ad account and adds it to the targeted audiences. Reddit takes a while to build it.
+    </p>
+    <lfx-ui-input
+      label="Audience name"
+      size="small"
+      [value]="draft().name"
+      (valueChange)="onNameChange($event)"
+      data-testid="reddit-retargeting-audience-create-name" />
+    <lfx-ui-select
+      label="Audience type"
+      size="small"
+      [value]="draft().type"
+      (valueChange)="onTypeChange($event)"
+      data-testid="reddit-retargeting-audience-create-type">
+      @for (type of types; track type) {
+        <lfx-ui-option [value]="type" [label]="typeLabels[type]" />
+      }
+    </lfx-ui-select>
+    <lfx-ui-input
+      label="Lookback (days)"
+      size="small"
+      inputmode="numeric"
+      [hint]="lookbackHint()"
+      [value]="draft().lookbackWindowDays"
+      (valueChange)="onLookbackChange($event)"
+      data-testid="reddit-retargeting-audience-create-lookback" />
+    @if (draft().type === 'PIXEL_RETARGETING') {
+      <fieldset class="flex flex-col gap-2" data-testid="reddit-retargeting-audience-create-conversion-events">
+        <legend class="mb-1 text-xs font-medium text-gray-700">People who fired these events on the connection's Reddit pixel</legend>
+        <div class="flex flex-wrap gap-x-4 gap-y-2">
+          @for (event of conversionEvents; track event) {
+            <lfx-ui-checkbox
+              [label]="conversionEventLabels[event]"
+              [checked]="draft().conversionEvents.includes(event)"
+              (checkedChange)="onConversionEventChange(event, $event)"
+              [attr.data-testid]="'reddit-retargeting-audience-create-event-' + event" />
+          }
+        </div>
+      </fieldset>
+    } @else {
+      <fieldset class="flex flex-col gap-2" data-testid="reddit-retargeting-audience-create-tracking-types">
+        <legend class="mb-1 text-xs font-medium text-gray-700">People who did any of these</legend>
+        <div class="flex flex-wrap gap-x-4 gap-y-2">
+          @for (type of trackingTypes; track type) {
+            <lfx-ui-checkbox
+              [label]="trackingTypeLabels[type]"
+              [checked]="draft().trackingTypes.includes(type)"
+              (checkedChange)="onTrackingTypeChange(type, $event)"
+              [attr.data-testid]="'reddit-retargeting-audience-create-tracking-' + type" />
+          }
+        </div>
+      </fieldset>
+      <lfx-ui-textarea
+        label="Reddit campaign ids"
+        hint="1 to 500 campaigns on the Reddit ad account, separated by commas, spaces or new lines."
+        [value]="draft().campaignIds"
+        (valueChange)="onCampaignIdsChange($event)"
+        data-testid="reddit-retargeting-audience-create-campaign-ids" />
+    }
+    @if (refusal(); as refused) {
+      <p role="alert" class="text-xs text-red-600" data-testid="reddit-retargeting-audience-create-refusal">{{ refused }}</p>
+    }
+    @if (!held() && capacityRefusal(); as full) {
+      <p class="text-xs text-gray-500" data-testid="reddit-retargeting-audience-create-full">{{ full }}</p>
+    }
+    @if (held()) {
+      <p role="alert" class="text-xs text-amber-800" [attr.data-testid]="'reddit-retargeting-audience-create-' + heldState()">{{ heldMessage() }}</p>
+    } @else if (refused(); as failed) {
+      <p role="alert" class="text-xs text-red-600" data-testid="reddit-retargeting-audience-create-failed">{{ failed.message }}</p>
+    }
+    <div class="flex flex-wrap gap-2">
+      @if (held()) {
+        <lfx-ui-button variant="secondary" size="small" (click)="onReload()" data-testid="reddit-retargeting-audience-create-reload">
+          Reload audiences
+        </lfx-ui-button>
+        @if (canAcknowledge()) {
+          <lfx-ui-button variant="tertiary" size="small" (click)="onAcknowledge()" data-testid="reddit-retargeting-audience-create-acknowledge">
+            I've checked Reddit Ads, allow creating again
+          </lfx-ui-button>
+        }
+      } @else {
+        <lfx-ui-button
+          size="small"
+          [loading]="submitting()"
+          [disabled]="capacityRefusal() !== null"
+          (click)="onCreate()"
+          data-testid="reddit-retargeting-audience-create-submit">
+          Create audience
+        </lfx-ui-button>
+        <lfx-ui-button variant="tertiary" size="small" [disabled]="submitting()" (click)="onCancel()" data-testid="reddit-retargeting-audience-create-cancel">
+          Cancel
+        </lfx-ui-button>
+      }
+    </div>
+  </div>
+}

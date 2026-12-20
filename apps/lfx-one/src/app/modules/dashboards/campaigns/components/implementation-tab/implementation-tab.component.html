@@ -6699,6 +6699,7 @@
             <lfx-reddit-custom-audiences
               [projectSlug]="activeFoundationSlug()"
               [enabled]="redditCustomAudiencesAvailable()"
+              [createEnabled]="redditRetargetingAudienceCreateEnabled() === true"
               [audiences]="redditCustomAudiences()"
               (audiencesChange)="onRedditCustomAudiencesChange($event)" />
             @if (redditCustomAudiencesBlock(); as block) {

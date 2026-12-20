@@ -5170,6 +5170,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditVideoEnabled: false,
       redditCarouselEnabled: false,
       redditPixelListEnabled: false,
+      redditRetargetingAudienceCreateEnabled: false,
       redditAllowCommentsEnabled: false,
       redditDisplayUrlEnabled: false,
       redditAttributionWindowEnabled: false,
@@ -5981,6 +5982,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     ['redditBudgetTypeEnabled', ServerFeatureFlag.CampaignServiceRedditDailyBudget],
     ['redditDemographicsEnabled', ServerFeatureFlag.CampaignServiceRedditGenderLanguageDayparting],
     ['redditPixelListEnabled', ServerFeatureFlag.CampaignServiceRedditPixelList],
+    ['redditRetargetingAudienceCreateEnabled', ServerFeatureFlag.CampaignServiceRedditAudienceCreate],
     ['redditAdPerVariantEnabled', ServerFeatureFlag.CampaignServiceRedditAdPerVariant],
     ['redditBidStrategiesEnabled', ServerFeatureFlag.CampaignServiceRedditBidStrategies],
     ['redditAllowCommentsEnabled', ServerFeatureFlag.CampaignServiceRedditAllowComments],
@@ -6322,6 +6324,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditVideoEnabled: false,
       redditCarouselEnabled: false,
       redditPixelListEnabled: false,
+      redditRetargetingAudienceCreateEnabled: false,
       redditAllowCommentsEnabled: false,
       redditDisplayUrlEnabled: false,
       redditAttributionWindowEnabled: false,
@@ -7388,6 +7391,31 @@ describe('CampaignServiceClient.listRedditCustomAudiences', () => {
 
     expect(await new CampaignServiceClient().listRedditCustomAudiences(req, 'lf/ai')).toBe(audiences);
     expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/reddit-ads/custom-audiences', 'GET');
+  });
+});
+
+/** The Reddit retargeting audience create (#7567): wiring only. Sent once, as a POST with the payload. */
+describe('CampaignServiceClient.createRedditRetargetingAudience', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("POSTs the payload to the project's retargeting-audience create, the project encoded", async () => {
+    const payload = { name: 'Visitors', type: 'PIXEL_RETARGETING' as const, lookback_window_days: 30, conversion_events: ['PAGE_VISIT' as const] };
+    const created = { account_id: 't2_acct', id: 'ca.1', name: 'Visitors', type: 'PIXEL_RETARGETING' };
+    proxyRequest.mockResolvedValueOnce(created);
+
+    expect(await new CampaignServiceClient().createRedditRetargetingAudience(req, 'lf/ai', payload)).toBe(created);
+    expect(proxyRequest).toHaveBeenCalledTimes(1);
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/reddit-ads/retargeting-audiences', 'POST', undefined, payload);
+  });
+
+  it('refuses an empty project without calling the proxy', async () => {
+    const payload = { name: 'Visitors', type: 'PIXEL_RETARGETING' as const, lookback_window_days: 30, conversion_events: ['PAGE_VISIT' as const] };
+    const caught = await new CampaignServiceClient().createRedditRetargetingAudience(req, '', payload).catch((e: unknown) => e);
+
+    expect(caught).toBeInstanceOf(ServiceValidationError);
+    expect(proxyRequest).not.toHaveBeenCalled();
   });
 });
 

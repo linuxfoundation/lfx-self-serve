@@ -1430,6 +1430,11 @@ export class ImplementationTabComponent implements OnInit {
   /** @see redditCustomAudiencesEnabled — an explicit yes, never a `null`. */
   protected readonly redditCustomAudiencesAvailable = computed<boolean>(() => redditCustomAudiencesCapability(this.redditCustomAudiencesEnabled()));
   /**
+   * Whether this deployment serves the Reddit retargeting audience create (`CampaignListResult.redditRetargetingAudienceCreateEnabled`,
+   * #7567), offered as "Create audience" in the custom-audience picker, which shows only on `redditCustomAudiencesAvailable`.
+   */
+  public readonly redditRetargetingAudienceCreateEnabled = input<boolean | null>(null);
+  /**
    * Whether this deployment sends Reddit excluded communities and countries (`CampaignListResult.redditTargetingExclusionsEnabled`,
    * #6108 row 3). `null` until the parent has an answer, which withholds the boxes and holds any entries.
    */

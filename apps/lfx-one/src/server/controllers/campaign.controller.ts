@@ -22,6 +22,11 @@ import { campaignMonitorScope, withAccountWideSystemAccountRead, withRecordedPro
 import { refineKeywordsRequired } from '@lfx-one/shared/utils/campaign-social-copy-check.utils';
 import { withRelatedMatches } from '@lfx-one/shared/utils/campaign-hubspot-event-match.utils';
 import {
+  redditRetargetingAudienceCheck,
+  redditRetargetingAudienceCreatePayload,
+  redditRetargetingAudienceFromPayload,
+} from '@lfx-one/shared/utils/campaign-reddit-retargeting-audience.utils';
+import {
   googleCampaignConventionName,
   googleDemandGenAdGroupNameField,
   googleDemandGenSingleAdGroupBoundName,
@@ -277,6 +282,7 @@ import type {
   RedditTargetingSearchResult,
   MetaCustomAudiencesResult,
   RedditCustomAudiencesResult,
+  RedditRetargetingAudienceResult,
   RedditPixelsResult,
   MetaLeadFormsResult,
   MetaCreateControls,
@@ -624,6 +630,7 @@ import {
   canSetMetaOptimizationGoal,
   canSetRedditConversionEvent,
   canSetRedditCustomAudiences,
+  canCreateRedditRetargetingAudience,
   canSetRedditTargetingExclusions,
   canSetRedditSubCountryGeo,
   canSetRedditBidStrategies,
@@ -6568,6 +6575,56 @@ export class CampaignController {
       }
       logger.success(req, operation, startTime, { count: result.audiences.length, truncated: result.truncated });
       res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Creates a Reddit retargeting audience on the ad account a create for this project uses, for "Create audience" beside
+   * the Reddit custom-audience picker (#7567), through campaign-service's `create-reddit-ads-retargeting-audience`
+   * (linuxfoundation/lfx-v2-campaign-service#951). 404 while it is off (`canCreateRedditRetargetingAudience`). The body is
+   * checked first by `redditRetargetingAudienceCheck`, campaign-service's own rules, as a 400 naming the field. The audience
+   * lands on the ad account every foundation shares, so the caller needs `global_marketing_ops` on the project, as
+   * campaign-service's gateway requires: a coded 403 when refused, a coded 503 when the check cannot be made, both before
+   * anything is sent. Registered ahead of the blanket `requireCampaignManager`, behind `requireRedditCustomAudiencesAccess`.
+   * Sent once, never retried; campaign-service's answers pass through as they came (its 400s are definite refusals, its
+   * 503 says the audience may exist). A 201 this side cannot read is a 502, never a success: the audience may exist.
+   */
+  public async createRedditRetargetingAudience(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'create_reddit_retargeting_audience';
+    if (!canCreateRedditRetargetingAudience()) {
+      next(this.monitorDisabledError(operation));
+      return;
+    }
+    const projectSlug = this.requireMonitorProject(req, next, operation);
+    if (projectSlug === null) {
+      return;
+    }
+    const checked = redditRetargetingAudienceCheck(req.body);
+    if (checked.request === null) {
+      next(ServiceValidationError.forField(checked.field, checked.error, { operation, service: 'campaign_controller', path: req.path }));
+      return;
+    }
+    try {
+      await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Reddit retargeting audience create', REDDIT_CUSTOM_AUDIENCES_ACCESS_ERRORS);
+      const startTime = logger.startOperation(req, operation, { viaCampaignService: true, type: checked.request.type });
+      const result: RedditRetargetingAudienceResult | null = redditRetargetingAudienceFromPayload(
+        await this.campaignServiceClient.createRedditRetargetingAudience(req, projectSlug, redditRetargetingAudienceCreatePayload(checked.request))
+      );
+      if (result === null) {
+        throw new MicroserviceError(
+          'campaign-service answered the Reddit audience create with an unreadable audience; it may have been created.',
+          502,
+          'BAD_GATEWAY',
+          {
+            operation,
+            service: 'campaign_controller',
+          }
+        );
+      }
+      logger.success(req, operation, startTime, { audienceId: result.id, type: result.type });
+      res.status(201).json(result);
     } catch (error) {
       next(error);
     }
