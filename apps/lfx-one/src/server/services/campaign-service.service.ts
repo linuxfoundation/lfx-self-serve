@@ -120,6 +120,7 @@ import type {
   CampaignServiceCampaign,
   CampaignServiceAdStrength,
   CampaignServiceCreativePerformance,
+  CampaignServiceConversionPerformance,
   CampaignServiceCampaignMetrics,
   CampaignServiceCampaignResolution,
   CampaignServiceAccessibleAccounts,
@@ -4378,6 +4379,44 @@ export class CampaignServiceClient {
       req,
       'LFX_V2_CAMPAIGN_SERVICE',
       `/projects/${encodePathSegment(projectSlug)}/briefs/${encodePathSegment(briefId)}/campaigns/${encodePathSegment(campaignId)}/creative-performance`,
+      'GET',
+      days === undefined ? undefined : { days }
+    );
+  }
+
+  /**
+   * One LinkedIn campaign's conversions per conversion rule over the trailing `days` (lfx-v2-campaign-service#938):
+   * one live LinkedIn Ad Analytics read, never persisted. campaign-service answers 400 for any other
+   * platform or a `days` outside 7..90, 409 for an unprovisioned campaign or one under another
+   * account, 404 with no connection, and 5xx for a connection or platform failure. A campaign-service
+   * that predates the route answers its router's plain 404; the controller tells that one apart.
+   * They are thrown, not mapped, so the error middleware relays campaign-service's status and sentence.
+   */
+  public async getCampaignConversionPerformance(
+    req: Request,
+    projectSlug: string,
+    briefId: string,
+    campaignId: string,
+    days?: number
+  ): Promise<CampaignServiceConversionPerformance> {
+    // Refused rather than sent, as `getCampaignAdStrength` refuses: an empty segment makes a different route.
+    for (const [field, value] of [
+      ['project', projectSlug],
+      ['briefId', briefId],
+      ['campaignId', campaignId],
+    ] as const) {
+      if (value === '') {
+        throw ServiceValidationError.forField(field, 'A conversion performance read requires the project, the brief and the campaign it is scoped to.', {
+          operation: 'campaign_conversion_performance_read',
+          service: 'campaign_service',
+        });
+      }
+    }
+    // `days` goes in the proxy's query argument, as `getCampaignMetrics` sends `window`: the proxy refuses a path holding `?`.
+    return this.microserviceProxy.proxyRequest<CampaignServiceConversionPerformance>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/briefs/${encodePathSegment(briefId)}/campaigns/${encodePathSegment(campaignId)}/conversion-performance`,
       'GET',
       days === undefined ? undefined : { days }
     );

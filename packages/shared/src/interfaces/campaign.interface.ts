@@ -13414,6 +13414,71 @@ export interface CampaignCreativePerformancePanelState {
   message: string;
 }
 
+/**
+ * One conversion rule's results for a LinkedIn campaign over the window (lfx-v2-campaign-service#938).
+ * A figure LinkedIn did not report is ABSENT, never 0; `rule_name` is absent when it could not be resolved.
+ */
+export interface CampaignServiceConversionRuleRow {
+  /** LinkedIn's numeric conversion rule id (the tail of `urn:lla:llaPartnerConversion:<id>`). */
+  rule_id: string;
+  rule_name?: string;
+  /** Post-click and post-view together. */
+  conversions?: number;
+  post_click_conversions?: number;
+  post_view_conversions?: number;
+  /** In the ad account's own currency, named by the read's `currency`. */
+  conversion_value?: number;
+}
+
+/**
+ * campaign-service's `get-campaign-conversion-performance` (lfx-v2-campaign-service#938): one LinkedIn
+ * campaign's conversions per conversion rule over the trailing `days`. A rule with nothing to report is
+ * absent (LinkedIn omits it).
+ */
+export interface CampaignServiceConversionPerformance {
+  campaign_id: string;
+  platform_campaign_id: string;
+  platform: string;
+  days: number;
+  window_start: string;
+  window_end: string;
+  /** ISO 4217 code of `conversion_value`; absent when the ad account's currency could not be read. */
+  currency?: string;
+  read_at: string;
+  conversion_rules: CampaignServiceConversionRuleRow[];
+}
+
+/** One row of the conversions-by-rule table, every figure already as display text. */
+export interface ConversionPerformanceTableRow {
+  ruleId: string;
+  /** The rule's name, or "Rule <id>" when campaign-service could not resolve it. */
+  rule: string;
+  conversions: string;
+  postClick: string;
+  postView: string;
+  /** "Not measured" when LinkedIn reported no value, never 0. */
+  value: string;
+}
+
+/** The conversions-by-rule table for one campaign: its rows plus what they cover. */
+export interface ConversionPerformanceTable {
+  rows: ConversionPerformanceTableRow[];
+  /** "Value (EUR)", or "Value (currency not reported)". */
+  valueLabel: string;
+  /** "1 Dec – 30 Dec 2026 (UTC)" style caption of the window read. */
+  windowLabel: string;
+}
+
+/**
+ * The conversions-by-rule table's state on one Optimize-tab LinkedIn row. `unavailable` is a deployment
+ * whose campaign-service does not serve the read yet: the panel says so quietly and offers no button.
+ */
+export interface CampaignConversionPerformancePanelState {
+  status: 'idle' | 'loading' | 'ready' | 'error' | 'unavailable';
+  table: ConversionPerformanceTable | null;
+  message: string;
+}
+
 /** One campaign's measurement, as campaign-service reports it. */
 export interface CampaignServiceCampaignMetrics {
   campaign_id: string;

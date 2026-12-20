@@ -529,6 +529,7 @@ import {
   GOOGLE_SCHEDULE_UPDATE_PLATFORM,
   GOOGLE_SCHEDULE_UPDATE_START_INVALID_MESSAGE,
 } from '@lfx-one/shared/constants';
+import { CAMPAIGN_CONVERSION_PERFORMANCE_NOT_SERVED_CODE } from '@lfx-one/shared/constants/campaign-conversion-performance.constants';
 import { CAMPAIGN_CREATIVE_PERFORMANCE_NOT_SERVED_CODE } from '@lfx-one/shared/constants/campaign-creative-performance.constants';
 
 import { META_ACCOUNTS, REDDIT_ACCOUNTS } from '../constants';
@@ -4525,6 +4526,88 @@ export class CampaignController {
       res.json(result);
     } catch (error) {
       next(notServedOr(error, operation, req, CAMPAIGN_CREATIVE_PERFORMANCE_NOT_SERVED_CODE));
+    }
+  }
+
+  /**
+   * Read ONE LinkedIn campaign's conversions per conversion rule on a brief (#7556, lfx-v2-campaign-service#938):
+   * the Optimize tab's conversions-by-rule table asks for it per row, on demand, because every read reaches LinkedIn.
+   *
+   * Gated and validated exactly as `getCampaignAdStrength`: behind `LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS`
+   * (404 while off), the campaign and `briefId` checked as UUIDs, `project` required. `?days=` is
+   * optional and, when given, must be a whole number from 7 to 90, campaign-service's own bounds; it picks
+   * 30 when it is absent. Upstream's refusals are relayed as they come, except a campaign-service that
+   * predates the route: its router's plain 404 becomes this route's not-served 404, which the tab reads
+   * as "not available yet" rather than an error.
+   */
+  public async getCampaignConversionPerformance(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_conversion_performance_read';
+    if (!isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceBriefs)) {
+      next(
+        new ResourceNotFoundError('Route', undefined, {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+          code: CAMPAIGN_CONVERSION_PERFORMANCE_NOT_SERVED_CODE,
+        })
+      );
+      return;
+    }
+
+    const campaignId = req.params['campaignId'];
+    if (typeof campaignId !== 'string' || !isCampaignServiceJobId(campaignId)) {
+      next(ServiceValidationError.forField('campaignId', 'campaignId must be a campaign UUID', { operation, service: 'campaign_controller', path: req.path }));
+      return;
+    }
+
+    const briefId = typeof req.query['briefId'] === 'string' ? req.query['briefId'].trim() : '';
+    if (!isCampaignServiceJobId(briefId)) {
+      next(
+        ServiceValidationError.forField('briefId', "the brief UUID is required to read a campaign's conversions per conversion rule", {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+
+    const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
+    if (projectSlug.length === 0) {
+      next(
+        ServiceValidationError.forField('project', 'no foundation is selected; reload the campaigns page from the sidebar', {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+
+    // Absent selects campaign-service's default; anything PRESENT must be one whole number from 7 to 90,
+    // campaign-service's own bounds. A repeated or bracketed `days` (qs makes it an array or object) is
+    // refused, never read as absent, and a bad value is this route's own 400 with its own sentence
+    // rather than an upstream 400 the tab reads as "LinkedIn campaigns only".
+    const daysParam: unknown = req.query['days'];
+    const rawDays = typeof daysParam === 'string' ? daysParam.trim() : '';
+    if (daysParam !== undefined && (!/^\d{1,2}$/.test(rawDays) || Number(rawDays) < 7 || Number(rawDays) > 90)) {
+      next(ServiceValidationError.forField('days', 'days must be a whole number from 7 to 90', { operation, service: 'campaign_controller', path: req.path }));
+      return;
+    }
+    const days = rawDays === '' ? undefined : Number(rawDays);
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, projectSlug, days });
+    try {
+      const result = await this.campaignServiceClient.getCampaignConversionPerformance(req, projectSlug, briefId, campaignId, days);
+      logger.success(req, operation, startTime, {
+        campaignId,
+        briefId,
+        projectSlug,
+        rules: Array.isArray(result.conversion_rules) ? result.conversion_rules.length : 0,
+      });
+      res.json(result);
+    } catch (error) {
+      next(notServedOr(error, operation, req, CAMPAIGN_CONVERSION_PERFORMANCE_NOT_SERVED_CODE));
     }
   }
 

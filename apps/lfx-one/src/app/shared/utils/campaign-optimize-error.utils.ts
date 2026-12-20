@@ -29,7 +29,19 @@ import {
   CAMPAIGN_CREATIVE_PERFORMANCE_READ_FALLBACK,
   CAMPAIGN_CREATIVE_PERFORMANCE_UNAVAILABLE_MESSAGE,
 } from '@lfx-one/shared/constants/campaign-creative-performance.constants';
-import type { CampaignAdoptFailure, CampaignCreativePerformancePanelState, CampaignLiveMetricsState } from '@lfx-one/shared/interfaces';
+import {
+  CAMPAIGN_CONVERSION_PERFORMANCE_NOT_SERVED_CODE,
+  CAMPAIGN_CONVERSION_PERFORMANCE_READ_CONFLICT_FALLBACK,
+  CAMPAIGN_CONVERSION_PERFORMANCE_READ_ERRORS,
+  CAMPAIGN_CONVERSION_PERFORMANCE_READ_FALLBACK,
+  CAMPAIGN_CONVERSION_PERFORMANCE_UNAVAILABLE_MESSAGE,
+} from '@lfx-one/shared/constants/campaign-conversion-performance.constants';
+import type {
+  CampaignAdoptFailure,
+  CampaignConversionPerformancePanelState,
+  CampaignCreativePerformancePanelState,
+  CampaignLiveMetricsState,
+} from '@lfx-one/shared/interfaces';
 
 import { classifyCampaignWriteFailure, isBffErrorEnvelope, isImpersonationReadOnlyRefusal, readCampaignWriteErrorMessage } from './campaign-write-error.utils';
 
@@ -126,6 +138,30 @@ export function campaignCreativePerformanceFailureState(error: unknown): Campaig
   const message = Object.prototype.hasOwnProperty.call(CAMPAIGN_CREATIVE_PERFORMANCE_READ_ERRORS, status)
     ? CAMPAIGN_CREATIVE_PERFORMANCE_READ_ERRORS[status]
     : CAMPAIGN_CREATIVE_PERFORMANCE_READ_FALLBACK;
+  return { status: 'error', table: null, message };
+}
+
+/**
+ * What the conversions-by-rule table (#7556) shows when its read fails: the creative table's mapping,
+ * with its own not-served code (a campaign-service predating lfx-v2-campaign-service#938) and sentences.
+ */
+export function campaignConversionPerformanceFailureState(error: unknown): CampaignConversionPerformancePanelState {
+  const status = error instanceof HttpErrorResponse ? error.status : 0;
+  const body: unknown = error instanceof HttpErrorResponse ? error.error : undefined;
+  const code = isBffErrorEnvelope(body) ? (body as { code?: unknown }).code : undefined;
+  if (status === 501 || (status === 404 && code === CAMPAIGN_CONVERSION_PERFORMANCE_NOT_SERVED_CODE)) {
+    return { status: 'unavailable', table: null, message: CAMPAIGN_CONVERSION_PERFORMANCE_UNAVAILABLE_MESSAGE };
+  }
+  const relayed = (status === 409 || status === 404) && isBffErrorEnvelope(body) ? readCampaignWriteErrorMessage(body) : undefined;
+  if (relayed) {
+    return { status: 'error', table: null, message: relayed };
+  }
+  if (status === 409) {
+    return { status: 'error', table: null, message: CAMPAIGN_CONVERSION_PERFORMANCE_READ_CONFLICT_FALLBACK };
+  }
+  const message = Object.prototype.hasOwnProperty.call(CAMPAIGN_CONVERSION_PERFORMANCE_READ_ERRORS, status)
+    ? CAMPAIGN_CONVERSION_PERFORMANCE_READ_ERRORS[status]
+    : CAMPAIGN_CONVERSION_PERFORMANCE_READ_FALLBACK;
   return { status: 'error', table: null, message };
 }
 

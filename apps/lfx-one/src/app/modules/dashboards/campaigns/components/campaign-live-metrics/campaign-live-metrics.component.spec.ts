@@ -166,11 +166,13 @@ describe('CampaignLiveMetricsComponent (#3299)', () => {
     fixture.detectChanges();
 
     expect(text('optimization-campaign-live-cost-label-c-1')).toBe('Cost (EUR)');
-    // #7535: a LinkedIn row carries the creative table; other platforms do not (checked below).
+    // #7535, #7556: a LinkedIn row carries the creative and conversions-by-rule tables; other platforms do not (checked below).
     expect(q('optimization-creative-performance-c-1')).not.toBeNull();
+    expect(q('optimization-conversion-performance-c-1')).not.toBeNull();
     fixture.componentRef.setInput('platform', 'google-ads');
     fixture.detectChanges();
     expect(q('optimization-creative-performance-c-1')).toBeNull();
+    expect(q('optimization-conversion-performance-c-1')).toBeNull();
   });
 
   // A row the brief-wide read could not measure states its reason, and a click asks for the precise one.

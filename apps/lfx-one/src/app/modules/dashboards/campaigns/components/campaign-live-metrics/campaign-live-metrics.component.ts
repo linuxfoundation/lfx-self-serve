@@ -12,6 +12,7 @@ import { CampaignService } from '@services/campaign.service';
 import { campaignLiveMetricsFailureState } from '@shared/utils/campaign-optimize-error.utils';
 import { catchError, map, of, startWith, switchMap } from 'rxjs';
 
+import { CampaignConversionPerformancePanelComponent } from '../campaign-conversion-performance-panel/campaign-conversion-performance-panel.component';
 import { CampaignCreativePerformancePanelComponent } from '../campaign-creative-performance-panel/campaign-creative-performance-panel.component';
 
 /**
@@ -36,11 +37,12 @@ import { CampaignCreativePerformancePanelComponent } from '../campaign-creative-
  * replaces that row's counters (or error) with the fresh brief-wide ones, and asks nothing itself;
  * while the tab's read is reloading, or if it fails, the row keeps its own settled answer.
  *
- * A LinkedIn row also carries the creative table (#7535), a separate on-demand read of its own.
+ * A LinkedIn row also carries the creative table (#7535) and the conversions-by-rule table (#7556),
+ * each a separate on-demand read of its own.
  */
 @Component({
   selector: 'lfx-campaign-live-metrics',
-  imports: [AdsPctPipe, CampaignCreativePerformancePanelComponent, DecimalPipe],
+  imports: [AdsPctPipe, CampaignConversionPerformancePanelComponent, CampaignCreativePerformancePanelComponent, DecimalPipe],
   templateUrl: './campaign-live-metrics.component.html',
   styleUrl: './campaign-live-metrics.component.scss',
 })
