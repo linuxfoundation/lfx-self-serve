@@ -16324,6 +16324,17 @@ describe('CampaignController.getCampaignSearchTerms', () => {
     expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404, code }));
   });
 
+  it('relays a 404 whose body could not be read as that 404, never as a missing route', async () => {
+    getCampaignSearchTerms.mockRejectedValue(
+      new MicroserviceError('Not Found', 404, 'NOT_FOUND', { service: 'api_client_service', originalError: new Error('body read aborted') })
+    );
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().getCampaignSearchTerms(request({ project: 'cncf', briefId: BRIEF_ID }), buildRes(), next);
+
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404, code: 'NOT_FOUND' }));
+  });
+
   it('answers 404 with the not-served code and no upstream call while campaign-service briefs are off', async () => {
     isServerFeatureEnabled.mockReturnValue(false);
     const next = vi.fn() as unknown as NextFunction;

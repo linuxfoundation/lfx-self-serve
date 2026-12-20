@@ -13001,7 +13001,9 @@ function newsletterBriefRequestProblem(body: CampaignBriefRequest): { field: str
 function notServedOr(error: unknown, operation: string, req: Request, code: string): unknown {
   const body: unknown = error instanceof MicroserviceError ? error.errorBody : undefined;
   const fromCampaignService = !!body && typeof body === 'object' && typeof (body as { message?: unknown }).message === 'string';
-  if (error instanceof MicroserviceError && error.statusCode === 404 && !fromCampaignService) {
+  // A 404 whose body could not be read carries the read failure as `originalError`: that is campaign-service
+  // answering, body lost, never a missing route, so it is relayed as the 404 it is.
+  if (error instanceof MicroserviceError && error.statusCode === 404 && !fromCampaignService && error.originalError === undefined) {
     return new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_controller', path: req.path, code });
   }
   return error;
