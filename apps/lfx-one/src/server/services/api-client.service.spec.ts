@@ -126,6 +126,22 @@ describe('ApiClientService — transport failures are always classified', () => 
     expect(err.toResponse()['transport'], 'a failed body read lost the transport marker').toBe(true);
   });
 
+  it('keeps a 404 whose body could not be read as a 404 that carries the read failure', async () => {
+    // A route-not-found 404 and a 404 whose body never arrived must stay distinguishable:
+    // campaign.controller's notServedOr reads `originalError` to keep the second retryable.
+    const readError = new TypeError('terminated');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve({ ok: false, status: 404, statusText: 'Not Found', headers: new Headers(), text: () => Promise.reject(readError) }))
+    );
+
+    const err = (await new ApiClientService({ retryAttempts: 1 }).request('GET', 'https://example.invalid/x').catch((e: unknown) => e)) as MicroserviceError;
+
+    expect(err).toBeInstanceOf(MicroserviceError);
+    expect(err.statusCode).toBe(404);
+    expect(err.originalError, 'the body-read failure was dropped').toBe(readError);
+  });
+
   it('marks a failed non-2xx body read in streamRequest as transport too', async () => {
     // Swept, not reported: the same one-try-around-both gap existed in streamRequest, which
     // carries its own copy of this handling. Each path needs its own case because neither

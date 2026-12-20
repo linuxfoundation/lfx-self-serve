@@ -16245,6 +16245,20 @@ describe('CampaignController.getCampaignConversionPerformance', () => {
     expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404, code }));
   });
 
+  it.each([
+    ['an empty success body', null],
+    ['a success body without the rules list', { campaign_id: CAMPAIGN_ID }],
+  ])('answers 502 for %s rather than an empty table or a 500', async (_label, body) => {
+    getCampaignConversionPerformance.mockResolvedValue(body);
+    const res = buildRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().getCampaignConversionPerformance(request({ project: 'cncf', briefId: BRIEF_ID }), res, next);
+
+    expect(res.json).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 502 }));
+  });
+
   it('passes through a 404 whose body never arrived, rather than calling the read not served', async () => {
     const cut = new MicroserviceError('Not Found', 404, 'NOT_FOUND', {
       operation: 'api_client_request',

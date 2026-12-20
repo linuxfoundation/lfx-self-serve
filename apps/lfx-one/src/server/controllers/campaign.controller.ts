@@ -4507,8 +4507,8 @@ export class CampaignController {
       return;
     }
 
-    // Absent selects campaign-service's default; anything PRESENT must be one whole number from 7 to 90,
-    // campaign-service's own bounds. A repeated or bracketed `days` (qs makes it an array or object) is
+    // Absent selects campaign-service's default; anything PRESENT must be one whole number within the
+    // account monitor's bounds, which campaign-service uses for this read too. A repeated or bracketed `days` (qs makes it an array or object) is
     // refused, never read as absent, and a bad value is this route's own 400 with its own sentence
     // rather than an upstream 400 the tab reads as "LinkedIn campaigns only".
     const daysParam: unknown = req.query['days'];
@@ -4590,8 +4590,14 @@ export class CampaignController {
     // rather than an upstream 400 the tab reads as "LinkedIn campaigns only".
     const daysParam: unknown = req.query['days'];
     const rawDays = typeof daysParam === 'string' ? daysParam.trim() : '';
-    if (daysParam !== undefined && (!/^\d{1,2}$/.test(rawDays) || Number(rawDays) < 7 || Number(rawDays) > 90)) {
-      next(ServiceValidationError.forField('days', 'days must be a whole number from 7 to 90', { operation, service: 'campaign_controller', path: req.path }));
+    if (daysParam !== undefined && (!/^\d+$/.test(rawDays) || Number(rawDays) < ACCOUNT_MONITOR_MIN_DAYS || Number(rawDays) > ACCOUNT_MONITOR_MAX_DAYS)) {
+      next(
+        ServiceValidationError.forField('days', `days must be a whole number from ${ACCOUNT_MONITOR_MIN_DAYS} to ${ACCOUNT_MONITOR_MAX_DAYS}`, {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
       return;
     }
     const days = rawDays === '' ? undefined : Number(rawDays);
@@ -4599,12 +4605,15 @@ export class CampaignController {
     const startTime = logger.startOperation(req, operation, { campaignId, briefId, projectSlug, days });
     try {
       const result = await this.campaignServiceClient.getCampaignConversionPerformance(req, projectSlug, briefId, campaignId, days);
-      logger.success(req, operation, startTime, {
-        campaignId,
-        briefId,
-        projectSlug,
-        rules: Array.isArray(result.conversion_rules) ? result.conversion_rules.length : 0,
-      });
+      // `conversion_rules` is required upstream; an empty body or one without the list is an unreadable
+      // answer, never "no conversions", which only a real empty list may say.
+      if (!Array.isArray(result?.conversion_rules)) {
+        throw new MicroserviceError('campaign-service returned an unreadable conversions-by-rule read.', 502, 'BAD_GATEWAY', {
+          operation,
+          service: 'campaign_controller',
+        });
+      }
+      logger.success(req, operation, startTime, { campaignId, briefId, projectSlug, rules: result.conversion_rules.length });
       res.json(result);
     } catch (error) {
       next(notServedOr(error, operation, req, CAMPAIGN_CONVERSION_PERFORMANCE_NOT_SERVED_CODE));

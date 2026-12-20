@@ -17,7 +17,7 @@ vi.mock('./api-client.service', () => ({
 
 import type { Request } from 'express';
 
-import { ServiceValidationError } from '../errors';
+import { MicroserviceError, ServiceValidationError } from '../errors';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 
 const req = { bearerToken: 'req-token' } as unknown as Request;
@@ -166,5 +166,24 @@ describe('MicroserviceProxyService LFX_V2_EVENT_SERVICE', () => {
     process.env['LFX_V2_EVENT_SERVICE'] = 'https://events.example/';
     await service.proxyRequest(req, 'LFX_V2_EVENT_SERVICE', '/events/e1/settings', 'GET');
     expect(request.mock.calls[0][1]).toBe('https://events.example/events/e1/settings');
+  });
+});
+
+describe('MicroserviceProxyService error pass-through', () => {
+  it('rethrows the API client error as it came, keeping a failed body read as originalError', async () => {
+    const readError = new TypeError('terminated');
+    const cut = new MicroserviceError('Not Found', 404, 'NOT_FOUND', {
+      operation: 'api_client_request',
+      service: 'api_client_service',
+      path: '/x',
+      originalError: readError,
+    });
+    request.mockReset();
+    request.mockRejectedValue(cut);
+
+    const err = await new MicroserviceProxyService().proxyRequest(req, 'LFX_V2_SERVICE', '/path', 'GET').catch((e: unknown) => e);
+
+    expect(err).toBe(cut);
+    expect((err as MicroserviceError).originalError).toBe(readError);
   });
 });
