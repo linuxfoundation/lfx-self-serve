@@ -4,7 +4,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { CAMPAIGN_GOOGLE_SEARCH_TERMS_NOT_SERVED_CODE } from '@lfx-one/shared/constants/campaign-google-search-terms.constants';
+import { CAMPAIGN_GOOGLE_SEARCH_TERMS_NOT_SERVED_CODE } from '@lfx-one/shared/constants';
 import type { CampaignServiceSearchTerms } from '@lfx-one/shared/interfaces';
 import { CampaignNegativeKeywordsService } from '@services/campaign-negative-keywords.service';
 import { CampaignService } from '@services/campaign.service';
@@ -110,6 +110,19 @@ describe('CampaignGoogleSearchTermsPanelComponent (#7555)', () => {
         matchType: 'Exact',
       })
     );
+  });
+
+  it('says on the row when the add was refused because another keyword change had started', () => {
+    submit.mockReturnValue(false);
+    load();
+    const confirmation = fixture.debugElement.injector.get(ConfirmationService);
+    vi.spyOn(confirmation, 'confirm').mockImplementation((c: Confirmation) => {
+      c.accept?.();
+      return confirmation;
+    });
+    el('optimization-search-term-add-negative-c-1-0')?.querySelector('button')?.click();
+    fixture.detectChanges();
+    expect(el('optimization-search-term-negative-not-sent-c-1-0')?.textContent).toContain('Not sent');
   });
 
   it('on a campaign-service without the read, says so quietly and withdraws the button, with no error', () => {

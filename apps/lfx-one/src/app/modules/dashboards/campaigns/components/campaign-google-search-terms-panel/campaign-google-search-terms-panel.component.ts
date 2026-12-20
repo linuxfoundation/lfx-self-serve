@@ -1,13 +1,16 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, inject, input, linkedSignal, Signal } from '@angular/core';
+import { Component, computed, inject, input, linkedSignal, Signal, signal, WritableSignal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ButtonComponent } from '@components/button/button.component';
-import { CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES } from '@lfx-one/shared/constants';
-import { CAMPAIGN_GOOGLE_SEARCH_TERMS_PANEL_IDLE } from '@lfx-one/shared/constants/campaign-google-search-terms.constants';
-import type { CampaignGoogleSearchTermsPanelState, GoogleSearchTermNegativeAction, GoogleSearchTermsTableRow } from '@lfx-one/shared/interfaces';
-import { buildGoogleSearchTermsTable, googleSearchTermNegativeAction } from '@lfx-one/shared/utils/campaign-google-search-terms.utils';
+import {
+  CAMPAIGN_GOOGLE_SEARCH_TERM_NEGATIVE_NOT_SENT_MESSAGE,
+  CAMPAIGN_GOOGLE_SEARCH_TERMS_PANEL_IDLE,
+  CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES,
+} from '@lfx-one/shared/constants';
+import type { CampaignGoogleSearchTermsPanelState, GoogleSearchTermsDisplayRow } from '@lfx-one/shared/interfaces';
+import { buildGoogleSearchTermsTable, googleSearchTermNegativeAction } from '@lfx-one/shared/utils';
 import { CampaignNegativeKeywordsService } from '@services/campaign-negative-keywords.service';
 import { CampaignService } from '@services/campaign.service';
 import { campaignGoogleSearchTermsFailureState } from '@shared/utils/campaign-google-search-terms-error.utils';
@@ -15,11 +18,6 @@ import { campaignNegativeKeywordsKey, negativeKeywordUnconfirmedAdvice } from '@
 import { ConfirmationService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { catchError, map, of, startWith, switchMap } from 'rxjs';
-
-/** A table row with its "Add as negative" action. */
-interface SearchTermDisplayRow extends GoogleSearchTermsTableRow {
-  action: GoogleSearchTermNegativeAction;
-}
 
 /**
  * One Google Ads campaign's search terms (#7555, lfx-v2-campaign-service#935), under the Optimize tab row:
@@ -61,9 +59,15 @@ export class CampaignGoogleSearchTermsPanelComponent {
     computation: () => 0,
   });
 
+  /**
+   * Terms whose confirmed add went nowhere because another keyword write of the campaign had started,
+   * keyed by campaign and term so a note never shows on another row's campaign. Cleared on the next try.
+   */
+  private readonly notSent: WritableSignal<Record<string, string>> = signal({});
+
   protected readonly state: Signal<CampaignGoogleSearchTermsPanelState> = this.initState();
   protected readonly buttonLabel: Signal<string> = computed(() => (this.state().status === 'idle' ? 'Show search terms' : 'Refresh search terms'));
-  protected readonly rows: Signal<SearchTermDisplayRow[]> = this.initRows();
+  protected readonly rows: Signal<GoogleSearchTermsDisplayRow[]> = this.initRows();
 
   /** Reads (or re-reads) the table. Ignored while a read is in flight, once unavailable, or when the row is not addressable. */
   public load(): void {
@@ -78,7 +82,7 @@ export class CampaignGoogleSearchTermsPanelComponent {
    * Asks before adding. The term, campaign and brief are fixed HERE, from the row the operator is looking
    * at, so a re-read landing while the dialog is open cannot change what is sent.
    */
-  protected confirmAddNegative(row: SearchTermDisplayRow): void {
+  protected confirmAddNegative(row: GoogleSearchTermsDisplayRow): void {
     if (row.action.state !== 'available' || !this.negativesAvailable()) {
       return;
     }
@@ -93,20 +97,35 @@ export class CampaignGoogleSearchTermsPanelComponent {
     };
     // The last request could not confirm this term: it may already be a negative, so say so first.
     const verifyFirst = row.action.outcomeTone === 'warning' ? ` ${negativeKeywordUnconfirmedAdvice('google-ads')}` : '';
+    // Google lists the term as one of the campaign's keywords: the negative stops that keyword serving for this search.
+    const keywordWarning = row.added ? ' It is also a keyword of this campaign, which then stops serving for this search.' : '';
+    const noteKey = this.noteKey(submission.campaignId, row.negativeText);
     this.confirmationService.confirm({
       key: this.confirmKey(),
       header: 'Add a negative keyword?',
-      message: `Add "${row.negativeText}" as an Exact negative keyword to ${submission.campaignName}? ${CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES['google-ads'].destination} The campaign then stops showing ads for that search. This changes a live campaign.${verifyFirst}`,
+      message: `Add "${row.negativeText}" as an Exact negative keyword to ${submission.campaignName}? ${CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES['google-ads'].destination} The campaign then stops showing ads for that search.${keywordWarning} This changes a live campaign.${verifyFirst}`,
       acceptLabel: 'Add as negative',
       rejectLabel: 'Cancel',
       acceptButtonStyleClass: 'p-button-sm',
       rejectButtonStyleClass: 'p-button-outlined p-button-sm',
-      // The service refuses (returns false) while another keyword write of the campaign is out; the row is then busy.
-      accept: () => this.negativeKeywordsService.submit(submission),
+      // The service refuses (returns false) when another keyword write of the campaign started while the
+      // dialog was open: say so on the row, or the operator would believe the term was added.
+      accept: () => {
+        const sent = this.negativeKeywordsService.submit(submission);
+        this.notSent.update((all) => {
+          const next = { ...all };
+          delete next[noteKey];
+          return sent ? next : { ...next, [noteKey]: CAMPAIGN_GOOGLE_SEARCH_TERM_NEGATIVE_NOT_SENT_MESSAGE };
+        });
+      },
     });
   }
 
-  private initRows(): Signal<SearchTermDisplayRow[]> {
+  private noteKey(campaignId: string, negativeText: string): string {
+    return JSON.stringify([this.projectSlug(), this.briefId(), campaignId, negativeText]);
+  }
+
+  private initRows(): Signal<GoogleSearchTermsDisplayRow[]> {
     return computed(() => {
       const table = this.state().table;
       if (this.state().status !== 'ready' || table === null) {
@@ -118,13 +137,15 @@ export class CampaignGoogleSearchTermsPanelComponent {
       // Reads the holds' signals, so a hold taken or released elsewhere re-renders the rows.
       const held = this.negativeKeywordsService.isWriteHeld(projectSlug, campaignId);
       const offered = this.negativesAvailable();
-      return table.rows.map((row) => ({
-        ...row,
-        action:
-          row.negative === 'available' && offered
-            ? googleSearchTermNegativeAction(row.negativeText, request, held)
-            : googleSearchTermNegativeAction('', null, false),
-      }));
+      const notSent = this.notSent();
+      return table.rows.map((row) => {
+        const sendable = row.negative === 'available' && offered;
+        return {
+          ...row,
+          action: sendable ? googleSearchTermNegativeAction(row.negativeText, request, held) : googleSearchTermNegativeAction('', null, false),
+          notSentMessage: sendable ? (notSent[this.noteKey(campaignId, row.negativeText)] ?? '') : '',
+        };
+      });
     });
   }
 

@@ -60,7 +60,7 @@ import {
   CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE,
 } from '@lfx-one/shared/constants';
 import { CAMPAIGN_CREATIVE_PERFORMANCE_NOT_SERVED_CODE } from '@lfx-one/shared/constants/campaign-creative-performance.constants';
-import { CAMPAIGN_GOOGLE_SEARCH_TERMS_NOT_SERVED_CODE } from '@lfx-one/shared/constants/campaign-google-search-terms.constants';
+import { CAMPAIGN_GOOGLE_SEARCH_TERMS_NOT_SERVED_CODE } from '@lfx-one/shared/constants';
 import type { CampaignBriefOutput } from '@lfx-one/shared/interfaces';
 
 import { AuthorizationError, MicroserviceError, ResourceNotFoundError, ServiceValidationError } from '../errors';

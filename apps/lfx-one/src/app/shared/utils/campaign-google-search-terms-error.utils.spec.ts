@@ -8,7 +8,7 @@ import {
   CAMPAIGN_GOOGLE_SEARCH_TERMS_READ_ERRORS,
   CAMPAIGN_GOOGLE_SEARCH_TERMS_READ_FALLBACK,
   CAMPAIGN_GOOGLE_SEARCH_TERMS_UNAVAILABLE_MESSAGE,
-} from '@lfx-one/shared/constants/campaign-google-search-terms.constants';
+} from '@lfx-one/shared/constants';
 import { describe, expect, it } from 'vitest';
 
 import { campaignGoogleSearchTermsFailureState } from './campaign-google-search-terms-error.utils';

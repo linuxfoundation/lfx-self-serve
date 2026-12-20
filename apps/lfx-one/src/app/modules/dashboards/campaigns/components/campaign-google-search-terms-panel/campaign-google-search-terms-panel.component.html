@@ -88,7 +88,7 @@
                         [loading]="row.action.sending"
                         (onClick)="confirmAddNegative(row)"
                         [attr.data-testid]="'optimization-search-term-add-negative-' + campaignId() + '-' + i" />
-                    } @else if (row.negative === 'unsendable') {
+                    } @else if (row.negative === 'unsendable' && negativesAvailable()) {
                       <span class="text-gray-500" [attr.data-testid]="'optimization-search-term-unsendable-' + campaignId() + '-' + i"
                         >Cannot be added as a negative: {{ row.unsendableReason }}</span
                       >
@@ -102,6 +102,14 @@
                         [class.text-red-600]="row.action.outcomeTone === 'error'"
                         [attr.data-testid]="'optimization-search-term-negative-outcome-' + campaignId() + '-' + i">
                         <span class="font-medium">{{ row.action.outcomeLabel }}.</span> {{ row.action.outcomeDetail }}
+                      </p>
+                    }
+                    @if (row.notSentMessage) {
+                      <p
+                        role="alert"
+                        class="max-w-xs text-right text-xs text-red-600"
+                        [attr.data-testid]="'optimization-search-term-negative-not-sent-' + campaignId() + '-' + i">
+                        {{ row.notSentMessage }}
                       </p>
                     }
                   </div>

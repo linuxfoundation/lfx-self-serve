@@ -530,7 +530,7 @@ import {
   GOOGLE_SCHEDULE_UPDATE_START_INVALID_MESSAGE,
 } from '@lfx-one/shared/constants';
 import { CAMPAIGN_CREATIVE_PERFORMANCE_NOT_SERVED_CODE } from '@lfx-one/shared/constants/campaign-creative-performance.constants';
-import { CAMPAIGN_GOOGLE_SEARCH_TERMS_NOT_SERVED_CODE } from '@lfx-one/shared/constants/campaign-google-search-terms.constants';
+import { CAMPAIGN_GOOGLE_SEARCH_TERMS_NOT_SERVED_CODE } from '@lfx-one/shared/constants';
 
 import { META_ACCOUNTS, REDDIT_ACCOUNTS } from '../constants';
 import { AuthorizationError, MicroserviceError, ResourceNotFoundError, ServiceValidationError } from '../errors';

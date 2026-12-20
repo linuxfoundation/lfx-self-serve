@@ -8,13 +8,12 @@ import type {
   CampaignServiceSearchTermRow,
   CampaignServiceSearchTerms,
   GoogleSearchTermNegativeAction,
+  GoogleSearchTermNegativeState,
   GoogleSearchTermsTable,
   GoogleSearchTermsTableRow,
 } from '../interfaces/campaign.interface';
 import { utcWindowLabel } from './campaign-linkedin-creative-performance.utils';
 import { parseNegativeKeywordInput } from './campaign.utils';
-
-// Deliberately NOT exported from the utils barrel, like its constants: import it by path.
 
 const NOT_REPORTED = 'Not reported';
 
@@ -55,7 +54,8 @@ function searchTermRow(row: CampaignServiceSearchTermRow): GoogleSearchTermsTabl
     clicks: countText(row.clicks),
     cost: finite(row.cost_micros) && row.cost_micros >= 0 ? moneyText(row.cost_micros / 1_000_000) : NOT_REPORTED,
     conversions: finite(row.conversions) && row.conversions >= 0 ? row.conversions.toLocaleString('en-US', { maximumFractionDigits: 2 }) : NOT_REPORTED,
-    negative: excluded ? 'excluded' : negativeText === '' ? 'unsendable' : 'available',
+    negative: negativeState(excluded, negativeText),
+    added: row.added === true,
     unsendableReason: excluded || negativeText !== '' ? '' : (parsed.problems[0]?.reason ?? 'This term cannot be sent as a negative keyword.'),
   };
 }
@@ -82,11 +82,19 @@ export function googleSearchTermNegativeAction(
   if (last !== null && (last.outcome === 'APPLIED' || last.outcome === 'ALREADY_PRESENT')) {
     return { ...none, state: 'negative', outcomeLabel: last.label };
   }
-  const outcome =
-    last === null
-      ? { outcomeLabel: '', outcomeDetail: '', outcomeTone: 'none' as const }
-      : { outcomeLabel: last.label, outcomeDetail: last.detail, outcomeTone: last.outcome === 'UNCONFIRMED' ? ('warning' as const) : ('error' as const) };
-  return { ...none, ...outcome, state: writeHeld ? 'busy' : 'available' };
+  const state = writeHeld ? 'busy' : 'available';
+  if (last === null) {
+    return { ...none, state };
+  }
+  const outcomeTone = last.outcome === 'UNCONFIRMED' ? 'warning' : 'error';
+  return { ...none, state, outcomeLabel: last.label, outcomeDetail: last.detail, outcomeTone };
+}
+
+function negativeState(excluded: boolean, negativeText: string): GoogleSearchTermNegativeState {
+  if (excluded) {
+    return 'excluded';
+  }
+  return negativeText === '' ? 'unsendable' : 'available';
 }
 
 function finite(value: unknown): value is number {

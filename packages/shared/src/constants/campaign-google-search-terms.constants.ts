@@ -4,9 +4,6 @@
 import type { CampaignGoogleSearchTermsPanelState } from '../interfaces/campaign.interface';
 
 // A Google Ads campaign's search terms on the Optimize tab (#7555, lfx-v2-campaign-service#935).
-// Deliberately NOT exported from the constants barrel: everything here is used only by the deferred
-// search terms panel and its BFF route, and the barrel is part of the initial browser bundle, which
-// sits at its size budget. Import it by path.
 
 /**
  * The code on the BFF's own 404 when this deployment does not serve the search terms read: its briefs
@@ -42,6 +39,10 @@ export const CAMPAIGN_GOOGLE_SEARCH_TERM_STATUS_LABELS: Readonly<Record<string, 
   NONE: 'None',
   UNKNOWN: 'Unknown',
 };
+
+/** The row note when "Add as negative" was confirmed but another keyword write of the campaign had started. */
+export const CAMPAIGN_GOOGLE_SEARCH_TERM_NEGATIVE_NOT_SENT_MESSAGE =
+  'Not sent: another keyword change to this campaign was running. Try again when it finishes.';
 
 /** The panel before the operator asks for a read. */
 export const CAMPAIGN_GOOGLE_SEARCH_TERMS_PANEL_IDLE: CampaignGoogleSearchTermsPanelState = { status: 'idle', table: null, message: '' };

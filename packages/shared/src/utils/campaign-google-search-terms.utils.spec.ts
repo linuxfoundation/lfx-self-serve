@@ -76,6 +76,10 @@ describe('buildGoogleSearchTermsTable', () => {
     expect(table.rows[0].unsendableReason).toBe('');
   });
 
+  it('reads an empty terms list as a table with no rows', () => {
+    expect(buildGoogleSearchTermsTable(read()).rows).toEqual([]);
+  });
+
   it('refuses a term over 80 characters, names a missing currency and reports an unusable figure as not reported', () => {
     const table = buildGoogleSearchTermsTable(
       read({ currency: undefined, terms: [term({ search_term: 'a'.repeat(81), clicks: -1, cost_micros: Number.NaN })] })
@@ -86,7 +90,10 @@ describe('buildGoogleSearchTermsTable', () => {
   });
 
   it('throws on an answer with no terms list, so it is a failed read and never "no search terms"', () => {
-    expect(() => buildGoogleSearchTermsTable({ campaign_id: 'c1' } as unknown as CampaignServiceSearchTerms)).toThrow();
+    const fixture = read();
+    // @ts-expect-error — models a response with no terms list
+    delete fixture.terms;
+    expect(() => buildGoogleSearchTermsTable(fixture)).toThrow();
   });
 });
 

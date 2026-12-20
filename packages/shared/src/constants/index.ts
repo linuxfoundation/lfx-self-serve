@@ -222,3 +222,4 @@ export * from './event-service-registration.constants';
 export * from './wallet-pass.constants';
 export * from './formation-companies.constants';
 export * from './meeting-export-document.constants';
+export * from './campaign-google-search-terms.constants';
