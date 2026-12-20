@@ -203,6 +203,7 @@ import { catchError, EMPTY, map, type Observable, of, skip, switchMap, take, typ
 import { CampaignBidFormComponent } from '../campaign-bid-form/campaign-bid-form.component';
 import { CampaignBudgetFormComponent } from '../campaign-budget-form/campaign-budget-form.component';
 import { CampaignKeywordTargetingPanelComponent } from '../campaign-keyword-targeting-panel/campaign-keyword-targeting-panel.component';
+import { CampaignGoogleSearchTermsPanelComponent } from '../campaign-google-search-terms-panel/campaign-google-search-terms-panel.component';
 import { CampaignLiveMetricsComponent } from '../campaign-live-metrics/campaign-live-metrics.component';
 import { CampaignNegativeKeywordsFormComponent } from '../campaign-negative-keywords-form/campaign-negative-keywords-form.component';
 import { GoogleKeywordAddComponent } from '../google-keyword-add/google-keyword-add.component';
@@ -224,6 +225,7 @@ import { OptimizationWriteStateService } from './optimization-write-state.servic
     AdsPctPipe,
     CampaignBidFormComponent,
     CampaignBudgetFormComponent,
+    CampaignGoogleSearchTermsPanelComponent,
     CampaignKeywordTargetingPanelComponent,
     CampaignLiveMetricsComponent,
     CampaignNegativeKeywordsFormComponent,

@@ -120,6 +120,7 @@ import type {
   CampaignServiceCampaign,
   CampaignServiceAdStrength,
   CampaignServiceCreativePerformance,
+  CampaignServiceSearchTerms,
   CampaignServiceCampaignMetrics,
   CampaignServiceCampaignResolution,
   CampaignServiceAccessibleAccounts,
@@ -4389,6 +4390,44 @@ export class CampaignServiceClient {
       req,
       'LFX_V2_CAMPAIGN_SERVICE',
       `/projects/${encodePathSegment(projectSlug)}/briefs/${encodePathSegment(briefId)}/campaigns/${encodePathSegment(campaignId)}/creative-performance`,
+      'GET',
+      days === undefined ? undefined : { days }
+    );
+  }
+
+  /**
+   * One Google Ads campaign's search terms over the trailing `days` (lfx-v2-campaign-service#935): one live
+   * search_term_view read, never persisted. campaign-service answers 400 for any other platform or a `days`
+   * outside 7..90, 409 for an unprovisioned campaign or one under another customer, 404 with no connection or
+   * when Google no longer holds the campaign, and 5xx for a connection or platform failure. A campaign-service
+   * that predates the route answers its router's plain 404; the controller tells that one apart. They are
+   * thrown, not mapped, so the error middleware relays campaign-service's status and sentence.
+   */
+  public async getCampaignSearchTerms(
+    req: Request,
+    projectSlug: string,
+    briefId: string,
+    campaignId: string,
+    days?: number
+  ): Promise<CampaignServiceSearchTerms> {
+    // Refused rather than sent, as `getCampaignCreativePerformance` refuses: an empty segment makes a different route.
+    for (const [field, value] of [
+      ['project', projectSlug],
+      ['briefId', briefId],
+      ['campaignId', campaignId],
+    ] as const) {
+      if (value === '') {
+        throw ServiceValidationError.forField(field, 'A search terms read requires the project, the brief and the campaign it is scoped to.', {
+          operation: 'campaign_search_terms_read',
+          service: 'campaign_service',
+        });
+      }
+    }
+    // `days` goes in the proxy's query argument: the proxy refuses a path holding `?`.
+    return this.microserviceProxy.proxyRequest<CampaignServiceSearchTerms>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/briefs/${encodePathSegment(briefId)}/campaigns/${encodePathSegment(campaignId)}/search-terms`,
       'GET',
       days === undefined ? undefined : { days }
     );

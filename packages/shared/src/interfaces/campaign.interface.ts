@@ -13422,6 +13422,110 @@ export interface CampaignCreativePerformancePanelState {
   message: string;
 }
 
+/**
+ * One row of campaign-service's `get-campaign-search-terms` (lfx-v2-campaign-service#935): a query that
+ * triggered the campaign's ads in one ad group over the window.
+ */
+export interface CampaignServiceSearchTermRow {
+  search_term: string;
+  ad_group_id: string;
+  /** Google's targeting status: ADDED, EXCLUDED, ADDED_EXCLUDED, NONE or UNKNOWN. */
+  status: string;
+  /** Already a targeted keyword. */
+  added: boolean;
+  /** Already matches a negative keyword: adding it again changes nothing. */
+  excluded: boolean;
+  impressions: number;
+  clicks: number;
+  /** In micro-units of the customer's own currency, named by the read's `currency`. */
+  cost_micros: number;
+  /** Fractional under data-driven attribution. */
+  conversions: number;
+}
+
+/**
+ * campaign-service's `get-campaign-search-terms` (lfx-v2-campaign-service#935): one Google Ads campaign's
+ * search terms over the trailing `days`, at most 200 by impressions.
+ */
+export interface CampaignServiceSearchTerms {
+  campaign_id: string;
+  platform_campaign_id: string;
+  platform: string;
+  days: number;
+  window_start: string;
+  window_end: string;
+  /** ISO 4217 code of `cost_micros`; absent when Google did not name one consistently. */
+  currency?: string;
+  read_at: string;
+  terms: CampaignServiceSearchTermRow[];
+  /** More terms than `terms` holds were read. */
+  truncated: boolean;
+}
+
+/** Whether, and why not, a search term can be added as a negative keyword from its row. */
+export type GoogleSearchTermNegativeState = 'available' | 'excluded' | 'unsendable';
+
+/** One row of the search terms table, every figure already as display text. */
+export interface GoogleSearchTermsTableRow {
+  /** Unique in the table: the ad group and the term. */
+  key: string;
+  searchTerm: string;
+  /** The term as a negative keyword would be sent (spaces collapsed); `''` when it cannot be sent. */
+  negativeText: string;
+  status: string;
+  impressions: string;
+  clicks: string;
+  cost: string;
+  conversions: string;
+  negative: GoogleSearchTermNegativeState;
+  /** Already a targeted keyword: an Exact negative for it stops that keyword serving for this search. */
+  added: boolean;
+  /** Why the term cannot be sent as a negative keyword, for `unsendable`. */
+  unsendableReason: string;
+}
+
+/** The search terms table for one campaign. */
+export interface GoogleSearchTermsTable {
+  rows: GoogleSearchTermsTableRow[];
+  /** "Cost (USD)", or "Cost (currency not reported)". */
+  costLabel: string;
+  /** "20 Nov – 19 Dec 2026 (UTC)" style caption of the window read. */
+  windowLabel: string;
+  truncated: boolean;
+}
+
+/**
+ * The search terms panel's state on one Optimize-tab Google Ads row. `unavailable` is a deployment whose
+ * campaign-service does not serve the read yet: the panel says so quietly and offers no button.
+ */
+export interface CampaignGoogleSearchTermsPanelState {
+  status: 'idle' | 'loading' | 'ready' | 'error' | 'unavailable';
+  table: GoogleSearchTermsTable | null;
+  message: string;
+  /**
+   * The newest negative-keyword outcome sequence number when the read on screen began: outcomes up to it are
+   * superseded by the read, so only later ones change a row. Absent (0) before a read.
+   */
+  readAfterSeq?: number;
+}
+
+/** One search terms table row with its "Add as negative" action, as the panel renders it. */
+export interface GoogleSearchTermsDisplayRow extends GoogleSearchTermsTableRow {
+  action: GoogleSearchTermNegativeAction;
+}
+
+/** The "Add as negative" action of one search terms row, from the negative-keyword request state. */
+export interface GoogleSearchTermNegativeAction {
+  /** `none`: no button (already excluded or unsendable); `busy`: a write of the campaign is out. */
+  state: 'none' | 'available' | 'busy' | 'negative';
+  /** This term is in the request in flight. */
+  sending: boolean;
+  /** The last outcome's label ("Added", "Not confirmed"…), `''` before one. */
+  outcomeLabel: string;
+  outcomeDetail: string;
+  outcomeTone: 'none' | 'warning' | 'error';
+}
+
 /** One campaign's measurement, as campaign-service reports it. */
 export interface CampaignServiceCampaignMetrics {
   campaign_id: string;

@@ -58,6 +58,7 @@ import {
   TWITTER_WEBSITE_CONVERSIONS_ACCESS_ERRORS,
   CAMPAIGN_ABANDON_NOT_SERVED_CODE,
   CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE,
+  CAMPAIGN_GOOGLE_SEARCH_TERMS_NOT_SERVED_CODE,
 } from '@lfx-one/shared/constants';
 import { CAMPAIGN_CREATIVE_PERFORMANCE_NOT_SERVED_CODE } from '@lfx-one/shared/constants/campaign-creative-performance.constants';
 import type { CampaignBriefOutput } from '@lfx-one/shared/interfaces';
@@ -88,6 +89,7 @@ const {
   getCampaignMetrics,
   getCampaignAdStrength,
   getCampaignCreativePerformance,
+  getCampaignSearchTerms,
   svcAbandonCampaign,
   svcListAudiences,
   svcGetKeywords,
@@ -139,6 +141,7 @@ const {
   getCampaignMetrics: vi.fn(),
   getCampaignAdStrength: vi.fn(),
   getCampaignCreativePerformance: vi.fn(),
+  getCampaignSearchTerms: vi.fn(),
   svcAbandonCampaign: vi.fn(),
   svcListAudiences: vi.fn(),
   svcGetKeywords: vi.fn(),
@@ -187,6 +190,7 @@ vi.mock('../services/campaign-service.service', async (importOriginal) => {
       public getCampaignMetrics = getCampaignMetrics;
       public getCampaignAdStrength = getCampaignAdStrength;
       public getCampaignCreativePerformance = getCampaignCreativePerformance;
+      public getCampaignSearchTerms = getCampaignSearchTerms;
       public abandonCampaign = svcAbandonCampaign;
       public listAudiences = svcListAudiences;
       public getGoogleAdsKeywords = svcGetKeywords;
@@ -16273,5 +16277,86 @@ describe('CampaignController.abandonCampaign', () => {
     await new CampaignController().abandonCampaign(request({ project: 'cncf', briefId: BRIEF_ID, etag: '"4"' }), endRes(), next);
 
     expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404, code: CAMPAIGN_ABANDON_NOT_SERVED_CODE }));
+  });
+});
+
+// #7555: one Google Ads campaign's search terms. A campaign-service without the route answers its router's
+// bodiless 404, which becomes the not-served code the Optimize tab reads as "not available yet".
+describe('CampaignController.getCampaignSearchTerms', () => {
+  const CAMPAIGN_ID = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
+  const BRIEF_ID = '6f9619ff-8b86-d011-b42d-00c04fc964ff';
+  const request = (query: Record<string, unknown>, campaignId = CAMPAIGN_ID): Request =>
+    ({ query, params: { campaignId }, path: `/api/campaigns/${campaignId}/search-terms` }) as unknown as Request;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    isServerFeatureEnabled.mockImplementation((flag: ServerFeatureFlag) => flag === ServerFeatureFlag.CampaignServiceBriefs);
+  });
+  afterEach(() => {
+    isServerFeatureEnabled.mockReset();
+  });
+
+  it.each([
+    ['no days', { project: 'cncf', briefId: BRIEF_ID }, undefined],
+    ['whole-number days', { project: 'cncf', briefId: BRIEF_ID, days: '14' }, 14],
+  ])('forwards the ids and %s, and answers the read', async (_label, query, days) => {
+    const read = { campaign_id: CAMPAIGN_ID, terms: [], truncated: false };
+    getCampaignSearchTerms.mockResolvedValue(read);
+    const res = buildRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().getCampaignSearchTerms(request(query), res, next);
+
+    expect(getCampaignSearchTerms).toHaveBeenCalledWith(expect.anything(), 'cncf', BRIEF_ID, CAMPAIGN_ID, days);
+    expect(res.json).toHaveBeenCalledWith(read);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a campaign-service 404 keeps its error', { message: 'no google ads connection for this project' }, 'NOT_FOUND'],
+    ['a 404 with no error body (a campaign-service without the route) is not served here', null, CAMPAIGN_GOOGLE_SEARCH_TERMS_NOT_SERVED_CODE],
+  ])('%s', async (_label, errorBody, code) => {
+    getCampaignSearchTerms.mockRejectedValue(MicroserviceError.fromMicroserviceResponse(404, 'Not Found', errorBody, 'campaign-service', '/x'));
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().getCampaignSearchTerms(request({ project: 'cncf', briefId: BRIEF_ID }), buildRes(), next);
+
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404, code }));
+  });
+
+  it('relays a 404 whose body could not be read as that 404, never as a missing route', async () => {
+    getCampaignSearchTerms.mockRejectedValue(
+      new MicroserviceError('Not Found', 404, 'NOT_FOUND', { service: 'api_client_service', originalError: new Error('body read aborted') })
+    );
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().getCampaignSearchTerms(request({ project: 'cncf', briefId: BRIEF_ID }), buildRes(), next);
+
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404, code: 'NOT_FOUND' }));
+  });
+
+  it('answers 404 with the not-served code and no upstream call while campaign-service briefs are off', async () => {
+    isServerFeatureEnabled.mockReturnValue(false);
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().getCampaignSearchTerms(request({ project: 'cncf', briefId: BRIEF_ID }), buildRes(), next);
+
+    expect(getCampaignSearchTerms).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404, code: CAMPAIGN_GOOGLE_SEARCH_TERMS_NOT_SERVED_CODE }));
+  });
+
+  it.each([
+    ['a campaign id that is not a UUID', { project: 'cncf', briefId: BRIEF_ID }, 'c-1'],
+    ['a briefId that is not a UUID', { project: 'cncf', briefId: 'b-1' }, CAMPAIGN_ID],
+    ['no project', { briefId: BRIEF_ID }, CAMPAIGN_ID],
+    ['days below 7', { project: 'cncf', briefId: BRIEF_ID, days: '6' }, CAMPAIGN_ID],
+    ['a repeated days (an array)', { project: 'cncf', briefId: BRIEF_ID, days: ['7', '30'] }, CAMPAIGN_ID],
+  ])('refuses a request with %s before any upstream call', async (_label, query, campaignId) => {
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().getCampaignSearchTerms(request(query, campaignId), buildRes(), next);
+
+    expect(getCampaignSearchTerms).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(expect.any(ServiceValidationError));
   });
 });
