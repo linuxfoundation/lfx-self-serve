@@ -5257,7 +5257,7 @@ export const REDDIT_SELECTABLE_OBJECTIVES = ['awareness', 'traffic', 'conversion
  */
 export const REDDIT_BID_STRATEGIES = ['targetCost', 'costCap'] as const;
 
-/** The objectives a Reddit bid strategy may go with (`reddit.ResolveCampaignBidStrategy`): campaign-service refuses Video Views. */
+/** The objectives a Reddit bid strategy may go with (`reddit.ResolveCampaignBidStrategy`): campaign-service refuses Video Views and Lead Generation. */
 export const REDDIT_BID_STRATEGY_OBJECTIVES: readonly RedditObjective[] = ['awareness', 'traffic', 'conversions'];
 
 /** The Reddit bid strategy choices, with what each does, in picker order. */
