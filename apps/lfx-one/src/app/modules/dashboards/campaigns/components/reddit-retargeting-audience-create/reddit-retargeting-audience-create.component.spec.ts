@@ -162,6 +162,21 @@ describe('RedditRetargetingAudienceCreateComponent', () => {
     fixture.detectChanges();
     expect(query('reddit-retargeting-audience-create')).toBeNull();
     expect(query('reddit-retargeting-audience-create-failed')).toBeNull();
+
+    // A refusal kept for a project while the form shows another is shown on returning to it, not wiped by the switch.
+    fixture.componentRef.setInput('projectSlug', 'tlf');
+    fixture.detectChanges();
+    const refusedWhileAway = new Subject<RedditRetargetingAudienceResult>();
+    create.mockReturnValue(refusedWhileAway);
+    sendCreate();
+    fixture.componentRef.setInput('projectSlug', 'cncf');
+    fixture.detectChanges();
+    refusedWhileAway.error(new HttpErrorResponse({ status: 400, error: { error: 'Reddit refused the pixel', code: 'VALIDATION_ERROR' } }));
+    fixture.detectChanges();
+    expect(query('reddit-retargeting-audience-create-failed')).toBeNull();
+    fixture.componentRef.setInput('projectSlug', 'tlf');
+    fixture.detectChanges();
+    expect(query('reddit-retargeting-audience-create-failed')).not.toBeNull();
   });
 
   it('holds Create audience with the reason while the targeted list is full', () => {

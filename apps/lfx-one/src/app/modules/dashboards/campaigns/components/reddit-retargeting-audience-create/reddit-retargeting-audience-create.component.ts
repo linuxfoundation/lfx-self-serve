@@ -3,7 +3,6 @@
 
 import { Component, computed, DestroyRef, inject, input, output, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
-import { filter, skip } from 'rxjs';
 import {
   DEFAULT_REDDIT_RETARGETING_AUDIENCE_DRAFT,
   MAX_REDDIT_RETARGETING_LOOKBACK_DAYS,
@@ -79,6 +78,8 @@ export class RedditRetargetingAudienceCreateComponent {
   protected readonly draft = signal<RedditRetargetingAudienceDraft>({ ...DEFAULT_REDDIT_RETARGETING_AUDIENCE_DRAFT });
   /** Whether Create was selected once, which starts showing the form's refusal. */
   protected readonly attempted = signal(false);
+  /** The project this form last showed, so a switch resets it. */
+  private shownProject: string | null = null;
   /** Says that a create another form sent made its audience, which this form did not select, or `null`. */
   protected readonly createdNote = signal<string | null>(null);
   /** A definite refusal of this form's create, which can be fixed and sent again. */
@@ -106,22 +107,15 @@ export class RedditRetargetingAudienceCreateComponent {
   protected readonly lookbackHint = computed<string>(() => `1 to ${MAX_REDDIT_RETARGETING_LOOKBACK_DAYS[this.draft().type]} days.`);
 
   public constructor() {
-    // A create the guard settled for this project is shown here once (see `showOutcome`). Observed through
-    // `toObservable` rather than an `effect()`, which this repo reserves for logging.
-    toObservable(computed(() => (this.createGuard.hasOutcomeFor(this.projectSlug(), this) ? this.projectSlug() : null)))
-      .pipe(
-        filter((projectSlug): projectSlug is string => projectSlug !== null),
-        takeUntilDestroyed(this.destroyRef)
-      )
-      .subscribe((projectSlug) => this.showOutcome(projectSlug));
-    // Nothing this form showed carries to another project; the lock and results stay keyed by their own project.
-    toObservable(this.projectSlug)
-      .pipe(skip(1), takeUntilDestroyed(this.destroyRef))
-      .subscribe(() => {
-        this.open.set(false);
-        this.attempted.set(false);
-        this.refused.set(null);
-        this.createdNote.set(null);
+    // One observer, so a project switch resets the form before a result kept for the new project is shown: nothing this
+    // form showed carries to another project, and a result waiting for the project returned to is not wiped. Observed
+    // through `toObservable` rather than an `effect()`, which this repo reserves for logging.
+    toObservable(computed(() => ({ projectSlug: this.projectSlug(), ready: this.createGuard.hasOutcomeFor(this.projectSlug(), this) })))
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(({ projectSlug, ready }) => {
+        if (this.shownProject !== null && this.shownProject !== projectSlug) this.resetForm();
+        this.shownProject = projectSlug;
+        if (ready) this.showOutcome(projectSlug);
       });
     // Once this form is gone, a create it sent is shown by the next form without being selected there.
     this.destroyRef.onDestroy(() => this.createGuard.releaseOwner(this));
@@ -188,6 +182,14 @@ export class RedditRetargetingAudienceCreateComponent {
   /** After an incomplete list, the operator checked Reddit Ads and allows creating again. */
   protected onAcknowledge(): void {
     this.createGuard.acknowledge(this.projectSlug());
+  }
+
+  /** Closes the form and clears what it showed, on a project switch; the lock and kept results stay keyed by project. */
+  private resetForm(): void {
+    this.open.set(false);
+    this.attempted.set(false);
+    this.refused.set(null);
+    this.createdNote.set(null);
   }
 
   /**
