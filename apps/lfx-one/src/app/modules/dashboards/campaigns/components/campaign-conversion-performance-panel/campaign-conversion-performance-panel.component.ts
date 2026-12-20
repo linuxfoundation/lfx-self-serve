@@ -11,7 +11,7 @@ import { campaignConversionPerformanceFailureState } from '@shared/utils/campaig
 import { catchError, map, of, startWith, switchMap, tap } from 'rxjs';
 
 /**
- * One LinkedIn campaign's conversions per conversion rule (#7556, lfx-v2-campaign-service#938), beside
+ * One LinkedIn campaign's conversions per conversion rule (#7556, lfx-v2-campaign-service#938), below
  * the per-creative table under the Optimize tab row's live counters: conversions, post-click, post-view
  * and value by rule, over the trailing 30 days.
  *

@@ -16245,6 +16245,21 @@ describe('CampaignController.getCampaignConversionPerformance', () => {
     expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404, code }));
   });
 
+  it('passes through a 404 whose body never arrived, rather than calling the read not served', async () => {
+    const cut = new MicroserviceError('Not Found', 404, 'NOT_FOUND', {
+      operation: 'api_client_request',
+      service: 'api_client_service',
+      path: '/x',
+      originalError: new Error('socket hang up'),
+    });
+    getCampaignConversionPerformance.mockRejectedValue(cut);
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().getCampaignConversionPerformance(request({ project: 'cncf', briefId: BRIEF_ID }), buildRes(), next);
+
+    expect(next).toHaveBeenCalledWith(cut);
+  });
+
   it('answers 404 with the not-served code and no upstream call while campaign-service briefs are off', async () => {
     isServerFeatureEnabled.mockReturnValue(false);
     const next = vi.fn() as unknown as NextFunction;

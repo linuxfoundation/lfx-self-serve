@@ -13004,13 +13004,16 @@ function newsletterBriefRequestProblem(body: CampaignBriefRequest): { field: str
 /**
  * campaign-service answers its own 404s (no connection, campaign gone from the platform) with a JSON
  * error body. A 404 without one is the route not being there at all, such as a campaign-service that
- * predates it: that is "not served here", with the route's own code, not a sentence to relay. Any
- * other error is returned as it came.
+ * predates it: that is "not served here", with the route's own code, not a sentence to relay. A 404
+ * whose body could not be read is not that proof, and, like any other error, is returned as it came.
  */
 function notServedOr(error: unknown, operation: string, req: Request, code: string): unknown {
   const body: unknown = error instanceof MicroserviceError ? error.errorBody : undefined;
   const fromCampaignService = !!body && typeof body === 'object' && typeof (body as { message?: unknown }).message === 'string';
-  if (error instanceof MicroserviceError && error.statusCode === 404 && !fromCampaignService) {
+  // A 404 whose body never arrived (the connection dropped or timed out mid-read) carries the read
+  // failure as `originalError`: that is not proof the route is missing, so it passes through and the
+  // panel keeps its retry button.
+  if (error instanceof MicroserviceError && error.statusCode === 404 && !fromCampaignService && !error.originalError) {
     return new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_controller', path: req.path, code });
   }
   return error;
