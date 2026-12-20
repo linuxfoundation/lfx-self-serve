@@ -322,8 +322,9 @@ export class VotesDashboardComponent {
   });
   protected readonly tabEmptyCopy: Signal<{ heading: string; description: string }> = this.initTabEmptyCopy();
   /**
-   * Indexed deadlines of closes made here that the status counts have not confirmed as ended yet (#6223), in the current project and
-   * filters: the manager banner treats a summary next close equal to one of them as stale. Retired with the tracked close.
+   * Indexed deadlines of closes made here that the status counts have not confirmed as ended yet (#6223), in the votes summary's scope
+   * (project and Group; the summary ignores Voting Type): the manager banner treats a summary next close equal to one of them as stale.
+   * Retired with the tracked close.
    */
   private readonly unconfirmedClosedDeadlines: Signal<readonly string[]> = this.initUnconfirmedClosedDeadlines();
   /** The redesign's next-step banner state (#6223), or null for no banner. */
@@ -1400,8 +1401,11 @@ export class VotesDashboardComponent {
       const scope = this.managementStatusCountsScope();
       if (!this.redesign() || !scope) return [];
       const scopeKey = `${scope.lens}:${scope.uid}`;
-      const inFilters = new Set(this.closedVoteUidsForFilters(scopeKey, scope));
-      return (this.closedVotesByManagementScope().get(scopeKey) ?? []).filter((vote) => inFilters.has(vote.uid) && vote.end_time).map((vote) => vote.end_time);
+      // The summary is scoped by Group only, so a Voting Type that excludes a close must not drop its deadline from this check.
+      const inSummaryScope = new Set(this.closedVoteUidsForFilters(scopeKey, { ...scope, pollType: null }));
+      return (this.closedVotesByManagementScope().get(scopeKey) ?? [])
+        .filter((vote) => inSummaryScope.has(vote.uid) && vote.end_time)
+        .map((vote) => vote.end_time);
     });
   }
 

@@ -561,9 +561,16 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       // managerSummary's next close is two days out, the same instant as this closed vote's deadline.
       expect(nextClose()).toBe(vote('shared', 2).end_time);
 
-      call('onVoteClosed', vote('shared', 2, { status: PollStatus.ENDED }));
+      call('onVoteClosed', vote('shared', 2, { status: PollStatus.ENDED, poll_type: PollType.GENERIC }));
       await settle();
       expect(nextClose()).toBeNull();
+
+      // The summary ignores Voting Type, so a type that excludes the close keeps its deadline out too.
+      call('onRedesignFiltersChange', { pollType: PollType.MAJORITY });
+      await settle();
+      expect(nextClose()).toBeNull();
+      call('onRedesignFiltersChange', { pollType: null });
+      await settle();
 
       voteService['getVoteStatusCountsByProject'] = vi.fn(() =>
         of({ all: 9, active: 4, disabled: 2, ended: 3, indexed_statuses: { shared: PollStatus.ENDED } })
