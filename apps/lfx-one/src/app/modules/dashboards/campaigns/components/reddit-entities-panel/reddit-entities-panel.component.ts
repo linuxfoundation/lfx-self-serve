@@ -127,18 +127,26 @@ export class RedditEntitiesPanelComponent {
   }
 
   /**
-   * The form's valid change: asks for confirmation, like a status change; nothing is sent yet. A re-read since the form
-   * opened may have withdrawn the action (the ad archived, the campaign's state changed): then the form closes unsent.
+   * The form's valid change: asks for confirmation, like a status change; nothing is sent yet. The form stays mounted
+   * but hidden while it is confirmed, so Cancel (or a re-read that drops the confirmation) shows it again with what was
+   * typed. A re-read since the form opened may have withdrawn the action (the ad archived, the campaign's state
+   * changed): then the form closes unsent.
    */
   protected askCreative(row: RedditEntityDisplayRow, change: RedditAdCreativeChange): void {
     if (this.locked()) {
       return;
     }
-    this.editingCreative.set(null);
     if (this.creativeBlockedReason() !== '' || !this.creativeAdIds().has(row.entity.id)) {
+      this.editingCreative.set(null);
       return;
     }
     this.confirming.set(redditAdCreativePanelRequest(row, change));
+  }
+
+  /** Whether this ad's creative form is hidden behind its own confirmation. */
+  protected creativeConfirming(row: RedditEntityDisplayRow): boolean {
+    const request = this.confirming();
+    return request !== null && request.creative !== undefined && request.id === row.entity.id && request.kind === row.entity.kind;
   }
 
   protected cancelConfirm(): void {
@@ -158,6 +166,9 @@ export class RedditEntitiesPanelComponent {
     if (!redditEntityRequestStillCurrent(request, this.data())) {
       this.retry();
       return;
+    }
+    if (request.creative !== undefined) {
+      this.editingCreative.set(null);
     }
     this.changeRequested.emit(request);
   }

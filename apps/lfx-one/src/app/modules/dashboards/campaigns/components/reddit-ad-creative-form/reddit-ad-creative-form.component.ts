@@ -15,7 +15,13 @@ import type {
   RedditAdCreativeFieldErrors,
   RedditAdCreativeImageSource,
 } from '@lfx-one/shared/interfaces';
-import { emptyRedditAdCreativeDraft, redditAdCreativeAssetOptions, redditAdCreativeChangeFromDraft, redditAdCreativeDraftErrors } from '@lfx-one/shared/utils';
+import {
+  emptyRedditAdCreativeDraft,
+  redditAdCreativeAssetOptions,
+  redditAdCreativeChangeFromDraft,
+  redditAdCreativeDraftErrors,
+  redditAdCreativeErrorSummary,
+} from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
 
 /**
@@ -71,6 +77,8 @@ export class RedditAdCreativeFormComponent {
   });
   protected readonly imageSource = signal<RedditAdCreativeImageSource>('url');
   protected readonly errors = signal<RedditAdCreativeFieldErrors>({});
+  /** Every field's reason in one sentence, for the always-present `role="alert"` summary; `''` when valid. */
+  protected readonly errorSummary = computed(() => redditAdCreativeErrorSummary(this.errors()));
   protected readonly assetOptions = signal<RedditAdCreativeAssetOption[]>([]);
   protected readonly assetState = signal<'idle' | 'loading' | 'ready' | 'error'>('idle');
 

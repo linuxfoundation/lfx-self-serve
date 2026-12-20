@@ -58,6 +58,9 @@ export const REDDIT_AD_CREATIVE_MESSAGES = {
   mismatch: 'The answer did not match the change that was asked for.',
 } as const;
 
+/** Opens the creative form's live error summary, announced when a submit finds invalid fields. */
+export const REDDIT_AD_CREATIVE_ERROR_SUMMARY_PREFIX = 'Nothing was sent. Fix these first:';
+
 /** Field messages of the creative form, mirroring campaign-service's `ValidateAdCreative`. */
 export const REDDIT_AD_CREATIVE_FIELD_MESSAGES = {
   headlineRequired: 'Enter a headline.',
@@ -67,6 +70,7 @@ export const REDDIT_AD_CREATIVE_FIELD_MESSAGES = {
   imageUrlInvalid: 'Enter a full http or https image URL, with no user name or password in it.',
   imageAssetRequired: 'Choose a stored image.',
   clickUrlInvalid: 'Enter a full http or https URL, with no user name or password in it.',
+  clickUrlQuery: "The URL's query is not valid: write a semicolon as %3B and a lone percent sign as %25.",
   urlTooLong: 'The URL can be at most 2,048 characters.',
   imageSource: 'Send exactly one image: an image URL or a stored image.',
 } as const;

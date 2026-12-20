@@ -717,7 +717,9 @@ export class CampaignOptimizeService {
         toCampaignServiceRedditAdCreativeBody(params.change),
         { 'If-Match': params.etag }
       );
-      return { ...response.data, etag: readEtag(response) ?? response.data.etag };
+      // An empty or JSON-null 200 still returns: the missing answer is classified as unconfirmed by
+      // `redditAdCreativeSuccessOutcome`, never as a failure, since Reddit may already have changed the ad.
+      return { ...response.data, etag: readEtag(response) ?? response.data?.etag };
     } catch (error) {
       throw asLeverFailure(error, operation, REDDIT_AD_CREATIVE_UNCONFIRMED_OUTCOME);
     }

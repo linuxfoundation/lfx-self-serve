@@ -49,6 +49,11 @@ describe('RedditAdCreativeFormComponent', () => {
     expect(emitted).toEqual([]);
     expect(el('reddit-ad-creative-error-headline')?.textContent).toContain(REDDIT_AD_CREATIVE_FIELD_MESSAGES.headlineRequired);
     expect(el('reddit-ad-creative-error-imageUrl')?.textContent).toContain(REDDIT_AD_CREATIVE_FIELD_MESSAGES.imageUrlRequired);
+    expect(el('reddit-ad-creative-error-summary')?.getAttribute('role')).toBe('alert');
+    expect(el('reddit-ad-creative-error-summary')?.textContent).toContain(REDDIT_AD_CREATIVE_FIELD_MESSAGES.imageUrlRequired);
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-test="reddit-ad-creative-image-url"]')?.getAttribute('aria-describedby')).toBe(
+      'reddit-ad-creative-image-url-error-a_1'
+    );
 
     fixture.componentInstance['form'].patchValue({ headline: ' Register now ', imageUrl: 'https://events.example.org/b.png' });
     submit();

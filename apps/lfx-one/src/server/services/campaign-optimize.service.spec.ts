@@ -53,6 +53,8 @@ import {
   REDDIT_ENTITY_PAUSE_RECORD_UNCONFIRMED_CODE,
   REDDIT_ENTITY_STATUS_UNCONFIRMED_CODE,
 } from '@lfx-one/shared/constants/campaign-reddit-entity-status.constants';
+import type { CampaignServiceRedditAdCreativeChange } from '@lfx-one/shared/interfaces';
+import { redditAdCreativeSuccessOutcome } from '@lfx-one/shared/utils/campaign-reddit-ad-creative.utils';
 import type { Request } from 'express';
 
 import { MicroserviceError } from '../errors/microservice.error';
@@ -561,6 +563,18 @@ describe('CampaignOptimizeService.changeRedditAdCreative', () => {
     expect(call[5]).toEqual({ headline: 'Hi', call_to_action: 'Sign Up', image_asset_id: '0b7f6a7e-2c43-4a8e-9a3e-5c1d7f9b2e11' });
     expect(call[6]).toEqual({ 'If-Match': '"3"' });
     expect(result.etag).toBe('"4"');
+  });
+
+  it.each([
+    ['an empty', ''],
+    ['a JSON-null', null],
+  ])('returns %s 200 without throwing, which the panel reads as unconfirmed', async (_label, data) => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse(data as unknown as CampaignServiceRedditAdCreativeChange));
+
+    const result = await new CampaignOptimizeService().changeRedditAdCreative(req, args);
+
+    expect(result.etag).toBeUndefined();
+    expect(redditAdCreativeSuccessOutcome({ id: 'a_1', name: 'Ad' }, result).state).toBe('unconfirmed');
   });
 
   it.each([

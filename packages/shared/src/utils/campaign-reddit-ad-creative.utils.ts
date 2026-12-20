@@ -4,6 +4,7 @@
 import { DEFAULT_REDDIT_CALL_TO_ACTION, MAX_REDDIT_HEADLINE_LENGTH, REDDIT_CALL_TO_ACTIONS } from '../constants/campaign.constants';
 import {
   REDDIT_AD_CREATIVE_DISABLED_MARKER,
+  REDDIT_AD_CREATIVE_ERROR_SUMMARY_PREFIX,
   REDDIT_AD_CREATIVE_FIELD_MESSAGES,
   REDDIT_AD_CREATIVE_MAX_URL_LENGTH,
   REDDIT_AD_CREATIVE_MESSAGES,
@@ -18,6 +19,7 @@ import type {
   RedditAdCreativeAssetOption,
   RedditAdCreativeChange,
   RedditAdCreativeDraft,
+  RedditAdCreativeField,
   RedditAdCreativeFieldErrors,
 } from '../interfaces/campaign-reddit-ad-creative.interface';
 import type { StoredCreativeAsset } from '../interfaces/campaign.interface';
@@ -112,12 +114,24 @@ export function redditAdCreativeDraftErrors(draft: RedditAdCreativeDraft): Reddi
   if (clickUrl !== '') {
     const clickError =
       urlFieldError(clickUrl, REDDIT_AD_CREATIVE_FIELD_MESSAGES.clickUrlInvalid) ??
-      (hasWellFormedQuery(clickUrl) ? null : REDDIT_AD_CREATIVE_FIELD_MESSAGES.clickUrlInvalid);
+      (hasWellFormedQuery(clickUrl) ? null : REDDIT_AD_CREATIVE_FIELD_MESSAGES.clickUrlQuery);
     if (clickError !== null) {
       errors.clickUrl = clickError;
     }
   }
   return errors;
+}
+
+/** The form's fields in the order they are shown, so the error summary reads top to bottom. */
+const REDDIT_AD_CREATIVE_FIELD_ORDER: readonly RedditAdCreativeField[] = ['headline', 'callToAction', 'imageUrl', 'imageAssetId', 'clickUrl'];
+
+/**
+ * The text of the form's live error summary: every field's reason, in the order the fields are shown, after
+ * `REDDIT_AD_CREATIVE_ERROR_SUMMARY_PREFIX`; `''` when nothing is wrong, so the always-present live region stays empty.
+ */
+export function redditAdCreativeErrorSummary(errors: RedditAdCreativeFieldErrors): string {
+  const messages = REDDIT_AD_CREATIVE_FIELD_ORDER.map((field) => errors[field]).filter((message): message is string => !!message);
+  return messages.length === 0 ? '' : `${REDDIT_AD_CREATIVE_ERROR_SUMMARY_PREFIX} ${messages.join(' ')}`;
 }
 
 /** The change a valid draft makes (trimmed, one image source, `clickUrl` only when entered), or `null` when it is not valid. */
@@ -293,14 +307,22 @@ export function redditAdCreativeFailureOutcome(failure: {
   return { state: 'failed', message: message === null ? REDDIT_AD_CREATIVE_MESSAGES.failedFallback : sentence(message) };
 }
 
-/** Whether every `&`-separated pair of the URL's query decodes, as Go's `url.ParseQuery` requires of a click URL. */
+/**
+ * Whether the URL's query passes Go's `url.ParseQuery`, as campaign-service requires of a click URL: every
+ * `&`-separated pair decodes, and none holds a literal `;` (rejected since Go 1.17; `%3B` is fine). The query is what
+ * `url.Parse` reads: after the first `?` that comes before any `#`.
+ */
 function hasWellFormedQuery(value: string): boolean {
-  const start = value.indexOf('?');
+  const hash = value.indexOf('#');
+  const beforeFragment = hash === -1 ? value : value.slice(0, hash);
+  const start = beforeFragment.indexOf('?');
   if (start === -1) {
     return true;
   }
-  const end = value.indexOf('#', start);
-  const query = value.slice(start + 1, end === -1 ? undefined : end);
+  const query = beforeFragment.slice(start + 1);
+  if (query.includes(';')) {
+    return false;
+  }
   try {
     query.split('&').forEach((pair) => decodeURIComponent(pair.replace(/\+/g, ' ')));
     return true;

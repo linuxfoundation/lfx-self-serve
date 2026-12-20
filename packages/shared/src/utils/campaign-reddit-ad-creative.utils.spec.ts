@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  REDDIT_AD_CREATIVE_ERROR_SUMMARY_PREFIX,
   REDDIT_AD_CREATIVE_FIELD_MESSAGES,
   REDDIT_AD_CREATIVE_MESSAGES,
   REDDIT_AD_CREATIVE_OUTCOME_UNCONFIRMED,
@@ -21,6 +22,7 @@ import {
   redditAdCreativeBlockedReason,
   redditAdCreativeChangeFromDraft,
   redditAdCreativeDraftErrors,
+  redditAdCreativeErrorSummary,
   redditAdCreativeFailureOutcome,
   redditAdCreativeOffered,
   redditAdCreativePanelRequest,
@@ -91,11 +93,15 @@ describe('redditAdCreativeDraftErrors', () => {
     ['no stored image picked', { imageSource: 'asset', imageAssetId: '' }, { imageAssetId: REDDIT_AD_CREATIVE_FIELD_MESSAGES.imageAssetRequired }],
     ['a valid destination', { clickUrl: 'https://events.example.org/register?utm_source=reddit' }, {}],
     ['a bad destination', { clickUrl: 'events.example.org' }, { clickUrl: REDDIT_AD_CREATIVE_FIELD_MESSAGES.clickUrlInvalid }],
+    ['a destination with a malformed query', { clickUrl: 'https://events.example.org/?t=%zz' }, { clickUrl: REDDIT_AD_CREATIVE_FIELD_MESSAGES.clickUrlQuery }],
     [
-      'a destination with a malformed query',
-      { clickUrl: 'https://events.example.org/?t=%zz' },
-      { clickUrl: REDDIT_AD_CREATIVE_FIELD_MESSAGES.clickUrlInvalid },
+      'a literal semicolon in the destination query',
+      { clickUrl: 'https://events.example.org/?a=1;b=2' },
+      { clickUrl: REDDIT_AD_CREATIVE_FIELD_MESSAGES.clickUrlQuery },
     ],
+    ['an encoded semicolon in the destination query', { clickUrl: 'https://events.example.org/?sig=a%3Bb' }, {}],
+    ['a semicolon in the destination path', { clickUrl: 'https://events.example.org/a;b?x=1' }, {}],
+    ['a semicolon in the destination fragment', { clickUrl: 'https://events.example.org/?x=1#a;b' }, {}],
   ])('%s', (_name, overrides, expected) => {
     expect(redditAdCreativeDraftErrors(draft(overrides))).toEqual(expected);
   });
@@ -247,5 +253,18 @@ describe('redditAdCreativeFailureOutcome', () => {
     expect(marker.test('creating the new promoted post is UNCONFIRMED — a post may exist')).toBe(true);
     expect(marker.test("the ad's creative could not be changed; nothing was changed on Reddit")).toBe(false);
     expect(marker.test('the new promoted post t3_n was created, but Reddit refused to point the ad at it')).toBe(false);
+  });
+});
+
+describe('redditAdCreativeErrorSummary', () => {
+  it.each([
+    ['no errors', {}, ''],
+    [
+      'errors listed in the order the fields are shown',
+      { clickUrl: 'C.', headline: 'H.', imageUrl: 'I.' },
+      `${REDDIT_AD_CREATIVE_ERROR_SUMMARY_PREFIX} H. I. C.`,
+    ],
+  ])('%s', (_name, errors, expected) => {
+    expect(redditAdCreativeErrorSummary(errors)).toBe(expected);
   });
 });

@@ -8,6 +8,9 @@
   [attr.data-testid]="'reddit-ad-creative-form-' + adId()">
   <p class="text-xs text-gray-700" data-testid="reddit-ad-creative-post-note">{{ postNote }}</p>
 
+  <!-- Always present (visually hidden; each field shows its own reason), so an invalid submit's reasons are announced. -->
+  <p class="sr-only" role="alert" data-testid="reddit-ad-creative-error-summary">{{ errorSummary() }}</p>
+
   <div class="flex flex-col gap-1">
     <label class="text-xs font-medium text-gray-700" [attr.for]="'reddit-ad-creative-headline-' + adId()">Headline</label>
     <lfx-input-text
@@ -30,11 +33,13 @@
       [form]="form"
       control="callToAction"
       [options]="callToActionOptions"
-      [ariaLabelledBy]="'reddit-ad-creative-cta-label-' + adId()"
+      [ariaLabelledBy]="
+        errors().callToAction ? 'reddit-ad-creative-cta-label-' + adId() + ' reddit-ad-creative-cta-error-' + adId() : 'reddit-ad-creative-cta-label-' + adId()
+      "
       styleClass="w-full"
       dataTest="reddit-ad-creative-cta" />
     @if (errors().callToAction; as error) {
-      <p class="text-xs text-red-600" data-testid="reddit-ad-creative-error-callToAction">{{ error }}</p>
+      <p class="text-xs text-red-600" [id]="'reddit-ad-creative-cta-error-' + adId()" data-testid="reddit-ad-creative-error-callToAction">{{ error }}</p>
     }
   </div>
 
@@ -56,9 +61,10 @@
         placeholder="https://events.example.org/banner.png"
         ariaLabel="Image URL"
         [invalid]="!!errors().imageUrl"
+        [describedBy]="errors().imageUrl ? 'reddit-ad-creative-image-url-error-' + adId() : null"
         dataTest="reddit-ad-creative-image-url" />
       @if (errors().imageUrl; as error) {
-        <p class="text-xs text-red-600" data-testid="reddit-ad-creative-error-imageUrl">{{ error }}</p>
+        <p class="text-xs text-red-600" [id]="'reddit-ad-creative-image-url-error-' + adId()" data-testid="reddit-ad-creative-error-imageUrl">{{ error }}</p>
       }
     } @else {
       @if (assetState() === 'loading') {
@@ -78,12 +84,15 @@
           [options]="assetOptions()"
           placeholder="Choose a stored image"
           ariaLabel="Stored image"
+          [ariaLabelledBy]="errors().imageAssetId ? 'reddit-ad-creative-source-label-' + adId() + ' reddit-ad-creative-image-asset-error-' + adId() : undefined"
           [autoDisplayFirst]="false"
           styleClass="w-full"
           dataTest="reddit-ad-creative-image-asset" />
       }
       @if (errors().imageAssetId; as error) {
-        <p class="text-xs text-red-600" data-testid="reddit-ad-creative-error-imageAssetId">{{ error }}</p>
+        <p class="text-xs text-red-600" [id]="'reddit-ad-creative-image-asset-error-' + adId()" data-testid="reddit-ad-creative-error-imageAssetId">
+          {{ error }}
+        </p>
       }
     }
   </div>
@@ -97,11 +106,15 @@
       [inputId]="'reddit-ad-creative-click-url-' + adId()"
       size="small"
       [invalid]="!!errors().clickUrl"
-      [describedBy]="'reddit-ad-creative-click-url-note-' + adId()"
+      [describedBy]="
+        errors().clickUrl
+          ? 'reddit-ad-creative-click-url-note-' + adId() + ' reddit-ad-creative-click-url-error-' + adId()
+          : 'reddit-ad-creative-click-url-note-' + adId()
+      "
       dataTest="reddit-ad-creative-click-url" />
     <p class="text-xs text-gray-500" [id]="'reddit-ad-creative-click-url-note-' + adId()">{{ clickUrlNote }}</p>
     @if (errors().clickUrl; as error) {
-      <p class="text-xs text-red-600" data-testid="reddit-ad-creative-error-clickUrl">{{ error }}</p>
+      <p class="text-xs text-red-600" [id]="'reddit-ad-creative-click-url-error-' + adId()" data-testid="reddit-ad-creative-error-clickUrl">{{ error }}</p>
     }
   </div>
 

@@ -91,7 +91,7 @@ describe('RedditEntitiesPanelComponent', () => {
     expect(listRedditEntities).toHaveBeenCalledTimes(2);
   });
 
-  it("offers Change creative on read ads only where enabled, and hands the form's change to the tab after confirmation", () => {
+  it('offers Change creative on read ads only where enabled, keeps the typed form through a cancelled confirmation, and hands the change to the tab once confirmed', () => {
     expect(el('reddit-entity-creative-a_1')).toBeNull();
     fixture.componentRef.setInput('creativeEnabled', true);
     fixture.detectChanges();
@@ -102,14 +102,23 @@ describe('RedditEntitiesPanelComponent', () => {
     fixture.componentInstance.changeRequested.subscribe((request) => requests.push(request));
     click('reddit-entity-creative-a_1');
     const change = { headline: 'Hi', callToAction: 'Learn More', imageUrl: 'https://events.example.org/b.png' };
-    fixture.debugElement.query(By.directive(RedditAdCreativeFormComponent)).componentInstance.submitted.emit(change);
+    const form = fixture.debugElement.query(By.directive(RedditAdCreativeFormComponent)).componentInstance as RedditAdCreativeFormComponent;
+    form.submitted.emit(change);
     fixture.detectChanges();
-    expect(el('reddit-entity-creative-form-a_1')).toBeNull();
+    expect(el('reddit-entity-creative-form-a_1')?.hidden).toBe(true);
     expect(el('reddit-entity-confirm-a_1')?.textContent).toContain('no display URL');
     expect(requests).toEqual([]);
 
+    // Cancel shows the same form instance again, so what was typed is kept.
+    click('reddit-entity-confirm-cancel');
+    expect(el('reddit-entity-creative-form-a_1')?.hidden).toBe(false);
+    expect(fixture.debugElement.query(By.directive(RedditAdCreativeFormComponent)).componentInstance).toBe(form);
+
+    form.submitted.emit(change);
+    fixture.detectChanges();
     click('reddit-entity-confirm-yes');
     expect(requests).toEqual([expect.objectContaining({ id: 'a_1', kind: 'ad', readStatus: 'PAUSED', creative: change })]);
+    expect(el('reddit-entity-creative-form-a_1')).toBeNull();
   });
 
   it('says so when LFX recorded no ad groups or ads', () => {

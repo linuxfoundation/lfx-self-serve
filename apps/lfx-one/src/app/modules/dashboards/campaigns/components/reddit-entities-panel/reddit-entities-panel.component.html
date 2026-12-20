@@ -142,7 +142,10 @@
                 </td>
               </tr>
               @if (editingCreative() === row.entity.id && creativeAdIds().has(row.entity.id)) {
-                <tr class="border-b border-gray-100 bg-gray-50 last:border-0" [attr.data-testid]="'reddit-entity-creative-form-' + row.entity.id">
+                <tr
+                  class="border-b border-gray-100 bg-gray-50 last:border-0"
+                  [hidden]="creativeConfirming(row)"
+                  [attr.data-testid]="'reddit-entity-creative-form-' + row.entity.id">
                   <td colspan="3" class="px-3 py-2">
                     <lfx-reddit-ad-creative-form
                       [projectSlug]="projectSlug()"
