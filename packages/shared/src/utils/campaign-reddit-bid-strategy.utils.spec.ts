@@ -217,7 +217,7 @@ describe('manual CPM and CPV15 bids (#7562, cs#943)', () => {
     ...patch,
   });
 
-  it.each<[string, Partial<RedditManualBidInput>, 'cpm' | 'cpv' | 'objective' | 'budgets' | 'goal' | 'cpc']>([
+  it.each<[string, Partial<RedditManualBidInput>, 'cpm' | 'cpv' | 'objective' | 'budgets' | 'goal' | 'goalAndBudgets' | 'cpc']>([
     ['not offered: the max CPC rule stands', { enabled: false }, 'cpc'],
     ['unanswered: the max CPC rule stands', { enabled: null }, 'cpc'],
     ['traffic: the max CPC rule stands', { objective: 'traffic', adGroupBudgets: false }, 'cpc'],
@@ -225,7 +225,8 @@ describe('manual CPM and CPV15 bids (#7562, cs#943)', () => {
     ['15-second views with budgets: CPV', { objective: 'video_views', videoGoal: 'VIDEO_VIEW_15S' }, 'cpv'],
     ['awareness without budgets', { adGroupBudgets: false }, 'budgets'],
     ['15-second views without budgets', { objective: 'video_views', videoGoal: 'VIDEO_VIEW_15S', adGroupBudgets: false }, 'budgets'],
-    ['6-second views', { objective: 'video_views', videoGoal: 'VIDEO_VIEW_6S' }, 'goal'],
+    ['6-second views with budgets: names only the goal', { objective: 'video_views', videoGoal: 'VIDEO_VIEW_6S' }, 'goal'],
+    ['6-second views without budgets: names both', { objective: 'video_views', videoGoal: 'VIDEO_VIEW_6S', adGroupBudgets: false }, 'goalAndBudgets'],
     ['conversions', { objective: 'conversions' }, 'objective'],
   ])('%s (redditManualBidContext)', (_name, patch, expected) => {
     const context = redditManualBidContext(input(patch));
@@ -235,7 +236,8 @@ describe('manual CPM and CPV15 bids (#7562, cs#943)', () => {
       cpm: { manualBid: REDDIT_MANUAL_BID_KINDS.CPM, manualRefusal: undefined },
       cpv: { manualBid: REDDIT_MANUAL_BID_KINDS.CPV15, manualRefusal: undefined },
       budgets: { manualBid: undefined, manualRefusal: expect.stringContaining('needs per-ad-group budgets') },
-      goal: { manualBid: undefined, manualRefusal: expect.stringContaining('15-second view goal') },
+      goal: { manualBid: undefined, manualRefusal: 'A manual bid on Video Views needs the 15-second view goal. Choose it, or choose Automatic.' },
+      goalAndBudgets: { manualBid: undefined, manualRefusal: expect.stringContaining('15-second view goal and per-ad-group budgets') },
       objective: { manualBid: undefined, manualRefusal: expect.stringContaining('needs the Traffic objective') },
     }[expected];
     expect({ manualBid: context.manualBid, manualRefusal: context.manualRefusal }).toEqual(outcome);

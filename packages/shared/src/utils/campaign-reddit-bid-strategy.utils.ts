@@ -157,7 +157,9 @@ function redditManualBidUnavailable(input: RedditManualBidInput): string {
     return 'A manual bid on this objective needs per-ad-group budgets. Turn them on, or choose Automatic.';
   }
   if (input.objective === 'video_views') {
-    return 'A manual bid on Video Views needs the 15-second view goal and per-ad-group budgets. Choose them, or choose Automatic.';
+    return input.adGroupBudgets
+      ? 'A manual bid on Video Views needs the 15-second view goal. Choose it, or choose Automatic.'
+      : 'A manual bid on Video Views needs the 15-second view goal and per-ad-group budgets. Choose them, or choose Automatic.';
   }
   return 'Manual bidding on Reddit needs the Traffic objective, or, with per-ad-group budgets, Awareness or Video Views with the 15-second goal. Choose one, or use Automatic.';
 }
