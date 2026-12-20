@@ -63,6 +63,7 @@ export class CampaignKeywordTargetingService {
   private readonly state = signal<Record<string, KeywordTargetingRemovalState>>({});
   private readonly addState = signal<Record<string, RedditKeywordAddState>>({});
   private readonly googleAddState = signal<Record<string, GoogleKeywordAddState>>({});
+  private readonly googleKeywordActionCounts = signal<Record<string, number>>({});
   private readonly settled = signal<Record<string, number>>({});
   /** `undefined` until `setScope` is first called (nothing scoped), `null` once released. */
   private activeScope: string | null | undefined = undefined;
@@ -83,15 +84,14 @@ export class CampaignKeywordTargetingService {
   /** The latest Google keyword add per (project, brief, campaign) key (G28, #7543). */
   public readonly googleAdditions: Signal<Record<string, GoogleKeywordAddState>> = this.googleAddState.asReadonly();
   /**
-   * The Google campaigns (by Google id) with an add running, from every (project, brief) key: a pause or removal of their
-   * keywords waits for it even after the open brief or the campaign list changes.
-   */
-  /**
    * How many Optimize keyword pauses and removals are running per Google campaign (by Google id). Kept here, not in the
    * Optimize tab, because those requests outlive a tab switch (`take(1)`): a remounted **Add keywords** stays held (G28).
    */
-  private readonly googleKeywordActionCounts = signal<Record<string, number>>({});
   public readonly googleKeywordActionsRunning: Signal<Record<string, number>> = this.googleKeywordActionCounts.asReadonly();
+  /**
+   * The Google campaigns (by Google id) with an add running, from every (project, brief) key: a pause or removal of their
+   * keywords waits for it even after the open brief or the campaign list changes.
+   */
   public readonly googleAddsPendingByPlatformId: Signal<Record<string, true>> = computed(() => {
     const out: Record<string, true> = {};
     for (const addition of Object.values(this.googleAddState())) {
