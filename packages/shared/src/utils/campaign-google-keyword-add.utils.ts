@@ -38,9 +38,15 @@ import { redditKeywordFoldKey } from './campaign-reddit-keyword-add.utils';
  * dropped, first kept. campaign-service answers POSITIONALLY over exactly that list, so this module builds it the same way.
  */
 
-/** A keyword's text as campaign-service sends it: trimmed, each whitespace run one space. */
+/**
+ * Go's `unicode.IsSpace` set, which campaign-service's `strings.Fields` splits on. JavaScript's `\s` differs: it lacks
+ * U+0085 (next line) and adds U+FEFF, so a keyword it would keep or refuse could be read differently upstream.
+ */
+const GO_SPACE_RUN = /[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/u;
+
+/** A keyword's text as campaign-service sends it: split on Go's whitespace (`strings.Fields`), joined by one space. */
 export function googleKeywordAddText(raw: string): string {
-  return raw.trim().split(/\s+/u).filter(Boolean).join(' ');
+  return raw.split(GO_SPACE_RUN).filter(Boolean).join(' ');
 }
 
 /** The key campaign-service compares Google keywords by: match type plus the simple-folded text (`textfold.Key`). */

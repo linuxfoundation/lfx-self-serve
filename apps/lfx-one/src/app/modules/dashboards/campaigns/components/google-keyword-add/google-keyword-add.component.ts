@@ -76,6 +76,8 @@ export class GoogleKeywordAddComponent {
   protected readonly staged = signal<GoogleKeywordAddEntry[]>([]);
   /** Each staged row's id, in the order of `staged`. */
   protected readonly rowIds = signal<number[]>([]);
+  /** The staged rows with their ids, so the template tracks each row by its own id and its controls stay bound to it. */
+  protected readonly rows = computed(() => this.staged().map((entry, i) => ({ id: this.rowIds()[i], entry })));
   protected readonly selectedAdGroup = signal('');
   /**
    * Every ad group the keyword report has named for this campaign while the panel is open. A reload that names fewer

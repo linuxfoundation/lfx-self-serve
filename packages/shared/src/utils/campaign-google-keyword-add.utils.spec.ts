@@ -10,6 +10,7 @@ import {
   GOOGLE_KEYWORD_ADD_PAUSED_DETAIL,
   GOOGLE_KEYWORD_ADD_UNCONFIRMED_CODE,
 } from '../constants/campaign-google-keyword-add.constants';
+import type { KeywordMetrics } from '../interfaces/campaign.interface';
 import type { CampaignServiceKeywordTargetingAdditions, GoogleKeywordAddEntry } from '../interfaces/campaign-optimize.interface';
 import {
   classifyGoogleKeywordAddFailure,
@@ -22,6 +23,7 @@ import {
   googleKeywordAddOutcomeRows,
   googleKeywordAddRequestEntries,
   googleKeywordAddStagedAfter,
+  googleKeywordAddText,
   readGoogleKeywordAddBody,
   summarizeGoogleKeywordAdd,
 } from './campaign-google-keyword-add.utils';
@@ -30,6 +32,13 @@ const e = (text: string, matchType: GoogleKeywordAddEntry['matchType'] = 'Phrase
   text,
   matchType,
   cpcBid,
+});
+
+describe('googleKeywordAddText', () => {
+  it("splits on Go's whitespace set, as campaign-service's strings.Fields does", () => {
+    expect(googleKeywordAddText(' cloud\u0085native\u3000 ebpf ')).toBe('cloud native ebpf');
+    expect(googleKeywordAddText('cloud\ufeffnative')).toBe('cloud\ufeffnative');
+  });
 });
 
 describe('googleKeywordAddRequestEntries', () => {
@@ -158,7 +167,24 @@ describe('the row', () => {
   });
 
   it("lists one campaign's ad groups once each", () => {
-    const k = (campaignId: string, adGroupId: string, adGroup: string) => ({ campaignId, adGroupId, adGroup }) as never;
+    const k = (campaignId: string, adGroupId: string, adGroup: string): KeywordMetrics => ({
+      keyword: 'kubecon',
+      matchType: 'PHRASE',
+      qualityScore: null,
+      status: 'ENABLED',
+      adGroup,
+      adGroupId,
+      criterionId: '1',
+      campaign: 'KubeCon Search',
+      campaignId,
+      googleAdsUrl: '',
+      impressions: 0,
+      clicks: 0,
+      ctr: 0,
+      avgCpc: 0,
+      spend: 0,
+      conversions: 0,
+    });
     expect(googleKeywordAddAdGroups([k('1', '10', 'Event'), k('2', '20', 'Other'), k('1', '11', 'Topics'), k('1', '10', 'Event')], '1')).toEqual([
       { id: '10', name: 'Event' },
       { id: '11', name: 'Topics' },

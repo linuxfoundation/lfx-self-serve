@@ -35,31 +35,31 @@
 
   <!-- The Implement tab's keyword rows (text, match type, remove), with G8's per-keyword bid. -->
   <div class="flex flex-col gap-2">
-    @for (entry of staged(); track rowIds()[i]; let i = $index) {
+    @for (row of rows(); track row.id; let i = $index) {
       <div class="flex items-center gap-2" [attr.data-testid]="'google-keyword-add-row-' + i">
-        <span class="flex-1 truncate rounded-md bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700">{{ entry.text }}</span>
+        <span class="flex-1 truncate rounded-md bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700">{{ row.entry.text }}</span>
         <lfx-select
           [form]="form"
-          [control]="'match-' + rowIds()[i]"
+          [control]="'match-' + row.id"
           [options]="matchTypeOptions"
-          [ariaLabel]="'Match type for ' + entry.text"
+          [ariaLabel]="'Match type for ' + row.entry.text"
           [dataTest]="'google-keyword-add-match-' + i" />
         <lfx-input-text
           [form]="form"
-          [control]="'bid-' + rowIds()[i]"
+          [control]="'bid-' + row.id"
           type="number"
           size="small"
           inputmode="decimal"
           placeholder="Max CPC"
           styleClass="!text-xs"
-          [ariaLabel]="'Max CPC bid for ' + entry.text"
+          [ariaLabel]="'Max CPC bid for ' + row.entry.text"
           [dataTest]="'google-keyword-add-bid-' + i"
           class="block w-24" />
         <button
           type="button"
           (click)="removeEntry(i)"
           class="text-blue-600 hover:text-blue-800"
-          [attr.aria-label]="'Remove ' + entry.text"
+          [attr.aria-label]="'Remove ' + row.entry.text"
           [attr.data-testid]="'google-keyword-add-remove-' + i">
           <i class="fa-light fa-xmark text-xs" aria-hidden="true"></i>
         </button>
