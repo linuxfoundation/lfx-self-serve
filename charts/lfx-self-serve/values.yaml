@@ -791,6 +791,18 @@ environment:
   LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CUSTOM_AUDIENCES:
     value:
 
+  # Reddit retargeting audience create (#7567, linuxfoundation/lfx-v2-campaign-service#951): serves
+  # `POST /api/campaigns/reddit/retargeting-audiences` and offers "Create audience" beside the Reddit custom-audience
+  # picker, making a website-visitor (pixel) or campaign-engagement audience on the shared Reddit ad account and selecting
+  # it. Only to `global_marketing_ops` on the project, and only where the picker shows
+  # (LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CUSTOM_AUDIENCES).
+  #
+  # A CAPABILITY flag of the Bidding kind: REQUIRES campaign-service DEPLOYED with `REDDIT_AUDIENCE_CREATE_ENABLED` on and
+  # the create pipeline on. Off (the default), the route answers 404 and the action is hidden. Each create makes an
+  # audience on Reddit, so turning it back off removes nothing already made. Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AUDIENCE_CREATE:
+    value: "false"
+
   # Reddit targeting exclusions (#6108 row 3, linuxfoundation/lfx-v2-campaign-service#549): accepts
   # `redditConfig.excludedSubreddits` (at most 100 subreddit names, optionally after r/) and
   # `redditConfig.excludedGeoTargets` (at most 50 ISO 3166-1 alpha-2 codes). Neither may also be targeted.

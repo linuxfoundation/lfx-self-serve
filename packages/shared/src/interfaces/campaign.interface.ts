@@ -12032,6 +12032,13 @@ export interface CampaignListResult {
    */
   redditManualCpmCpvEnabled?: boolean;
   /**
+   * Whether `POST /api/campaigns/reddit/retargeting-audiences` is served (#7567): the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AUDIENCE_CREATE`, which follows campaign-service's `REDDIT_AUDIENCE_CREATE_ENABLED`
+   * (lfx-v2-campaign-service#951). The create also needs `global_marketing_ops` on the project, so the picker offers it
+   * only beside `redditCustomAudiencesEnabled`. Optional, so a BFF that predates it reads as unanswered.
+   */
+  redditRetargetingAudienceCreateEnabled?: boolean;
+  /**
    * Whether a Reddit create that authors its post makes one ad per variant (#6108 row 6): the campaign-service create path
    * AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_PER_VARIANT`, which follows campaign-service's own
    * `REDDIT_AD_PER_VARIANT_ENABLED`. On, the variants' headlines may be edited and the create route holds them to

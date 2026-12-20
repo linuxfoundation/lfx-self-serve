@@ -416,6 +416,20 @@ export enum ServerFeatureFlag {
   CampaignServiceRedditCustomAudiences = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CUSTOM_AUDIENCES',
 
   /**
+   * Reddit retargeting audience create (#7567, linuxfoundation/lfx-v2-campaign-service#951): serves
+   * `POST /api/campaigns/reddit/retargeting-audiences` (404 while off), which makes a PIXEL_RETARGETING or
+   * ENGAGEMENT_RETARGETING audience on the shared Reddit ad account, and offers "Create audience" beside the Reddit
+   * custom-audience picker, which selects the new audience.
+   *
+   * A CAPABILITY flag of the Bidding kind: REQUIRES campaign-service DEPLOYED with `REDDIT_AUDIENCE_CREATE_ENABLED` on,
+   * since campaign-service answers 400 "not supported" otherwise, and is only meaningful while the create cutover is on
+   * (`cutoverOwnsCreate`). The route is also gated on `global_marketing_ops` on the project, whatever this flag says, and
+   * the action shows only where the picker does (LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CUSTOM_AUDIENCES). Each create makes
+   * an audience on Reddit, so flipping it back removes nothing already made. Same accepted values as the flags above.
+   */
+  CampaignServiceRedditAudienceCreate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AUDIENCE_CREATE',
+
+  /**
    * Reddit targeting exclusions (#6108 row 3, linuxfoundation/lfx-v2-campaign-service#549): accept
    * `redditConfig.excludedSubreddits` and `redditConfig.excludedGeoTargets`, the ad group's excluded communities and
    * countries.

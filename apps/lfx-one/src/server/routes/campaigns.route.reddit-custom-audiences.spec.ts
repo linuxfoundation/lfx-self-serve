@@ -18,8 +18,9 @@ import { REDDIT_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE, REDDIT_CUSTOM_AUDIENCE
  * behind it answers MARKETING_ACCESS_REQUIRED; the real controller method answers this one.
  */
 
-const { svcList, isServerFeatureEnabled, checkProjectGlobalMarketingOpsStrict, blanketGuard } = vi.hoisted(() => ({
+const { svcList, svcCreate, isServerFeatureEnabled, checkProjectGlobalMarketingOpsStrict, blanketGuard } = vi.hoisted(() => ({
   svcList: vi.fn(),
+  svcCreate: vi.fn(),
   isServerFeatureEnabled: vi.fn<(flag: unknown) => boolean>(() => true),
   checkProjectGlobalMarketingOpsStrict: vi.fn<(req: unknown, slug: string) => Promise<boolean>>(async () => true),
   blanketGuard: vi.fn(),
@@ -54,6 +55,7 @@ vi.mock('../services/campaign-service.service', async (importOriginal) => {
     ...actual,
     CampaignServiceClient: class {
       public listRedditCustomAudiences = svcList;
+      public createRedditRetargetingAudience = svcCreate;
     },
   };
 });
@@ -98,6 +100,7 @@ let baseUrl: string;
 
 beforeAll(async () => {
   const app = express();
+  app.use(express.json());
   app.use('/api/campaigns', campaignsRouter);
   app.use(apiErrorHandler);
   await new Promise<void>((resolve) => {
@@ -167,5 +170,61 @@ describe('GET /api/campaigns/reddit/custom-audiences', () => {
     });
     expect(svcList).toHaveBeenCalledWith(expect.anything(), 'tlf');
     expect((await getAudiences()).status).toBe(502);
+  });
+});
+
+const postAudience = (body: unknown): Promise<Response> =>
+  fetch(`${baseUrl}/api/campaigns/reddit/retargeting-audiences?project=tlf`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+const PIXEL_AUDIENCE = { name: ' Site visitors ', type: 'PIXEL_RETARGETING', lookbackWindowDays: 30, conversionEvents: ['PAGE_VISIT'] };
+
+/** Wiring only (#7567): the input rules and payload are table rows in `campaign-reddit-retargeting-audience.utils.spec.ts`. */
+describe('POST /api/campaigns/reddit/retargeting-audiences', () => {
+  it('answers 404 while the create is off, and a 400 naming the field for a body that fails a rule, sending nothing', async () => {
+    isServerFeatureEnabled.mockImplementation((flag) => flag !== 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AUDIENCE_CREATE');
+    expect((await postAudience(PIXEL_AUDIENCE)).status).toBe(404);
+
+    isServerFeatureEnabled.mockImplementation(() => true);
+    const refused = await postAudience({ ...PIXEL_AUDIENCE, lookbackWindowDays: 91 });
+    expect(refused.status).toBe(400);
+    expect(JSON.stringify(await refused.json())).toContain('lookbackWindowDays');
+    expect(checkProjectGlobalMarketingOpsStrict).not.toHaveBeenCalled();
+    expect(svcCreate).not.toHaveBeenCalled();
+  });
+
+  it("answers the controller's coded 403, not the blanket guard's, sending nothing", async () => {
+    checkProjectGlobalMarketingOpsStrict.mockResolvedValueOnce(false);
+
+    const denied = await postAudience(PIXEL_AUDIENCE);
+
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({ code: REDDIT_CUSTOM_AUDIENCES_RESTRICTED_CODE });
+    expect(blanketGuard).not.toHaveBeenCalled();
+    expect(svcCreate).not.toHaveBeenCalled();
+  });
+
+  it("sends campaign-service's payload once and answers 201 camel-cased, an unreadable answer 502 and campaign-service's 503 as it came", async () => {
+    const { MicroserviceError } = await import('../errors');
+    svcCreate
+      .mockResolvedValueOnce({ account_id: 't2_acct', id: 'ca.129482487242828', name: 'Site visitors', type: 'PIXEL_RETARGETING', status: 'PENDING' })
+      .mockResolvedValueOnce({ account_id: 't2_acct' })
+      .mockRejectedValueOnce(new MicroserviceError('the audience may have been created', 503, 'SERVICE_UNAVAILABLE', { service: 'LFX_V2_CAMPAIGN_SERVICE' }));
+
+    const res = await postAudience(PIXEL_AUDIENCE);
+
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ accountId: 't2_acct', id: 'ca.129482487242828', name: 'Site visitors', type: 'PIXEL_RETARGETING', status: 'PENDING' });
+    expect(svcCreate).toHaveBeenCalledWith(expect.anything(), 'tlf', {
+      name: 'Site visitors',
+      type: 'PIXEL_RETARGETING',
+      lookback_window_days: 30,
+      conversion_events: ['PAGE_VISIT'],
+    });
+    expect((await postAudience(PIXEL_AUDIENCE)).status).toBe(502);
+    expect((await postAudience(PIXEL_AUDIENCE)).status).toBe(503);
+    expect(svcCreate).toHaveBeenCalledTimes(3);
   });
 });

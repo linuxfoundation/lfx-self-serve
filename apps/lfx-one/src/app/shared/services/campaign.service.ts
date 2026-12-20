@@ -3,6 +3,10 @@
 
 import { HttpClient, HttpErrorResponse, HttpHeaders, HttpParams } from '@angular/common/http';
 import { inject, Injectable, signal } from '@angular/core';
+import type {
+  RedditRetargetingAudienceCreateRequest,
+  RedditRetargetingAudienceResult,
+} from '@lfx-one/shared/interfaces/campaign-reddit-retargeting-audience.interface';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   CAMPAIGN_JOB_POLL_INTERVAL_MS,
@@ -940,6 +944,15 @@ export class CampaignService {
    */
   public getRedditCustomAudiences(projectSlug: string): Observable<RedditCustomAudiencesResult> {
     return this.http.get<RedditCustomAudiencesResult>('/api/campaigns/reddit/custom-audiences', { params: { project: projectSlug } });
+  }
+
+  /**
+   * Creates a Reddit retargeting audience on the ad account a create for this project uses (#7567), for "Create audience"
+   * beside the picker. A 400 is a definite refusal (nothing created); a 5xx or no answer means it may exist, so it is never
+   * retried here. A coded 403 without `global_marketing_ops`, and a 404 while the create is off.
+   */
+  public createRedditRetargetingAudience(projectSlug: string, request: RedditRetargetingAudienceCreateRequest): Observable<RedditRetargetingAudienceResult> {
+    return this.http.post<RedditRetargetingAudienceResult>('/api/campaigns/reddit/retargeting-audiences', request, { params: { project: projectSlug } });
   }
 
   /**

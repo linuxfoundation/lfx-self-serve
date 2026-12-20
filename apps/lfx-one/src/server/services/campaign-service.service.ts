@@ -203,6 +203,10 @@ import type {
 } from '@lfx-one/shared/interfaces';
 import { MULTI_CAMPAIGN_PLATFORMS_ENV } from '../constants/campaign-multi.constants';
 import { HUBSPOT_EMAIL_SEARCH_TIMEOUT_MS } from '../constants/campaign-newsletter.constants';
+import type {
+  CampaignServiceRedditRetargetingAudience,
+  CampaignServiceRedditRetargetingAudienceCreate,
+} from '@lfx-one/shared/interfaces/campaign-reddit-retargeting-audience.interface';
 import type { Request } from 'express';
 
 import { MicroserviceError } from '../errors/microservice.error';
@@ -835,6 +839,16 @@ export function canSetRedditConversionEvent(): boolean {
  */
 export function canSetRedditCustomAudiences(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditCustomAudiences);
+}
+
+/**
+ * Whether `POST /api/campaigns/reddit/retargeting-audiences` is served (#7567, campaign-service #951). Needs the
+ * campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AUDIENCE_CREATE`, which follows campaign-service's
+ * own `REDDIT_AUDIENCE_CREATE_ENABLED`: campaign-service refuses the create while that is off. The caller also needs
+ * `global_marketing_ops` on the project, checked by the controller.
+ */
+export function canCreateRedditRetargetingAudience(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditAudienceCreate);
 }
 
 /**
@@ -1845,6 +1859,7 @@ export class CampaignServiceClient {
         redditVideoEnabled: canSetRedditVideo(),
         redditCarouselEnabled: canSetRedditCarousel(),
         redditPixelListEnabled: canListRedditPixels(),
+        redditRetargetingAudienceCreateEnabled: canCreateRedditRetargetingAudience(),
         redditAllowCommentsEnabled: canSetRedditAllowComments(),
         redditDisplayUrlEnabled: canSetRedditDisplayUrl(),
         redditAttributionWindowEnabled: canSetRedditAttributionWindow(),
@@ -1988,6 +2003,7 @@ export class CampaignServiceClient {
       redditVideoEnabled: canSetRedditVideo(),
       redditCarouselEnabled: canSetRedditCarousel(),
       redditPixelListEnabled: canListRedditPixels(),
+      redditRetargetingAudienceCreateEnabled: canCreateRedditRetargetingAudience(),
       redditAllowCommentsEnabled: canSetRedditAllowComments(),
       redditDisplayUrlEnabled: canSetRedditDisplayUrl(),
       redditAttributionWindowEnabled: canSetRedditAttributionWindow(),
@@ -5135,6 +5151,34 @@ export class CampaignServiceClient {
       'LFX_V2_CAMPAIGN_SERVICE',
       `/projects/${encodePathSegment(projectSlug)}/reddit-ads/custom-audiences`,
       'GET'
+    );
+  }
+
+  /**
+   * Create a Reddit retargeting audience on the ad account a create for this project uses
+   * (`create-reddit-ads-retargeting-audience`, linuxfoundation/lfx-v2-campaign-service#951), for the custom-audience
+   * picker's "Create audience" (#7567). Upstream answers it on `global_marketing_ops` of the path project, the relation the
+   * BFF checks first. Sent once and never retried: campaign-service's 503 says the audience may exist, and every failure
+   * is left to the caller as it came.
+   */
+  public async createRedditRetargetingAudience(
+    req: Request,
+    projectSlug: string,
+    payload: CampaignServiceRedditRetargetingAudienceCreate
+  ): Promise<CampaignServiceRedditRetargetingAudience> {
+    if (projectSlug === '') {
+      throw ServiceValidationError.forField('project', 'A Reddit audience create requires the project it belongs to.', {
+        operation: 'create_reddit_retargeting_audience',
+        service: 'campaign_service_client',
+      });
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceRedditRetargetingAudience>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/reddit-ads/retargeting-audiences`,
+      'POST',
+      undefined,
+      payload
     );
   }
 

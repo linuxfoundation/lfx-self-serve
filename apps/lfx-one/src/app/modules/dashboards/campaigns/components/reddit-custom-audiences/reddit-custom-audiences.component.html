@@ -60,6 +60,9 @@
         </div>
       </div>
     }
+    @if (enabled() && createEnabled()) {
+      <lfx-reddit-retargeting-audience-create [projectSlug]="projectSlug()" (created)="onAudienceCreated($event)" (reloadRequested)="onReloadAudiences()" />
+    }
     @if (addError(); as error) {
       <p role="alert" class="text-xs text-red-600" data-testid="reddit-custom-audiences-add-error">{{ error }}</p>
     }

@@ -78,6 +78,27 @@ describe('RedditCustomAudiencesComponent', () => {
     expect(audiences().excludedCustomAudienceIds).toEqual([]);
   });
 
+  it('offers Create audience only with createEnabled, and selects and lists a created audience', () => {
+    render(true);
+    expect(query('reddit-retargeting-audience-create-open')).toBeNull();
+    fixture.componentRef.setInput('createEnabled', true);
+    fixture.detectChanges();
+    expect(query('reddit-retargeting-audience-create-open')).not.toBeNull();
+
+    (fixture.componentInstance as unknown as Record<string, (...args: unknown[]) => void>)['onAudienceCreated']({
+      accountId: 't2_synthaccount',
+      id: 'ca.2002',
+      name: 'Site visitors',
+      type: 'PIXEL_RETARGETING',
+      status: 'PENDING',
+    });
+    fixture.detectChanges();
+
+    expect(audiences().customAudienceIds).toEqual(['ca.2002']);
+    expect(query('reddit-custom-audiences-customAudienceIds-ca.2002')?.textContent).toContain('Site visitors');
+    expect(getRedditCustomAudiences).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps the typed boxes when the list cannot be read', () => {
     getRedditCustomAudiences.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
     vi.spyOn(console, 'error').mockImplementation(() => undefined);

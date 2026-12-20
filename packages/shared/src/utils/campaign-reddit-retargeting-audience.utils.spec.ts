@@ -1,0 +1,187 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { describe, expect, it } from 'vitest';
+
+import {
+  DEFAULT_REDDIT_RETARGETING_AUDIENCE_DRAFT,
+  REDDIT_RETARGETING_AUDIENCE_CREATE_FAILURE_FALLBACK,
+  REDDIT_RETARGETING_AUDIENCE_CREATE_UNCONFIRMED,
+} from '../constants/campaign-reddit-retargeting-audience.constants';
+import type { RedditRetargetingAudienceDraft } from '../interfaces/campaign-reddit-retargeting-audience.interface';
+import {
+  redditRetargetingAudienceCheck,
+  redditRetargetingAudienceCreateFailure,
+  redditRetargetingAudienceCreatePayload,
+  redditRetargetingAudienceDraftCheck,
+  redditRetargetingAudienceFromPayload,
+  redditRetargetingAudienceOption,
+} from './campaign-reddit-retargeting-audience.utils';
+
+const PIXEL = { name: 'KubeCon site visitors 30d', type: 'PIXEL_RETARGETING', lookbackWindowDays: 30, conversionEvents: ['PAGE_VISIT', 'SIGN_UP'] };
+const ENGAGEMENT = {
+  name: 'Engaged 90d',
+  type: 'ENGAGEMENT_RETARGETING',
+  lookbackWindowDays: 90,
+  trackingTypes: ['CLICKS'],
+  campaignIds: ['1227626377556566459', 'c_2'],
+};
+const manyIds = (n: number): string[] => Array.from({ length: n }, (_, i) => `c${i}`);
+
+describe('redditRetargetingAudienceCheck', () => {
+  it.each<[string, unknown, string]>([
+    ['not an object', [], 'body'],
+    ['no name', { ...PIXEL, name: undefined }, 'name'],
+    ['a blank name', { ...PIXEL, name: '   ' }, 'name'],
+    ['a name over 100 characters', { ...PIXEL, name: 'a'.repeat(101) }, 'name'],
+    ['a name with a tab', { ...PIXEL, name: 'a\tb' }, 'name'],
+    ['a name with a trailing line break', { ...PIXEL, name: 'ab\n' }, 'name'],
+    ['a name with a C1 control', { ...PIXEL, name: 'a\u0085b' }, 'name'],
+    ['a name with a lone surrogate', { ...PIXEL, name: 'a\ud800b' }, 'name'],
+    ['an unknown type', { ...PIXEL, type: 'CUSTOMER_LIST' }, 'type'],
+    ['a lower-case type', { ...PIXEL, type: 'pixel_retargeting' }, 'type'],
+    ['conversion events that are not a list', { ...PIXEL, conversionEvents: 'PAGE_VISIT' }, 'conversionEvents'],
+    ['a pixel audience with tracking types', { ...PIXEL, trackingTypes: ['CLICKS'] }, 'trackingTypes'],
+    ['a pixel audience with campaign ids', { ...PIXEL, campaignIds: ['c1'] }, 'trackingTypes'],
+    ['a pixel lookback of 0', { ...PIXEL, lookbackWindowDays: 0 }, 'lookbackWindowDays'],
+    ['a pixel lookback of 91', { ...PIXEL, lookbackWindowDays: 91 }, 'lookbackWindowDays'],
+    ['a fractional lookback', { ...PIXEL, lookbackWindowDays: 1.5 }, 'lookbackWindowDays'],
+    ['a lookback as a string', { ...PIXEL, lookbackWindowDays: '30' }, 'lookbackWindowDays'],
+    ['no conversion event', { ...PIXEL, conversionEvents: [] }, 'conversionEvents'],
+    ['the CUSTOM conversion event', { ...PIXEL, conversionEvents: ['CUSTOM'] }, 'conversionEvents'],
+    ['a repeated conversion event', { ...PIXEL, conversionEvents: ['LEAD', 'LEAD'] }, 'conversionEvents'],
+    ['an engagement audience with conversion events', { ...ENGAGEMENT, conversionEvents: ['LEAD'] }, 'conversionEvents'],
+    ['an engagement lookback of 181', { ...ENGAGEMENT, lookbackWindowDays: 181 }, 'lookbackWindowDays'],
+    ['no tracking type', { ...ENGAGEMENT, trackingTypes: [] }, 'trackingTypes'],
+    ['an unknown tracking type', { ...ENGAGEMENT, trackingTypes: ['SHARES'] }, 'trackingTypes'],
+    ['a repeated tracking type', { ...ENGAGEMENT, trackingTypes: ['CLICKS', 'CLICKS'] }, 'trackingTypes'],
+    ['no campaign id', { ...ENGAGEMENT, campaignIds: [] }, 'campaignIds'],
+    ['501 campaign ids', { ...ENGAGEMENT, campaignIds: manyIds(501) }, 'campaignIds'],
+    ['a campaign id with a dash', { ...ENGAGEMENT, campaignIds: ['c-1'] }, 'campaignIds'],
+    ['a campaign id over 64 characters', { ...ENGAGEMENT, campaignIds: ['a'.repeat(65)] }, 'campaignIds'],
+    ['a padded campaign id', { ...ENGAGEMENT, campaignIds: [' c1'] }, 'campaignIds'],
+    ['a repeated campaign id', { ...ENGAGEMENT, campaignIds: ['c1', 'c1'] }, 'campaignIds'],
+    ['a campaign id that is not a string', { ...ENGAGEMENT, campaignIds: [1] }, 'campaignIds'],
+  ])('refuses %s', (_name, body, field) => {
+    const checked = redditRetargetingAudienceCheck(body);
+    expect(checked.request).toBeNull();
+    expect(checked.field).toBe(field);
+    expect(checked.error).toEqual(expect.any(String));
+  });
+
+  it('names the position, never the value, of a bad list entry', () => {
+    expect(redditRetargetingAudienceCheck({ ...ENGAGEMENT, campaignIds: ['c1', 'bad-id'] }).error).toBe(
+      'Campaign id 2 is not a Reddit campaign id (1 to 64 letters, digits or underscores).'
+    );
+  });
+
+  it.each<[string, unknown, unknown]>([
+    [
+      'a pixel audience, the name trimmed',
+      { ...PIXEL, name: '  KubeCon site visitors 30d  ', trackingTypes: [], campaignIds: [] },
+      { name: 'KubeCon site visitors 30d', type: 'PIXEL_RETARGETING', lookbackWindowDays: 30, conversionEvents: ['PAGE_VISIT', 'SIGN_UP'] },
+    ],
+    [
+      'a pixel lookback of 90 and a 100-character name',
+      { ...PIXEL, name: 'é'.repeat(100), lookbackWindowDays: 90 },
+      expect.objectContaining({ lookbackWindowDays: 90 }),
+    ],
+    [
+      'an engagement audience of 500 campaigns over 180 days',
+      { ...ENGAGEMENT, lookbackWindowDays: 180, campaignIds: manyIds(500), conversionEvents: null },
+      expect.objectContaining({ type: 'ENGAGEMENT_RETARGETING', lookbackWindowDays: 180, campaignIds: manyIds(500) }),
+    ],
+  ])('accepts %s', (_name, body, request) => {
+    expect(redditRetargetingAudienceCheck(body)).toEqual({ request, field: null, error: null });
+  });
+});
+
+describe('redditRetargetingAudienceDraftCheck', () => {
+  const draft = (patch: Partial<RedditRetargetingAudienceDraft>): RedditRetargetingAudienceDraft => ({
+    ...DEFAULT_REDDIT_RETARGETING_AUDIENCE_DRAFT,
+    name: 'Visitors',
+    ...patch,
+  });
+
+  it.each<[string, Partial<RedditRetargetingAudienceDraft>, unknown]>([
+    ['the default form, named', {}, { name: 'Visitors', type: 'PIXEL_RETARGETING', lookbackWindowDays: 30, conversionEvents: ['PAGE_VISIT'] }],
+    [
+      'an engagement form, ids split on commas, spaces and line breaks, pixel choices left out',
+      { type: 'ENGAGEMENT_RETARGETING', lookbackWindowDays: ' 120 ', campaignIds: 'c1, c2\nc3  c4,' },
+      { name: 'Visitors', type: 'ENGAGEMENT_RETARGETING', lookbackWindowDays: 120, trackingTypes: ['CLICKS'], campaignIds: ['c1', 'c2', 'c3', 'c4'] },
+    ],
+  ])('builds the request for %s', (_name, patch, request) => {
+    expect(redditRetargetingAudienceDraftCheck(draft(patch)).request).toEqual(request);
+  });
+
+  it.each<[string, Partial<RedditRetargetingAudienceDraft>, string]>([
+    ['a lookback that is not whole digits', { lookbackWindowDays: '30.5' }, 'lookbackWindowDays'],
+    ['an empty lookback', { lookbackWindowDays: '' }, 'lookbackWindowDays'],
+    ['an engagement form with no campaign id', { type: 'ENGAGEMENT_RETARGETING', campaignIds: ' , ' }, 'campaignIds'],
+  ])('refuses %s', (_name, patch, field) => {
+    expect(redditRetargetingAudienceDraftCheck(draft(patch)).field).toBe(field);
+  });
+});
+
+describe('redditRetargetingAudienceCreatePayload', () => {
+  it.each<[string, Parameters<typeof redditRetargetingAudienceCreatePayload>[0], unknown]>([
+    [
+      'a pixel audience',
+      { name: 'V', type: 'PIXEL_RETARGETING', lookbackWindowDays: 30, conversionEvents: ['PAGE_VISIT'] },
+      { name: 'V', type: 'PIXEL_RETARGETING', lookback_window_days: 30, conversion_events: ['PAGE_VISIT'] },
+    ],
+    [
+      'an engagement audience',
+      { name: 'E', type: 'ENGAGEMENT_RETARGETING', lookbackWindowDays: 7, trackingTypes: ['UPVOTES'], campaignIds: ['c1'] },
+      { name: 'E', type: 'ENGAGEMENT_RETARGETING', lookback_window_days: 7, tracking_types: ['UPVOTES'], campaign_ids: ['c1'] },
+    ],
+  ])('snake-cases %s with only its own lists', (_name, request, payload) => {
+    expect(redditRetargetingAudienceCreatePayload(request)).toEqual(payload);
+  });
+});
+
+describe('redditRetargetingAudienceFromPayload', () => {
+  it.each<[string, unknown]>([
+    ['not an object', 'ca.1'],
+    ['no id', { account_id: 't2_a', name: 'V', type: 'PIXEL_RETARGETING' }],
+    ['an id outside the customAudienceIds form', { account_id: 't2_a', id: 'ca..1', name: 'V', type: 'PIXEL_RETARGETING' }],
+    ['no name', { account_id: 't2_a', id: 'ca.1', type: 'PIXEL_RETARGETING' }],
+    ['no type', { account_id: 't2_a', id: 'ca.1', name: 'V' }],
+  ])('reads %s as unreadable', (_name, payload) => {
+    expect(redditRetargetingAudienceFromPayload(payload)).toBeNull();
+  });
+
+  it.each<[string, unknown, unknown]>([
+    [
+      'a pending audience',
+      { account_id: 't2_a', id: 'ca.129482487242828', name: 'V', type: 'PIXEL_RETARGETING', status: ' PENDING ' },
+      { accountId: 't2_a', id: 'ca.129482487242828', name: 'V', type: 'PIXEL_RETARGETING', status: 'PENDING' },
+    ],
+    ['no status', { account_id: 't2_a', id: 'ca_1', name: 'V', type: 'X', status: '' }, { accountId: 't2_a', id: 'ca_1', name: 'V', type: 'X', status: null }],
+  ])('camel-cases %s', (_name, payload, result) => {
+    expect(redditRetargetingAudienceFromPayload(payload)).toEqual(result);
+  });
+
+  it('makes a picker row with no size yet', () => {
+    expect(redditRetargetingAudienceOption({ accountId: 't2_a', id: 'ca.1', name: 'V', type: 'PIXEL_RETARGETING', status: null })).toEqual({
+      id: 'ca.1',
+      name: 'V',
+      type: 'PIXEL_RETARGETING',
+      status: '',
+      sizeLower: null,
+      sizeUpper: null,
+    });
+  });
+});
+
+describe('redditRetargetingAudienceCreateFailure', () => {
+  it.each<[string, number, string | null, unknown]>([
+    ["a 400 with campaign-service's reason", 400, 'reddit refused: INVALID_PIXEL', { state: 'failed', message: 'reddit refused: INVALID_PIXEL' }],
+    ['a 403 without a reason', 403, '  ', { state: 'failed', message: REDDIT_RETARGETING_AUDIENCE_CREATE_FAILURE_FALLBACK }],
+    ["campaign-service's 503", 503, 'may have been created', { state: 'unconfirmed', message: REDDIT_RETARGETING_AUDIENCE_CREATE_UNCONFIRMED }],
+    ['an unreadable 201 (502)', 502, null, { state: 'unconfirmed', message: REDDIT_RETARGETING_AUDIENCE_CREATE_UNCONFIRMED }],
+    ['no answer', 0, null, { state: 'unconfirmed', message: REDDIT_RETARGETING_AUDIENCE_CREATE_UNCONFIRMED }],
+  ])('reads %s', (_name, status, message, failure) => {
+    expect(redditRetargetingAudienceCreateFailure(status, message)).toEqual(failure);
+  });
+});

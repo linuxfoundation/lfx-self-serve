@@ -19,24 +19,33 @@ import type {
   RedditCustomAudienceOption,
   RedditCustomAudiencePickerState,
   RedditCustomAudiencesDraft,
+  RedditRetargetingAudienceResult,
 } from '@lfx-one/shared/interfaces';
-import { redditCustomAudienceAddRefusal, redditCustomAudiencesDraftRefusal, redditCustomAudiencesPicked } from '@lfx-one/shared/utils';
+import {
+  redditCustomAudienceAddRefusal,
+  redditCustomAudiencesDraftRefusal,
+  redditCustomAudiencesPicked,
+  redditRetargetingAudienceOption,
+} from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
 import { UiComboboxComponent } from '@shared/uikit/combobox/combobox.component';
 import { UiOptionComponent } from '@shared/uikit/select/option.component';
 import { catchError, map, of, startWith, switchMap } from 'rxjs';
+
+import { RedditRetargetingAudienceCreateComponent } from '../reddit-retargeting-audience-create/reddit-retargeting-audience-create.component';
 
 /**
  * Reddit custom audiences on the Implement tab (#6108 row 1), sent as `redditConfig.customAudienceIds` /
  * `excludedCustomAudienceIds`, only when `enabled` (the deployment sends them and the caller holds `global_marketing_ops`
  * on the project, because the Reddit ad account is shared by every foundation). Each box picks from the ad account's
  * audiences and also takes a typed id, which is the way in when the list cannot be read. Picks held without that answer
- * (a restored draft) stay listed with Remove, so the operator can clear the ones the parent holds Create for. The parent
+ * (a restored draft) stay listed with Remove, so the operator can clear the ones the parent holds Create for. Where
+ * `createEnabled` (#7567), "Create audience" makes a retargeting audience and adds it to the targeted list. The parent
  * owns the lists, validates the same lists and holds Create.
  */
 @Component({
   selector: 'lfx-reddit-custom-audiences',
-  imports: [UiComboboxComponent, UiOptionComponent],
+  imports: [RedditRetargetingAudienceCreateComponent, UiComboboxComponent, UiOptionComponent],
   templateUrl: './reddit-custom-audiences.component.html',
 })
 export class RedditCustomAudiencesComponent {
@@ -44,11 +53,17 @@ export class RedditCustomAudiencesComponent {
 
   public readonly projectSlug = input.required<string>();
   public readonly enabled = input<boolean>(false);
+  /** Whether "Create audience" is offered (`CampaignListResult.redditRetargetingAudienceCreateEnabled`, #7567); read only with `enabled`. */
+  public readonly createEnabled = input<boolean>(false);
 
   public readonly audiences = model.required<RedditCustomAudiencesDraft>();
 
   /** Why the last typed or picked audience was not added, or `null`. */
   protected readonly addError = signal<string | null>(null);
+  /** Audiences created here (#7567), labelled before the list is read again. */
+  private readonly createdAudiences = signal<RedditCustomAudienceOption[]>([]);
+  /** Bumped to read the audience list again. */
+  private readonly reloadToken = signal(0);
 
   protected readonly pickerEmpty = REDDIT_CUSTOM_AUDIENCE_PICKER_EMPTY;
   protected readonly pickerLoading = REDDIT_CUSTOM_AUDIENCE_PICKER_LOADING;
@@ -61,7 +76,7 @@ export class RedditCustomAudiencesComponent {
   protected readonly picker: Signal<RedditCustomAudiencePickerState> = this.initPicker();
   /** Each listed audience's label, by id; a typed id the list does not hold shows as itself. */
   private readonly audienceLabels: Signal<Map<string, string>> = computed(
-    () => new Map(this.picker().audiences.map((a) => [a.id, this.audienceLabel(a)] as const))
+    () => new Map([...this.createdAudiences(), ...this.picker().audiences].map((a) => [a.id, this.audienceLabel(a)] as const))
   );
   /** The listed audiences not yet in either list: the rows each box still offers. */
   protected readonly pickerOptions: Signal<MetaCustomAudienceChipView[]> = computed(() => {
@@ -94,6 +109,22 @@ export class RedditCustomAudiencesComponent {
     box.writeValue(null);
   }
 
+  /** Adds an audience made by "Create audience" (#7567) to the targeted list, as a pick would be, and reads the list again. */
+  protected onAudienceCreated(audience: RedditRetargetingAudienceResult): void {
+    this.createdAudiences.update((held) => [...held.filter((a) => a.id !== audience.id), redditRetargetingAudienceOption(audience)]);
+    const held = this.audiences();
+    const error = redditCustomAudienceAddRefusal(held, 'customAudienceIds', audience.id);
+    this.addError.set(error);
+    if (error === null && !held.customAudienceIds.includes(audience.id)) {
+      this.audiences.update((current) => ({ ...current, customAudienceIds: [...current.customAudienceIds, audience.id] }));
+    }
+    this.onReloadAudiences();
+  }
+
+  protected onReloadAudiences(): void {
+    this.reloadToken.update((token) => token + 1);
+  }
+
   protected onRemoveAudience(key: RedditCustomAudienceListKey, id: string): void {
     this.audiences.update((current) => ({ ...current, [key]: current[key].filter((entry) => entry !== id) }));
   }
@@ -110,7 +141,7 @@ export class RedditCustomAudiencesComponent {
       truncated: false,
       reason,
     });
-    const trigger = computed(() => ({ projectSlug: this.projectSlug(), shown: this.enabled() }));
+    const trigger = computed(() => ({ projectSlug: this.projectSlug(), shown: this.enabled(), reload: this.reloadToken() }));
     return toSignal(
       toObservable(trigger).pipe(
         switchMap(({ projectSlug, shown }) => {
