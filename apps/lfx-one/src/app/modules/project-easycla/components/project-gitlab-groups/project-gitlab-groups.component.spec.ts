@@ -690,8 +690,10 @@ describe('ProjectGitlabGroupsComponent (#6712)', () => {
       expect(disassociateGitlabGroup).toHaveBeenCalledWith(PROJECT_UID, 'synthetic-group');
     });
 
-    it('offers Disassociate on a group that is not authorized yet, and sends its full path', () => {
+    it('offers Disassociate on a group that is not authorized yet, and sends its full path', async () => {
       const fixture = mountFixture([], { groupId: 0, fullPath: 'pending-group/sub', installed: false, connectionStatus: 'no_connection' });
+      await fixture.whenStable();
+      fixture.detectChanges();
       const host = fixture.nativeElement as HTMLElement;
 
       (host.querySelector('[data-testid="project-gitlab-group-disassociate-pending-group/sub"] button') as HTMLButtonElement).click();
