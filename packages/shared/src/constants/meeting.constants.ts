@@ -1208,13 +1208,8 @@ export const MEETING_ATTACHMENT_STALE_WRITE_MESSAGE = 'An attachment was changed
  */
 export const ZOOM_EXPIRY_HORIZON_DAYS = 360;
 
-/** The sentence the meetings API includes in its 400 when it refuses a start beyond the Zoom expiry limit. */
-export const ZOOM_EXPIRY_REFUSAL_MARKER = 'Zoom deletes meetings that are not started for 12 months';
+/** Part of the sentence the meetings API puts in its 400 when it refuses a start beyond the Zoom expiry limit. */
+export const ZOOM_EXPIRY_REFUSAL_MARKER = 'not started for 12 months';
 
-/** Notice shown on the schedule and edit forms. Same wording as PCC. */
-export const ZOOM_EXPIRY_NOTICE = `Zoom deletes meetings that are not started for 12 months. A meeting can't be scheduled or moved more than ${ZOOM_EXPIRY_HORIZON_DAYS} days ahead.`;
-
-/** Shown when a start is beyond the limit, whether the form or the API caught it. Same wording as PCC. */
-export const ZOOM_EXPIRY_REFUSAL_MESSAGE =
-  `Zoom deletes meetings that are not started for 12 months, so a meeting can't be scheduled or moved ` +
-  `more than ${ZOOM_EXPIRY_HORIZON_DAYS} days ahead. Choose an earlier date.`;
+/** Shown on the schedule form as a notice, and as the error when a start is beyond the limit. Same wording as PCC. */
+export const ZOOM_EXPIRY_MESSAGE = `Zoom deletes meetings that are not started for 12 months, so a meeting can't be scheduled or moved more than ${ZOOM_EXPIRY_HORIZON_DAYS} days ahead.`;

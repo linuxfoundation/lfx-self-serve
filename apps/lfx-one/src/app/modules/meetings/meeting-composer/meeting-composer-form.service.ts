@@ -29,7 +29,7 @@ import {
   MIN_EMAIL_REMINDER_HOURS,
   MIN_EMAIL_REMINDER_MINUTES,
   YOUTUBE_MAX_MEETING_TITLE_LENGTH,
-  ZOOM_EXPIRY_REFUSAL_MESSAGE,
+  ZOOM_EXPIRY_MESSAGE,
 } from '@lfx-one/shared/constants';
 import { CancelOnCommitteeRemoval, MeetingType, MeetingVisibility } from '@lfx-one/shared/enums';
 import {
@@ -1099,15 +1099,13 @@ export class MeetingComposerFormService {
         // for 12 months). It is the one 400 here that tells the organizer exactly what to change, so say it
         // rather than the generic retry text (PCC-1739). Not shown for a stale save, which is no longer their draft.
         const isZoomExpiry = !isStale && error instanceof HttpErrorResponse && error.status === 400 && isZoomExpiryRefusal(getHttpErrorDetail(error, ''));
-        this.messageService.add({
-          severity: 'error',
-          summary: isZoomExpiry ? 'Start date is too far ahead' : 'Error',
-          detail: isZoomExpiry
-            ? ZOOM_EXPIRY_REFUSAL_MESSAGE
-            : isStale
-              ? `An earlier meeting could not be ${pastVerb}. Your current draft is unaffected.`
-              : `Failed to ${verb} meeting. Please try again.`,
-        });
+        let detail = `Failed to ${verb} meeting. Please try again.`;
+        if (isStale) {
+          detail = `An earlier meeting could not be ${pastVerb}. Your current draft is unaffected.`;
+        } else if (isZoomExpiry) {
+          detail = ZOOM_EXPIRY_MESSAGE;
+        }
+        this.messageService.add({ severity: 'error', summary: 'Error', detail });
         return EMPTY;
       }),
       finalize(() => {
