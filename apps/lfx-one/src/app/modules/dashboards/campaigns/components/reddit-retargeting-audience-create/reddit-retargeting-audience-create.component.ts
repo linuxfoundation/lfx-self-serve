@@ -1,13 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, DestroyRef, inject, input, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { filter } from 'rxjs';
 import {
   DEFAULT_REDDIT_RETARGETING_AUDIENCE_DRAFT,
   MAX_REDDIT_RETARGETING_LOOKBACK_DAYS,
-  REDDIT_RETARGETING_AUDIENCE_CREATE_UNCONFIRMED,
+  REDDIT_RETARGETING_AUDIENCE_CREATE_PENDING,
   REDDIT_RETARGETING_AUDIENCE_TYPE_LABELS,
   REDDIT_RETARGETING_AUDIENCE_TYPES,
   REDDIT_RETARGETING_CONVERSION_EVENT_LABELS,
@@ -24,8 +24,7 @@ import type {
   RedditRetargetingConversionEvent,
   RedditRetargetingTrackingType,
 } from '@lfx-one/shared/interfaces';
-import { redditRetargetingAudienceCreateFailure, redditRetargetingAudienceDraftCheck } from '@lfx-one/shared/utils';
-import { CampaignService } from '@services/campaign.service';
+import { redditRetargetingAudienceDraftCheck, redditRetargetingAudienceListIncompleteMessage } from '@lfx-one/shared/utils';
 import { RedditRetargetingAudienceCreateGuardService } from '@services/reddit-retargeting-audience-create-guard.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiCheckboxComponent } from '@shared/uikit/checkbox/checkbox.component';
@@ -33,8 +32,6 @@ import { UiInputComponent } from '@shared/uikit/input/input.component';
 import { UiOptionComponent } from '@shared/uikit/select/option.component';
 import { UiSelectComponent } from '@shared/uikit/select/select.component';
 import { UiTextareaComponent } from '@shared/uikit/textarea/textarea.component';
-import { isBffErrorEnvelope } from '@shared/utils/campaign-write-error.utils';
-import { extractFieldOrEnvelopeMessage } from '@shared/utils/http-error.utils';
 
 /**
  * "Create audience" beside the Reddit custom-audience picker (#7567): makes a website-visitor (PIXEL_RETARGETING) or
@@ -43,9 +40,11 @@ import { extractFieldOrEnvelopeMessage } from '@shared/utils/http-error.utils';
  * where the picker shows and the create is served. The rules live in `campaign-reddit-retargeting-audience.utils.ts`.
  * The create is sent once: a definite refusal (a 4xx in the BFF's envelope, other than a 408 or 429) can be fixed and
  * sent again, but any other failure offers only Reload audiences, since sending again could make a second audience, and
- * keeps offering only that until the read serving that reload succeeds. The lock lives in
- * `RedditRetargetingAudienceCreateGuardService`, keyed by project, so a tab switch or a remount keeps it. Nothing is
- * sent while the targeted list is full (`capacityRefusal`), because the new audience could not be added to it.
+ * keeps offering only that until a reload requested after the create settled reads the list (completely, or listing the
+ * audience). After an incomplete list the operator can confirm on Reddit Ads and allow creating again.
+ * `RedditRetargetingAudienceCreateGuardService` sends the create and holds the lock, keyed by project, so a tab switch or
+ * a remount neither cancels the create nor drops the lock. Nothing is sent while the targeted list is full
+ * (`capacityRefusal`), because the new audience could not be added to it.
  */
 @Component({
   selector: 'lfx-reddit-retargeting-audience-create',
@@ -53,7 +52,6 @@ import { extractFieldOrEnvelopeMessage } from '@shared/utils/http-error.utils';
   templateUrl: './reddit-retargeting-audience-create.component.html',
 })
 export class RedditRetargetingAudienceCreateComponent {
-  private readonly campaignService = inject(CampaignService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly createGuard = inject(RedditRetargetingAudienceCreateGuardService);
 
@@ -75,30 +73,47 @@ export class RedditRetargetingAudienceCreateComponent {
 
   protected readonly open = signal(false);
   protected readonly draft = signal<RedditRetargetingAudienceDraft>({ ...DEFAULT_REDDIT_RETARGETING_AUDIENCE_DRAFT });
-  protected readonly submitting = signal(false);
   /** Whether Create was selected once, which starts showing the form's refusal. */
   protected readonly attempted = signal(false);
-  /** The project of the create in flight, or `null`. */
-  private inFlightProject: string | null = null;
-  /** A definite refusal, which the form can fix and send again; an unconfirmed outcome is the project's lock instead. */
-  private readonly refused = signal<RedditRetargetingAudienceCreateFailure | null>(null);
-  /** Whether this project's create is unconfirmed, which offers only Reload audiences, even after a remount. */
-  protected readonly unconfirmed = computed<boolean>(() => this.createGuard.lockFor(this.projectSlug()) !== null);
-  protected readonly failure = computed<RedditRetargetingAudienceCreateFailure | null>(
-    () => this.createGuard.lockFor(this.projectSlug())?.failure ?? this.refused()
-  );
+  /** A definite refusal of this form's create, which can be fixed and sent again. */
+  protected readonly refused = signal<RedditRetargetingAudienceCreateFailure | null>(null);
+  /** The project's held create, from the guard, so a remount keeps it. */
+  private readonly lock = computed(() => this.createGuard.lockFor(this.projectSlug()));
+  /** A create in flight: the open form shows Create as loading. */
+  protected readonly submitting = computed<boolean>(() => this.lock()?.state === 'pending');
+  /** Whether only Reload audiences is offered: an unconfirmed create, or a pending one whose form is not open (a remount). */
+  protected readonly held = computed<boolean>(() => this.lock()?.state === 'unconfirmed' || (this.submitting() && !this.open()));
+  /** What the held form says: the unconfirmed message, the pending one, or that the reloaded list was incomplete. */
+  protected readonly heldMessage = computed<string | null>(() => {
+    const lock = this.lock();
+    if (lock === null) return null;
+    if (lock.incompleteRead) return redditRetargetingAudienceListIncompleteMessage(lock.name);
+    return lock.failure?.message ?? REDDIT_RETARGETING_AUDIENCE_CREATE_PENDING;
+  });
+  /** Which held message shows, for its test id: `pending`, `unconfirmed`, or `incomplete` after a truncated reload. */
+  protected readonly heldState = computed<string>(() => (this.lock()?.incompleteRead ? 'incomplete' : (this.lock()?.state ?? '')));
+  /** Whether the operator may confirm, after an incomplete list, that the audience is not on Reddit Ads. */
+  protected readonly canAcknowledge = computed<boolean>(() => this.lock()?.state === 'unconfirmed' && this.lock()?.incompleteRead === true);
 
   protected readonly check = computed<RedditRetargetingAudienceCheck>(() => redditRetargetingAudienceDraftCheck(this.draft()));
   protected readonly refusal = computed<string | null>(() => (this.attempted() ? this.check().error : null));
   protected readonly lookbackHint = computed<string>(() => `1 to ${MAX_REDDIT_RETARGETING_LOOKBACK_DAYS[this.draft().type]} days.`);
 
   public constructor() {
-    // A create still in flight when the form goes (a tab switch, a capability flicker) has no answer to read: hold it.
-    this.destroyRef.onDestroy(() => {
-      if (this.inFlightProject !== null) {
-        this.createGuard.hold(this.inFlightProject, { state: 'unconfirmed', message: REDDIT_RETARGETING_AUDIENCE_CREATE_UNCONFIRMED });
-      }
-    });
+    // The guard owns the create, so its answer arrives here only while this form for that project is mounted.
+    this.createGuard.outcomes$
+      .pipe(
+        filter((outcome) => outcome.projectSlug === this.projectSlug()),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((outcome) => {
+        if (outcome.created !== null) {
+          this.open.set(false);
+          this.created.emit(outcome.created);
+        } else {
+          this.refused.set(outcome.refused);
+        }
+      });
   }
 
   protected onOpen(): void {
@@ -137,45 +152,30 @@ export class RedditRetargetingAudienceCreateComponent {
     this.draft.update((draft) => ({ ...draft, campaignIds }));
   }
 
-  /** Sends the create once. Nothing is sent while the form fails a rule, while one is in flight, or after an unconfirmed one. */
+  /**
+   * Sends the create once, through the guard, which holds the project while it is in flight. Nothing is sent while the
+   * form fails a rule, while the project is held (pending or unconfirmed), or while the targeted list is full.
+   */
   protected onCreate(): void {
     this.attempted.set(true);
     const { request } = this.check();
-    if (request === null || this.submitting() || this.unconfirmed() || this.capacityRefusal() !== null) return;
-    const projectSlug = this.projectSlug();
-    this.submitting.set(true);
-    this.inFlightProject = projectSlug;
+    if (request === null || this.lock() !== null || this.capacityRefusal() !== null) return;
     this.refused.set(null);
-    this.campaignService
-      .createRedditRetargetingAudience(projectSlug, request)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (audience) => {
-          this.submitting.set(false);
-          this.inFlightProject = null;
-          this.open.set(false);
-          this.created.emit(audience);
-        },
-        error: (err: unknown) => {
-          console.error('Failed to create the Reddit retargeting audience:', err);
-          this.submitting.set(false);
-          this.inFlightProject = null;
-          const status = err instanceof HttpErrorResponse ? err.status : 0;
-          const envelope = err instanceof HttpErrorResponse && isBffErrorEnvelope(err.error);
-          const failure = redditRetargetingAudienceCreateFailure(status, envelope, extractFieldOrEnvelopeMessage(err, '') || null);
-          if (failure.state === 'unconfirmed') this.createGuard.hold(projectSlug, failure);
-          else this.refused.set(failure);
-        },
-      });
+    this.createGuard.create(this.projectSlug(), request);
   }
 
   /**
-   * Asks the picker to read the list again under a fresh reload id. The unconfirmed outcome stays until the read serving
-   * that id succeeds; the form then closes, so the operator checks the list before opening it again.
+   * Asks the picker to read the list again under a fresh reload id. The held create stays until the guard lets it go: a
+   * successful read serving that id, requested after the create settled, that is complete or lists the audience.
    */
   protected onReload(): void {
     this.open.set(false);
     this.reloadRequested.emit(this.createGuard.requestReload(this.projectSlug()));
+  }
+
+  /** After an incomplete list, the operator checked Reddit Ads and allows creating again. */
+  protected onAcknowledge(): void {
+    this.createGuard.acknowledge(this.projectSlug());
   }
 }
 

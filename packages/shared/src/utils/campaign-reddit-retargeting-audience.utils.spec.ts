@@ -8,7 +8,12 @@ import {
   REDDIT_RETARGETING_AUDIENCE_CREATE_FAILURE_FALLBACK,
   REDDIT_RETARGETING_AUDIENCE_CREATE_UNCONFIRMED,
 } from '../constants/campaign-reddit-retargeting-audience.constants';
-import type { RedditRetargetingAudienceDraft } from '../interfaces/campaign-reddit-retargeting-audience.interface';
+import type {
+  RedditCustomAudienceListRead,
+  RedditRetargetingAudienceCreateLock,
+  RedditRetargetingAudienceCreateLockOutcome,
+  RedditRetargetingAudienceDraft,
+} from '../interfaces/campaign-reddit-retargeting-audience.interface';
 import { DEFAULT_REDDIT_CUSTOM_AUDIENCES, MAX_REDDIT_CUSTOM_AUDIENCE_IDS } from '../constants/campaign.constants';
 import type { RedditCustomAudienceOption, RedditCustomAudiencePickerState } from '../interfaces/campaign.interface';
 import {
@@ -21,7 +26,8 @@ import {
   redditRetargetingAudienceDraftCheck,
   redditRetargetingAudienceFromPayload,
   redditRetargetingAudienceOption,
-  redditRetargetingAudienceCreateLockReleased,
+  redditRetargetingAudienceCreateLockOutcome,
+  redditRetargetingAudienceListIncompleteMessage,
 } from './campaign-reddit-retargeting-audience.utils';
 
 const PIXEL = { name: 'KubeCon site visitors 30d', type: 'PIXEL_RETARGETING', lookbackWindowDays: 30, conversionEvents: ['PAGE_VISIT', 'SIGN_UP'] };
@@ -260,15 +266,40 @@ describe('redditCustomAudiencePickerMemory', () => {
   });
 });
 
-describe('redditRetargetingAudienceCreateLockReleased', () => {
+describe('redditRetargetingAudienceCreateLockOutcome', () => {
   const failure = { state: 'unconfirmed' as const, message: REDDIT_RETARGETING_AUDIENCE_CREATE_UNCONFIRMED };
-  it.each<[string, { failure: typeof failure; awaitedReload: number | null } | null, number, boolean]>([
-    ['no lock', null, 3, false],
-    ['a lock before Reload audiences, on any read', { failure, awaitedReload: null }, 3, false],
-    ['the first read, a project switch or a remount (reload 0)', { failure, awaitedReload: 3 }, 0, false],
-    ['an older reload', { failure, awaitedReload: 3 }, 2, false],
-    ['the reload the lock asked for', { failure, awaitedReload: 3 }, 3, true],
-  ])('reads %s', (_name, lock, reload, released) => {
-    expect(redditRetargetingAudienceCreateLockReleased(lock, reload)).toBe(released);
+  const lock = (overrides: Partial<RedditRetargetingAudienceCreateLock> = {}): RedditRetargetingAudienceCreateLock => ({
+    state: 'unconfirmed',
+    name: 'Site visitors',
+    failure,
+    settledAfterReload: 2,
+    awaitedReload: 3,
+    incompleteRead: false,
+    ...overrides,
+  });
+  const read = (reload: number, truncated = false, names: string[] = []): RedditCustomAudienceListRead => ({
+    reload,
+    truncated,
+    audiences: names.map((name, i) => ({ id: `aud_${i}`, name })),
+  });
+
+  it.each<[string, RedditRetargetingAudienceCreateLock | null, RedditCustomAudienceListRead, RedditRetargetingAudienceCreateLockOutcome]>([
+    ['no lock', null, read(3), 'keep'],
+    ['a create still pending, even on its requested reload', lock({ state: 'pending', failure: null, settledAfterReload: null }), read(3), 'keep'],
+    ['a lock before Reload audiences', lock({ awaitedReload: null }), read(3), 'keep'],
+    ['the first read, a project switch or a remount (reload 0)', lock(), read(0), 'keep'],
+    ['an older reload', lock(), read(1), 'keep'],
+    ['a reload requested before the create settled', lock({ awaitedReload: 2 }), read(2), 'keep'],
+    ['a complete read of the requested reload', lock(), read(3), 'release'],
+    ['a truncated read that lists the name sent', lock(), read(3, true, ['Other', ' Site visitors ']), 'release'],
+    ['a truncated read without it', lock(), read(3, true, ['Other']), 'incomplete'],
+  ])('reads %s', (_name, held, listRead, outcome) => {
+    expect(redditRetargetingAudienceCreateLockOutcome(held, listRead)).toBe(outcome);
+  });
+
+  it('names the audience to look for on Reddit Ads when the list is incomplete', () => {
+    expect(redditRetargetingAudienceListIncompleteMessage(' Site visitors ')).toBe(
+      'The audience list is incomplete, so LFX cannot tell whether Site visitors was created. Check Reddit Ads for an audience with that name before you create it again.'
+    );
   });
 });

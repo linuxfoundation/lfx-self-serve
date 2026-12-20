@@ -18,7 +18,9 @@ import type {
   RedditRetargetingAudienceCheck,
   RedditRetargetingAudienceCreateFailure,
   RedditCustomAudiencePickerMemory,
+  RedditCustomAudienceListRead,
   RedditRetargetingAudienceCreateLock,
+  RedditRetargetingAudienceCreateLockOutcome,
   RedditRetargetingAudienceCreateRequest,
   RedditRetargetingAudienceDraft,
   RedditRetargetingAudienceResult,
@@ -273,11 +275,24 @@ export function redditCustomAudiencePickerMemory(
 }
 
 /**
- * Whether a successful read of a project's audience list lets that project's unconfirmed create go: only the read that
- * served the reload the lock asked for (`awaitedReload`). A read nobody asked for through Reload audiences (the first
- * read, a project switch, a remount, which all read as reload `0`) or an older reload leaves the lock, and with it only
- * Reload audiences, in place.
+ * What a successful read of a project's audience list does to that project's create lock. Only the read serving the
+ * reload the lock asked for counts, and only a reload requested after the create settled: a read started while the
+ * create was still pending (or before Reload audiences was selected, or on a first read, project switch or remount,
+ * which all read as reload `0`) could miss the audience. A complete read releases the lock; so does a truncated one that
+ * lists an audience with the name sent. Otherwise a truncated read cannot prove the audience absent: `incomplete`.
  */
-export function redditRetargetingAudienceCreateLockReleased(lock: RedditRetargetingAudienceCreateLock | null, reload: number): boolean {
-  return lock !== null && lock.awaitedReload !== null && lock.awaitedReload === reload;
+export function redditRetargetingAudienceCreateLockOutcome(
+  lock: RedditRetargetingAudienceCreateLock | null,
+  read: RedditCustomAudienceListRead
+): RedditRetargetingAudienceCreateLockOutcome {
+  if (lock === null || lock.state === 'pending' || lock.settledAfterReload === null || lock.awaitedReload === null) return 'keep';
+  if (read.reload !== lock.awaitedReload || read.reload <= lock.settledAfterReload) return 'keep';
+  if (!read.truncated) return 'release';
+  const name = lock.name.trim();
+  return read.audiences.some((audience) => audience.name.trim() === name) ? 'release' : 'incomplete';
+}
+
+/** What the form says when the reloaded list was cut short and does not list the audience: check Reddit Ads first. */
+export function redditRetargetingAudienceListIncompleteMessage(name: string): string {
+  return `The audience list is incomplete, so LFX cannot tell whether ${name.trim()} was created. Check Reddit Ads for an audience with that name before you create it again.`;
 }

@@ -1,7 +1,7 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-@if (!open() && !unconfirmed()) {
+@if (!open() && !held()) {
   <lfx-ui-button
     class="self-start"
     variant="secondary"
@@ -80,24 +80,24 @@
     @if (refusal(); as refused) {
       <p role="alert" class="text-xs text-red-600" data-testid="reddit-retargeting-audience-create-refusal">{{ refused }}</p>
     }
-    @if (!unconfirmed() && capacityRefusal(); as full) {
+    @if (!held() && capacityRefusal(); as full) {
       <p class="text-xs text-gray-500" data-testid="reddit-retargeting-audience-create-full">{{ full }}</p>
     }
-    @if (failure(); as failed) {
-      <p
-        role="alert"
-        class="text-xs"
-        [class.text-red-600]="failed.state === 'failed'"
-        [class.text-amber-800]="failed.state === 'unconfirmed'"
-        [attr.data-testid]="'reddit-retargeting-audience-create-' + failed.state">
-        {{ failed.message }}
-      </p>
+    @if (held()) {
+      <p role="alert" class="text-xs text-amber-800" [attr.data-testid]="'reddit-retargeting-audience-create-' + heldState()">{{ heldMessage() }}</p>
+    } @else if (refused(); as failed) {
+      <p role="alert" class="text-xs text-red-600" data-testid="reddit-retargeting-audience-create-failed">{{ failed.message }}</p>
     }
     <div class="flex flex-wrap gap-2">
-      @if (unconfirmed()) {
+      @if (held()) {
         <lfx-ui-button variant="secondary" size="small" (click)="onReload()" data-testid="reddit-retargeting-audience-create-reload">
           Reload audiences
         </lfx-ui-button>
+        @if (canAcknowledge()) {
+          <lfx-ui-button variant="tertiary" size="small" (click)="onAcknowledge()" data-testid="reddit-retargeting-audience-create-acknowledge">
+            I've checked Reddit Ads, allow creating again
+          </lfx-ui-button>
+        }
       } @else {
         <lfx-ui-button
           size="small"

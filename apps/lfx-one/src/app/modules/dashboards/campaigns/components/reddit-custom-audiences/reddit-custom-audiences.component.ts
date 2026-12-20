@@ -174,8 +174,9 @@ export class RedditCustomAudiencesComponent {
         switchMap(({ projectSlug, shown, reload }) => {
           if (projectSlug === '' || !shown) return of({ projectSlug, state: state('idle') });
           return this.campaignService.getRedditCustomAudiences(projectSlug).pipe(
-            // The read succeeded for this project and this reload: an unconfirmed create waiting on it can go.
-            tap(() => this.createGuard.readSucceeded(projectSlug, reload)),
+            // The read succeeded for this project and this reload: the guard decides whether a held create can go (a
+            // truncated read can release it only when it lists the audience).
+            tap((result) => this.createGuard.readSucceeded(projectSlug, { reload, truncated: result.truncated, audiences: result.audiences })),
             map((result): RedditCustomAudiencePickerState => ({ status: 'loaded', audiences: result.audiences, truncated: result.truncated, reason: null })),
             catchError((err: unknown) => {
               console.error('Failed to read the Reddit custom audiences:', err);

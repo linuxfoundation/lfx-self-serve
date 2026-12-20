@@ -90,10 +90,34 @@ export interface RedditCustomAudiencePickerMemory {
 }
 
 /**
- * A create whose outcome is unknown, held for its project (#7567) so no second create is sent: the failure shown, and the
- * reload (an id from Reload audiences) whose successful read lets it go, or `null` until Reload audiences is selected.
+ * A create held for its project (#7567) so no second create is sent while Reddit may have made the audience: `pending`
+ * while the create is in flight, `unconfirmed` once it settled without a confirmed answer.
  */
 export interface RedditRetargetingAudienceCreateLock {
-  failure: RedditRetargetingAudienceCreateFailure;
+  state: 'pending' | 'unconfirmed';
+  /** The audience name sent, which the operator looks for in the list (or on Reddit Ads). */
+  name: string;
+  /** What the form says once unconfirmed; `null` while pending. */
+  failure: RedditRetargetingAudienceCreateFailure | null;
+  /** The newest reload id when the create settled: only a reload requested after it can release the lock. `null` while pending. */
+  settledAfterReload: number | null;
+  /** The reload Reload audiences last asked for, or `null`. */
   awaitedReload: number | null;
+  /** Whether that reload read an incomplete (truncated) list, which cannot prove the audience absent. */
+  incompleteRead: boolean;
 }
+
+/** A successful read of the audience list, as the lock reads it: the reload it served, whether it was cut short, and its audiences. */
+export interface RedditCustomAudienceListRead {
+  reload: number;
+  truncated: boolean;
+  audiences: readonly { id: string; name: string }[];
+}
+
+/** What a successful read does to a project's create lock: nothing, release it, or show that the list was incomplete. */
+export type RedditRetargetingAudienceCreateLockOutcome = 'keep' | 'release' | 'incomplete';
+
+/** How a create sent through the create guard ended (#7567): created, or definitely refused (nothing created, fix and send again). */
+export type RedditRetargetingAudienceCreateOutcome =
+  | { projectSlug: string; created: RedditRetargetingAudienceResult; refused: null }
+  | { projectSlug: string; created: null; refused: RedditRetargetingAudienceCreateFailure };

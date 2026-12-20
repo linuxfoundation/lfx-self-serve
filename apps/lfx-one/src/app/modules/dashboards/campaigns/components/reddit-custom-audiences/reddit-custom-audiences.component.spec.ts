@@ -45,7 +45,12 @@ describe('RedditCustomAudiencesComponent', () => {
     getRedditCustomAudiences = vi.fn(() => of(AUDIENCES));
     await TestBed.configureTestingModule({
       imports: [RedditCustomAudiencesComponent],
-      providers: [{ provide: CampaignService, useValue: { getRedditCustomAudiences } }],
+      providers: [
+        {
+          provide: CampaignService,
+          useValue: { getRedditCustomAudiences, createRedditRetargetingAudience: () => throwError(() => new HttpErrorResponse({ status: 503 })) },
+        },
+      ],
     }).compileComponents();
     fixture = TestBed.createComponent(RedditCustomAudiencesComponent);
   });
@@ -99,11 +104,19 @@ describe('RedditCustomAudiencesComponent', () => {
     expect(query('reddit-custom-audiences-customAudienceIds-ca.2002')?.textContent).toContain('Site visitors');
     expect(getRedditCustomAudiences).toHaveBeenCalledTimes(2);
 
-    // Reload audiences reads the list for the reload id it was given, which releases the project's unconfirmed create.
+    // Reload audiences reads the list for the reload id it was given: a truncated read without the audience leaves the
+    // project's unconfirmed create held as incomplete, and a complete one releases it.
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const guard = TestBed.inject(RedditRetargetingAudienceCreateGuardService);
-    guard.hold('tlf', { state: 'unconfirmed', message: 'may exist' });
-    (fixture.componentInstance as unknown as Record<string, (...args: unknown[]) => void>)['onReloadAudiences'](guard.requestReload('tlf'));
-    fixture.detectChanges();
+    guard.create('tlf', { name: 'Lost audience', type: 'PIXEL_RETARGETING', lookbackWindowDays: 30, conversionEvents: ['PAGE_VISIT'] });
+    const reloadAudiences = (): void => {
+      (fixture.componentInstance as unknown as Record<string, (...args: unknown[]) => void>)['onReloadAudiences'](guard.requestReload('tlf'));
+      fixture.detectChanges();
+    };
+    getRedditCustomAudiences.mockReturnValueOnce(of({ ...AUDIENCES, truncated: true }));
+    reloadAudiences();
+    expect(guard.lockFor('tlf')?.incompleteRead).toBe(true);
+    reloadAudiences();
     expect(guard.lockFor('tlf')).toBeNull();
   });
 

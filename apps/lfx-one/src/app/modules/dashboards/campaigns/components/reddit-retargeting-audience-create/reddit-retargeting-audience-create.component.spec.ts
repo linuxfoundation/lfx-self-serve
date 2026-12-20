@@ -67,23 +67,19 @@ describe('RedditRetargetingAudienceCreateComponent', () => {
     expect(query('reddit-retargeting-audience-create')).toBeNull();
   });
 
-  it('offers only Reload audiences after an unconfirmed or abandoned create, across a remount, until its own reload succeeds', () => {
-    create.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503, error: { message: 'may exist' } })));
+  it('offers only Reload audiences after an unconfirmed or abandoned create, across a remount, until a later reload reads it', () => {
+    const unavailable = (): HttpErrorResponse => new HttpErrorResponse({ status: 503, error: { message: 'may exist' } });
+    create.mockReturnValue(throwError(unavailable));
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const guard = TestBed.inject(RedditRetargetingAudienceCreateGuardService);
     const reload = vi.fn();
-    const mount = (): void => {
-      fixture = TestBed.createComponent(RedditRetargetingAudienceCreateComponent);
-      fixture.componentRef.setInput('projectSlug', 'tlf');
-      fixture.componentInstance.reloadRequested.subscribe(reload);
-      fixture.detectChanges();
-    };
+    const complete = (id: number): void => guard.readSucceeded('tlf', { reload: id, truncated: false, audiences: [] });
     const sendCreate = (): void => {
       call('onOpen');
       call('onNameChange', 'Site visitors');
       call('onCreate');
     };
-    const reloadAndRead = (): number => {
+    const reloadAudiences = (): number => {
       query('reddit-retargeting-audience-create-reload')?.click();
       fixture.detectChanges();
       return reload.mock.calls.at(-1)?.[0] as number;
@@ -96,34 +92,38 @@ describe('RedditRetargetingAudienceCreateComponent', () => {
     expect(query('reddit-retargeting-audience-create-submit')).toBeNull();
     call('onCreate');
     expect(create).toHaveBeenCalledTimes(1);
-    guard.readSucceeded('tlf', reloadAndRead());
+    complete(reloadAudiences());
     fixture.detectChanges();
     expect(query('reddit-retargeting-audience-create-open')).not.toBeNull();
 
-    // A create still pending when the form goes (a tab switch) is held: the remounted form offers only Reload audiences.
-    create.mockReturnValue(new Subject<RedditRetargetingAudienceResult>());
+    // The guard owns the create, so a remount mid-flight keeps it pending: Reload is offered, but cannot release it.
+    const pending = new Subject<RedditRetargetingAudienceResult>();
+    create.mockReturnValue(pending);
     sendCreate();
     fixture.destroy();
-    mount();
-    expect(query('reddit-retargeting-audience-create-open')).toBeNull();
-    expect(query('reddit-retargeting-audience-create-unconfirmed')).not.toBeNull();
+    fixture = TestBed.createComponent(RedditRetargetingAudienceCreateComponent);
+    fixture.componentRef.setInput('projectSlug', 'tlf');
+    fixture.componentInstance.reloadRequested.subscribe(reload);
+    fixture.detectChanges();
+    expect(query('reddit-retargeting-audience-create-pending')).not.toBeNull();
     call('onCreate');
     expect(create).toHaveBeenCalledTimes(2);
-
-    // Only the read serving this project's requested reload lets it go: not a first read, another project or an older reload.
-    const older = reloadAndRead();
-    const requested = reloadAndRead();
-    guard.readSucceeded('tlf', 0);
-    guard.readSucceeded('cncf', requested);
-    guard.readSucceeded('tlf', older);
+    const early = reloadAudiences();
+    complete(early);
+    pending.error(unavailable());
+    complete(early);
     fixture.detectChanges();
-    expect(query('reddit-retargeting-audience-create-reload')).not.toBeNull();
+    expect(query('reddit-retargeting-audience-create-unconfirmed')).not.toBeNull();
+
+    // A reload after it settled whose list is cut short cannot prove it absent: check Reddit Ads, then allow creating again.
+    guard.readSucceeded('tlf', { reload: reloadAudiences(), truncated: true, audiences: [{ id: 'aud_other', name: 'Other' }] });
+    fixture.detectChanges();
+    expect(query('reddit-retargeting-audience-create-incomplete')?.textContent).toContain('Check Reddit Ads for an audience with that name');
     expect(query('reddit-retargeting-audience-create-submit')).toBeNull();
-
-    guard.readSucceeded('tlf', requested);
+    query('reddit-retargeting-audience-create-acknowledge')?.click();
     fixture.detectChanges();
-    expect(query('reddit-retargeting-audience-create')).toBeNull();
     expect(query('reddit-retargeting-audience-create-open')).not.toBeNull();
+    expect(create).toHaveBeenCalledTimes(2);
   });
 
   it('holds Create audience with the reason while the targeted list is full', () => {

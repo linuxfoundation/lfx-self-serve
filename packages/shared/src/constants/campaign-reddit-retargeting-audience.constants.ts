@@ -102,5 +102,9 @@ export const DEFAULT_REDDIT_RETARGETING_AUDIENCE_DRAFT: Readonly<RedditRetargeti
 export const REDDIT_RETARGETING_AUDIENCE_CREATE_UNCONFIRMED =
   'Reddit may have created the audience, but LFX could not confirm it. Select Reload audiences and look for it in the list before you create it again.';
 
+/** What the form says when the form comes back while its create is still in flight: it cannot be released yet. */
+export const REDDIT_RETARGETING_AUDIENCE_CREATE_PENDING =
+  'LFX is still waiting for Reddit to answer the create. Select Reload audiences once it settles and look for it in the list before you create it again.';
+
 /** What the form says when campaign-service refused the create without a readable reason. Nothing was created. */
 export const REDDIT_RETARGETING_AUDIENCE_CREATE_FAILURE_FALLBACK = 'Reddit did not create the audience. Check the details and try again.';
