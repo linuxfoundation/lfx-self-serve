@@ -2694,6 +2694,39 @@ describe('OptimizationTabComponent — keyword action outcome states', () => {
     expect(text, 'the single unconfirmed row was not reported as one').toMatch(/\b1 keyword\b|\bkeyword\b/);
   });
 
+  it("holds a Google campaign's Add keywords while its keyword pause or removal runs, past a tab switch, and releases it on each settle (G28)", () => {
+    const campaignService = TestBed.inject(CampaignService) as unknown as {
+      executeKeywordActions: ReturnType<typeof vi.fn>;
+    };
+    const single = new Subject<{ results: { success: boolean; message: string }[] }>();
+    const bulk = new Subject<{ results: { success: boolean; message: string }[] }>();
+    campaignService.executeKeywordActions = vi.fn().mockReturnValueOnce(single.asObservable()).mockReturnValueOnce(bulk.asObservable());
+
+    const component = fixture.componentInstance as unknown as {
+      executeKeywordAction(kw: unknown, action: string): void;
+      bulkKeywordAction(keywords: unknown[], action: string): void;
+    };
+    const running = TestBed.inject(CampaignKeywordTargetingService).googleKeywordActionsRunning;
+    component.executeKeywordAction({ campaignId: 'g-1', adGroupId: 'ag1', criterionId: 'cr1' }, 'pause');
+    component.bulkKeywordAction(
+      [
+        { campaignId: 'g-1', adGroupId: 'ag1', criterionId: 'cr2' },
+        { campaignId: 'g-2', adGroupId: 'ag2', criterionId: 'cr3' },
+      ],
+      'pause'
+    );
+    expect(running()).toEqual({ 'g-1': 2, 'g-2': 1 });
+    // A tab switch destroys the Optimize tab; the requests carry on (`take(1)`) and so does the hold.
+    fixture.destroy();
+    expect(running()).toEqual({ 'g-1': 2, 'g-2': 1 });
+
+    single.next({ results: [{ success: true, message: 'Paused.' }] });
+    expect(running()).toEqual({ 'g-1': 1, 'g-2': 1 });
+
+    bulk.error({ status: 0, message: 'Http failure response' });
+    expect(running()).toEqual({});
+  });
+
   it('completes a keyword REMOVE the operator navigated away from, and says so', () => {
     // Copilot: this component renders inside `@case ('optimization')`, so a tab switch DESTROYS
     // it. Bound to `takeUntilDestroyed`, the XHR was aborted mid-flight -- an irreversible REMOVE

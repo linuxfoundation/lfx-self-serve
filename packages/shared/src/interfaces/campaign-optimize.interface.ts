@@ -1264,8 +1264,10 @@ export interface RedditKeywordAddRequest {
 /** One add's outcome (`keyword-targeting-addition-result`); `results[i]` answers `keywords[i]`. */
 export interface CampaignServiceKeywordTargetingAdditionResult {
   keyword: string;
-  /** X only. */
+  /** X and Google Ads. */
   criterion_id?: string;
+  /** Google Ads only: `Exact`, `Phrase` or `Broad`. */
+  match_type?: string;
   outcome: 'APPLIED' | 'ALREADY_PRESENT' | 'FAILED' | 'UNCONFIRMED';
   error_code?: string;
 }
@@ -1273,6 +1275,8 @@ export interface CampaignServiceKeywordTargetingAdditionResult {
 /** `keyword-targeting-additions`. */
 export interface CampaignServiceKeywordTargetingAdditions {
   campaign_id: string;
+  /** Google Ads only: the ad group the keywords went to. */
+  ad_group_id?: string;
   results: CampaignServiceKeywordTargetingAdditionResult[];
   applied_count: number;
 }
@@ -1309,4 +1313,76 @@ export interface RedditKeywordAddSubmission {
   campaignId: string;
   campaignName: string;
   keywords: string[];
+}
+
+// ---------------------------------------------------------------------------
+// Google keyword add on Optimize (G28, #7543; campaign-service #926)
+// ---------------------------------------------------------------------------
+
+/** A Google keyword match type, in campaign-service's `keyword-addition-input.match_type` vocabulary. */
+export type GoogleKeywordMatchType = 'Exact' | 'Phrase' | 'Broad';
+
+/** One keyword staged for a Google add: `cpcBid` is the keyword's own max CPC, `null` for the ad group's bid. */
+export interface GoogleKeywordAddEntry {
+  text: string;
+  matchType: GoogleKeywordMatchType;
+  cpcBid: number | null;
+}
+
+/** campaign-service's `keyword-addition-input`. */
+export interface CampaignServiceKeywordAdditionInput {
+  text: string;
+  match_type: GoogleKeywordMatchType;
+  cpc_bid?: number;
+}
+
+/** The BFF's reading of a Google add's body. `adGroupId` omitted: campaign-service uses the campaign's only ad group. */
+export interface GoogleKeywordAddRequest {
+  briefId: string;
+  adGroupId?: string;
+  entries: GoogleKeywordAddEntry[];
+}
+
+/** One SENT keyword joined, by position, to the outcome the add gave it. */
+export interface GoogleKeywordAddOutcomeRow {
+  keyword: string;
+  matchType: GoogleKeywordMatchType;
+  outcome: CampaignServiceKeywordTargetingAdditionResult['outcome'];
+  label: string;
+  /** What to tell the operator beyond the label, or `''`. */
+  detail: string;
+}
+
+/** One campaign's latest Google add, as `CampaignKeywordTargetingService` keeps it across the panel's lifetime. */
+export interface GoogleKeywordAddState {
+  pending: boolean;
+  outcomeRows: GoogleKeywordAddOutcomeRow[];
+  batchOutcome: RedditKeywordAddBatchOutcome | null;
+  /** The keywords sent, in order. */
+  sent: GoogleKeywordAddEntry[];
+  /**
+   * The ad group: while pending or after a whole-add failure, the one the request named; after an answer, the one
+   * campaign-service says it added to. Absent when neither names one.
+   */
+  adGroupId?: string;
+  /** The campaign's Google id, so a pause or removal of its keywords can wait for this add whatever brief is open. */
+  platformCampaignId?: string;
+}
+
+/** One Google add, as the panel hands it to `CampaignKeywordTargetingService`. */
+export interface GoogleKeywordAddSubmission {
+  projectSlug: string;
+  briefId: string;
+  campaignId: string;
+  campaignName: string;
+  adGroupId?: string;
+  /** The campaign's Google id (`platform_campaign_id`), kept with the add's state. */
+  platformCampaignId?: string;
+  entries: GoogleKeywordAddEntry[];
+}
+
+/** One ad group a Google keyword add can target, as the Optimize tab's keyword read names it. */
+export interface GoogleKeywordAddAdGroupOption {
+  id: string;
+  name: string;
 }

@@ -591,6 +591,21 @@
                       Negative keywords
                     </button>
                   }
+                  <!-- Google Search rows only (G28): add keywords to one of the campaign's ad groups. -->
+                  @if (row.googleKeywordAddOffered) {
+                    <button
+                      type="button"
+                      (click)="toggleGoogleKeywordAdd(row)"
+                      [disabled]="!row.negativeKeywordsAvailable"
+                      [attr.aria-expanded]="row.negativeKeywordsAvailable ? !!googleKeywordAddOpen()[row.campaign.id] : null"
+                      [attr.aria-controls]="googleKeywordAddOpen()[row.campaign.id] ? 'campaign-google-keyword-add-' + row.campaign.id : null"
+                      [attr.aria-describedby]="row.negativeKeywordsAvailable ? null : 'campaign-negatives-unavailable-' + row.campaign.id"
+                      [attr.aria-label]="'Add keywords to ' + row.campaign.campaign_name"
+                      class="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                      [attr.data-testid]="'optimization-campaign-google-keyword-add-' + row.campaign.id">
+                      Add keywords
+                    </button>
+                  }
                   <!-- Meta rows only: the campaign's ad sets, each with its own pause/resume. -->
                   @if (row.adSetsOffered) {
                     <button
@@ -778,6 +793,18 @@
                   [platform]="negativesPlatform"
                   [suggestedKeywords]="suggestedNegativeKeywords()"
                   (cancelEdit)="closeNegativesEditor(row.campaign.id)" />
+              }
+              @if (googleKeywordAddOpen()[row.campaign.id]) {
+                <lfx-google-keyword-add
+                  [id]="'campaign-google-keyword-add-' + row.campaign.id"
+                  [projectSlug]="projectSlug()"
+                  [briefId]="briefId()"
+                  [campaignId]="row.campaign.id"
+                  [campaignName]="row.campaign.campaign_name"
+                  [adGroups]="googleKeywordAddAdGroupsByCampaign()[row.campaign.platform_campaign_id ?? ''] ?? []"
+                  [platformCampaignId]="row.campaign.platform_campaign_id ?? undefined"
+                  [keywordActionRunning]="!!googleKeywordActionRunning()[row.campaign.platform_campaign_id ?? '']"
+                  (closePanel)="closeGoogleKeywordAdd(row.campaign.id)" />
               }
               @if (targetingPanelOpen()[row.campaign.id] && row.keywordTargetingPlatform; as targetingPlatform) {
                 <lfx-campaign-keyword-targeting-panel
@@ -1425,7 +1452,9 @@
           <button
             type="button"
             (click)="bulkKeywordAction(wastedKeywords(), 'pause')"
-            class="flex items-center gap-1.5 rounded-md border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-100"
+            [disabled]="wastedKeywordsHeld()"
+            [attr.title]="wastedKeywordsHeld() ? 'Wait: keywords are being added to a campaign in this list.' : null"
+            class="flex items-center gap-1.5 rounded-md border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
             data-testid="optimization-bulk-pause-wasted">
             <i class="fa-light fa-pause" aria-hidden="true"></i>
             Pause All ({{ wastedKeywords().length }})
@@ -1490,6 +1519,8 @@
                         </span>
                       } @else if (actionInProgress()[kw.adGroupId + '-' + kw.criterionId]) {
                         <i class="fa-light fa-spinner-third fa-spin text-gray-400" aria-hidden="true"></i>
+                      } @else if (googleKeywordAddPending()[kw.campaignId]) {
+                        <span class="text-xs text-gray-500">Wait: keywords are being added to this campaign.</span>
                       } @else {
                         <div class="flex items-center justify-center gap-1">
                           <button
@@ -1531,7 +1562,9 @@
           <button
             type="button"
             (click)="bulkKeywordAction(lowQualityKeywords(), 'pause')"
-            class="flex items-center gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-700 hover:bg-amber-100"
+            [disabled]="lowQualityKeywordsHeld()"
+            [attr.title]="lowQualityKeywordsHeld() ? 'Wait: keywords are being added to a campaign in this list.' : null"
+            class="flex items-center gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-700 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
             data-testid="optimization-bulk-pause-low-qs">
             <i class="fa-light fa-pause" aria-hidden="true"></i>
             Pause All ({{ lowQualityKeywords().length }})
@@ -1588,6 +1621,8 @@
                         </span>
                       } @else if (actionInProgress()[kw.adGroupId + '-' + kw.criterionId]) {
                         <i class="fa-light fa-spinner-third fa-spin text-gray-400" aria-hidden="true"></i>
+                      } @else if (googleKeywordAddPending()[kw.campaignId]) {
+                        <span class="text-xs text-gray-500">Wait: keywords are being added to this campaign.</span>
                       } @else {
                         <div class="flex items-center justify-center gap-1">
                           <button

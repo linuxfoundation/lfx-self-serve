@@ -71,6 +71,7 @@ import type {
   RedditMonitorResponse,
   ReportBackedMonitorPlatform,
   ReportBackedMonitorResponse,
+  GoogleKeywordAddAdGroupOption,
 } from '@lfx-one/shared/interfaces';
 import {
   BID_WRITABLE_CAMPAIGN_PLATFORMS,
@@ -154,6 +155,7 @@ import {
   monitorAccountPickerOptions,
   monitorAccountPickerSelection,
 } from '@lfx-one/shared/utils';
+import { googleKeywordAddAdGroups, googleKeywordAddOfferedFor } from '@lfx-one/shared/utils/campaign-google-keyword-add.utils';
 import { REDDIT_ENTITIES_BLOCKED_STALE_REASON } from '@lfx-one/shared/constants/campaign-reddit-entity-status.constants';
 import {
   redditEntitiesBlockedReason,
@@ -204,6 +206,7 @@ import { CampaignKeywordTargetingPanelComponent } from '../campaign-keyword-targ
 import { CampaignGoogleSearchTermsPanelComponent } from '../campaign-google-search-terms-panel/campaign-google-search-terms-panel.component';
 import { CampaignLiveMetricsComponent } from '../campaign-live-metrics/campaign-live-metrics.component';
 import { CampaignNegativeKeywordsFormComponent } from '../campaign-negative-keywords-form/campaign-negative-keywords-form.component';
+import { GoogleKeywordAddComponent } from '../google-keyword-add/google-keyword-add.component';
 import { CampaignSettingsDrawerComponent } from '../campaign-settings-drawer/campaign-settings-drawer.component';
 import { LinkedInEndDateFormComponent } from '../linkedin-end-date-form/linkedin-end-date-form.component';
 import { LinkedInTargetingUpdateFormComponent } from '../linkedin-targeting-update-form/linkedin-targeting-update-form.component';
@@ -226,6 +229,7 @@ import { OptimizationWriteStateService } from './optimization-write-state.servic
     CampaignKeywordTargetingPanelComponent,
     CampaignLiveMetricsComponent,
     CampaignNegativeKeywordsFormComponent,
+    GoogleKeywordAddComponent,
     CampaignSettingsDrawerComponent,
     EventLabelPipe,
     LinkedInEndDateFormComponent,
@@ -354,6 +358,8 @@ export class OptimizationTabComponent implements OnInit {
   public readonly googleScheduleUpdateEnabled = input(false);
   /** Whether a Reddit row's keyword-targeting panel offers **Add keywords** (`CampaignListResult.redditKeywordAddEnabled`, #7495). */
   public readonly redditKeywordAddEnabled = input(false);
+  /** Whether Google Search rows offer **Add keywords** (`CampaignListResult.googleKeywordAddEnabled`, G28, #7543). */
+  public readonly googleKeywordAddEnabled = input(false);
   /**
    * Whether Reddit rows offer **Ad groups**, to pause or resume one ad group or ad (`CampaignListResult.redditEntityStatusEnabled`,
    * #7524): the BFF answers 404 for its read and levers while the flag is off.
@@ -522,6 +528,8 @@ export class OptimizationTabComponent implements OnInit {
   protected readonly negativesEditorOpen = signal<Record<string, boolean>>({});
   /** Which Reddit and X rows have their keyword-targeting panel open. */
   protected readonly targetingPanelOpen = signal<Record<string, boolean>>({});
+  /** Google Search rows whose **Add keywords** panel is open (G28, #7543). */
+  protected readonly googleKeywordAddOpen = signal<Record<string, boolean>>({});
   /**
    * Which rows' keyword-targeting removal is in flight, read from the root
    * `CampaignKeywordTargetingService` that owns it. While one runs the row's panel is held open, so
@@ -1027,6 +1035,7 @@ export class OptimizationTabComponent implements OnInit {
         negativeKeywordsOffered,
         negativeKeywordsAvailable: negativeKeywordsOffered && negativeKeywordsUnavailableReason === '',
         negativeKeywordsUnavailableReason,
+        googleKeywordAddOffered: googleKeywordAddOfferedFor(this.googleKeywordAddEnabled(), campaign.platform, campaign.variant),
         adSetsOffered,
         adSetsAvailable: adSetsOffered && adSetsUnavailableReason === '',
         adSetsUnavailableReason,
@@ -1075,6 +1084,25 @@ export class OptimizationTabComponent implements OnInit {
   });
 
   protected readonly hasWastedKeywords = computed(() => this.wastedKeywords().length > 0);
+  /** Each Google campaign's ad groups, by its Google id, from the keyword read (G28): what **Add keywords** offers. */
+  protected readonly googleKeywordAddAdGroupsByCampaign = computed(() => {
+    const keywords = this.keywordsData()?.keywords ?? [];
+    const out: Record<string, GoogleKeywordAddAdGroupOption[] | undefined> = {};
+    for (const id of new Set(keywords.map((keyword) => keyword.campaignId))) {
+      out[id] = googleKeywordAddAdGroups(keywords, id);
+    }
+    return out;
+  });
+  /**
+   * How many keyword pauses and removals are running per Google campaign (by Google id), counted in the root service when
+   * each is sent and released when it settles, so neither a report reload nor a tab switch drops the hold (G28).
+   */
+  protected readonly googleKeywordActionRunning = this.keywordTargetingService.googleKeywordActionsRunning;
+  /** Google campaigns (by Google id) with an **Add keywords** running, whatever brief or list is loaded (G28). */
+  protected readonly googleKeywordAddPending = this.keywordTargetingService.googleAddsPendingByPlatformId;
+  /** Whether **Pause All** must wait: a keyword in the selection belongs to a campaign with an add running (G28). */
+  protected readonly wastedKeywordsHeld = computed(() => this.wastedKeywords().some((kw) => !!this.googleKeywordAddPending()[kw.campaignId]));
+  protected readonly lowQualityKeywordsHeld = computed(() => this.lowQualityKeywords().some((kw) => !!this.googleKeywordAddPending()[kw.campaignId]));
   /**
    * True when the keyword set was capped upstream, so "no wasted keywords" covers only the
    * returned slice.
@@ -1659,6 +1687,23 @@ export class OptimizationTabComponent implements OnInit {
       return;
     }
     this.targetingPanelOpen.update((open) => ({ ...open, [id]: true }));
+  }
+
+  /** Opens or closes one Google Search row's **Add keywords** panel (G28). Uses the negative-keyword lever's live-row rule. */
+  protected toggleGoogleKeywordAdd(row: CampaignRow): void {
+    const id = row.campaign.id;
+    if (this.googleKeywordAddOpen()[id]) {
+      this.closeGoogleKeywordAdd(id);
+      return;
+    }
+    if (!row.negativeKeywordsAvailable) {
+      return;
+    }
+    this.googleKeywordAddOpen.update((open) => ({ ...open, [id]: true }));
+  }
+
+  protected closeGoogleKeywordAdd(campaignId: string): void {
+    this.googleKeywordAddOpen.update((open) => this.omitKeys(open, [campaignId]));
   }
 
   protected closeTargetingPanel(campaignId: string): void {
@@ -2717,6 +2762,9 @@ export class OptimizationTabComponent implements OnInit {
     action: KeywordActionType,
     platform: KeywordActionPlatform = 'google-ads'
   ): void {
+    // An **Add keywords** to the same Google campaign is running (G28): one keyword write at a time.
+    if (platform === 'google-ads' && this.googleKeywordAddPending()[kw.campaignId]) return;
+    if (platform === 'google-ads') this.keywordTargetingService.holdGoogleKeywordAdd([kw.campaignId]);
     // The project this request is sent from: a removal is recorded only if the page is still there.
     const sentFrom = this.projectSlug();
     const key = keywordActionKey(platform, kw.adGroupId, kw.criterionId);
@@ -2742,6 +2790,7 @@ export class OptimizationTabComponent implements OnInit {
       .subscribe({
         next: (res) => {
           this.actionInProgress.update((map) => ({ ...map, [key]: false }));
+          if (platform === 'google-ads') this.keywordTargetingService.releaseGoogleKeywordAdd([kw.campaignId]);
           const result = res.results[0];
           const outcome: KeywordActionOutcome = { ...this.positionalOutcome(result), action };
           this.actionResults.update((map) => ({
@@ -2758,6 +2807,7 @@ export class OptimizationTabComponent implements OnInit {
         },
         error: (err) => {
           this.actionInProgress.update((map) => ({ ...map, [key]: false }));
+          if (platform === 'google-ads') this.keywordTargetingService.releaseGoogleKeywordAdd([kw.campaignId]);
           const outcome: KeywordActionOutcome = { ...this.toTransportOutcome(err), action };
           this.actionResults.update((map) => ({
             ...map,
@@ -2769,6 +2819,10 @@ export class OptimizationTabComponent implements OnInit {
   }
 
   protected bulkKeywordAction(keywords: KeywordMetrics[], action: KeywordActionType): void {
+    // A campaign in the selection has an **Add keywords** running (G28): nothing is sent, and the button says why.
+    if (keywords.length === 0 || keywords.some((kw) => !!this.googleKeywordAddPending()[kw.campaignId])) return;
+    const campaignIds = keywords.map((kw) => kw.campaignId);
+    this.keywordTargetingService.holdGoogleKeywordAdd(campaignIds);
     const items = keywords.map((kw) => ({ campaignId: kw.campaignId, adGroupId: kw.adGroupId, criterionId: kw.criterionId, action }));
     const keys = keywords.map((kw) => `${kw.adGroupId}-${kw.criterionId}`);
 
@@ -2792,6 +2846,7 @@ export class OptimizationTabComponent implements OnInit {
             for (const key of keys) updated[key] = false;
             return updated;
           });
+          this.keywordTargetingService.releaseGoogleKeywordAdd(campaignIds);
           this.actionResults.update((map) => {
             const updated = { ...map };
             for (let i = 0; i < keys.length; i++) {
@@ -2831,6 +2886,7 @@ export class OptimizationTabComponent implements OnInit {
             for (const key of keys) updated[key] = false;
             return updated;
           });
+          this.keywordTargetingService.releaseGoogleKeywordAdd(campaignIds);
           // Classified the same way as the single-keyword path. A dropped, timed-out or 5xx bulk
           // response says NOTHING about whether the mutations applied -- and it covers every
           // keyword in the selection, so rendering "Failed" here invites an operator to re-run a
@@ -3527,6 +3583,7 @@ export class OptimizationTabComponent implements OnInit {
         this.adSetsReload.set({});
         this.validatorHolds.clear();
         this.targetingPanelOpen.set({});
+        this.googleKeywordAddOpen.set({});
         this.writeState.lastDeliveredEtags = {};
         this.writeState.hasDeliveredList = false;
         this.writeState.etagsWrittenDuringRead.clear();

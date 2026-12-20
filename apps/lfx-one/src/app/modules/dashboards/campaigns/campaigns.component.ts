@@ -1271,6 +1271,8 @@ export class CampaignsComponent {
   protected readonly briefCampaignsRedditEntityStatusEnabled = signal<boolean | null>(null);
   /** Whether Reddit rows' keyword-targeting panels on Optimize offer **Add keywords** (`CampaignListResult.redditKeywordAddEnabled`, #7495). */
   protected readonly briefCampaignsRedditKeywordAddEnabled = signal<boolean | null>(null);
+  /** Whether Google Search rows on Optimize offer **Add keywords** (`CampaignListResult.googleKeywordAddEnabled`, G28, #7543). */
+  protected readonly briefCampaignsGoogleKeywordAddEnabled = signal<boolean | null>(null);
   /** Whether the LinkedIn section offers an objective and conversion tracking (`CampaignListResult.linkedInConversionsEnabled`, #5764 rows 2 and 4). */
   protected readonly briefCampaignsLinkedInConversionsEnabled = signal<boolean | null>(null);
   /** Whether the LinkedIn section offers lead generation (`CampaignListResult.linkedInLeadGenEnabled`, campaign-service#664). */
@@ -4042,6 +4044,7 @@ export class CampaignsComponent {
         this.briefCampaignsRedditTargetingUpdateEnabled.set(null);
         this.briefCampaignsRedditEntityStatusEnabled.set(null);
         this.briefCampaignsRedditKeywordAddEnabled.set(null);
+        this.briefCampaignsGoogleKeywordAddEnabled.set(null);
         this.briefCampaignsLinkedInConversionsEnabled.set(null);
         this.briefCampaignsLinkedInLeadGenEnabled.set(null);
         this.briefCampaignsLinkedInCarouselEnabled.set(null);
@@ -7430,6 +7433,7 @@ export class CampaignsComponent {
           this.briefCampaignsRedditTargetingUpdateEnabled.set(result.redditTargetingUpdateEnabled ?? null);
           this.briefCampaignsRedditEntityStatusEnabled.set(result.redditEntityStatusEnabled ?? null);
           this.briefCampaignsRedditKeywordAddEnabled.set(result.redditKeywordAddEnabled ?? null);
+          this.briefCampaignsGoogleKeywordAddEnabled.set(result.googleKeywordAddEnabled ?? null);
           this.briefCampaignsLinkedInConversionsEnabled.set(result.linkedInConversionsEnabled);
           this.briefCampaignsLinkedInLeadGenEnabled.set(result.linkedInLeadGenEnabled);
           this.briefCampaignsLinkedInCarouselEnabled.set(result.linkedInCarouselEnabled);
@@ -7534,6 +7538,7 @@ export class CampaignsComponent {
           this.briefCampaignsRedditTargetingUpdateEnabled.set(null);
           this.briefCampaignsRedditEntityStatusEnabled.set(null);
           this.briefCampaignsRedditKeywordAddEnabled.set(null);
+          this.briefCampaignsGoogleKeywordAddEnabled.set(null);
           this.briefCampaignsLinkedInConversionsEnabled.set(null);
           this.briefCampaignsLinkedInLeadGenEnabled.set(null);
           this.briefCampaignsLinkedInCarouselEnabled.set(null);
@@ -7683,6 +7688,7 @@ export class CampaignsComponent {
       this.briefCampaignsRedditTargetingUpdateEnabled.set(null);
       this.briefCampaignsRedditEntityStatusEnabled.set(null);
       this.briefCampaignsRedditKeywordAddEnabled.set(null);
+      this.briefCampaignsGoogleKeywordAddEnabled.set(null);
       this.briefCampaignsLinkedInConversionsEnabled.set(null);
       this.briefCampaignsLinkedInLeadGenEnabled.set(null);
       this.briefCampaignsLinkedInCarouselEnabled.set(null);
@@ -7802,6 +7808,7 @@ export class CampaignsComponent {
             this.briefCampaignsRedditTargetingUpdateEnabled.set(result.redditTargetingUpdateEnabled ?? null);
             this.briefCampaignsRedditEntityStatusEnabled.set(result.redditEntityStatusEnabled ?? null);
             this.briefCampaignsRedditKeywordAddEnabled.set(result.redditKeywordAddEnabled ?? null);
+            this.briefCampaignsGoogleKeywordAddEnabled.set(result.googleKeywordAddEnabled ?? null);
             this.briefCampaignsLinkedInConversionsEnabled.set(result.linkedInConversionsEnabled);
             this.briefCampaignsLinkedInLeadGenEnabled.set(result.linkedInLeadGenEnabled);
             this.briefCampaignsLinkedInCarouselEnabled.set(result.linkedInCarouselEnabled);
@@ -7904,6 +7911,7 @@ export class CampaignsComponent {
             this.briefCampaignsRedditTargetingUpdateEnabled.set(null);
             this.briefCampaignsRedditEntityStatusEnabled.set(null);
             this.briefCampaignsRedditKeywordAddEnabled.set(null);
+            this.briefCampaignsGoogleKeywordAddEnabled.set(null);
             this.briefCampaignsLinkedInConversionsEnabled.set(null);
             this.briefCampaignsLinkedInLeadGenEnabled.set(null);
             this.briefCampaignsLinkedInCarouselEnabled.set(null);
