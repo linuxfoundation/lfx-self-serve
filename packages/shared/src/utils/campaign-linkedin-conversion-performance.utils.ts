@@ -40,7 +40,8 @@ function ruleRow(row: CampaignServiceConversionRuleRow): ConversionPerformanceTa
     postView: countText(row.post_view_conversions),
     value:
       finite(row.conversion_value) && row.conversion_value >= 0
-        ? row.conversion_value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+        ? // Up to campaign-service's six fractional digits, so a small value never reads as 0.00.
+          row.conversion_value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 })
         : NOT_MEASURED,
   };
 }

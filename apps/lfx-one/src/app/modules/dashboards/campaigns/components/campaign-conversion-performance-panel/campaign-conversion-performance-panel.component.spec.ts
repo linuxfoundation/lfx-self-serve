@@ -6,7 +6,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CAMPAIGN_CONVERSION_PERFORMANCE_NOT_SERVED_CODE } from '@lfx-one/shared/constants';
 import type { CampaignServiceConversionPerformance } from '@lfx-one/shared/interfaces';
 import { CampaignService } from '@services/campaign.service';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CampaignConversionPerformancePanelComponent } from './campaign-conversion-performance-panel.component';
@@ -57,6 +57,21 @@ describe('CampaignConversionPerformancePanelComponent (#7556)', () => {
     expect(row).toContain('KubeCon registration');
     expect(row).toContain('300.50');
     expect(el('optimization-conversion-performance-table-c-1')?.textContent).toContain('Value (EUR)');
+    expect(el('optimization-conversion-performance-ready-c-1')?.textContent?.trim()).toBe('Conversions read for 1 rule.');
+  });
+
+  it("drops a late answer for the row's previous campaign and reads nothing for the new one until asked", () => {
+    const late = new Subject<CampaignServiceConversionPerformance>();
+    getCampaignConversionPerformance.mockReturnValue(late);
+    click();
+    fixture.componentRef.setInput('campaignId', 'c-2');
+    fixture.detectChanges();
+    late.next(READ);
+    late.complete();
+    fixture.detectChanges();
+    expect(el('optimization-conversion-performance-table-c-2')).toBeNull();
+    expect(el('optimization-conversion-performance-load-c-2')?.textContent?.trim()).toBe('Show conversions by rule');
+    expect(getCampaignConversionPerformance).toHaveBeenCalledTimes(1);
   });
 
   it('says no rule reported conversions when LinkedIn lists none, with no table', () => {

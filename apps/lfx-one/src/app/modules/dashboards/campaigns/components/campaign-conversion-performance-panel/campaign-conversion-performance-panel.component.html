@@ -29,6 +29,9 @@
         @case ('unavailable') {
           <span class="text-gray-500" [attr.data-testid]="'optimization-conversion-performance-unavailable-' + campaignId()">{{ state().message }}</span>
         }
+        @case ('ready') {
+          <span class="sr-only" [attr.data-testid]="'optimization-conversion-performance-ready-' + campaignId()">{{ readyAnnouncement() }}</span>
+        }
         @case ('error') {
           <span class="text-red-600" [attr.data-testid]="'optimization-conversion-performance-error-' + campaignId()">{{ state().message }}</span>
         }
@@ -42,7 +45,12 @@
         No conversion rule reported conversions in {{ table.windowLabel }}.
       </p>
     } @else {
-      <div class="overflow-x-auto">
+      <div
+        class="overflow-x-auto"
+        tabindex="0"
+        role="region"
+        [attr.aria-label]="'Conversions by rule for ' + campaignName()"
+        [attr.data-testid]="'optimization-conversion-performance-scroll-' + campaignId()">
         <table class="min-w-full text-xs" [attr.data-testid]="'optimization-conversion-performance-table-' + campaignId()">
           <caption class="pb-1 text-left text-xs text-gray-500">
             Conversions by rule,

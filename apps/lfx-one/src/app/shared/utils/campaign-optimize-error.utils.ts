@@ -38,6 +38,7 @@ import type {
   CampaignAdoptFailure,
   CampaignConversionPerformancePanelState,
   CampaignCreativePerformancePanelState,
+  LinkedInPerformanceReadCopy,
   CampaignLiveMetricsState,
 } from '@lfx-one/shared/interfaces';
 
@@ -110,15 +111,6 @@ export function campaignAdStrengthReadErrorMessage(error: unknown): string {
   return Object.prototype.hasOwnProperty.call(CAMPAIGN_AD_STRENGTH_READ_ERRORS, status)
     ? CAMPAIGN_AD_STRENGTH_READ_ERRORS[status]
     : CAMPAIGN_AD_STRENGTH_READ_FALLBACK;
-}
-
-/** The sentences one LinkedIn per-campaign performance read (#7535, #7556) shows when it fails. */
-interface LinkedInPerformanceReadCopy {
-  notServedCode: string;
-  unavailable: string;
-  errors: Readonly<Record<number, string>>;
-  fallback: string;
-  conflictFallback: string;
 }
 
 /**

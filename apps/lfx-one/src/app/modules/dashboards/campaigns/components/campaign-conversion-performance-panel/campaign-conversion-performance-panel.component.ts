@@ -41,6 +41,14 @@ export class CampaignConversionPerformancePanelComponent {
   });
 
   protected readonly state: Signal<CampaignConversionPerformancePanelState> = this.initState();
+  /** What the status region announces once a read lands, so a screen reader hears that it finished. */
+  protected readonly readyAnnouncement: Signal<string> = computed(() => {
+    const rows = this.state().table?.rows.length ?? 0;
+    if (rows === 0) {
+      return 'No conversion rule reported conversions.';
+    }
+    return rows === 1 ? 'Conversions read for 1 rule.' : `Conversions read for ${rows} rules.`;
+  });
   protected readonly buttonLabel: Signal<string> = computed(() => (this.state().status === 'idle' ? 'Show conversions by rule' : 'Refresh by rule'));
 
   /** Reads (or re-reads) the table. Ignored while a read is in flight, once unavailable, or when the row is not addressable. */

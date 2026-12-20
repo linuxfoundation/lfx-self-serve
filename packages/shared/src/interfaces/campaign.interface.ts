@@ -13470,6 +13470,18 @@ export interface ConversionPerformanceTable {
 }
 
 /**
+ * The sentences one LinkedIn per-campaign performance read (the creative and conversions-by-rule tables)
+ * shows when it fails: its own not-served code and copy.
+ */
+export interface LinkedInPerformanceReadCopy {
+  notServedCode: string;
+  unavailable: string;
+  errors: Readonly<Record<number, string>>;
+  fallback: string;
+  conflictFallback: string;
+}
+
+/**
  * The conversions-by-rule table's state on one Optimize-tab LinkedIn row. `unavailable` is a deployment
  * whose campaign-service does not serve the read yet: the panel says so quietly and offers no button.
  */

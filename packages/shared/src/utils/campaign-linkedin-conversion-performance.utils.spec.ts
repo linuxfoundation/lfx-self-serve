@@ -47,6 +47,10 @@ describe('buildConversionPerformanceTable (#7556)', () => {
     expect(table.windowLabel).toBe('20 Nov – 19 Dec 2026 (UTC)');
   });
 
+  it('keeps a small value distinguishable from 0', () => {
+    expect(buildConversionPerformanceTable(read({ conversion_rules: [{ rule_id: '1', conversion_value: 0.004 }] })).rows[0].value).toBe('0.004');
+  });
+
   it.each([
     ['an absent count', { rule_id: '1' }, 'conversions'],
     ['a negative count', { rule_id: '1', conversions: -1 }, 'conversions'],
