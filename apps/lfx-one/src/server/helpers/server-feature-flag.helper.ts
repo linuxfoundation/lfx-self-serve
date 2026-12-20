@@ -1008,6 +1008,21 @@ export enum ServerFeatureFlag {
   CampaignServiceRedditEntityStatus = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ENTITY_STATUS',
 
   /**
+   * Changing ONE Reddit ad's creative on Optimize (#7566): `POST /api/campaigns/:campaignId/reddit-ads/:adId/creative`,
+   * proxied to campaign-service's `change-reddit-ad-creative` (linuxfoundation/lfx-v2-campaign-service#950), and the
+   * **Change creative** action on ads in the Reddit **Ad groups** panel. campaign-service writes a NEW image post (comments
+   * off, no display URL) and points the ad at it.
+   *
+   * REQUIRES a campaign-service release carrying #950 DEPLOYED with `REDDIT_AD_CREATIVE_UPDATE_ENABLED` on, since
+   * campaign-service answers every change with a 400 otherwise, and the panel itself, so
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ENTITY_STATUS` on too. Applies only while campaign-service owns the create
+   * (`cutoverOwnsCreate`). Off (the default), the route answers 404 and the action is hidden. A stored image also needs
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ASSETS`; without it only an image URL is offered and `imageAssetId` is refused.
+   * A write lever only, so turning it off strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceRedditAdCreativeUpdate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_CREATIVE_UPDATE',
+
+  /**
    * Offers Meta ad set audience targeting on the Implement tab (#5905), sent as `metaConfig.targeting`:
    * age range, gender and Advantage+ audience to every campaign manager, and included/excluded custom
    * audiences (picked from `GET /api/campaigns/meta/custom-audiences`) only to a caller holding

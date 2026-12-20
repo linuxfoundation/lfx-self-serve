@@ -47,6 +47,14 @@ describe('CampaignService', () => {
     reqs.forEach((req) => req.flush({}));
   });
 
+  it("posts a Reddit ad's creative change to its own path, once", () => {
+    const body = { briefId: 'b-1', etag: '"3"', headline: 'Hi', callToAction: 'Learn More', imageUrl: 'https://example.org/a.png' };
+    service.changeRedditAdCreative('tlf', 'c-1', 'a_1', body).subscribe();
+    const req = http.expectOne((r) => r.method === 'POST' && r.url === '/api/campaigns/c-1/reddit-ads/a_1/creative');
+    expect([req.request.urlWithParams, req.request.body]).toEqual(['/api/campaigns/c-1/reddit-ads/a_1/creative?project=tlf', body]);
+    req.flush({});
+  });
+
   it('reads the LinkedIn audiences of the default account, or of the account named', () => {
     service.getLinkedInAudiences('tlf').subscribe();
     service.getLinkedInAudiences('tlf', '100000002').subscribe();

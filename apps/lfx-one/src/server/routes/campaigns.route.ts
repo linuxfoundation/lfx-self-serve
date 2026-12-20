@@ -442,6 +442,9 @@ router.post('/:campaignId/reddit-ad-groups/:entityId/status', blockDuringImperso
 router.post('/:campaignId/reddit-ads/:entityId/status', blockDuringImpersonation, (req, res, next) =>
   optimizeController.updateRedditEntityStatus(req, res, next, 'ad')
 );
+// One Reddit ad's creative (#7566); 404 while LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_CREATIVE_UPDATE is off. The row's
+// validator comes from the body (`etag`) as If-Match; a 503 that may have reached Reddit answers REDDIT_AD_CREATIVE_UNCONFIRMED.
+router.post('/:campaignId/reddit-ads/:adId/creative', blockDuringImpersonation, (req, res, next) => optimizeController.changeRedditAdCreative(req, res, next));
 
 // --- Audience Builder ------------------------------------------------------
 //
