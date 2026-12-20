@@ -3,7 +3,7 @@
 
 import { Component, computed, DestroyRef, inject, input, output, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
-import { filter } from 'rxjs';
+import { filter, skip } from 'rxjs';
 import {
   DEFAULT_REDDIT_RETARGETING_AUDIENCE_DRAFT,
   MAX_REDDIT_RETARGETING_LOOKBACK_DAYS,
@@ -40,7 +40,7 @@ import { UiTextareaComponent } from '@shared/uikit/textarea/textarea.component';
 /**
  * "Create audience" beside the Reddit custom-audience picker (#7567): makes a website-visitor (PIXEL_RETARGETING) or
  * engagement (ENGAGEMENT_RETARGETING) audience on the shared Reddit ad account through
- * `POST /api/campaigns/reddit/retargeting-audiences`, then emits it so the picker selects it. The parent shows this only
+ * `POST /api/campaigns/reddit/retargeting-audiences`, then, if this form is still mounted, emits it so the picker selects it. The parent shows this only
  * where the picker shows and the create is served. The rules live in `campaign-reddit-retargeting-audience.utils.ts`.
  * The create is sent once: a definite refusal (a 4xx in the BFF's envelope, other than a 408 or 429) can be fixed and
  * sent again, but any other failure offers only Reload audiences, since sending again could make a second audience, and
@@ -65,7 +65,7 @@ export class RedditRetargetingAudienceCreateComponent {
 
   /** The audience Reddit created. */
   public readonly created = output<RedditRetargetingAudienceResult>();
-  /** The operator asked to read the audience list again after an unconfirmed create: the reload id the read must serve. */
+  /** The operator asked to read the audience list again (after an unconfirmed create, or to list an audience another form created): the reload id the read must serve. */
   public readonly reloadRequested = output<number>();
 
   protected readonly types = REDDIT_RETARGETING_AUDIENCE_TYPES;
@@ -79,7 +79,7 @@ export class RedditRetargetingAudienceCreateComponent {
   protected readonly draft = signal<RedditRetargetingAudienceDraft>({ ...DEFAULT_REDDIT_RETARGETING_AUDIENCE_DRAFT });
   /** Whether Create was selected once, which starts showing the form's refusal. */
   protected readonly attempted = signal(false);
-  /** Says that a create which settled while no form was mounted made its audience, or `null`. */
+  /** Says that a create another form sent made its audience, which this form did not select, or `null`. */
   protected readonly createdNote = signal<string | null>(null);
   /** A definite refusal of this form's create, which can be fixed and sent again. */
   protected readonly refused = signal<RedditRetargetingAudienceCreateFailure | null>(null);
@@ -106,15 +106,25 @@ export class RedditRetargetingAudienceCreateComponent {
   protected readonly lookbackHint = computed<string>(() => `1 to ${MAX_REDDIT_RETARGETING_LOOKBACK_DAYS[this.draft().type]} days.`);
 
   public constructor() {
-    // A create the guard settled for this project (now, or while no form was mounted) is shown here once: a created
-    // audience is emitted so the picker selects it, a refusal reopens the form with its message. Observed through
+    // A create the guard settled for this project is shown here once (see `showOutcome`). Observed through
     // `toObservable` rather than an `effect()`, which this repo reserves for logging.
-    toObservable(computed(() => (this.createGuard.outcomeFor(this.projectSlug()) === null ? null : this.projectSlug())))
+    toObservable(computed(() => (this.createGuard.hasOutcomeFor(this.projectSlug(), this) ? this.projectSlug() : null)))
       .pipe(
         filter((projectSlug): projectSlug is string => projectSlug !== null),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe((projectSlug) => this.showOutcome(projectSlug));
+    // Nothing this form showed carries to another project; the lock and results stay keyed by their own project.
+    toObservable(this.projectSlug)
+      .pipe(skip(1), takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        this.open.set(false);
+        this.attempted.set(false);
+        this.refused.set(null);
+        this.createdNote.set(null);
+      });
+    // Once this form is gone, a create it sent is shown by the next form without being selected there.
+    this.destroyRef.onDestroy(() => this.createGuard.releaseOwner(this));
   }
 
   protected onOpen(): void {
@@ -161,9 +171,9 @@ export class RedditRetargetingAudienceCreateComponent {
   protected onCreate(): void {
     this.attempted.set(true);
     const { request } = this.check();
-    if (request === null || this.lock() !== null || this.createGuard.outcomeFor(this.projectSlug()) !== null || this.capacityRefusal() !== null) return;
+    if (request === null || this.lock() !== null || this.createGuard.hasOutcome(this.projectSlug()) || this.capacityRefusal() !== null) return;
     this.refused.set(null);
-    this.createGuard.create(this.projectSlug(), request);
+    this.createGuard.create(this.projectSlug(), request, this);
   }
 
   /**
@@ -180,17 +190,26 @@ export class RedditRetargetingAudienceCreateComponent {
     this.createGuard.acknowledge(this.projectSlug());
   }
 
-  /** Shows the project's settled create once: selects a created audience (with a note when the form was not open), or reopens the form with the refusal. */
+  /**
+   * Shows the project's settled create once. Only the form that sent it, still mounted, selects a created audience (the
+   * picker then says if it cannot be added). Any other form says it exists without selecting it, since this form may be
+   * for another brief, and reads the list again so it can be picked. A refusal reopens the form with its message.
+   */
   private showOutcome(projectSlug: string): void {
-    const outcome = this.createGuard.consumeOutcome(projectSlug);
-    if (outcome === null) return;
-    if (outcome.created !== null) {
-      if (!this.open()) this.createdNote.set(redditRetargetingAudienceCreatedNote(outcome.created.name));
-      this.open.set(false);
-      this.created.emit(outcome.created);
-    } else {
+    const shown = this.createGuard.consumeOutcome(projectSlug, this);
+    if (shown === null) return;
+    const { outcome, own } = shown;
+    if (outcome.created === null) {
       this.refused.set(outcome.refused);
       this.open.set(true);
+      return;
+    }
+    this.open.set(false);
+    if (own) {
+      this.created.emit(outcome.created);
+    } else {
+      this.createdNote.set(redditRetargetingAudienceCreatedNote(outcome.created));
+      this.reloadRequested.emit(this.createGuard.nextReloadId());
     }
   }
 }

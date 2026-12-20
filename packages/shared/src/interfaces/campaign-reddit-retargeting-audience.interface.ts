@@ -125,3 +125,9 @@ export type RedditRetargetingAudienceCreateLockOutcome = 'keep' | 'release' | 'i
 export type RedditRetargetingAudienceCreateOutcome =
   | { created: RedditRetargetingAudienceResult; refused: null }
   | { created: null; refused: RedditRetargetingAudienceCreateFailure };
+
+/** A settled create handed to a form: `own` when that form sent it, which alone may select a created audience. */
+export interface RedditRetargetingAudienceCreateShown {
+  outcome: RedditRetargetingAudienceCreateOutcome;
+  own: boolean;
+}

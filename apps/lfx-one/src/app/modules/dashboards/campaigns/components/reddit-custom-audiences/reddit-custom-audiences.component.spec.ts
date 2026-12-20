@@ -108,7 +108,7 @@ describe('RedditCustomAudiencesComponent', () => {
     // project's unconfirmed create held as incomplete, and a complete one releases it.
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const guard = TestBed.inject(RedditRetargetingAudienceCreateGuardService);
-    guard.create('tlf', { name: 'Lost audience', type: 'PIXEL_RETARGETING', lookbackWindowDays: 30, conversionEvents: ['PAGE_VISIT'] });
+    guard.create('tlf', { name: 'Lost audience', type: 'PIXEL_RETARGETING', lookbackWindowDays: 30, conversionEvents: ['PAGE_VISIT'] }, {});
     const reloadAudiences = (): void => {
       (fixture.componentInstance as unknown as Record<string, (...args: unknown[]) => void>)['onReloadAudiences'](guard.requestReload('tlf'));
       fixture.detectChanges();

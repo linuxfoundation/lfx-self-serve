@@ -298,8 +298,10 @@ describe('redditRetargetingAudienceCreateLockOutcome', () => {
     expect(redditRetargetingAudienceCreateLockOutcome(held, listRead)).toBe(outcome);
   });
 
-  it('names the audience created while no form was mounted', () => {
-    expect(redditRetargetingAudienceCreatedNote(' Site visitors ')).toBe('Audience Site visitors was created and added to the targeted audiences.');
+  it('names the audience another form created, without claiming it was added', () => {
+    expect(redditRetargetingAudienceCreatedNote({ ...RESULT, name: ' Site visitors ' })).toBe(
+      'Audience Site visitors (ca.1001) was created. Add it from the list if this brief should target it.'
+    );
   });
 
   it('names the audience to look for on Reddit Ads when the list is incomplete', () => {

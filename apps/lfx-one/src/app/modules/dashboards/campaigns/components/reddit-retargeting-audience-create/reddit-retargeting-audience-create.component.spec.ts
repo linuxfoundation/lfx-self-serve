@@ -130,16 +130,20 @@ describe('RedditRetargetingAudienceCreateComponent', () => {
     expect(query('reddit-retargeting-audience-create-open')).not.toBeNull();
     expect(create).toHaveBeenCalledTimes(2);
 
-    // A create that succeeds while no form is mounted is shown once on the next mount: emitted so the picker adds its id,
-    // with a note, and nothing is sent again.
+    // A create that succeeds after its form went is shown once by the next form for the project (maybe another brief's):
+    // not selected there, but named with its id, the list read again, and nothing sent again.
     const lateSuccess = new Subject<RedditRetargetingAudienceResult>();
     create.mockReturnValue(lateSuccess);
     sendCreate();
     fixture.destroy();
     lateSuccess.next(CREATED);
+    const reloadsBefore = reload.mock.calls.length;
     remount();
-    expect(createdAudience).toHaveBeenCalledExactlyOnceWith(CREATED);
-    expect(query('reddit-retargeting-audience-create-created')?.textContent).toContain('Audience Site visitors was created');
+    expect(createdAudience).not.toHaveBeenCalled();
+    expect(query('reddit-retargeting-audience-create-created')?.textContent).toContain(
+      'Audience Site visitors (ca.1001) was created. Add it from the list if this brief should target it.'
+    );
+    expect(reload.mock.calls.length).toBe(reloadsBefore + 1);
     expect(create).toHaveBeenCalledTimes(3);
 
     // A definite refusal that lands while no form is mounted reopens the next form with its message.
@@ -151,7 +155,13 @@ describe('RedditRetargetingAudienceCreateComponent', () => {
     remount();
     expect(query('reddit-retargeting-audience-create-failed')).not.toBeNull();
     expect(query('reddit-retargeting-audience-create-submit')).not.toBeNull();
-    expect(createdAudience).toHaveBeenCalledTimes(1);
+    expect(createdAudience).not.toHaveBeenCalled();
+
+    // Another project closes the form and carries nothing it showed.
+    fixture.componentRef.setInput('projectSlug', 'cncf');
+    fixture.detectChanges();
+    expect(query('reddit-retargeting-audience-create')).toBeNull();
+    expect(query('reddit-retargeting-audience-create-failed')).toBeNull();
   });
 
   it('holds Create audience with the reason while the targeted list is full', () => {

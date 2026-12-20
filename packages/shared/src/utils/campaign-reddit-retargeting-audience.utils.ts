@@ -291,9 +291,12 @@ export function redditRetargetingAudienceCreateLockOutcome(
   return read.truncated ? 'incomplete' : 'release';
 }
 
-/** What the form says when it shows a create that settled while no form was mounted. */
-export function redditRetargetingAudienceCreatedNote(name: string): string {
-  return `Audience ${name.trim()} was created and added to the targeted audiences.`;
+/**
+ * What a form says when it shows a create that another form started (the one that sent it was gone when it settled): the
+ * audience exists but was not selected, because this form may be for another brief.
+ */
+export function redditRetargetingAudienceCreatedNote(result: RedditRetargetingAudienceResult): string {
+  return `Audience ${result.name.trim()} (${result.id}) was created. Add it from the list if this brief should target it.`;
 }
 
 /** What the form says when the reloaded list was cut short and does not list the audience: check Reddit Ads first. */

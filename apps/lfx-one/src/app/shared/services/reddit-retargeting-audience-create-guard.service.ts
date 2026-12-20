@@ -8,6 +8,7 @@ import type {
   RedditRetargetingAudienceCreateLock,
   RedditRetargetingAudienceCreateOutcome,
   RedditRetargetingAudienceCreateRequest,
+  RedditRetargetingAudienceCreateShown,
 } from '@lfx-one/shared/interfaces';
 import { redditRetargetingAudienceCreateFailure, redditRetargetingAudienceCreateLockOutcome } from '@lfx-one/shared/utils';
 import { isBffErrorEnvelope } from '@shared/utils/campaign-write-error.utils';
@@ -23,15 +24,19 @@ import { CampaignService } from './campaign.service';
  * Root-provided and keyed by project. A lock is `pending` while the create is in flight and `unconfirmed` once it settled
  * without an answer; it lets go only as `redditRetargetingAudienceCreateLockOutcome` decides (a successful read of a
  * reload requested after the create settled), or when the operator confirms on Reddit Ads that it is safe. A create that
- * was confirmed or definitely refused is kept as the project's outcome until a form for that project shows it (once), so
- * one that settles while no form is mounted still selects the audience or shows the refusal; no create is sent while it
- * waits. A full-page navigation tears the instance down.
+ * was confirmed or definitely refused is kept as the project's outcome until a form shows it (once), so one that settles
+ * while no form is mounted is not lost; no create is sent while it waits. Only the form that sent it, while still
+ * mounted, may select a created audience: any other form (after a remount, or for another brief) only says it exists. A
+ * full-page navigation tears the instance down.
  */
 @Injectable({ providedIn: 'root' })
 export class RedditRetargetingAudienceCreateGuardService {
   private readonly campaignService = inject(CampaignService);
   private readonly locks = signal<Readonly<Record<string, RedditRetargetingAudienceCreateLock>>>({});
-  private readonly outcomes = signal<Readonly<Record<string, RedditRetargetingAudienceCreateOutcome>>>({});
+  /** Settled creates not yet shown, with the form that sent them while it is still mounted (else `null`). */
+  private readonly outcomes = signal<Readonly<Record<string, { outcome: RedditRetargetingAudienceCreateOutcome; owner: object | null }>>>({});
+  /** The form that sent each project's create in flight, while it is mounted. */
+  private readonly owners = new Map<string, object>();
   private lastReloadId = 0;
 
   /** The project's held create, or `null`; reactive when read inside a computed or template. */
@@ -40,22 +45,45 @@ export class RedditRetargetingAudienceCreateGuardService {
     return Object.prototype.hasOwnProperty.call(locks, projectSlug) ? locks[projectSlug] : null;
   }
 
-  /** The project's settled create not yet shown by a form, or `null`; reactive. */
-  public outcomeFor(projectSlug: string): RedditRetargetingAudienceCreateOutcome | null {
-    const outcomes = this.outcomes();
-    return Object.prototype.hasOwnProperty.call(outcomes, projectSlug) ? outcomes[projectSlug] : null;
+  /** Whether a settled create for the project waits to be shown; no create is sent meanwhile. Reactive. */
+  public hasOutcome(projectSlug: string): boolean {
+    return Object.prototype.hasOwnProperty.call(this.outcomes(), projectSlug);
   }
 
-  /** Hands the project's settled create to the form that shows it, once. */
-  public consumeOutcome(projectSlug: string): RedditRetargetingAudienceCreateOutcome | null {
-    const outcome = this.outcomeFor(projectSlug);
-    if (outcome !== null) this.outcomes.update((outcomes) => withoutKey(outcomes, projectSlug));
-    return outcome;
+  /**
+   * Whether `form` should show the project's settled create: the form that sent it, or any form once that one is gone, so
+   * a second form for another brief never takes a result its sender is still mounted to show. Reactive.
+   */
+  public hasOutcomeFor(projectSlug: string, form: object): boolean {
+    if (!this.hasOutcome(projectSlug)) return false;
+    const owner = this.outcomes()[projectSlug].owner;
+    return owner === null || owner === form;
   }
 
-  /** Sends the create, holding the project as `pending` until it settles. Nothing is sent while the project is held or a settled create waits to be shown. */
-  public create(projectSlug: string, request: RedditRetargetingAudienceCreateRequest): void {
-    if (this.lockFor(projectSlug) !== null || this.outcomeFor(projectSlug) !== null) return;
+  /** Hands the project's settled create to `form`, once, saying whether `form` sent it (only then may it select it). */
+  public consumeOutcome(projectSlug: string, form: object): RedditRetargetingAudienceCreateShown | null {
+    if (!this.hasOutcomeFor(projectSlug, form)) return null;
+    const { outcome, owner } = this.outcomes()[projectSlug];
+    this.outcomes.update((outcomes) => withoutKey(outcomes, projectSlug));
+    return { outcome, own: owner === form };
+  }
+
+  /** `form` is gone: a result it sent can be shown by any form for its project, without selecting it. */
+  public releaseOwner(form: object): void {
+    for (const [projectSlug, owner] of this.owners) if (owner === form) this.owners.delete(projectSlug);
+    if (!Object.values(this.outcomes()).some((entry) => entry.owner === form)) return;
+    this.outcomes.update((outcomes) =>
+      Object.fromEntries(Object.entries(outcomes).map(([key, entry]) => [key, entry.owner === form ? { ...entry, owner: null } : entry]))
+    );
+  }
+
+  /**
+   * Sends the create for `form`, holding the project as `pending` until it settles. Nothing is sent while the project is
+   * held or a settled create waits to be shown.
+   */
+  public create(projectSlug: string, request: RedditRetargetingAudienceCreateRequest, form: object): void {
+    if (this.lockFor(projectSlug) !== null || this.hasOutcome(projectSlug)) return;
+    this.owners.set(projectSlug, form);
     this.setLock(projectSlug, { state: 'pending', name: request.name, failure: null, settledAfterReload: null, awaitedReload: null, incompleteRead: false });
     this.campaignService.createRedditRetargetingAudience(projectSlug, request).subscribe({
       next: (audience) => {
@@ -107,9 +135,11 @@ export class RedditRetargetingAudienceCreateGuardService {
     this.locks.update((locks) => ({ ...locks, [projectSlug]: lock }));
   }
 
-  /** Keeps a confirmed or refused create for its project's form, then lets the lock go. */
+  /** Keeps a confirmed or refused create for its project's form (with its sender, if still mounted), then lets the lock go. */
   private settle(projectSlug: string, outcome: RedditRetargetingAudienceCreateOutcome): void {
-    this.outcomes.update((outcomes) => ({ ...outcomes, [projectSlug]: outcome }));
+    const owner = this.owners.get(projectSlug) ?? null;
+    this.owners.delete(projectSlug);
+    this.outcomes.update((outcomes) => ({ ...outcomes, [projectSlug]: { outcome, owner } }));
     this.release(projectSlug);
   }
 

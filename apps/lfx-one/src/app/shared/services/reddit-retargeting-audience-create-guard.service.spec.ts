@@ -12,6 +12,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { RedditRetargetingAudienceCreateGuardService } from './reddit-retargeting-audience-create-guard.service';
 
 const REQUEST = { name: 'Site visitors', type: 'PIXEL_RETARGETING' as const, lookbackWindowDays: 30, conversionEvents: ['PAGE_VISIT' as const] };
+const FORM = {};
+const OTHER_FORM = {};
 const CREATED: RedditRetargetingAudienceResult = {
   accountId: 't2_synthaccount',
   id: 'ca.1001',
@@ -37,8 +39,8 @@ describe('RedditRetargetingAudienceCreateGuardService (#7567)', () => {
     const answer = new Subject<RedditRetargetingAudienceResult>();
     const { guard } = setup([answer]);
 
-    guard.create('tlf', REQUEST);
-    guard.create('tlf', REQUEST);
+    guard.create('tlf', REQUEST, FORM);
+    guard.create('tlf', REQUEST, FORM);
     expect(guard.lockFor('tlf')).toMatchObject({ state: 'pending', name: 'Site visitors' });
     expect(guard.lockFor('cncf')).toBeNull();
 
@@ -67,21 +69,25 @@ describe('RedditRetargetingAudienceCreateGuardService (#7567)', () => {
     const [created, refused, lost] = answers;
     const { guard, create } = setup([...answers]);
 
-    // Settled with no form mounted: kept, and no second create is sent until a form shows it.
-    guard.create('tlf', REQUEST);
+    // Settled while its form is mounted: kept for that form alone (another brief's form cannot take it), once, and no
+    // second create is sent meanwhile.
+    guard.create('tlf', REQUEST, FORM);
     created.next(CREATED);
     expect(guard.lockFor('tlf')).toBeNull();
-    guard.create('tlf', REQUEST);
+    guard.create('tlf', REQUEST, OTHER_FORM);
     expect(create).toHaveBeenCalledTimes(1);
-    expect(guard.outcomeFor('cncf')).toBeNull();
-    expect(guard.consumeOutcome('tlf')).toEqual({ created: CREATED, refused: null });
-    expect(guard.consumeOutcome('tlf')).toBeNull();
+    expect(guard.hasOutcome('cncf')).toBe(false);
+    expect(guard.consumeOutcome('tlf', OTHER_FORM)).toBeNull();
+    expect(guard.consumeOutcome('tlf', FORM)).toEqual({ outcome: { created: CREATED, refused: null }, own: true });
+    expect(guard.consumeOutcome('tlf', FORM)).toBeNull();
 
-    guard.create('tlf', REQUEST);
+    // Settled after its form went: any form for the project shows it, as not its own.
+    guard.create('tlf', REQUEST, FORM);
+    guard.releaseOwner(FORM);
     refused.error(new HttpErrorResponse({ status: 400, error: { error: 'reddit refused', code: 'VALIDATION_ERROR' } }));
-    expect(guard.consumeOutcome('tlf')).toMatchObject({ created: null, refused: { state: 'failed' } });
+    expect(guard.consumeOutcome('tlf', OTHER_FORM)).toMatchObject({ outcome: { created: null, refused: { state: 'failed' } }, own: false });
 
-    guard.create('tlf', REQUEST);
+    guard.create('tlf', REQUEST, FORM);
     guard.acknowledge('tlf');
     expect(guard.lockFor('tlf')?.state).toBe('pending');
     lost.error(new HttpErrorResponse({ status: 0 }));
