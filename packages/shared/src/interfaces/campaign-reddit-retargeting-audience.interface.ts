@@ -74,8 +74,8 @@ export type RedditRetargetingAudienceCheck =
   | { request: null; field: string; error: string };
 
 /**
- * A failed create: `failed` when campaign-service refused it (a 4xx, nothing created, fix and try again), `unconfirmed`
- * when the audience may exist (a 5xx or no answer), which offers no retry.
+ * A failed create: `failed` when it was definitely refused (a 4xx in the BFF's envelope, other than a 408 or 429: nothing
+ * created, fix and try again), `unconfirmed` when the audience may exist (anything else), which offers no retry.
  */
 export interface RedditRetargetingAudienceCreateFailure {
   state: 'failed' | 'unconfirmed';

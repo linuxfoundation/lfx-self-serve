@@ -132,6 +132,8 @@ import type {
   CampaignServiceGoogleAdsUserLists,
   CampaignServiceMetaCustomAudiences,
   CampaignServiceRedditCustomAudiences,
+  CampaignServiceRedditRetargetingAudience,
+  CampaignServiceRedditRetargetingAudienceCreate,
   CampaignServiceRedditPixels,
   CampaignServiceLinkedInAudiences,
   CampaignServiceLinkedInConversions,
@@ -203,10 +205,6 @@ import type {
 } from '@lfx-one/shared/interfaces';
 import { MULTI_CAMPAIGN_PLATFORMS_ENV } from '../constants/campaign-multi.constants';
 import { HUBSPOT_EMAIL_SEARCH_TIMEOUT_MS } from '../constants/campaign-newsletter.constants';
-import type {
-  CampaignServiceRedditRetargetingAudience,
-  CampaignServiceRedditRetargetingAudienceCreate,
-} from '@lfx-one/shared/interfaces/campaign-reddit-retargeting-audience.interface';
 import type { Request } from 'express';
 
 import { MicroserviceError } from '../errors/microservice.error';

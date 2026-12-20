@@ -124,7 +124,7 @@ export function redditRetargetingAudienceCheck(body: unknown): RedditRetargeting
 
   if (type === 'PIXEL_RETARGETING') {
     if (trackingTypes.length > 0 || campaignIds.length > 0) {
-      return refuse('trackingTypes', 'Engagement types and campaign ids belong to an engagement audience only.');
+      return refuse(trackingTypes.length > 0 ? 'trackingTypes' : 'campaignIds', 'Engagement types and campaign ids belong to an engagement audience only.');
     }
     const lookback = lookbackRefusal(type, days);
     if (lookback) return refuse('lookbackWindowDays', lookback);
@@ -221,12 +221,15 @@ export function redditRetargetingAudienceOption(result: RedditRetargetingAudienc
 }
 
 /**
- * What a failed create tells the operator, from its HTTP status (0 when no answer came) and the server's message, if one
- * could be read. A 4xx is campaign-service or the BFF refusing it: nothing was created, so its message is shown and the
- * form can be fixed and sent again. Anything else (a 5xx, including campaign-service's 503 and the BFF's 502 for an
- * unreadable 201, or no answer) means Reddit may have made it: the fixed unconfirmed message, and no retry.
+ * What a failed create tells the operator, from its HTTP status (0 when no answer came), whether the body is the BFF's
+ * own error envelope, and the server's message, if one could be read. Only a definite refusal (a 4xx other than a 408
+ * timeout or a 429, in the BFF's envelope) proves nothing was created: its message is shown and the form can be fixed
+ * and sent again. Anything else (a 408, a 429, a 5xx including campaign-service's 503 and the BFF's 502 for an unreadable
+ * 201, a 4xx a proxy wrote, or no answer) means Reddit may have made it: the fixed unconfirmed message, and no retry.
  */
-export function redditRetargetingAudienceCreateFailure(status: number, message: string | null): RedditRetargetingAudienceCreateFailure {
-  if (status >= 400 && status < 500) return { state: 'failed', message: message?.trim() || REDDIT_RETARGETING_AUDIENCE_CREATE_FAILURE_FALLBACK };
+export function redditRetargetingAudienceCreateFailure(status: number, envelope: boolean, message: string | null): RedditRetargetingAudienceCreateFailure {
+  if (envelope && status >= 400 && status < 500 && status !== 408 && status !== 429) {
+    return { state: 'failed', message: message?.trim() || REDDIT_RETARGETING_AUDIENCE_CREATE_FAILURE_FALLBACK };
+  }
   return { state: 'unconfirmed', message: REDDIT_RETARGETING_AUDIENCE_CREATE_UNCONFIRMED };
 }

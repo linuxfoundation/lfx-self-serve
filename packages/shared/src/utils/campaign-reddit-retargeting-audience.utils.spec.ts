@@ -42,7 +42,7 @@ describe('redditRetargetingAudienceCheck', () => {
     ['a lower-case type', { ...PIXEL, type: 'pixel_retargeting' }, 'type'],
     ['conversion events that are not a list', { ...PIXEL, conversionEvents: 'PAGE_VISIT' }, 'conversionEvents'],
     ['a pixel audience with tracking types', { ...PIXEL, trackingTypes: ['CLICKS'] }, 'trackingTypes'],
-    ['a pixel audience with campaign ids', { ...PIXEL, campaignIds: ['c1'] }, 'trackingTypes'],
+    ['a pixel audience with campaign ids', { ...PIXEL, campaignIds: ['c1'] }, 'campaignIds'],
     ['a pixel lookback of 0', { ...PIXEL, lookbackWindowDays: 0 }, 'lookbackWindowDays'],
     ['a pixel lookback of 91', { ...PIXEL, lookbackWindowDays: 91 }, 'lookbackWindowDays'],
     ['a fractional lookback', { ...PIXEL, lookbackWindowDays: 1.5 }, 'lookbackWindowDays'],
@@ -175,13 +175,28 @@ describe('redditRetargetingAudienceFromPayload', () => {
 });
 
 describe('redditRetargetingAudienceCreateFailure', () => {
-  it.each<[string, number, string | null, unknown]>([
-    ["a 400 with campaign-service's reason", 400, 'reddit refused: INVALID_PIXEL', { state: 'failed', message: 'reddit refused: INVALID_PIXEL' }],
-    ['a 403 without a reason', 403, '  ', { state: 'failed', message: REDDIT_RETARGETING_AUDIENCE_CREATE_FAILURE_FALLBACK }],
-    ["campaign-service's 503", 503, 'may have been created', { state: 'unconfirmed', message: REDDIT_RETARGETING_AUDIENCE_CREATE_UNCONFIRMED }],
-    ['an unreadable 201 (502)', 502, null, { state: 'unconfirmed', message: REDDIT_RETARGETING_AUDIENCE_CREATE_UNCONFIRMED }],
-    ['no answer', 0, null, { state: 'unconfirmed', message: REDDIT_RETARGETING_AUDIENCE_CREATE_UNCONFIRMED }],
-  ])('reads %s', (_name, status, message, failure) => {
-    expect(redditRetargetingAudienceCreateFailure(status, message)).toEqual(failure);
+  it.each<[string, number, boolean, string | null, unknown]>([
+    ["a 400 with campaign-service's reason", 400, true, 'reddit refused: INVALID_PIXEL', { state: 'failed', message: 'reddit refused: INVALID_PIXEL' }],
+    ['a 403 without a reason', 403, true, '  ', { state: 'failed', message: REDDIT_RETARGETING_AUDIENCE_CREATE_FAILURE_FALLBACK }],
+    [
+      'a 408 timeout after the request went out',
+      408,
+      true,
+      'Request timeout',
+      { state: 'unconfirmed', message: REDDIT_RETARGETING_AUDIENCE_CREATE_UNCONFIRMED },
+    ],
+    ['a 429', 429, true, 'Too many requests', { state: 'unconfirmed', message: REDDIT_RETARGETING_AUDIENCE_CREATE_UNCONFIRMED }],
+    [
+      "a 400 a proxy wrote, not the BFF's envelope",
+      400,
+      false,
+      'Bad Request',
+      { state: 'unconfirmed', message: REDDIT_RETARGETING_AUDIENCE_CREATE_UNCONFIRMED },
+    ],
+    ["campaign-service's 503", 503, true, 'may have been created', { state: 'unconfirmed', message: REDDIT_RETARGETING_AUDIENCE_CREATE_UNCONFIRMED }],
+    ['an unreadable 201 (502)', 502, true, null, { state: 'unconfirmed', message: REDDIT_RETARGETING_AUDIENCE_CREATE_UNCONFIRMED }],
+    ['no answer', 0, false, null, { state: 'unconfirmed', message: REDDIT_RETARGETING_AUDIENCE_CREATE_UNCONFIRMED }],
+  ])('reads %s', (_name, status, envelope, message, failure) => {
+    expect(redditRetargetingAudienceCreateFailure(status, envelope, message)).toEqual(failure);
   });
 });

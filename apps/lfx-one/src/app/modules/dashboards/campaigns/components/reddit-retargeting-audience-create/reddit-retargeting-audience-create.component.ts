@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, inject, input, output, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, input, output, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   DEFAULT_REDDIT_RETARGETING_AUDIENCE_DRAFT,
   MAX_REDDIT_RETARGETING_LOOKBACK_DAYS,
@@ -30,6 +31,7 @@ import { UiInputComponent } from '@shared/uikit/input/input.component';
 import { UiOptionComponent } from '@shared/uikit/select/option.component';
 import { UiSelectComponent } from '@shared/uikit/select/select.component';
 import { UiTextareaComponent } from '@shared/uikit/textarea/textarea.component';
+import { isBffErrorEnvelope } from '@shared/utils/campaign-write-error.utils';
 import { extractFieldOrEnvelopeMessage } from '@shared/utils/http-error.utils';
 
 /**
@@ -37,8 +39,8 @@ import { extractFieldOrEnvelopeMessage } from '@shared/utils/http-error.utils';
  * engagement (ENGAGEMENT_RETARGETING) audience on the shared Reddit ad account through
  * `POST /api/campaigns/reddit/retargeting-audiences`, then emits it so the picker selects it. The parent shows this only
  * where the picker shows and the create is served. The rules live in `campaign-reddit-retargeting-audience.utils.ts`.
- * The create is sent once: a refusal (4xx) can be fixed and sent again, but an unconfirmed outcome (5xx or no answer)
- * offers only Reload audiences, since sending again could make a second audience.
+ * The create is sent once: a definite refusal (a 4xx in the BFF's envelope, other than a 408 or 429) can be fixed and
+ * sent again, but any other failure offers only Reload audiences, since sending again could make a second audience.
  */
 @Component({
   selector: 'lfx-reddit-retargeting-audience-create',
@@ -47,6 +49,7 @@ import { extractFieldOrEnvelopeMessage } from '@shared/utils/http-error.utils';
 })
 export class RedditRetargetingAudienceCreateComponent {
   private readonly campaignService = inject(CampaignService);
+  private readonly destroyRef = inject(DestroyRef);
 
   public readonly projectSlug = input.required<string>();
 
@@ -116,19 +119,23 @@ export class RedditRetargetingAudienceCreateComponent {
     if (request === null || this.submitting() || this.failure()?.state === 'unconfirmed') return;
     this.submitting.set(true);
     this.failure.set(null);
-    this.campaignService.createRedditRetargetingAudience(this.projectSlug(), request).subscribe({
-      next: (audience) => {
-        this.submitting.set(false);
-        this.open.set(false);
-        this.created.emit(audience);
-      },
-      error: (err: unknown) => {
-        console.error('Failed to create the Reddit retargeting audience:', err);
-        this.submitting.set(false);
-        const status = err instanceof HttpErrorResponse ? err.status : 0;
-        this.failure.set(redditRetargetingAudienceCreateFailure(status, extractFieldOrEnvelopeMessage(err, '') || null));
-      },
-    });
+    this.campaignService
+      .createRedditRetargetingAudience(this.projectSlug(), request)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (audience) => {
+          this.submitting.set(false);
+          this.open.set(false);
+          this.created.emit(audience);
+        },
+        error: (err: unknown) => {
+          console.error('Failed to create the Reddit retargeting audience:', err);
+          this.submitting.set(false);
+          const status = err instanceof HttpErrorResponse ? err.status : 0;
+          const envelope = err instanceof HttpErrorResponse && isBffErrorEnvelope(err.error);
+          this.failure.set(redditRetargetingAudienceCreateFailure(status, envelope, extractFieldOrEnvelopeMessage(err, '') || null));
+        },
+      });
   }
 
   protected onReload(): void {

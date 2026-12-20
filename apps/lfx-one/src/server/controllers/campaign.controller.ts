@@ -26,7 +26,6 @@ import {
   redditRetargetingAudienceCreatePayload,
   redditRetargetingAudienceFromPayload,
 } from '@lfx-one/shared/utils/campaign-reddit-retargeting-audience.utils';
-import type { RedditRetargetingAudienceResult } from '@lfx-one/shared/interfaces/campaign-reddit-retargeting-audience.interface';
 import {
   googleCampaignConventionName,
   googleDemandGenAdGroupNameField,
@@ -283,6 +282,7 @@ import type {
   RedditTargetingSearchResult,
   MetaCustomAudiencesResult,
   RedditCustomAudiencesResult,
+  RedditRetargetingAudienceResult,
   RedditPixelsResult,
   MetaLeadFormsResult,
   MetaCreateControls,

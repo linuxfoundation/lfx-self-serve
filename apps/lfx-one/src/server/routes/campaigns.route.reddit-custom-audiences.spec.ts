@@ -195,13 +195,16 @@ describe('POST /api/campaigns/reddit/retargeting-audiences', () => {
     expect(svcCreate).not.toHaveBeenCalled();
   });
 
-  it("answers the controller's coded 403, not the blanket guard's, sending nothing", async () => {
-    checkProjectGlobalMarketingOpsStrict.mockResolvedValueOnce(false);
+  it("answers the controller's coded 403 and 503, not the blanket guard's, sending nothing", async () => {
+    checkProjectGlobalMarketingOpsStrict.mockResolvedValueOnce(false).mockRejectedValueOnce(new Error('access-check unavailable'));
 
     const denied = await postAudience(PIXEL_AUDIENCE);
+    const unverified = await postAudience(PIXEL_AUDIENCE);
 
     expect(denied.status).toBe(403);
     expect(await denied.json()).toMatchObject({ code: REDDIT_CUSTOM_AUDIENCES_RESTRICTED_CODE });
+    expect(unverified.status).toBe(503);
+    expect(await unverified.json()).toMatchObject({ code: REDDIT_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE });
     expect(blanketGuard).not.toHaveBeenCalled();
     expect(svcCreate).not.toHaveBeenCalled();
   });
