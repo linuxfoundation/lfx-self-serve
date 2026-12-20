@@ -24,6 +24,7 @@ const {
   getKeywordTargeting,
   removeKeywordTargeting,
   addRedditKeywordTargeting,
+  addGoogleKeywords,
   listRedditEntities,
   updateRedditEntityStatus,
   listAdoptableBriefs,
@@ -43,6 +44,7 @@ const {
   getKeywordTargeting: vi.fn(),
   removeKeywordTargeting: vi.fn(),
   addRedditKeywordTargeting: vi.fn(),
+  addGoogleKeywords: vi.fn(),
   listRedditEntities: vi.fn(),
   updateRedditEntityStatus: vi.fn(),
   listAdoptableBriefs: vi.fn(),
@@ -65,6 +67,7 @@ vi.mock('../services/campaign-optimize.service', () => ({
     public getKeywordTargeting = getKeywordTargeting;
     public removeKeywordTargeting = removeKeywordTargeting;
     public addRedditKeywordTargeting = addRedditKeywordTargeting;
+    public addGoogleKeywords = addGoogleKeywords;
     public listRedditEntities = listRedditEntities;
     public updateRedditEntityStatus = updateRedditEntityStatus;
     public listAdoptableBriefs = listAdoptableBriefs;
@@ -781,5 +784,36 @@ describe('CampaignOptimizeController.addRedditKeywordTargeting', () => {
     await controller.addRedditKeywordTargeting(buildReq({ params, body: { briefId: BRIEF, keywords: [' ebpf'] } }), res, next);
     expectFieldError(next, 'keywords');
     expect(addRedditKeywordTargeting).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignOptimizeController.addGoogleKeywords', () => {
+  const params = { campaignId: CAMPAIGN };
+  const entry = { text: 'kubecon', matchType: 'Exact', cpcBid: 1.5 };
+
+  it('answers 404 while LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_KEYWORD_ADD is off', async () => {
+    await controller.addGoogleKeywords(buildReq({ params, body: { briefId: BRIEF, entries: [entry] } }), res, next);
+
+    expect(vi.mocked(next).mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+    expect(addGoogleKeywords).not.toHaveBeenCalled();
+  });
+
+  it('sends normalized entries with the ad group, and refuses one the panel would not have sent', async () => {
+    isServerFeatureEnabled.mockImplementation((flag) => flag === ServerFeatureFlag.CampaignServiceGoogleKeywordAdd);
+    addGoogleKeywords.mockResolvedValue({ applied_count: 1 });
+
+    await controller.addGoogleKeywords(buildReq({ params, body: { briefId: BRIEF, adGroupId: '11', entries: [entry] } }), res, next);
+    expect(addGoogleKeywords).toHaveBeenCalledWith(expect.anything(), {
+      projectSlug: 'tlf',
+      briefId: BRIEF,
+      campaignId: CAMPAIGN,
+      adGroupId: '11',
+      entries: [entry],
+    });
+
+    addGoogleKeywords.mockClear();
+    await controller.addGoogleKeywords(buildReq({ params, body: { briefId: BRIEF, entries: [{ ...entry, text: 'c++' }] } }), res, next);
+    expectFieldError(next, 'entries');
+    expect(addGoogleKeywords).not.toHaveBeenCalled();
   });
 });
