@@ -7,7 +7,7 @@ import { REDDIT_RETARGETING_AUDIENCE_CREATE_UNCONFIRMED } from '@lfx-one/shared/
 import type { RedditRetargetingAudienceCreateRequest, RedditRetargetingAudienceResult } from '@lfx-one/shared/interfaces';
 import { CampaignService } from '@services/campaign.service';
 import { RedditRetargetingAudienceCreateGuardService } from '@services/reddit-retargeting-audience-create-guard.service';
-import { Observable, of, throwError } from 'rxjs';
+import { Observable, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RedditRetargetingAudienceCreateComponent } from './reddit-retargeting-audience-create.component';
@@ -67,36 +67,60 @@ describe('RedditRetargetingAudienceCreateComponent', () => {
     expect(query('reddit-retargeting-audience-create')).toBeNull();
   });
 
-  it('offers only Reload audiences after an unconfirmed create until a reload succeeds, never sending it again', () => {
+  it('offers only Reload audiences after an unconfirmed or abandoned create, across a remount, until its own reload succeeds', () => {
     create.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503, error: { message: 'may exist' } })));
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const guard = TestBed.inject(RedditRetargetingAudienceCreateGuardService);
     const reload = vi.fn();
+    const mount = (): void => {
+      fixture = TestBed.createComponent(RedditRetargetingAudienceCreateComponent);
+      fixture.componentRef.setInput('projectSlug', 'tlf');
+      fixture.componentInstance.reloadRequested.subscribe(reload);
+      fixture.detectChanges();
+    };
+    const sendCreate = (): void => {
+      call('onOpen');
+      call('onNameChange', 'Site visitors');
+      call('onCreate');
+    };
+    const reloadAndRead = (): number => {
+      query('reddit-retargeting-audience-create-reload')?.click();
+      fixture.detectChanges();
+      return reload.mock.calls.at(-1)?.[0] as number;
+    };
     fixture.componentInstance.reloadRequested.subscribe(reload);
-    call('onOpen');
-    call('onNameChange', 'Site visitors');
-    call('onCreate');
 
+    // A 503: Reddit may have made it, so the form offers only Reload audiences and never sends it again.
+    sendCreate();
     expect(query('reddit-retargeting-audience-create-unconfirmed')?.textContent).toContain(REDDIT_RETARGETING_AUDIENCE_CREATE_UNCONFIRMED);
     expect(query('reddit-retargeting-audience-create-submit')).toBeNull();
     call('onCreate');
     expect(create).toHaveBeenCalledTimes(1);
+    guard.readSucceeded('tlf', reloadAndRead());
+    fixture.detectChanges();
+    expect(query('reddit-retargeting-audience-create-open')).not.toBeNull();
 
-    // The lock outlives the form: a remount (a tab switch) still offers only Reload audiences.
+    // A create still pending when the form goes (a tab switch) is held: the remounted form offers only Reload audiences.
+    create.mockReturnValue(new Subject<RedditRetargetingAudienceResult>());
+    sendCreate();
     fixture.destroy();
-    fixture = TestBed.createComponent(RedditRetargetingAudienceCreateComponent);
-    fixture.componentRef.setInput('projectSlug', 'tlf');
-    fixture.componentInstance.reloadRequested.subscribe(reload);
-    fixture.detectChanges();
+    mount();
     expect(query('reddit-retargeting-audience-create-open')).toBeNull();
+    expect(query('reddit-retargeting-audience-create-unconfirmed')).not.toBeNull();
+    call('onCreate');
+    expect(create).toHaveBeenCalledTimes(2);
 
-    query('reddit-retargeting-audience-create-reload')?.click();
+    // Only the read serving this project's requested reload lets it go: not a first read, another project or an older reload.
+    const older = reloadAndRead();
+    const requested = reloadAndRead();
+    guard.readSucceeded('tlf', 0);
+    guard.readSucceeded('cncf', requested);
+    guard.readSucceeded('tlf', older);
     fixture.detectChanges();
-    const reloadId = reload.mock.calls[0][0] as number;
-    // A reload that has not succeeded (loading or failed) keeps offering only Reload audiences.
     expect(query('reddit-retargeting-audience-create-reload')).not.toBeNull();
     expect(query('reddit-retargeting-audience-create-submit')).toBeNull();
 
-    TestBed.inject(RedditRetargetingAudienceCreateGuardService).readSucceeded('tlf', reloadId);
+    guard.readSucceeded('tlf', requested);
     fixture.detectChanges();
     expect(query('reddit-retargeting-audience-create')).toBeNull();
     expect(query('reddit-retargeting-audience-create-open')).not.toBeNull();
