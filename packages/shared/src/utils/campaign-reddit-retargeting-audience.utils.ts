@@ -278,8 +278,9 @@ export function redditCustomAudiencePickerMemory(
  * What a successful read of a project's audience list does to that project's create lock. Only the read serving the
  * reload the lock asked for counts, and only a reload requested after the create settled: a read started while the
  * create was still pending (or before Reload audiences was selected, or on a first read, project switch or remount,
- * which all read as reload `0`) could miss the audience. A complete read releases the lock; so does a truncated one that
- * lists an audience with the name sent. Otherwise a truncated read cannot prove the audience absent: `incomplete`.
+ * which all read as reload `0`) could miss the audience. A complete read releases the lock. A truncated read cannot prove
+ * the audience absent, even when it lists one with the same name (names are not unique), so it is `incomplete`: only the
+ * operator's "I've checked Reddit Ads" releases the lock then.
  */
 export function redditRetargetingAudienceCreateLockOutcome(
   lock: RedditRetargetingAudienceCreateLock | null,
@@ -287,9 +288,12 @@ export function redditRetargetingAudienceCreateLockOutcome(
 ): RedditRetargetingAudienceCreateLockOutcome {
   if (lock === null || lock.state === 'pending' || lock.settledAfterReload === null || lock.awaitedReload === null) return 'keep';
   if (read.reload !== lock.awaitedReload || read.reload <= lock.settledAfterReload) return 'keep';
-  if (!read.truncated) return 'release';
-  const name = lock.name.trim();
-  return read.audiences.some((audience) => audience.name.trim() === name) ? 'release' : 'incomplete';
+  return read.truncated ? 'incomplete' : 'release';
+}
+
+/** What the form says when it shows a create that settled while no form was mounted. */
+export function redditRetargetingAudienceCreatedNote(name: string): string {
+  return `Audience ${name.trim()} was created and added to the targeted audiences.`;
 }
 
 /** What the form says when the reloaded list was cut short and does not list the audience: check Reddit Ads first. */

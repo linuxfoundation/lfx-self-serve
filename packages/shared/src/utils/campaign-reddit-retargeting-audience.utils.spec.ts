@@ -26,6 +26,7 @@ import {
   redditRetargetingAudienceDraftCheck,
   redditRetargetingAudienceFromPayload,
   redditRetargetingAudienceOption,
+  redditRetargetingAudienceCreatedNote,
   redditRetargetingAudienceCreateLockOutcome,
   redditRetargetingAudienceListIncompleteMessage,
 } from './campaign-reddit-retargeting-audience.utils';
@@ -291,10 +292,14 @@ describe('redditRetargetingAudienceCreateLockOutcome', () => {
     ['an older reload', lock(), read(1), 'keep'],
     ['a reload requested before the create settled', lock({ awaitedReload: 2 }), read(2), 'keep'],
     ['a complete read of the requested reload', lock(), read(3), 'release'],
-    ['a truncated read that lists the name sent', lock(), read(3, true, ['Other', ' Site visitors ']), 'release'],
+    ['a truncated read, even one listing the name sent', lock(), read(3, true, ['Other', 'Site visitors']), 'incomplete'],
     ['a truncated read without it', lock(), read(3, true, ['Other']), 'incomplete'],
   ])('reads %s', (_name, held, listRead, outcome) => {
     expect(redditRetargetingAudienceCreateLockOutcome(held, listRead)).toBe(outcome);
+  });
+
+  it('names the audience created while no form was mounted', () => {
+    expect(redditRetargetingAudienceCreatedNote(' Site visitors ')).toBe('Audience Site visitors was created and added to the targeted audiences.');
   });
 
   it('names the audience to look for on Reddit Ads when the list is incomplete', () => {

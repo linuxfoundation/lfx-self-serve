@@ -15,6 +15,9 @@
   @if (capacityRefusal(); as full) {
     <p class="text-xs text-gray-500" data-testid="reddit-retargeting-audience-create-full">{{ full }}</p>
   }
+  @if (createdNote(); as note) {
+    <p role="status" class="text-xs text-gray-700" data-testid="reddit-retargeting-audience-create-created">{{ note }}</p>
+  }
 } @else {
   <div class="flex flex-col gap-3 rounded-md border border-gray-200 p-3" data-testid="reddit-retargeting-audience-create">
     <p class="text-xs text-gray-500">

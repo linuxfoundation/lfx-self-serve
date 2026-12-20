@@ -79,6 +79,15 @@ describe('RedditRetargetingAudienceCreateComponent', () => {
       call('onNameChange', 'Site visitors');
       call('onCreate');
     };
+    const createdAudience = vi.fn();
+    const remount = (): void => {
+      fixture.destroy();
+      fixture = TestBed.createComponent(RedditRetargetingAudienceCreateComponent);
+      fixture.componentRef.setInput('projectSlug', 'tlf');
+      fixture.componentInstance.reloadRequested.subscribe(reload);
+      fixture.componentInstance.created.subscribe(createdAudience);
+      fixture.detectChanges();
+    };
     const reloadAudiences = (): number => {
       query('reddit-retargeting-audience-create-reload')?.click();
       fixture.detectChanges();
@@ -100,11 +109,7 @@ describe('RedditRetargetingAudienceCreateComponent', () => {
     const pending = new Subject<RedditRetargetingAudienceResult>();
     create.mockReturnValue(pending);
     sendCreate();
-    fixture.destroy();
-    fixture = TestBed.createComponent(RedditRetargetingAudienceCreateComponent);
-    fixture.componentRef.setInput('projectSlug', 'tlf');
-    fixture.componentInstance.reloadRequested.subscribe(reload);
-    fixture.detectChanges();
+    remount();
     expect(query('reddit-retargeting-audience-create-pending')).not.toBeNull();
     call('onCreate');
     expect(create).toHaveBeenCalledTimes(2);
@@ -124,6 +129,29 @@ describe('RedditRetargetingAudienceCreateComponent', () => {
     fixture.detectChanges();
     expect(query('reddit-retargeting-audience-create-open')).not.toBeNull();
     expect(create).toHaveBeenCalledTimes(2);
+
+    // A create that succeeds while no form is mounted is shown once on the next mount: emitted so the picker adds its id,
+    // with a note, and nothing is sent again.
+    const lateSuccess = new Subject<RedditRetargetingAudienceResult>();
+    create.mockReturnValue(lateSuccess);
+    sendCreate();
+    fixture.destroy();
+    lateSuccess.next(CREATED);
+    remount();
+    expect(createdAudience).toHaveBeenCalledExactlyOnceWith(CREATED);
+    expect(query('reddit-retargeting-audience-create-created')?.textContent).toContain('Audience Site visitors was created');
+    expect(create).toHaveBeenCalledTimes(3);
+
+    // A definite refusal that lands while no form is mounted reopens the next form with its message.
+    const lateRefusal = new Subject<RedditRetargetingAudienceResult>();
+    create.mockReturnValue(lateRefusal);
+    sendCreate();
+    fixture.destroy();
+    lateRefusal.error(new HttpErrorResponse({ status: 400, error: { error: 'Reddit refused the pixel', code: 'VALIDATION_ERROR' } }));
+    remount();
+    expect(query('reddit-retargeting-audience-create-failed')).not.toBeNull();
+    expect(query('reddit-retargeting-audience-create-submit')).not.toBeNull();
+    expect(createdAudience).toHaveBeenCalledTimes(1);
   });
 
   it('holds Create audience with the reason while the targeted list is full', () => {

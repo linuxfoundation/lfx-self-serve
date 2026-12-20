@@ -117,7 +117,11 @@ export interface RedditCustomAudienceListRead {
 /** What a successful read does to a project's create lock: nothing, release it, or show that the list was incomplete. */
 export type RedditRetargetingAudienceCreateLockOutcome = 'keep' | 'release' | 'incomplete';
 
-/** How a create sent through the create guard ended (#7567): created, or definitely refused (nothing created, fix and send again). */
+/**
+ * How a create sent through the create guard ended (#7567): created, or definitely refused (nothing created, fix and send
+ * again). Kept for its project until a form for that project shows it, so one that settles while no form is mounted is
+ * not lost.
+ */
 export type RedditRetargetingAudienceCreateOutcome =
-  | { projectSlug: string; created: RedditRetargetingAudienceResult; refused: null }
-  | { projectSlug: string; created: null; refused: RedditRetargetingAudienceCreateFailure };
+  | { created: RedditRetargetingAudienceResult; refused: null }
+  | { created: null; refused: RedditRetargetingAudienceCreateFailure };

@@ -12,8 +12,6 @@ import type {
 import { redditRetargetingAudienceCreateFailure, redditRetargetingAudienceCreateLockOutcome } from '@lfx-one/shared/utils';
 import { isBffErrorEnvelope } from '@shared/utils/campaign-write-error.utils';
 import { extractFieldOrEnvelopeMessage } from '@shared/utils/http-error.utils';
-import { Observable, Subject } from 'rxjs';
-
 import { CampaignService } from './campaign.service';
 
 /**
@@ -24,18 +22,17 @@ import { CampaignService } from './campaign.service';
  *
  * Root-provided and keyed by project. A lock is `pending` while the create is in flight and `unconfirmed` once it settled
  * without an answer; it lets go only as `redditRetargetingAudienceCreateLockOutcome` decides (a successful read of a
- * reload requested after the create settled), or when the operator confirms on Reddit Ads that it is safe. A full-page
- * navigation tears the instance down.
+ * reload requested after the create settled), or when the operator confirms on Reddit Ads that it is safe. A create that
+ * was confirmed or definitely refused is kept as the project's outcome until a form for that project shows it (once), so
+ * one that settles while no form is mounted still selects the audience or shows the refusal; no create is sent while it
+ * waits. A full-page navigation tears the instance down.
  */
 @Injectable({ providedIn: 'root' })
 export class RedditRetargetingAudienceCreateGuardService {
   private readonly campaignService = inject(CampaignService);
   private readonly locks = signal<Readonly<Record<string, RedditRetargetingAudienceCreateLock>>>({});
-  private readonly outcomes = new Subject<RedditRetargetingAudienceCreateOutcome>();
+  private readonly outcomes = signal<Readonly<Record<string, RedditRetargetingAudienceCreateOutcome>>>({});
   private lastReloadId = 0;
-
-  /** Every settled create that was confirmed or definitely refused; a form shows the ones for its project. */
-  public readonly outcomes$: Observable<RedditRetargetingAudienceCreateOutcome> = this.outcomes.asObservable();
 
   /** The project's held create, or `null`; reactive when read inside a computed or template. */
   public lockFor(projectSlug: string): RedditRetargetingAudienceCreateLock | null {
@@ -43,14 +40,26 @@ export class RedditRetargetingAudienceCreateGuardService {
     return Object.prototype.hasOwnProperty.call(locks, projectSlug) ? locks[projectSlug] : null;
   }
 
-  /** Sends the create, holding the project as `pending` until it settles. Nothing is sent while the project is held. */
+  /** The project's settled create not yet shown by a form, or `null`; reactive. */
+  public outcomeFor(projectSlug: string): RedditRetargetingAudienceCreateOutcome | null {
+    const outcomes = this.outcomes();
+    return Object.prototype.hasOwnProperty.call(outcomes, projectSlug) ? outcomes[projectSlug] : null;
+  }
+
+  /** Hands the project's settled create to the form that shows it, once. */
+  public consumeOutcome(projectSlug: string): RedditRetargetingAudienceCreateOutcome | null {
+    const outcome = this.outcomeFor(projectSlug);
+    if (outcome !== null) this.outcomes.update((outcomes) => withoutKey(outcomes, projectSlug));
+    return outcome;
+  }
+
+  /** Sends the create, holding the project as `pending` until it settles. Nothing is sent while the project is held or a settled create waits to be shown. */
   public create(projectSlug: string, request: RedditRetargetingAudienceCreateRequest): void {
-    if (this.lockFor(projectSlug) !== null) return;
+    if (this.lockFor(projectSlug) !== null || this.outcomeFor(projectSlug) !== null) return;
     this.setLock(projectSlug, { state: 'pending', name: request.name, failure: null, settledAfterReload: null, awaitedReload: null, incompleteRead: false });
     this.campaignService.createRedditRetargetingAudience(projectSlug, request).subscribe({
       next: (audience) => {
-        this.release(projectSlug);
-        this.outcomes.next({ projectSlug, created: audience, refused: null });
+        this.settle(projectSlug, { created: audience, refused: null });
       },
       error: (err: unknown) => {
         console.error('Failed to create the Reddit retargeting audience:', err);
@@ -58,8 +67,7 @@ export class RedditRetargetingAudienceCreateGuardService {
         const envelope = err instanceof HttpErrorResponse && isBffErrorEnvelope(err.error);
         const failure = redditRetargetingAudienceCreateFailure(status, envelope, extractFieldOrEnvelopeMessage(err, '') || null);
         if (failure.state === 'failed') {
-          this.release(projectSlug);
-          this.outcomes.next({ projectSlug, created: null, refused: failure });
+          this.settle(projectSlug, { created: null, refused: failure });
           return;
         }
         const held = this.lockFor(projectSlug);
@@ -99,7 +107,17 @@ export class RedditRetargetingAudienceCreateGuardService {
     this.locks.update((locks) => ({ ...locks, [projectSlug]: lock }));
   }
 
-  private release(projectSlug: string): void {
-    this.locks.update((locks) => Object.fromEntries(Object.entries(locks).filter(([key]) => key !== projectSlug)));
+  /** Keeps a confirmed or refused create for its project's form, then lets the lock go. */
+  private settle(projectSlug: string, outcome: RedditRetargetingAudienceCreateOutcome): void {
+    this.outcomes.update((outcomes) => ({ ...outcomes, [projectSlug]: outcome }));
+    this.release(projectSlug);
   }
+
+  private release(projectSlug: string): void {
+    this.locks.update((locks) => withoutKey(locks, projectSlug));
+  }
+}
+
+function withoutKey<T>(record: Readonly<Record<string, T>>, key: string): Readonly<Record<string, T>> {
+  return Object.fromEntries(Object.entries(record).filter(([entry]) => entry !== key));
 }
