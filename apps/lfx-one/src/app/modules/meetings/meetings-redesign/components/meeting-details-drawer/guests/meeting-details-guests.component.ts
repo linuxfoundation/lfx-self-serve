@@ -544,7 +544,7 @@ export class MeetingDetailsGuestsComponent {
             // The shown date, as the drawer's RSVP section reads it; a series row without one shows answers for all dates.
             const occurrenceId = shownOccurrenceId ?? undefined;
             const allDatesOnly = rsvpEnabled && !!meeting.recurrence && !occurrenceId;
-            const registrants$ = this.meetingService.getMyMeetingRegistrants(meeting.id, rsvpEnabled, occurrenceId, false, allDatesOnly);
+            const registrants$ = this.context.guestRoster(meeting.id, rsvpEnabled, occurrenceId, allDatesOnly);
             rows$ = combineLatest([registrants$, this.confirmedRsvps$, this.removedSelf$]).pipe(
               map(([registrants, confirmed, removedSelf]) => {
                 // Acknowledged additions must not return if a later authoritative roster omits them.
