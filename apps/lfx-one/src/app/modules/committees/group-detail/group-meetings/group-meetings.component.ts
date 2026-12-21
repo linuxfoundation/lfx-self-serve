@@ -5,7 +5,7 @@ import { isPlatformBrowser } from '@angular/common';
 import { Component, computed, ElementRef, inject, Injector, input, PLATFORM_ID, Signal, signal, viewChild, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { GROUP_MEETING_TIME_OPTIONS, GROUP_MEETING_VIEWS, MEETING_TYPE_OPTIONS } from '@lfx-one/shared/constants';
-import { Committee, GroupListFilterChip, TimeFilter } from '@lfx-one/shared/interfaces';
+import { Committee, GroupListFilterChip, Meeting, TimeFilter } from '@lfx-one/shared/interfaces';
 import { FullCalendarComponent } from '@app/shared/components/fullcalendar/fullcalendar.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.component';
@@ -74,6 +74,10 @@ export class GroupMeetingsComponent extends CommitteeMeetingsComponent {
   protected readonly store = inject(MeetingsHomeStore);
   // The list reads the store, so v1's own past list never loads.
   public override readonly timeFilter: WritableSignal<TimeFilter> = signal<TimeFilter>('upcoming');
+  // The calendar draws the list's upcoming meetings, so a series with no saved dates shows on both.
+  public override readonly upcomingMeetings: Signal<Meeting[]> = computed(() => [
+    ...new Map(this.store.upcomingRows().map((row) => [row.meeting.id, row.meeting])).values(),
+  ]);
 
   protected readonly views = GROUP_MEETING_VIEWS;
   protected readonly timeOptions = GROUP_MEETING_TIME_OPTIONS;

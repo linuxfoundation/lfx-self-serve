@@ -5,7 +5,9 @@ import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { MEETINGS_HOME_DEFAULT_FILTERS } from '@lfx-one/shared/constants';
-import { Committee } from '@lfx-one/shared/interfaces';
+import { RecurrenceType } from '@lfx-one/shared/enums';
+import { Committee, Meeting } from '@lfx-one/shared/interfaces';
+import { expandMeetingOccurrences, isMeetingStillUpcoming } from '@lfx-one/shared/utils';
 import { CommitteeService } from '@services/committee.service';
 import { LensService } from '@services/lens.service';
 import { MeetingService } from '@services/meeting.service';
@@ -58,6 +60,7 @@ describe('GroupMeetingsComponent', () => {
       filters: signal(MEETINGS_HOME_DEFAULT_FILTERS),
       tabRows: signal([]),
       filteredRows: signal([]),
+      upcomingRows: signal([]),
       groups: signal([]),
       hasActiveQuery: signal(false),
       pastQueryPending: signal(false),
@@ -142,6 +145,29 @@ describe('GroupMeetingsComponent', () => {
     expect(query(fixture, 'group-meetings-calendar-loading')).toBeTruthy();
     expect(query(fixture, 'group-meetings-empty-upcoming')).toBeNull();
     expect(fixture.nativeElement.querySelector('input[type="search"]')).toBeNull();
+  });
+
+  it('draws a series with no saved dates on the calendar, and not a meeting that has ended', async () => {
+    const DAY_MS = 86_400_000;
+    const series = {
+      id: 'series',
+      title: 'Weekly sync',
+      start_time: new Date(Date.now() - 365 * DAY_MS).toISOString(),
+      duration: 30,
+      timezone: 'UTC',
+      recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1 },
+      occurrences: [],
+    } as unknown as Meeting;
+    const ended = { id: 'ended', title: 'Kickoff', start_time: new Date(Date.now() - 2 * DAY_MS).toISOString(), duration: 60 } as Meeting;
+    // v1's filter drops the series, which is the gap the list's rows close.
+    expect(isMeetingStillUpcoming(series)).toBe(false);
+
+    const fixture = await render({ upcomingRows: expandMeetingOccurrences([series, ended]) });
+    const events = fixture.componentInstance.calendarEvents();
+
+    expect(events.length).toBeGreaterThan(0);
+    expect(events.every((event) => event.extendedProps?.['meetingId'] === 'series')).toBe(true);
+    expect(events.some((event) => Date.parse(event.start as string) > Date.now())).toBe(true);
   });
 
   it('opens a past link on the store Past list without loading the v1 past list', async () => {
