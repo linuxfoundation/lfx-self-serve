@@ -44,6 +44,8 @@ export class LinkedInTargetingEditorComponent {
   public readonly idPrefix = input('linkedin-targeting-editor');
   /** Why ad segments are not offered here, or `null` to read and offer them: the reason shows where the segments would. */
   public readonly segmentsWithheld = input<string | null>(null);
+  /** Whether age ranges, genders and years of experience are offered (campaign-service#975): a create only, while on. */
+  public readonly extraFacets = input(false);
   public readonly draft = model.required<LinkedInTargetingDraft>();
 
   /** Bumped by a group's "Try again", so a failed segment read runs again. */
@@ -53,7 +55,7 @@ export class LinkedInTargetingEditorComponent {
 
   protected readonly maxClauses = LINKEDIN_TARGETING_LIMITS.clauses;
   protected readonly canAddClause = computed(() => linkedInTargetingCanAddClause(this.draft()));
-  protected readonly refusal = computed(() => linkedInTargetingDraftRefusal(this.draft()));
+  protected readonly refusal = computed(() => linkedInTargetingDraftRefusal(this.draft(), this.extraFacets()));
   /** Why the segments picked cannot go to this account: they were picked for another one (the tab holds Create on it). */
   protected readonly segmentsRefusal = computed(() => linkedInTargetingSegmentsAccountRefusal(this.draft(), this.segmentsOwner()));
   /** What the clauses include, which the exclusions do not offer. */

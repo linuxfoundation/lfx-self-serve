@@ -597,6 +597,7 @@ import {
   canSetLinkedInEngagement,
   canSetLinkedInLocationFacet,
   canSetLinkedInCreativeRotation,
+  canSetLinkedInExtraTargetingFacets,
   canSetLinkedInDocument,
   canSetLinkedInConversions,
   canSetLinkedInLeadGen,
@@ -1813,8 +1814,14 @@ export class CampaignController {
       }
       // LinkedIn custom targeting (#5764 rows 8–11): refused, never dropped, while this deployment cannot send it, and
       // held to campaign-service's rules against the same `employerExclusions` `buildLinkedInConfig` sends. See
-      // `linkedInTargetingRefusal`.
-      const linkedInTargetingRefused = linkedInTargetingRefusal(body?.linkedInConfig, canSetLinkedInTargeting(), getLinkedInConfig().employerExclusions);
+      // `linkedInTargetingRefusal`. Age ranges, genders and years of experience (campaign-service#975) are unknown facets
+      // while this deployment cannot send them.
+      const linkedInTargetingRefused = linkedInTargetingRefusal(
+        body?.linkedInConfig,
+        canSetLinkedInTargeting(),
+        getLinkedInConfig().employerExclusions,
+        canSetLinkedInExtraTargetingFacets()
+      );
       if (linkedInTargetingRefused !== null) {
         throw ServiceValidationError.forField(linkedInTargetingRefused.field, linkedInTargetingRefused.message, {
           operation: 'campaign_create',

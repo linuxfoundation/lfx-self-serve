@@ -8,8 +8,11 @@ import {
   LINKEDIN_AUDIENCES_LOADING_MESSAGE,
   LINKEDIN_AUDIENCES_RESTRICTED_MESSAGE,
   LINKEDIN_TARGETING_EDITOR_FACETS,
+  LINKEDIN_TARGETING_EXTRA_EDITOR_FACETS,
+  LINKEDIN_TARGETING_EXTRA_FACETS,
   LINKEDIN_TARGETING_FACETS,
   LINKEDIN_TARGETING_LIMITS,
+  LINKEDIN_TARGETING_NON_DISCRIMINATION_NOTICE,
   LINKEDIN_TARGETING_SEARCH_BUSY_MESSAGE,
   LINKEDIN_TARGETING_SEARCH_FAILED_MESSAGE,
   LINKEDIN_TARGETING_SEGMENTS_ACCOUNT_MESSAGE,
@@ -43,20 +46,50 @@ export function emptyLinkedInTargetingDraft(): LinkedInTargetingDraft {
   return { clauses: [{}], exclude: {}, segmentsAccountId: null };
 }
 
-/** How many distinct values `facet` takes in one list: employers have their own, larger cap. */
+/** Every facet the editor can hold, the create-only ones (campaign-service#975) included, so their picks show and store. */
+const ALL_EDITOR_FACETS: readonly LinkedInTargetingEditorFacetOption[] = [...LINKEDIN_TARGETING_EDITOR_FACETS, ...LINKEDIN_TARGETING_EXTRA_EDITOR_FACETS];
+
+/** The editor's facets in the order shown: the create-only ones (campaign-service#975) only when `extraFacets`. */
+export function linkedInTargetingEditorFacets(extraFacets = false): readonly LinkedInTargetingEditorFacetOption[] {
+  return extraFacets ? ALL_EDITOR_FACETS : LINKEDIN_TARGETING_EDITOR_FACETS;
+}
+
+/** Whether `facet` is one of the create-only facets (campaign-service#975). */
+function isExtraFacet(facet: LinkedInTargetingEditorFacet): facet is keyof typeof LINKEDIN_TARGETING_EXTRA_FACETS {
+  return Object.hasOwn(LINKEDIN_TARGETING_EXTRA_FACETS, facet);
+}
+
+/**
+ * The notice LinkedIn requires beside its demographic targeting (campaign-service#975) while `facet`, the one the
+ * picker shows, is one of the create-only facets; `null` for any other facet or none.
+ */
+export function linkedInTargetingExtraFacetNotice(facet: LinkedInTargetingEditorFacet | null | undefined): string | null {
+  return facet && isExtraFacet(facet) ? LINKEDIN_TARGETING_NON_DISCRIMINATION_NOTICE : null;
+}
+
+/**
+ * How many distinct values `facet` takes in one list: employers have their own, larger cap, and the create-only facets
+ * theirs (two years-of-experience values: a minimum and a maximum).
+ */
 export function linkedInTargetingFacetCap(facet: LinkedInTargetingEditorFacet): number {
+  if (isExtraFacet(facet)) return LINKEDIN_TARGETING_EXTRA_FACETS[facet].max;
   return facet === 'employers' ? LINKEDIN_TARGETING_LIMITS.employerValues : LINKEDIN_TARGETING_LIMITS.facetValues;
 }
 
 /**
- * The facets a clause (`include`) or the exclusions may add values to: the editor's facets, less the include-only ones
- * (`groups`, `interfaceLocales`) under `exclude`, and less any facet already at its cap.
+ * The facets a clause (`include`) or the exclusions may add values to: the editor's facets (the create-only ones only
+ * when `extraFacets`), less the include-only ones (`groups`, `interfaceLocales`, `ageRanges`, `genders`) under
+ * `exclude`, and less any facet already at its cap.
  */
-export function linkedInTargetingFacetsToAdd(placement: LinkedInTargetingPlacement, picks: LinkedInTargetingFacetPicks): LinkedInTargetingEditorFacetOption[] {
-  return LINKEDIN_TARGETING_EDITOR_FACETS.filter(
-    (facet) =>
-      !(placement === 'exclude' && LINKEDIN_TARGETING_FACETS[facet.key].includeOnly) && (picks[facet.key]?.length ?? 0) < linkedInTargetingFacetCap(facet.key)
-  );
+export function linkedInTargetingFacetsToAdd(
+  placement: LinkedInTargetingPlacement,
+  picks: LinkedInTargetingFacetPicks,
+  extraFacets = false
+): LinkedInTargetingEditorFacetOption[] {
+  return linkedInTargetingEditorFacets(extraFacets).filter((facet) => {
+    const includeOnly = isExtraFacet(facet.key) ? LINKEDIN_TARGETING_EXTRA_FACETS[facet.key].includeOnly : LINKEDIN_TARGETING_FACETS[facet.key].includeOnly;
+    return !(placement === 'exclude' && includeOnly) && (picks[facet.key]?.length ?? 0) < linkedInTargetingFacetCap(facet.key);
+  });
 }
 
 /** `picks` with `entity` added under `facet`: unchanged when its URN is already there or the facet is at its cap. */
@@ -98,7 +131,7 @@ export function linkedInTargetingStaticChoices(facet: LinkedInTargetingEditorFac
  */
 export function linkedInTargetingMergedPicks(...groups: LinkedInTargetingFacetPicks[]): LinkedInTargetingFacetPicks {
   const merged: LinkedInTargetingFacetPicks = {};
-  for (const { key } of LINKEDIN_TARGETING_EDITOR_FACETS) {
+  for (const { key } of ALL_EDITOR_FACETS) {
     const picks = groups.flatMap((group) => group[key] ?? []);
     if (picks.length > 0) merged[key] = picks;
   }
@@ -251,11 +284,21 @@ export function linkedInTargetingCanAddClause(draft: LinkedInTargetingDraft): bo
   return draft.clauses.length < LINKEDIN_TARGETING_LIMITS.clauses;
 }
 
-/** The picks as campaign-service facets (URN lists), empty facets dropped. */
+/** The number a `urn:li:yearsOfExperience:<n>` value names. */
+function yearsOf(urn: string): number {
+  return Number(urn.slice(urn.lastIndexOf(':') + 1));
+}
+
+/**
+ * The picks as campaign-service facets (URN lists), empty facets dropped. Years of experience (campaign-service#975) go
+ * out lowest first, since LinkedIn reads the pair as a lower and an upper limit, whatever order they were picked in.
+ */
 function facetUrns(picks: LinkedInTargetingFacetPicks): Record<string, string[]> {
   const out: Record<string, string[]> = {};
   for (const [facet, values] of Object.entries(picks)) {
-    if (Array.isArray(values) && values.length > 0) out[facet] = values.map((value) => value.urn);
+    if (!Array.isArray(values) || values.length === 0) continue;
+    const urns = values.map((value) => value.urn);
+    out[facet] = facet === 'yearsOfExperienceRanges' ? urns.sort((a, b) => yearsOf(a) - yearsOf(b)) : urns;
   }
   return out;
 }
@@ -274,12 +317,13 @@ export function linkedInTargetingForCreate(draft: LinkedInTargetingDraft): Linke
 /**
  * Why `draft` cannot be sent, or `null`: the create route's own check (`linkedInTargetingRefusal`) on what
  * {@link linkedInTargetingForCreate} sends, so the tab holds Create on exactly what the BFF would refuse. The
- * deployment's employer exclusions are not known here; the BFF still checks them.
+ * deployment's employer exclusions are not known here; the BFF still checks them. `extraFacets` accepts the create-only
+ * facets (campaign-service#975); without it a draft holding one is held, never sent.
  */
-export function linkedInTargetingDraftRefusal(draft: LinkedInTargetingDraft): string | null {
+export function linkedInTargetingDraftRefusal(draft: LinkedInTargetingDraft, extraFacets = false): string | null {
   const targeting = linkedInTargetingForCreate(draft);
   if (targeting === null) return NO_CLAUSE_MESSAGE;
-  return linkedInTargetingRefusal({ targeting }, true, [])?.message ?? null;
+  return linkedInTargetingRefusal({ targeting }, true, [], extraFacets)?.message ?? null;
 }
 
 function plainRecord(value: unknown): Record<string, unknown> | null {
@@ -290,7 +334,7 @@ function plainRecord(value: unknown): Record<string, unknown> | null {
 function storedPicks(raw: unknown): LinkedInTargetingFacetPicks {
   const record = plainRecord(raw);
   const out: LinkedInTargetingFacetPicks = {};
-  for (const { key } of LINKEDIN_TARGETING_EDITOR_FACETS) {
+  for (const { key } of ALL_EDITOR_FACETS) {
     const values = record?.[key];
     if (!Array.isArray(values)) continue;
     const kept = values

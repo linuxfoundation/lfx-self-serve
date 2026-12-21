@@ -16,6 +16,7 @@
         [unavailable]="draft().exclude"
         [picks]="clause"
         [segments]="audiences()"
+        [extraFacets]="extraFacets()"
         (segmentsRetry)="retryAudiences()"
         (picksChange)="onClauseChange(i, $event)" />
       <lfx-button
@@ -52,6 +53,7 @@
       [unavailable]="included()"
       [picks]="draft().exclude"
       [segments]="audiences()"
+      [extraFacets]="extraFacets()"
       (segmentsRetry)="retryAudiences()"
       (picksChange)="onExcludeChange($event)" />
   </fieldset>

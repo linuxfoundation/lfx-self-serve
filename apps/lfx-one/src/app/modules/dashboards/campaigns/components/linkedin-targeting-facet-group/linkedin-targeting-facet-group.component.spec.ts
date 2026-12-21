@@ -3,7 +3,11 @@
 
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { LINKEDIN_TARGETING_SEARCH_BUSY_MESSAGE, LINKEDIN_TARGETING_SEARCH_DEBOUNCE_MS } from '@lfx-one/shared/constants';
+import {
+  LINKEDIN_TARGETING_NON_DISCRIMINATION_NOTICE,
+  LINKEDIN_TARGETING_SEARCH_BUSY_MESSAGE,
+  LINKEDIN_TARGETING_SEARCH_DEBOUNCE_MS,
+} from '@lfx-one/shared/constants';
 import { CampaignService } from '@services/campaign.service';
 import { throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -42,5 +46,20 @@ describe('LinkedInTargetingFacetGroupComponent', () => {
 
     expect(fixture.nativeElement.querySelector('[data-testid="group-search-error"]')?.textContent).toContain(LINKEDIN_TARGETING_SEARCH_BUSY_MESSAGE);
     expect(console.error).toHaveBeenCalledWith(expect.any(String), 503);
+  });
+
+  it('offers the age range list, with the non-discrimination notice, only with extraFacets (campaign-service#975)', () => {
+    const ageSelect = (): Element | null => fixture.nativeElement.querySelector('[data-testid="group-static"]');
+    const notice = (): Element | null => fixture.nativeElement.querySelector('[data-testid="group-non-discrimination-notice"]');
+    call('onFacetChange', 'ageRanges');
+    fixture.detectChanges();
+    expect(ageSelect()).toBeNull();
+    expect(notice()).toBeNull();
+
+    fixture.componentRef.setInput('extraFacets', true);
+    call('onFacetChange', 'ageRanges');
+    fixture.detectChanges();
+    expect(ageSelect()).not.toBeNull();
+    expect(notice()?.textContent).toContain(LINKEDIN_TARGETING_NON_DISCRIMINATION_NOTICE);
   });
 });

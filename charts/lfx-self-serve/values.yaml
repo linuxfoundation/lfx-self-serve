@@ -1262,6 +1262,17 @@ environment:
   LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_CREATIVE_ROTATION:
     value:
 
+  # LinkedIn age, gender and years-of-experience targeting (linuxfoundation/lfx-v2-campaign-service#975): accepts
+  # `ageRanges`, `genders` and `yearsOfExperienceRanges` in a create's `linkedInConfig.targeting`, offered as fixed lists
+  # in the Implement tab's custom targeting. The live targeting update never carries them.
+  #
+  # A CAPABILITY flag of the Bidding kind: REQUIRES a campaign-service release carrying #975 DEPLOYED with
+  # `LINKEDIN_ADS_EXTRA_TARGETING_FACETS_ENABLED` on, and the create pipeline on. Off (the default), the create route
+  # refuses the facets with a 400, never dropping them. Fields only, so turning it back off strands nothing. Order: set
+  # campaign-service's flag, THEN this. Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_EXTRA_TARGETING_FACETS:
+    value:
+
   # LinkedIn Website visits with a manual CPC bid (linuxfoundation/lfx-v2-campaign-service#676): accepts
   # `linkedInConfig.objective: "traffic"` with a manual `bidding`, created as WEBSITE_VISIT with costType CPC,
   # optimizationTargetType NONE and the bid as unitCost. An omitted objective with a manual bid is still Website

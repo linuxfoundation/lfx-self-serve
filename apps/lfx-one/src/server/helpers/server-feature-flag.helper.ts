@@ -1006,6 +1006,19 @@ export enum ServerFeatureFlag {
   CampaignServiceLinkedInCreativeRotation = 'LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_CREATIVE_ROTATION',
 
   /**
+   * LinkedIn age, gender and years-of-experience targeting at create (linuxfoundation/lfx-v2-campaign-service#975):
+   * accept `ageRanges`, `genders` and `yearsOfExperienceRanges` in `linkedInConfig.targeting`, offered as fixed lists in
+   * the Implement tab's custom targeting.
+   *
+   * A CAPABILITY flag of the Bidding kind: REQUIRES a campaign-service release carrying #975 DEPLOYED with
+   * `LINKEDIN_ADS_EXTRA_TARGETING_FACETS_ENABLED` on, since campaign-service refuses the facets with a 400 otherwise, and is
+   * only meaningful on the campaign-service create path (`cutoverOwnsCreate`). Off (the default), the create route refuses
+   * the facets with a 400, never dropping them. The live targeting update never carries them. Request fields only, so
+   * flipping it back strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceLinkedInExtraTargetingFacets = 'LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_EXTRA_TARGETING_FACETS',
+
+  /**
    * LinkedIn Website visits with a manual CPC bid (linuxfoundation/lfx-v2-campaign-service#676): accept
    * `linkedInConfig.objective: "traffic"` with a manual `bidding`, which campaign-service creates as `WEBSITE_VISIT` with
    * `costType` CPC, `optimizationTargetType` NONE and the bid as `unitCost`.

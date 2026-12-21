@@ -1513,6 +1513,16 @@ export function canSetLinkedInCreativeRotation(): boolean {
 }
 
 /**
+ * Whether a LinkedIn create's `targeting` may name `ageRanges`, `genders` and `yearsOfExperienceRanges`
+ * (campaign-service#975). Needs the campaign-service create path (`cutoverOwnsCreate`), since custom targeting does,
+ * AND `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_EXTRA_TARGETING_FACETS`, which follows campaign-service's own
+ * `LINKEDIN_ADS_EXTRA_TARGETING_FACETS_ENABLED`: campaign-service refuses the facets while that is off.
+ */
+export function canSetLinkedInExtraTargetingFacets(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceLinkedInExtraTargetingFacets);
+}
+
+/**
  * Whether a live LinkedIn campaign's end date may be changed from the Optimize tab (LinkedIn brief row L20, #7462):
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE`, which follows campaign-service's own
  * `LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED`. No create-path condition: the lever addresses a campaign-service row by UUID.
@@ -1991,6 +2001,7 @@ export class CampaignServiceClient {
         linkedInEngagementEnabled: canSetLinkedInEngagement(),
         linkedInLocationFacetEnabled: canSetLinkedInLocationFacet(),
         linkedInCreativeRotationEnabled: canSetLinkedInCreativeRotation(),
+        linkedInExtraTargetingFacetsEnabled: canSetLinkedInExtraTargetingFacets(),
         linkedInScheduleUpdateEnabled: canUpdateLinkedInSchedule(),
         redditScheduleUpdateEnabled: canUpdateRedditSchedule(),
         googleScheduleUpdateEnabled: canUpdateGoogleSchedule(),
@@ -2145,6 +2156,7 @@ export class CampaignServiceClient {
       linkedInEngagementEnabled: canSetLinkedInEngagement(),
       linkedInLocationFacetEnabled: canSetLinkedInLocationFacet(),
       linkedInCreativeRotationEnabled: canSetLinkedInCreativeRotation(),
+      linkedInExtraTargetingFacetsEnabled: canSetLinkedInExtraTargetingFacets(),
       linkedInScheduleUpdateEnabled: canUpdateLinkedInSchedule(),
       redditScheduleUpdateEnabled: canUpdateRedditSchedule(),
       googleScheduleUpdateEnabled: canUpdateGoogleSchedule(),

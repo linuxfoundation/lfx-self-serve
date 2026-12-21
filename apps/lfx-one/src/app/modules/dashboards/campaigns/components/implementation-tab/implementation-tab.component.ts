@@ -1818,6 +1818,12 @@ export class ImplementationTabComponent implements OnInit {
    */
   public readonly linkedInCreativeRotationEnabled = input<boolean | null>(null);
 
+  /**
+   * Whether a LinkedIn create's custom targeting offers age ranges, genders and years of experience
+   * (`CampaignListResult.linkedInExtraTargetingFacetsEnabled`, linuxfoundation/lfx-v2-campaign-service#975).
+   */
+  public readonly linkedInExtraTargetingFacetsEnabled = input<boolean | null>(null);
+
   /** The calls to action the variant editor offers. */
   protected readonly linkedInCallToActionOptions = LINKEDIN_CALL_TO_ACTION_OPTIONS;
   /** The location search's shortest query, so the picker opens only once a search can run. */
@@ -12532,7 +12538,10 @@ export class ImplementationTabComponent implements OnInit {
    */
   private linkedInCustomTargetingRefusalNow(): string | null {
     const draft = this.linkedInTargetingDraft();
-    return linkedInTargetingSegmentsAccountRefusal(draft, this.linkedInSegmentsOwner()) ?? linkedInTargetingDraftRefusal(draft);
+    return (
+      linkedInTargetingSegmentsAccountRefusal(draft, this.linkedInSegmentsOwner()) ??
+      linkedInTargetingDraftRefusal(draft, this.linkedInExtraTargetingFacetsEnabled() === true)
+    );
   }
 
   /** The account fields a create sends (#5809); see `linkedInAccountFields`. */

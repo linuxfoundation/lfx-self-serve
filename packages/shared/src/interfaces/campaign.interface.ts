@@ -3840,8 +3840,17 @@ export interface LinkedInTargeting {
  */
 export type LinkedInTargetingEditorFacet = LinkedInTargetingSearchFacet | LinkedInTargetingStaticFacet | LinkedInTargetingSegmentFacet;
 
-/** A facet whose values are a fixed list rather than a search: seniorities, job functions, company sizes and interface languages. */
-export type LinkedInTargetingStaticFacet = 'seniorities' | 'jobFunctions' | 'staffCountRanges' | 'interfaceLocales';
+/**
+ * A create-only fixed-list facet (campaign-service#975): age ranges, genders and years of experience. Offered only while
+ * `linkedInExtraTargetingFacetsEnabled`; the live targeting update never carries them.
+ */
+export type LinkedInTargetingExtraFacet = 'ageRanges' | 'genders' | 'yearsOfExperienceRanges';
+
+/**
+ * A facet whose values are a fixed list rather than a search: seniorities, job functions, company sizes, interface
+ * languages, and the create-only extra facets.
+ */
+export type LinkedInTargetingStaticFacet = 'seniorities' | 'jobFunctions' | 'staffCountRanges' | 'interfaceLocales' | LinkedInTargetingExtraFacet;
 
 /** A facet whose values are ad segments (`urn:li:adSegment:<id>`) from `GET /api/campaigns/linkedin/audiences`. */
 export type LinkedInTargetingSegmentFacet = 'audienceMatchingSegments' | 'dynamicSegments';
@@ -11906,6 +11915,13 @@ export interface CampaignListResult {
    * reads as unanswered.
    */
   linkedInCreativeRotationEnabled?: boolean;
+  /**
+   * Whether a LinkedIn create's custom targeting may name age ranges, genders and years of experience
+   * (campaign-service#975). Needs the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_EXTRA_TARGETING_FACETS`, which follows campaign-service's own
+   * `LINKEDIN_ADS_EXTRA_TARGETING_FACETS_ENABLED`. Optional, so a BFF that predates it reads as unanswered.
+   */
+  linkedInExtraTargetingFacetsEnabled?: boolean;
   /**
    * Whether LinkedIn rows on the Optimize tab offer **Change end date** (LinkedIn brief row L20, #7462):
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE`, which follows campaign-service's own
