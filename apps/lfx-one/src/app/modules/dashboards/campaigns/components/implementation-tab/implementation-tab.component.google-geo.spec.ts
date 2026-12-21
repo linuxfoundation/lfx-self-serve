@@ -796,8 +796,16 @@ describe('ImplementationTabComponent google total budget', () => {
     expect(c['googleTargetingPayload']()).not.toHaveProperty('googleLifetimeBudget');
     expect(query('implementation-google-lifetime-budget-held')?.textContent).toContain('not available on this deployment');
     expect(c['createBlockedReason']()).toBe('Google Ads: resolve the total budget notice.');
+    // Still read as a total while held, until switched back.
+    expect(query('implementation-budget')?.closest('div')?.querySelector('label')?.textContent).toContain('Total Budget');
     c['onGoogleLifetimeBudgetChange'](false);
     expect(c['createBlockedReason']() ?? '').not.toContain('total budget');
+
+    // A switch the flight cannot convert clears the amount rather than reading it under the other period.
+    c['campaignForm'].patchValue({ budgetUsd: 3000, endDate: '' });
+    c['onGoogleLifetimeBudgetChange'](true);
+    expect(c['campaignForm'].controls.budgetUsd.value).toBeNull();
+    c['onGoogleLifetimeBudgetChange'](false);
 
     // A draft holding a total brings it back.
     fixture.componentRef.setInput('googleTotalBudgetEnabled', true);

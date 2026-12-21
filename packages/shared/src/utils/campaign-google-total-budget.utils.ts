@@ -1,6 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import {
+  GOOGLE_CHANNELS_WITH_TOTAL_BUDGET,
+  GOOGLE_TOTAL_BUDGET_MAX_DAYS,
+  GOOGLE_TOTAL_BUDGET_MAX_DAYS_DEMAND_GEN,
+  GOOGLE_TOTAL_BUDGET_MIN_DAYS,
+} from '../constants/campaign-google-total-budget.constants';
 import { GOOGLE_CAMPAIGN_CHANNEL_LABELS } from '../constants/campaign.constants';
 import type { GoogleCampaignChannel } from '../interfaces/campaign.interface';
 import { campaignFlightDays } from './campaign.utils';
@@ -12,14 +18,6 @@ import { campaignFlightDays } from './campaign.utils';
 // average daily amount. campaign-service's preflight (`validateTotalBudget`) refuses it on any other channel, without
 // both dates, or for a flight outside its day range; these rules mirror it so a refusal is named before a create.
 // ---------------------------------------------------------------------------
-
-/** The Google channels that take a total budget. campaign-service refuses one on Display and Video. */
-export const GOOGLE_CHANNELS_WITH_TOTAL_BUDGET = ['search', 'performance-max', 'demand-gen'] as const;
-
-/** campaign-service's flight bounds for a total budget, start and end days both counted. Demand Gen runs up to a year. */
-export const GOOGLE_TOTAL_BUDGET_MIN_DAYS = 3;
-export const GOOGLE_TOTAL_BUDGET_MAX_DAYS = 90;
-export const GOOGLE_TOTAL_BUDGET_MAX_DAYS_DEMAND_GEN = 365;
 
 /** Whether `channel` takes a total budget ({@link GOOGLE_CHANNELS_WITH_TOTAL_BUDGET}). */
 export function googleChannelTakesTotalBudget(channel: unknown): boolean {
@@ -86,7 +84,8 @@ export function googleTotalBudgetHeldMessage(lifetime: boolean, enabled: boolean
  * never sends the same figure under the other period: a total of 3000 kept as a daily budget would spend 3000 every
  * day. Daily to total multiplies by the flight's days (both ends counted, as campaign-service counts them); total to
  * daily divides and rounds down to the cent, so the daily budget never spends more than the total. `null` when the
- * amount is not a positive number or the flight is not a valid date range: the caller then leaves the amount as typed.
+ * amount is not a positive number or the flight is not a valid date range: the caller then clears the amount, so the
+ * operator enters it again for the new period rather than the same figure being read as the other one.
  */
 export function googleBudgetForPeriod(amount: unknown, toTotal: boolean, startDate: unknown, endDate: unknown): number | null {
   const value = typeof amount === 'string' && amount.trim() !== '' ? Number(amount) : amount;

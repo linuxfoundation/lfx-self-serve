@@ -4075,7 +4075,7 @@ export class ImplementationTabComponent implements OnInit {
     void this.campaignFormRevision();
     return this.googleTotalBudgetEnabled() === true && !this.googleMultiChannelCreate() && googleChannelTakesTotalBudget(this.googleBiddingChannel());
   });
-  /** Whether a total budget is chosen and will be sent, so the budget field reads as a total. */
+  /** Whether a total budget is chosen and will be sent. The field, hints and overview read `googleLifetimeBudget`, also while held. */
   protected readonly googleTotalBudgetInEffect = computed(() => this.googleLifetimeBudget() && this.googleTotalBudgetAvailable());
   /** Why a chosen total budget cannot be sent, or `''`. */
   protected readonly googleTotalBudgetHeldWarning = computed(
@@ -6519,8 +6519,8 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleBudgetOverPlan: Signal<boolean> = computed(() => {
     const flight = this.googleBudgetFlight();
     const planned = this.googleBriefTotalBudget();
-    // A total budget (#7574) is the flight's spend itself.
-    const spend = this.googleTotalBudgetInEffect() ? Number(this.googleBudgetInputs().daily) : (flight?.total ?? null);
+    // A total budget (#7574) is the flight's spend itself, also while held: the amount stays a total until switched.
+    const spend = this.googleLifetimeBudget() ? Number(this.googleBudgetInputs().daily) : (flight?.total ?? null);
     return spend !== null && planned !== null && spend > planned;
   });
   /**
@@ -9386,7 +9386,9 @@ export class ImplementationTabComponent implements OnInit {
     if (on === this.googleLifetimeBudget()) return;
     const { budgetUsd, startDate, endDate } = this.campaignForm.controls;
     const converted = googleBudgetForPeriod(budgetUsd.value, on, startDate.value, endDate.value);
-    if (converted !== null) budgetUsd.setValue(converted);
+    // Not convertible (no valid flight, or no amount): cleared, so a total of 3000 is never kept as 3000 a day once
+    // the dates are fixed. The field then asks for an amount for the new period. Nullable at runtime, as an emptied input is.
+    budgetUsd.setValue(converted ?? (null as unknown as number));
     this.googleLifetimeBudget.set(on);
     this.emitDraft();
   }
@@ -14747,7 +14749,7 @@ export class ImplementationTabComponent implements OnInit {
         // so the row adds up what is sent rather than the entered total.
         const split = this.googleChannelSplit();
         const sent = split !== null && split.error === null ? Math.round(split.shares.reduce((sum, share) => sum + share.budgetUsd, 0) * 100) / 100 : daily;
-        channels.push({ platform: 'google-ads', amount: sent, period: this.googleTotalBudgetInEffect() ? 'lifetime' : 'daily' });
+        channels.push({ platform: 'google-ads', amount: sent, period: this.googleLifetimeBudget() ? 'lifetime' : 'daily' });
       }
       if (this.showLinkedInSection()) {
         channels.push({ platform: 'linkedin-ads', amount: this.linkedInBudgetUsd(), period: this.linkedInLifetimeBudget() ? 'lifetime' : 'daily' });
