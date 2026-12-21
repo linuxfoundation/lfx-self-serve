@@ -1,13 +1,10 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { CDP_VIEW_OUTCOME_LOCALS_KEY, ORG_LENS_DEFAULT_TIME_RANGE } from '@lfx-one/shared/constants';
+import { CDP_VIEW_OUTCOME_LOCALS_KEY } from '@lfx-one/shared/constants';
 import type { CdpCompanyErrorBody, CdpCompanyServiceResult } from '@lfx-one/shared/interfaces';
-import { hasOrgTrainingFilter, orgTrainingStatsQuery, parseOrgTrainingViewState } from '@lfx-one/shared/utils';
 import type { NextFunction, Request, Response } from 'express';
 
-import { ServiceValidationError } from '../errors';
-import { getStringQueryParam } from '../helpers/validation.helper';
 import { cdpOverviewCompanyOf } from '../middleware/require-cdp-overview.middleware';
 import { CdpOverviewService } from '../services/cdp-overview.service';
 import { logger } from '../services/logger.service';
@@ -81,23 +78,6 @@ export class CdpOverviewController {
       const company = cdpOverviewCompanyOf(res);
       const result = await this.service.getFoundationsAndProjects(req, company.cdpId, company.name);
       logger.success(req, operation, startTime, { outcome: result.outcome, row_count: result.ok ? result.value.rows.length : 0 });
-      sendResult(res, result);
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  // GET /api/orgs/{CDP id}/lens/training/stats: the Training page's default state only (Past 2 years, no filter).
-  public async trainingStats(req: Request, res: Response, next: NextFunction): Promise<void> {
-    const operation = 'get_cdp_overview_training_stats';
-    const startTime = logger.startOperation(req, operation);
-    try {
-      const query = orgTrainingStatsQuery(parseOrgTrainingViewState((param) => getStringQueryParam(req, param)));
-      if (query.range !== ORG_LENS_DEFAULT_TIME_RANGE || hasOrgTrainingFilter(query)) {
-        throw ServiceValidationError.forField('range', 'Only the default range without filters is available for this company', { operation });
-      }
-      const result = await this.service.getTrainingStats(cdpOverviewCompanyOf(res).cdpId);
-      logger.success(req, operation, startTime, { outcome: result.outcome });
       sendResult(res, result);
     } catch (error) {
       next(error);

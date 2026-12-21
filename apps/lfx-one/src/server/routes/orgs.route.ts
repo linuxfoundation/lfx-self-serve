@@ -181,10 +181,7 @@ function buildOrgsRouter(): Router {
   // The Overview tile, the People → Trainees cards and the Training & Certification page share this read.
   router.get(
     '/:orgUid/lens/training/stats',
-    cdpTrainingStatsByOrgUidParam(
-      (req, res, next) => cdpOverviewController.trainingStats(req, res, next),
-      (req, res, next) => cdpTrainingController.getStats(req, res, next)
-    )
+    cdpTrainingStatsByOrgUidParam((req, res, next) => cdpTrainingController.getStats(req, res, next))
   );
   router.get(
     '/:orgUid/lens/training/filter-options',

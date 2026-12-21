@@ -1,8 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { CDP_COMPANY_ERROR_CODES, ORG_LENS_DEFAULT_TIME_RANGE, ORG_LENS_MEMBERSHIP_NO_LINKED_ACCOUNT, VALKEY_CACHE } from '@lfx-one/shared/constants';
-import { orgTrainingCompletionRatePct } from '@lfx-one/shared/utils';
+import { CDP_COMPANY_ERROR_CODES, ORG_LENS_MEMBERSHIP_NO_LINKED_ACCOUNT, VALKEY_CACHE } from '@lfx-one/shared/constants';
 
 import type {
   CdpCompanyServiceResult,
@@ -13,18 +12,15 @@ import type {
   CdpOverviewFoundationsCacheEntry,
   CdpOverviewMaintainerRolesMonthlyRow,
   CdpOverviewMaintainerRolesRow,
-  CdpOverviewTrainingStatsRow,
   OrgFoundationCoverageResponse,
   OrgInvolvementContributorsMonthlyResponse,
   OrgInvolvementEventAttendanceMonthlyResponse,
   OrgInvolvementMaintainersMonthlyResponse,
   OrgLensFoundationsAndProjectsResponse,
   OrgLensFoundationsRawRow,
-  OrgTrainingStats,
 } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 
-import { toIsoTimestamp } from '../helpers/date-format.helper';
 import { emptyOrgLensFoundationsResponse, shapeOrgLensFoundationsResponse } from '../helpers/org-lens-foundations-shape.helper';
 import { isMissingObjectError } from '../helpers/snowflake-error.helper';
 import { resolveLfxOnePlatinumSchema } from '../helpers/snowflake-schema.helper';
@@ -130,44 +126,6 @@ export class CdpOverviewService {
       speakersMonthlyData: rows.map((row) => Number(row.SPEAKERS ?? 0)),
       monthlyLabels: rows.map((row) => formatMonthLabel(row.MONTH_START_DATE)),
     };
-  }
-
-  /**
-   * Training stats for the Training page's default range (Past 2 years, no filter), the only state the Overview reads.
-   * A company has no people list and no training roster, so those figures are `null`. A table not built yet, or a
-   * failed read, answers 503 `SECTION_COULD_NOT_LOAD`, and the Education tiles show their dash.
-   */
-  public async getTrainingStats(cdpId: string): Promise<CdpCompanyServiceResult<OrgTrainingStats>> {
-    const rows = await this.cachedRows<CdpOverviewTrainingStatsRow>(
-      cdpId,
-      'training-stats',
-      'CDP_OVERVIEW_TRAINING_STATS',
-      'people_with_training_activity, courses_taken, certifications, certified_people, trainings_completed, people_in_training, as_of_ts',
-      'LIMIT 1'
-    );
-    if (rows === null) {
-      return { ok: false, status: 503, code: CDP_COMPANY_ERROR_CODES.SECTION_COULD_NOT_LOAD, outcome: 'could_not_load' };
-    }
-    const row = rows[0];
-    const coursesTaken = Number(row?.COURSES_TAKEN ?? 0);
-    const certifications = Number(row?.CERTIFICATIONS ?? 0);
-    const trainingsCompleted = Number(row?.TRAININGS_COMPLETED ?? 0);
-    const stats: OrgTrainingStats = {
-      range: ORG_LENS_DEFAULT_TIME_RANGE,
-      asOf: toIsoTimestamp(row?.AS_OF_TS ?? null),
-      rosterMembers: null,
-      rosterMembersAsOf: null,
-      peopleWithTrainingActivity: Number(row?.PEOPLE_WITH_TRAINING_ACTIVITY ?? 0),
-      learnersOutsidePeopleList: null,
-      coursesTaken,
-      certifications,
-      certifiedPeople: Number(row?.CERTIFIED_PEOPLE ?? 0),
-      trainingsCompleted,
-      completionRatePct: orgTrainingCompletionRatePct({ coursesTaken, certifications, trainingsCompleted }),
-      coursesInProgress: coursesTaken - certifications - trainingsCompleted,
-      peopleInTraining: Number(row?.PEOPLE_IN_TRAINING ?? 0),
-    };
-    return { ok: true, value: stats, outcome: 'ok' };
   }
 
   /**

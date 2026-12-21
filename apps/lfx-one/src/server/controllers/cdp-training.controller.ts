@@ -16,7 +16,7 @@ import { OrgLensTrainingService } from '../services/org-lens-training.service';
 
 /**
  * The training reads of a CDP company (lfx-self-serve#2092, #6614): the CDP branch of `/api/orgs/:orgUid/lens/training/*`
- * for the People → Trainees tab and the Training & Certification page, which read the same training pairs. It runs behind
+ * for the Overview, the People → Trainees tab and the Training & Certification page, which read the same training pairs. It runs behind
  * the CDP key resolver, so the caller is LF staff outside a "view as" session and the company a listed CDP company, and
  * answers each account read's response shape from the CDP training tables. No small-group floor applies, and the group
  * drawer names people without a title. A failed read, a CDP table not built yet included, answers 503

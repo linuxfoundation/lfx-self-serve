@@ -143,15 +143,11 @@ function cdpTrainingView(req: Request): Extract<CdpAccountPageKey, 'people' | 't
 
 /**
  * The resolver for `/api/orgs/:orgUid/lens/training/stats`, read by the Overview tile, the People → Trainees cards and the
- * Training & Certification page: the two pages ask for the people-list view (`?view=people`, `?view=training`), anything
- * else is the Overview's read.
+ * Training & Certification page. All three answer the same figures from one handler; the view (`?view=people`,
+ * `?view=training`, else the Overview) only names the page for the view log.
  */
-export function cdpTrainingStatsByOrgUidParam(overview: RequestHandler, page: RequestHandler): RequestHandler {
-  return cdpKeyGate(
-    (req) => req.params['orgUid'],
-    cdpTrainingView,
-    (req, res, next) => (cdpTrainingView(req) === 'overview' ? overview : page)(req, res, next)
-  );
+export function cdpTrainingStatsByOrgUidParam(handler: RequestHandler): RequestHandler {
+  return cdpKeyGate((req) => req.params['orgUid'], cdpTrainingView, handler);
 }
 
 /** The resolver for the other `/api/orgs/:orgUid/lens/training/*` reads: People → Trainees asks with `?view=people`, the Training & Certification page without. */

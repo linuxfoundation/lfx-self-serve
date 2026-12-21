@@ -12,7 +12,6 @@ import {
   BASE_BAR_CHART_OPTIONS,
   BASE_LINE_CHART_OPTIONS,
   CDP_COMPANY_ROUTE_PREFIX,
-  CDP_OVERVIEW_TRAINING_TOOLTIPS,
   DEFAULT_ORG_EVENTS_PARTICIPATION,
   lfxColors,
   ORG_INVOLVEMENT_METRICS,
@@ -243,7 +242,7 @@ export class OrgOverviewInvolvementComponent {
 
   /**
    * The 24-month trend behind the three Education charts, over the same pairs as the headline. Null while loading, when the
-   * read fails, and for a CDP company (its training figures are one precomputed row with no monthly data): the cards then hide the chart.
+   * read fails, and for a CDP company (the monthly read is account-only): the cards then hide the chart.
    */
   private initializeTrainingMonthly(): Signal<OrgTrainingMonthly | null> {
     return toSignal(
@@ -540,7 +539,7 @@ export class OrgOverviewInvolvementComponent {
       loading: this.trainingStatsLoading(),
       value: people.display,
       subtitle: people.caption,
-      tooltipText: this.withMonthlyNote(this.isCdpCompany() ? CDP_OVERVIEW_TRAINING_TOOLTIPS.peopleWithTrainingActivity : people.tooltip, stats, monthly),
+      tooltipText: this.withMonthlyNote(people.tooltip, stats, monthly),
       ...this.trainingChart(stats, monthly, monthly?.peopleMonthly, 'line', lfxColors.violet[500], 'People with training activity', 'people'),
     };
   }
@@ -559,11 +558,7 @@ export class OrgOverviewInvolvementComponent {
       value: people.display,
       // A failed or pending stats read shows a dash, never a zero that reads as "nobody certified", and no as-of date.
       subtitle: stats === null ? people.caption : this.certifiedEmployeesSubtitle(certifications.display, stats),
-      tooltipText: this.withMonthlyNote(
-        this.isCdpCompany() ? CDP_OVERVIEW_TRAINING_TOOLTIPS.certifiedPeople : `${people.tooltip} ${certifications.tooltip}`,
-        stats,
-        monthly
-      ),
+      tooltipText: this.withMonthlyNote(`${people.tooltip} ${certifications.tooltip}`, stats, monthly),
       ...this.trainingChart(stats, monthly, monthly?.certifiedPeopleMonthly, 'bar', lfxColors.teal[500], 'Certified people', 'people'),
     };
   }
@@ -583,7 +578,7 @@ export class OrgOverviewInvolvementComponent {
       loading: this.trainingStatsLoading(),
       value: coursesTaken.display,
       subtitle: coursesTaken.caption,
-      tooltipText: this.withMonthlyNote(this.isCdpCompany() ? CDP_OVERVIEW_TRAINING_TOOLTIPS.coursesTaken : coursesTaken.tooltip, stats, monthly),
+      tooltipText: this.withMonthlyNote(coursesTaken.tooltip, stats, monthly),
       ...this.trainingChart(stats, monthly, monthly?.coursesMonthly, 'line', lfxColors.orange[500], 'Courses taken', 'person-course pairs'),
     };
   }
