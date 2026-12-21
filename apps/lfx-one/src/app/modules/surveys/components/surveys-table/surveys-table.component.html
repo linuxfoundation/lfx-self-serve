@@ -228,7 +228,9 @@
                     }
                   } @else if (!hasPMOAccess() && survey.displayStatus === SurveyStatus.OPEN && survey.survey_link) {
                     @let actionIsResponded = survey.response_status?.toLowerCase() === 'responded';
+                    <!-- Masked: the personal link lets anyone answer as this member. -->
                     <lfx-button
+                      data-dd-privacy="mask"
                       [label]="actionIsResponded ? 'Update' : 'Take Survey'"
                       [severity]="actionIsResponded ? 'secondary' : 'primary'"
                       size="small"

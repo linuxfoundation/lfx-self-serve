@@ -147,7 +147,7 @@ describe('GroupDetailComponent', () => {
             hasVotesAwaitingInvitationCount: vi.fn(() => false),
           },
         },
-        { provide: SurveyService, useValue: { getSurveysByCommittee: getSurveys, deleteSurvey } },
+        { provide: SurveyService, useValue: { getSurveysByCommittee: getSurveys, getSurveysByCommitteeForMember: getSurveys, deleteSurvey } },
         { provide: DocumentService, useValue: { getCommitteeDocumentCount: vi.fn(() => of(3)) } },
         { provide: MessageService, useValue: { add: vi.fn(), clear: vi.fn() } },
         { provide: DialogService, useValue: { open: openDialog } },

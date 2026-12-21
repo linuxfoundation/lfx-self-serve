@@ -139,10 +139,25 @@ describe('GroupSurveysComponent', () => {
     expect(page.views().map((view) => view.value)).toEqual(['all', 'open', 'closed']);
     expect(q('group-surveys-status').map((cell) => cell.textContent?.trim())).toEqual(['Submitted', 'Open', 'Draft', 'Closed']);
     expect(q('group-surveys-update')[0].querySelector('a')?.getAttribute('href')).toBe('https://survey.example/open');
-    expect(q('group-surveys-take')).toHaveLength(1);
+    expect(q('group-surveys-take')[0].querySelector('a')?.getAttribute('href')).toBe('https://survey.example/new');
+    expect([...q('group-surveys-take'), ...q('group-surveys-update')].map((el) => el.getAttribute('data-dd-privacy'))).toEqual(['mask', 'mask']);
     expect(q('group-surveys-results')).toHaveLength(1);
     expect(q('group-surveys-create')).toHaveLength(0);
     expect(q('group-surveys-delete')).toHaveLength(0);
+  });
+
+  it('gives an invited member Take Survey or Update and a member who was not invited Results', async () => {
+    const page = await setup(false, STATE_ONLY, [
+      survey({ uid: 's-invited', survey_link: 'https://survey.example/invited' }),
+      survey({ uid: 's-responded', survey_link: 'https://survey.example/responded', response_status: 'responded' }),
+      survey({ uid: 's-not-invited' }),
+    ]);
+
+    expect(Object.fromEntries(page.rows().map((row) => [row.uid, row.action]))).toEqual({
+      's-invited': 'take',
+      's-responded': 'update',
+      's-not-invited': 'results',
+    });
   });
 
   it('renders the manager table with the Create button, responses and draft actions', async () => {
