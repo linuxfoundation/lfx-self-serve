@@ -4,7 +4,7 @@ description: How to find, take, update, and review a survey you were invited to 
 audience: [all]
 product_area: Surveys
 tags: [surveys, respond, take survey, nps, invited, me lens]
-last_updated: 2026-10-28
+last_updated: 2026-12-21
 intercom_collection: Surveys
 ---
 
@@ -12,10 +12,11 @@ If you belong to a group that a survey was sent to, you receive it by email and 
 
 ## Take a survey
 
-You can start from either place:
+You can start from any of these places:
 
 - **From the email.** Select the **Take Survey** button in the invitation.
 - **From LFX Self Serve.** Sign in to [app.lfx.dev](https://app.lfx.dev), switch to your own view (**Me**), and select **Surveys** in the sidebar. Find the survey and select **Take Survey**.
+- **From the group.** Open the group and select its **Surveys** tab. An open survey you were invited to shows **Take Survey**, or **Update** once you have responded.
 
 The survey opens in a new browser tab on the survey provider's site. Answer it there. You don't need to come back to LFX Self Serve afterward.
 
