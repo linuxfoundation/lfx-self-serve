@@ -1,6 +1,6 @@
 ---
 title: Google campaign settings
-description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display optimized targeting, a Display frequency cap, Display ad copy checks, Display bidding, conversion actions, audience segments, Search partners, display paths, keyword bids, pinned headlines and descriptions, a countdown to the event, more ads, event and topic keyword ad groups, negative keywords, shared negative keyword lists, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes, audience signals and final URL expansion, Search ad images, business logo and business name, ad extensions, a Search lead form and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, review the brief's Google targeting, and set the brief's registration URL and HubSpot UTM token.
+description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display optimized targeting, a Display frequency cap, Display ad copy checks, Display bidding, conversion actions, audience segments, Search partners, display paths, keyword bids, pinned headlines and descriptions, a countdown to the event, a total budget for the flight, more ads, event and topic keyword ad groups, negative keywords, shared negative keyword lists, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes, audience signals and final URL expansion, Search ad images, business logo and business name, ad extensions, a Search lead form and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, review the brief's Google targeting, and set the brief's registration URL and HubSpot UTM token.
 audience: [executive-director]
 product_area: Dashboards
 tags:
@@ -300,6 +300,8 @@ The lists apply to the whole campaign, including any ad group added later, for e
 
 **Shared negative keyword lists** are lists of negative keywords kept once in the Google Ads account and attached to many campaigns. On a Search campaign, a **Shared negative keyword lists** picker below the negative keywords lets you attach lists the account already has. The lists themselves are built and edited in Google Ads.
 
+Where your deployment allows it, a live Search campaign also has **Negatives** on **Optimize**. It reads the campaign's negative keywords and attached shared negative keyword lists from Google Ads. Select **Remove** beside a negative keyword or **Detach** beside a list and confirm; ads can then show for the searches it blocked. To attach more lists, pick them in the **Shared negative keyword lists** picker and select **Attach lists**. Only marketing operations staff see the picker, and only they can attach or detach lists: **Detach** is shown to everyone, but Google Ads changes are refused for anyone else. One change to a campaign's keywords runs at a time, and the panel reads the negatives again after each. A change that shows as unconfirmed may or may not have been made, so check the negatives before trying it again.
+
 - The picker appears only for the LF marketing team, because every foundation shares one Google Ads account. For everyone else, or when the lists cannot be read, nothing is shown and the campaign is created without them.
 - Each list shows its name and how many keywords it holds.
 - You can attach up to 20 lists. They are attached when the campaign is created, and only to a Search campaign.
@@ -377,6 +379,16 @@ Typing an address into **Registration URL** on the **Implement** tab does not ch
 ## HubSpot UTM token
 
 Every ad's link carries the brief's **HubSpot UTM token** as its `utm_campaign`, so HubSpot can report on the traffic. This applies to every platform the brief creates campaigns on, not only Google Ads. The **Plan** tab looks the token up in HubSpot from the event name. The lookup searches the event name without its year, so it can offer the campaigns of several editions, such as `KubeCon-EU-2026` and `KubeCon-EU-2027`. When exactly one of them names the year of the edition you picked or generated, it is selected for you and the status says **Matched this edition**. The others stay listed under **Other matches**, so you can pick another one. A page opened from a link or a reload takes the year from the saved brief it offers for the event. When the lookup does not find the campaign, or finds one without a token, type the token as HubSpot shows it into the box under **HubSpot UTM token**, then select **Use this token**. You can also paste a link that carries `utm_campaign`, and its value is used. A link without one, such as the registration page, is refused. A token can't contain spaces or `|`, and it can be up to 256 characters long. Changing the event URL starts a new lookup and clears the token you entered. Generating the brief uses the token selected here, and its log says **Using the HubSpot campaign you picked**. It looks the event up again only when no token is selected.
+
+## Total budget for the flight
+
+Once this option is turned on for your deployment, a **Spend this as a total for the whole flight** box appears under the Google Ads budget on a Search, Performance Max or Demand Gen campaign. It is off by default, and the budget is an average daily amount.
+
+- Tick it to make the budget the total Google may spend over the whole flight. The field is then called **Google Ads Total Budget**.
+- A total budget needs a start date and an end date, and a flight of 3 to 90 days, start and end days included. Demand Gen allows up to 365 days. Otherwise a message under the budget says why, and **Create Campaign** waits.
+- Google doesn't let a campaign switch between a daily and a total budget after it is created.
+- Ticking or clearing the box converts the amount for you once the dates are set: a daily budget becomes the total over the flight's days, and a total becomes the daily amount that spends it, rounded down to the cent. Check the amount after switching.
+- Display campaigns and creates with several campaign types take only a daily budget. If a total is ticked there, or the option is turned off for your deployment, a notice says so and **Create Campaign** waits. Select **Use a daily budget** to go on with a daily budget.
 
 ## Copy, dates and budget filled in from the brief
 

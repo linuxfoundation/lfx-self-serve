@@ -2749,6 +2749,11 @@ export interface CampaignImplementationDraft {
   /** The Display optimized targeting and Performance Max final URL expansion toggles (#7421), held on the same rule. */
   googleDisplayOptimizedTargeting?: boolean;
   /**
+   * Whether the Google budget is a total for the flight rather than a daily amount (#7574). Held while the deployment
+   * does not send it (`CampaignListResult.googleTotalBudgetEnabled`): Create waits rather than spend the total daily.
+   */
+  googleLifetimeBudget?: boolean;
+  /**
    * The Display frequency cap as the operator set it (#7531), `null` for none. Held while the deployment does not send
    * it (`CampaignListResult.googleFrequencyCapEnabled`), and restored only when `isGoogleFrequencyCap` accepts it.
    */
@@ -8454,6 +8459,13 @@ export interface CampaignCreateRequest {
    */
   geoTargetType?: GoogleAdsGeoTargetType;
   /**
+   * `budgetUsd` is the total for the whole flight, not a daily amount (`googleAdsConfig.lifetimeBudget`,
+   * lfx-v2-campaign-service#958). Search, Performance Max and Demand Gen only, with a start and end date. Only while
+   * `CampaignListResult.googleTotalBudgetEnabled`: the create route refuses it otherwise, never dropping it, and refuses
+   * a bad channel or flight by name (`googleTotalBudgetRefusal`).
+   */
+  googleLifetimeBudget?: boolean;
+  /**
    * The Display campaign's frequency cap (`googleAdsConfig.frequencyCap`, lfx-v2-campaign-service#920). Display only.
    * Only while `CampaignListResult.googleFrequencyCapEnabled`: the create route refuses it otherwise, never dropping it,
    * and refuses a bad range, unit or channel by name (`googleFrequencyCapRefusal`).
@@ -11187,6 +11199,8 @@ export interface CampaignRow {
   negativeKeywordsUnavailableReason: string;
   /** Whether the row shows **Add keywords** (G28): the flag on and a Google Ads Search or unrecorded-variant campaign. */
   googleKeywordAddOffered: boolean;
+  /** Google Search rows with the negatives editor on (G29, #7573): remove negative keywords, attach or detach shared lists. */
+  googleNegativesOffered: boolean;
   /** Whether the row shows the ad-set control at all: Meta campaigns only. */
   adSetsOffered: boolean;
   /** Whether that control can be opened (the campaign exists on Meta and is not deleted). */
@@ -11849,6 +11863,12 @@ export interface CampaignListResult {
    */
   googleKeywordAddEnabled?: boolean;
   /**
+   * Whether a Google Search row on the Optimize tab offers **Negatives** (G29, #7573): remove negative keywords, detach and
+   * attach shared negative keyword lists. `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_NEGATIVE_KEYWORD_REMOVE`, which follows
+   * campaign-service's own `GOOGLE_ADS_NEGATIVE_KEYWORD_REMOVE_ENABLED` (cs#961). Optional, so a BFF that predates it reads as off.
+   */
+  googleNegativeKeywordRemoveEnabled?: boolean;
+  /**
    * Whether the Microsoft section may offer an image UPLOAD, sent as
    * `MicrosoftCampaignCreateRequest.imageAssetId` and attached as an image ad extension.
    *
@@ -11988,6 +12008,13 @@ export interface CampaignListResult {
    * explicit yes. Optional, so a BFF that predates it reads as unanswered.
    */
   googleCountdownEnabled?: boolean;
+  /**
+   * Whether a Google create may set a total budget for the flight (#7574): the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TOTAL_BUDGET`, which says the deployed campaign-service accepts it with
+   * `GOOGLE_ADS_TOTAL_BUDGET_ENABLED` on (lfx-v2-campaign-service#958). The Implement tab offers the choice only on an
+   * explicit yes. Optional, so a BFF that predates it reads as unanswered.
+   */
+  googleTotalBudgetEnabled?: boolean;
   /**
    * Whether a Google Display create may carry a frequency cap (#7531): the campaign-service create path AND
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_FREQUENCY_CAP`, which says the deployed campaign-service accepts it with
@@ -13620,10 +13647,10 @@ export interface ConversionPerformanceTable {
 }
 
 /**
- * The sentences one LinkedIn per-campaign performance read (the creative and conversions-by-rule tables)
- * shows when it fails: its own not-served code and copy.
+ * The sentences one per-campaign performance read (LinkedIn's creative and conversions-by-rule tables,
+ * Google's conversions-by-action table) shows when it fails: its own not-served code and copy.
  */
-export interface LinkedInPerformanceReadCopy {
+export interface PerCampaignPerformanceReadCopy {
   notServedCode: string;
   unavailable: string;
   errors: Readonly<Record<number, string>>;
@@ -13638,6 +13665,76 @@ export interface LinkedInPerformanceReadCopy {
 export interface CampaignConversionPerformancePanelState {
   status: 'idle' | 'loading' | 'ready' | 'error' | 'unavailable';
   table: ConversionPerformanceTable | null;
+  message: string;
+}
+
+/**
+ * One conversion action's results for a Google Ads campaign over the window (lfx-v2-campaign-service#952).
+ * `conversion_action_name` is absent when Google returned none.
+ */
+export interface CampaignServiceConversionActionRow {
+  /** Google's numeric conversion action id. */
+  conversion_action_id: string;
+  conversion_action_name?: string;
+  /** The conversions Google counts toward bidding; fractional under data-driven attribution. */
+  conversions: number;
+  /** Every conversion, including ones not counted in `conversions`. */
+  all_conversions: number;
+  /** In the Google Ads customer's own currency, named by the read's `currency`. */
+  conversions_value: number;
+}
+
+/**
+ * campaign-service's `get-campaign-conversions-by-action` (lfx-v2-campaign-service#952): one Google Ads
+ * campaign's conversions per conversion action over the trailing `days`, plus its view-through conversions,
+ * which Google reports for the campaign only. An action with nothing to report is absent.
+ */
+export interface CampaignServiceConversionsByAction {
+  campaign_id: string;
+  platform_campaign_id: string;
+  platform: string;
+  days: number;
+  window_start: string;
+  window_end: string;
+  /** ISO 4217 code of `conversions_value`; absent when Google did not name one consistently. */
+  currency?: string;
+  read_at: string;
+  view_through_conversions: number;
+  actions: CampaignServiceConversionActionRow[];
+  /** True when the campaign had more than 100 actions; `actions` holds the first 100 by conversions. */
+  truncated: boolean;
+}
+
+/** One row of the Google conversions-by-action table, every figure already as display text. */
+export interface GoogleConversionsByActionTableRow {
+  actionId: string;
+  /** The action's name, or "Conversion action <id>" when Google returned none. */
+  action: string;
+  conversions: string;
+  allConversions: string;
+  /** "Not reported" when the figure was not a usable number. */
+  value: string;
+}
+
+/** The Google conversions-by-action table for one campaign: its rows plus what they cover. */
+export interface GoogleConversionsByActionTable {
+  rows: GoogleConversionsByActionTableRow[];
+  /** "Value (USD)", or "Value (currency not reported)". */
+  valueLabel: string;
+  /** "1 Dec – 30 Dec 2026 (UTC)" style caption of the window read. */
+  windowLabel: string;
+  /** The campaign's view-through conversions as display text: Google does not split them by action. */
+  viewThrough: string;
+  truncated: boolean;
+}
+
+/**
+ * The conversions-by-action table's state on one Optimize-tab Google row. `unavailable` is a deployment
+ * whose campaign-service does not serve the read yet: the panel says so quietly and offers no button.
+ */
+export interface CampaignGoogleConversionsByActionPanelState {
+  status: 'idle' | 'loading' | 'ready' | 'error' | 'unavailable';
+  table: GoogleConversionsByActionTable | null;
   message: string;
 }
 

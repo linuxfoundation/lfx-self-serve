@@ -121,6 +121,7 @@ import type {
   CampaignServiceAdStrength,
   CampaignServiceCreativePerformance,
   CampaignServiceConversionPerformance,
+  CampaignServiceConversionsByAction,
   CampaignServiceSearchTerms,
   CampaignServiceCampaignMetrics,
   CampaignServiceCampaignResolution,
@@ -783,6 +784,16 @@ export function canSetGoogleGeoTargetType(): boolean {
  */
 export function canSetGoogleCountdown(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleCountdown);
+}
+
+/**
+ * Whether a Google create may carry `googleLifetimeBudget` (#7574). Needs the campaign-service create path AND
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TOTAL_BUDGET`, which says the deployed campaign-service includes
+ * linuxfoundation/lfx-v2-campaign-service#958 with `GOOGLE_ADS_TOTAL_BUDGET_ENABLED` on: otherwise it refuses the
+ * field, and the legacy creator ignores it.
+ */
+export function canSetGoogleTotalBudget(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleTotalBudget);
 }
 
 /**
@@ -1531,6 +1542,15 @@ export function canAddGoogleKeywords(): boolean {
 }
 
 /**
+ * Whether a live Google Search row on Optimize offers **Negatives** (G29, #7573):
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_NEGATIVE_KEYWORD_REMOVE`, which follows campaign-service's own
+ * `GOOGLE_ADS_NEGATIVE_KEYWORD_REMOVE_ENABLED` (cs#961).
+ */
+export function canEditGoogleNegatives(): boolean {
+  return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleNegativeKeywordRemove);
+}
+
+/**
  * Whether a create may select X (`twitter-ads`) and carry a `twitterConfig`.
  *
  * Needs the campaign-service create path to serve the create AND the X-create flag. The cutover
@@ -1870,6 +1890,7 @@ export class CampaignServiceClient {
         googleCountdownEnabled: canSetGoogleCountdown(),
         googleFrequencyCapEnabled: canSetGoogleFrequencyCap(),
         googleTrackingEnabled: canSetGoogleTracking(),
+        googleTotalBudgetEnabled: canSetGoogleTotalBudget(),
         redditTargetingResolutionEnabled: canResolveRedditTargeting(),
         redditPlacementsEnabled: canSetRedditPlacements(),
         redditBudgetTypeEnabled: canSetRedditBudgetType(),
@@ -1920,6 +1941,7 @@ export class CampaignServiceClient {
         redditAdCreativeUpdateEnabled: canChangeRedditAdCreative(),
         redditKeywordAddEnabled: canAddRedditKeywords(),
         googleKeywordAddEnabled: canAddGoogleKeywords(),
+        googleNegativeKeywordRemoveEnabled: canEditGoogleNegatives(),
         microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
         biddingEnabled: canCreateWithBidding(),
         microsoftScheduleEnabled: canCreateMicrosoftSchedule(),
@@ -2016,6 +2038,7 @@ export class CampaignServiceClient {
       googleCountdownEnabled: canSetGoogleCountdown(),
       googleFrequencyCapEnabled: canSetGoogleFrequencyCap(),
       googleTrackingEnabled: canSetGoogleTracking(),
+      googleTotalBudgetEnabled: canSetGoogleTotalBudget(),
       redditTargetingResolutionEnabled: canResolveRedditTargeting(),
       redditPlacementsEnabled: canSetRedditPlacements(),
       redditBudgetTypeEnabled: canSetRedditBudgetType(),
@@ -2066,6 +2089,7 @@ export class CampaignServiceClient {
       redditAdCreativeUpdateEnabled: canChangeRedditAdCreative(),
       redditKeywordAddEnabled: canAddRedditKeywords(),
       googleKeywordAddEnabled: canAddGoogleKeywords(),
+      googleNegativeKeywordRemoveEnabled: canEditGoogleNegatives(),
       microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
       biddingEnabled: canCreateWithBidding(),
       microsoftScheduleEnabled: canCreateMicrosoftSchedule(),
@@ -4499,6 +4523,44 @@ export class CampaignServiceClient {
       req,
       'LFX_V2_CAMPAIGN_SERVICE',
       `/projects/${encodePathSegment(projectSlug)}/briefs/${encodePathSegment(briefId)}/campaigns/${encodePathSegment(campaignId)}/conversion-performance`,
+      'GET',
+      days === undefined ? undefined : { days }
+    );
+  }
+
+  /**
+   * One Google Ads campaign's conversions per conversion action over the trailing `days`
+   * (lfx-v2-campaign-service#952): live Google Ads reads, never persisted. campaign-service answers 400 for any other platform or a `days`
+   * outside 7..90, 409 for an unprovisioned campaign or one under another customer, 404 with no connection or
+   * when Google no longer holds the campaign, and 5xx for a connection or platform failure. A campaign-service
+   * that predates the route answers its router's plain 404; the controller tells that one apart. They are
+   * thrown, not mapped, so the error middleware relays campaign-service's status and sentence.
+   */
+  public async getCampaignConversionsByAction(
+    req: Request,
+    projectSlug: string,
+    briefId: string,
+    campaignId: string,
+    days?: number
+  ): Promise<CampaignServiceConversionsByAction> {
+    // Refused rather than sent, as `getCampaignSearchTerms` refuses: an empty segment makes a different route.
+    for (const [field, value] of [
+      ['project', projectSlug],
+      ['briefId', briefId],
+      ['campaignId', campaignId],
+    ] as const) {
+      if (value === '') {
+        throw ServiceValidationError.forField(field, 'A conversions by action read requires the project, the brief and the campaign it is scoped to.', {
+          operation: 'campaign_conversions_by_action_read',
+          service: 'campaign_service',
+        });
+      }
+    }
+    // `days` goes in the proxy's query argument: the proxy refuses a path holding `?`.
+    return this.microserviceProxy.proxyRequest<CampaignServiceConversionsByAction>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/briefs/${encodePathSegment(briefId)}/campaigns/${encodePathSegment(campaignId)}/conversions-by-action`,
       'GET',
       days === undefined ? undefined : { days }
     );

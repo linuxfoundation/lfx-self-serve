@@ -142,6 +142,7 @@ function provideMeetingPageSource(): Provider {
         meetingDeleted: () => void router.navigate(['/meetings'], { replaceUrl: true }),
         claimJoinOnLoad: () => pageData.claimJoinOnLoad(),
         fullAccess: pageData.loadedViaPastMeetingId() ? pageData.pastMeetingFullAccess() : pageData.liveMeetingFullAccess(),
+        pastDetailSupplied: pageData.loadedViaPastMeetingId(),
         guestJoinInPlace: true,
         canJoin: pageData.liveMeetingCanJoin,
       };

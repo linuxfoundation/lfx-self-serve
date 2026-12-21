@@ -159,6 +159,7 @@ import {
   redditAdCreativeSuccessOutcome,
 } from '@lfx-one/shared/utils';
 import { googleKeywordAddAdGroups, googleKeywordAddOfferedFor } from '@lfx-one/shared/utils/campaign-google-keyword-add.utils';
+import { googleNegativesOfferedFor } from '@lfx-one/shared/utils/campaign-google-negatives.utils';
 import { REDDIT_ENTITIES_BLOCKED_STALE_REASON } from '@lfx-one/shared/constants/campaign-reddit-entity-status.constants';
 import {
   redditEntitiesBlockedReason,
@@ -206,10 +207,12 @@ import { catchError, EMPTY, map, type Observable, of, skip, switchMap, take, typ
 import { CampaignBidFormComponent } from '../campaign-bid-form/campaign-bid-form.component';
 import { CampaignBudgetFormComponent } from '../campaign-budget-form/campaign-budget-form.component';
 import { CampaignKeywordTargetingPanelComponent } from '../campaign-keyword-targeting-panel/campaign-keyword-targeting-panel.component';
+import { CampaignGoogleConversionsByActionPanelComponent } from '../campaign-google-conversions-by-action-panel/campaign-google-conversions-by-action-panel.component';
 import { CampaignGoogleSearchTermsPanelComponent } from '../campaign-google-search-terms-panel/campaign-google-search-terms-panel.component';
 import { CampaignLiveMetricsComponent } from '../campaign-live-metrics/campaign-live-metrics.component';
 import { CampaignNegativeKeywordsFormComponent } from '../campaign-negative-keywords-form/campaign-negative-keywords-form.component';
 import { GoogleKeywordAddComponent } from '../google-keyword-add/google-keyword-add.component';
+import { GoogleNegativesPanelComponent } from '../google-negatives-panel/google-negatives-panel.component';
 import { CampaignSettingsDrawerComponent } from '../campaign-settings-drawer/campaign-settings-drawer.component';
 import { LinkedInEndDateFormComponent } from '../linkedin-end-date-form/linkedin-end-date-form.component';
 import { LinkedInTargetingUpdateFormComponent } from '../linkedin-targeting-update-form/linkedin-targeting-update-form.component';
@@ -228,11 +231,13 @@ import { OptimizationWriteStateService } from './optimization-write-state.servic
     AdsPctPipe,
     CampaignBidFormComponent,
     CampaignBudgetFormComponent,
+    CampaignGoogleConversionsByActionPanelComponent,
     CampaignGoogleSearchTermsPanelComponent,
     CampaignKeywordTargetingPanelComponent,
     CampaignLiveMetricsComponent,
     CampaignNegativeKeywordsFormComponent,
     GoogleKeywordAddComponent,
+    GoogleNegativesPanelComponent,
     CampaignSettingsDrawerComponent,
     EventLabelPipe,
     LinkedInEndDateFormComponent,
@@ -363,6 +368,8 @@ export class OptimizationTabComponent implements OnInit {
   public readonly redditKeywordAddEnabled = input(false);
   /** Whether Google Search rows offer **Add keywords** (`CampaignListResult.googleKeywordAddEnabled`, G28, #7543). */
   public readonly googleKeywordAddEnabled = input(false);
+  /** Whether Google Search rows offer **Negatives** (`CampaignListResult.googleNegativeKeywordRemoveEnabled`, G29, #7573). */
+  public readonly googleNegativeKeywordRemoveEnabled = input(false);
   /**
    * Whether Reddit rows offer **Ad groups**, to pause or resume one ad group or ad (`CampaignListResult.redditEntityStatusEnabled`,
    * #7524): the BFF answers 404 for its read and levers while the flag is off.
@@ -540,6 +547,8 @@ export class OptimizationTabComponent implements OnInit {
   protected readonly targetingPanelOpen = signal<Record<string, boolean>>({});
   /** Google Search rows whose **Add keywords** panel is open (G28, #7543). */
   protected readonly googleKeywordAddOpen = signal<Record<string, boolean>>({});
+  /** Google Search rows whose **Negatives** panel is open (G29, #7573). */
+  protected readonly googleNegativesOpen = signal<Record<string, boolean>>({});
   /**
    * Which rows' keyword-targeting removal is in flight, read from the root
    * `CampaignKeywordTargetingService` that owns it. While one runs the row's panel is held open, so
@@ -1046,6 +1055,7 @@ export class OptimizationTabComponent implements OnInit {
         negativeKeywordsAvailable: negativeKeywordsOffered && negativeKeywordsUnavailableReason === '',
         negativeKeywordsUnavailableReason,
         googleKeywordAddOffered: googleKeywordAddOfferedFor(this.googleKeywordAddEnabled(), campaign.platform, campaign.variant),
+        googleNegativesOffered: googleNegativesOfferedFor(this.googleNegativeKeywordRemoveEnabled(), campaign.platform, campaign.variant),
         adSetsOffered,
         adSetsAvailable: adSetsOffered && adSetsUnavailableReason === '',
         adSetsUnavailableReason,
@@ -1714,6 +1724,23 @@ export class OptimizationTabComponent implements OnInit {
 
   protected closeGoogleKeywordAdd(campaignId: string): void {
     this.googleKeywordAddOpen.update((open) => this.omitKeys(open, [campaignId]));
+  }
+
+  /** Opens or closes one Google Search row's **Negatives** panel (G29). Uses the negative-keyword lever's live-row rule. */
+  protected toggleGoogleNegatives(row: CampaignRow): void {
+    const id = row.campaign.id;
+    if (this.googleNegativesOpen()[id]) {
+      this.closeGoogleNegatives(id);
+      return;
+    }
+    if (!row.negativeKeywordsAvailable) {
+      return;
+    }
+    this.googleNegativesOpen.update((open) => ({ ...open, [id]: true }));
+  }
+
+  protected closeGoogleNegatives(campaignId: string): void {
+    this.googleNegativesOpen.update((open) => this.omitKeys(open, [campaignId]));
   }
 
   protected closeTargetingPanel(campaignId: string): void {
@@ -3620,6 +3647,7 @@ export class OptimizationTabComponent implements OnInit {
         this.validatorHolds.clear();
         this.targetingPanelOpen.set({});
         this.googleKeywordAddOpen.set({});
+        this.googleNegativesOpen.set({});
         this.writeState.lastDeliveredEtags = {};
         this.writeState.hasDeliveredList = false;
         this.writeState.etagsWrittenDuringRead.clear();

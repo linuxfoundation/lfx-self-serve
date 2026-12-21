@@ -227,3 +227,4 @@ export * from './formation-companies.constants';
 export * from './meeting-export-document.constants';
 export * from './campaign-google-search-terms.constants';
 export * from './campaign-google-tracking.constants';
+export * from './campaign-google-conversions-by-action.constants';

@@ -5163,6 +5163,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       googleCountdownEnabled: false,
       googleFrequencyCapEnabled: false,
       googleTrackingEnabled: false,
+      googleTotalBudgetEnabled: false,
       redditTargetingResolutionEnabled: false,
       redditPlacementsEnabled: false,
       redditBudgetTypeEnabled: false,
@@ -5213,6 +5214,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditAdCreativeUpdateEnabled: false,
       redditKeywordAddEnabled: false,
       googleKeywordAddEnabled: false,
+      googleNegativeKeywordRemoveEnabled: false,
       microsoftAssetUploadEnabled: false,
       // OFF with every flag off: bidding needs the create cutover AND its own flag (#3299).
       biddingEnabled: false,
@@ -5980,6 +5982,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     ['googleCountdownEnabled', ServerFeatureFlag.CampaignServiceGoogleCountdown],
     ['googleFrequencyCapEnabled', ServerFeatureFlag.CampaignServiceGoogleFrequencyCap],
     ['googleTrackingEnabled', ServerFeatureFlag.CampaignServiceGoogleTracking],
+    ['googleTotalBudgetEnabled', ServerFeatureFlag.CampaignServiceGoogleTotalBudget],
     ['redditPlacementsEnabled', ServerFeatureFlag.CampaignServiceRedditPlacements],
     ['redditBudgetTypeEnabled', ServerFeatureFlag.CampaignServiceRedditDailyBudget],
     ['redditDemographicsEnabled', ServerFeatureFlag.CampaignServiceRedditGenderLanguageDayparting],
@@ -6319,6 +6322,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       googleCountdownEnabled: false,
       googleFrequencyCapEnabled: false,
       googleTrackingEnabled: false,
+      googleTotalBudgetEnabled: false,
       redditTargetingResolutionEnabled: false,
       redditPlacementsEnabled: false,
       redditBudgetTypeEnabled: false,
@@ -6369,6 +6373,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditAdCreativeUpdateEnabled: false,
       redditKeywordAddEnabled: false,
       googleKeywordAddEnabled: false,
+      googleNegativeKeywordRemoveEnabled: false,
       microsoftAssetUploadEnabled: false,
       // OFF with every flag off: bidding needs the create cutover AND its own flag (#3299).
       biddingEnabled: false,
@@ -8839,6 +8844,28 @@ describe('CampaignServiceClient.saveBrief merge (#7313)', () => {
     });
 
     expect(result).toMatchObject({ conflict: 'merge-refused', mergeRefusal: 'moved', briefId: '' });
+  });
+});
+
+describe('CampaignServiceClient.getCampaignConversionsByAction (#7570)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('GETs the encoded per-campaign path with days as a query argument', async () => {
+    proxyRequest.mockResolvedValue({ campaign_id: 'c?1', actions: [], view_through_conversions: 0, truncated: false });
+
+    await new CampaignServiceClient().getCampaignConversionsByAction(req, 'a b', 'b/1', 'c?1', 14);
+
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/a%20b/briefs/b%2F1/campaigns/c%3F1/conversions-by-action', 'GET', {
+      days: 14,
+    });
+  });
+
+  it('refuses a request with an empty segment without calling the proxy', async () => {
+    await expect(new CampaignServiceClient().getCampaignConversionsByAction(req, 'cncf', '', 'c-1')).rejects.toBeInstanceOf(ServiceValidationError);
+
+    expect(proxyRequest).not.toHaveBeenCalled();
   });
 });
 

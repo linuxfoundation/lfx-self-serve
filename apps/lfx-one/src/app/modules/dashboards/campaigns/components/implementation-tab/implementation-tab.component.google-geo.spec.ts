@@ -778,3 +778,61 @@ describe('ImplementationTabComponent google display frequency cap', () => {
     expect(c['createBlockedReason']() ?? '').not.toContain('advanced tracking');
   });
 });
+
+/**
+ * The Google total budget (#7574): wiring only. The rules are table rows in `campaign-google-total-budget.utils.spec.ts`.
+ * Beside the other capability-flagged Google settings, within this file's per-test budget (#5980).
+ */
+describe('ImplementationTabComponent google total budget', () => {
+  let fixture: ComponentFixture<ImplementationTabComponent>;
+  const query = (id: string) => fixture.nativeElement.querySelector(`[data-testid="${id}"]`);
+
+  beforeEach(async () => {
+    await configureGoogleTab();
+    fixture = TestBed.createComponent(tabComponentUnderTest());
+    fixture.detectChanges();
+    await fixture.whenStable();
+  });
+
+  it('offers, sends, checks the flight for, holds and restores a total budget (#7574)', () => {
+    const c = seedChannel(fixture, { includeSearch: true });
+    // Offered only on an explicit yes.
+    expect(c['googleTotalBudgetAvailable']()).toBe(false);
+    fixture.componentRef.setInput('googleTotalBudgetEnabled', true);
+    fixture.detectChanges();
+    expect(query('implementation-google-lifetime-budget')).not.toBeNull();
+    c['campaignForm'].patchValue({ startDate: '2027-01-01', endDate: '2027-01-31' });
+    c['onGoogleLifetimeBudgetChange'](true);
+    expect(c['googleTargetingPayload']()).toMatchObject({ googleLifetimeBudget: true });
+    expect(c['createBlockedReason']() ?? '').not.toContain('total budget');
+
+    // A flight past 90 days cannot carry it: Create waits with the reason under the budget.
+    c['campaignForm'].patchValue({ endDate: '2027-06-30' });
+    expect(c['googleTotalBudgetError']()).toContain('3 to 90 days');
+    expect(c['createBlockedReason']()).toBe('Google Ads: fix the flight for the total budget.');
+    c['campaignForm'].patchValue({ endDate: '2027-01-31' });
+
+    // Turned off while a total is chosen: nothing sent, the notice holds Create, and "Use a daily budget" frees it.
+    fixture.componentRef.setInput('googleTotalBudgetEnabled', false);
+    fixture.detectChanges();
+    expect(c['googleTargetingPayload']()).not.toHaveProperty('googleLifetimeBudget');
+    expect(query('implementation-google-lifetime-budget-held')?.textContent).toContain('not available on this deployment');
+    expect(c['createBlockedReason']()).toBe('Google Ads: resolve the total budget notice.');
+    // Still read as a total while held, until switched back.
+    expect(query('implementation-budget')?.closest('div')?.querySelector('label')?.textContent).toContain('Total Budget');
+    c['onGoogleLifetimeBudgetChange'](false);
+    expect(c['createBlockedReason']() ?? '').not.toContain('total budget');
+
+    // A switch the flight cannot convert clears the amount rather than reading it under the other period.
+    c['campaignForm'].patchValue({ budgetUsd: 3000, endDate: '' });
+    c['onGoogleLifetimeBudgetChange'](true);
+    expect(c['campaignForm'].controls.budgetUsd.value).toBeNull();
+    c['onGoogleLifetimeBudgetChange'](false);
+
+    // A draft holding a total brings it back.
+    fixture.componentRef.setInput('googleTotalBudgetEnabled', true);
+    fixture.componentRef.setInput('draft', { ...GOOGLE_BASE_DRAFT, googleLifetimeBudget: true });
+    c['applyDraft']();
+    expect(c['googleLifetimeBudget']()).toBe(true);
+  });
+});

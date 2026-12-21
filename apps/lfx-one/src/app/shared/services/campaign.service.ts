@@ -168,6 +168,7 @@ import type {
   CampaignServiceAdStrength,
   CampaignServiceCreativePerformance,
   CampaignServiceConversionPerformance,
+  CampaignServiceConversionsByAction,
   CampaignServiceSearchTerms,
   CampaignServiceCampaignMetrics,
   CampaignServiceCampaignResolution,
@@ -199,6 +200,13 @@ import type {
   RedditEntityStatusRequest,
 } from '@lfx-one/shared/interfaces';
 import { REDDIT_TARGETING_UPDATE_PLATFORM } from '@lfx-one/shared/constants/campaign-reddit-targeting-update.constants';
+import type {
+  CampaignServiceGoogleCampaignNegatives,
+  CampaignServiceGoogleNegativeKeywordRemovals,
+  CampaignServiceGoogleSharedNegativeListChanges,
+  GoogleNegativeKeywordRemovalRequest,
+  GoogleSharedNegativeListChangeRequest,
+} from '@lfx-one/shared/interfaces/campaign-google-negatives.interface';
 import { libraryUploadRole, redditPixelsQueryParams } from '@lfx-one/shared/utils';
 import { redditEntityStatusPathSegment } from '@lfx-one/shared/utils/campaign-reddit-entity-status.utils';
 import { extractErrorMessage, isTransientHttpError, retryTransientHttpError, serverAuthoredMessage } from '@shared/utils/http-error.utils';
@@ -1495,6 +1503,21 @@ export class CampaignService {
   }
 
   /**
+   * Reads one Google Ads campaign's conversions per conversion action (#7570). Every read reaches Google, so the
+   * Optimize tab calls it per row, only when the operator asks. No window is sent, so campaign-service reads its
+   * default 30 days. The error is logged and rethrown; the caller decides what the row shows.
+   */
+  public getCampaignConversionsByAction(projectSlug: string, briefId: string, campaignId: string): Observable<CampaignServiceConversionsByAction> {
+    const params = new HttpParams().set('project', projectSlug).set('briefId', briefId);
+    return this.http.get<CampaignServiceConversionsByAction>(`/api/campaigns/${encodeURIComponent(campaignId)}/conversions-by-action`, { params }).pipe(
+      catchError((error) => {
+        console.error('Failed to read campaign conversions by action', error);
+        return throwError(() => error);
+      })
+    );
+  }
+
+  /**
    * Reads one Google Ads campaign's search terms (#7555). Every read reaches Google, so the Optimize tab calls
    * it per row, only when the operator asks. No window is sent, so campaign-service reads its default 30 days.
    * The error is logged and rethrown; the caller decides what the row shows.
@@ -1971,6 +1994,39 @@ export class CampaignService {
     return this.http.post<CampaignServiceKeywordTargetingAdditions>(`/api/campaigns/${encodeURIComponent(campaignId)}/google-keywords/additions`, request, {
       params: new HttpParams().set('project', projectSlug),
     });
+  }
+
+  /** A Google Search campaign's negative keywords and attached shared negative keyword lists, read live (G29, #7573). */
+  public getGoogleNegatives(projectSlug: string, briefId: string, campaignId: string): Observable<CampaignServiceGoogleCampaignNegatives> {
+    return this.http.get<CampaignServiceGoogleCampaignNegatives>(`/api/campaigns/${encodeURIComponent(campaignId)}/google-negatives`, {
+      params: new HttpParams().set('project', projectSlug).set('briefId', briefId),
+    });
+  }
+
+  /** Remove negative keywords from a live Google Search campaign (G29, #7573). POSITIONAL: `results[i]` answers `criterionIds[i]`. */
+  public removeGoogleNegativeKeywords(
+    projectSlug: string,
+    campaignId: string,
+    request: GoogleNegativeKeywordRemovalRequest
+  ): Observable<CampaignServiceGoogleNegativeKeywordRemovals> {
+    return this.http.post<CampaignServiceGoogleNegativeKeywordRemovals>(`/api/campaigns/${encodeURIComponent(campaignId)}/google-negatives/removals`, request, {
+      params: new HttpParams().set('project', projectSlug),
+    });
+  }
+
+  /** Attach and detach shared negative keyword lists on a live Google Search campaign (G29, #7573): attaches first, then detaches. */
+  public changeGoogleSharedNegativeLists(
+    projectSlug: string,
+    campaignId: string,
+    request: GoogleSharedNegativeListChangeRequest
+  ): Observable<CampaignServiceGoogleSharedNegativeListChanges> {
+    return this.http.post<CampaignServiceGoogleSharedNegativeListChanges>(
+      `/api/campaigns/${encodeURIComponent(campaignId)}/google-negatives/shared-lists`,
+      request,
+      {
+        params: new HttpParams().set('project', projectSlug),
+      }
+    );
   }
 
   /** The BFF's per-platform route segment for a campaign-service platform id (`meta-ads` -> `meta`). */
