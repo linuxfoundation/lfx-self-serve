@@ -24,10 +24,16 @@
           (click)="chooseType(option.type)"
           [attr.data-testid]="'create-artifact-type-' + option.type">
           <span class="flex justify-start px-[2px]" aria-hidden="true">
-            <!-- Duotone, secondary layer at the default 40%: accent-700, lighter on hover and focus. -->
-            <i
-              class="text-[26px] leading-none text-ui-accent-700 transition-colors duration-ui-fast group-hover:text-ui-accent-500 group-focus-visible:text-ui-accent-500 motion-reduce:transition-none"
-              [class]="option.featuredIcon"></i>
+            <!-- Both styles share one grid cell and crossfade: light in the list's ink at rest, duotone accent-500 on hover and focus.
+                 20px keeps the light strokes close to the list icons' below; larger, they read as regular weight. -->
+            <span class="grid text-[20px] leading-none">
+              <i
+                class="fa-light text-ui-neutral-900 transition-opacity duration-ui-slow ease-ui-standard [grid-area:1/1] group-hover:opacity-0 group-focus-visible:opacity-0 motion-reduce:transition-none"
+                [class]="option.featuredIcon"></i>
+              <i
+                class="fa-duotone text-ui-accent-500 opacity-0 transition-opacity duration-ui-slow ease-ui-standard [grid-area:1/1] group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none"
+                [class]="option.featuredIcon"></i>
+            </span>
           </span>
           <span class="flex min-w-0 flex-col px-[2px] max-sm:flex-1">
             <span class="text-[14px] font-medium leading-[20px] text-ui-neutral-900">{{ option.label }}</span>
