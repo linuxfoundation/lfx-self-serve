@@ -11,7 +11,6 @@ import {
   MEETING_TITLE_MAX_LENGTH,
   PEOPLE_SEARCH_EMPTY_NO_ACCOUNT_NOTE,
   PEOPLE_SEARCH_EMPTY_PREFIX,
-  PEOPLE_SEARCH_GROUPS_HELP,
   PEOPLE_SEARCH_LF_ACCOUNT_LABEL,
   PEOPLE_SEARCH_MIN_QUERY_HINT,
   PEOPLE_SEARCH_UNLINKED_MARKER,
@@ -90,8 +89,9 @@ export class ComposerDetailsAccessRedesignComponent extends ComposerDetailsAcces
   protected readonly ownerName = controlValueSignal<string>(this.form, 'ownerName');
   protected readonly ownerEmail = controlValueSignal<string>(this.form, 'ownerEmail');
   protected readonly showOrganizerChip: Signal<boolean> = computed(() => !this.organizerSearching() && !!(this.ownerName() || this.ownerEmail()));
-  protected readonly organizerHint: Signal<string> = computed(
-    () => `${PEOPLE_SEARCH_GROUPS_HELP} ${this.isEditMode() ? 'Leave empty to keep the current organizer.' : 'Defaults to the meeting creator.'}`
+  /** Shown in both states; the search help sits on the combobox instead, since the chip state has no search box (#7346). */
+  protected readonly organizerHint: Signal<string> = computed(() =>
+    this.isEditMode() ? 'Leave empty to keep the current organizer.' : 'Defaults to the meeting creator.'
   );
 
   /** The native cap: YouTube's limit while uploads are on, otherwise the composer's own 150. */

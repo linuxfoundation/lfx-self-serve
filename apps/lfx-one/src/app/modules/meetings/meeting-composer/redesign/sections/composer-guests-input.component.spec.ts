@@ -173,7 +173,7 @@ describe('ComposerGuestsInputComponent', () => {
     await type('zz');
 
     const empty = el('composer-guests-input-empty');
-    expect(el('composer-guests-input-empty-title')?.textContent?.trim()).toBe('No one you can see matches “zz”');
+    expect(el('composer-guests-input-empty-title')?.textContent?.trim()).toBe('No one you can see matches “zz”.');
     expect(empty?.textContent).toContain("That doesn't mean they have no LF account. You can still add them by their email.");
     expect(empty?.getAttribute('data-dd-privacy')).toBe('mask');
     el('composer-guests-input-manual')?.querySelector('button')?.click();

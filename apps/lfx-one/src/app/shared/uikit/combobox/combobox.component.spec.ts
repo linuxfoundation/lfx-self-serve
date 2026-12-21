@@ -46,6 +46,7 @@ class ComboboxHostComponent {
   public readonly freeText = input<boolean>(false);
   public readonly serverSearch = input<boolean>(false);
   public readonly loading = input<boolean>(false);
+  public readonly reportDroppedQuery = input<boolean>(false);
   public readonly emptyText = input<string>('No projects match');
   public readonly emptyHint = input<string>('');
   public readonly maskEmpty = input<boolean>(false);
@@ -313,6 +314,31 @@ describe('UiComboboxComponent', () => {
     expect(listbox()).toBeNull();
     expect(field().value).toBe('Envoy');
     expect(touched).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports an empty query when leaving drops typed text only when asked, and not when Escape keeps it or a pick replaces it', async () => {
+    await set('serverSearch', true);
+    field().focus();
+    await type('zz');
+    field().dispatchEvent(new FocusEvent('blur'));
+    await fixture.whenStable();
+    // Off by default: a page may keep the dropped text on purpose.
+    expect(fixture.componentInstance.queries).toEqual(['zz']);
+
+    await set('reportDroppedQuery', true);
+    await type('zz');
+    await press('Escape');
+    expect(fixture.componentInstance.queries).toEqual(['zz', 'zz']);
+    field().dispatchEvent(new FocusEvent('blur'));
+    await fixture.whenStable();
+    expect(fixture.componentInstance.queries).toEqual(['zz', 'zz', '']);
+
+    await type('Kube');
+    optionEls()
+      .find((el) => el.textContent?.trim() === 'KubeEdge')
+      ?.click();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.queries).toEqual(['zz', 'zz', '', 'Kube']);
   });
 
   it('closes on Tab without picking and lets the key through', async () => {

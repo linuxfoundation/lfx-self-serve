@@ -138,11 +138,13 @@
         <lfx-ui-combobox
           ariaLabel="Meeting organizer"
           [placeholder]="organizerPlaceholder"
+          [hint]="organizerGroupsHelp"
           [emptyText]="organizerEmptyText()"
           [emptyHint]="organizerEmptyHint()"
           [echoQueryInEmpty]="!organizerTooShort()"
           [maskEmpty]="true"
           [serverSearch]="true"
+          [reportDroppedQuery]="true"
           [loading]="organizerLoading()"
           (queryChange)="organizerQuery.set($event)"
           (valueChange)="pickOrganizer($event)"

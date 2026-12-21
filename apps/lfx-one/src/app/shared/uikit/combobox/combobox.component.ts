@@ -118,9 +118,14 @@ export class UiComboboxComponent extends UiOptionHost implements ControlValueAcc
   public readonly serverSearch = input<boolean, unknown>(false, { transform: booleanAttribute });
   /** Shows a searching message under the rows while the page loads them. */
   public readonly loading = input<boolean, unknown>(false, { transform: booleanAttribute });
+  /**
+   * Emits an empty `queryChange` when leaving the field drops typed text that was not picked, so a page that keys its rows or copy to
+   * the query does not keep them for text the field no longer shows. Off by default, since a page may hold on to that text on purpose.
+   */
+  public readonly reportDroppedQuery = input<boolean, unknown>(false, { transform: booleanAttribute });
   /** Emits `true` when the list opens and `false` when it closes. */
   public readonly openChange = output<boolean>();
-  /** Emits the typed text, trimmed, on every edit. */
+  /** Emits the typed text, trimmed, on every edit, and an empty string when `reportDroppedQuery` is set and leaving drops it. */
   public readonly queryChange = output<string>();
 
   protected readonly inputId = this.baseId;
@@ -323,12 +328,16 @@ export class UiComboboxComponent extends UiOptionHost implements ControlValueAcc
 
   protected closePanel(keepText = false): void {
     const wasOpen = this.open();
+    // Typed text dropped without a pick is no longer a query; a page that opted in hears an empty one, so its rows and copy built
+    // from the old text do not outlive it and reopen against an empty field (#7346).
+    const dropsQuery = this.reportDroppedQuery() && !keepText && !this.freeText() && this.queryText() !== '';
     this.open.set(false);
     this.activeItem.set(null);
     this.keyManager.updateActiveItem(-1);
     // Free text keeps what was typed as the value; otherwise typed text that was not picked is dropped, so the field shows the picked option again.
     if (!keepText && this.freeText() && this.query() !== null) this.commitTyped();
     if (!keepText) this.query.set(null);
+    if (dropsQuery) this.queryChange.emit('');
     if (wasOpen) this.openChange.emit(false);
   }
 

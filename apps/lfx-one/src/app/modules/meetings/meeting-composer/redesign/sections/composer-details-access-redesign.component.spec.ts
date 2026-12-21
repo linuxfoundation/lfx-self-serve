@@ -197,9 +197,9 @@ describe('ComposerDetailsAccessRedesignComponent', () => {
       expect(combobox.echoQueryInEmpty()).toBe(false);
       // The empty message echoes the typed query, which can be an email.
       expect(combobox.maskEmpty()).toBe(true);
-      expect(query('composer-organizer-hint')?.textContent?.trim()).toBe(
-        'Searches people in groups you can see, by name, LF username or email. Defaults to the meeting creator.'
-      );
+      // The search help sits on the search box, so it goes with it when a picked organizer shows as a chip.
+      expect(combobox.hint()).toBe('Searches people in groups you can see, by name, LF username or email.');
+      expect(query('composer-organizer-hint')?.textContent?.trim()).toBe('Defaults to the meeting creator.');
 
       search.value = 'ja';
       search.dispatchEvent(new Event('input'));
@@ -239,6 +239,31 @@ describe('ComposerDetailsAccessRedesignComponent', () => {
       expect(document.querySelector('[data-testid="ui-combobox-empty-hint"]')).toBeNull();
     });
 
+    it('asks for more characters again when the panel reopens after leaving a query that matched no one', async () => {
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+      await render();
+      searchUsers.mockReturnValue(of([]));
+
+      const search = query('composer-organizer-search')!.querySelector('input') as HTMLInputElement;
+      search.value = 'zz';
+      search.dispatchEvent(new Event('input'));
+      TestBed.tick();
+      vi.advanceTimersByTime(250);
+      fixture.detectChanges();
+      expect(document.querySelector('[data-testid="ui-combobox-empty"]')?.textContent?.trim()).toBe('No one you can see matches “zz”');
+
+      // Leaving drops the unpicked text, so the reopened panel must not keep a no-match claim with nothing to quote.
+      search.dispatchEvent(new FocusEvent('blur'));
+      TestBed.tick();
+      vi.advanceTimersByTime(250);
+      fixture.detectChanges();
+      search.click();
+      fixture.detectChanges();
+
+      expect(search.value).toBe('');
+      expect(document.querySelector('[data-testid="ui-combobox-empty"]')?.textContent?.trim()).toBe('Type at least 2 characters to search.');
+    });
+
     it('stays in the searching state when a new search replaces a pending one', async () => {
       vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
       await render();
@@ -268,7 +293,7 @@ describe('ComposerDetailsAccessRedesignComponent', () => {
     it('keeps the stored organizer when edit clears the chip', async () => {
       await render('edit', { owner: { username: 'kept', name: 'Kept Owner', email: 'kept@acme-motors.example' } } as Partial<Meeting>);
 
-      expect(query('composer-organizer-hint')?.textContent).toContain('Leave empty to keep the current organizer.');
+      expect(query('composer-organizer-hint')?.textContent?.trim()).toBe('Leave empty to keep the current organizer.');
       expect(query('composer-organizer-chip')?.textContent).toContain('Kept Owner');
 
       (query('composer-organizer-remove')!.querySelector('button') as HTMLButtonElement).click();
