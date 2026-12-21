@@ -64,6 +64,7 @@ Request → Controller → Service → Microservice/Data Layer
 | [Company Lens all employee view](./company-lens-employee-view.md)                     | The `employee-view` read qualification, the view mode, and the redaction tools page stories apply       |
 | [Employee view personal data register](./company-lens-employee-view-personal-data.md) | Every place a name or email could reach an employee, per page and endpoint, and the test that guards it |
 | [LFX Insights API Tokens](./insights-tokens.md)                                       | PAT service proxy, server-side LaunchDarkly access flag                                                 |
+| [Marketing OS Site Health pilot](./marketing-os-pilot.md)                             | Same-origin frame, exact-route gateway proxy, server-evaluated pilot flag                               |
 | [Project Applications](./project-applications.md)                                     | Propose-a-project BFF, M2M create, If-Match, accept creates the project                                 |
 | [LinkedIn Post Agent](./mktg-linkedin-post.md)                                        | User profile lifecycle, source ingestion, one-off documents, privacy boundaries                         |
 | [One-off Result Hook](./mktg-one-off-landing.md)                                      | Current-turn terminal facts, root replies, creator-only failure text                                    |

@@ -261,3 +261,13 @@ export const LAUNCHDARKLY_SERVER_INIT_TIMEOUT_SECONDS = 3;
  * Remove the flag once the page is generally available.
  */
 export const EVENT_WORKSPACE_FLAG = 'event-workspace';
+
+/**
+ * LaunchDarkly flag (boolean, default off) for the Marketing OS Site Health pilot at `/marketing-os`. It is both the
+ * on/off switch and the cohort: target it at the pilot's LFID usernames.
+ *
+ * **Server-evaluated on every request.** The frame, its assets and its API answer 404 while it is off, and any
+ * evaluation failure reads as off. The browser reads the same key only to show or hide the page and its nav entry.
+ * Access to a site is decided by the gateway and by Marketing OS, not by this flag.
+ */
+export const MARKETING_OS_SITE_HEALTH_FLAG = 'marketing-os-site-health';

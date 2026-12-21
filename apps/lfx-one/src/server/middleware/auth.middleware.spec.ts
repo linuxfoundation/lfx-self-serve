@@ -63,6 +63,27 @@ describe('authMiddleware route classification', () => {
     expect(req.bearerToken).toBeUndefined();
   });
 
+  it.each(['/marketing-os/site-health', '/marketing-os/assets/app-0123456789abcdef.js', '/marketing-os/api/site-health', '/marketing-os/api/%ZZ'])(
+    'answers a signed-out request to %s with an error instead of a login redirect',
+    async (path) => {
+      const res = buildRes();
+      const next = vi.fn() as unknown as NextFunction;
+
+      await middleware(buildReq({ path }), res, next);
+
+      expect(res.oidc.login).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 401 }));
+    }
+  );
+
+  it.each(['/marketing-os', '/marketing-os/', '/marketing-os/apis'])('sends a signed-out visitor to %s through login', async (path) => {
+    const res = buildRes();
+
+    await middleware(buildReq({ path }), res, vi.fn() as unknown as NextFunction);
+
+    expect(res.oidc.login).toHaveBeenCalledWith({ returnTo: path });
+  });
+
   it('leaves other SSR event paths without a bearer token', async () => {
     const req = buildReq({ path: '/events/summit-2026/register/extra', authenticated: true });
     (req.oidc as unknown as { accessToken: unknown }).accessToken = { isExpired: () => false, access_token: 'tok' };

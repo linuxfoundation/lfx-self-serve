@@ -1,0 +1,59 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-6" data-testid="site-health-page">
+  <lfx-page-header [title]="label.nav" [description]="label.description" />
+
+  @switch (access()) {
+    @case ('ready') {
+      <!-- Same-origin and trusted: the document comes from Marketing OS through Express under its own CSP. The sandbox keeps it
+           from navigating this page or opening windows; it is not an isolation boundary. -->
+      <iframe
+        class="h-[calc(100dvh-10rem)] min-h-[560px] w-full rounded-xl border border-gray-200 bg-white"
+        title="Site Health"
+        sandbox="allow-scripts allow-same-origin allow-downloads"
+        referrerpolicy="same-origin"
+        src="/marketing-os/site-health?project=tlf"
+        data-testid="site-health-frame"></iframe>
+    }
+    @case ('checking') {
+      <div
+        class="h-[calc(100dvh-10rem)] min-h-[560px] w-full rounded-xl border border-gray-200 bg-gray-50 motion-safe:animate-pulse"
+        role="status"
+        aria-label="Loading Site Health"
+        data-testid="site-health-loading"></div>
+    }
+    @case ('other-project') {
+      <lfx-empty-state
+        icon="fa-light fa-heart-pulse"
+        title="Site Health covers The Linux Foundation only"
+        subtitle="Select The Linux Foundation in the sidebar to open it."
+        data-testid="site-health-other-project" />
+    }
+    @case ('signed-out') {
+      <lfx-empty-state
+        icon="fa-light fa-lock"
+        title="Your session has ended"
+        subtitle="Sign in again to continue."
+        ctaLabel="Sign in"
+        (ctaClick)="signIn()"
+        data-testid="site-health-signed-out" />
+    }
+    @case ('denied') {
+      <lfx-empty-state
+        icon="fa-light fa-lock"
+        title="You don't have access to Site Health"
+        subtitle="It's in a small pilot. Ask the Marketing OS team if you need to join."
+        data-testid="site-health-denied" />
+    }
+    @case ('unavailable') {
+      <lfx-empty-state
+        icon="fa-light fa-triangle-exclamation"
+        title="Site Health is unavailable"
+        subtitle="We couldn't reach Marketing OS. Try again shortly."
+        ctaLabel="Try again"
+        (ctaClick)="retry()"
+        data-testid="site-health-unavailable" />
+    }
+  }
+</div>

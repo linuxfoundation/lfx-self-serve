@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { LOGGED_URL_MAX_LENGTH } from '@lfx-one/shared/constants';
+import { LOGGED_URL_MAX_LENGTH, MARKETING_OS_PILOT_PROTECTED_PATH } from '@lfx-one/shared/constants';
 import { AuthConfig, AuthDecision, AuthMiddlewareResult, RouteAuthConfig, TokenExtractionResult } from '@lfx-one/shared/interfaces';
 import { redactLoggedUrl } from '@lfx-one/shared/utils/credential-redaction.utils';
 import { NextFunction, Request, Response } from 'express';
@@ -109,6 +109,10 @@ const DEFAULT_ROUTE_CONFIG: RouteAuthConfig[] = [
   // shape so a malformed/undecodable API path fails closed the same way — keep the two in sync.
   { pattern: '/api', type: 'api', auth: 'required', tokenRequired: true },
 
+  // Marketing OS Site Health pilot: the frame, its assets and its API are proxied with the user's own token, so they
+  // answer a JSON 401 instead of redirecting to login. The host page at `/marketing-os` stays on the catch-all row.
+  { pattern: MARKETING_OS_PILOT_PROTECTED_PATH, type: 'api', auth: 'required', tokenRequired: true },
+
   // Invite error page — public so unauthenticated users see the error instead of a login redirect.
   // Anchored regex (not a bare string) so `startsWith` can't fail-open on `/invite/error-extra`.
   { pattern: /^\/invite\/error\/?$/, type: 'ssr', auth: 'public' },
@@ -169,7 +173,7 @@ function classifyRoute(path: string, config: AuthConfig): RouteAuthConfig {
 
   // Raw (un-decoded) prefix by design: an encoded `api` prefix that also fails to decode degrades to the SSR
   // redirect shape instead of the JSON 401 — still fail-closed, and no real fetch/XHR client encodes the prefix.
-  const isApiPath = path.startsWith('/api') || path.startsWith('/public/api');
+  const isApiPath = path.startsWith('/api') || path.startsWith('/public/api') || MARKETING_OS_PILOT_PROTECTED_PATH.test(path);
 
   // Decode percent-encoding per segment before matching so the SSR auth boundary matches Angular's
   // route matching, which splits the path on literal `/` first and only then decodes each segment

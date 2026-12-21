@@ -167,6 +167,10 @@ async function initializeOpenFeature(): Promise<void> {
 
 `LD_SDK_KEY` is the LaunchDarkly **server-side** SDK key. It is a secret, read by the Express server only and never exposed to the browser (unlike `LD_CLIENT_ID`). `LaunchDarklyServerService` uses it to evaluate per-user flags for access checks, such as `insights-public-api-token-access` for Insights API tokens and `event-share-kit` for public event share kits. Without it, server evaluations return their default (`false`), so nobody can use Insights API tokens, and every share kit shows as not found, until it is set. Store it in a secret, for example `valueFrom.secretKeyRef` in Kubernetes.
 
+### Marketing OS Pilot Variable
+
+`MARKETING_OS_PILOT_PROJECT_UID` is the project UID of The Linux Foundation (`tlf`) in this environment. The Marketing OS Site Health pilot compares it with the project the signed-in user's own lookup returns, and answers 404 unless they match. It is not a secret and has no default: unset or malformed keeps the pilot off even when the `marketing-os-site-health` flag is on. The pilot also needs `LD_SDK_KEY`, because that flag is evaluated on the server. See [Marketing OS pilot](architecture/backend/marketing-os-pilot.md).
+
 ### Server-Side Cache Variables
 
 These configure the shared Valkey read-through cache (read by the Express server only; not exposed to the browser):

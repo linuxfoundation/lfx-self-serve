@@ -6,6 +6,8 @@ import {
   DEFER_WRITER_GRANTS_ROUTE_DATA_KEY,
   DOCUMENT_LABEL,
   MAILING_LIST_LABEL,
+  MARKETING_OS_PILOT_LABEL,
+  MARKETING_OS_PILOT_ROUTE,
   MKTG_OS_AGENTS_LABEL,
   MKTG_OS_AGENTS_ROUTE_SEGMENT,
   ORG_LENS_ROLL_UP_HOME_PAGE,
@@ -44,6 +46,7 @@ import { orgRollUpUnavailablePageGuard } from './shared/guards/org-rollup-unavai
 import { orgSegmentMatchGuard } from './shared/guards/org-segment-match.guard';
 import { cfOrgDonationsTabGuard } from './shared/guards/org-lens-flag.guard';
 import { akritesEnabledGuard } from './shared/guards/akrites-enabled.guard';
+import { marketingOsPilotEnabledGuard } from './shared/guards/marketing-os-pilot-enabled.guard';
 import { mktgOsAgentsEnabledGuard } from './shared/guards/mktg-os-agents-enabled.guard';
 import { myEventsRequestLensGuard } from './shared/guards/my-events-request-lens.guard';
 import { openprofileMeLensGuard } from './shared/guards/openprofile-me-lens.guard';
@@ -694,6 +697,17 @@ export const routes: Routes = [
         canMatch: [mktgOsAgentsEnabledGuard],
         canActivate: [projectQueryParamGuard],
         loadChildren: () => import('./modules/mktg-os-agents/mktg-os-agents.routes').then((m) => m.MKTG_OS_AGENTS_ROUTES),
+      },
+      // Marketing OS Site Health pilot (lfx-mkt-osv2#14) — dark-launched behind `marketing-os-site-health` (CanMatch). Outside
+      // `/foundation/` because the frame it hosts, that frame's assets and its API are Express routes under the same prefix.
+      {
+        path: MARKETING_OS_PILOT_ROUTE,
+        title: MARKETING_OS_PILOT_LABEL.nav,
+        data: { lens: 'foundation' },
+        canMatch: [marketingOsPilotEnabledGuard],
+        runGuardsAndResolvers: 'paramsOrQueryParamsChange',
+        canActivate: [projectQueryParamGuard],
+        loadComponent: () => import('./modules/marketing-os/site-health/site-health.component').then((m) => m.SiteHealthComponent),
       },
       {
         path: 'foundation/votes',

@@ -12,6 +12,7 @@ import {
   MKTG_OS_AGENTS_LABEL,
   CF_ORG_DONATIONS_FLAG,
   MARKETING_OPS_FGA_ENABLED_FLAG,
+  MARKETING_OS_SITE_HEALTH_FLAG,
   MENTORSHIP_ENABLED_FLAG,
   ORG_LENS_EMPLOYEE_VIEW_HIDDEN_PAGES,
 } from '@lfx-one/shared/constants';
@@ -41,6 +42,7 @@ describe('SidebarNavService', () => {
   // The mobile drawer's previewed lens (#4208); the menu follows it while set, otherwise the active lens.
   const menuLensPreview = signal<Lens | null>(null);
   const mktgOsEnabled = signal(false);
+  const siteHealthEnabled = signal(false);
   const cfOrgDonationsEnabled = signal(false);
   const mentorshipEnabled = signal(false);
   const lfStaff = signal(false);
@@ -103,6 +105,7 @@ describe('SidebarNavService', () => {
     selectedFoundation.set(null);
     pipelineAccess = { isFormationTeam: true, isLfStaff: false };
     mktgOsEnabled.set(false);
+    siteHealthEnabled.set(false);
     cfOrgDonationsEnabled.set(false);
     mentorshipEnabled.set(false);
     lfStaff.set(false);
@@ -144,6 +147,7 @@ describe('SidebarNavService', () => {
           useValue: {
             getBooleanFlag: vi.fn((key: string) => {
               if (key === MKTG_OS_AGENTS_ENABLED_FLAG) return mktgOsEnabled;
+              if (key === MARKETING_OS_SITE_HEALTH_FLAG) return siteHealthEnabled;
               if (key === CF_ORG_DONATIONS_FLAG) return cfOrgDonationsEnabled;
               if (key === MENTORSHIP_ENABLED_FLAG) return mentorshipEnabled;
               if (key === AKRITES_ENABLED_FLAG) return akritesEnabled;
@@ -281,6 +285,19 @@ describe('SidebarNavService', () => {
     expect(documents).toBeGreaterThanOrEqual(0);
     expect(marketingOs).toBe(documents + 1);
     expect(governance).toBe(marketingOs + 1);
+  });
+
+  it.each([
+    { flag: true, slug: 'tlf', shown: true },
+    { flag: false, slug: 'tlf', shown: false },
+    { flag: true, slug: 'acme-foundation', shown: false },
+  ])('shows Site Health only for The Linux Foundation with the pilot flag on ($flag, $slug)', ({ flag, slug, shown }) => {
+    siteHealthEnabled.set(flag);
+    selectedFoundation.set({ slug });
+
+    const entry = findByLink(TestBed.inject(SidebarNavService).sidebarItems(), '/marketing-os');
+
+    expect(entry !== undefined).toBe(shown);
   });
 
   it('still shows Marketing OS for users without full foundation sidebar access when the flag is on', () => {
