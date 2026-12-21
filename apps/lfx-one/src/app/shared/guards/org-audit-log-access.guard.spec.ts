@@ -1,19 +1,41 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { PLATFORM_ID, signal, WritableSignal } from '@angular/core';
+import { Component, computed, PLATFORM_ID, signal, WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRouteSnapshot, provideRouter, Router, RouterStateSnapshot, UrlTree } from '@angular/router';
-import { ORG_CLA_ONLY_GRANTS_WAIT_MS } from '@lfx-one/shared/constants';
+import { ActivatedRouteSnapshot, convertToParamMap, provideRouter, Router, RouterStateSnapshot, Routes, UrlTree } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+import { ORG_CLA_ONLY_GRANTS_WAIT_MS, ORG_SEGMENT_PARAM } from '@lfx-one/shared/constants';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AccountContextService } from '../services/account-context.service';
+import { OrgLensNavigationService } from '../services/org-lens-navigation.service';
 import { OrgRoleGrantsService } from '../services/org-role-grants.service';
 import { orgAuditLogAccessGuard } from './org-audit-log-access.guard';
 
 describe('orgAuditLogAccessGuard', () => {
   const ORG = '0014100000MgaAAAAA';
-  const PAGE_URL = '/company/acme-inc/audit-log';
+  const OTHER_ORG = '0014100000OtherOrg';
+
+  @Component({ template: '' })
+  class PageStubComponent {}
+
+  const routes: Routes = [
+    {
+      path: 'company',
+      children: [
+        { path: 'overview', component: PageStubComponent },
+        { path: 'audit-log', canActivate: [orgAuditLogAccessGuard], component: PageStubComponent },
+        {
+          path: `:${ORG_SEGMENT_PARAM}`,
+          children: [
+            { path: 'overview', component: PageStubComponent },
+            { path: 'audit-log', canActivate: [orgAuditLogAccessGuard], component: PageStubComponent },
+          ],
+        },
+      ],
+    },
+  ];
 
   let loaded: WritableSignal<boolean>;
   let isStaff: WritableSignal<boolean>;
@@ -26,20 +48,29 @@ describe('orgAuditLogAccessGuard', () => {
   const configure = (platform: 'browser' | 'server' = 'browser'): void => {
     TestBed.configureTestingModule({
       providers: [
-        provideRouter([]),
+        provideRouter(routes),
         { provide: PLATFORM_ID, useValue: platform },
         {
           provide: OrgRoleGrantsService,
           useValue: { loaded, isStaff, writerSet, auditorSet, inheritedWriterSet: signal(new Set<string>()), inheritedAuditorSet },
         },
-        { provide: AccountContextService, useValue: { selectedAccount: () => ({ accountId: '', accountName: 'Acme', uid: selectedUid() }) } },
+        {
+          provide: AccountContextService,
+          useValue: {
+            selectedAccount: computed(() => ({ accountId: '', accountName: 'Acme', uid: selectedUid() })),
+            selectedUrlSegment: computed(() => (selectedUid() ? 'acme-inc' : null)),
+          },
+        },
       ],
     });
     router = TestBed.inject(Router);
   };
 
-  const verdictFor = async (url: string = PAGE_URL): Promise<string | true> => {
-    const result = await TestBed.runInInjectionContext(() => orgAuditLogAccessGuard({} as ActivatedRouteSnapshot, { url } as RouterStateSnapshot));
+  const snapshot = (addressed: boolean): ActivatedRouteSnapshot =>
+    ({ pathFromRoot: [{ paramMap: convertToParamMap(addressed ? { [ORG_SEGMENT_PARAM]: 'acme-inc' } : {}) }] }) as unknown as ActivatedRouteSnapshot;
+
+  const verdictFor = async (url = '/company/acme-inc/audit-log', addressed = true): Promise<string | true> => {
+    const result = await TestBed.runInInjectionContext(() => orgAuditLogAccessGuard(snapshot(addressed), { url } as RouterStateSnapshot));
     return result === true ? true : router.serializeUrl(result as UrlTree);
   };
 
@@ -52,7 +83,7 @@ describe('orgAuditLogAccessGuard', () => {
     selectedUid = signal<string | undefined>(ORG);
   });
 
-  it('opens the page to an Editor, a Viewer, an inherited Viewer and LF staff', async () => {
+  it('opens the addressed page to an Editor, a Viewer, an inherited Viewer and LF staff', async () => {
     configure();
 
     writerSet.set(new Set([ORG]));
@@ -71,11 +102,11 @@ describe('orgAuditLogAccessGuard', () => {
     expect(await verdictFor()).toBe(true);
   });
 
-  it('redirects a caller with no grant to the Overview of the company the address names', async () => {
+  it('redirects a caller with no grant on the company to the Overview of the company the address names', async () => {
     configure();
+    writerSet.set(new Set([OTHER_ORG]));
 
     expect(await verdictFor()).toBe('/company/acme-inc/overview');
-    expect(await verdictFor('/company/audit-log')).toBe('/company/overview');
   });
 
   it('waits for the role grants, then decides on them', async () => {
@@ -109,41 +140,54 @@ describe('orgAuditLogAccessGuard', () => {
     }
   });
 
-  it('waits for the default company when the role grants land first, then admits an Editor of it', async () => {
-    configure();
-    selectedUid.set(undefined);
-    writerSet.set(new Set([ORG]));
-    const pending = verdictFor('/company/audit-log');
-    let settled = false;
-    void pending.then(() => (settled = true));
-
-    await Promise.resolve();
-    expect(settled).toBe(false);
-
-    selectedUid.set(ORG);
-
-    expect(await pending).toBe(true);
-  });
-
-  it('redirects when no company is selected in time, even for LF staff with the role grants loaded', async () => {
-    configure();
-    vi.useFakeTimers();
-    try {
-      selectedUid.set(undefined);
-      isStaff.set(true);
-      const pending = verdictFor('/company/audit-log');
-      await vi.advanceTimersByTimeAsync(ORG_CLA_ONLY_GRANTS_WAIT_MS + 1);
-
-      expect(await pending).toBe('/company/overview');
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it('lets the server render through, leaving the decision to the browser', async () => {
     configure('server');
     loaded.set(false);
 
     expect(await verdictFor()).toBe(true);
+  });
+
+  describe('a cold visit to the legacy /company/audit-log, before the layout has picked a default company', () => {
+    beforeEach(() => {
+      selectedUid.set(undefined);
+    });
+
+    const pickDefaultCompany = async (harness: RouterTestingHarness, uid: string): Promise<void> => {
+      selectedUid.set(uid);
+      TestBed.inject(OrgLensNavigationService).navigateToSelectedOrg('default');
+      await harness.fixture.whenStable();
+    };
+
+    it('lets an Editor in, then keeps the page once the default company is inserted into the address', async () => {
+      configure();
+      writerSet.set(new Set([ORG]));
+      const harness = await RouterTestingHarness.create('/company/audit-log');
+
+      expect(router.url).toBe('/company/audit-log');
+
+      await pickDefaultCompany(harness, ORG);
+
+      expect(router.url).toBe('/company/acme-inc/audit-log');
+    });
+
+    it('decides again on the addressed page, sending a caller who cannot read the default company to its Overview', async () => {
+      configure();
+      writerSet.set(new Set([OTHER_ORG]));
+      const harness = await RouterTestingHarness.create('/company/audit-log');
+
+      expect(router.url).toBe('/company/audit-log');
+
+      await pickDefaultCompany(harness, ORG);
+
+      expect(router.url).toBe('/company/acme-inc/overview');
+    });
+
+    it('sends a caller with no Editor or Viewer grant anywhere, LF staff included, to Overview', async () => {
+      configure();
+      isStaff.set(true);
+      await RouterTestingHarness.create('/company/audit-log');
+
+      expect(router.url).toBe('/company/overview');
+    });
   });
 });

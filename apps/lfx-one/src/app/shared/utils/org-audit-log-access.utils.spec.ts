@@ -5,7 +5,7 @@ import { signal } from '@angular/core';
 import { describe, expect, it } from 'vitest';
 
 import type { OrgRoleGrantsService } from '../services/org-role-grants.service';
-import { canReadOrgAuditLog } from './org-audit-log-access.utils';
+import { canReadOrgAuditLog, holdsAnyOrgAuditLogGrant } from './org-audit-log-access.utils';
 
 describe('canReadOrgAuditLog', () => {
   const org = '0014100000MgaAAAAA';
@@ -39,5 +39,21 @@ describe('canReadOrgAuditLog', () => {
   it('refuses everyone, LF staff included, while no company is selected', () => {
     expect(canReadOrgAuditLog(grants({ writer: [org] }), null)).toBe(false);
     expect(canReadOrgAuditLog(grants({ staff: true }), undefined)).toBe(false);
+  });
+
+  describe('holdsAnyOrgAuditLogGrant', () => {
+    it.each([
+      ['an Editor of some company', grants({ writer: [org] })],
+      ['a Viewer of some company', grants({ auditor: [org] })],
+      ['an inherited Editor', grants({ inheritedWriter: [org] })],
+      ['an inherited Viewer', grants({ inheritedAuditor: [org] })],
+    ])('is true for %s', (_who, given) => {
+      expect(holdsAnyOrgAuditLogGrant(given)).toBe(true);
+    });
+
+    it('is false for a caller with no Editor or Viewer grant anywhere, LF staff included', () => {
+      expect(holdsAnyOrgAuditLogGrant(grants())).toBe(false);
+      expect(holdsAnyOrgAuditLogGrant(grants({ staff: true }))).toBe(false);
+    });
   });
 });

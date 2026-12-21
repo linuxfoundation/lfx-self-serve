@@ -13,3 +13,7 @@ export function canReadOrgAuditLog(grants: OrgRoleGrantsService, orgUid: string 
     grants.inheritedAuditorSet().has(orgUid)
   );
 }
+
+export function holdsAnyOrgAuditLogGrant(grants: OrgRoleGrantsService): boolean {
+  return grants.writerSet().size > 0 || grants.auditorSet().size > 0 || grants.inheritedWriterSet().size > 0 || grants.inheritedAuditorSet().size > 0;
+}
