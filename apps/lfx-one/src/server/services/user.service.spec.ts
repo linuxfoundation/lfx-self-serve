@@ -835,6 +835,29 @@ describe('UserService.attachViewerRsvps', () => {
     expect(rows[0].my_rsvp).toBeUndefined();
     expect(rows[0].my_registrant_ids).toBeUndefined();
   });
+
+  it('applies a lookup the caller started early without walking again', async () => {
+    const service = new UserService();
+    proxyRequest.mockImplementation((_req: Request, _svc: string, _path: string, _method: string, params?: { type?: string }) =>
+      queryPage(params?.type === 'v1_meeting_registrant' ? [{ uid: 'reg-1', meeting_id: 'meeting-1', type: 'committee' }] : [])
+    );
+    const lookup = service.loadViewerRsvps(req, 'get_meetings');
+    await lookup;
+    const calls = proxyRequest.mock.calls.length;
+    const rows = projectRows();
+
+    const committeeIds = await service.attachViewerRsvps(req, rows, 'get_meetings', lookup);
+
+    expect(proxyRequest.mock.calls.length).toBe(calls);
+    expect([...committeeIds]).toEqual(['meeting-1']);
+    expect(rows[0].my_registrant_ids).toEqual(['reg-1']);
+  });
+
+  it('resolves an early lookup to null instead of rejecting when it fails', async () => {
+    proxyRequest.mockRejectedValue(new Error('upstream down'));
+
+    await expect(new UserService().loadViewerRsvps(req, 'get_meetings')).resolves.toBeNull();
+  });
 });
 
 describe('UserService.getUserMeetings my_rsvp enrichment', () => {

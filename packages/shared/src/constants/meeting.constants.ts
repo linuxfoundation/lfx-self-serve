@@ -1035,6 +1035,12 @@ export const PAST_MEETING_PARTICIPANT_PREVIEW_SIZE = 16;
 /** Largest `page_size` `GET /api/past-meetings/:uid/participants` accepts for a single-page read. */
 export const PAST_MEETING_PARTICIPANTS_PAGE_SIZE_MAX = 100;
 
+/** Most meeting ids one GET /api/meetings/rsvp-summaries request accepts. */
+export const MEETING_RSVP_SUMMARIES_MAX_IDS = 50;
+
+/** Shape of a meeting id a query-service tag may carry. */
+export const MEETING_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
 /** Meetings per query-service request when loading organizer attendance summaries. */
 export const MEETING_ATTENDANCE_BATCH_SIZE = 25;
 

@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Injector, runInInjectionContext, signal } from '@angular/core';
+import { Injector, runInInjectionContext, Signal, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { Meeting, MeetingHomeRow } from '@lfx-one/shared/interfaces';
@@ -42,7 +42,7 @@ describe('MeetingsHomeJoinService', () => {
         { provide: MeetingService, useValue: { getPublicMeetingJoinUrl, getMeetingDetail } },
         {
           provide: UserService,
-          useValue: { authenticated, meetingJoinIdentity: identity },
+          useValue: { authenticated, meetingJoinIdentity: identity, meetingFeedIdentity: signal('viewer') },
         },
       ],
     });
@@ -71,9 +71,47 @@ describe('MeetingsHomeJoinService', () => {
     expect(url()).toMatch(/^https:\/\/zoom\.example\.test\/j\/1\?uname=Real%20Viewer/);
 
     getPublicMeetingJoinUrl.mockReturnValue(throwError(() => new Error('upstream down')));
-    const failed = runInInjectionContext(injector, () => service.joinUrl(signal(buildRow(5)), signal(true)));
+    const failed = runInInjectionContext(injector, () => service.joinUrl(signal(buildRow(5, { id: 'm-2' })), signal(true)));
     TestBed.tick();
     expect(failed()).toBeNull();
+  });
+
+  it('shares one join link and one host-key read between the Next card and its row', () => {
+    const injector = TestBed.inject(Injector);
+    const row = signal(buildRow(5, { organizer: true }));
+    const [cardUrl, rowUrl, cardKey, rowKey] = runInInjectionContext(injector, () => [
+      service.joinUrl(row, signal(true)),
+      service.joinUrl(row, signal(true)),
+      service.hostKey(row, signal(true), now),
+      service.hostKey(row, signal(true), now),
+    ]);
+    TestBed.tick();
+
+    expect([cardUrl(), rowUrl()].every((url) => url?.startsWith('https://zoom.example.test/j/1'))).toBe(true);
+    expect([cardKey(), rowKey()]).toEqual(['482193', '482193']);
+    expect(getPublicMeetingJoinUrl).toHaveBeenCalledTimes(1);
+    expect(getMeetingDetail).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks again after a failed request, and once the shared result is a minute old', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const injector = TestBed.inject(Injector);
+    getPublicMeetingJoinUrl.mockReturnValueOnce(throwError(() => new Error('upstream down')));
+    const read = (): Signal<string | null> => runInInjectionContext(injector, () => service.joinUrl(signal(buildRow(5)), signal(true)));
+
+    const failed = read();
+    TestBed.tick();
+    expect(failed()).toBeNull();
+    const retried = read();
+    TestBed.tick();
+    expect(retried()).not.toBeNull();
+    expect(getPublicMeetingJoinUrl).toHaveBeenCalledTimes(2);
+
+    vi.setSystemTime(Date.now() + 60_001);
+    read();
+    TestBed.tick();
+    expect(getPublicMeetingJoinUrl).toHaveBeenCalledTimes(3);
+    vi.useRealTimers();
   });
 
   const KEY = { organizer: true, can_view_host_key: true, host_key: '482193' };

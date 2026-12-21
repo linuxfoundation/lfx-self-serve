@@ -194,6 +194,8 @@ describe('MeetingDetailsGuestsComponent', () => {
             listedSelfRegistrantUids,
             pastMeetingId: signal('synthetic-past-id'),
             participantsVersion,
+            guestRoster: (id: string, rsvp: boolean, occurrenceId: string | undefined, allDatesOnly: boolean) =>
+              (meetingService['getMyMeetingRegistrants'] as (...args: unknown[]) => unknown)(id, rsvp, occurrenceId, false, allDatesOnly),
             refreshList,
             refreshParticipants: vi.fn(() => {
               participantsVersion.update((version) => version + 1);

@@ -5,12 +5,12 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { computed, inject, Injectable, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
-import { NO_MEETING_JOIN_LINK } from '@lfx-one/shared/constants';
-import { Meeting, MeetingHomeRow, MeetingJoinLink } from '@lfx-one/shared/interfaces';
+import { MEETINGS_HOME_JOIN_SHARE_MS, NO_MEETING_JOIN_LINK } from '@lfx-one/shared/constants';
+import { Meeting, MeetingHomeRow, MeetingJoinLink, MeetingJoinURL } from '@lfx-one/shared/interfaces';
 import { buildJoinUrlWithParams, canJoinMeeting, hasMeetingHomeRowEnded, isHostKeyVisible } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { UserService } from '@services/user.service';
-import { catchError, map, of, startWith, switchMap } from 'rxjs';
+import { catchError, map, Observable, of, shareReplay, startWith, switchMap, throwError } from 'rxjs';
 
 /** Join flow of the meetings home page, shared by the Next meeting card and the list rows. */
 @Injectable({ providedIn: 'root' })
@@ -18,6 +18,8 @@ export class MeetingsHomeJoinService {
   private readonly router = inject(Router);
   private readonly userService = inject(UserService);
   private readonly meetingService = inject(MeetingService);
+  /** Join link and host-key requests by key, kept briefly so the Next card and its list row share one. */
+  private readonly shared = new Map<string, { expiresAt: number; response: Observable<unknown> }>();
 
   /** The date is inside its join window, and is not a restricted meeting the viewer is not invited to; re-checked as `now` ticks. */
   public joinable(row: Signal<MeetingHomeRow | null>, now: Signal<Date>): Signal<boolean> {
@@ -53,7 +55,8 @@ export class MeetingsHomeJoinService {
           if (!target) return of(NO_MEETING_JOIN_LINK);
           const user = target.user;
           if (!user) return of({ ...NO_MEETING_JOIN_LINK, error: 'No email to join with' });
-          return this.meetingService.getPublicMeetingJoinUrl(target.id, target.password, { email: user.email }).pipe(
+          const key = `join\0${target.id}\0${target.password ?? ''}\0${user.email}`;
+          return this.share<MeetingJoinURL>(key, () => this.meetingService.getPublicMeetingJoinUrl(target.id, target.password, { email: user.email })).pipe(
             map(
               (response): MeetingJoinLink =>
                 response.link
@@ -84,7 +87,8 @@ export class MeetingsHomeJoinService {
       toObservable(id).pipe(
         switchMap((meetingId) => {
           if (!meetingId) return of(null);
-          return this.meetingService.getMeetingDetail(meetingId, { skipCache: true }).pipe(
+          const key = `detail\0${this.userService.meetingFeedIdentity()}\0${meetingId}`;
+          return this.share<Meeting>(key, () => this.meetingService.getMeetingDetail(meetingId, { skipCache: true })).pipe(
             // The feed can't tell a meeting host from a guest, so the fresh detail decides who gets the key.
             map((detail) => (isHostKeyVisible(detail) ? (detail.host_key ?? null) : null)),
             catchError((error: unknown) => {
@@ -107,5 +111,22 @@ export class MeetingsHomeJoinService {
       return;
     }
     void this.router.navigate(['/meetings', meeting.id], { queryParams: meeting.password ? { password: meeting.password } : {} });
+  }
+
+  /** One request per key for {@link MEETINGS_HOME_JOIN_SHARE_MS}; a failed one is dropped so the next caller asks again. */
+  private share<T>(key: string, load: () => Observable<T>): Observable<T> {
+    const now = Date.now();
+    for (const [cachedKey, entry] of this.shared) if (entry.expiresAt <= now) this.shared.delete(cachedKey);
+    const cached = this.shared.get(key);
+    if (cached) return cached.response as Observable<T>;
+    const response = load().pipe(
+      catchError((error: unknown) => {
+        this.shared.delete(key);
+        return throwError(() => error);
+      }),
+      shareReplay({ bufferSize: 1, refCount: false })
+    );
+    this.shared.set(key, { expiresAt: now + MEETINGS_HOME_JOIN_SHARE_MS, response });
+    return response;
   }
 }

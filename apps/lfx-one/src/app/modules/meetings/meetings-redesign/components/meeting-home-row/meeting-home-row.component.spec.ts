@@ -154,6 +154,7 @@ describe('MeetingHomeRowComponent', () => {
             authenticated: signal(true),
             viewerUsername,
             meetingJoinIdentity: signal({ name: 'Real Viewer', email: 'real@example.test' }),
+            meetingFeedIdentity: signal('viewer'),
             user: signal({ name: 'Real Viewer', email: 'real@example.test' }),
             refreshUserMeetings,
           },
@@ -596,8 +597,8 @@ describe('MeetingHomeRowComponent', () => {
       const host = await render(buildRow(buildMeeting(), { startTime: soon() }));
       expect(query(host, 'meetings-home-row-host-key')).not.toBeNull();
 
-      getMeetingDetail.mockReturnValue(of({ id: '123', organizer: false, can_view_host_key: false }));
-      const guest = await render(buildRow(buildMeeting(), { startTime: soon() }));
+      getMeetingDetail.mockReturnValue(of({ id: '456', organizer: false, can_view_host_key: false }));
+      const guest = await render(buildRow(buildMeeting({ id: '456' }), { startTime: soon() }));
       expect(query(guest, 'meetings-home-row-host-key')).toBeNull();
     });
 

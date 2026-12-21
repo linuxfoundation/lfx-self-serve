@@ -26,7 +26,7 @@ const { proxyRequest, proxyRequestWithResponse, committeeSvc, accessCheckSvc, ge
   proxyRequest: vi.fn(),
   proxyRequestWithResponse: vi.fn(),
   committeeSvc: { getCommitteeById: vi.fn() },
-  accessCheckSvc: { checkSingleAccess: vi.fn(), checkSingleAccessStrict: vi.fn() },
+  accessCheckSvc: { checkSingleAccess: vi.fn(), checkSingleAccessStrict: vi.fn(), addAccessToResources: vi.fn() },
 }));
 
 vi.mock('@lfx-one/shared/enums', async (importOriginal) => importOriginal());
@@ -118,6 +118,34 @@ const human = (id: string): MeetingUserInfo => ({ name: `User ${id}`, username: 
 function pageOf(meetings: Partial<Meeting>[]): QueryServiceResponse<Meeting> {
   return { resources: meetings.map((m) => ({ id: `v1_meeting:${m.id}`, data: m as Meeting })), page_token: undefined } as QueryServiceResponse<Meeting>;
 }
+
+describe('MeetingService.getMeetingsByIds', () => {
+  beforeEach(() => {
+    proxyRequest.mockReset();
+    accessCheckSvc.addAccessToResources
+      .mockReset()
+      .mockImplementation(async (_req: Request, meetings: Meeting[]) => meetings.map((meeting) => ({ ...meeting, organizer: meeting.id === 'a' })));
+  });
+
+  it('reads the listed meetings by their meeting_id tags and adds the organizer access field', async () => {
+    proxyRequest.mockResolvedValueOnce({
+      resources: [
+        { id: 'v1_meeting:a', data: { id: 'a' } },
+        { id: 'v1_meeting:b', data: {} },
+      ],
+      page_token: undefined,
+    });
+
+    const meetings = await new MeetingService().getMeetingsByIds(req, ['a', 'b']);
+
+    expect(proxyRequest.mock.calls[0][4]).toEqual({ type: 'v1_meeting', tags: ['meeting_id:a', 'meeting_id:b'], page_size: 1000 });
+    expect(accessCheckSvc.addAccessToResources).toHaveBeenCalledWith(req, expect.any(Array), 'v1_meeting', 'organizer');
+    expect(meetings.map((meeting) => [meeting.id, meeting.organizer])).toEqual([
+      ['a', true],
+      ['b', false],
+    ]);
+  });
+});
 
 describe('MeetingService.resolveCreatedByForMeetings', () => {
   let service: MeetingService;

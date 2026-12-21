@@ -26,14 +26,17 @@ const {
   committeeSvc,
   userSvc,
   attachRsvpSummariesMock,
+  loadRsvpSummaryPatchesMock,
   resolveCommitteeV2UidsToV1IdsMock,
   resolveCommitteeV2UidMappingsMock,
   generateM2MTokenMock,
 } = vi.hoisted(() => ({
-  userSvc: { getUserMeetingRegistrations: vi.fn(), attachViewerRsvps: vi.fn() },
+  userSvc: { getUserMeetingRegistrations: vi.fn(), attachViewerRsvps: vi.fn(), loadViewerRsvps: vi.fn() },
   attachRsvpSummariesMock: vi.fn(),
+  loadRsvpSummaryPatchesMock: vi.fn(),
   meetingSvc: {
     getMeetings: vi.fn(),
+    getMeetingsByIds: vi.fn(),
     getMeetingById: vi.fn(),
     getMeetingRegistrants: vi.fn(),
     assertCommitteeAttributionAllowed: vi.fn(),
@@ -98,6 +101,8 @@ vi.mock('@lfx-one/shared/constants', () => ({
   MIN_CUSTOM_DURATION: 5,
   MAX_MEETING_DURATION: 600,
   MEETINGS_INCLUDE_VIEWER_RSVP: 'viewer_rsvp',
+  MEETING_ID_PATTERN: /^[A-Za-z0-9_-]{1,64}$/,
+  MEETING_RSVP_SUMMARIES_MAX_IDS: 50,
   USER_MEETINGS_INCLUDE_ATTENDANCE: 'attendance',
 }));
 // `truncateToUtf16Units` is the real implementation: the truncation assertions below are about what
@@ -159,7 +164,10 @@ vi.mock('../services/user.service', () => ({
     return userSvc;
   }),
 }));
-vi.mock('../helpers/meeting-attendance.helper', () => ({ attachMeetingRsvpSummaries: attachRsvpSummariesMock }));
+vi.mock('../helpers/meeting-attendance.helper', () => ({
+  attachMeetingRsvpSummaries: attachRsvpSummariesMock,
+  loadMeetingRsvpSummaryPatches: loadRsvpSummaryPatchesMock,
+}));
 vi.mock('../services/access-check.service', () => ({
   AccessCheckService: vi.fn(function () {
     return {};
@@ -1758,19 +1766,38 @@ describe('MeetingController', () => {
       meetingSvc.getMeetings.mockResolvedValue({ data: listed, page_token: 'next' });
       userSvc.getUserMeetingRegistrations.mockResolvedValue(new Map([['meeting-a', false]]));
       userSvc.attachViewerRsvps.mockResolvedValue(new Set());
+      userSvc.loadViewerRsvps.mockResolvedValue(null);
       attachRsvpSummariesMock.mockResolvedValue(summarized);
     });
 
     it('adds the viewer RSVP and organizer summaries when included, without forwarding include upstream', async () => {
+      const lookup = { userRsvps: [], activeRegistrants: {} };
+      userSvc.loadViewerRsvps.mockResolvedValue(lookup);
       const res = buildRes();
 
       await controller.getMeetings(buildReq({ query: { include: 'viewer_rsvp, attendance', project_uid: 'p1' } }), res, next);
 
       expect(meetingSvc.getMeetings).toHaveBeenCalledWith(expect.anything(), { project_uid: 'p1' }, 'v1_meeting', true);
       const rows = [{ id: 'meeting-a', organizer: true, invited: true, invited_via_committee: false }];
-      expect(userSvc.attachViewerRsvps).toHaveBeenCalledWith(expect.anything(), rows, 'get_meetings');
+      expect(userSvc.attachViewerRsvps).toHaveBeenCalledWith(expect.anything(), rows, 'get_meetings', expect.any(Promise));
+      await expect(userSvc.attachViewerRsvps.mock.calls[0][3]).resolves.toBe(lookup);
       expect(attachRsvpSummariesMock).toHaveBeenCalledWith(expect.anything(), rows);
       expect(res.json).toHaveBeenCalledWith({ data: summarized, page_token: 'next' });
+    });
+
+    it('starts the viewer RSVP walk before the meeting list answers', async () => {
+      let answer: (value: unknown) => void = () => undefined;
+      meetingSvc.getMeetings.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      const res = buildRes();
+
+      const done = controller.getMeetings(buildReq({ query: { include: 'viewer_rsvp' } }), res, next);
+      await Promise.resolve();
+
+      expect(userSvc.loadViewerRsvps).toHaveBeenCalledTimes(1);
+      answer({ data: listed, page_token: undefined });
+      await done;
+      expect(userSvc.loadViewerRsvps).toHaveBeenCalledTimes(1);
+      expect(attachRsvpSummariesMock).not.toHaveBeenCalled();
     });
 
     it('runs neither lookup without include', async () => {
@@ -1779,8 +1806,39 @@ describe('MeetingController', () => {
       await controller.getMeetings(buildReq({ query: {} }), res, next);
 
       expect(userSvc.attachViewerRsvps).not.toHaveBeenCalled();
+      expect(userSvc.loadViewerRsvps).not.toHaveBeenCalled();
       expect(attachRsvpSummariesMock).not.toHaveBeenCalled();
       expect(res.json).toHaveBeenCalledWith({ data: [{ id: 'meeting-a', organizer: true, invited: true, invited_via_committee: false }], page_token: 'next' });
+    });
+  });
+
+  describe('getMeetingRsvpSummaries', () => {
+    const patch = { rsvp_summary: { invited: 2, yes: 1, maybe: 0, no: 0, no_response: 1 }, occurrences: {} };
+
+    beforeEach(() => {
+      meetingSvc.getMeetingsByIds.mockReset().mockResolvedValue([{ id: 'm-1', organizer: true }]);
+      loadRsvpSummaryPatchesMock.mockReset().mockResolvedValue(new Map([['m-1', patch]]));
+    });
+
+    it('re-reads the listed meetings and returns their counts by meeting id', async () => {
+      const res = buildRes();
+
+      await controller.getMeetingRsvpSummaries(buildReq({ query: { meeting_ids: 'm-1, m-2,m-1' } }), res, next);
+
+      expect(meetingSvc.getMeetingsByIds).toHaveBeenCalledWith(expect.anything(), ['m-1', 'm-2']);
+      expect(loadRsvpSummaryPatchesMock).toHaveBeenCalledWith(expect.anything(), [{ id: 'm-1', organizer: true }]);
+      expect(res.json).toHaveBeenCalledWith({ data: { 'm-1': patch } });
+    });
+
+    it.each([
+      ['no ids', ''],
+      ['an id that is not a meeting id', 'm-1,project_uid:p1'],
+      ['more ids than one request takes', Array.from({ length: 51 }, (_, i) => `m-${i}`).join(',')],
+    ])('rejects %s without reading upstream', async (_case, meetingIds) => {
+      await controller.getMeetingRsvpSummaries(buildReq({ query: { meeting_ids: meetingIds } }), buildRes(), next);
+
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ message: 'Validation failed for meeting_ids' }));
+      expect(meetingSvc.getMeetingsByIds).not.toHaveBeenCalled();
     });
   });
 });

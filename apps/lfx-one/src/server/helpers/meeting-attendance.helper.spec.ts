@@ -38,7 +38,7 @@ vi.mock('./query-service.helper', () => ({
     (await fetchPage()).resources.map((resource) => resource.data),
 }));
 
-import { attachMeetingRsvpSummaries, attachPastMeetingAttendanceSummaries } from './meeting-attendance.helper';
+import { attachMeetingRsvpSummaries, attachPastMeetingAttendanceSummaries, loadMeetingRsvpSummaryPatches } from './meeting-attendance.helper';
 
 const req = {} as Request;
 const NOW = new Date('2026-11-04T12:00:00Z');
@@ -202,6 +202,22 @@ describe('attachMeetingRsvpSummaries', () => {
     expect(proxyRequest).toHaveBeenCalledTimes(2);
     expect(result[0].rsvp_summary?.invited).toBe(0);
     expect(result[1].occurrences[0].rsvp_summary?.invited).toBe(0);
+  });
+});
+
+describe('loadMeetingRsvpSummaryPatches', () => {
+  it('returns the counts attachMeetingRsvpSummaries sets, keyed by meeting id, for organized meetings only', async () => {
+    serveRows({
+      registrants: [registrant('r1', 'm1'), registrant('r2', 's1')],
+      rsvps: [rsvp('r1', 'm1', { response_type: 'accepted' }), rsvp('r2', 's1', { response_type: 'declined', scope: 'all' })],
+    });
+
+    const patches = await loadMeetingRsvpSummaryPatches(req, [meeting('m1'), series('s1'), meeting('m2', { organizer: false })], NOW);
+
+    expect([...patches.keys()]).toEqual(['m1', 's1']);
+    expect(patches.get('m1')).toEqual({ rsvp_summary: { invited: 1, yes: 1, maybe: 0, no: 0, no_response: 0 }, occurrences: {} });
+    const declined = { invited: 1, yes: 0, maybe: 0, no: 1, no_response: 0 };
+    expect(patches.get('s1')).toEqual({ occurrences: { [OCC_1]: declined, [OCC_2]: declined } });
   });
 });
 

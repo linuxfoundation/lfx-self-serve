@@ -2102,6 +2102,44 @@ export interface MeetingRsvpSummary {
 export type MeetingRsvpSummaries = Record<string, MeetingRsvpSummary>;
 
 /**
+ * The viewer's RSVPs and active registrations, as the BFF reads them to set `my_rsvp` on a meeting list
+ */
+export interface ViewerRsvpLookup {
+  /** Every RSVP of the viewer, by identity and by registrant id */
+  userRsvps: MeetingRsvp[];
+  /** The viewer's active registrations */
+  activeRegistrants: {
+    /** Registrant uids */
+    uids: Set<string>;
+    /** Meetings the viewer is registered to */
+    meetingIds: Set<string>;
+    /** Meetings the viewer is registered to through a committee */
+    committeeMeetingIds: Set<string>;
+    /** Registrant uids by meeting id */
+    uidsByMeeting: Map<string, string[]>;
+  };
+}
+
+/**
+ * Guest responses of one upcoming meeting the viewer organizes, for its meetings-home rows
+ * @description `rsvp_summary` is the count of the row without an occurrence; `occurrences` is keyed by occurrence id.
+ */
+export interface MeetingRsvpSummaryPatch {
+  /** Count for the series or one-off row, when the meeting has one */
+  rsvp_summary?: MeetingRsvpSummary;
+  /** Counts of the occurrence rows, by occurrence id */
+  occurrences: MeetingRsvpSummaries;
+}
+
+/**
+ * Response of GET /api/meetings/rsvp-summaries
+ * @description Keyed by meeting id; meetings the viewer does not organize, or whose lookup failed, are left out.
+ */
+export interface MeetingRsvpSummariesResponse {
+  data: Record<string, MeetingRsvpSummaryPatch>;
+}
+
+/**
  * One meetings-home row of a meeting the viewer organizes, as the BFF tallies it
  */
 export interface MeetingRsvpSummaryRow {

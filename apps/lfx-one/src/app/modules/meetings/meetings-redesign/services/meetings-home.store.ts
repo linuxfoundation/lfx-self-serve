@@ -6,6 +6,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { computed, DestroyRef, inject, Injectable, linkedSignal, PLATFORM_ID, signal, Signal, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import {
+  MEETING_RSVP_SUMMARIES_MAX_IDS,
   MEETING_SELF_INVITE_RECONCILIATION_DELAYS_MS,
   MEETINGS_HOME_DEFAULT_FILTERS,
   MEETINGS_HOME_NO_PAST_FILTERS,
@@ -20,6 +21,7 @@ import {
   MeetingHomeRow,
   MeetingRollupFilterOptions,
   MeetingRsvp,
+  MeetingRsvpSummaryPatch,
   MeetingsHomeFilters,
   MeetingsHomePastFilters,
   PastMeeting,
@@ -30,7 +32,9 @@ import {
   UiToastRef,
 } from '@lfx-one/shared/interfaces';
 import {
+  applyMeetingRsvpSummaryPatch,
   buildMeetingFilterChips,
+  chunkArray,
   countAppliedMeetingFilters,
   expandMeetingOccurrences,
   filterMeetingsHome,
@@ -43,7 +47,9 @@ import {
   getRsvpTimestampMs,
   groupMeetingsByDayBucket,
   hasMeetingHomeRowEnded,
+  isMeetingHomeOrganizer,
   isMeetingHomeRowPendingRsvp,
+  isMeetingInviteResponsesEnabled,
   isPastMeetingArtifactDeleted,
   isPastMeetingSummaryAwaitingApproval,
   mergeEndedMeetingHomeRows,
@@ -69,6 +75,7 @@ import {
   interval,
   map,
   merge,
+  mergeMap,
   Observable,
   of,
   retry,
@@ -138,6 +145,11 @@ export class MeetingsHomeStore {
     }),
     computation: (source, previous): ReadonlyMap<string, readonly string[]> =>
       previous?.source.key === source.key ? this.withoutListedSelfInvites(previous.value, source.meetings) : new Map(),
+  });
+  /** Organizer counts loaded for the meetings on screen, by meeting id; a project feed's list loads without them. */
+  private readonly rsvpSummaries: WritableSignal<ReadonlyMap<string, MeetingRsvpSummaryPatch>> = linkedSignal({
+    source: this.feed.key,
+    computation: () => new Map<string, MeetingRsvpSummaryPatch>(),
   });
   /** Key of the concurrent date picked on the Next meeting card; the first one when it is not among them. */
   private readonly nextCardKey: WritableSignal<string | null> = linkedSignal({ source: this.feed.key, computation: () => null });
@@ -415,6 +427,7 @@ export class MeetingsHomeStore {
     this.initPastAutoLoad();
     this.initEndedPastPoll();
     this.initSelfInviteReconciliation();
+    this.initRsvpSummaries();
   }
 
   /** Switches tab and clears the filters; search is kept. */
@@ -968,9 +981,67 @@ export class MeetingsHomeStore {
         .map((meeting) => this.withLocalCancellations(meeting))
         .map((meeting) => (removed.has(meeting.id) ? { ...meeting, invited: false, my_registrant_ids: [], my_rsvp: null, my_rsvps: [] } : meeting))
         .map((meeting) => (removed.has(meeting.id) ? meeting : this.withSelfInvite(meeting)))
-        .map((meeting) => this.withCurrentRsvps(meeting));
+        .map((meeting) => this.withCurrentRsvps(meeting))
+        .map((meeting) => this.withRsvpSummary(meeting));
       return expandMeetingOccurrences(meetings, this.now()).map((row) => this.withConfirmedRowRsvp(row));
     });
+  }
+
+  /**
+   * Loads organizer counts in a project feed for the meetings the list and the Next card show, once per load of the list.
+   * @description A failed batch keeps the counts its rows last had; a response for an older load of the list is dropped.
+   */
+  private initRsvpSummaries(): void {
+    if (this.feed.scope !== 'project' || !isPlatformBrowser(this.platformId)) return;
+    const onScreen = computed(
+      () => {
+        // The Past tab shows dates still in their join buffer as upcoming rows, with RSVP counts.
+        const listed = this.groups()
+          .flatMap((group) => group.rows)
+          .filter((row) => this.tab() === 'upcoming' || row.inJoinBuffer === true);
+        const viewer = this.userService.viewerUsername();
+        const next = this.nextCardRow();
+        const ids = [...listed, ...(next ? [next] : [])]
+          .filter((row) => isMeetingInviteResponsesEnabled(row.meeting) && isMeetingHomeOrganizer(row.meeting, viewer))
+          .map((row) => row.meeting.id);
+        return { key: this.feed.key(), meetings: this.upcomingMeetings(), ids: [...new Set(ids)].sort() };
+      },
+      { equal: (a, b) => a.key === b.key && a.meetings === b.meetings && a.ids.join() === b.ids.join() }
+    );
+    let requestedFor: Meeting[] | null = null;
+    let requested = new Set<string>();
+    toObservable(onScreen)
+      .pipe(
+        map(({ key, meetings, ids }) => {
+          if (meetings !== requestedFor) {
+            requestedFor = meetings;
+            requested = new Set();
+          }
+          const fresh = ids.filter((id) => !requested.has(id));
+          fresh.forEach((id) => requested.add(id));
+          return { key, meetings, ids: fresh };
+        }),
+        filter(({ ids }) => ids.length > 0),
+        mergeMap(({ key, meetings, ids }) =>
+          from(chunkArray(ids, MEETING_RSVP_SUMMARIES_MAX_IDS)).pipe(
+            mergeMap((batch) =>
+              this.meetingService.getMeetingRsvpSummaries(batch).pipe(
+                map((patches) => ({ key, meetings, patches })),
+                catchError((error: unknown) => {
+                  console.error('Failed to load guest response counts:', error);
+                  return EMPTY;
+                })
+              )
+            )
+          )
+        ),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(({ key, meetings, patches }) => {
+        // A response for a viewer, scope or load of the list the page has left is dropped.
+        if (key !== this.feed.key() || meetings !== this.upcomingMeetings()) return;
+        this.rsvpSummaries.update((current) => new Map([...current, ...Object.entries(patches)]));
+      });
   }
 
   private initPendingRsvpRows(): Signal<MeetingHomeRow[]> {
@@ -1002,6 +1073,13 @@ export class MeetingsHomeStore {
   private withLocalCancellations(meeting: Meeting): Meeting {
     const ids = this.cancelledOccurrenceIds().get(meeting.id);
     return ids ? { ...meeting, cancelled_occurrences: [...(meeting.cancelled_occurrences ?? []), ...ids] } : meeting;
+  }
+
+  /** Applies the organizer counts loaded for the rows on screen while the meeting still qualifies; the Me lens feed brings its own. */
+  private withRsvpSummary(meeting: Meeting): Meeting {
+    const patch = this.rsvpSummaries().get(meeting.id);
+    if (!patch || !isMeetingInviteResponsesEnabled(meeting) || !isMeetingHomeOrganizer(meeting, this.userService.viewerUsername())) return meeting;
+    return applyMeetingRsvpSummaryPatch(meeting, patch);
   }
 
   /** Applies a self-invite made this session, which the feed can still miss while it indexes. */

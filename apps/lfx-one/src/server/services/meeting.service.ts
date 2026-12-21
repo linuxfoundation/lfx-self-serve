@@ -223,6 +223,24 @@ export class MeetingService {
   }
 
   /**
+   * The listed `v1_meeting` records the viewer can read, with the `organizer` access field and no other enrichment.
+   * @description Ids missing from the index, or hidden from the viewer, are left out.
+   */
+  public async getMeetingsByIds(req: Request, ids: string[]): Promise<Meeting[]> {
+    const { resources } = await this.microserviceProxy.proxyRequest<QueryServiceResponse<Meeting>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+      type: 'v1_meeting',
+      tags: ids.map((id) => `meeting_id:${id}`),
+      page_size: QUERY_SERVICE_MAX_PAGE_SIZE,
+    });
+    const meetings = resources.map((resource) =>
+      normalizeIndexedMeetingInviteResponses(
+        normalizeIndexedMeetingAiSummary({ ...resource.data, id: resource.data.id || resource.id?.split(':').pop() || resource.id })
+      )
+    );
+    return this.accessCheckService.addAccessToResources(req, meetings, 'v1_meeting', 'organizer');
+  }
+
+  /**
    * Fetches the count of meetings based on query parameters
    */
   public async getMeetingsCount(req: Request, query: Record<string, any> = {}, meetingType: string = 'v1_meeting'): Promise<number> {
