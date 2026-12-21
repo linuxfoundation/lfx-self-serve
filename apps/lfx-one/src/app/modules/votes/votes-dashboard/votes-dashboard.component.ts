@@ -4,7 +4,7 @@
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { isPlatformBrowser, LowerCasePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, inject, input, linkedSignal, PLATFORM_ID, signal, Signal } from '@angular/core';
+import { Component, computed, inject, input, linkedSignal, PLATFORM_ID, signal, Signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { ButtonComponent } from '@components/button/button.component';
@@ -15,6 +15,9 @@ import {
   MY_VOTES_STATS_WINDOW_DAYS,
   VOTE_INVITATION_COUNT_REFRESH_MS,
   VOTE_MANAGER_SORT_OPTIONS,
+  VOTE_NEXT_STEP_EXTEND_SETTLE_MS,
+  VOTE_NEXT_STEP_KIND,
+  VOTE_NEXT_STEP_SUMMARY_REFRESH_MS,
   VOTE_SORT_DEFAULT_BY_TAB,
   VOTE_STATUS_COUNT_TRACK_MAX,
   VOTES_MANAGEMENT_LIST_TABS,
@@ -30,8 +33,10 @@ import {
   UiTabItem,
   ValidationError,
   Vote,
+  VoteAwaitingVotesSummary,
   VoteFilterState,
   VoteListResponse,
+  VoteNextStep,
   VotesListEmptyState,
   VotesListTab,
   VoteStatusCounts,
@@ -40,6 +45,8 @@ import {
 } from '@lfx-one/shared/interfaces';
 import {
   buildVoteGroupFilterClauses,
+  buildVoteManagerNextStep,
+  buildVoteMeNextStep,
   countVotesByMyResponse,
   countVotesByStatus,
   findCursorWalkStartIndex,
@@ -75,6 +82,7 @@ import {
   Observable,
   of,
   startWith,
+  Subject,
   switchMap,
   take,
   tap,
@@ -83,6 +91,7 @@ import {
 
 import { VoteCastDrawerComponent } from '../components/vote-cast-drawer/vote-cast-drawer.component';
 import { VoteCreateMenuComponent } from '../components/vote-create-menu/vote-create-menu.component';
+import { VotesNextStepBannerComponent } from '../components/votes-next-step-banner/votes-next-step-banner.component';
 import { VotesTableComponent } from '../components/votes-table/votes-table.component';
 import { VotesPageHeaderComponent } from '../components/votes-page-header/votes-page-header.component';
 import { VotesToolbarComponent } from '../components/votes-toolbar/votes-toolbar.component';
@@ -105,6 +114,7 @@ import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
     PageHeaderComponent,
     VotesPageHeaderComponent,
     VotesToolbarComponent,
+    VotesNextStepBannerComponent,
     UiButtonComponent,
     UiEmptyStateComponent,
     UiSkeletonComponent,
@@ -132,7 +142,7 @@ export class VotesDashboardComponent {
   protected readonly voteLabelPlural = VOTE_LABEL.plural;
   protected readonly defaultSort = VoteSort.CLOSING_SOONEST;
   protected readonly skeletonRows = [0, 1, 2, 3, 4];
-  private readonly viewerTimezone = isPlatformBrowser(this.platformId) ? getUserTimezone() : 'UTC';
+  protected readonly viewerTimezone = isPlatformBrowser(this.platformId) ? getUserTimezone() : 'UTC';
 
   // === Subjects ===
   // refresh$ triggers count re-fetch (manual refresh, project change)
@@ -140,6 +150,8 @@ export class VotesDashboardComponent {
   // fetch$ triggers votes list re-fetch (pagination, manual refresh)
   private readonly fetch$ = new BehaviorSubject<void>(undefined);
   private readonly managementSummaryRefresh$ = new BehaviorSubject<void>(undefined);
+  /** An extend here (#6223): schedules the silent votes summary re-read that settles it. */
+  private readonly extendSettle$ = new Subject<void>();
   // True only while the invitation-count poll fires fetch$/refresh$ (GH-4078). Both subjects emit
   // synchronously, so each pipeline reads it in the same call and runs a silent refresh: no loading
   // state, and a failed request keeps the last rows/counts instead of clearing them.
@@ -185,6 +197,27 @@ export class VotesDashboardComponent {
   });
   /** Accepted ballots stay submitted for this dashboard's lifetime, even if a later indexed read still lags. */
   private readonly submittedVoteIds = signal<ReadonlySet<string>>(new Set());
+  /** New deadlines of votes extended here (#6223), by uid, applied to the next-step banner until the votes summary agrees. */
+  private readonly extendedEndTimes = signal<ReadonlyMap<string, string>>(new Map());
+  /**
+   * While set (epoch ms), a vote extended here may still have its old deadline as the votes summary's next close (#6223), so the manager
+   * banner leaves that time out. Cleared by the first summary requested at or after it, which the extend schedules as a silent re-read.
+   */
+  private readonly extendSettlesAtMs = signal(0);
+  /** Votes closed here (#6223), dropped from the next-step banner even while the votes summary still lists them as open; a close is final. */
+  private readonly closedVoteUids = signal<ReadonlySet<string>>(new Set());
+  /**
+   * Deadlines of votes closed here since the last votes summary landed (#6223). The status counts can confirm a close before the
+   * summary reload does, so a held summary must not show a closed vote's old deadline as the next close until it is replaced.
+   */
+  private readonly closedDeadlinesSinceSummary = signal<readonly string[]>([]);
+  /**
+   * The last votes summary read and the scope it was read for (#6223). A reload of the same scope (after an extend or close) keeps the
+   * manager banner on it instead of hiding the banner the manager just acted from; a scope change never reuses it.
+   */
+  private readonly lastManagementSummary = signal<{ scope: object; summary: VoteSummary } | null>(null);
+  /** The redesigned rows' table, always rendered behind `[hidden]`, which owns the reminder and extend dialogs the banner reuses. */
+  private readonly votesTable = viewChild(VotesTableComponent);
 
   // === Lens ===
   protected readonly isMeLens: Signal<boolean> = computed(() => this.lensService.activeLens() === 'me');
@@ -192,14 +225,21 @@ export class VotesDashboardComponent {
   private readonly managementCommittees: Signal<Committee[]> = this.initManagementCommittees();
   /** Drafts and Create vote: project and foundation lenses only, for writers (same gate as the existing header). */
   protected readonly canManageVotes: Signal<boolean> = computed(() => !this.isMeLens() && this.canWrite());
-  /** Scoped group writer flags are independent of the current list page and do not grant Create or Draft access. */
-  protected readonly canSortByLowestTurnout = computed(() => {
-    const tab = this.redesignTab();
-    if (this.isMeLens() || (tab !== 'active' && tab !== 'all')) return false;
+  /**
+   * Vote managers in scope (#6223): project writers, or writers of any group in scope, in the project and foundation lenses.
+   * @description Scoped group writer flags are independent of the current list page and do not grant Create or Draft access.
+   */
+  protected readonly managesVotesInScope = computed(() => {
+    if (this.isMeLens()) return false;
     const uid = this.project()?.uid;
     // canWrite still reflects the previous project while the destination is loading.
     const scopedProjectWriter = !!uid && this.canManageVotes() && this.projectContextService.activeProject()?.uid === uid;
     return scopedProjectWriter || this.managementCommittees().some((committee) => committee.writer === true);
+  });
+  /** Lowest turnout sort: vote managers in scope, on the Open and All tabs. */
+  protected readonly canSortByLowestTurnout = computed(() => {
+    const tab = this.redesignTab();
+    return (tab === 'active' || tab === 'all') && this.managesVotesInScope();
   });
   protected readonly personaLoaded = this.personaService.personaLoaded;
   public showFoundationFilter: Signal<boolean> = computed(() => this.isMeLens() && this.personaService.hasBoardRole() && this.foundationOptions().length > 1);
@@ -300,6 +340,14 @@ export class VotesDashboardComponent {
       : `${this.voteLabelPlural} for this project or foundation will appear here.`;
   });
   protected readonly tabEmptyCopy: Signal<{ heading: string; description: string }> = this.initTabEmptyCopy();
+  /**
+   * Indexed deadlines of closes made here that the status counts have not confirmed as ended yet (#6223), in the votes summary's scope
+   * (project and Group; the summary ignores Voting Type): the manager banner treats a summary next close equal to one of them as stale.
+   * Retired with the tracked close.
+   */
+  private readonly unconfirmedClosedDeadlines: Signal<readonly string[]> = this.initUnconfirmedClosedDeadlines();
+  /** The redesign's next-step banner state (#6223), or null for no banner. */
+  protected readonly nextStep: Signal<VoteNextStep | null> = this.initNextStep();
 
   public constructor() {
     // A management cancellation can finish after the same dashboard has switched to the personal Me lens.
@@ -325,6 +373,8 @@ export class VotesDashboardComponent {
       });
 
     this.initInvitationCountRefresh();
+    this.initNextStepSummaryRefresh();
+    this.initExtendSettleRefresh();
   }
 
   protected onManagementVoteStatClick(action: string): void {
@@ -342,6 +392,21 @@ export class VotesDashboardComponent {
 
   protected retryManagementSummary(): void {
     this.managementSummaryRefresh$.next();
+  }
+
+  /** Next-step banner (#6223): Start voting opens the cast drawer for the vote, like its row. */
+  protected onNextStepStartVoting(voteId: string): void {
+    this.onViewVote(voteId);
+  }
+
+  /** Next-step banner (#6223): the table's own reminder dialog, which asks the manager to confirm before anything is sent. */
+  protected onNextStepRemind(voteId: string): void {
+    this.votesTable()?.openReminderDialog({ uid: voteId });
+  }
+
+  /** Next-step banner (#6223): the table's own extend dialog, so its row overlay, `voteExtended` output and toasts apply. */
+  protected onNextStepExtend(vote: VoteAwaitingVotesSummary): void {
+    this.votesTable()?.onExtendDeadline(vote);
   }
 
   protected onMyVoteStatClick(action: string): void {
@@ -429,7 +494,15 @@ export class VotesDashboardComponent {
    *  @copilot-pull-request-reviewer, GH-3823 review): the table no longer emits `refresh` on extend (that reset
    *  pagination, per @cursor), so this handler re-triggers the summary count and current-page fetch itself —
    *  fetch$/refresh$ refetch the page/list in place without touching pageTokens or currentFirst, unlike refreshVotes(). */
-  protected onVoteExtended(): void {
+  protected onVoteExtended(vote?: Vote): void {
+    // Keep an extended vote out of the next-step banner while the index still reports its old deadline (#6223).
+    if (vote?.uid && vote.end_time) {
+      this.extendedEndTimes.update((times) => new Map(times).set(vote.uid, vote.end_time));
+      if (!this.isMeLens()) {
+        this.extendSettlesAtMs.set(Date.now() + VOTE_NEXT_STEP_EXTEND_SETTLE_MS);
+        this.extendSettle$.next();
+      }
+    }
     if (this.isMeLens()) {
       this.refresh$.next();
     } else {
@@ -441,6 +514,17 @@ export class VotesDashboardComponent {
   /** votes-table's voteClosed output: the shared refresh, plus refresh$ so the status-tab counts and paginator total
    *  (which fetch$ does not drive in the project and foundation lenses) are re-read. Keeps the current page. */
   protected onVoteClosed(vote?: Vote): void {
+    if (vote?.uid) this.closedVoteUids.update((uids) => new Set(uids).add(vote.uid));
+    const summaryScope = this.managementSummaryScope();
+    // Only a close in the summary's own project and Group can stale it; unknown membership is not proof of exclusion.
+    if (
+      vote?.end_time &&
+      summaryScope &&
+      (!vote.project_uid || vote.project_uid === summaryScope.uid) &&
+      (!vote.committee_name || matchesVoteGroupFilter(vote, summaryScope.groups.length ? summaryScope.groups : summaryScope.group))
+    ) {
+      this.closedDeadlinesSinceSummary.update((deadlines) => [...deadlines, vote.end_time]);
+    }
     const scope = this.managementStatusCountsScope();
     // Keyed by the closed vote's own project, not the current selection: a close that finishes after an in-place
     // project switch belongs to the project it started in, whose count drain is the only one that can confirm it.
@@ -569,18 +653,38 @@ export class VotesDashboardComponent {
     return JSON.stringify([...normalizeVoteGroupNames(state.groups)].sort());
   }
 
+  /**
+   * Drops extend overrides the votes summary has caught up with (it lists the new deadline or a later one, e.g. another manager's further
+   * extend) or that have passed. A vote missing from the summary keeps its override: a Group selection that excludes it proves nothing
+   * about the index, and an unlisted vote is unaffected.
+   */
+  private pruneExtendedEndTimes(summary: VoteSummary): void {
+    const times = this.extendedEndTimes();
+    if (times.size === 0) return;
+    const nowMs = Date.now();
+    const listed = new Map(summary.closing_soon_awaiting_votes.map((vote) => [vote.uid, vote.end_time]));
+    const pending = [...times].filter(([uid, endTime]) => {
+      const endMs = Date.parse(endTime);
+      const listedMs = Date.parse(listed.get(uid) ?? '');
+      return endMs > nowMs && !(listedMs >= endMs);
+    });
+    if (pending.length !== times.size) this.extendedEndTimes.set(new Map(pending));
+  }
+
   // === Private Initializers ===
   private initManagementSummaryScope() {
     return computed(
       () => {
-        // The redesigned shell has no summary cards (#6223 adds its banner), so it never asks for the summary.
-        if (this.redesign()) return null;
         const lens = this.lensService.activeLens();
         const uid = this.project()?.uid;
         if ((lens !== 'project' && lens !== 'foundation') || !uid) return null;
-        return { uid, lens, group: this.filters().group };
+        const state = this.filters();
+        if (!this.redesign()) return { uid, lens, group: state.group, groups: [] as readonly string[], groupsKey: '[]' };
+        // The redesigned shell's next-step banner (#6223) asks only for vote managers, scoped by its Group selection.
+        if (!this.managesVotesInScope()) return null;
+        return { uid, lens, group: null, groups: state.groups ?? [], groupsKey: this.groupsKey(state) };
       },
-      { equal: (a, b) => a?.uid === b?.uid && a?.lens === b?.lens && a?.group === b?.group }
+      { equal: (a, b) => a?.uid === b?.uid && a?.lens === b?.lens && a?.group === b?.group && a?.groupsKey === b?.groupsKey }
     );
   }
 
@@ -594,10 +698,16 @@ export class VotesDashboardComponent {
             this.managementSummaryError.set(false);
           }
           if (!scope) return of(null);
-          const summary$ = this.voteService.getVotesSummaryByProject(scope.uid, scope.group || undefined).pipe(
+          const requestedAtMs = Date.now();
+          const summary$ = this.voteService.getVotesSummaryByProject(scope.uid, scope.groups.length ? scope.groups : scope.group || undefined).pipe(
             // A silent poll skips the reset above, so a success clears an earlier failure itself (GH-4078).
-            tap(() => {
+            tap((summary) => {
               if (this.managementSummaryScope() === scope) this.managementSummaryError.set(false);
+              this.lastManagementSummary.set({ scope, summary });
+              // switchMap drops earlier reads, so this summary was requested after every close recorded so far.
+              this.closedDeadlinesSinceSummary.set([]);
+              this.pruneExtendedEndTimes(summary);
+              if (this.extendSettlesAtMs() && requestedAtMs >= this.extendSettlesAtMs()) this.extendSettlesAtMs.set(0);
             }),
             catchError(() => {
               if (silent) return EMPTY;
@@ -841,6 +951,50 @@ export class VotesDashboardComponent {
         try {
           this.fetch$.next();
           this.refresh$.next();
+        } finally {
+          this.backgroundRefresh = false;
+        }
+      });
+  }
+
+  /**
+   * Silently re-reads the votes summary behind a vote manager's next-step banner (#6223) every VOTE_NEXT_STEP_SUMMARY_REFRESH_MS, so a
+   * vote that enters the closing-soon window while the page stays open reaches the banner. Browser only; skipped while a read is in flight.
+   */
+  private initNextStepSummaryRefresh(): void {
+    if (!isPlatformBrowser(this.platformId)) return;
+    toObservable(this.managementSummaryScope)
+      .pipe(
+        switchMap((scope) => (scope && this.redesign() ? interval(VOTE_NEXT_STEP_SUMMARY_REFRESH_MS) : EMPTY)),
+        filter(() => !this.managementSummaryLoading()),
+        takeUntilDestroyed()
+      )
+      .subscribe(() => {
+        this.backgroundRefresh = true;
+        try {
+          this.managementSummaryRefresh$.next();
+        } finally {
+          this.backgroundRefresh = false;
+        }
+      });
+  }
+
+  /**
+   * After an extend here (#6223), silently re-reads the votes summary once VOTE_NEXT_STEP_EXTEND_SETTLE_MS later; a later extend restarts the
+   * wait. A foreground summary load still running then (a project or Group change) finishes first: a silent read would replace it and hide
+   * its failure.
+   */
+  private initExtendSettleRefresh(): void {
+    const summaryIdle$ = toObservable(this.managementSummaryLoading).pipe(filter((loading) => !loading));
+    this.extendSettle$
+      .pipe(
+        switchMap(() => timer(VOTE_NEXT_STEP_EXTEND_SETTLE_MS).pipe(switchMap(() => summaryIdle$.pipe(take(1))))),
+        takeUntilDestroyed()
+      )
+      .subscribe(() => {
+        this.backgroundRefresh = true;
+        try {
+          this.managementSummaryRefresh$.next();
         } finally {
           this.backgroundRefresh = false;
         }
@@ -1273,6 +1427,57 @@ export class VotesDashboardComponent {
     const status = tab === 'needs-vote' ? PollStatus.ACTIVE : tab;
     const rows = status === 'all' ? votes : votes.filter((vote) => (vote.status as string).toLowerCase() === status);
     return tab === 'needs-vote' ? rows.filter((vote) => matchesMyVotesQuickFilter(vote, 'needs-vote', nowMs)) : rows;
+  }
+
+  /**
+   * Next-step banner state (#6223), redesigned shell only.
+   * @description Me lens: hidden until the tab counts are known, then N and M are the Needs your vote and Open counts, from the same
+   * rows; never caught up while a filter is active. Project and Foundation lenses: vote managers in scope only; hidden until the summary of the current scope first loads (a same-scope reload keeps the last one), a retry when it failed, otherwise
+   * the most urgent manager state, with extended deadlines applied and evaluated on the list's minute clock.
+   */
+  private initNextStep(): Signal<VoteNextStep | null> {
+    return computed(() => {
+      if (!this.redesign()) return null;
+      if (this.isMeLens()) {
+        const counts = this.tabStatusCounts();
+        if (!counts) return null;
+        const scope = this.myVotesCountScope();
+        const nowMs = this.myVotesNowMs();
+        const needsVote = this.filterMyVotesForTab(scope, 'needs-vote', nowMs);
+        const openVotes = this.filterMyVotesForTab(scope, PollStatus.ACTIVE, nowMs);
+        // Filters can hide an open vote that still needs the ballot, so a filtered view never claims the viewer is caught up.
+        if (needsVote.length === 0 && this.redesignFiltersActive()) return null;
+        return buildVoteMeNextStep({ needsVote, openVotes, openCount: counts.active });
+      }
+      if (!this.isManagementVotesLens() || !this.managesVotesInScope()) return null;
+      if (this.managementSummaryError()) return { kind: VOTE_NEXT_STEP_KIND.SUMMARY_ERROR };
+      // A same-scope reload keeps the last summary, so only a scope's first read hides the banner.
+      const last = this.lastManagementSummary();
+      const summary = last && last.scope === this.managementSummaryScope() ? last.summary : null;
+      if (!summary) return null;
+      const step = buildVoteManagerNextStep({
+        summary,
+        nowMs: this.listNowMs(),
+        extendedEndTimes: this.extendedEndTimes(),
+        closedVoteUids: this.closedVoteUids(),
+        unconfirmedClosedDeadlines: [...this.unconfirmedClosedDeadlines(), ...this.closedDeadlinesSinceSummary()],
+      });
+      // Until an extend here settles, the summary's next close may be the extended vote's old deadline.
+      return step?.kind === VOTE_NEXT_STEP_KIND.ALL_QUIET && this.extendSettlesAtMs() > 0 ? { ...step, nextCloseTime: null } : step;
+    });
+  }
+
+  private initUnconfirmedClosedDeadlines(): Signal<readonly string[]> {
+    return computed(() => {
+      const scope = this.managementStatusCountsScope();
+      if (!this.redesign() || !scope) return [];
+      const scopeKey = `${scope.lens}:${scope.uid}`;
+      // The summary is scoped by Group only, so a Voting Type that excludes a close must not drop its deadline from this check.
+      const inSummaryScope = new Set(this.closedVoteUidsForFilters(scopeKey, { ...scope, pollType: null }));
+      return (this.closedVotesByManagementScope().get(scopeKey) ?? [])
+        .filter((vote) => inSummaryScope.has(vote.uid) && vote.end_time)
+        .map((vote) => vote.end_time);
+    });
   }
 
   private initTabStatusCounts(): Signal<VoteStatusCounts | null> {

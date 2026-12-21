@@ -436,6 +436,71 @@ export class VotesTableComponent {
     this.initListOutcomes();
   }
 
+  // === Public Methods ===
+  /**
+   * Opens the reminder dialog for an active vote's eligible non-voters (#3769).
+   * @description Public for the votes dashboard's next-step banner (#6223), the second caller, which names a vote that may not be on this page.
+   */
+  public openReminderDialog(vote: Pick<Vote, 'uid'>): void {
+    this.dialogService.open(VoteReminderDialogComponent, {
+      header: 'Send vote reminder',
+      width: 'min(960px, 96vw)',
+      modal: true,
+      closable: true,
+      draggable: false,
+      data: { vote },
+    });
+  }
+
+  /**
+   * Opens the extend dialog and, on success, applies the new deadline to the row and emits `voteExtended`.
+   * @description Public for the votes dashboard's next-step banner (#6223), the second caller, so the row overlay and toasts stay here.
+   */
+  public onExtendDeadline(vote: Pick<Vote, 'uid' | 'name' | 'end_time' | 'end_time_timezone'>): void {
+    const ref = this.dialogService.open(ExtendVoteDeadlineDialogComponent, {
+      header: 'Extend Deadline',
+      width: '480px',
+      modal: true,
+      data: {
+        voteName: vote.name,
+        currentEndTime: vote.end_time,
+        currentEndTimeTimezone: vote.end_time_timezone,
+      },
+    });
+
+    ref?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((result) => {
+      if (!result) return;
+
+      this.voteService
+        .extendVote(vote.uid, result)
+        .pipe(take(1))
+        .subscribe({
+          next: (updatedVote) => {
+            this.extendedDeadlines.update((map) =>
+              new Map(map).set(vote.uid, { end_time: updatedVote.end_time, end_time_timezone: updatedVote.end_time_timezone })
+            );
+            this.voteExtended.emit(updatedVote);
+            this.messageService.add({
+              severity: 'success',
+              summary: 'Success',
+              detail: `${this.voteLabel.singular} deadline extended successfully`,
+            });
+            // No refresh.emit() here (per @cursor, GH-3823 review) — extendedDeadlines already applies the
+            // new deadline to this row locally, and voteExtended() already tells the host. A full refresh
+            // would force a lazy host's dashboard back to page 1, which is an unnecessary and disruptive
+            // reload for a change the table has already reflected.
+          },
+          error: (error) => {
+            this.messageService.add({
+              severity: 'error',
+              summary: 'Error',
+              detail: `Failed to extend ${this.voteLabel.singular.toLowerCase()} deadline: ${error.message || 'Unknown error'}`,
+            });
+          },
+        });
+    });
+  }
+
   // === Protected Methods ===
   protected onViewVote(voteId: string): void {
     this.viewVote.emit(voteId);
@@ -573,18 +638,6 @@ export class VotesTableComponent {
     this.openReminderDialog(vote);
   }
 
-  /** Opens the reminder dialog for an active vote's eligible non-voters (#3769). */
-  protected openReminderDialog(vote: VoteTableRow): void {
-    this.dialogService.open(VoteReminderDialogComponent, {
-      header: 'Send vote reminder',
-      width: 'min(960px, 96vw)',
-      modal: true,
-      closable: true,
-      draggable: false,
-      data: { vote },
-    });
-  }
-
   /**
    * Opens a `mailto:` reminder draft to the vote's committee mailing list in the manager's own mail app (#3658),
    * asking which list only when the committee has several. Nothing is sent from LFX.
@@ -683,51 +736,6 @@ export class VotesTableComponent {
       closable: true,
       draggable: false,
       data: { vote },
-    });
-  }
-
-  protected onExtendDeadline(vote: Vote): void {
-    const ref = this.dialogService.open(ExtendVoteDeadlineDialogComponent, {
-      header: 'Extend Deadline',
-      width: '480px',
-      modal: true,
-      data: {
-        voteName: vote.name,
-        currentEndTime: vote.end_time,
-        currentEndTimeTimezone: vote.end_time_timezone,
-      },
-    });
-
-    ref?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((result) => {
-      if (!result) return;
-
-      this.voteService
-        .extendVote(vote.uid, result)
-        .pipe(take(1))
-        .subscribe({
-          next: (updatedVote) => {
-            this.extendedDeadlines.update((map) =>
-              new Map(map).set(vote.uid, { end_time: updatedVote.end_time, end_time_timezone: updatedVote.end_time_timezone })
-            );
-            this.voteExtended.emit(updatedVote);
-            this.messageService.add({
-              severity: 'success',
-              summary: 'Success',
-              detail: `${this.voteLabel.singular} deadline extended successfully`,
-            });
-            // No refresh.emit() here (per @cursor, GH-3823 review) — extendedDeadlines already applies the
-            // new deadline to this row locally, and voteExtended() already tells the host. A full refresh
-            // would force a lazy host's dashboard back to page 1, which is an unnecessary and disruptive
-            // reload for a change the table has already reflected.
-          },
-          error: (error) => {
-            this.messageService.add({
-              severity: 'error',
-              summary: 'Error',
-              detail: `Failed to extend ${this.voteLabel.singular.toLowerCase()} deadline: ${error.message || 'Unknown error'}`,
-            });
-          },
-        });
     });
   }
 

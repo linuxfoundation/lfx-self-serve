@@ -87,7 +87,19 @@ describe('VotesDashboardComponent personal summary', () => {
             isAwaitingInvitationCount: () => false,
             hasVotesAwaitingInvitationCount,
             getVotesCountByProject: vi.fn(() => of(20)),
-            getVotesSummaryByProject: vi.fn(() => of({ active_votes: 20, closing_soon: 3, as_of: new Date(NOW).toISOString() })),
+            getVotesSummaryByProject: vi.fn(() =>
+              of({
+                active_votes: 20,
+                closing_soon: 3,
+                as_of: new Date(NOW).toISOString(),
+                below_quorum_closing_soon: [],
+                closing_soon_awaiting_votes: [],
+                closing_soon_unknown_counts: 0,
+                closing_soon_unmanaged: 0,
+                open_turnout: { responses: 0, invited: 0 },
+                next_close_time: null,
+              })
+            ),
             getVoteStatusCountsByProject: vi.fn(() => of({ all: 9, active: 4, disabled: 2, ended: 3 })),
             getVotesByProjectPaginated: vi.fn(
               (_uid: string, _rows: number, pageToken?: string, _search?: string, filters?: string[], closingOnly?: boolean) => {

@@ -49,6 +49,7 @@ import {
   VoteListResponse,
   VoteReminderRecipient,
   VoteResponseDetail,
+  VoteAwaitingVotesSummary,
   VoteBelowQuorumSummary,
   VoteStatusCountsResponse,
   VoteSummary,
@@ -70,6 +71,7 @@ import {
   computeIsFoundation,
   computeResultPercentage,
   countVotesByStatus,
+  collectVoteSummaryAttention,
   getVoteQuorumProgress,
   isVoteBelowQuorumClosingSoon,
   isVoteClosingSoon,
@@ -80,6 +82,7 @@ import {
   partitionVoteSummaryRecipients,
   sortCommentResponsesByRecency,
   sortCommentResponsesByText,
+  toVoteAwaitingVotesSummary,
 } from '@lfx-one/shared/utils';
 import { Request } from 'express';
 import { VOTE_SUMMARY_EMAIL_CONCURRENCY } from '../constants';
@@ -308,18 +311,29 @@ export class VoteService {
    * `buildVoteGroupFilterClauses` clauses as status-counts (one group: `filters`; several: `filters_or`), so the summary can
    * cover the redesigned list's multi-group scope.
    * @description `below_quorum_closing_soon` (#6781) lists the open votes below quorum that close within `VOTE_DEADLINE_SOON_DAYS` of
-   * the snapshot (`isVoteBelowQuorumClosingSoon`, the rule the list's amber rows use). Only votes the caller can manage are kept:
-   * one batched writer check runs on those candidates alone, skipped when there are none; a failed check counts as no access.
+   * the snapshot (`isVoteBelowQuorumClosingSoon`, the rule the list's amber rows use). `closing_soon_awaiting_votes` (#6223) lists open
+   * votes of every type that close within that window and still miss voters (`collectVoteSummaryAttention`). Only votes the caller can
+   * manage are named: one batched writer check runs on the union of both lists' candidates, skipped when there are none; a failed check
+   * counts as no access. `closing_soon_unmanaged` counts the closing-soon candidates that check dropped, so a partial manager is never told
+   * all is quiet about votes they cannot act on. It, `closing_soon_unknown_counts`, `open_turnout` and `next_close_time` are anonymous
+   * aggregates over every open vote in scope.
    */
   public async getVotesSummary(req: Request, parent: string, groups: readonly string[] = []): Promise<VoteSummary> {
     const { filters, filtersOr } = buildVoteGroupFilterClauses(groups);
     const votes = await this.fetchScopedIndexedVotes(req, { parent, ...(filters && { filters }), ...(filtersOr && { filters_or: filtersOr }) });
     const nowMs = Date.now();
-    const candidates = votes.filter((vote) => isVoteBelowQuorumClosingSoon(vote, nowMs));
+    const attention = collectVoteSummaryAttention(votes, nowMs);
+    // One writer check over every vote either list could name (#6223): below quorum (#6781) or closing soon and missing voters.
+    const candidateUids = new Set(
+      [...votes.filter((vote) => isVoteBelowQuorumClosingSoon(vote, nowMs)), ...attention.closingSoonCandidates].map((vote) => vote.uid)
+    );
+    const candidates = votes.filter((vote) => candidateUids.has(vote.uid));
     const managed = candidates.length
       ? (await this.accessCheckService.addAccessToResources(req, candidates, 'vote')).filter((vote) => vote.writer === true)
       : [];
+    const managedUids = new Set(managed.map((vote) => vote.uid));
     const belowQuorum = managed
+      .filter((vote) => isVoteBelowQuorumClosingSoon(vote, nowMs))
       .flatMap((vote): VoteBelowQuorumSummary[] => {
         const progress = getVoteQuorumProgress(vote, nowMs);
         if (!progress) return [];
@@ -336,9 +350,17 @@ export class VoteService {
       })
       .sort((a, b) => Date.parse(a.end_time) - Date.parse(b.end_time) || (a.uid < b.uid ? -1 : Number(a.uid > b.uid)));
 
-    logger.debug(req, 'get_votes_summary', 'Collected below-quorum votes closing soon', {
+    const closingSoonAwaiting = attention.closingSoonCandidates.flatMap((vote): VoteAwaitingVotesSummary[] => {
+      const entry = managedUids.has(vote.uid) ? toVoteAwaitingVotesSummary(vote, nowMs) : null;
+      return entry ? [entry] : [];
+    });
+    const closingSoonUnmanaged = attention.closingSoonCandidates.filter((vote) => !managedUids.has(vote.uid)).length;
+
+    logger.debug(req, 'get_votes_summary', 'Collected below-quorum and closing-soon votes', {
       candidate_count: candidates.length,
       managed_count: belowQuorum.length,
+      closing_soon_awaiting_count: closingSoonAwaiting.length,
+      closing_soon_unmanaged_count: closingSoonUnmanaged,
     });
 
     return {
@@ -346,6 +368,11 @@ export class VoteService {
       closing_soon: votes.filter((vote) => isVoteClosingSoon(vote, nowMs)).length,
       as_of: new Date(nowMs).toISOString(),
       below_quorum_closing_soon: belowQuorum,
+      closing_soon_awaiting_votes: closingSoonAwaiting,
+      closing_soon_unknown_counts: attention.closingSoonUnknownCounts,
+      closing_soon_unmanaged: closingSoonUnmanaged,
+      open_turnout: attention.openTurnout,
+      next_close_time: attention.nextCloseTime,
     };
   }
 
