@@ -82,7 +82,7 @@ export class ProjectGitlabGroupsComponent {
   protected readonly canConfigure = computed((): boolean => this.readyAndNotImpersonating((state) => state.canConfigure && this.claGroupId() !== ''));
   protected readonly canDisassociate = computed((): boolean => this.readyAndNotImpersonating((state) => state.canDisassociate));
   private readonly writing = signal(false);
-  protected readonly enforcing = computed((): boolean => this.writing() || this.projectEasycla.gitlabWriteInFlight());
+  protected readonly enforcing = computed((): boolean => this.writing() || this.projectEasycla.gitlabWriteInFlight(this.projectUid()));
   private readonly switchRevision = signal(0);
   protected readonly switchVersion = this.switchRevision.asReadonly();
 
@@ -251,7 +251,8 @@ export class ProjectGitlabGroupsComponent {
   }
 
   private initState(): Signal<ProjectGitlabGroupsState> {
-    const reload$ = toObservable(computed(() => [this.reload(), this.projectEasycla.gitlabWriteRevision()]));
+    const writeRevision = computed(() => this.projectEasycla.gitlabWriteRevision(this.projectUid()));
+    const reload$ = toObservable(computed(() => [this.reload(), writeRevision()]));
     return toSignal(
       toObservable(this.projectUid).pipe(
         switchMap((projectUid) => reload$.pipe(map((_, index) => ({ projectUid, refresh: index > 0 })))),

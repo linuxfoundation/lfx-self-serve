@@ -21,7 +21,7 @@ import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { concatMap, filter, from, Observable, take } from 'rxjs';
+import { concatMap, filter, from, Observable, ReplaySubject, take, tap } from 'rxjs';
 
 import {
   ProjectGithubOrgSettingsDialogComponent,
@@ -49,6 +49,7 @@ export class ProjectGithubRepositoriesComponent {
   public readonly githubOrg = input.required<ProjectGithubOrganization>();
   /** Changes each time the parent receives a fresh organization list. */
   public readonly listRevision = input<number>(0);
+  public readonly listWriteRevision = input<number>(0);
   public readonly canEnforce = input<boolean>(false);
   public readonly canManage = input<boolean>(false);
   public readonly canDisassociate = input<boolean>(false);
@@ -60,10 +61,12 @@ export class ProjectGithubRepositoriesComponent {
   private readonly revision = signal(0);
   private readonly staleOrgs = signal<ReadonlyMap<string, number>>(new Map());
   private destroyed = false;
+  private settingsDialog: DynamicDialogRef | null = null;
   protected readonly switchVersion = this.revision.asReadonly();
+  private readonly writeRevision = computed((): number => this.projectEasycla.githubWriteRevision(this.projectUid()));
   // Rows from before the post-write reload can lack the repository ID EasyCLA just created.
   // A new reload cancels any older one in flight, so only the post-write list changes the revision.
-  protected readonly locked = computed((): boolean => this.busy() || this.staleOrgs().get(orgKey(this.githubOrg().organizationName)) === this.listRevision());
+  protected readonly locked = computed((): boolean => this.initLocked());
 
   protected readonly rows = computed((): ProjectGithubRepositoryRow[] => this.initRows());
   protected readonly enforceAll = computed((): ProjectGithubEnforceAllPlan => githubOrgEnforceAllPlan(this.rows(), this.claGroupId()));
@@ -74,7 +77,10 @@ export class ProjectGithubRepositoriesComponent {
   );
 
   public constructor() {
-    this.destroyRef.onDestroy(() => (this.destroyed = true));
+    this.destroyRef.onDestroy(() => {
+      this.destroyed = true;
+      this.settingsDialog?.close();
+    });
   }
 
   protected onToggle(row: ProjectGithubRepositoryRow, checked: boolean): void {
@@ -116,18 +122,22 @@ export class ProjectGithubRepositoriesComponent {
   protected openSettings(): void {
     if (!this.canManage()) return;
     const organization = this.githubOrg();
+    this.settingsDialog?.close();
     const ref = this.dialogService.open(
       ProjectGithubOrgSettingsDialogComponent,
       projectGithubOrgSettingsDialogConfig({
         organizationName: organization.organizationName,
         config: { autoEnabled: organization.autoEnabled, branchProtectionEnabled: organization.branchProtectionEnabled },
-        save: (config: ProjectGithubOrganizationConfig) =>
-          this.projectEasycla.updateGithubOrganizationConfig(this.projectUid(), this.claGroupId(), organization.organizationName, config),
+        save: (config: ProjectGithubOrganizationConfig) => this.saveSettings(organization.organizationName, config),
       })
     ) as DynamicDialogRef | null;
+    this.settingsDialog = ref;
     ref?.onClose
       .pipe(
         take(1),
+        tap(() => {
+          if (this.settingsDialog === ref) this.settingsDialog = null;
+        }),
         filter((saved: unknown) => saved === true),
         takeUntilDestroyed(this.destroyRef)
       )
@@ -217,22 +227,20 @@ export class ProjectGithubRepositoriesComponent {
     const written = this.githubOrg().organizationName;
     this.busy.set(true);
     let done = 0;
-    from(writes)
-      .pipe(concatMap((write) => write()))
-      .subscribe({
-        next: () => done++,
-        error: () => {
-          this.busy.set(false);
-          this.resetSwitches();
-          this.messageService.add({ severity: 'error', summary: this.copy.enforceColumn, detail: failure(done) });
-          this.emitChanged(written);
-        },
-        complete: () => {
-          this.busy.set(false);
-          this.messageService.add({ severity: 'success', summary: this.copy.enforceColumn, detail: success });
-          this.emitChanged(written);
-        },
-      });
+    this.projectEasycla.trackGithubWrites(this.projectUid(), from(writes).pipe(concatMap((write) => write()))).subscribe({
+      next: () => done++,
+      error: () => {
+        this.busy.set(false);
+        this.resetSwitches();
+        this.messageService.add({ severity: 'error', summary: this.copy.enforceColumn, detail: failure(done) });
+        this.emitChanged(written);
+      },
+      complete: () => {
+        this.busy.set(false);
+        this.messageService.add({ severity: 'success', summary: this.copy.enforceColumn, detail: success });
+        this.emitChanged(written);
+      },
+    });
   }
 
   private runDisassociate(organizationName: string): void {
@@ -256,6 +264,22 @@ export class ProjectGithubRepositoriesComponent {
     });
   }
 
+  private saveSettings(organizationName: string, config: ProjectGithubOrganizationConfig): Observable<void> {
+    const result = new ReplaySubject<void>(1);
+    this.projectEasycla.updateGithubOrganizationConfig(this.projectUid(), this.claGroupId(), organizationName, config).subscribe({
+      next: () => {
+        if (this.destroyed) this.messageService.add({ severity: 'success', summary: this.copy.settingsTitle, detail: this.copy.saved });
+        result.next();
+        result.complete();
+      },
+      error: (failure: unknown) => {
+        if (this.destroyed) this.messageService.add({ severity: 'error', summary: this.copy.settingsTitle, detail: this.copy.saveFailed });
+        result.error(failure);
+      },
+    });
+    return result.asObservable();
+  }
+
   private emitChanged(organizationName: string): void {
     if (this.destroyed) return;
     this.staleOrgs.update((stale) => new Map(stale).set(orgKey(organizationName), this.listRevision()));
@@ -269,6 +293,15 @@ export class ProjectGithubRepositoriesComponent {
 
   private resetSwitches(): void {
     this.revision.update((count) => count + 1);
+  }
+
+  private initLocked(): boolean {
+    return (
+      this.busy() ||
+      this.projectEasycla.githubWriteInFlight(this.projectUid()) ||
+      this.writeRevision() !== this.listWriteRevision() ||
+      this.staleOrgs().get(orgKey(this.githubOrg().organizationName)) === this.listRevision()
+    );
   }
 
   private initRows(): ProjectGithubRepositoryRow[] {
