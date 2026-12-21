@@ -10,6 +10,7 @@ import { LF_FOUNDATION_ROOT_SLUG, MARKETING_OS_PILOT_LABEL } from '@lfx-one/shar
 import { MarketingOsPilotAccess } from '@lfx-one/shared/interfaces';
 import { MarketingOsPilotService } from '@services/marketing-os-pilot.service';
 import { ProjectContextService } from '@services/project-context.service';
+import { SkeletonModule } from 'primeng/skeleton';
 import { concat, distinctUntilChanged, exhaustMap, filter, fromEvent, Observable, of, switchMap } from 'rxjs';
 
 /**
@@ -19,7 +20,7 @@ import { concat, distinctUntilChanged, exhaustMap, filter, fromEvent, Observable
  */
 @Component({
   selector: 'lfx-site-health',
-  imports: [EmptyStateComponent, PageHeaderComponent],
+  imports: [EmptyStateComponent, PageHeaderComponent, SkeletonModule],
   templateUrl: './site-health.component.html',
 })
 export class SiteHealthComponent {

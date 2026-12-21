@@ -24,14 +24,14 @@ router.use((req, res, next) => controller.relay(req, res, next));
 
 /**
  * Answers every pilot failure as `{ code, message? }`, the one shape the frame reads. `apiErrorHandler` uses
- * `{ error, code, path }`, so this prefix needs its own.
+ * `{ error, code, path }`, so this prefix needs its own. Errors on the Angular page itself go on to the global handler.
  */
 export function marketingOsPilotErrorHandler(error: unknown, req: Request, res: Response, next: NextFunction): void {
   // Same as apiErrorHandler: a session that could not be written must not have its cookie reissued.
   if (error instanceof AuthenticationError && error.clearSession) {
     req.appSession = null;
   }
-  if (res.headersSent) {
+  if (res.headersSent || !MARKETING_OS_PILOT_PROTECTED_PATH.test(req.originalUrl.split('?')[0])) {
     next(error);
     return;
   }
@@ -39,10 +39,13 @@ export function marketingOsPilotErrorHandler(error: unknown, req: Request, res: 
   const { status, body } = toPilotError(error);
   const logRequest = req.log ? req : undefined;
   const operation = logger.getLastOperation(req)?.operation ?? 'marketing_os_pilot';
+  // `getLogContext` carries the cause as text, which the error serializer drops. A body-parser error is never attached:
+  // it can hold the submitted body.
+  const context = { ...(isBaseApiError(error) ? error.getLogContext() : {}), status_code: status, code: body.code, method: req.method, path: req.path };
   if (status >= 500) {
-    logger.error(logRequest, operation, logger.getLastOperation(req)?.startTime ?? Date.now(), error, { status_code: status }, { skipIfLogged: true });
+    logger.error(logRequest, operation, logger.getLastOperation(req)?.startTime ?? Date.now(), error, context, { skipIfLogged: true });
   } else {
-    logger.warning(logRequest, operation, 'Marketing OS pilot request refused', { status_code: status, code: body.code });
+    logger.warning(logRequest, operation, 'Marketing OS pilot request refused', context);
   }
 
   res.setHeader('Cache-Control', 'private, no-store');

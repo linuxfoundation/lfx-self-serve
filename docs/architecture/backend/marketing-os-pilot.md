@@ -18,7 +18,7 @@ LFX One hosts one Marketing OS page, Site Health, at `/marketing-os?project=tlf`
 | `GET /marketing-os/api/site-health/requests/{id}?project=tlf`                       | `GET P/requests/{id}`        |
 | `POST /marketing-os/api/site-health/requests/{id}/{approve,deny,brief}?project=tlf` | Same suffix below `P`        |
 
-`matchMarketingOsPilotOperation` compares the raw request target with this list. Anything else under those prefixes is a 404: encoded aliases, extra query parameters, other methods and source maps included. `/marketing-os` itself falls through to Angular.
+`matchMarketingOsPilotOperation` compares the raw request target with this list. Anything else under those prefixes is a 404: encoded aliases below the prefix, extra query parameters, other methods and source maps included. A prefix written with escapes still needs a session, is never proxied and ends at Angular's not-found page. `/marketing-os` itself falls through to Angular.
 
 ## Checks, in order
 

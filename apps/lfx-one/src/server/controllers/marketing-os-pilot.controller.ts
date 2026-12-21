@@ -52,9 +52,13 @@ export class MarketingOsPilotController {
 
     try {
       const answer = await this.pilot.relay(req, projectUid, matched, req.body, closed.signal);
-      logger.success(req, operation, startTime, { kind: matched.kind, status: answer.status });
+      // `suffix` is rebuilt from validated parts. It names the action, so an approval and a denial read differently.
+      const outcome = { kind: matched.kind, upstream_path: matched.suffix, status_code: answer.status };
       if (answer.status < 400) {
+        logger.success(req, operation, startTime, outcome);
         this.setSuccessHeaders(res, matched.kind);
+      } else {
+        logger.warning(req, operation, 'Marketing OS or its gateway refused the request', outcome);
       }
       res.status(answer.status).setHeader('Content-Type', answer.contentType);
       res.send(answer.body);

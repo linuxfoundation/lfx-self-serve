@@ -10,6 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 import { MicroserviceError, ResourceNotFoundError } from '../errors';
 import { LaunchDarklyServerService } from '../services/launchdarkly-server.service';
+import { logger } from '../services/logger.service';
 import { ProjectService } from '../services/project.service';
 
 const TLF_UID = '5f0c2f6e-3f0b-4b8e-8f0d-0a4f5d7c9e11';
@@ -205,6 +206,7 @@ describe('Marketing OS pilot routes', () => {
     ['the lookup returns another slug', () => getProjectBySlug.mockResolvedValue({ uid: TLF_UID, slug: 'ROOT' } as never), 404],
     ['the user cannot read the project', () => getProjectBySlug.mockRejectedValue(new MicroserviceError('no', 403, 'FORBIDDEN')), 404],
     ['the project is missing', () => getProjectBySlug.mockRejectedValue(new ResourceNotFoundError('Project')), 404],
+    ['the session has expired', () => getProjectBySlug.mockRejectedValue(new MicroserviceError('expired', 401, 'UNAUTHORIZED')), 401],
     ['the lookup fails', () => getProjectBySlug.mockRejectedValue(new MicroserviceError('down', 502, 'BAD_GATEWAY')), 503],
   ])('answers and sends nothing upstream when %s', async (_name, arrange, status) => {
     arrange();
@@ -234,6 +236,36 @@ describe('Marketing OS pilot routes', () => {
     expect(reply.status).toBe(expectedStatus);
     expect(JSON.parse(reply.body).code).toBe(code);
     expect(reply.body).not.toMatch(/token|Log in/);
+  });
+
+  it('shortens a long Marketing OS message', async () => {
+    answer = json(409, { code: 'SNAPSHOT_CHANGED', message: 'x'.repeat(301) });
+
+    expect(JSON.parse((await send('GET', LIST, MARKER)).body).message).toHaveLength(300);
+  });
+
+  it('logs a relayed refusal as a warning that names the action, not as a success', async () => {
+    const success = vi.spyOn(logger, 'success');
+    const warning = vi.spyOn(logger, 'warning');
+    answer = json(403, { code: 'FORBIDDEN' });
+
+    await send('POST', `${API}/requests/${ID}/approve?project=tlf`, POST_HEADERS, '{}');
+
+    expect(success).not.toHaveBeenCalled();
+    expect(warning).toHaveBeenCalledWith(expect.anything(), 'marketing_os_pilot_relay', expect.any(String), {
+      kind: 'api',
+      upstream_path: `/requests/${ID}/approve`,
+      status_code: 403,
+    });
+  });
+
+  it('logs why the pilot is unavailable', async () => {
+    const error = vi.spyOn(logger, 'error');
+    answer = (_req, res) => res.writeHead(502).end();
+
+    await send('GET', LIST, MARKER);
+
+    expect(error.mock.calls[0][4]).toMatchObject({ status_code: 503, original_error: 'Upstream answered 502' });
   });
 
   it('does not follow a redirect', async () => {

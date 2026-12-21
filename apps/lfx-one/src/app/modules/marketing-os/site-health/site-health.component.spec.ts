@@ -71,6 +71,13 @@ describe('SiteHealthComponent', () => {
     expect(shown('frame')).toBeNull();
   });
 
+  it('explains a lost connection', async () => {
+    http.expectOne(LIST).error(new ProgressEvent('error'));
+    await fixture.whenStable();
+
+    expect(shown('unavailable')).not.toBeNull();
+  });
+
   it('tries again on request', async () => {
     await answer(503);
     shown('unavailable')?.querySelector('button')?.click();

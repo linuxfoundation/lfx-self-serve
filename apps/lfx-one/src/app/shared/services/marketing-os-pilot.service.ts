@@ -33,13 +33,16 @@ export class MarketingOsPilotService {
   }
 
   private toAccess(error: unknown): MarketingOsPilotAccess {
-    switch (error instanceof HttpErrorResponse ? error.status : 0) {
+    const status = error instanceof HttpErrorResponse ? error.status : 0;
+    switch (status) {
       case 401:
         return 'signed-out';
       case 403:
       case 404:
         return 'denied';
       default:
+        // The page ignores this answer on a recheck, so the log is its only trace.
+        console.error('Site Health access check failed', status);
         return 'unavailable';
     }
   }

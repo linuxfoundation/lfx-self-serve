@@ -11,8 +11,9 @@ export const MARKETING_OS_PILOT_LABEL = {
 export const MARKETING_OS_PILOT_ROUTE = 'marketing-os';
 
 /**
- * Paths Express proxies to Marketing OS. Anything under these prefixes needs a session and the caller's bearer
- * token, and never falls through to Angular: `auth.middleware.ts` and the pilot router both match on this pattern.
+ * Paths Express proxies to Marketing OS. `auth.middleware.ts` tests the decoded path and requires a session and the
+ * caller's bearer token. The pilot router tests the path as sent, so a prefix written with escapes is not proxied and
+ * ends at Angular's not-found page.
  */
 export const MARKETING_OS_PILOT_PROTECTED_PATH = /^\/marketing-os\/(?:site-health|assets|api)(?:\/.*)?$/i;
 
