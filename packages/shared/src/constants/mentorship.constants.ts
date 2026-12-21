@@ -28,6 +28,13 @@ import type {
 } from '../interfaces/mentorship-admin.interface';
 
 /**
+ * How long after the end of a deadline date's UTC day the deadline closes: 12 hours, until the date has ended in UTC−12, the
+ * last timezone on Earth, so a mentee anywhere can work through the whole date (linuxfoundation/lfx-mentorship#536). It
+ * applies to task due dates and term application windows, as upstream closes the window at the same instant.
+ */
+export const MENTORSHIP_DEADLINE_GRACE_MS = 12 * 60 * 60 * 1000;
+
+/**
  * Allowed program statuses, in the order the admin filter dropdown renders them.
  */
 export const MENTORSHIP_PROGRAM_STATUSES = ['accepting', 'in-progress', 'upcoming', 'pending-review', 'completed', 'rejected', 'hidden'] as const;

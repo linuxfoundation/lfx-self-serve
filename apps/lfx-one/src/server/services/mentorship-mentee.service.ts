@@ -236,7 +236,7 @@ export class MentorshipMenteeService {
    * re-read their applications instead.
    *
    * Upstream enforces no deadline, so the task is read first and the change is refused with a 400
-   * (`TASK_PAST_DUE`) once the end of its due date's UTC day has passed, when it is a submit or it reopens a
+   * (`TASK_PAST_DUE`) once its due date has ended in UTC−12, when it is a submit or it reopens a
    * submitted task, which could then never be submitted again. Starting a past-due pending task stays allowed.
    * The due date resolves as it does on the page: the task's own `due_date`, else, for a prerequisite, its
    * term's application close, read from the caller's applications because a task carries no term dates. A
@@ -452,8 +452,8 @@ export class MentorshipMenteeService {
   }
 
   /**
-   * Reads the task and refuses the change with a 400 (`TASK_PAST_DUE`) once the end of its due date's UTC day has
-   * passed. The due date resolves as it does on the page; a failed read propagates rather than skip the check.
+   * Reads the task and refuses the change with a 400 (`TASK_PAST_DUE`) once its due date has ended in UTC−12
+   * (`mentorshipDeadlineCutoffMs`). The due date resolves as it does on the page; a failed read propagates rather than skip the check.
    * `applies` limits the check to the tasks it holds for; any other task passes once read.
    */
   private async assertTaskNotPastDue(
