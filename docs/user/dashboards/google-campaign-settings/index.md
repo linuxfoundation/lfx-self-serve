@@ -179,9 +179,9 @@ Once this option is turned on for your deployment, an **Excluded content** box a
 
 Once this option is turned on for your deployment, an **Advanced tracking** box appears in the Google section, on every campaign type. All three fields are optional, and leaving them empty changes nothing.
 
-- **Tracking template**: where Google sends each click before the landing page. It must start with `{lpurl}` or `https://` and contain `{lpurl}`, which Google replaces with the landing page URL, for example `{lpurl}?source={_src}`. It can't use `{unescapedlpurl}` (use `{lpurl}` or `{escapedlpurl}`), and an `https://` address can't carry a user name or password before the host.
+- **Tracking template**: where Google sends each click before the landing page. It must start with `{lpurl}` or `https://` and contain `{lpurl}`, which Google replaces with the landing page URL, for example `{lpurl}?source={_src}`. It can't use `{unescapedlpurl}` (use `{lpurl}` or `{escapedlpurl}`), and an `https://` address must name the host it redirects through (`https://?url={lpurl}` or `https://:443/r?url={lpurl}` has none) and can't carry a user name or password before it.
 - **Final URL suffix**: `key=value` pairs joined by `&` that Google adds to the landing page URL, for example `ref=lfx`. It can't use `{lpurl}` or another tag that inserts the landing page URL, or `{ignore}`.
-- **Custom parameters**: one `name=value` per line, up to 8. Use one in the template as `{_name}`. A name is 1 to 16 letters or digits; a value is up to 250 characters with no spaces, `&`, `=`, `?` or `#`. `utmcampaign` can't be used as a name.
+- **Custom parameters**: one `name=value` per line, up to 8. Use one in the template as `{_name}`. A name is 1 to 16 letters or digits; a value is 1 to 200 bytes, where a plain letter or digit counts as 1 and an accented letter such as `é` as 2, with no spaces, `&`, `=`, `?` or `#`. `utmcampaign` can't be used as a name.
 - LFX still adds `utm_source`, `utm_medium`, `utm_campaign`, `utm_term` and `utm_content` to every link, so the template and suffix can't set any of them. A parameter name in the template or suffix must be plain text: it can't hold a `{tag}` such as `{_name}` (use tags in values instead), and a `%` in a name must be a valid escape such as `%5F`. The box says what to fix, and **Create Campaign** waits until it is fixed.
 - If a saved draft holds tracking that cannot be sent, for example because the option has been turned off, a notice says so and **Create Campaign** waits. Select **Clear advanced tracking** to create the campaign without it.
 
@@ -209,6 +209,10 @@ A Demand Gen campaign can bid with **Maximize Clicks**, the default, or with **M
 Under a conversion strategy, a Demand Gen campaign bids toward the [conversion actions](#conversion-actions) you pick, or toward the account's own conversion goals if you leave them blank.
 
 You can also pick the languages a Demand Gen campaign serves in, as on the other campaign types. Every Google campaign starts with **English**; remove it to serve in every language, or add others.
+
+## Change the bid strategy after launch
+
+Where your deployment allows it, a Google Ads campaign on **Optimize** has **Bid strategy**. It shows the campaign's current bid strategy and target, read from Google Ads. To change them, choose a **Strategy** from the ones the campaign type offers (the same ones as when you create it), enter its target if it has one, and select **Save**. **Target CPA** needs a target CPA in the account currency, and **Maximize Conversions** takes one optionally. **Target ROAS** needs a target ROAS as a ratio (4 means 400%), and **Maximize Conversion Value** takes one optionally. Maximize Conversions with a target CPA is shown as Target CPA, and Maximize Conversion Value with a target ROAS as Target ROAS, as Google Ads reports them. Leaving an optional target empty removes the campaign's target. Only the bidding changes; status, budget and targeting stay as they are. A campaign created outside LFX One, a removed campaign, or one governed by a portfolio bid strategy can't be changed here, and the card says so. If the change can't be confirmed, check the campaign's bidding in Google Ads before you save again.
 
 ## Sitelinks and other ad extensions
 

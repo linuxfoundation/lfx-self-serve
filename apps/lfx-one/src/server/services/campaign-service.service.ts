@@ -1205,6 +1205,11 @@ export function canSetMetaOptimizationGoal(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaOptimizationGoal);
 }
 
+/** Whether a Meta create may carry `metaConfig.attributionSetting` (#7590), on the campaign-service create path only, as the three above. */
+export function canSetMetaAttributionSetting(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaAttributionSetting);
+}
+
 /**
  * Whether a Meta create may carry `metaConfig.leadFormId`, and whether `GET /api/campaigns/meta/lead-forms`
  * answers (#5940). Needs the campaign-service create path AND the lead-form flag: the legacy creator never
@@ -1549,6 +1554,15 @@ export function canAddRedditKeywords(): boolean {
  */
 export function canAddGoogleKeywords(): boolean {
   return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleKeywordAdd);
+}
+
+/**
+ * Whether a live Google Ads row on Optimize offers the **Bid strategy** card (G27, #7572):
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_BID_STRATEGY_UPDATE`, which follows campaign-service's own
+ * `GOOGLE_ADS_BID_STRATEGY_UPDATE_ENABLED` (cs#957).
+ */
+export function canChangeGoogleBidStrategy(): boolean {
+  return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleBidStrategyUpdate);
 }
 
 /**
@@ -1952,6 +1966,7 @@ export class CampaignServiceClient {
         redditAdCreativeUpdateEnabled: canChangeRedditAdCreative(),
         redditKeywordAddEnabled: canAddRedditKeywords(),
         googleKeywordAddEnabled: canAddGoogleKeywords(),
+        googleBidStrategyUpdateEnabled: canChangeGoogleBidStrategy(),
         googleNegativeKeywordRemoveEnabled: canEditGoogleNegatives(),
         microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
         biddingEnabled: canCreateWithBidding(),
@@ -1964,6 +1979,7 @@ export class CampaignServiceClient {
         metaCallToActionEnabled: canSetMetaCallToAction(),
         metaConversionEventEnabled: canSetMetaConversionEvent(),
         metaOptimizationGoalEnabled: canSetMetaOptimizationGoal(),
+        metaAttributionSettingEnabled: canSetMetaAttributionSetting(),
         metaInterestTargetingEnabled: canSetMetaInterestTargeting(),
         metaBehaviorTargetingEnabled: canSetMetaBehaviorTargeting(),
         metaLocaleTargetingEnabled: canSetMetaLocaleTargeting(),
@@ -2101,6 +2117,7 @@ export class CampaignServiceClient {
       redditAdCreativeUpdateEnabled: canChangeRedditAdCreative(),
       redditKeywordAddEnabled: canAddRedditKeywords(),
       googleKeywordAddEnabled: canAddGoogleKeywords(),
+      googleBidStrategyUpdateEnabled: canChangeGoogleBidStrategy(),
       googleNegativeKeywordRemoveEnabled: canEditGoogleNegatives(),
       microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
       biddingEnabled: canCreateWithBidding(),
@@ -2113,6 +2130,7 @@ export class CampaignServiceClient {
       metaCallToActionEnabled: canSetMetaCallToAction(),
       metaConversionEventEnabled: canSetMetaConversionEvent(),
       metaOptimizationGoalEnabled: canSetMetaOptimizationGoal(),
+      metaAttributionSettingEnabled: canSetMetaAttributionSetting(),
       metaInterestTargetingEnabled: canSetMetaInterestTargeting(),
       metaBehaviorTargetingEnabled: canSetMetaBehaviorTargeting(),
       metaLocaleTargetingEnabled: canSetMetaLocaleTargeting(),

@@ -61,6 +61,10 @@ describe('googleTrackingRefusal', () => {
     ],
     ['an https template with a user and password', { trackingUrlTemplate: 'https://user:pw@t.example.com/r?u={lpurl}' }, true, 'user name or password'],
     ['an https template with @ after the host', { trackingUrlTemplate: 'https://t.example.com/r?u={lpurl}&by=a@b' }, true, null],
+    ['an https template with no host before ?', { trackingUrlTemplate: 'https://?url={lpurl}' }, true, 'must name a redirect host'],
+    ['an https template with no host before /', { trackingUrlTemplate: 'https:///r?url={lpurl}' }, true, 'must name a redirect host'],
+    ['an https template with only a port', { trackingUrlTemplate: 'https://:443/r?url={lpurl}' }, true, 'must name a redirect host'],
+    ['an https template whose host is a tag', { trackingUrlTemplate: 'https://{_host}/r?url={lpurl}' }, true, null],
     ['a suffix with {lpurl}', { finalUrlSuffix: 'u={lpurl}' }, true, 'must not use {lpurl}'],
     ['a suffix with {escapedlpurl}', { finalUrlSuffix: 'u={EscapedLpurl}' }, true, 'must not use {lpurl}'],
     ['a suffix with {lpurl+2}', { finalUrlSuffix: 'u={lpurl+2}' }, true, 'must not use {lpurl}'],
@@ -80,9 +84,12 @@ describe('googleTrackingRefusal', () => {
       true,
       'named twice',
     ],
-    ['an empty value', { urlCustomParameters: [{ key: 'a', value: '' }] }, true, '1 to 250 characters'],
+    ['an empty value', { urlCustomParameters: [{ key: 'a', value: '' }] }, true, '1 to 200 bytes'],
     ['a value adding a key', { urlCustomParameters: [{ key: 'a', value: 'x&utm_source=y' }] }, true, 'no spaces, &, =, ? or #'],
-    ['a value too long', { urlCustomParameters: [{ key: 'a', value: 'v'.repeat(251) }] }, true, '1 to 250 characters'],
+    ['a value of 200 bytes', { urlCustomParameters: [{ key: 'a', value: 'v'.repeat(200) }] }, true, null],
+    ['a value of 201 bytes', { urlCustomParameters: [{ key: 'a', value: 'v'.repeat(201) }] }, true, '1 to 200 bytes'],
+    ['a value of 100 accented letters (200 bytes)', { urlCustomParameters: [{ key: 'a', value: 'é'.repeat(100) }] }, true, null],
+    ['a value of 101 accented letters (202 bytes)', { urlCustomParameters: [{ key: 'a', value: 'é'.repeat(101) }] }, true, '1 to 200 bytes'],
   ])('%s', (_label, value, enabled, expected) => {
     const refusal = googleTrackingRefusal(value, enabled);
     if (expected === null) expect(refusal).toBeNull();

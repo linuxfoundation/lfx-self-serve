@@ -5215,6 +5215,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditAdCreativeUpdateEnabled: false,
       redditKeywordAddEnabled: false,
       googleKeywordAddEnabled: false,
+      googleBidStrategyUpdateEnabled: false,
       googleNegativeKeywordRemoveEnabled: false,
       microsoftAssetUploadEnabled: false,
       // OFF with every flag off: bidding needs the create cutover AND its own flag (#3299).
@@ -5230,6 +5231,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaCallToActionEnabled: false,
       metaConversionEventEnabled: false,
       metaOptimizationGoalEnabled: false,
+      metaAttributionSettingEnabled: false,
       metaInterestTargetingEnabled: false,
       metaBehaviorTargetingEnabled: false,
       metaLocaleTargetingEnabled: false,
@@ -6376,6 +6378,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditAdCreativeUpdateEnabled: false,
       redditKeywordAddEnabled: false,
       googleKeywordAddEnabled: false,
+      googleBidStrategyUpdateEnabled: false,
       googleNegativeKeywordRemoveEnabled: false,
       microsoftAssetUploadEnabled: false,
       // OFF with every flag off: bidding needs the create cutover AND its own flag (#3299).
@@ -6391,6 +6394,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaCallToActionEnabled: false,
       metaConversionEventEnabled: false,
       metaOptimizationGoalEnabled: false,
+      metaAttributionSettingEnabled: false,
       metaInterestTargetingEnabled: false,
       metaBehaviorTargetingEnabled: false,
       metaLocaleTargetingEnabled: false,

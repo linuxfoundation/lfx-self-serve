@@ -3,7 +3,7 @@
 
 import {
   GOOGLE_CUSTOM_PARAMETER_KEY_MAX_LENGTH,
-  GOOGLE_CUSTOM_PARAMETER_VALUE_MAX_LENGTH,
+  GOOGLE_CUSTOM_PARAMETER_VALUE_MAX_BYTES,
   GOOGLE_CUSTOM_PARAMETERS_MAX,
   GOOGLE_FINAL_URL_TAGS,
   GOOGLE_LFX_UTM_KEYS,
@@ -12,6 +12,7 @@ import {
 } from '../constants/campaign-google-tracking.constants';
 import { googleAdsTrimSpace } from '../constants/campaign.constants';
 import type { GoogleAdsCustomParameter, GoogleAdsTracking, GoogleAdsTrackingDraft } from '../interfaces/campaign.interface';
+import { utf8ByteLength } from './string.utils';
 
 /** Whitespace as campaign-service's `unicode.IsSpace` sees it: JS `\s` plus NEL (U+0085). */
 const WHITESPACE = /[\s\u0085]/;
@@ -60,11 +61,25 @@ function parameterNameProblem(label: string, text: string, hasBase: boolean): st
   return null;
 }
 
+/** The authority (host, port, userinfo) of an https:// template, or `null` when it is not one. */
+function httpsAuthority(lowerTemplate: string): string | null {
+  if (!lowerTemplate.startsWith('https://')) return null;
+  return lowerTemplate.slice('https://'.length).split(/[/?#]/)[0];
+}
+
 /** Whether an https:// template names a user or password before its host (`https://user:pass@host`). */
 function hasUserinfo(lowerTemplate: string): boolean {
-  if (!lowerTemplate.startsWith('https://')) return false;
-  const authority = lowerTemplate.slice('https://'.length).split(/[/?#]/)[0];
-  return authority.includes('@');
+  return httpsAuthority(lowerTemplate)?.includes('@') ?? false;
+}
+
+/**
+ * Whether an https:// template names no redirect host once a `:port` is taken off: `https://?url={lpurl}`,
+ * `https:///r?url={lpurl}` or `https://:443/r?…` (campaign-service's `hasEmptyHost`). A host made of a tag
+ * (`https://{_host}/r?…`) is not empty.
+ */
+function hasEmptyHost(lowerTemplate: string): boolean {
+  const authority = httpsAuthority(lowerTemplate);
+  return authority !== null && authority.split(':')[0] === '';
 }
 
 /** Why a template or suffix is too long or holds whitespace, or `null`. */
@@ -85,6 +100,7 @@ function templateProblem(template: string): string | null {
   if (!GOOGLE_FINAL_URL_TAGS.some((tag) => lower.includes(tag))) return 'Google Ads tracking template must contain {lpurl}, which inserts the final URL.';
   if (lower.includes(UNESCAPED_LPURL_TAG)) return 'Google Ads tracking template must not use {unescapedlpurl}; use {lpurl} or {escapedlpurl}.';
   if (hasUserinfo(lower)) return 'Google Ads tracking template must not put a user name or password before the host (user@host).';
+  if (hasEmptyHost(lower)) return 'Google Ads tracking template must name a redirect host after https://.';
   return parameterNameProblem('tracking template', template, true);
 }
 
@@ -119,10 +135,10 @@ function customParametersProblem(params: readonly unknown[]): string | null {
     if (
       typeof value !== 'string' ||
       value === '' ||
-      charCount(value) > GOOGLE_CUSTOM_PARAMETER_VALUE_MAX_LENGTH ||
+      utf8ByteLength(value) > GOOGLE_CUSTOM_PARAMETER_VALUE_MAX_BYTES ||
       CUSTOM_PARAMETER_VALUE_FORBIDDEN.test(value)
     ) {
-      return `Google Ads custom parameter "${key}" needs a value of 1 to ${GOOGLE_CUSTOM_PARAMETER_VALUE_MAX_LENGTH} characters with no spaces, &, =, ? or #.`;
+      return `Google Ads custom parameter "${key}" needs a value of 1 to ${GOOGLE_CUSTOM_PARAMETER_VALUE_MAX_BYTES} bytes (an accented letter counts as 2) with no spaces, &, =, ? or #.`;
     }
     if (value.toLowerCase().includes(UNESCAPED_LPURL_TAG))
       return `Google Ads custom parameter "${key}" must not use {unescapedlpurl}; use {lpurl} or {escapedlpurl}.`;

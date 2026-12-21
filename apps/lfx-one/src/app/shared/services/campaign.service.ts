@@ -184,6 +184,8 @@ import type {
   CampaignServiceSettingsReadback,
   KeywordTargetingRemovalsRequest,
   RedditKeywordAddRequest,
+  CampaignServiceGoogleBidStrategy,
+  GoogleBidStrategyUpdateRequest,
   GoogleKeywordAddRequest,
   MetaAdSetStatusParams,
   MetaAdSetStatusRequest,
@@ -2027,6 +2029,23 @@ export class CampaignService {
         params: new HttpParams().set('project', projectSlug),
       }
     );
+  }
+
+  /** A live Google Ads campaign's bidding: strategy, target and the strategies its channel takes (G27, #7572). */
+  public getGoogleBidStrategy(projectSlug: string, briefId: string, campaignId: string): Observable<CampaignServiceGoogleBidStrategy> {
+    const params = new HttpParams().set('project', projectSlug).set('briefId', briefId);
+    return this.http.get<CampaignServiceGoogleBidStrategy>(`/api/campaigns/${encodeURIComponent(campaignId)}/google-bid-strategy`, { params });
+  }
+
+  /** Change a live Google Ads campaign's bid strategy and target (G27, #7572). Answers the bidding as changed. */
+  public updateGoogleBidStrategy(
+    projectSlug: string,
+    campaignId: string,
+    request: GoogleBidStrategyUpdateRequest
+  ): Observable<CampaignServiceGoogleBidStrategy> {
+    return this.http.patch<CampaignServiceGoogleBidStrategy>(`/api/campaigns/${encodeURIComponent(campaignId)}/google-bid-strategy`, request, {
+      params: new HttpParams().set('project', projectSlug),
+    });
   }
 
   /** The BFF's per-platform route segment for a campaign-service platform id (`meta-ads` -> `meta`). */
