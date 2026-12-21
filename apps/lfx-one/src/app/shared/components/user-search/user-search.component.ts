@@ -164,7 +164,7 @@ export class UserSearchComponent {
    */
   private discardedSearchText: string | null = null;
 
-  /** Shared people-search copy the item and empty templates render (#7346). */
+  /** Shared people-search copy the empty template renders (#7346). */
   protected readonly emptyNoAccountNote = PEOPLE_SEARCH_EMPTY_NO_ACCOUNT_NOTE;
   protected readonly minQueryHint = PEOPLE_SEARCH_MIN_QUERY_HINT;
 
