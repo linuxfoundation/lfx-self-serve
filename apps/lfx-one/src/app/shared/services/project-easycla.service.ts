@@ -22,7 +22,7 @@ import type {
   ProjectGitlabGroupList,
   ProjectGitlabRepositoriesEnforce,
 } from '@lfx-one/shared/interfaces';
-import { catchError, combineLatest, distinctUntilChanged, map, Observable, of, shareReplay, startWith, switchMap, throwError } from 'rxjs';
+import { catchError, combineLatest, defer, distinctUntilChanged, finalize, map, Observable, of, shareReplay, startWith, switchMap, throwError } from 'rxjs';
 
 import { FeatureFlagService } from './feature-flag.service';
 import { ProjectContextService } from './project-context.service';
@@ -32,6 +32,12 @@ export class ProjectEasyclaService {
   private readonly http = inject(HttpClient);
   private readonly featureFlagService = inject(FeatureFlagService);
   private readonly projectContextService = inject(ProjectContextService);
+
+  // GitLab writes outlive the tab that started them, so a remounted tab reads these to wait for and reload after them.
+  private readonly gitlabWritesPending = signal(0);
+  private readonly gitlabWritesSettled = signal(0);
+  public readonly gitlabWriteInFlight = computed((): boolean => this.gitlabWritesPending() > 0);
+  public readonly gitlabWriteRevision = this.gitlabWritesSettled.asReadonly();
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly accessByProject = new Map<string, ProjectClaCachedAccess>();
   private readonly accessVersion = signal(0);
@@ -94,20 +100,21 @@ export class ProjectEasyclaService {
   }
 
   public updateGitlabGroupConfig(projectUid: string, claGroupId: string, groupId: number, config: ProjectGithubOrganizationConfig): Observable<void> {
-    return this.http.put<void>(
-      `/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}/gitlab/groups/${groupId}/config`,
-      config
+    return this.trackGitlabWrite(
+      this.http.put<void>(
+        `/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}/gitlab/groups/${groupId}/config`,
+        config
+      )
     );
   }
 
   public disassociateGitlabGroup(projectUid: string, fullPath: string): Observable<void> {
-    return this.http.delete<void>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/gitlab/groups`, { params: { fullPath } });
+    return this.trackGitlabWrite(this.http.delete<void>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/gitlab/groups`, { params: { fullPath } }));
   }
 
   public setGitlabRepositoriesEnforced(projectUid: string, claGroupId: string, body: ProjectGitlabRepositoriesEnforce): Observable<void> {
-    return this.http.put<void>(
-      `/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}/gitlab/repositories`,
-      body
+    return this.trackGitlabWrite(
+      this.http.put<void>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}/gitlab/repositories`, body)
     );
   }
 
@@ -157,5 +164,17 @@ export class ProjectEasyclaService {
       ),
       { initialValue: false }
     );
+  }
+
+  private trackGitlabWrite<T>(request: Observable<T>): Observable<T> {
+    return defer(() => {
+      this.gitlabWritesPending.update((count) => count + 1);
+      return request.pipe(
+        finalize(() => {
+          this.gitlabWritesPending.update((count) => count - 1);
+          this.gitlabWritesSettled.update((count) => count + 1);
+        })
+      );
+    });
   }
 }

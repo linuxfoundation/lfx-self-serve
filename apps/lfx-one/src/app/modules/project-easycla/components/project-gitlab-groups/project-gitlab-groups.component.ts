@@ -81,7 +81,8 @@ export class ProjectGitlabGroupsComponent {
   protected readonly canEnforce = computed((): boolean => this.initCanEnforce());
   protected readonly canConfigure = computed((): boolean => this.readyAndNotImpersonating((state) => state.canConfigure && this.claGroupId() !== ''));
   protected readonly canDisassociate = computed((): boolean => this.readyAndNotImpersonating((state) => state.canDisassociate));
-  protected readonly enforcing = signal(false);
+  private readonly writing = signal(false);
+  protected readonly enforcing = computed((): boolean => this.writing() || this.projectEasycla.gitlabWriteInFlight());
   private readonly switchRevision = signal(0);
   protected readonly switchVersion = this.switchRevision.asReadonly();
 
@@ -250,7 +251,7 @@ export class ProjectGitlabGroupsComponent {
   }
 
   private initState(): Signal<ProjectGitlabGroupsState> {
-    const reload$ = toObservable(this.reload);
+    const reload$ = toObservable(computed(() => [this.reload(), this.projectEasycla.gitlabWriteRevision()]));
     return toSignal(
       toObservable(this.projectUid).pipe(
         switchMap((projectUid) => reload$.pipe(map((_, index) => ({ projectUid, refresh: index > 0 })))),
@@ -288,18 +289,18 @@ export class ProjectGitlabGroupsComponent {
   }
 
   private setEnforced(row: ProjectGitlabRepositoryRow, enforced: boolean): void {
-    this.enforcing.set(true);
+    this.writing.set(true);
     this.projectEasycla
       .setGitlabRepositoriesEnforced(this.projectUid(), this.claGroupId(), { gitlabIds: [row.gitlabId], enforced })
       .pipe(take(1))
       .subscribe({
         next: () => {
-          this.enforcing.set(false);
+          this.writing.set(false);
           this.messageService.add({ severity: 'success', summary: this.copy.enforceTitle, detail: enforced ? this.copy.enforced : this.copy.unenforced });
           this.retry();
         },
         error: () => {
-          this.enforcing.set(false);
+          this.writing.set(false);
           this.resetSwitches();
           this.messageService.add({
             severity: 'error',
@@ -312,18 +313,18 @@ export class ProjectGitlabGroupsComponent {
   }
 
   private runDisassociate(fullPath: string): void {
-    this.enforcing.set(true);
+    this.writing.set(true);
     this.projectEasycla
       .disassociateGitlabGroup(this.projectUid(), fullPath)
       .pipe(take(1))
       .subscribe({
         next: () => {
-          this.enforcing.set(false);
+          this.writing.set(false);
           this.messageService.add({ severity: 'success', summary: this.copy.disassociateTitle, detail: this.copy.disassociated });
           this.retry();
         },
         error: (failure: unknown) => {
-          this.enforcing.set(false);
+          this.writing.set(false);
           const blocked = failure instanceof HttpErrorResponse && failure.error?.code === PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories;
           this.messageService.add({
             severity: 'error',

@@ -61,6 +61,8 @@ const NEW_GROUP = group({ fullPath: 'new-group/team', installed: false, connecti
 
 describe('ProjectGitlabGroupsComponent (#6712)', () => {
   const impersonating = signal(false);
+  const gitlabWriteInFlight = signal(false);
+  const gitlabWriteRevision = signal(0);
   let getAccess: ReturnType<typeof vi.fn>;
   let listGitlabGroups: ReturnType<typeof vi.fn>;
   let addGitlabGroup: ReturnType<typeof vi.fn>;
@@ -76,6 +78,8 @@ describe('ProjectGitlabGroupsComponent (#6712)', () => {
 
   beforeEach(() => {
     impersonating.set(false);
+    gitlabWriteInFlight.set(false);
+    gitlabWriteRevision.set(0);
     dialogClosed = new Subject<unknown>();
     dialogDestroyed = new Subject<null>();
     getAccess = vi.fn(() => of(access({ gitlabOrganizationsView: true, gitlabOrganizationsCreate: true })));
@@ -94,7 +98,16 @@ describe('ProjectGitlabGroupsComponent (#6712)', () => {
         provideNoopAnimations(),
         {
           provide: ProjectEasyclaService,
-          useValue: { getAccess, listGitlabGroups, addGitlabGroup, setGitlabRepositoriesEnforced, updateGitlabGroupConfig, disassociateGitlabGroup },
+          useValue: {
+            getAccess,
+            listGitlabGroups,
+            addGitlabGroup,
+            setGitlabRepositoriesEnforced,
+            updateGitlabGroupConfig,
+            disassociateGitlabGroup,
+            gitlabWriteInFlight,
+            gitlabWriteRevision,
+          },
         },
         { provide: ConfirmationService, useValue: { confirm } },
         { provide: UserService, useValue: { impersonating } },
@@ -717,6 +730,27 @@ describe('ProjectGitlabGroupsComponent (#6712)', () => {
       response.complete();
 
       expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', detail: PROJECT_GITLAB_GROUP_COPY.settingsSaved }));
+    });
+
+    it('reloads a tab opened while an earlier tab’s write was in flight once that write settles', () => {
+      mount([repo()]);
+      const listCalls = listGitlabGroups.mock.calls.length;
+
+      gitlabWriteRevision.update((count) => count + 1);
+      TestBed.tick();
+
+      expect(listGitlabGroups.mock.calls.length).toBeGreaterThan(listCalls);
+    });
+
+    it('starts no write while an earlier tab’s write is still in flight', () => {
+      gitlabWriteInFlight.set(true);
+      const component = mount([repo()]);
+
+      expect(component['enforcing']()).toBe(true);
+      component['onToggleRepository'](firstRow(component).repositoryRows[0], true);
+      component['disassociate'](firstRow(component));
+
+      expect(confirm).not.toHaveBeenCalled();
     });
 
     it('reports a failed settings save after the tab is left', () => {
