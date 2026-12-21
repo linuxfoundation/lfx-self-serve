@@ -40,6 +40,7 @@ const managerSummary = (overrides: Partial<VoteSummary> = {}): VoteSummary => ({
   below_quorum_closing_soon: [],
   closing_soon_awaiting_votes: [],
   closing_soon_unknown_counts: 0,
+  closing_soon_unmanaged: 0,
   open_turnout: { responses: 6, invited: 10 },
   next_close_time: new Date(NOW + 2 * DAY_MS).toISOString(),
   ...overrides,

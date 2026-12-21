@@ -314,8 +314,9 @@ export class VoteService {
    * the snapshot (`isVoteBelowQuorumClosingSoon`, the rule the list's amber rows use). `closing_soon_awaiting_votes` (#6223) lists open
    * votes of every type that close within that window and still miss voters (`collectVoteSummaryAttention`). Only votes the caller can
    * manage are named: one batched writer check runs on the union of both lists' candidates, skipped when there are none; a failed check
-   * counts as no access. `closing_soon_unknown_counts`, `open_turnout` and `next_close_time` are anonymous aggregates over every open
-   * vote in scope.
+   * counts as no access. `closing_soon_unmanaged` counts the closing-soon candidates that check dropped, so a partial manager is never told
+   * all is quiet about votes they cannot act on. It, `closing_soon_unknown_counts`, `open_turnout` and `next_close_time` are anonymous
+   * aggregates over every open vote in scope.
    */
   public async getVotesSummary(req: Request, parent: string, groups: readonly string[] = []): Promise<VoteSummary> {
     const { filters, filtersOr } = buildVoteGroupFilterClauses(groups);
@@ -353,11 +354,13 @@ export class VoteService {
       const entry = managedUids.has(vote.uid) ? toVoteAwaitingVotesSummary(vote, nowMs) : null;
       return entry ? [entry] : [];
     });
+    const closingSoonUnmanaged = attention.closingSoonCandidates.filter((vote) => !managedUids.has(vote.uid)).length;
 
     logger.debug(req, 'get_votes_summary', 'Collected below-quorum and closing-soon votes', {
       candidate_count: candidates.length,
       managed_count: belowQuorum.length,
       closing_soon_awaiting_count: closingSoonAwaiting.length,
+      closing_soon_unmanaged_count: closingSoonUnmanaged,
     });
 
     return {
@@ -367,6 +370,7 @@ export class VoteService {
       below_quorum_closing_soon: belowQuorum,
       closing_soon_awaiting_votes: closingSoonAwaiting,
       closing_soon_unknown_counts: attention.closingSoonUnknownCounts,
+      closing_soon_unmanaged: closingSoonUnmanaged,
       open_turnout: attention.openTurnout,
       next_close_time: attention.nextCloseTime,
     };

@@ -1550,6 +1550,7 @@ describe('VoteService', () => {
           closing_soon_awaiting_votes: [],
           // The index rows carry no counts, so the open vote closing tomorrow is closing soon with unknown counts (#6223).
           closing_soon_unknown_counts: 1,
+          closing_soon_unmanaged: 0,
           open_turnout: { responses: 0, invited: 0 },
           next_close_time: '2026-10-10T12:00:00Z',
         });
@@ -1639,12 +1640,21 @@ describe('VoteService', () => {
         try {
           scan([majority('risk', HOUR_MS, 1, 10)]);
           addAccessToResources.mockImplementationOnce(async (_req, resources) => resources.map((row) => ({ ...(row as object), writer: false })));
-          expect(await service.getVotesSummary(req, 'project:synthetic')).toMatchObject({ below_quorum_closing_soon: [], closing_soon_awaiting_votes: [] });
+          // The dropped candidate is still tallied anonymously, so the banner never calls the scope all quiet (#6223).
+          expect(await service.getVotesSummary(req, 'project:synthetic')).toMatchObject({
+            below_quorum_closing_soon: [],
+            closing_soon_awaiting_votes: [],
+            closing_soon_unmanaged: 1,
+          });
           expect(addAccessToResources).toHaveBeenCalledTimes(1);
 
           addAccessToResources.mockClear();
           scan([majority('all-voted', HOUR_MS, 10, 10), majority('far', 96 * HOUR_MS, 1, 10)]);
-          expect(await service.getVotesSummary(req, 'project:synthetic')).toMatchObject({ below_quorum_closing_soon: [], closing_soon_awaiting_votes: [] });
+          expect(await service.getVotesSummary(req, 'project:synthetic')).toMatchObject({
+            below_quorum_closing_soon: [],
+            closing_soon_awaiting_votes: [],
+            closing_soon_unmanaged: 0,
+          });
           expect(addAccessToResources).not.toHaveBeenCalled();
         } finally {
           vi.restoreAllMocks();
@@ -1700,6 +1710,8 @@ describe('VoteService', () => {
           expect(summary.next_close_time).toBe(at(HOUR_MS));
           // 'unknown' closes in the window with no invited count, so the banner must not call the scope all quiet.
           expect(summary.closing_soon_unknown_counts).toBe(1);
+          // 'viewer' closes soon with missing voters but fails the writer check: unnamed, yet tallied so the banner never says all quiet.
+          expect(summary.closing_soon_unmanaged).toBe(1);
         } finally {
           vi.restoreAllMocks();
         }

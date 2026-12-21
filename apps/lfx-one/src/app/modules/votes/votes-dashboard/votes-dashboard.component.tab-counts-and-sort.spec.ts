@@ -95,6 +95,7 @@ describe('VotesDashboardComponent personal summary', () => {
                 below_quorum_closing_soon: [],
                 closing_soon_awaiting_votes: [],
                 closing_soon_unknown_counts: 0,
+                closing_soon_unmanaged: 0,
                 open_turnout: { responses: 0, invited: 0 },
                 next_close_time: null,
               })

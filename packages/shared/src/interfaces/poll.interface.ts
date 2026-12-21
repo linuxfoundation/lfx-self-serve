@@ -51,6 +51,11 @@ export interface VoteSummary {
    * so they may still miss voters (#6223). An anonymous count, not writer-filtered; the banner never claims all quiet while it is above 0.
    */
   closing_soon_unknown_counts: number;
+  /**
+   * Open votes in the same window that still miss voters but that the caller cannot manage (#6223), so the banner cannot name them.
+   * An anonymous count of the closing-soon candidates the writer check dropped; the banner never claims all quiet while it is above 0.
+   */
+  closing_soon_unmanaged: number;
   /** Responses and invited voters summed over the open votes in scope with known counts (#6223), for the average turnout. */
   open_turnout: VoteTurnoutTotals;
   /** Earliest deadline after `as_of` among the open votes in scope (#6223), or null when none has one. */

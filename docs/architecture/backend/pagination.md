@@ -115,7 +115,7 @@ status-counts. Other keys and a repeated `parent` are rejected. Accepted Group n
 then `buildVoteGroupFilterClauses` scopes the caller-authorized indexed scan: one name sends `filters`
 (`committee_name:<group>`), several send `filters_or`, the same clauses as a multi-group list.
 The endpoint returns `{ active_votes, closing_soon, as_of, below_quorum_closing_soon, closing_soon_awaiting_votes,
-closing_soon_unknown_counts, open_turnout, next_close_time }`. No invitation lookup or
+closing_soon_unknown_counts, closing_soon_unmanaged, open_turnout, next_close_time }`. No invitation lookup or
 project enrichment is needed. Search, status, Voting Type, and pagination never affect these totals; foundation
 scope is the selected foundation's project UID, not an expansion into descendants.
 
@@ -141,9 +141,12 @@ The redesigned list's next-step banner (#6223) reads four more fields, collected
 - `closing_soon_unknown_counts` counts open votes in the same window whose participation counts are unknown (counting,
   unavailable, or a response count with no invited count). They may still miss voters, so the banner never says "all
   quiet" while it is above 0.
+- `closing_soon_unmanaged` counts the closing-soon candidates the writer check dropped: votes in the window that still
+  miss voters but that the caller cannot manage, so the banner cannot name them. A writer of one group can see other
+  groups' votes, so the banner never says "all quiet" while this is above 0 either.
 - `open_turnout` is `{ responses, invited }` summed over every open vote with known counts, and `next_close_time` is
-  the earliest `end_time` after `as_of` among open votes (or `null`). These and the unknown-count tally are anonymous
-  aggregates over the caller-visible scope, so they are not writer-filtered.
+  the earliest `end_time` after `as_of` among open votes (or `null`). These and the unknown and unmanaged tallies are
+  anonymous aggregates over the caller-visible scope, so they are not writer-filtered.
 
 The redesigned page requests the summary only for vote managers in scope (project writers or writers of a group in
 scope, the same rule as the Lowest turnout sort), with its Group selection sent as repeated `group` params; other

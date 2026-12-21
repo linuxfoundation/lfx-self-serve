@@ -46,6 +46,7 @@ function summary(overrides: Partial<VoteSummary> = {}): VoteSummary {
     below_quorum_closing_soon: [],
     closing_soon_awaiting_votes: [],
     closing_soon_unknown_counts: 0,
+    closing_soon_unmanaged: 0,
     open_turnout: { responses: 29, invited: 50 },
     next_close_time: at(5 * DAY),
     ...overrides,
@@ -326,6 +327,25 @@ describe('buildVoteManagerNextStep (#6223)', () => {
       unconfirmedClosedDeadlines: [],
     });
     expect(closingSoon?.kind).toBe(VOTE_NEXT_STEP_KIND.CLOSING_SOON);
+  });
+
+  it('never claims all quiet while a vote in the window is one the viewer cannot manage', () => {
+    const quiet = buildVoteManagerNextStep({
+      summary: summary({ closing_soon_unmanaged: 1 }),
+      nowMs: NOW,
+      extendedEndTimes: none,
+      closedVoteUids: noneClosed,
+      unconfirmedClosedDeadlines: [],
+    });
+    expect(quiet).toBeNull();
+    const closingSoon = buildVoteManagerNextStep({
+      summary: summary({ closing_soon_unmanaged: 1, closing_soon_awaiting_votes: [entry()] }),
+      nowMs: NOW,
+      extendedEndTimes: none,
+      closedVoteUids: noneClosed,
+      unconfirmedClosedDeadlines: [],
+    });
+    expect(closingSoon?.kind === VOTE_NEXT_STEP_KIND.CLOSING_SOON && closingSoon.votes.map((vote) => vote.uid)).toEqual(['a']);
   });
 
   it('shows no banner with no open votes', () => {

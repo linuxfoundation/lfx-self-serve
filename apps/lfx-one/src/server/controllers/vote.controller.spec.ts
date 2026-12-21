@@ -179,6 +179,7 @@ describe('VoteController management reads', () => {
       below_quorum_closing_soon: [],
       closing_soon_awaiting_votes: [],
       closing_soon_unknown_counts: 0,
+      closing_soon_unmanaged: 0,
       open_turnout: { responses: 0, invited: 0 },
       next_close_time: null,
     };
@@ -211,6 +212,7 @@ describe('VoteController management reads', () => {
         },
       ],
       closing_soon_unknown_counts: 0,
+      closing_soon_unmanaged: 0,
       open_turnout: { responses: 7, invited: 13 },
       next_close_time: '2026-10-10T12:00:00Z',
     };
