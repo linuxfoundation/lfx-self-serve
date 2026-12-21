@@ -1000,7 +1000,8 @@ export class MeetingsHomeStore {
           .flatMap((group) => group.rows)
           .filter((row) => this.tab() === 'upcoming' || row.inJoinBuffer === true);
         const viewer = this.userService.viewerUsername();
-        const ids = [...listed, ...this.concurrentNextRows()]
+        const next = this.nextCardRow();
+        const ids = [...listed, ...(next ? [next] : [])]
           .filter((row) => isMeetingInviteResponsesEnabled(row.meeting) && isMeetingHomeOrganizer(row.meeting, viewer))
           .map((row) => row.meeting.id);
         return { key: this.feed.key(), meetings: this.upcomingMeetings(), ids: [...new Set(ids)].sort() };

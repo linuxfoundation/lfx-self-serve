@@ -1463,6 +1463,17 @@ describe('MeetingsHomeStore', () => {
         expect(summaries).toHaveBeenCalledWith(['o-live']);
       });
 
+      it('asks only for the overlapping date the Next card shows, not the ones it hides', () => {
+        const store = createPaged();
+        store.setTab('past');
+        const start = new Date(Date.now() + 5 * 60_000).toISOString();
+        upcoming$.next(['o-a', 'o-b', 'o-c'].map((id) => buildMeeting({ id, organizer: true, start_time: start })));
+        TestBed.tick();
+
+        expect(store.concurrentNextRows().length).toBe(3);
+        expect(summaries).toHaveBeenCalledWith([store.nextCardRow()?.meeting.id]);
+      });
+
       it('drops a response for an older load of the list', () => {
         const first = new Subject<Record<string, MeetingRsvpSummaryPatch>>();
         summaries.mockReturnValueOnce(first);
