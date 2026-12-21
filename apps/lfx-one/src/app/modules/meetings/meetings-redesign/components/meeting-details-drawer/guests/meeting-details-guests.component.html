@@ -73,9 +73,10 @@
 } @else {
   <!-- Leaves the view once the toolbar sticks, which turns the fade on. -->
   <div #stickSentinel class="h-px" aria-hidden="true"></div>
-  <!-- Sticks 8px under the drawer header and its 42px tabs bar; the shadow fills that gap and the fade shows while stuck. -->
+  <!-- Sticks 8px under the header and the 42px tabs bar, plus the tabs' top padding on a page; the shadow fills that gap and the fade shows while stuck.
+       As wide as the tabs bar, 8px past the list on both sides, to cover the checkboxes' outlines and focus rings. -->
   <div
-    class="sticky top-[calc(var(--md-head,0px)+50px)] z-[5] -mt-[8px] flex items-center gap-[8px] bg-white py-[8px] shadow-[0_-8px_0_white]"
+    class="sticky top-[calc(var(--md-head,0px)+var(--md-tabs-pad,0px)+50px)] z-[5] -mx-[8px] -mt-[8px] flex items-center gap-[8px] bg-white p-[8px] shadow-[0_-8px_0_white]"
     data-testid="meeting-details-guests-toolbar">
     @if (selectable().length) {
       <!-- Picks every guest the search and filters show; each row's box picks one. -->
@@ -271,7 +272,7 @@
       [style.width.px]="barFrame()?.width ?? null"
       [class.invisible]="!barFrame()">
       <div
-        class="pointer-events-auto flex max-w-[calc(100vw-16px)] shrink-0 items-center gap-[6px] whitespace-nowrap rounded-ui-lg border border-ui-neutral-alpha-100 bg-ui-neutral-50 py-[6px] pl-[14px] pr-[6px] shadow-lg"
+        class="pointer-events-auto flex max-w-[calc(100vw-16px)] shrink-0 items-center gap-[6px] whitespace-nowrap rounded-ui-lg border border-ui-neutral-alpha-100 bg-ui-neutral-100 py-[6px] pl-[14px] pr-[6px] shadow-lg"
         role="region"
         aria-label="Selected guests"
         data-testid="meeting-details-guests-bulk-bar">
@@ -281,7 +282,7 @@
         <!-- Under 400px the two icons go, so the bar fits a phone; it may overhang the list evenly, never the screen. -->
         <lfx-ui-button
           class="max-[400px]:[&_i]:hidden"
-          variant="secondary"
+          variant="secondary-accent"
           size="small"
           icon="fa-light fa-envelope"
           [disabled]="bulkResending()"
@@ -293,7 +294,7 @@
         @if (bulkResending() || selectionReachable()) {
           <lfx-ui-button
             class="max-[400px]:[&_i]:hidden"
-            variant="secondary"
+            variant="secondary-accent"
             size="small"
             icon="fa-light fa-share-all"
             [loading]="bulkResending()"
@@ -310,7 +311,7 @@
             data-testid="meeting-details-guests-bulk-resend-unreachable">
             <lfx-ui-button
               class="max-[400px]:[&_i]:hidden"
-              variant="secondary"
+              variant="secondary-accent"
               size="small"
               icon="fa-light fa-share-all"
               disabled
@@ -353,7 +354,10 @@
 </ng-template>
 
 <ng-template #filtersPanel let-close="close">
-  <div class="flex flex-col" data-testid="meeting-details-guests-filters-panel">
+  <!-- Field labels match the meeting composer's, as in the Meetings filters: text-sm, medium, gray-900. -->
+  <div
+    class="flex flex-col [&_label.label-13]:text-sm [&_label.label-13]:font-medium [&_label.label-13]:text-gray-900"
+    data-testid="meeting-details-guests-filters-panel">
     <div class="flex flex-col gap-[2px] p-[6px]">
       @for (field of fields(); track field.key) {
         <div class="pb-[8px] pl-[10px] pr-[4px] pt-[6px]">

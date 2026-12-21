@@ -104,7 +104,7 @@ export interface UiPaginationPage {
 export interface UiAvatarStatus {
   /** Font Awesome class string for the glyph, such as `fa-solid fa-check`. */
   icon: string;
-  /** Colour role of the circle. The glyph is white, or neutral-900 on `warning` for contrast. */
+  /** Colour role of the circle. The glyph is white. */
   tone: UiTone;
   /** What the status means, such as `RSVP: Yes`. It is the tooltip and is added to the avatar's accessible name. */
   label: string;

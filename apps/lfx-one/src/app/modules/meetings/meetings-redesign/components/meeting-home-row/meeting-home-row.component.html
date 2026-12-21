@@ -22,7 +22,7 @@
     @if (project(); as project) {
       @if (project.url; as url) {
         <a
-          class="group/eyebrow mb-[2px] inline-flex max-w-full items-center gap-[6px] self-start whitespace-nowrap text-label-12 text-gray-500 transition-colors duration-150 hover:text-gray-900 focus-visible:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 motion-reduce:transition-none"
+          class="group/eyebrow mb-[2px] inline-flex max-w-full items-center gap-[6px] self-start whitespace-nowrap text-label-12 text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           [href]="url"
           [attr.aria-label]="project.label"
           [lfxUiTooltip]="project.name"
@@ -42,7 +42,7 @@
         </a>
       } @else {
         <span
-          class="mb-[2px] inline-flex max-w-full items-center gap-[6px] self-start whitespace-nowrap text-label-12 text-gray-500"
+          class="mb-[2px] inline-flex max-w-full items-center gap-[6px] self-start whitespace-nowrap text-label-12 text-gray-900"
           data-testid="meetings-home-row-project">
           <lfx-meeting-project-logo [src]="project.logo" />
           <span

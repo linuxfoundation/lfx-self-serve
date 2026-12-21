@@ -132,6 +132,18 @@ describe('MeetingHomeArtifactsComponent', () => {
     expect(fixture.nativeElement.querySelector('[data-testid$="-icon"]')).toBeNull();
   });
 
+  it.each<{ state: string; deleted: PastMeetingArtifactKind[]; testIds: string[] }>([
+    { state: 'both available', deleted: [], testIds: ['meetings-home-row-summary', 'meetings-home-row-recording'] },
+    { state: 'a deleted recording', deleted: ['recording'], testIds: ['meetings-home-row-summary', 'meetings-home-row-recording-deleted'] },
+    { state: 'a deleted summary', deleted: ['summary'], testIds: ['meetings-home-row-summary-deleted', 'meetings-home-row-recording'] },
+  ])('puts Recording last, with $state', async ({ deleted, testIds }) => {
+    deletedArtifacts.set(new Map([['synthetic-past-key', new Set<PastMeetingArtifactKind>(deleted)]]));
+    await render(row({ has_recording: true, recording_share_url: SHARE_URL, has_ai_summary: true }));
+
+    const buttons = Array.from(query('meetings-home-row-artifacts')?.children ?? []);
+    expect(buttons.map((button) => button.getAttribute('data-testid'))).toEqual(testIds);
+  });
+
   it('opens the recording link from the Recording button without fetching it', async () => {
     await render(row({ has_recording: true, recording_share_url: SHARE_URL }));
 
@@ -260,7 +272,7 @@ describe('MeetingHomeArtifactsComponent', () => {
   it('offers the organizer a delete for the recording and AI summary, and records the deletion', async () => {
     await render(row({ organizer: true, has_recording: true, recording_share_url: SHARE_URL, has_ai_summary: true, ai_summary_uid: 'synthetic-summary' }));
 
-    const [recordingMore, summaryMore] = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="ui-split-button-chevron"]')) as HTMLButtonElement[];
+    const [summaryMore, recordingMore] = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="ui-split-button-chevron"]')) as HTMLButtonElement[];
     recordingMore.click();
     await fixture.whenStable();
     (document.querySelector('[data-testid="meetings-home-row-recording-delete"]') as HTMLElement).click();

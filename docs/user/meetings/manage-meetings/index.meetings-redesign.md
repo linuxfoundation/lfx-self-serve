@@ -19,13 +19,13 @@ This article applies to users with **maintainer**, **board-member**, or **execut
 The actions are in a **⋯** menu, in three places: on the meeting's row in the list, at the top of the meeting's details, and at the top of the meeting page. On a meeting you organize, the menu offers:
 
 - **Edit Meeting**
-- **Copy Meeting Link**, in the row's menu. At the top of the meeting's details and the meeting page, it's a button of its own next to the **⋯**.
+- **Copy Meeting Link**, in the row's menu. At the top of the meeting's details and the meeting page, it's the **Copy link** button next to the **⋯**.
 - **Duplicate Meeting**
 - **Message guests** and **Resend Invites**. See [Manage Participants](../manage-participants/#message-your-guests).
 - **Cancel Occurrence**, on a date of a recurring meeting
 - **Delete Meeting**
 
-On a past meeting's row, the **⋯** menu offers **Copy Meeting Link** and, for organizers, **Duplicate Meeting** and **Delete Meeting**. If its recording was deleted, organizers also see **Restore recording**. See [Past Meetings](../past-meetings/). At the top of its details, **Copy Meeting Link** is the button next to the **⋯** menu, which holds **Duplicate Meeting** and **Delete Meeting**. A meeting that has run can't be edited, only copied into a new one or deleted.
+On a past meeting's row, the **⋯** menu offers **Copy Meeting Link** and, for organizers, **Duplicate Meeting** and **Delete Meeting**. If its recording was deleted, organizers also see **Restore recording**. See [Past Meetings](../past-meetings/). At the top of its details, **Copy link** is the button next to the **⋯** menu, which holds **Duplicate Meeting** and **Delete Meeting**. A meeting that has run can't be edited, only copied into a new one or deleted.
 
 Deleting from a past date deletes the whole meeting it belongs to. For a recurring meeting, that is the entire series, every upcoming date included. To stop a single upcoming date instead, open that date from the **Upcoming** tab and choose **Cancel Occurrence**.
 
@@ -88,7 +88,7 @@ If the original meeting's guest list can't be loaded, the window still opens so 
 
 ## Share the meeting link
 
-Each meeting has its own page at `/meetings/{meeting-id}`. Use **Copy Meeting Link** in the **⋯** menu of a row, or at the top of the meeting's details or meeting page, and share it with attendees. For a **Private** meeting, the copied link carries the meeting's password. A link copied from a past date opens that date. See [Join a Meeting](../join-meeting/) for what attendees see.
+Each meeting has its own page at `/meetings/{meeting-id}`. To copy its link, use **Copy Meeting Link** in the **⋯** menu of a row, or **Copy link** at the top of the meeting's details or meeting page. Then share it with attendees. For a **Private** meeting, the copied link carries the meeting's password. A link copied from a past date opens that date. See [Join a Meeting](../join-meeting/) for what attendees see.
 
 ## Subscribe to a calendar feed
 

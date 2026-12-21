@@ -26,7 +26,8 @@
   }
   @if (status(); as current) {
     <span [class]="statusClasses()" [lfxUiTooltip]="current.label" title="" aria-hidden="true" data-testid="ui-avatar-status">
-      <i class="ui-icon" [class]="current.icon"></i>
+      <!-- The icon kit has no regular weight, so a light glyph gets a 0.03em stroke, which makes its lines as thick as regular's. -->
+      <i class="ui-icon [&.fa-light]:[-webkit-text-stroke-width:0.03em]" [class]="current.icon"></i>
     </span>
   }
 }

@@ -125,6 +125,9 @@ describe('MeetingDetailsBodyComponent', () => {
     expect(find('meeting-details-side')?.classList).toContain('@[720px]:sticky');
     expect(find('meeting-details-side')?.classList).toContain('@[720px]:top-[calc(var(--md-head)+var(--md-side-gap,20px))]');
     expect(find('meeting-details-body')?.parentElement?.classList).toContain('[--md-side-gap:24px]');
+    // The stuck tabs keep 12px off the top bar's line.
+    expect(find('meeting-details-body')?.parentElement?.classList).toContain('[--md-tabs-pad:12px]');
+    expect(find('meeting-details-tabs')?.parentElement?.classList).toContain('pt-[var(--md-tabs-pad,0px)]');
     // Above the columns, so the side card starts level with the badges.
     expect(find('meeting-details-title-block')?.contains(find('meeting-details-title'))).toBe(false);
     expect(fixture.debugElement.query(By.css('[data-testid="meeting-details-copy-link"]')).componentInstance.variant()).toBe('tertiary');
@@ -264,15 +267,17 @@ describe('MeetingDetailsBodyComponent', () => {
     expect(fixture.nativeElement.querySelector('lfx-meeting-details-guests')).toBeNull();
   });
 
-  it('marks a private, restricted meeting with a light shield for Restricted and a light lock for Private', async () => {
+  it('marks a private, restricted meeting with solid icons, and fills Private like the badge in the list', async () => {
     configure({ ...ROW, meeting: { ...MEETING, visibility: 'private', restricted: true } as Meeting });
 
     const fixture = TestBed.createComponent(MeetingDetailsBodyComponent);
     await fixture.whenStable();
-    const icon = (testId: string): string | undefined => fixture.nativeElement.querySelector(`[data-testid="${testId}"] i`)?.className;
+    const badge = (kind: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="meeting-details-visibility-${kind}"]`);
 
-    expect(icon('meeting-details-visibility-restricted')).toBe('fa-light fa-shield-halved');
-    expect(icon('meeting-details-visibility-private')).toBe('fa-light fa-lock');
+    expect(Array.from(badge('restricted')?.querySelector('i')?.classList ?? [])).toEqual(expect.arrayContaining(['fa-solid', 'fa-shield-halved']));
+    expect(Array.from(badge('private')?.querySelector('i')?.classList ?? [])).toEqual(expect.arrayContaining(['fa-solid', 'fa-lock']));
+    expect(badge('private')?.classList).toContain('!bg-gray-900');
+    expect(badge('restricted')?.classList).not.toContain('!bg-gray-900');
   });
 
   describe('the ⋯ menu', () => {

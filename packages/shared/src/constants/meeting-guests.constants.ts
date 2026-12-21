@@ -14,7 +14,7 @@ export const MEETING_GUEST_STATUSES: Record<MeetingGuestStatusKey, { label: stri
   yes: { label: 'Yes', badge: { icon: 'fa-solid fa-check', tone: 'success', label: 'RSVP: Yes' } },
   maybe: { label: 'Maybe', badge: { icon: 'fa-solid fa-question', tone: 'warning', label: 'RSVP: Maybe' } },
   no: { label: 'No', badge: { icon: 'fa-solid fa-xmark', tone: 'danger', label: 'RSVP: No' } },
-  pending: { label: 'No response', badge: { icon: 'fa-solid fa-ellipsis', tone: 'neutral', label: 'RSVP: No response' } },
+  pending: { label: 'No response', badge: { icon: 'fa-light fa-clock', tone: 'neutral', label: 'RSVP: No response' } },
   attended: { label: 'Attended', badge: { icon: 'fa-solid fa-check', tone: 'success', label: 'Attended' } },
   absent: { label: 'Absent', badge: { icon: 'fa-solid fa-xmark', tone: 'danger', label: 'Absent' } },
 };

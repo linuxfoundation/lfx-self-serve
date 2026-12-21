@@ -4,7 +4,7 @@ description: How to join a project meeting from its LFX Self Serve link, respond
 audience: [all]
 product_area: Meetings
 tags: [meetings, join, attendee, rsvp, register, guest, zoom]
-last_updated: 2026-12-19
+last_updated: 2026-12-21
 intercom_collection: Meetings
 ---
 
@@ -12,7 +12,7 @@ Every project meeting has its own meeting page. Opening its link takes you strai
 
 ## Open the meeting page
 
-Open the link your meeting organizer shared. It looks like `https://app.lfx.dev/meetings/{meeting-id}`. Use **Copy Meeting Link** if you want to save or forward it. A link to a private meeting carries the meeting's password, so share it only with people who should have it.
+Open the link your meeting organizer shared. It looks like `https://app.lfx.dev/meetings/{meeting-id}`. To save or forward it, select **Copy link** at the top of the page. A link to a private meeting carries the meeting's password, so share it only with people who should have it.
 
 The bar at the top of the page shows the meeting's date, title, and project. Signed-in visitors also see **My Meetings**, which opens their Meetings list, and an account menu. Visitors who aren't signed in see **Sign in** and **Create LFX account**.
 
