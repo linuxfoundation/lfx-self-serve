@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   CAMPAIGN_CONVERSION_PERFORMANCE_NOT_SERVED_CODE,
+  CAMPAIGN_GOOGLE_CONVERSIONS_BY_ACTION_NOT_SERVED_CODE,
   CAMPAIGN_BUDGET_X_CONFLICT_MESSAGE,
   CAMPAIGN_EMAIL_HERO_IMAGE_ALT_MAX_LENGTH,
   CAMPAIGN_EMAIL_HERO_IMAGE_EMPTY_MESSAGE,
@@ -92,6 +93,7 @@ const {
   getCampaignCreativePerformance,
   getCampaignConversionPerformance,
   getCampaignSearchTerms,
+  getCampaignConversionsByAction,
   svcAbandonCampaign,
   svcListAudiences,
   svcGetKeywords,
@@ -145,6 +147,7 @@ const {
   getCampaignCreativePerformance: vi.fn(),
   getCampaignConversionPerformance: vi.fn(),
   getCampaignSearchTerms: vi.fn(),
+  getCampaignConversionsByAction: vi.fn(),
   svcAbandonCampaign: vi.fn(),
   svcListAudiences: vi.fn(),
   svcGetKeywords: vi.fn(),
@@ -195,6 +198,7 @@ vi.mock('../services/campaign-service.service', async (importOriginal) => {
       public getCampaignCreativePerformance = getCampaignCreativePerformance;
       public getCampaignConversionPerformance = getCampaignConversionPerformance;
       public getCampaignSearchTerms = getCampaignSearchTerms;
+      public getCampaignConversionsByAction = getCampaignConversionsByAction;
       public abandonCampaign = svcAbandonCampaign;
       public listAudiences = svcListAudiences;
       public getGoogleAdsKeywords = svcGetKeywords;
@@ -16388,6 +16392,78 @@ describe('CampaignController.abandonCampaign', () => {
 
 // #7555: one Google Ads campaign's search terms. A campaign-service without the route answers its router's
 // bodiless 404, which becomes the not-served code the Optimize tab reads as "not available yet".
+// #7570: one Google Ads campaign's conversions per conversion action. A campaign-service without the route answers
+// its router's bodiless 404, which becomes the not-served code the Optimize tab reads as "not available yet".
+describe('CampaignController.getCampaignConversionsByAction', () => {
+  const CAMPAIGN_ID = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
+  const BRIEF_ID = '6f9619ff-8b86-d011-b42d-00c04fc964ff';
+  const request = (query: Record<string, unknown>, campaignId = CAMPAIGN_ID): Request =>
+    ({ query, params: { campaignId }, path: `/api/campaigns/${campaignId}/conversions-by-action` }) as unknown as Request;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    isServerFeatureEnabled.mockImplementation((flag: ServerFeatureFlag) => flag === ServerFeatureFlag.CampaignServiceBriefs);
+  });
+  afterEach(() => {
+    isServerFeatureEnabled.mockReset();
+  });
+
+  it('forwards the ids and days, and answers the read', async () => {
+    const read = { campaign_id: CAMPAIGN_ID, actions: [], view_through_conversions: 0, truncated: false };
+    getCampaignConversionsByAction.mockResolvedValue(read);
+    const res = buildRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().getCampaignConversionsByAction(request({ project: 'cncf', briefId: BRIEF_ID, days: '14' }), res, next);
+
+    expect(getCampaignConversionsByAction).toHaveBeenCalledWith(expect.anything(), 'cncf', BRIEF_ID, CAMPAIGN_ID, 14);
+    expect(res.json).toHaveBeenCalledWith(read);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('turns a 404 with no error body (a campaign-service without the route) into the not-served code', async () => {
+    getCampaignConversionsByAction.mockRejectedValue(MicroserviceError.fromMicroserviceResponse(404, 'Not Found', null, 'campaign-service', '/x'));
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().getCampaignConversionsByAction(request({ project: 'cncf', briefId: BRIEF_ID }), buildRes(), next);
+
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404, code: CAMPAIGN_GOOGLE_CONVERSIONS_BY_ACTION_NOT_SERVED_CODE }));
+  });
+
+  it('answers 502 for a success body without the actions list rather than an empty table', async () => {
+    getCampaignConversionsByAction.mockResolvedValue({ campaign_id: CAMPAIGN_ID });
+    const res = buildRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().getCampaignConversionsByAction(request({ project: 'cncf', briefId: BRIEF_ID }), res, next);
+
+    expect(res.json).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 502 }));
+  });
+
+  it('answers 404 with the not-served code and no upstream call while campaign-service briefs are off', async () => {
+    isServerFeatureEnabled.mockReturnValue(false);
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().getCampaignConversionsByAction(request({ project: 'cncf', briefId: BRIEF_ID }), buildRes(), next);
+
+    expect(getCampaignConversionsByAction).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404, code: CAMPAIGN_GOOGLE_CONVERSIONS_BY_ACTION_NOT_SERVED_CODE }));
+  });
+
+  it.each([
+    ['a campaign id that is not a UUID', { project: 'cncf', briefId: BRIEF_ID }, 'c-1'],
+    ['days above 90', { project: 'cncf', briefId: BRIEF_ID, days: '91' }, CAMPAIGN_ID],
+  ])('refuses a request with %s before any upstream call', async (_label, query, campaignId) => {
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().getCampaignConversionsByAction(request(query, campaignId), buildRes(), next);
+
+    expect(getCampaignConversionsByAction).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(expect.any(ServiceValidationError));
+  });
+});
+
 describe('CampaignController.getCampaignSearchTerms', () => {
   const CAMPAIGN_ID = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
   const BRIEF_ID = '6f9619ff-8b86-d011-b42d-00c04fc964ff';

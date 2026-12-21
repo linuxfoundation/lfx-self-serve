@@ -168,6 +168,7 @@ import type {
   CampaignServiceAdStrength,
   CampaignServiceCreativePerformance,
   CampaignServiceConversionPerformance,
+  CampaignServiceConversionsByAction,
   CampaignServiceSearchTerms,
   CampaignServiceCampaignMetrics,
   CampaignServiceCampaignResolution,
@@ -1489,6 +1490,21 @@ export class CampaignService {
     return this.http.get<CampaignServiceConversionPerformance>(`/api/campaigns/${encodeURIComponent(campaignId)}/conversion-performance`, { params }).pipe(
       catchError((error) => {
         console.error('Failed to read campaign conversion performance', error);
+        return throwError(() => error);
+      })
+    );
+  }
+
+  /**
+   * Reads one Google Ads campaign's conversions per conversion action (#7570). Every read reaches Google, so the
+   * Optimize tab calls it per row, only when the operator asks. No window is sent, so campaign-service reads its
+   * default 30 days. The error is logged and rethrown; the caller decides what the row shows.
+   */
+  public getCampaignConversionsByAction(projectSlug: string, briefId: string, campaignId: string): Observable<CampaignServiceConversionsByAction> {
+    const params = new HttpParams().set('project', projectSlug).set('briefId', briefId);
+    return this.http.get<CampaignServiceConversionsByAction>(`/api/campaigns/${encodeURIComponent(campaignId)}/conversions-by-action`, { params }).pipe(
+      catchError((error) => {
+        console.error('Failed to read campaign conversions by action', error);
         return throwError(() => error);
       })
     );

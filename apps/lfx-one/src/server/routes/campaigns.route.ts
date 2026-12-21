@@ -380,6 +380,11 @@ router.get('/:campaignId/creative-performance', (req, res, next) => campaignCont
 // Behind LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS — 404 while it is off. No fixed `/<segment>/conversion-performance`
 // route exists for this one to shadow.
 router.get('/:campaignId/conversion-performance', (req, res, next) => campaignController.getCampaignConversionPerformance(req, res, next));
+// One Google Ads campaign's conversions per conversion action (`get-campaign-conversions-by-action`, #7570): the
+// Optimize tab's per-row conversions-by-action table. Takes `?project=&briefId=` and an optional `?days=`. Behind
+// LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS — 404 while it is off. No fixed `/<segment>/conversions-by-action` route
+// exists for this one to shadow.
+router.get('/:campaignId/conversions-by-action', (req, res, next) => campaignController.getCampaignConversionsByAction(req, res, next));
 // One Google Ads campaign's search terms (`get-campaign-search-terms`, #7555): the Optimize tab's per-row search
 // terms table. Takes `?project=&briefId=` and an optional `?days=`. Behind LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS —
 // 404 while it is off. No fixed `/<segment>/search-terms` route exists for this one to shadow.
