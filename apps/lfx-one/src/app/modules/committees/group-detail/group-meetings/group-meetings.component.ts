@@ -147,14 +147,18 @@ export class GroupMeetingsComponent extends CommitteeMeetingsComponent {
     if (meetingType) this.store.setFilters({ ...this.store.filters(), meetingType });
   }
 
-  /** The list rows' meetings, one per id, each carrying the dates its rows show that its saved occurrences lack. */
+  /** The list rows' meetings, one per id; a series with saved occurrences also gets the row dates they lack. */
   private initListMeetings(): Signal<Meeting[]> {
     return computed(() => {
       const meetings = new Map<string, Meeting>();
       for (const row of this.store.upcomingRows()) {
         const meeting = meetings.get(row.meeting.id) ?? row.meeting;
         const occurrence = row.occurrence;
-        const saved = !occurrence || (meeting.occurrences ?? []).some((o) => Date.parse(o.start_time) === Date.parse(occurrence.start_time));
+        // A series with no saved occurrences is left to expand its own rule, as on v1's calendar.
+        const saved =
+          !occurrence ||
+          !row.meeting.occurrences?.length ||
+          (meeting.occurrences ?? []).some((o) => Date.parse(o.start_time) === Date.parse(occurrence.start_time));
         meetings.set(meeting.id, saved ? meeting : { ...meeting, occurrences: [...(meeting.occurrences ?? []), occurrence] });
       }
       return [...meetings.values()];
