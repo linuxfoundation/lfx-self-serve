@@ -4,8 +4,15 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_PERMISSION_CHECKS, PROJECT_GITHUB_REPO_COPY, PROJECT_GITLAB_GROUP_COPY } from '@lfx-one/shared/constants';
+import {
+  PROJECT_CLA_ERROR_CODES,
+  PROJECT_CLA_PERMISSION_CHECKS,
+  PROJECT_GITHUB_REPO_COPY,
+  PROJECT_GITLAB_GROUP_COPY,
+  PROJECT_GITLAB_REPOS_PAGE_SIZE,
+} from '@lfx-one/shared/constants';
 import type {
   ProjectClaAccess,
   ProjectClaPermissions,
@@ -14,6 +21,7 @@ import type {
   ProjectGitlabGroupRow,
   ProjectGitlabRepository,
 } from '@lfx-one/shared/interfaces';
+import { ToggleComponent } from '@components/toggle/toggle.component';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { UserService } from '@services/user.service';
 import { Confirmation, ConfirmationService, MessageService } from 'primeng/api';
@@ -808,6 +816,95 @@ describe('ProjectGitlabGroupsComponent (#6712)', () => {
       lastConfirmation().accept?.();
 
       expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: PROJECT_GITLAB_GROUP_COPY.disassociateBlocked }));
+    });
+  });
+
+  describe('repository paging (#7605)', () => {
+    const CLA_GROUP_ID = '00000000-0000-4000-8000-0000000000c1';
+
+    const repositories = (prefix: string, count: number): ProjectGitlabRepository[] =>
+      Array.from({ length: count }, (_, index) => {
+        const name = `${prefix}-${String(index + 1).padStart(2, '0')}`;
+        return {
+          gitlabId: String(index + 1),
+          name,
+          url: `https://gitlab.com/${prefix}/${name}`,
+          enforced: false,
+          reachable: true,
+          ownership: 'available',
+          claGroupId: null,
+        };
+      });
+
+    const render = async (groups: ProjectGitlabGroup[]) => {
+      getAccess.mockReturnValue(of(access({ gitlabOrganizationsView: true, gitlabRepositoriesUpdate: true })));
+      listGitlabGroups.mockReturnValue(of({ projectUid: PROJECT_UID, groups }));
+      const fixture = TestBed.createComponent(ProjectGitlabGroupsComponent);
+      fixture.componentRef.setInput('projectUid', PROJECT_UID);
+      fixture.componentRef.setInput('projectName', 'Synthetic Project');
+      fixture.componentRef.setInput('claGroupId', CLA_GROUP_ID);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const host = fixture.nativeElement as HTMLElement;
+      const table = (fullPath: string): HTMLElement | null => host.querySelector(`[data-testid="project-gitlab-group-repos-table-${fullPath}"]`);
+      const rowNames = (fullPath: string): string[] =>
+        Array.from(table(fullPath)?.querySelectorAll('[data-testid^="project-gitlab-repo-row-"]') ?? []).map(
+          (row) => row.getAttribute('data-testid')?.replace('project-gitlab-repo-row-', '') ?? ''
+        );
+      return { fixture, table, rowNames };
+    };
+
+    const pagedGroup = (fullPath: string, count: number): ProjectGitlabGroup =>
+      group({ fullPath, repositories: repositories(fullPath, count), repositoryCount: count });
+
+    it('shows every repository with no paginator when a group has one page or less', async () => {
+      const { table, rowNames } = await render([pagedGroup('small-group', PROJECT_GITLAB_REPOS_PAGE_SIZE)]);
+
+      expect(rowNames('small-group')).toHaveLength(PROJECT_GITLAB_REPOS_PAGE_SIZE);
+      expect(table('small-group')?.querySelector('.p-paginator')).toBeNull();
+    });
+
+    it('shows one page at a time, and the rest on the next page, for a larger group', async () => {
+      const { fixture, table, rowNames } = await render([pagedGroup('large-group', 25)]);
+
+      expect(rowNames('large-group')).toHaveLength(PROJECT_GITLAB_REPOS_PAGE_SIZE);
+      expect(rowNames('large-group')[0]).toBe('large-group-01');
+      expect(table('large-group')?.querySelector('.p-paginator')).not.toBeNull();
+
+      (table('large-group')?.querySelector('.p-paginator-next') as HTMLButtonElement).click();
+      fixture.detectChanges();
+
+      expect(rowNames('large-group')).toEqual(['large-group-21', 'large-group-22', 'large-group-23', 'large-group-24', 'large-group-25']);
+    });
+
+    it('pages each group on its own', async () => {
+      const { fixture, table, rowNames } = await render([pagedGroup('large-group', 25), pagedGroup('other-group', 3)]);
+
+      expect(table('other-group')?.querySelector('.p-paginator')).toBeNull();
+      (table('large-group')?.querySelector('.p-paginator-next') as HTMLButtonElement).click();
+      fixture.detectChanges();
+
+      expect(rowNames('large-group')).toHaveLength(5);
+      expect(rowNames('other-group')).toEqual(['other-group-01', 'other-group-02', 'other-group-03']);
+    });
+
+    it('enforces the repository whose switch was turned on a later page', async () => {
+      const { fixture, table } = await render([pagedGroup('large-group', 25)]);
+      (table('large-group')?.querySelector('.p-paginator-next') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      const confirmationService = fixture.debugElement.injector.get(ConfirmationService);
+      const componentConfirm = vi.spyOn(confirmationService, 'confirm').mockReturnValue(confirmationService);
+
+      const toggle = fixture.debugElement
+        .queryAll(By.directive(ToggleComponent))
+        .find((element) => (element.componentInstance as ToggleComponent).dataTest() === 'project-gitlab-repo-enforce-large-group-22');
+      (toggle?.componentInstance as ToggleComponent).checkedChange.emit(true);
+
+      expect(componentConfirm).toHaveBeenCalledTimes(1);
+      (componentConfirm.mock.calls[0][0] as Confirmation).accept?.();
+
+      expect(setGitlabRepositoriesEnforced).toHaveBeenCalledWith(PROJECT_UID, CLA_GROUP_ID, { gitlabIds: ['22'], enforced: true });
     });
   });
 });

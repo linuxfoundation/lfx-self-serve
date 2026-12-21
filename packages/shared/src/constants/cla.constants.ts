@@ -1351,6 +1351,8 @@ export const GITLAB_GROUP_PATH_MAX_LENGTH = 255;
 
 export const GITLAB_GROUP_URL_MAX_LENGTH = 'https://gitlab.com/'.length + GITLAB_GROUP_PATH_MAX_LENGTH;
 
+export const PROJECT_GITLAB_REPOS_PAGE_SIZE = 20;
+
 export const PROJECT_GITLAB_GROUP_COPY = {
   heading: 'GitLab',
   hint: 'GitLab groups connected to this project. Authorize the EasyCLA GitLab App on a group to check its projects.',
@@ -1390,6 +1392,10 @@ export const PROJECT_GITLAB_GROUP_COPY = {
   dialogOwnerOnly: "Only an owner of the GitLab group can authorize the app. When it's done, click I'm Done Installing.",
   enforceHint: 'Turn on Enforce CLA to require a signed CLA on merge requests to a repository.',
   repositoriesTitle: 'Repositories in',
+  repositoryColumn: 'Repository',
+  statusColumn: 'Status',
+  enforceColumn: 'Enforce CLA',
+  connected: 'Connected',
   noRepositories: 'No repositories found in this group yet.',
   enforceFor: 'Enforce CLA on',
   enforceTitle: 'Enforce CLA',
