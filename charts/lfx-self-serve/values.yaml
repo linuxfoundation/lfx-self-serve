@@ -1277,6 +1277,17 @@ environment:
   LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_KEYWORD_ADD:
     value:
 
+  # Google bid strategy change on Optimize (G27, #7572): `GET` and `PATCH /api/campaigns/:campaignId/google-bid-strategy`,
+  # proxied to campaign-service's `get-/update-google-bid-strategy` (linuxfoundation/lfx-v2-campaign-service#954), and the
+  # **Bid strategy** card on Google Ads rows of the Optimize tab.
+  #
+  # REQUIRES a campaign-service release carrying #954 DEPLOYED with `GOOGLE_ADS_BID_STRATEGY_UPDATE_ENABLED` on: otherwise
+  # every change is answered with campaign-service's 400. Off (the default), both routes answer 404 and the card is
+  # hidden. A write lever only, so turning it off strands nothing. Order: set campaign-service's flag and pass a paused
+  # probe, THEN this. Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_BID_STRATEGY_UPDATE:
+    value:
+
   # Pausing or resuming ONE Reddit ad group or ad on Optimize (#7524): `GET /api/campaigns/:campaignId/reddit-entities`
   # and `POST /api/campaigns/:campaignId/reddit-{ad-groups|ads}/:entityId/status`, proxied to campaign-service's
   # `list-reddit-entities` (linuxfoundation/lfx-v2-campaign-service#911) and `toggle-reddit-ad-group-status` /

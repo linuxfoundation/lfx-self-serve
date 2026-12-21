@@ -441,6 +441,10 @@ router.post('/:campaignId/keyword-targeting/additions', blockDuringImpersonation
 );
 // Google Search only (G28, #7543); 404 while LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_KEYWORD_ADD is off. Positional response.
 router.post('/:campaignId/google-keywords/additions', blockDuringImpersonation, (req, res, next) => optimizeController.addGoogleKeywords(req, res, next));
+// Google Ads only (G27, #7572); both 404 while LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_BID_STRATEGY_UPDATE is off. A 503 that
+// may have reached Google answers GOOGLE_BID_STRATEGY_UNCONFIRMED. The change is refused while impersonating.
+router.get('/:campaignId/google-bid-strategy', (req, res, next) => optimizeController.getGoogleBidStrategy(req, res, next));
+router.patch('/:campaignId/google-bid-strategy', blockDuringImpersonation, (req, res, next) => optimizeController.updateGoogleBidStrategy(req, res, next));
 // Reddit only (#7524); 404 while LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ENTITY_STATUS is off. The two levers take the
 // campaign row's validator from the body (`etag`) as If-Match. A 503 that may have reached Reddit answers REDDIT_ENTITY_STATUS_UNCONFIRMED.
 // The levers are refused while impersonating, like every live-campaign write.

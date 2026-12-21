@@ -1521,6 +1521,15 @@ export function canAddGoogleKeywords(): boolean {
 }
 
 /**
+ * Whether a live Google Ads row on Optimize offers the **Bid strategy** card (G27, #7572):
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_BID_STRATEGY_UPDATE`, which follows campaign-service's own
+ * `GOOGLE_ADS_BID_STRATEGY_UPDATE_ENABLED` (cs#954).
+ */
+export function canChangeGoogleBidStrategy(): boolean {
+  return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleBidStrategyUpdate);
+}
+
+/**
  * Whether a create may select X (`twitter-ads`) and carry a `twitterConfig`.
  *
  * Needs the campaign-service create path to serve the create AND the X-create flag. The cutover
@@ -1909,6 +1918,7 @@ export class CampaignServiceClient {
         redditAdCreativeUpdateEnabled: canChangeRedditAdCreative(),
         redditKeywordAddEnabled: canAddRedditKeywords(),
         googleKeywordAddEnabled: canAddGoogleKeywords(),
+        googleBidStrategyUpdateEnabled: canChangeGoogleBidStrategy(),
         microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
         biddingEnabled: canCreateWithBidding(),
         microsoftScheduleEnabled: canCreateMicrosoftSchedule(),
@@ -2054,6 +2064,7 @@ export class CampaignServiceClient {
       redditAdCreativeUpdateEnabled: canChangeRedditAdCreative(),
       redditKeywordAddEnabled: canAddRedditKeywords(),
       googleKeywordAddEnabled: canAddGoogleKeywords(),
+      googleBidStrategyUpdateEnabled: canChangeGoogleBidStrategy(),
       microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
       biddingEnabled: canCreateWithBidding(),
       microsoftScheduleEnabled: canCreateMicrosoftSchedule(),

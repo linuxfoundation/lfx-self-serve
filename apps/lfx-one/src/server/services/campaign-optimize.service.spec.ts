@@ -47,6 +47,7 @@ import {
   REDDIT_KEYWORD_ADD_UNCONFIRMED_CODE,
   REDDIT_AD_CREATIVE_UNCONFIRMED_CODE,
 } from '@lfx-one/shared/constants';
+import { GOOGLE_BID_STRATEGY_OUTCOME_UNCONFIRMED, GOOGLE_BID_STRATEGY_UNCONFIRMED_CODE } from '@lfx-one/shared/constants/campaign-google-bid-strategy.constants';
 import { GOOGLE_KEYWORD_ADD_OUTCOME_UNCONFIRMED, GOOGLE_KEYWORD_ADD_UNCONFIRMED_CODE } from '@lfx-one/shared/constants/campaign-google-keyword-add.constants';
 import {
   REDDIT_ENTITIES_READ_FAILURES,
@@ -957,5 +958,35 @@ describe('CampaignOptimizeService.listAdoptableBriefs', () => {
   it('refuses an empty project without calling the Query Service', async () => {
     await expect(new CampaignOptimizeService().listAdoptableBriefs(req, '')).rejects.toBeInstanceOf(ServiceValidationError);
     expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignOptimizeService.updateGoogleBidStrategy', () => {
+  const change = { ...ref, strategy: 'target-cpa' as const, targetCpa: 25 };
+
+  beforeEach(() => {
+    proxyRequestWithResponse.mockResolvedValue(apiResponse({ id: 'c-1', platform: 'google-ads' }));
+  });
+
+  it('refuses a campaign on another platform before the write', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse({ id: 'c-1', platform: 'reddit-ads' }));
+
+    await expect(new CampaignOptimizeService().updateGoogleBidStrategy(req, change)).rejects.toBeInstanceOf(ServiceValidationError);
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+
+  it('patches the strategy with its target, and words an unconfirmed 503', async () => {
+    const answer = { campaign_id: 'c-1', strategy: 'target-cpa', target_cpa: 25, portfolio: false, allowed_strategies: ['target-cpa'] };
+    proxyRequest.mockResolvedValueOnce(answer);
+
+    await expect(new CampaignOptimizeService().updateGoogleBidStrategy(req, change)).resolves.toEqual(answer);
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/tlf/briefs/b-1/campaigns/c-1/google-bid-strategy', 'PATCH', undefined, {
+      strategy: 'target-cpa',
+      target_cpa: 25,
+    });
+
+    proxyRequest.mockRejectedValueOnce(upstreamError(503, 'the bid strategy change is unconfirmed; re-read the campaign before retrying'));
+    const unconfirmed = (await new CampaignOptimizeService().updateGoogleBidStrategy(req, change).catch((e: unknown) => e)) as MicroserviceError;
+    expect(unconfirmed.toResponse()).toMatchObject({ code: GOOGLE_BID_STRATEGY_UNCONFIRMED_CODE, error: GOOGLE_BID_STRATEGY_OUTCOME_UNCONFIRMED });
   });
 });

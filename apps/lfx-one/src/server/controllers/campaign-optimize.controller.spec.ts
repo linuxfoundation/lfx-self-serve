@@ -25,6 +25,8 @@ const {
   removeKeywordTargeting,
   addRedditKeywordTargeting,
   addGoogleKeywords,
+  getGoogleBidStrategy,
+  updateGoogleBidStrategy,
   listRedditEntities,
   updateRedditEntityStatus,
   changeRedditAdCreative,
@@ -46,6 +48,8 @@ const {
   removeKeywordTargeting: vi.fn(),
   addRedditKeywordTargeting: vi.fn(),
   addGoogleKeywords: vi.fn(),
+  getGoogleBidStrategy: vi.fn(),
+  updateGoogleBidStrategy: vi.fn(),
   listRedditEntities: vi.fn(),
   updateRedditEntityStatus: vi.fn(),
   changeRedditAdCreative: vi.fn(),
@@ -70,6 +74,8 @@ vi.mock('../services/campaign-optimize.service', () => ({
     public removeKeywordTargeting = removeKeywordTargeting;
     public addRedditKeywordTargeting = addRedditKeywordTargeting;
     public addGoogleKeywords = addGoogleKeywords;
+    public getGoogleBidStrategy = getGoogleBidStrategy;
+    public updateGoogleBidStrategy = updateGoogleBidStrategy;
     public listRedditEntities = listRedditEntities;
     public updateRedditEntityStatus = updateRedditEntityStatus;
     public changeRedditAdCreative = changeRedditAdCreative;
@@ -877,5 +883,39 @@ describe('CampaignOptimizeController.addGoogleKeywords', () => {
     await controller.addGoogleKeywords(buildReq({ params, body: { briefId: BRIEF, entries: [{ ...entry, text: 'c++' }] } }), res, next);
     expectFieldError(next, 'entries');
     expect(addGoogleKeywords).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignOptimizeController google bid strategy (G27)', () => {
+  const params = { campaignId: CAMPAIGN };
+
+  it('answers 404 on both routes while LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_BID_STRATEGY_UPDATE is off', async () => {
+    await controller.getGoogleBidStrategy(buildReq({ params, query: { project: 'tlf', briefId: BRIEF } }), res, next);
+    await controller.updateGoogleBidStrategy(buildReq({ params, body: { briefId: BRIEF, strategy: 'manual-cpc' } }), res, next);
+
+    expect(vi.mocked(next).mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+    expect(vi.mocked(next).mock.calls[1][0]).toBeInstanceOf(ResourceNotFoundError);
+    expect(getGoogleBidStrategy).not.toHaveBeenCalled();
+    expect(updateGoogleBidStrategy).not.toHaveBeenCalled();
+  });
+
+  it('sends a change the card would send, and refuses one it would not', async () => {
+    isServerFeatureEnabled.mockImplementation((flag) => flag === ServerFeatureFlag.CampaignServiceGoogleBidStrategyUpdate);
+    updateGoogleBidStrategy.mockResolvedValue({ strategy: 'target-cpa' });
+
+    await controller.updateGoogleBidStrategy(buildReq({ params, body: { briefId: BRIEF, strategy: 'target-cpa', targetCpa: 25 } }), res, next);
+    expect(updateGoogleBidStrategy).toHaveBeenCalledWith(expect.anything(), {
+      projectSlug: 'tlf',
+      briefId: BRIEF,
+      campaignId: CAMPAIGN,
+      strategy: 'target-cpa',
+      targetCpa: 25,
+      targetRoas: undefined,
+    });
+
+    updateGoogleBidStrategy.mockClear();
+    await controller.updateGoogleBidStrategy(buildReq({ params, body: { briefId: BRIEF, strategy: 'manual-cpc', targetCpa: 25 } }), res, next);
+    expectFieldError(next, 'targetCpa');
+    expect(updateGoogleBidStrategy).not.toHaveBeenCalled();
   });
 });

@@ -158,6 +158,7 @@ import {
   redditAdCreativeFailureOutcome,
   redditAdCreativeSuccessOutcome,
 } from '@lfx-one/shared/utils';
+import { googleBidStrategyOfferedFor } from '@lfx-one/shared/utils/campaign-google-bid-strategy.utils';
 import { googleKeywordAddAdGroups, googleKeywordAddOfferedFor } from '@lfx-one/shared/utils/campaign-google-keyword-add.utils';
 import { REDDIT_ENTITIES_BLOCKED_STALE_REASON } from '@lfx-one/shared/constants/campaign-reddit-entity-status.constants';
 import {
@@ -209,6 +210,7 @@ import { CampaignKeywordTargetingPanelComponent } from '../campaign-keyword-targ
 import { CampaignGoogleSearchTermsPanelComponent } from '../campaign-google-search-terms-panel/campaign-google-search-terms-panel.component';
 import { CampaignLiveMetricsComponent } from '../campaign-live-metrics/campaign-live-metrics.component';
 import { CampaignNegativeKeywordsFormComponent } from '../campaign-negative-keywords-form/campaign-negative-keywords-form.component';
+import { GoogleBidStrategyCardComponent } from '../google-bid-strategy-card/google-bid-strategy-card.component';
 import { GoogleKeywordAddComponent } from '../google-keyword-add/google-keyword-add.component';
 import { CampaignSettingsDrawerComponent } from '../campaign-settings-drawer/campaign-settings-drawer.component';
 import { LinkedInEndDateFormComponent } from '../linkedin-end-date-form/linkedin-end-date-form.component';
@@ -232,6 +234,7 @@ import { OptimizationWriteStateService } from './optimization-write-state.servic
     CampaignKeywordTargetingPanelComponent,
     CampaignLiveMetricsComponent,
     CampaignNegativeKeywordsFormComponent,
+    GoogleBidStrategyCardComponent,
     GoogleKeywordAddComponent,
     CampaignSettingsDrawerComponent,
     EventLabelPipe,
@@ -363,6 +366,8 @@ export class OptimizationTabComponent implements OnInit {
   public readonly redditKeywordAddEnabled = input(false);
   /** Whether Google Search rows offer **Add keywords** (`CampaignListResult.googleKeywordAddEnabled`, G28, #7543). */
   public readonly googleKeywordAddEnabled = input(false);
+  /** Whether Google Ads rows offer the **Bid strategy** card (`CampaignListResult.googleBidStrategyUpdateEnabled`, G27, #7572). */
+  public readonly googleBidStrategyUpdateEnabled = input(false);
   /**
    * Whether Reddit rows offer **Ad groups**, to pause or resume one ad group or ad (`CampaignListResult.redditEntityStatusEnabled`,
    * #7524): the BFF answers 404 for its read and levers while the flag is off.
@@ -540,6 +545,8 @@ export class OptimizationTabComponent implements OnInit {
   protected readonly targetingPanelOpen = signal<Record<string, boolean>>({});
   /** Google Search rows whose **Add keywords** panel is open (G28, #7543). */
   protected readonly googleKeywordAddOpen = signal<Record<string, boolean>>({});
+  /** Google Ads rows whose **Bid strategy** card is open (G27, #7572). */
+  protected readonly googleBidStrategyOpen = signal<Record<string, boolean>>({});
   /**
    * Which rows' keyword-targeting removal is in flight, read from the root
    * `CampaignKeywordTargetingService` that owns it. While one runs the row's panel is held open, so
@@ -1046,6 +1053,7 @@ export class OptimizationTabComponent implements OnInit {
         negativeKeywordsAvailable: negativeKeywordsOffered && negativeKeywordsUnavailableReason === '',
         negativeKeywordsUnavailableReason,
         googleKeywordAddOffered: googleKeywordAddOfferedFor(this.googleKeywordAddEnabled(), campaign.platform, campaign.variant),
+        googleBidStrategyOffered: googleBidStrategyOfferedFor(this.googleBidStrategyUpdateEnabled(), campaign.platform, campaign.platform_campaign_id),
         adSetsOffered,
         adSetsAvailable: adSetsOffered && adSetsUnavailableReason === '',
         adSetsUnavailableReason,
@@ -1714,6 +1722,19 @@ export class OptimizationTabComponent implements OnInit {
 
   protected closeGoogleKeywordAdd(campaignId: string): void {
     this.googleKeywordAddOpen.update((open) => this.omitKeys(open, [campaignId]));
+  }
+
+  /** Opens or closes one Google Ads row's **Bid strategy** card (G27). */
+  protected toggleGoogleBidStrategy(campaignId: string): void {
+    if (this.googleBidStrategyOpen()[campaignId]) {
+      this.closeGoogleBidStrategy(campaignId);
+      return;
+    }
+    this.googleBidStrategyOpen.update((open) => ({ ...open, [campaignId]: true }));
+  }
+
+  protected closeGoogleBidStrategy(campaignId: string): void {
+    this.googleBidStrategyOpen.update((open) => this.omitKeys(open, [campaignId]));
   }
 
   protected closeTargetingPanel(campaignId: string): void {
@@ -3620,6 +3641,7 @@ export class OptimizationTabComponent implements OnInit {
         this.validatorHolds.clear();
         this.targetingPanelOpen.set({});
         this.googleKeywordAddOpen.set({});
+        this.googleBidStrategyOpen.set({});
         this.writeState.lastDeliveredEtags = {};
         this.writeState.hasDeliveredList = false;
         this.writeState.etagsWrittenDuringRead.clear();

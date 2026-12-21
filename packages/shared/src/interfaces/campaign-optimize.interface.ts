@@ -1386,3 +1386,32 @@ export interface GoogleKeywordAddAdGroupOption {
   id: string;
   name: string;
 }
+
+/**
+ * A Google Ads bidding strategy, in campaign-service's create-path vocabulary (`googleAdsConfig.biddingStrategy`), as the
+ * Optimize bid strategy card reads and changes it (G27, #7572).
+ */
+export type GoogleBidStrategyName = 'manual-cpc' | 'maximize-clicks' | 'maximize-conversions' | 'target-cpa' | 'maximize-conversion-value' | 'target-roas';
+
+/** campaign-service's `google-bid-strategy` (cs#954): a Google Ads campaign's bidding as Google reports it. */
+export interface CampaignServiceGoogleBidStrategy {
+  campaign_id: string;
+  platform_campaign_id: string;
+  channel_type: string;
+  google_type?: string;
+  /** Absent for a strategy the create path does not offer, or a portfolio strategy. */
+  strategy?: GoogleBidStrategyName;
+  portfolio: boolean;
+  target_cpa?: number;
+  target_roas?: number;
+  /** The strategies a change may set on this campaign's channel; empty when it cannot be changed here. */
+  allowed_strategies: string[];
+}
+
+/** The BFF's reading of a bid strategy change body (G27). A target is sent only with the strategy that carries it. */
+export interface GoogleBidStrategyUpdateRequest {
+  briefId: string;
+  strategy: GoogleBidStrategyName;
+  targetCpa?: number;
+  targetRoas?: number;
+}
