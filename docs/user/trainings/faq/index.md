@@ -3,7 +3,7 @@ title: Trainings FAQ
 description: Frequently asked questions about training enrollments in LFX Self Serve.
 audience: [all]
 product_area: Trainings
-tags: [trainings, faq, certifications, enrollments, exams, vouchers, refunds, invoices, receipts, certificate, name, name change]
+tags: [trainings, faq, thrive-one, subscription, rewards, points unavailable, certifications, enrollments, exams, vouchers, refunds, invoices, receipts, certificate, name, name change]
 last_updated: 2026-12-21
 intercom_collection: Trainings
 ---
@@ -14,7 +14,7 @@ Check the LF Education FAQ at [training.linuxfoundation.org/about/faqs](https://
 
 ## When does my exam voucher expire, and can I extend it?
 
-LFX Self Serve doesn't show voucher terms or expiry dates for exam vouchers you bought or received through a program. Contact the LF Education support team at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org) to check a voucher or ask about an extension. For Tux Rewards coupons, see [Training Rewards and Coupons](../rewards/).
+LFX Self Serve doesn't show voucher terms or expiry dates for exam vouchers you bought or received through a program. Contact the LF Education support team through their support portal at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org) to check a voucher or ask about an extension. For Tux Rewards coupons, see [Training Rewards and Coupons](../rewards/).
 
 ## How do I schedule or reschedule an exam, or check how many attempts I have left?
 
@@ -23,17 +23,17 @@ You schedule and reschedule your own exam in the LF Training Portal at [training
 - **Schedule an exam** — select **Start** or **Resume** next to the certification to open the Exam Checklist, then complete the four items in its **Getting Started** section. The **Schedule** button becomes active up to 30 minutes after you complete them. See the [exam preparation checklist](https://docs.linuxfoundation.org/tc-docs/certification/lf-handbook2/exam-preparation-checklist).
 - **Reschedule or cancel a reservation** — open the Exam Checklist and use **Cancel or Reschedule** in the **Schedule Exam** section. You can change a reservation only up to 24 hours before the exam starts. See [Scheduling or rescheduling an exam](https://docs.linuxfoundation.org/tc-docs/certification/lf-handbook2/scheduling-or-rescheduling-an-exam).
 
-If **Schedule** still isn't active after 30 minutes, or you have a question about attempts or retakes, contact the LF Education support team at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org).
+If **Schedule** still isn't active after 30 minutes, or you have a question about attempts or retakes, contact the LF Education support team through their support portal at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org).
 
 ## How do I get a receipt, invoice, or refund for a training or certification purchase?
 
 Download receipts and invoices for your training and certification purchases from the LF Training Portal at [trainingportal.linuxfoundation.org](https://trainingportal.linuxfoundation.org).
 
-For refunds for training courses, certification exams, bundles, and subscriptions, contact the LF Education team at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org) and include your order ID from the **Transactions** page in Account & Settings (`/account/transactions`).
+For refunds for training courses, certification exams, bundles, and subscriptions, contact the LF Education support team through their support portal at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org) and include your order ID from the **Transactions** page in Account & Settings (`/account/transactions`).
 
-## Who do I ask about THRIVE, CARE, or Kubestronaut benefits?
+## Who do I ask about THRIVE-ONE, CARE, or Kubestronaut benefits, or about cancelling a THRIVE-ONE subscription?
 
-These are LF Education programs. Contact the LF Education support team at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org).
+These are LF Education programs. THRIVE-ONE is an LF Education training subscription. It is not an LFX Individual Enrollment or a recurring donation, so you can't cancel or change it in LFX Self Serve. For questions about these programs, including cancelling or changing a THRIVE-ONE subscription, contact the LF Education support team through their support portal at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org).
 
 ## How do I enroll in a training course?
 
@@ -53,7 +53,7 @@ Certificates of completion for Linux Foundation training courses appear under **
 
 Changing your name in LFX Self Serve does not change a certificate that has already been issued. The **Download** and **Download Certificate** buttons open the certificate file from the Linux Foundation training platform, so updating your name in **Account & Settings › Personal information** and downloading it again gives you the same file with the same name.
 
-To have the name on a certificate corrected, for example if it is printed in a different alphabet or spelled wrong, contact the LF Education support team at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org). Include the course or exam code (for example, LFS184) and your name exactly as it should appear.
+To have the name on a certificate corrected, for example if it is printed in a different alphabet or spelled wrong, contact the LF Education support team through their support portal at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org). Include the course or exam code (for example, LFS184) and your name exactly as it should appear.
 
 ## Do training enrollments expire?
 
@@ -63,7 +63,7 @@ Some can. In LFX Self Serve, a course or certification exam whose enrollment has
 
 Yes. Completing certain Linux Foundation training programs qualifies you for LFX badges. After completing your training or certification, you will receive a separate email with instructions on how to claim your digital badge in Credly.
 
-If it has been more than 2 days since you received your Pass notification and you still have not received the email from Credly, please be sure to check your spam folder and then contact the LF Education support team in their support portal at <https://trainingsupport.linuxfoundation.org>
+If it has been more than 2 days since you received your Pass notification and you still have not received the email from Credly, please be sure to check your spam folder and then contact the LF Education support team through their support portal at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org).
 
 ## How do I earn and use training reward points?
 
@@ -72,6 +72,10 @@ You earn reward points on eligible Linux Foundation training and certification p
 ## Why do my reward points show 0?
 
 New points can take up to 72 hours to appear after an eligible purchase. Tux Rewards points and unredeemed coupons expire one year after your last eligible purchase. If your last eligible purchase was more than a year ago and you didn't redeem a coupon, your points have expired.
+
+## Why does the Rewards tab say "Reward points are unavailable"?
+
+This warning appears in place of your **Total Reward Points** when your points, progress, and program dates could not be verified. Tux Rewards points and unredeemed coupons expire one year after your last eligible purchase, so if your last eligible purchase was more than a year ago and you didn't redeem a coupon, your points have expired. See [Training Rewards and Coupons](../rewards/).
 
 ## How do I redeem a training coupon?
 

@@ -4,7 +4,7 @@ description: View your reward points, claim incentives, and redeem coupons for L
 audience: [all]
 product_area: Trainings
 tags: [trainings, rewards, coupons, points, certifications]
-last_updated: 2026-12-07
+last_updated: 2026-12-21
 intercom_collection: Trainings
 ---
 
@@ -58,7 +58,7 @@ Copy the coupon code from the card, then paste it into the coupon field at check
 ## Get help with rewards and coupons
 
 - **Tux Rewards** points, incentives, and coupons on this tab — for example, points that haven't appeared or a Tux Rewards coupon you can't claim or redeem — contact LFX support.
-- **Other exam vouchers** — vouchers bought in a bundle or on their own, vouchers received through a program or partner (such as Kubestronaut or CARE), and voucher validity or extensions — contact the LF Education support team at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org). See [Get Help with Training and Certifications](../training-support/).
+- **Other exam vouchers** — vouchers bought in a bundle or on their own, vouchers received through a program or partner (such as Kubestronaut or CARE), and voucher validity or extensions — contact the LF Education support team through their support portal at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org). See [Get Help with Training and Certifications](../training-support/).
 
 ## Related
 
