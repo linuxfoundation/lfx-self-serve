@@ -7034,6 +7034,32 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(refusalFrom()).toMatchObject({ field: 'googleFrequencyCap', message: expect.stringContaining('not enabled on this deployment') });
     });
 
+    it('sends the Demand Gen channels as googleAdsConfig.demandGenChannels, and refuses them off Demand Gen or while the flag is off (#7591)', async () => {
+      const googleDemandGenChannels = ['YOUTUBE_SHORTS', 'DISCOVER'];
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000007591', error: null });
+      await controller.createCampaign(
+        buildReq(googleBody({ campaignTypes: ['demand-gen'], googleDemandGenChannels }), { project: 'tlf', brief_id: 'b-1' }),
+        res,
+        next
+      );
+      const config = (createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>)['googleAdsConfig'];
+      expect(config['demandGenChannels']).toEqual(googleDemandGenChannels);
+
+      await controller.createCampaign(buildReq(googleBody({ googleDemandGenChannels }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+      expect(refusalFrom()).toMatchObject({ field: 'googleDemandGenChannels', message: expect.stringContaining('only on Demand Gen campaigns') });
+
+      vi.mocked(next).mockClear();
+      createCampaigns.mockClear();
+      isServerFeatureEnabled.mockImplementation((flag) => flag !== ServerFeatureFlag.CampaignServiceGoogleDemandGenChannels);
+      await controller.createCampaign(
+        buildReq(googleBody({ campaignTypes: ['demand-gen'], googleDemandGenChannels }), { project: 'tlf', brief_id: 'b-1' }),
+        res,
+        next
+      );
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({ field: 'googleDemandGenChannels', message: expect.stringContaining('not enabled on this deployment') });
+    });
+
     it('sends content exclusions as googleAdsConfig.excludedContentLabels, and refuses them off Display or while the flag is off (#7592)', async () => {
       const googleExcludedContentLabels = ['TRAGEDY', 'SOCIAL_ISSUES'];
       createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000007592', error: null });

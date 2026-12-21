@@ -738,6 +738,18 @@ environment:
   LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_COUNTDOWN:
     value:
 
+  # Google Demand Gen channel controls (G14, #7591, linuxfoundation/lfx-v2-campaign-service#967): offers "Choose the
+  # channels the ads serve on" on a Demand Gen create (YouTube in-stream, in-feed, Shorts, Discover, Gmail, Display),
+  # sent as `googleAdsConfig.demandGenChannels`. Left off, Google serves on all channels.
+  #
+  # A CAPABILITY flag, like GOOGLE_FREQUENCY_CAP: REQUIRES a campaign-service release with #967 DEPLOYED with
+  # GOOGLE_ADS_DEMAND_GEN_CHANNELS_ENABLED on (otherwise it refuses the field) and the create pipeline on. Off (the
+  # default), the tab offers no choice and the create route refuses `googleDemandGenChannels` with a 400, never dropping
+  # it. A field only, so turning it back off strands nothing. Order: deploy that campaign-service release with its flag
+  # on, THEN set this. Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_DEMAND_GEN_CHANNELS:
+    value:
+
   # Google Display frequency cap (G13, #7531, linuxfoundation/lfx-v2-campaign-service#920): offers "Limit how often one
   # person sees the ads" on a Display create, at most N impressions per person per day, week or month, sent as
   # `googleAdsConfig.frequencyCap`.

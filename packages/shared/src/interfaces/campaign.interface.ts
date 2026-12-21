@@ -63,6 +63,7 @@ import type {
   REDDIT_VIDEO_GOALS,
   TWITTER_GOAL_WEBSITE_CONVERSIONS,
 } from '../constants/campaign.constants';
+import type { GOOGLE_DEMAND_GEN_CHANNELS } from '../constants/campaign-google-demand-gen-channels.constants';
 import type { GOOGLE_FREQUENCY_CAP_TIME_UNITS } from '../constants/campaign-google-frequency-cap.constants';
 import type { GOOGLE_CONTENT_LABELS } from '../constants/campaign-google-content-suitability.constants';
 import type { KeywordTargetingPlatform, MetaAdSetCampaignEligibility } from './campaign-optimize.interface';
@@ -2754,6 +2755,12 @@ export interface CampaignImplementationDraft {
    * does not send it (`CampaignListResult.googleTotalBudgetEnabled`): Create waits rather than spend the total daily.
    */
   googleLifetimeBudget?: boolean;
+  /**
+   * The Demand Gen channels as the operator picked them (#7591), `null` for all channels. Held while the deployment does
+   * not send them (`CampaignListResult.googleDemandGenChannelsEnabled`), and restored through
+   * `googleDemandGenChannelsFromDraft`.
+   */
+  googleDemandGenChannels?: GoogleDemandGenChannel[] | null;
   /**
    * The Display frequency cap as the operator set it (#7531), `null` for none. Held while the deployment does not send
    * it (`CampaignListResult.googleFrequencyCapEnabled`), and restored only when `isGoogleFrequencyCap` accepts it.
@@ -7956,6 +7963,9 @@ export type GoogleAdsGender = (typeof GOOGLE_ADS_GENDERS)[number];
 /** Who a Google campaign's targeted locations reach. Derived from {@link GOOGLE_ADS_GEO_TARGET_TYPES}. */
 export type GoogleAdsGeoTargetType = (typeof GOOGLE_ADS_GEO_TARGET_TYPES)[number];
 
+/** A channel a Google Demand Gen ad group can serve on (#7591). Derived from {@link GOOGLE_DEMAND_GEN_CHANNELS}. */
+export type GoogleDemandGenChannel = (typeof GOOGLE_DEMAND_GEN_CHANNELS)[number];
+
 /**
  * A Google Display frequency cap (#7531, campaign-service `googleAdsConfig.frequencyCap`): at most `impressions` ads of
  * the campaign shown to one person per `timeUnit`. `impressions` is a whole number from 1 to 1000.
@@ -8501,6 +8511,13 @@ export interface CampaignCreateRequest {
    * a bad channel or flight by name (`googleTotalBudgetRefusal`).
    */
   googleLifetimeBudget?: boolean;
+  /**
+   * The channels every Demand Gen ad group serves on (`googleAdsConfig.demandGenChannels`, lfx-v2-campaign-service#967).
+   * Demand Gen only; absent means all channels. Only while `CampaignListResult.googleDemandGenChannelsEnabled`: the
+   * create route refuses it otherwise, never dropping it, and refuses a bad list or channel by name
+   * (`googleDemandGenChannelsRefusal`).
+   */
+  googleDemandGenChannels?: GoogleDemandGenChannel[];
   /**
    * The Display campaign's frequency cap (`googleAdsConfig.frequencyCap`, lfx-v2-campaign-service#920). Display only.
    * Only while `CampaignListResult.googleFrequencyCapEnabled`: the create route refuses it otherwise, never dropping it,
@@ -12066,6 +12083,13 @@ export interface CampaignListResult {
    * explicit yes. Optional, so a BFF that predates it reads as unanswered.
    */
   googleTotalBudgetEnabled?: boolean;
+  /**
+   * Whether a Google Demand Gen create may choose its channels (#7591): the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_DEMAND_GEN_CHANNELS`, which says the deployed campaign-service accepts them with
+   * `GOOGLE_ADS_DEMAND_GEN_CHANNELS_ENABLED` on (lfx-v2-campaign-service#967). The Implement tab offers the input only
+   * on an explicit yes. Optional, so a BFF that predates it reads as unanswered.
+   */
+  googleDemandGenChannelsEnabled?: boolean;
   /**
    * Whether a Google Display create may carry a frequency cap (#7531): the campaign-service create path AND
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_FREQUENCY_CAP`, which says the deployed campaign-service accepts it with

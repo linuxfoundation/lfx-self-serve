@@ -165,6 +165,16 @@ Once this option is turned on for your deployment, a **Frequency cap** box appea
 - If you switch to another campaign type, the box disappears and the cap is not sent, as with optimized targeting. It is kept, so switching back to Display restores it. Demand Gen does not offer a cap yet.
 - If a saved draft holds a cap that cannot be sent, for example because the option has been turned off, a notice says so and **Create Campaign** waits. Select **Remove the frequency cap** to create the campaign without one.
 
+## Demand Gen channels (Demand Gen only)
+
+Once this option is turned on for your deployment, a **Demand Gen channels** box appears in the Google section of a Demand Gen campaign. It is off by default, and Google serves the ads on all Demand Gen channels.
+
+- Tick **Choose the channels the ads serve on**. Every channel starts ticked: **YouTube in-stream**, **YouTube in-feed**, **YouTube Shorts**, **Discover**, **Gmail** and **Display**. Untick the ones to leave out. At least one must stay ticked.
+- The choice applies to every Demand Gen ad group in the campaign.
+- Image ads cannot serve on YouTube in-stream, so an image ad with **YouTube in-stream** as the only channel is refused. Tick another channel too, or use a video ad.
+- If you switch to another campaign type, the box disappears and the choice is not sent. It is kept, so switching back to Demand Gen restores it.
+- If a saved draft holds a channel choice that cannot be sent, for example because the option has been turned off, a notice says so and **Create Campaign** waits. Select **Serve on all channels** to create the campaign without one.
+
 ## Excluded content (Display and Demand Gen)
 
 Once this option is turned on for your deployment, an **Excluded content** box appears on a Display or Demand Gen campaign (on Display, below the frequency cap). Every box is empty by default, and the campaign follows the content settings of the Google Ads account.

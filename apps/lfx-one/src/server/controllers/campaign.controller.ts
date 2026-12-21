@@ -114,6 +114,7 @@ import {
 import { googleDemandGenAdGroupsRefusal, googleDemandGenAdsRefusal } from '@lfx-one/shared/utils/campaign-google-demand-gen-ad-groups.utils';
 import { googleDisplayAdGroupsRefusal } from '@lfx-one/shared/utils/campaign-google-display-ad-groups.utils';
 import { googleChannelSettingsFields, googleChannelSettingsRefusal } from '@lfx-one/shared/utils/campaign-google-channel-settings.utils';
+import { googleDemandGenChannelsField, googleDemandGenChannelsRefusal } from '@lfx-one/shared/utils/campaign-google-demand-gen-channels.utils';
 import { googleFrequencyCapField, googleFrequencyCapRefusal } from '@lfx-one/shared/utils/campaign-google-frequency-cap.utils';
 import { googleContentLabelsField, googleContentLabelsRefusal } from '@lfx-one/shared/utils/campaign-google-content-suitability.utils';
 import { googleTrackingFields, googleTrackingRefusal } from '@lfx-one/shared/utils/campaign-google-tracking.utils';
@@ -609,6 +610,7 @@ import {
   canSearchGoogleGeoTargets,
   canSetGoogleGeoTargetType,
   canSetGoogleCountdown,
+  canSetGoogleDemandGenChannels,
   canSetGoogleFrequencyCap,
   canSetGoogleContentSuitability,
   canSetGoogleTracking,
@@ -2057,6 +2059,23 @@ export class CampaignController {
         const countdownDisabled = googleCountdownDisabledRefusal(body?.headlineCountdown, canSetGoogleCountdown());
         if (countdownDisabled !== null) {
           next(ServiceValidationError.forField('headlineCountdown', countdownDisabled, { operation: 'campaign_create', service: 'campaign_controller' }));
+          return;
+        }
+      }
+
+      // The Demand Gen channels (#7591), on the same terms: refused, never dropped, while this deployment cannot send
+      // them (dropping them would serve on channels the operator turned off), and off Demand Gen or malformed refused by
+      // name, as campaign-service's preflight refuses them. The rules are table rows in
+      // `campaign-google-demand-gen-channels.utils.spec.ts`.
+      if (googleImplied) {
+        const demandGenChannelsRefused = googleDemandGenChannelsRefusal(body?.googleDemandGenChannels, canSetGoogleDemandGenChannels(), googleChannel);
+        if (demandGenChannelsRefused !== null) {
+          next(
+            ServiceValidationError.forField('googleDemandGenChannels', demandGenChannelsRefused, {
+              operation: 'campaign_create',
+              service: 'campaign_controller',
+            })
+          );
           return;
         }
       }
@@ -10099,6 +10118,8 @@ export class CampaignController {
         // Display optimized targeting and Performance Max final URL expansion (#7421): only `true`, only on
         // their own channel; omitted is today's behaviour.
         ...googleChannelSettingsFields(selectedChannels[0], body),
+        // The Demand Gen channels (#7591): only on Demand Gen; `createCampaign` names every refusal first.
+        ...googleDemandGenChannelsField(selectedChannels[0], body?.googleDemandGenChannels),
         // The Display frequency cap (#7531): only on Display; `createCampaign` names every refusal first.
         ...googleFrequencyCapField(selectedChannels[0], body?.googleFrequencyCap),
         // Content exclusions (#7592): only on Display and Demand Gen; `createCampaign` names every refusal first.

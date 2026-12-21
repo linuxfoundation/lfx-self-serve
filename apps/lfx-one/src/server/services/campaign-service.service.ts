@@ -797,6 +797,16 @@ export function canSetGoogleTotalBudget(): boolean {
 }
 
 /**
+ * Whether a Google Demand Gen create may carry `googleDemandGenChannels` (#7591). Needs the campaign-service create
+ * path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_DEMAND_GEN_CHANNELS`, which says the deployed campaign-service includes
+ * linuxfoundation/lfx-v2-campaign-service#967 with `GOOGLE_ADS_DEMAND_GEN_CHANNELS_ENABLED` on: otherwise it refuses
+ * the field, and the legacy creator ignores it.
+ */
+export function canSetGoogleDemandGenChannels(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleDemandGenChannels);
+}
+
+/**
  * Whether a Google Display create may carry `googleFrequencyCap` (#7531). Needs the campaign-service create path AND
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_FREQUENCY_CAP`, which says the deployed campaign-service includes
  * linuxfoundation/lfx-v2-campaign-service#920 with `GOOGLE_ADS_FREQUENCY_CAP_ENABLED` on: otherwise it refuses the
@@ -1913,6 +1923,7 @@ export class CampaignServiceClient {
         googleGeoTargetTypeEnabled: canSetGoogleGeoTargetType(),
         googleCountdownEnabled: canSetGoogleCountdown(),
         googleFrequencyCapEnabled: canSetGoogleFrequencyCap(),
+        googleDemandGenChannelsEnabled: canSetGoogleDemandGenChannels(),
         googleContentSuitabilityEnabled: canSetGoogleContentSuitability(),
         googleTrackingEnabled: canSetGoogleTracking(),
         googleTotalBudgetEnabled: canSetGoogleTotalBudget(),
@@ -2064,6 +2075,7 @@ export class CampaignServiceClient {
       googleGeoTargetTypeEnabled: canSetGoogleGeoTargetType(),
       googleCountdownEnabled: canSetGoogleCountdown(),
       googleFrequencyCapEnabled: canSetGoogleFrequencyCap(),
+      googleDemandGenChannelsEnabled: canSetGoogleDemandGenChannels(),
       googleContentSuitabilityEnabled: canSetGoogleContentSuitability(),
       googleTrackingEnabled: canSetGoogleTracking(),
       googleTotalBudgetEnabled: canSetGoogleTotalBudget(),
