@@ -96,6 +96,8 @@ function listResult(campaigns: CampaignIndexDoc[]): CampaignListResult {
     linkedInBoostEnabled: false,
     linkedInDeliveryOptionsEnabled: false,
     linkedInTrafficManualBidEnabled: false,
+    linkedInEngagementEnabled: false,
+    linkedInLocationFacetEnabled: false,
     microsoftAssetUploadEnabled: false,
     biddingEnabled: false,
     microsoftScheduleEnabled: false,

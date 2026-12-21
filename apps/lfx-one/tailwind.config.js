@@ -18,11 +18,13 @@ import {
   FORMATION_ITEM_SEGMENT_COLORS,
   FORMATION_ITEM_STATUS_GLYPHS,
   FORMATION_ITEM_STATUS_TILE_CLASSES,
+  GOOGLE_STATUS_TONE_CLASSES,
   FORMATION_PROGRESS_RING_SIZE_CLASSES,
   FORMATION_SUB_ITEM_MARKERS,
   FORMATION_SUB_ITEM_UNKNOWN_LABEL_CLASS,
   GRID_COLS_CLASS,
   GRID_DIVIDER_CLASS,
+  GROUP_DOCUMENT_ICON_CLASS,
   GROUPS_ENGAGEMENT_ICON_CLASS,
   HEALTH_METRICS_BAR_CHART_LABEL_CLASSES,
   HEALTH_METRICS_ENGAGEMENT_ATTENDANCE_FILL_CLASS,
@@ -179,6 +181,8 @@ export default {
     ...Object.values(DELTA_DIRECTION_TEXT_CLASS).flatMap((classes) => classes.split(' ')),
     // Groups dashboard engagement stat cards (GROUPS_ENGAGEMENT_ICON_CLASS in @lfx-one/shared, not scanned here)
     ...Object.values(GROUPS_ENGAGEMENT_ICON_CLASS).flatMap((classes) => classes.split(' ')),
+    // Group Documents tab file icon colours (GROUP_DOCUMENT_ICON_CLASS in @lfx-one/shared, not scanned here)
+    ...Object.values(GROUP_DOCUMENT_ICON_CLASS),
     // Org Lens Training & Certifications stat strip icon tints (ORG_TRAINING_STAT_TILES in @lfx-one/shared, not scanned here)
     ...ORG_TRAINING_STAT_TILES.flatMap((tile) => tile.iconClass.split(' ')),
     // Formation readiness strip — per-segment fill colors (FORMATION_ITEM_SEGMENT_COLORS in @lfx-one/shared, not scanned here)
@@ -268,6 +272,8 @@ export default {
     // map so the palette cannot drift from the safelist.
     ...Object.values(ORG_KEY_CONTACT_ROLE_PILL_CLASSES).flatMap((classes) => classes.split(' ')),
     ...ORG_KEY_CONTACT_ROLE_PILL_FALLBACK.split(' '),
+    // Google Monitor status and Ad Strength approval badges (#7398): tone classes picked at runtime from @lfx-one/shared.
+    ...Object.values(GOOGLE_STATUS_TONE_CLASSES).flatMap((classes) => classes.split(' ')),
   ],
   theme: {
     // `container.screens` only sizes the `.container` utility's max-width per breakpoint — it does
@@ -296,7 +302,8 @@ export default {
       '2xl': '1440px',
     },
     extend: {
-      colors: { ...lfxColors, ui: uiColors },
+      // Third-party brand fill (the group page's Discord channel tile); no palette scale carries it.
+      colors: { ...lfxColors, ui: uiColors, discord: '#5865F2' },
       borderRadius: uiVarMap(uiTokens.radius.tokens, 'radius-', 'ui-'),
       height: uiVarMap(uiTokens.height.tokens, 'height-', 'ui-'),
       transitionDuration: uiMotion('duration-'),

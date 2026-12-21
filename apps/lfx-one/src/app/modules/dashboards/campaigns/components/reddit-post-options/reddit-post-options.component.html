@@ -1,0 +1,50 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+@if (offered().allowComments || offered().displayUrl || offered().attributionWindow || offered().trafficGoal) {
+  <div class="flex flex-col gap-3" data-testid="reddit-post-options">
+    @if (offered().allowComments) {
+      <lfx-ui-toggle
+        label="Allow comments on the ad's post"
+        [checked]="postOptions().allowComments"
+        (checkedChange)="onAllowCommentsChange($event)"
+        data-testid="reddit-post-options-allow-comments" />
+    }
+    @if (offered().displayUrl) {
+      <lfx-ui-input
+        label="Display URL (optional)"
+        size="small"
+        hint="Shown on the ad in place of the registration URL. It must be on the registration URL's domain."
+        [error]="refusal() ?? ''"
+        [value]="postOptions().displayUrl"
+        (valueChange)="onDisplayUrlChange($event)"
+        data-testid="reddit-post-options-display-url" />
+    }
+    @if (offered().attributionWindow) {
+      <lfx-ui-select
+        label="Attribution window"
+        hint="Which conversions Reddit counts for this campaign. It can't be changed after the campaign is created."
+        size="small"
+        [value]="postOptions().attributionWindow"
+        (valueChange)="onAttributionWindowChange($event)"
+        data-testid="reddit-post-options-attribution-window">
+        @for (window of windows; track window) {
+          <lfx-ui-option [value]="window" [label]="windowLabels[window]" />
+        }
+      </lfx-ui-select>
+    }
+    @if (offered().trafficGoal) {
+      <lfx-ui-select
+        label="Optimize for"
+        hint="What Reddit delivers this traffic campaign toward: anyone who clicks, or people who load the landing page."
+        size="small"
+        [value]="postOptions().trafficGoal"
+        (valueChange)="onTrafficGoalChange($event)"
+        data-testid="reddit-post-options-traffic-goal">
+        @for (goal of trafficGoals; track goal) {
+          <lfx-ui-option [value]="goal" [label]="trafficGoalLabels[goal]" />
+        }
+      </lfx-ui-select>
+    }
+  </div>
+}

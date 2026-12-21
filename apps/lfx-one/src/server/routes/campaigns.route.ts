@@ -13,6 +13,7 @@ import {
   CREATIVE_ASSET_VIDEO_MIME_TYPE,
   creativeAssetTooLargeMessage,
 } from '@lfx-one/shared/constants';
+import { isHubSpotOnlyCampaignCreate } from '@lfx-one/shared/utils';
 import express, { NextFunction, Request, Response, Router } from 'express';
 
 import { AudienceBuilderController } from '../controllers/audience-builder.controller';
@@ -20,6 +21,7 @@ import { CampaignController } from '../controllers/campaign.controller';
 import { CampaignOptimizeController } from '../controllers/campaign-optimize.controller';
 import { MicroserviceError } from '../errors';
 import { canonicalizeProjectQuery } from '../middleware/canonicalize-project-query.middleware';
+import { blockDuringImpersonation } from '../middleware/impersonation-readonly.middleware';
 import {
   requireCampaignManager,
   requireGoogleAudiencesAccess,
@@ -32,6 +34,8 @@ import {
   requireLinkedInConversionsAccess,
   requireLinkedInLeadFormsAccess,
   requireMetaLeadFormsAccess,
+  requireMetaPixelsAccess,
+  requireMetaPublisherBlockListsAccess,
   requireRedditCustomAudiencesAccess,
   requireRedditPixelsAccess,
 } from '../middleware/require-marketing-access.middleware';
@@ -144,6 +148,15 @@ router.get('/meta/custom-audiences', requireMetaCustomAudiencesAccess, (req, res
 // custom audiences are off. Ahead of `router.use(requireCampaignManager)` for the same reason as the lists above.
 router.get('/reddit/custom-audiences', requireRedditCustomAudiencesAccess, (req, res, next) => campaignController.getRedditCustomAudiences(req, res, next));
 
+// Creates a Reddit retargeting audience on the ad account a create uses, for "Create audience" beside the picker above
+// (#7567). The audience lands on the account every foundation shares: answered only to `global_marketing_ops` on the
+// project, as campaign-service's gateway answers (lfx-v2-campaign-service#951). 404 while the create is off. Ahead of
+// `router.use(requireCampaignManager)` for the same reason as the lists above, behind the picker's own guard. Refused while
+// impersonating (#7508/#7502): it creates an audience on the shared ad account under the impersonated manager's access.
+router.post('/reddit/retargeting-audiences', requireRedditCustomAudiencesAccess, blockDuringImpersonation, (req, res, next) =>
+  campaignController.createRedditRetargetingAudience(req, res, next)
+);
+
 // The conversion pixels on the Reddit ad account a create uses, for the `conversionPixelId` picker (#6108 row 5). The ad
 // account is shared, so the list names every foundation's pixels: answered only to `global_marketing_ops` on the project,
 // as campaign-service answers (lfx-v2-campaign-service#549). 404 while the pixel list is off. Ahead of
@@ -155,6 +168,12 @@ router.get('/reddit/pixels', requireRedditPixelsAccess, (req, res, next) => camp
 // only to `global_marketing_ops` on the project, as campaign-service answers. 404 while Meta lead forms are off.
 // Ahead of `router.use(requireCampaignManager)` for the same reason as the lists above.
 router.get('/meta/lead-forms', requireMetaLeadFormsAccess, (req, res, next) => campaignController.getMetaLeadForms(req, res, next));
+// The pixels and the Publisher Block Lists of the Meta ad account a create uses (#7418): the account is shared by every
+// foundation, so each is answered only on `global_marketing_ops`, checked in the controller like the lead form read.
+router.get('/meta/pixels', requireMetaPixelsAccess, (req, res, next) => campaignController.getMetaPixels(req, res, next));
+router.get('/meta/publisher-block-lists', requireMetaPublisherBlockListsAccess, (req, res, next) =>
+  campaignController.getMetaPublisherBlockLists(req, res, next)
+);
 
 // The ad segments on the LinkedIn ad account a create uses, for the Implement tab's targeting editor (#5764 rows 8–11).
 // The ad account is shared, so the list names every foundation's audiences: answered only to `global_marketing_ops` on
@@ -199,7 +218,13 @@ router.post('/brief/:briefId/approve', (req, res, next) => campaignController.ap
 // legacy arm) are root-only in the controller (lfx-self-serve-ops#54), except Google's
 // campaign-service arm, which reads only the project's own campaigns (#4837).
 router.get('/brief/metrics', (req, res, next) => campaignController.getBriefMetrics(req, res, next));
-router.post('/create', (req, res, next) => campaignController.createCampaign(req, res, next));
+// Refused while impersonating (#7508): it creates campaigns on the ad platforms under the impersonated manager's access.
+// A HubSpot-only create (email draft staging) writes to no ad platform and is let through, pending the HubSpot policy.
+router.post(
+  '/create',
+  (req, res, next) => (isHubSpotOnlyCampaignCreate(req.body?.platforms) ? next() : blockDuringImpersonation(req, res, next)),
+  (req, res, next) => campaignController.createCampaign(req, res, next)
+);
 // An image, video or PDF for the brief, stored by campaign-service and named by asset id in a platform's
 // creative config — `redditConfig.imageAssetId` (decision D3), the Google creative fields, a LinkedIn video
 // ad's `videoAssetId` (#5764 row 18), a Reddit video post's `videoAssetId` and `thumbnailAssetId` (#6108
@@ -281,6 +306,7 @@ router.get('/google/geo-targets', (req, res, next) => campaignController.searchG
 // targeting (#5904 row 4; campaign-service #612). Each kind answers only while its own flag is on (404 otherwise). Meta
 // taxonomy, so not root-only: `requireCampaignManager` above is the gate, as campaign-service's.
 router.get('/meta/targeting-search', (req, res, next) => campaignController.searchMetaTargetingOptions(req, res, next));
+router.get('/reddit/targeting-search', (req, res, next) => campaignController.searchRedditTargeting(req, res, next));
 // LinkedIn locations for the Implement tab's location search (#5545; campaign-service #643). Unflagged upstream and
 // public location data, so not root-only: `requireCampaignManager` above is the gate, as campaign-service's.
 router.get('/linkedin/geo-targets', (req, res, next) => campaignController.searchLinkedInGeoTargets(req, res, next));
@@ -311,15 +337,29 @@ router.get('/audience', (req, res, next) => campaignController.getAudience(req, 
 // nothing to do with a brief's HubSpot audience rows. Reusing that path would have made the two
 // collide on method AND path.
 router.get('/audiences', (req, res, next) => campaignController.listAudiences(req, res, next));
-router.post('/keywords/actions', (req, res, next) => campaignController.executeKeywordActions(req, res, next));
-router.patch('/:campaignId/status', (req, res, next) => campaignController.updateCampaignStatus(req, res, next));
+// Refused while impersonating, like every keyword write below (#7502): it changes a live campaign under the impersonated manager's access.
+router.post('/keywords/actions', blockDuringImpersonation, (req, res, next) => campaignController.executeKeywordActions(req, res, next));
+// Refused while impersonating (#7508), like every live-campaign write below.
+router.patch('/:campaignId/status', blockDuringImpersonation, (req, res, next) => campaignController.updateCampaignStatus(req, res, next));
+// campaign-service only, LinkedIn (#7462) and Reddit (#7515): a live campaign's end date, `{ briefId, etag, endDate,
+// platform? }`. 404 while the platform's flag (LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE or
+// LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SCHEDULE_UPDATE) is off. If-Match from the body's etag.
+// Refused while impersonating: the write would reach the platform under the impersonated manager's token.
+router.patch('/:campaignId/schedule', blockDuringImpersonation, (req, res, next) => campaignController.updateCampaignSchedule(req, res, next));
 // campaign-service only: the id must be a campaign-service UUID. Amount in the ad account's own currency.
-router.patch('/:campaignId/budget', (req, res, next) => campaignController.updateCampaignBudget(req, res, next));
+router.patch('/:campaignId/budget', blockDuringImpersonation, (req, res, next) => campaignController.updateCampaignBudget(req, res, next));
 // campaign-service only, like the budget change. Manual max CPC bid, in the ad account's own currency.
-router.patch('/:campaignId/bid', (req, res, next) => campaignController.updateCampaignBid(req, res, next));
+router.patch('/:campaignId/bid', blockDuringImpersonation, (req, res, next) => campaignController.updateCampaignBid(req, res, next));
+// campaign-service only, LinkedIn only (#7404): replaces the campaign's whole targeting and locations. 404 while this
+// deployment cannot send custom LinkedIn targeting. If-Match from the body's etag.
+router.patch('/:campaignId/targeting', blockDuringImpersonation, (req, res, next) => campaignController.updateCampaignTargeting(req, res, next));
+// The live targeting that change opens on (#7505, campaign-service #896), `?project=&briefId=`, gated as the change is.
+// campaign-service answers 403 to a caller without global_marketing_ops. No fixed `/<segment>/targeting` GET exists to shadow.
+router.get('/:campaignId/targeting', (req, res, next) => campaignController.getCampaignTargeting(req, res, next));
 // campaign-service only: Google Ads, Microsoft Advertising, Reddit and X. Positional response: results[i] answers
 // negativeKeywords[i]. Reddit requires the keyword-targeting read's `revision`; the others refuse it.
-router.post('/:campaignId/negative-keywords', (req, res, next) => campaignController.addNegativeKeywords(req, res, next));
+// Refused while impersonating (#7502).
+router.post('/:campaignId/negative-keywords', blockDuringImpersonation, (req, res, next) => campaignController.addNegativeKeywords(req, res, next));
 // One campaign's live counters (`get-campaign-metrics`): the Optimize tab's per-row Refresh, and the
 // precise reason for a row the brief-wide read could not measure. Takes `?project=&briefId=` and an
 // optional `?window=`. Behind LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS — 404 while it is off.
@@ -330,10 +370,30 @@ router.get('/:campaignId/metrics', (req, res, next) => campaignController.getCam
 // check. Takes `?project=&briefId=`. Behind LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS — 404 while it is off.
 // No fixed `/<segment>/ad-strength` route exists for this one to shadow.
 router.get('/:campaignId/ad-strength', (req, res, next) => campaignController.getCampaignAdStrength(req, res, next));
+// One LinkedIn campaign's performance per creative (`get-campaign-creative-performance`, #7535): the
+// Optimize tab's per-row creative table. Takes `?project=&briefId=` and an optional `?days=`. Behind
+// LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS — 404 while it is off. No fixed `/<segment>/creative-performance`
+// route exists for this one to shadow.
+router.get('/:campaignId/creative-performance', (req, res, next) => campaignController.getCampaignCreativePerformance(req, res, next));
+// One LinkedIn campaign's conversions per conversion rule (`get-campaign-conversion-performance`, #7556):
+// the Optimize tab's per-row conversions-by-rule table. Takes `?project=&briefId=` and an optional `?days=`.
+// Behind LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS — 404 while it is off. No fixed `/<segment>/conversion-performance`
+// route exists for this one to shadow.
+router.get('/:campaignId/conversion-performance', (req, res, next) => campaignController.getCampaignConversionPerformance(req, res, next));
+// One Google Ads campaign's conversions per conversion action (`get-campaign-conversions-by-action`, #7570): the
+// Optimize tab's per-row conversions-by-action table. Takes `?project=&briefId=` and an optional `?days=`. Behind
+// LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS — 404 while it is off. No fixed `/<segment>/conversions-by-action` route
+// exists for this one to shadow.
+router.get('/:campaignId/conversions-by-action', (req, res, next) => campaignController.getCampaignConversionsByAction(req, res, next));
+// One Google Ads campaign's search terms (`get-campaign-search-terms`, #7555): the Optimize tab's per-row search
+// terms table. Takes `?project=&briefId=` and an optional `?days=`. Behind LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS —
+// 404 while it is off. No fixed `/<segment>/search-terms` route exists for this one to shadow.
+router.get('/:campaignId/search-terms', (req, res, next) => campaignController.getCampaignSearchTerms(req, res, next));
 // Abandon one campaign whose create was left unresolved (`abandon-campaign`, #7148): the Implement tab's
 // "Already created" row. Query `?project=`, body `{ briefId, etag }`. Behind LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS.
 // No fixed `/<segment>/abandon` POST exists for this one to shadow.
-router.post('/:campaignId/abandon', (req, res, next) => campaignController.abandonCampaign(req, res, next));
+// Refused while impersonating (#7508).
+router.post('/:campaignId/abandon', blockDuringImpersonation, (req, res, next) => campaignController.abandonCampaign(req, res, next));
 
 // --- Optimize: campaign-service reads and levers ------------------------------
 //
@@ -357,7 +417,8 @@ router.get('/google/campaign-ref', (req, res, next) => optimizeController.resolv
 // Reddit keyword performance, read-only (campaign-service #331). Takes `?window=` like the Microsoft keyword read.
 router.get('/reddit/keywords', (req, res, next) => optimizeController.getRedditKeywords(req, res, next));
 // Binds a campaign that already exists on its platform to a brief; creates nothing upstream.
-router.post('/adopt', (req, res, next) => optimizeController.adoptCampaign(req, res, next));
+// Refused while impersonating (#7508): it writes the binding under the impersonated manager's access.
+router.post('/adopt', blockDuringImpersonation, (req, res, next) => optimizeController.adoptCampaign(req, res, next));
 // The campaign row from campaign-service (not the index) with its current ETag. Two callers: the Optimize tab,
 // to recover a row's ETag after an ad-set write whose outcome left the validator unknown, and the
 // act-from-Monitor dialog, for its levers' If-Match.
@@ -367,12 +428,50 @@ router.get('/:campaignId/meta-ad-sets', (req, res, next) => optimizeController.l
 // `truncated` in the answer says Meta's ad listing passed its page cap. One ad is paused or resumed below.
 router.get('/:campaignId/meta-ad-sets/:adSetId/ads', (req, res, next) => optimizeController.listMetaAds(req, res, next));
 // If-Match from the body's etag. A 503 that may have reached Meta answers code META_AD_SET_STATUS_UNCONFIRMED.
-router.post('/:campaignId/meta-ad-sets/:adSetId/status', (req, res, next) => optimizeController.updateMetaAdSetStatus(req, res, next));
+// Refused while impersonating (#7508), as is the per-ad lever below.
+router.post('/:campaignId/meta-ad-sets/:adSetId/status', blockDuringImpersonation, (req, res, next) =>
+  optimizeController.updateMetaAdSetStatus(req, res, next)
+);
 // The per-ad lever, guarded the same way. A 503 that may have reached Meta answers code META_AD_STATUS_UNCONFIRMED.
-router.post('/:campaignId/meta-ad-sets/:adSetId/ads/:adId/status', (req, res, next) => optimizeController.updateMetaAdStatus(req, res, next));
+router.post('/:campaignId/meta-ad-sets/:adSetId/ads/:adId/status', blockDuringImpersonation, (req, res, next) =>
+  optimizeController.updateMetaAdStatus(req, res, next)
+);
 router.get('/:campaignId/keyword-targeting', (req, res, next) => optimizeController.getKeywordTargeting(req, res, next));
-// Positional response: results[i] answers keywords[i]. Reddit requires the read's revision.
-router.post('/:campaignId/keyword-targeting/removals', (req, res, next) => optimizeController.removeKeywordTargeting(req, res, next));
+// Positional response: results[i] answers keywords[i]. Reddit requires the read's revision. Refused while impersonating (#7502).
+router.post('/:campaignId/keyword-targeting/removals', blockDuringImpersonation, (req, res, next) => optimizeController.removeKeywordTargeting(req, res, next));
+// Reddit only (#7495); 404 while LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_KEYWORD_ADD is off. Positional response, no revision.
+// Refused while impersonating (#7502).
+router.post('/:campaignId/keyword-targeting/additions', blockDuringImpersonation, (req, res, next) =>
+  optimizeController.addRedditKeywordTargeting(req, res, next)
+);
+// Google Search only (G28, #7543); 404 while LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_KEYWORD_ADD is off. Positional response.
+router.post('/:campaignId/google-keywords/additions', blockDuringImpersonation, (req, res, next) => optimizeController.addGoogleKeywords(req, res, next));
+// Google Ads only (G27, #7572); both 404 while LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_BID_STRATEGY_UPDATE is off. A 503 that
+// may have reached Google answers GOOGLE_BID_STRATEGY_UNCONFIRMED. The change is refused while impersonating.
+router.get('/:campaignId/google-bid-strategy', (req, res, next) => optimizeController.getGoogleBidStrategy(req, res, next));
+router.patch('/:campaignId/google-bid-strategy', blockDuringImpersonation, (req, res, next) => optimizeController.updateGoogleBidStrategy(req, res, next));
+// Google Search only (G29, #7573); 404 while LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_NEGATIVE_KEYWORD_REMOVE is off. The two writes
+// answer positionally and are refused while impersonating; the shared-list change also needs global_marketing_ops upstream.
+router.get('/:campaignId/google-negatives', (req, res, next) => optimizeController.getGoogleNegatives(req, res, next));
+router.post('/:campaignId/google-negatives/removals', blockDuringImpersonation, (req, res, next) =>
+  optimizeController.removeGoogleNegativeKeywords(req, res, next)
+);
+router.post('/:campaignId/google-negatives/shared-lists', blockDuringImpersonation, (req, res, next) =>
+  optimizeController.changeGoogleSharedNegativeLists(req, res, next)
+);
+// Reddit only (#7524); 404 while LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ENTITY_STATUS is off. The two levers take the
+// campaign row's validator from the body (`etag`) as If-Match. A 503 that may have reached Reddit answers REDDIT_ENTITY_STATUS_UNCONFIRMED.
+// The levers are refused while impersonating, like every live-campaign write.
+router.get('/:campaignId/reddit-entities', (req, res, next) => optimizeController.listRedditEntities(req, res, next));
+router.post('/:campaignId/reddit-ad-groups/:entityId/status', blockDuringImpersonation, (req, res, next) =>
+  optimizeController.updateRedditEntityStatus(req, res, next, 'ad_group')
+);
+router.post('/:campaignId/reddit-ads/:entityId/status', blockDuringImpersonation, (req, res, next) =>
+  optimizeController.updateRedditEntityStatus(req, res, next, 'ad')
+);
+// One Reddit ad's creative (#7566); 404 while LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_CREATIVE_UPDATE is off. The row's
+// validator comes from the body (`etag`) as If-Match; a 503 that may have reached Reddit answers REDDIT_AD_CREATIVE_UNCONFIRMED.
+router.post('/:campaignId/reddit-ads/:adId/creative', blockDuringImpersonation, (req, res, next) => optimizeController.changeRedditAdCreative(req, res, next));
 
 // --- Audience Builder ------------------------------------------------------
 //

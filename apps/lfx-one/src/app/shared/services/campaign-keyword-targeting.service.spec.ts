@@ -3,7 +3,12 @@
 
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import type { CampaignServiceKeywordTargetingRemovals, KeywordTargetingRemovalSubmission } from '@lfx-one/shared/interfaces';
+import { REDDIT_KEYWORD_ADD_CONFLICTS, REDDIT_KEYWORD_ADD_OUTCOME_UNCONFIRMED } from '@lfx-one/shared/constants';
+import type {
+  CampaignServiceKeywordTargetingAdditions,
+  CampaignServiceKeywordTargetingRemovals,
+  KeywordTargetingRemovalSubmission,
+} from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
 import { Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,6 +19,8 @@ import { CampaignService } from './campaign.service';
 describe('CampaignKeywordTargetingService', () => {
   let service: CampaignKeywordTargetingService;
   let removeKeywordTargeting: ReturnType<typeof vi.fn>;
+  let addRedditKeywordTargeting: ReturnType<typeof vi.fn>;
+  let additions: Subject<CampaignServiceKeywordTargetingAdditions>[];
   let messageAdd: ReturnType<typeof vi.fn>;
   let responses: Subject<CampaignServiceKeywordTargetingRemovals>[];
 
@@ -35,10 +42,16 @@ describe('CampaignKeywordTargetingService', () => {
       responses.push(response);
       return response;
     });
+    additions = [];
+    addRedditKeywordTargeting = vi.fn().mockImplementation(() => {
+      const response = new Subject<CampaignServiceKeywordTargetingAdditions>();
+      additions.push(response);
+      return response;
+    });
     messageAdd = vi.fn();
     TestBed.configureTestingModule({
       providers: [
-        { provide: CampaignService, useValue: { removeKeywordTargeting } },
+        { provide: CampaignService, useValue: { removeKeywordTargeting, addRedditKeywordTargeting, addGoogleKeywords: addRedditKeywordTargeting } },
         { provide: MessageService, useValue: { add: messageAdd } },
       ],
     });
@@ -121,5 +134,60 @@ describe('CampaignKeywordTargetingService', () => {
 
     service.releaseScope();
     expect(service.removals()).toEqual({});
+  });
+  // #7495: the Reddit keyword add shares the removal's one-write-per-campaign hold and settle count.
+  it('sends a Google add once, holds the campaign while it runs, and keeps the outcomes by position', () => {
+    const entries = [{ text: 'kubecon', matchType: 'Exact' as const, cpcBid: null }];
+    service.addGoogle({
+      projectSlug: 'tlf',
+      briefId: 'b-1',
+      campaignId: 'c-1',
+      campaignName: 'KubeCon EU',
+      adGroupId: '11',
+      platformCampaignId: 'g-1',
+      entries,
+    });
+    service.addGoogle({ projectSlug: 'tlf', briefId: 'b-2', campaignId: 'c-1', campaignName: 'KubeCon EU', entries });
+    expect(addRedditKeywordTargeting).toHaveBeenCalledTimes(1);
+    expect(addRedditKeywordTargeting).toHaveBeenCalledWith('tlf', 'c-1', { briefId: 'b-1', adGroupId: '11', entries });
+    // The Optimize tab's keyword pause and removal wait on the Google id, whatever brief is open.
+    expect(service.googleAddsPendingByPlatformId()).toEqual({ 'g-1': true });
+
+    additions[0].next({ campaign_id: 'c-1', ad_group_id: '11', applied_count: 1, results: [{ keyword: 'kubecon', match_type: 'Exact', outcome: 'APPLIED' }] });
+    const settled = Object.values(service.googleAdditions())[0];
+    expect(settled.pending).toBe(false);
+    expect(settled.outcomeRows.map((row) => row.label)).toEqual(['Added']);
+    expect(Object.keys(service.pendingWrites())).toEqual([]);
+    expect(service.googleAddsPendingByPlatformId()).toEqual({});
+  });
+
+  describe('add', () => {
+    const add = { projectSlug: 'tlf', briefId: 'b-1', campaignId: 'c-1', campaignName: 'KubeCon EU', keywords: ['ebpf'] };
+
+    it('holds every other keyword write of the campaign while it runs, and counts its settle', () => {
+      service.add(add);
+      service.add(add);
+      service.remove(submission());
+      expect(addRedditKeywordTargeting).toHaveBeenCalledTimes(1);
+      expect(removeKeywordTargeting).not.toHaveBeenCalled();
+      expect(service.pendingWrites()).toEqual({ 'tlf|c-1': true });
+
+      additions[0].next({ campaign_id: 'c-1', applied_count: 1, results: [{ keyword: 'ebpf', outcome: 'APPLIED' }] });
+      expect(service.additions()['tlf|b-1|c-1']).toMatchObject({ pending: false, outcomeRows: [{ keyword: 'ebpf', label: 'Added' }] });
+      expect(service.settledWrites()).toEqual({ 'tlf|c-1': 1 });
+    });
+
+    it('words a known refusal as failed and anything the BFF did not answer as unconfirmed', () => {
+      const [noGroup] = REDDIT_KEYWORD_ADD_CONFLICTS;
+      service.add(add);
+      additions[0].error(new HttpErrorResponse({ status: 409, error: { error: noGroup.message, code: noGroup.code } }));
+      expect(service.additions()['tlf|b-1|c-1'].batchOutcome).toEqual({ state: 'failed', message: noGroup.message });
+
+      service.add(add);
+      additions[1].error(new HttpErrorResponse({ status: 0, error: new ProgressEvent('error') }));
+      expect(service.additions()['tlf|b-1|c-1'].batchOutcome).toEqual({ state: 'unconfirmed', message: REDDIT_KEYWORD_ADD_OUTCOME_UNCONFIRMED });
+      expect(service.settledWrites()).toEqual({ 'tlf|c-1': 2 });
+      expect(messageAdd).toHaveBeenCalledTimes(2);
+    });
   });
 });

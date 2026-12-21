@@ -59,11 +59,14 @@ export class CommitteeMeetingsHomeFeed extends MeetingsHomeFeed {
   public latestPast(): Observable<PastMeeting[]> {
     return this.pastRefresh$.pipe(
       startWith(undefined),
-      switchMap(() =>
-        this.meetingService.getProjectPastMeetingsForHome(this.committee().project_uid, '', undefined, LATEST_PAST_MEETINGS_FETCH_SIZE, this.scopeOptions())
-      ),
-      map((page) => endedPastMeetings(page.meetings).slice(0, LATEST_PAST_MEETINGS_RETURN_LIMIT))
+      switchMap(() => this.recentPast())
     );
+  }
+
+  public recentPast(): Observable<PastMeeting[]> {
+    return this.meetingService
+      .getProjectPastMeetingsForHome(this.committee().project_uid, '', undefined, LATEST_PAST_MEETINGS_FETCH_SIZE, this.scopeOptions())
+      .pipe(map((page) => endedPastMeetings(page.meetings).slice(0, LATEST_PAST_MEETINGS_RETURN_LIMIT)));
   }
 
   public filterOptions(): Observable<MeetingRollupFilterOptions> {

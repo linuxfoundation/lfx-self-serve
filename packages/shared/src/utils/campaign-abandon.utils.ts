@@ -5,8 +5,10 @@ import {
   CAMPAIGN_ABANDON_CONFLICT_FALLBACK,
   CAMPAIGN_ABANDON_ERRORS,
   CAMPAIGN_ABANDON_FALLBACK,
+  CAMPAIGN_ABANDON_IMPERSONATING_MESSAGE,
   CAMPAIGN_ABANDONABLE_STATUSES,
 } from '../constants/campaign-optimize.constants';
+import { IMPERSONATION_READ_ONLY_ERROR_CODE } from '../constants/newsletter-member-benefit.constants';
 
 /**
  * The `If-Match` to abandon an "Already created" row with (#7148), or undefined when the row offers
@@ -41,9 +43,13 @@ export function campaignAbandonSaved(status: number, body: unknown): boolean {
 /**
  * What the Abandon control says when abandon fails. A 409 keeps campaign-service's own sentence when
  * there is one (`relayed`); a 404 that is campaign-service's own (the row is gone) keeps it too.
- * Every other status maps to a fixed sentence.
+ * The BFF's impersonation refusal (`code` IMPERSONATION_READ_ONLY, #7508) gets its own sentence, since the
+ * 403 one names a role. Every other status maps to a fixed sentence.
  */
-export function campaignAbandonErrorMessage(status: number, relayed?: string): string {
+export function campaignAbandonErrorMessage(status: number, relayed?: string, code?: unknown): string {
+  if (status === 403 && code === IMPERSONATION_READ_ONLY_ERROR_CODE) {
+    return CAMPAIGN_ABANDON_IMPERSONATING_MESSAGE;
+  }
   if ((status === 409 || status === 404) && relayed) {
     return relayed;
   }

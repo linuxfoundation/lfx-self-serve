@@ -3,7 +3,18 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { googleDisplayAdGroupName, googleDisplayAdGroupsRefusal } from './campaign-google-display-ad-groups.utils';
+import {
+  googleDisplayAdGroupHasContent,
+  googleDisplayAdGroupName,
+  googleDisplayAdGroupSlotAfterRemoved,
+  googleDisplayAdGroupSlotHead,
+  googleDisplayAdGroupSlotIndex,
+  googleDisplayAdGroupsRefusal,
+  googleHeldImagesAfterDisplayAdGroupRemoved,
+  googleHeldImagesCopiedToDisplayAdGroup,
+  googleHeldImagesWithinDisplayAdGroups,
+  googleSlotCreativeGroupName,
+} from './campaign-google-display-ad-groups.utils';
 
 const AD = { headlines: ['Join us'] };
 
@@ -70,5 +81,109 @@ describe('googleDisplayAdGroupsRefusal', () => {
     ]);
     expect(refusal).not.toContain('secret');
     expect(refusal).not.toContain('SECRET');
+  });
+});
+
+describe('Display ad group image slots (#7402)', () => {
+  const IMG = (id: string) => ({ id, name: '', briefId: 'b' });
+
+  it.each([
+    ['displayAdGroups[0]', 0],
+    ['displayAdGroups[12]', 12],
+    ['displayCreative', null],
+    ['displayAdGroups', null],
+    ['displayAdGroups[01]', null],
+    ['displayAdGroups[-1]', null],
+    ['demandGenCreative', null],
+  ])('reads the group index of head %s as %s', (head, index) => {
+    expect(googleDisplayAdGroupSlotIndex(head)).toBe(index);
+  });
+
+  it.each([
+    ['displayAdGroups[3]', 'displayCreative'],
+    ['displayCreative', 'displayCreative'],
+    ['performanceMaxCreative', 'performanceMaxCreative'],
+  ])('maps head %s to catalogue group %s', (head, group) => {
+    expect(googleSlotCreativeGroupName(head)).toBe(group);
+  });
+
+  it('round-trips a head through its index', () => {
+    expect(googleDisplayAdGroupSlotIndex(googleDisplayAdGroupSlotHead(4))).toBe(4);
+  });
+
+  it.each([
+    ['displayAdGroups[0].logoImages', 1, 'displayAdGroups[0].logoImages'],
+    ['displayAdGroups[1].logoImages', 1, null],
+    ['displayAdGroups[2].marketingImages', 1, 'displayAdGroups[1].marketingImages'],
+    ['displayAdGroups[2]', 1, 'displayAdGroups[1]'],
+    ['displayCreative.logoImages', 0, 'displayCreative.logoImages'],
+  ])('moves slot %s after group %s is removed to %s', (slotKey, removed, expected) => {
+    expect(googleDisplayAdGroupSlotAfterRemoved(slotKey, removed)).toBe(expected);
+  });
+
+  it('drops the removed group’s held images and moves later groups down', () => {
+    const held = {
+      'displayCreative.logoImages': [IMG('s')],
+      'displayAdGroups[0].logoImages': [IMG('a')],
+      'displayAdGroups[1].logoImages': [IMG('b')],
+      'displayAdGroups[2].marketingImages': [IMG('c')],
+    };
+    expect(googleHeldImagesAfterDisplayAdGroupRemoved(held, 1)).toEqual({
+      'displayCreative.logoImages': [IMG('s')],
+      'displayAdGroups[0].logoImages': [IMG('a')],
+      'displayAdGroups[1].marketingImages': [IMG('c')],
+    });
+  });
+
+  it('copies the single ad’s held images into one group, replacing that group’s and leaving the others', () => {
+    const single = [IMG('s1'), IMG('s2')];
+    const held = {
+      'displayCreative.logoImages': single,
+      'displayCreative.marketingImages': [],
+      'displayAdGroups[0].marketingImages': [IMG('old')],
+      'displayAdGroups[1].logoImages': [IMG('other')],
+    };
+    const out = googleHeldImagesCopiedToDisplayAdGroup(held, 0);
+    expect(out).toEqual({
+      'displayCreative.logoImages': single,
+      'displayCreative.marketingImages': [],
+      'displayAdGroups[0].logoImages': single,
+      'displayAdGroups[1].logoImages': [IMG('other')],
+    });
+    // Copies, so removing one from the group leaves the single ad's alone.
+    expect(out['displayAdGroups[0].logoImages'][0]).not.toBe(single[0]);
+  });
+
+  it('keeps the single ad, other channels and groups below the count, and drops every group slot at or past it', () => {
+    const held = {
+      'displayCreative.logoImages': [IMG('s')],
+      'performanceMaxCreative.logoImages': [IMG('p')],
+      'displayAdGroups[0].logoImages': [IMG('a')],
+      'displayAdGroups[3].marketingImages': [IMG('b')],
+    };
+    expect(googleHeldImagesWithinDisplayAdGroups(held, 0)).toEqual({
+      'displayCreative.logoImages': [IMG('s')],
+      'performanceMaxCreative.logoImages': [IMG('p')],
+    });
+    expect(googleHeldImagesWithinDisplayAdGroups(held, 3)).toEqual({
+      'displayCreative.logoImages': [IMG('s')],
+      'performanceMaxCreative.logoImages': [IMG('p')],
+      'displayAdGroups[0].logoImages': [IMG('a')],
+    });
+  });
+});
+
+describe('googleDisplayAdGroupHasContent (#7402)', () => {
+  const IMG = { id: 'a', name: '', briefId: 'b' };
+  it.each([
+    ['an empty ad and no images', {}, {}, false],
+    ['blank and whitespace-only text', { headlines: '', businessName: '   ' }, {}, false],
+    ['typed text in any field', { headlines: '', businessName: 'LF' }, {}, true],
+    ['an image held in one of its slots', {}, { 'displayAdGroups[1].logoImages': [IMG] }, true],
+    ['an empty slot of its own', {}, { 'displayAdGroups[1].logoImages': [] }, false],
+    ["another group's or the single ad's images only", {}, { 'displayAdGroups[0].logoImages': [IMG], 'displayCreative.logoImages': [IMG] }, false],
+    ['a group 10 slot, which does not share the group 1 prefix', {}, { 'displayAdGroups[10].logoImages': [IMG] }, false],
+  ])('group 1 with %s holds content: %s', (_label, creative, held, expected) => {
+    expect(googleDisplayAdGroupHasContent(creative, held, 1)).toBe(expected);
   });
 });

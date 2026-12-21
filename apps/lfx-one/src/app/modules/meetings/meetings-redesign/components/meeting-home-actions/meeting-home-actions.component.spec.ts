@@ -222,7 +222,7 @@ describe('MeetingHomeActionsComponent', () => {
     it('never offers Add Myself on a past meeting', async () => {
       await render(row({ ...INVITEE, organizer: true, invited: false, my_registrant_ids: [] }), 'past');
 
-      expect(await openMenu()).toEqual(['Copy Meeting Link', 'Duplicate Meeting']);
+      expect(await openMenu()).toEqual(['Copy Meeting Link', 'Duplicate Meeting', 'Delete Meeting']);
     });
 
     it('offers a registered organizer the attendee actions', async () => {
@@ -326,10 +326,16 @@ describe('MeetingHomeActionsComponent', () => {
       expect(find('meetings-home-row-actions-delete')?.previousElementSibling?.tagName.toLowerCase()).toBe('lfx-ui-menu-separator');
     });
 
-    it('is not offered on a past meeting, even to an organizer', async () => {
+    it('is offered to an organizer on a past meeting, without Cancel Occurrence', async () => {
       await render(row({ ...INVITEE, organizer: true }), 'past');
 
-      expect(await openMenu()).toEqual(['Copy Meeting Link', 'Duplicate Meeting']);
+      expect(await openMenu()).toEqual(['Copy Meeting Link', 'Duplicate Meeting', 'Delete Meeting']);
+    });
+
+    it('is not offered on a past meeting to a viewer who is not an organizer', async () => {
+      await render(row({ ...INVITEE, organizer: false }), 'past');
+      await openMenu();
+
       expect(find('meetings-home-row-actions-delete')).toBeNull();
     });
 

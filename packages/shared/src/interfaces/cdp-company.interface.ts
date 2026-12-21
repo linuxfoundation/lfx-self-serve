@@ -97,24 +97,6 @@ export interface CdpCompanyProfile {
   lastActiveMonth: string | null;
 }
 
-export interface CdpCompanyEventRow {
-  eventName: string;
-  /** `YYYY-MM-DD`; null when the warehouse has no date. */
-  eventDate: string | null;
-  attendees: number;
-}
-
-/** Events section: people who attended, per event, at least 5 per row. */
-export interface CdpCompanyEvents {
-  rows: CdpCompanyEventRow[];
-}
-
-/** Training & Certification section: each total absent under 5 people. */
-export interface CdpCompanyTraining {
-  enrollments?: number;
-  certifications?: number;
-}
-
 export interface CdpCompanyMeetingRow {
   projectName: string;
   meetingType: string;
@@ -140,8 +122,6 @@ export interface CdpCompanyGroups {
 /** `GET /api/companies/:cdpId/sections/:section` payload per section. */
 export interface CdpCompanySectionPayloads {
   profile: CdpCompanyProfile;
-  events: CdpCompanyEvents;
-  training: CdpCompanyTraining;
   meetings: CdpCompanyMeetings;
   groups: CdpCompanyGroups;
 }

@@ -14,6 +14,7 @@ import { CommitteeMeetingsHomeFeed } from '../group-meeting-spotlight/committee-
 @Injectable()
 export class CommitteeMeetingsListFeed extends CommitteeMeetingsHomeFeed {
   public override readonly pagedPast: boolean = true;
+  public override readonly lastMeetingCard: boolean = false;
 
   // The tab has no Last meeting card.
   public override latestPast(): Observable<PastMeeting[]> {

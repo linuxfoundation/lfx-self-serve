@@ -101,6 +101,12 @@ import {
   GOOGLE_CAMPAIGN_TARGETINGS,
   CAMPAIGN_STATUSES_NOT_REUSED,
   GOOGLE_ADS_BIDDING_BOUNDS,
+  GOOGLE_RSA_DESCRIPTION_PIN_FIELDS,
+  GOOGLE_RSA_HEADLINE_PIN_FIELDS,
+  GOOGLE_RSA_PIN_FIELD_LABELS,
+  GOOGLE_COUNTDOWN_DEFAULT_DAYS_BEFORE,
+  GOOGLE_COUNTDOWN_DEFAULT_TEXT,
+  GOOGLE_COUNTDOWN_MARKER,
   GOOGLE_ADS_CONVERSION_ACTION_PATTERN,
   GOOGLE_ADS_DECIMAL_NUMBER_PATTERN,
   GOOGLE_ADS_DEVICE_LABELS,
@@ -236,7 +242,6 @@ import {
   REDDIT_CONVERSION_EVENTS,
   REDDIT_MAX_BUDGET_USD,
   REDDIT_OBJECTIVE_LABELS,
-  REDDIT_SELECTABLE_OBJECTIVES,
   REDDIT_VIDEO_GOAL_LABELS,
   REDDIT_VIDEO_GOALS,
   googleAdsDecodedText,
@@ -246,6 +251,7 @@ import {
   isCanonicalGoogleAdsResourceId,
   isGoogleAdsServableUrl,
   DEFAULT_META_AUDIENCE_TARGETING,
+  EMPTY_GOOGLE_TRACKING_DRAFT,
 } from '@lfx-one/shared/constants';
 import { CampaignService } from '@services/campaign.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
@@ -257,6 +263,8 @@ import { UiOptionComponent } from '@shared/uikit/select/option.component';
 import { UiNoteComponent } from '@shared/uikit/note/note.component';
 import { UiSelectComponent } from '@shared/uikit/select/select.component';
 import { UiTextareaComponent } from '@shared/uikit/textarea/textarea.component';
+import { ConfirmationService } from 'primeng/api';
+import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogService } from 'primeng/dynamicdialog';
 import { FileSelectEvent } from 'primeng/fileupload';
 import { AutoCompleteCompleteEvent, AutoCompleteSelectEvent } from 'primeng/autocomplete';
@@ -346,6 +354,7 @@ import type {
   RedditImageField,
   CampaignCallExtension,
   CampaignCallExtensionDraft,
+  CampaignGoogleLeadForm,
   CampaignPriceExtension,
   CampaignPriceExtensionDraft,
   CampaignPriceOfferingDraft,
@@ -365,6 +374,10 @@ import type {
   GoogleConversionGoalNote,
   GoogleConversionActionPickerOption,
   GoogleAdsGender,
+  GoogleDemandGenChannel,
+  GoogleAdsFrequencyCap,
+  GoogleAdsContentLabel,
+  GoogleAdsTrackingDraft,
   GoogleAdsGeoTargetType,
   GoogleAdsIncomeRange,
   GoogleAdsObservedDemographic,
@@ -381,6 +394,7 @@ import type {
   MetaBudgetFlight,
   GoogleBudgetInputs,
   GoogleCampaignChannel,
+  GoogleRsaPinKind,
   GoogleChannelBudgetSplit,
   GoogleChannelCreateOutcome,
   GoogleConversionActionPickerState,
@@ -445,6 +459,8 @@ import type {
   LinkedInConversionsState,
   LinkedInObjectiveDraft,
   LinkedInDeliveryOptionsDraft,
+  LinkedInCreativeSelection,
+  LinkedInLocationFacet,
   LinkedInTargetCostOfferInput,
   LinkedInTextAdDraft,
   LinkedInCarouselCardDraft,
@@ -463,12 +479,21 @@ import type {
   RedditAdVariantsCheck,
   RedditBriefSeed,
   RedditCallToAction,
+  RedditBidStrategyDraft,
+  RedditBidStrategyInput,
   RedditConversionEvent,
   RedditCustomAudiencesDraft,
   RedditBudgetCopy,
   RedditDeliveryCapabilities,
   RedditDeliveryDraft,
   RedditDemographicsDraft,
+  RedditEventTracker,
+  RedditAdGroupBudgetsConflictInput,
+  RedditAdGroupBudgetsContext,
+  RedditAdGroupBudgetsDraft,
+  RedditPostOptionsCapabilities,
+  RedditPostOptionsDraft,
+  RedditPostOptionsOffered,
   RedditTargetedLists,
   RedditTargetingExclusionsDraft,
   RedditTargetingListsDraft,
@@ -476,11 +501,15 @@ import type {
   RedditObjective,
   RedditVideoGoal,
   RedditVideoPostDraft,
+  RedditCarouselCardDraft,
   StoredCreativeAsset,
   MetaAudienceTargetingDraft,
   MetaDetailedTargetingEnabled,
   MetaDetailedTargetingPicks,
   MetaDeliveryDraft,
+  MetaCreateCapabilities,
+  MetaCreateControlsCheck,
+  MetaCreateControlsDraft,
   MetaDeviceOsDraft,
   MetaAdOptionKey,
   MetaAdOptions,
@@ -498,6 +527,7 @@ import {
   campaignBiddingError,
   campaignBiddingPayload,
   campaignBudgetOverview,
+  campaignEventStartDate,
   campaignEventYear,
   campaignFlightDays,
   campaignLabelColumns,
@@ -528,10 +558,12 @@ import {
   googleConversionGoalNote,
   googleCreateNegativeKeywords,
   googleCreateNegativeKeywordsRefusal,
+  googleCreativeEntriesRefusal,
   googleCreativeFieldWidth,
   googleCreativeImageDrift,
   googleCreativeImageFit,
   googleCreativeImageRequirement,
+  googleCreativeListEntriesProblem,
   googleCreativeOptionMessage,
   googleDemandGenAdGroupsRefusal,
   googleDemandGenAdsRefusal,
@@ -541,13 +573,22 @@ import {
   googleDemandGenDemographicsRefusal,
   googleDemandGenSingleAdGroupName,
   googleDemandGenVideoCreativeRefusal,
+  googleDemandGenVideoListProblem,
   googleDemographicValuesAsOffered,
   googleDeviceAdjustmentNotSentSentence,
   googleDeviceBidModifierRefusal,
+  googleDisplayAdGroupHasContent,
+  googleDisplayAdGroupSlotAfterRemoved,
+  googleDisplayAdGroupSlotHead,
+  googleDisplayAdGroupSlotIndex,
   googleDisplayAdGroupsRefusal,
   googleDisplayAudiencesRefusal,
   googleDisplayDemographicsCarried,
   googleDisplayDemographicsRefusal,
+  googleHeldImagesAfterDisplayAdGroupRemoved,
+  googleHeldImagesCopiedToDisplayAdGroup,
+  googleHeldImagesWithinDisplayAdGroups,
+  googleSlotCreativeGroupName,
   googleExcludedAgeRangesRefusal,
   googleExcludedGendersRefusal,
   googleExcludedGeoListRefusal,
@@ -566,6 +607,8 @@ import {
   googlePerformanceMaxSearchThemesRefusal,
   googlePerformanceMaxShortDescriptionMissing,
   googlePickedConversionActionIds,
+  googleLeadFormRefusal,
+  normalizeGoogleLeadForm,
   googlePriceExtensionRefusal,
   googlePromotionRefusal,
   googleRarelyUsedExtensionsOpen,
@@ -587,6 +630,7 @@ import {
   googleUnknownDemographicExclusionWarning,
   googleUnpickedUserLists,
   googleUploadRoleForSlot,
+  googleCreativeCropTargets,
   googleUserListsOfType,
   googleUserListTypeFilterInEffect,
   googleUserListTypeFilterOptions,
@@ -606,6 +650,7 @@ import {
   linkedInDailyCapField,
   linkedInEffectiveAccount,
   correctLinkedInGeoTargets,
+  creativeUploadNamesByAsset,
   linkedInTargetingAfterRemovals,
   linkedInTargetingEdit,
   linkedInTargetingEmptyWarning,
@@ -650,6 +695,17 @@ import {
   linkedInTargetCostOffered,
   linkedInTargetCostPending,
   emptyLinkedInDeliveryOptionsDraft,
+  linkedInEngagementChosen,
+  linkedInEngagementOffered,
+  linkedInObjectiveManualBidRefusal,
+  linkedInCreativeSelectionChoice,
+  linkedInCreativeSelectionCreateRefusal,
+  linkedInCreativeSelectionForCreate,
+  linkedInCreativeSelectionShown,
+  linkedInLocationFacetChoice,
+  linkedInLocationFacetCreateRefusal,
+  linkedInLocationFacetForCreate,
+  linkedInLocationFacetShown,
   linkedInAudienceNetworkOffered,
   linkedInDeliveryOptionsCreateRefusal,
   linkedInDeliveryOptionsForCreate,
@@ -699,6 +755,11 @@ import {
   redditSubCountryGeoDraftRefusal,
   redditCreatePreview,
   redditSubCountryGeoField,
+  redditBidStrategyRefusal,
+  redditBidStrategyShown,
+  redditBiddingView,
+  redditBiddingWithStrategy,
+  redditManualBidContext,
   redditDemographicsCapability,
   emptyRedditDemographicsDraft,
   redditDemographicsBlock,
@@ -710,6 +771,13 @@ import {
   redditDeliveryInEffect,
   redditDeliveryRefusal,
   redditDraftFields,
+  redditEventTrackersDraftRefusal,
+  redditEventTrackersField,
+  redditExcludedSubCountryGeoDraftRefusal,
+  redditExcludedSubCountryGeoField,
+  redditPostOptionsDraftRefusal,
+  redditPostOptionsField,
+  redditPostOptionsOffered,
   redditDraftRestore,
   redditEffectiveGeoTargets,
   redditEffectiveKeywords,
@@ -729,6 +797,7 @@ import {
   redditImageUploadStatusMessage,
   redditNoAdWarning,
   redditObjectiveIsUnavailable,
+  redditObjectiveOptions,
   redditVideoGoalError,
   redditVideoPostError,
   emptyRedditVideoPostDraft,
@@ -738,6 +807,12 @@ import {
   redditVideoPostCreateRefusal,
   redditVideoPostField,
   redditVideoPostWithout,
+  redditCarouselCapability,
+  redditCarouselObjectiveProblem,
+  redditCarouselChosen,
+  redditCarouselCreateRefusal,
+  redditCarouselField,
+  redditCarouselStart,
   linkedInGeoSearchOptions,
   linkedInGeoSearchQueryRefusal,
   linkedInGeoSearchQueryText,
@@ -757,6 +832,7 @@ import {
   metaEventPixelOffered,
   metaAdOptionsRefusal,
   metaAdOptionsWithChoice,
+  metaAdOptionStandsDownObjectiveSeed,
   metaAdOptionsWithoutUnsupported,
   metaAdOptionViews,
   metaAudienceTargetingBlock,
@@ -768,6 +844,11 @@ import {
   metaDetailedTargetingPicksSendable,
   metaDetailedTargetingRefusal,
   emptyMetaDeliveryDraft,
+  emptyMetaCreateControlsDraft,
+  metaCreateControlsDraftRefusal,
+  metaCreateControlsForCreate,
+  metaCreateControlsShown,
+  metaCreateControlsUnanswered,
   metaAdScheduleRefusal,
   metaDeliveryApplicable,
   metaDeliveryBlock,
@@ -878,13 +959,50 @@ import {
   googleChannelBudgetSplit,
   googleCampaignConventionName,
   googleCopyWarnings,
+  googleDisplayCopyWarnings,
   googleSharedNegativeKeywordListsPayload,
   utf8ByteLength,
   googleSearchKeywordGroups,
+  googleTrackingDraftFromStored,
+  googleTrackingFromDraft,
+  googleTrackingHeldMessage,
+  googleTrackingInputError,
 } from '@lfx-one/shared/utils';
+import {
+  redditAdGroupBudgetsConflict,
+  redditAdGroupBudgetsDraftRefusal,
+  redditAdGroupBudgetsField,
+  redditSplitsAdGroups,
+} from '@lfx-one/shared/utils/campaign-reddit-adgroup-budgets.utils';
+import {
+  redditNegativeKeywordsDraftRefusal,
+  redditNegativeKeywordsField,
+  redditNegativeKeywordsTargetingRefusal,
+} from '@lfx-one/shared/utils/campaign-reddit-negative-keywords.utils';
+import { redditSpendCapDraftRefusal, redditSpendCapField } from '@lfx-one/shared/utils/campaign-reddit-spend-cap.utils';
 // Deep-imported and kept out of the `utils` barrel on purpose, as #7033 and #7089: two PRs adding to `utils/index.ts`
 // knock each other out of the merge queue.
+import {
+  googleKeywordBidKey,
+  googleKeywordBidRows,
+  googleKeywordBidsInputError,
+  googleKeywordsWithBids,
+} from '@lfx-one/shared/utils/campaign-google-keyword-bids.utils';
+import {
+  googleAdditionalSearchAdRequest,
+  googleAdditionalSearchAdsPinsRefusal,
+  googleRsaPinsPayload,
+  googleRsaPinsRefusal,
+} from '@lfx-one/shared/utils/campaign-google-rsa-pins.utils';
+import {
+  googleCountdownDisabledRefusal,
+  googleCountdownHeadlineWidth,
+  googleCountdownPayload,
+  googleCountdownRefusal,
+  googleCountdownWindowWarning,
+} from '@lfx-one/shared/utils/campaign-google-countdown.utils';
 import { googleDemandGenVideoSeedSource } from '@lfx-one/shared/utils/campaign-google-demand-gen-video-seed.utils';
+import { googleBriefBusinessNames } from '@lfx-one/shared/utils/campaign-google-business-name.utils';
 import { campaignAbandonEtag } from '@lfx-one/shared/utils/campaign-abandon.utils';
 import { isAdStrengthReadable } from '@lfx-one/shared/utils/campaign-google-ad-strength.utils';
 import {
@@ -892,6 +1010,30 @@ import {
   campaignRemovedUpstream,
   campaignsToCheckForUpstreamRemoval,
 } from '@lfx-one/shared/utils/campaign-upstream-removal.utils';
+import { googleChannelSettingsFields } from '@lfx-one/shared/utils/campaign-google-channel-settings.utils';
+import {
+  googleDemandGenChannelsFromDraft,
+  googleDemandGenChannelsHeldMessage,
+  googleDemandGenChannelsInputError,
+} from '@lfx-one/shared/utils/campaign-google-demand-gen-channels.utils';
+import {
+  googleFrequencyCapFromDraft,
+  googleFrequencyCapHeldMessage,
+  googleFrequencyCapInputError,
+} from '@lfx-one/shared/utils/campaign-google-frequency-cap.utils';
+import { GOOGLE_CHANNELS_WITH_CONTENT_SUITABILITY } from '@lfx-one/shared/constants/campaign-google-content-suitability.constants';
+import {
+  googleChannelTakesContentSuitability,
+  googleContentLabelsFromDraft,
+  googleContentLabelsHeldMessage,
+} from '@lfx-one/shared/utils/campaign-google-content-suitability.utils';
+import {
+  googleBudgetForPeriod,
+  googleChannelTakesTotalBudget,
+  googleTotalBudgetFlightError,
+  googleTotalBudgetHeldMessage,
+} from '@lfx-one/shared/utils/campaign-google-total-budget.utils';
+import { googleDisplayCopyPolicyProblem } from '@lfx-one/shared/utils/campaign-google-display-copy-policy.utils';
 
 import { CampaignAbandonControlComponent } from '../campaign-abandon-control/campaign-abandon-control.component';
 import { CampaignAdStrengthPanelComponent } from '../campaign-ad-strength-panel/campaign-ad-strength-panel.component';
@@ -908,23 +1050,37 @@ import { MetaAudienceTargetingComponent } from '../meta-audience-targeting/meta-
 import { RedditCustomAudiencesComponent } from '../reddit-custom-audiences/reddit-custom-audiences.component';
 import { RedditTargetingExclusionsComponent } from '../reddit-targeting-exclusions/reddit-targeting-exclusions.component';
 import { RedditSubCountryGeoComponent } from '../reddit-subcountry-geo/reddit-subcountry-geo.component';
+import { RedditBidStrategyComponent } from '../reddit-bid-strategy/reddit-bid-strategy.component';
 import { RedditDemographicsComponent } from '../reddit-demographics/reddit-demographics.component';
 import { RedditKeywordsComponent } from '../reddit-keywords/reddit-keywords.component';
 import { RedditGeoTargetsComponent } from '../reddit-geo-targets/reddit-geo-targets.component';
 import { RedditTargetingListsComponent } from '../reddit-targeting-lists/reddit-targeting-lists.component';
 import { RedditDeliveryComponent } from '../reddit-delivery/reddit-delivery.component';
+import { RedditBudgetOptionsComponent } from '../reddit-budget-options/reddit-budget-options.component';
+import { RedditEventTrackersComponent } from '../reddit-event-trackers/reddit-event-trackers.component';
+import { RedditNegativeKeywordsComponent } from '../reddit-negative-keywords/reddit-negative-keywords.component';
+import { RedditPostOptionsComponent } from '../reddit-post-options/reddit-post-options.component';
+import { RedditSubCountryExclusionsComponent } from '../reddit-subcountry-exclusions/reddit-subcountry-exclusions.component';
 import { RedditAdVariantsComponent } from '../reddit-ad-variants/reddit-ad-variants.component';
 import { RedditVideoPostComponent } from '../reddit-video-post/reddit-video-post.component';
+import { RedditCarouselEditorComponent } from '../reddit-carousel-editor/reddit-carousel-editor.component';
 import { RedditPixelPickerComponent } from '../reddit-pixel-picker/reddit-pixel-picker.component';
 import { GoogleSharedNegativeListsPickerComponent } from '../google-shared-negative-lists-picker/google-shared-negative-lists-picker.component';
 import { MetaDeliveryOptionsComponent } from '../meta-delivery-options/meta-delivery-options.component';
 import { MetaDeviceOsOptionsComponent } from '../meta-device-os-options/meta-device-os-options.component';
 import { MetaDetailedTargetingComponent } from '../meta-detailed-targeting/meta-detailed-targeting.component';
 import { MetaLeadFormPickerComponent } from '../meta-lead-form-picker/meta-lead-form-picker.component';
+import { MetaCreateControlsComponent } from '../meta-create-controls/meta-create-controls.component';
+import { MetaPixelPickerComponent } from '../meta-pixel-picker/meta-pixel-picker.component';
 import { MetaCarouselEditorComponent } from '../meta-carousel-editor/meta-carousel-editor.component';
 import { CampaignGoogleDemographicsPanelComponent } from '../campaign-google-demographics-panel/campaign-google-demographics-panel.component';
 import { CampaignGoogleExclusionsPanelComponent } from '../campaign-google-exclusions-panel/campaign-google-exclusions-panel.component';
+import { CampaignGoogleDemandGenChannelsComponent } from '../campaign-google-demand-gen-channels/campaign-google-demand-gen-channels.component';
+import { CampaignGoogleFrequencyCapComponent } from '../campaign-google-frequency-cap/campaign-google-frequency-cap.component';
+import { CampaignGoogleContentSuitabilityComponent } from '../campaign-google-content-suitability/campaign-google-content-suitability.component';
+import { CampaignGoogleTrackingComponent } from '../campaign-google-tracking/campaign-google-tracking.component';
 import { CampaignGoogleGeoTargetTypeComponent } from '../campaign-google-geo-target-type/campaign-google-geo-target-type.component';
+import { CampaignGoogleLeadFormEditorComponent } from '../campaign-google-lead-form-editor/campaign-google-lead-form-editor.component';
 import { CampaignGoogleSearchAdsPanelComponent } from '../campaign-google-search-ads-panel/campaign-google-search-ads-panel.component';
 import { CampaignGoogleTargetingPanelComponent } from '../campaign-google-targeting-panel/campaign-google-targeting-panel.component';
 import { CreativeLibraryUploadComponent } from '../creative-library-upload/creative-library-upload.component';
@@ -995,6 +1151,7 @@ let linkedInVariantKeySequence = 0;
   selector: 'lfx-implementation-tab',
   imports: [
     ReactiveFormsModule,
+    ConfirmDialogModule,
     CampaignAbandonControlComponent,
     CampaignAdStrengthPanelComponent,
     ButtonComponent,
@@ -1023,23 +1180,37 @@ let linkedInVariantKeySequence = 0;
     RedditCustomAudiencesComponent,
     RedditTargetingExclusionsComponent,
     RedditSubCountryGeoComponent,
+    RedditBidStrategyComponent,
     RedditDemographicsComponent,
     RedditKeywordsComponent,
     RedditGeoTargetsComponent,
     RedditTargetingListsComponent,
     RedditDeliveryComponent,
+    RedditPostOptionsComponent,
+    RedditEventTrackersComponent,
+    RedditNegativeKeywordsComponent,
+    RedditBudgetOptionsComponent,
+    RedditSubCountryExclusionsComponent,
     RedditAdVariantsComponent,
     RedditVideoPostComponent,
+    RedditCarouselEditorComponent,
     RedditPixelPickerComponent,
     GoogleSharedNegativeListsPickerComponent,
     MetaDetailedTargetingComponent,
     MetaDeliveryOptionsComponent,
     MetaDeviceOsOptionsComponent,
     MetaLeadFormPickerComponent,
+    MetaCreateControlsComponent,
+    MetaPixelPickerComponent,
     MetaCarouselEditorComponent,
     CampaignGoogleDemographicsPanelComponent,
     CampaignGoogleExclusionsPanelComponent,
+    CampaignGoogleDemandGenChannelsComponent,
+    CampaignGoogleFrequencyCapComponent,
+    CampaignGoogleContentSuitabilityComponent,
+    CampaignGoogleTrackingComponent,
     CampaignGoogleGeoTargetTypeComponent,
+    CampaignGoogleLeadFormEditorComponent,
     CampaignGoogleSearchAdsPanelComponent,
     CampaignGoogleTargetingPanelComponent,
     CreativeLibraryUploadComponent,
@@ -1060,7 +1231,8 @@ let linkedInVariantKeySequence = 0;
   ],
   // Component-scoped so the "create another" confirmation (#4983) needs nothing from the host; the app
   // also provides one at root, and this instance behaves the same.
-  providers: [DialogService],
+  // ConfirmationService too, for the Display ad group copy's confirmation (#7402), so its dialog answers only this tab.
+  providers: [DialogService, ConfirmationService],
   templateUrl: './implementation-tab.component.html',
   styleUrl: './implementation-tab.component.scss',
 })
@@ -1073,6 +1245,7 @@ export class ImplementationTabComponent implements OnInit {
   private readonly injector = inject(Injector);
   private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
   private readonly dialogService = inject(DialogService);
+  private readonly confirmationService = inject(ConfirmationService);
   private readonly platformId = inject(PLATFORM_ID);
   /**
    * The zone a campaign's Created date is dated in: the viewer's own in the browser (`undefined`), and none
@@ -1294,6 +1467,11 @@ export class ImplementationTabComponent implements OnInit {
   /** @see redditCustomAudiencesEnabled — an explicit yes, never a `null`. */
   protected readonly redditCustomAudiencesAvailable = computed<boolean>(() => redditCustomAudiencesCapability(this.redditCustomAudiencesEnabled()));
   /**
+   * Whether this deployment serves the Reddit retargeting audience create (`CampaignListResult.redditRetargetingAudienceCreateEnabled`,
+   * #7567), offered as "Create audience" in the custom-audience picker, which shows only on `redditCustomAudiencesAvailable`.
+   */
+  public readonly redditRetargetingAudienceCreateEnabled = input<boolean | null>(null);
+  /**
    * Whether this deployment sends Reddit excluded communities and countries (`CampaignListResult.redditTargetingExclusionsEnabled`,
    * #6108 row 3). `null` until the parent has an answer, which withholds the boxes and holds any entries.
    */
@@ -1307,6 +1485,16 @@ export class ImplementationTabComponent implements OnInit {
   public readonly redditSubCountryGeoEnabled = input<boolean | null>(null);
   /** @see redditSubCountryGeoEnabled — an explicit yes, never a `null`. */
   protected readonly redditSubCountryGeoAvailable = computed<boolean>(() => redditSubCountryGeoCapability(this.redditSubCountryGeoEnabled()));
+  /**
+   * Whether this deployment lets a Reddit create bid with a target cost or a cost cap (`CampaignListResult.redditBidStrategiesEnabled`,
+   * D11). `null` until the parent has an answer, which hides the picker unless a strategy is already held.
+   */
+  public readonly redditBidStrategiesEnabled = input<boolean | null>(null);
+  /**
+   * Whether this deployment searches Reddit's own locations and interests (`CampaignListResult.redditTargetingLookupEnabled`,
+   * D24): on, the regions box and the interests box search instead of taking typed ids and names. Only an explicit yes.
+   */
+  public readonly redditTargetingLookupEnabled = input<boolean | null>(null);
   /**
    * Whether this deployment sends Reddit gender, language and dayparting targeting (`CampaignListResult.redditDemographicsEnabled`,
    * #6108 row 9). `null` until the parent has an answer, which hides the editor and sends none of the three.
@@ -1334,6 +1522,49 @@ export class ImplementationTabComponent implements OnInit {
     placements: this.redditPlacementsEnabled(),
     budgetType: this.redditBudgetTypeEnabled(),
   }));
+  /**
+   * Whether a Reddit create may carry comments, a display URL and an attribution window (`CampaignListResult.
+   * redditAllowCommentsEnabled`, `redditDisplayUrlEnabled`, `redditAttributionWindowEnabled`, #7477). `null` until the
+   * parent has an answer, which withholds the controls and sends campaign-service's defaults.
+   */
+  public readonly redditAllowCommentsEnabled = input<boolean | null>(null);
+  public readonly redditDisplayUrlEnabled = input<boolean | null>(null);
+  public readonly redditAttributionWindowEnabled = input<boolean | null>(null);
+  /** Whether a Reddit traffic create may carry a traffic goal (`CampaignListResult.redditTrafficGoalEnabled`, #7560); `null` as above. */
+  public readonly redditTrafficGoalEnabled = input<boolean | null>(null);
+  /** All four, as the post option rules read them: only an explicit yes counts. */
+  protected readonly redditPostOptionsCapabilities = computed<RedditPostOptionsCapabilities>(() => ({
+    allowComments: this.redditAllowCommentsEnabled(),
+    displayUrl: this.redditDisplayUrlEnabled(),
+    attributionWindow: this.redditAttributionWindowEnabled(),
+    trafficGoal: this.redditTrafficGoalEnabled(),
+  }));
+  /**
+   * Whether a Reddit create may carry third-party trackers (`CampaignListResult.redditEventTrackersEnabled`, D14) and
+   * excluded regions, cities and DMAs (`redditExcludedSubCountryGeoEnabled`, D12). `null` until the parent has an answer,
+   * which withholds the editors and sends neither.
+   */
+  public readonly redditEventTrackersEnabled = input<boolean | null>(null);
+  public readonly redditExcludedSubCountryGeoEnabled = input<boolean | null>(null);
+  /**
+   * Whether a Reddit create may carry negative keywords (`CampaignListResult.redditNegativeKeywordsAtCreateEnabled`,
+   * cs#901), per-ad-group budgets (`redditAdGroupBudgetsEnabled`) and a spend cap (`redditSpendCapEnabled`, cs#902).
+   * `null` until the parent has an answer, which hides the controls and sends none; a draft value held meanwhile holds Create.
+   */
+  public readonly redditNegativeKeywordsEnabled = input<boolean | null>(null);
+  public readonly redditAdGroupBudgetsEnabled = input<boolean | null>(null);
+  public readonly redditSpendCapEnabled = input<boolean | null>(null);
+  /**
+   * Whether the Reddit objective select offers Lead Generation (`CampaignListResult.redditLeadGenerationEnabled`, #7563).
+   * `null` until the parent has an answer, which offers today's four objectives.
+   */
+  public readonly redditLeadGenerationEnabled = input<boolean | null>(null);
+  /**
+   * Whether a Reddit create with per-ad-group budgets may bid a manual CPM (Awareness) or CPV15 (Video Views, 15-second
+   * goal) bid (`CampaignListResult.redditManualCpmCpvEnabled`, #7562). `null` until the parent has an answer, which keeps
+   * manual on Traffic only.
+   */
+  public readonly redditManualCpmCpvEnabled = input<boolean | null>(null);
   /**
    * Whether the Reddit pixel list is served (`CampaignListResult.redditPixelListEnabled`, #6108 row 5), so the pixel
    * override becomes a pick from the ad account's pixels. Read only together with `redditConversionPixelAvailable()`.
@@ -1381,8 +1612,8 @@ export class ImplementationTabComponent implements OnInit {
     const imageAssetId = 'imageAssetId' in image ? image.imageAssetId : '';
     return redditAdVariantsCheck(
       this.redditAdVariantsAvailable(),
-      // A video post (#6108 row 8) authors its post too, headed by variant 1 alone.
-      redditAdPerVariantAuthorsPost(this.redditPostUrl(), imageUrl, imageAssetId) || this.redditVideoPostSelected(),
+      // A video post (#6108 row 8) or a carousel (#7481) authors its post too, headed by variant 1 alone.
+      redditAdPerVariantAuthorsPost(this.redditPostUrl(), imageUrl, imageAssetId) || this.redditVideoPostSelected() || this.redditCarouselSelected(),
       this.redditVariantsSentNow().length
     );
   });
@@ -1401,8 +1632,31 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly redditVideoPostFields = computed(() =>
     redditVideoPostField(this.redditVideoPost(), this.briefPersistence().briefId ?? '', this.redditVideoEnabled())
   );
-  /** The variants a Reddit create sends: variant 1 alone with a video post, one post and one ad (`redditVariantsSent`). */
-  protected readonly redditVariantsSentNow = computed<RedditAdVariant[]>(() => redditVariantsSent(this.redditAdVariants(), this.redditVideoPostSelected()));
+  /**
+   * Whether a Reddit create may author a carousel post (`CampaignListResult.redditCarouselEnabled`, #7481). `null` until the
+   * parent has an answer, which hides the carousel and sends the create as before.
+   */
+  public readonly redditCarouselEnabled = input<boolean | null>(null);
+  /** @see redditCarouselEnabled — an explicit yes, never a `null`. */
+  protected readonly redditCarouselAvailable = computed<boolean>(() => redditCarouselCapability(this.redditCarouselEnabled()));
+  /** The carousel's cards (#7481), empty while none is started, kept whatever the capability says; only the request is gated on it. */
+  protected readonly redditCarouselCards = signal<RedditCarouselCardDraft[]>([]);
+  /** Why the objective rules a carousel out, or `null` (`redditCarouselObjectiveProblem`): Video Views needs a video. */
+  protected readonly redditCarouselObjectiveProblem = computed(() => redditCarouselObjectiveProblem(this.redditObjective()));
+  /** This session's uploaded file names for the open brief, so same-size images are told apart in each card's picker. */
+  protected readonly redditCarouselUploadNames = computed(() =>
+    creativeUploadNamesByAsset(this.campaignService.creativeAssetUploadQueue(), this.briefPersistence().briefId ?? '')
+  );
+  /** Whether this create is a carousel: offered, and started (`redditCarouselChosen`). */
+  protected readonly redditCarouselSelected = computed<boolean>(() => redditCarouselChosen(this.redditCarouselCards(), this.redditCarouselEnabled()));
+  /** The carousel's request field: nothing unless chosen, and only images picked for the open brief (`redditCarouselField`). */
+  protected readonly redditCarouselFields = computed(() =>
+    redditCarouselField(this.redditCarouselCards(), this.briefPersistence().briefId ?? '', this.redditCarouselEnabled())
+  );
+  /** The variants a Reddit create sends: variant 1 alone with a video post or a carousel, one post and one ad (`redditVariantsSent`). */
+  protected readonly redditVariantsSentNow = computed<RedditAdVariant[]>(() =>
+    redditVariantsSent(this.redditAdVariants(), this.redditVideoPostSelected() || this.redditCarouselSelected())
+  );
   /** The stored asset whose delete is running, `''` for none: the video picker and its upload wait for it (#6108 row 8). */
   protected readonly redditVideoDeletingId = computed<string>(() => this.campaignService.creativeVideoDeleting()?.id ?? '');
   /**
@@ -1541,6 +1795,27 @@ export class ImplementationTabComponent implements OnInit {
 
   /** @see linkedInTrafficManualBidEnabled — an explicit yes, never a `null`. */
   protected readonly linkedInTrafficManualBidAvailable = computed<boolean>(() => this.linkedInTrafficManualBidEnabled() === true);
+
+  /**
+   * Whether a LinkedIn create may name the Engagement objective for image, video and carousel ads
+   * (`CampaignListResult.linkedInEngagementEnabled`, linuxfoundation/lfx-v2-campaign-service#836).
+   */
+  public readonly linkedInEngagementEnabled = input<boolean | null>(null);
+
+  /** @see linkedInEngagementEnabled — an explicit yes, never a `null`. */
+  protected readonly linkedInEngagementAvailable = computed<boolean>(() => this.linkedInEngagementEnabled() === true);
+
+  /**
+   * Whether a LinkedIn create may target permanent location only
+   * (`CampaignListResult.linkedInLocationFacetEnabled`, linuxfoundation/lfx-v2-campaign-service#837).
+   */
+  public readonly linkedInLocationFacetEnabled = input<boolean | null>(null);
+
+  /**
+   * Whether a LinkedIn create may choose its creative rotation
+   * (`CampaignListResult.linkedInCreativeRotationEnabled`, linuxfoundation/lfx-v2-campaign-service#963).
+   */
+  public readonly linkedInCreativeRotationEnabled = input<boolean | null>(null);
 
   /** The calls to action the variant editor offers. */
   protected readonly linkedInCallToActionOptions = LINKEDIN_CALL_TO_ACTION_OPTIONS;
@@ -1726,7 +2001,7 @@ export class ImplementationTabComponent implements OnInit {
 
   /**
    * Whether this deployment sends each Meta ad choice (#5934) — `CampaignListResult.metaCallToActionEnabled`,
-   * `metaConversionEventEnabled`, `metaOptimizationGoalEnabled`, one flag each. Only an explicit `true` shows
+   * `metaConversionEventEnabled`, `metaOptimizationGoalEnabled` and `metaAttributionSettingEnabled` (#7590), one flag each. Only an explicit `true` shows
    * the dropdown; `null` (unanswered) and `false` hide it and send nothing.
    */
   public readonly metaAdOptionsEnabled = input<Partial<Record<MetaAdOptionKey, boolean | null>>>({});
@@ -1771,6 +2046,13 @@ export class ImplementationTabComponent implements OnInit {
   public readonly metaAdScheduleEnabled = input<boolean | null>(null);
   /** The same for the Meta frequency cap — `CampaignListResult.metaFrequencyCapEnabled`. */
   public readonly metaFrequencyCapEnabled = input<boolean | null>(null);
+  /**
+   * The Meta pixel list, spend cap, brand safety and Advantage+ creative capabilities (#7418), read together from
+   * `CampaignListResult` (`metaCreateCapabilities`). Deployment-wide; each `null` while unanswered, which hides it.
+   */
+  public readonly metaCreateCapabilities = input<MetaCreateCapabilities>({ pixelList: null, spendCap: null, brandSafety: null, advantageCreative: null });
+  /** Whether the pixel is a pick from the ad account's pixels (#7418, brief E6) rather than the typed box: an explicit yes. */
+  protected readonly metaPixelListAvailable = computed<boolean>(() => this.metaCreateCapabilities().pixelList === true);
   /** The schedule is offered on its explicit yes and a lifetime budget, which Meta needs for one. */
   protected readonly metaAdScheduleShown = computed<boolean>(() => this.metaAdScheduleEnabled() === true && this.metaLifetimeBudget());
   /** The cap is offered on its explicit yes and the awareness objective, the only one Meta takes it on. */
@@ -1813,11 +2095,53 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleGeoSearchAvailable = computed<boolean>(() => this.googleGeoSearchEnabled() === true && this.googlePostalGeoAvailable());
 
   /**
+   * Whether this deployment sends a Google total budget (`CampaignListResult.googleTotalBudgetEnabled`, behind
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TOTAL_BUDGET`, #7574). `null` (unanswered) and `false` offer no choice and send
+   * none, because the create route refuses the field while the flag is off.
+   */
+  public readonly googleTotalBudgetEnabled = input<boolean | null>(null);
+
+  /**
    * Whether this deployment sends Google's location targeting mode (`CampaignListResult.googleGeoTargetTypeEnabled`,
    * behind `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE`, #6557). `null` (unanswered) and `false` offer no
    * choice and send none, because the create route refuses the field while the flag is off.
    */
   public readonly googleGeoTargetTypeEnabled = input<boolean | null>(null);
+
+  /**
+   * Whether this deployment sends the countdown-to-the-event headline (`CampaignListResult.googleCountdownEnabled`,
+   * behind `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_COUNTDOWN`, #7529). `null` (unanswered) and `false` offer no toggle
+   * and send none, because the create route refuses the field while the flag is off.
+   */
+  public readonly googleCountdownEnabled = input<boolean | null>(null);
+
+  /**
+   * Whether this deployment sends a Google Demand Gen channel choice (`CampaignListResult.googleDemandGenChannelsEnabled`,
+   * behind `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_DEMAND_GEN_CHANNELS`, #7591). `null` (unanswered) and `false` offer no
+   * choice and send none, because the create route refuses the field while the flag is off.
+   */
+  public readonly googleDemandGenChannelsEnabled = input<boolean | null>(null);
+
+  /**
+   * Whether this deployment sends a Google Display frequency cap (`CampaignListResult.googleFrequencyCapEnabled`, behind
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_FREQUENCY_CAP`, #7531). `null` (unanswered) and `false` offer no cap and send
+   * none, because the create route refuses the field while the flag is off.
+   */
+  public readonly googleFrequencyCapEnabled = input<boolean | null>(null);
+
+  /**
+   * Whether this deployment sends Google content exclusions (`CampaignListResult.googleContentSuitabilityEnabled`, behind
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_CONTENT_SUITABILITY`, #7592). `null` (unanswered) and `false` offer no
+   * exclusions and send none, because the create route refuses the field while the flag is off.
+   */
+  public readonly googleContentSuitabilityEnabled = input<boolean | null>(null);
+
+  /**
+   * Whether this deployment sends Google campaign tracking (`CampaignListResult.googleTrackingEnabled`, behind
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TRACKING`, #7571). `null` (unanswered) and `false` offer no Advanced tracking
+   * and send none, because the create route refuses the field while the flag is off.
+   */
+  public readonly googleTrackingEnabled = input<boolean | null>(null);
 
   /**
    * Where the create-capability read stands — what tells "still checking" from "the check failed"
@@ -2142,11 +2466,11 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly redditMaxBudget = REDDIT_MAX_BUDGET_USD;
   protected readonly redditObjectiveLabels = REDDIT_OBJECTIVE_LABELS;
   /**
-   * Read from `REDDIT_SELECTABLE_OBJECTIVES`, not from the labels map's keys, for the reason
-   * `metaObjectiveOptions` is: the labels map stays total over `RedditObjective` so a withheld
-   * objective would still render a name. Today the list holds all four objectives.
+   * Read from `redditObjectiveOptions` (`REDDIT_SELECTABLE_OBJECTIVES`, plus Lead Generation on the flag's yes, #7563),
+   * not from the labels map's keys, for the reason `metaObjectiveOptions` is: the labels map stays total over
+   * `RedditObjective` so a withheld objective still renders a name.
    */
-  protected readonly redditObjectiveOptions = REDDIT_SELECTABLE_OBJECTIVES;
+  protected readonly redditObjectiveOptions = computed(() => redditObjectiveOptions(this.redditLeadGenerationEnabled()));
   /** The goals offered for `video_views`, and their readable names. */
   protected readonly redditVideoGoalOptions = REDDIT_VIDEO_GOALS;
   protected readonly redditVideoGoalLabels = REDDIT_VIDEO_GOAL_LABELS;
@@ -2163,9 +2487,9 @@ export class ImplementationTabComponent implements OnInit {
   /** Named in the empty option's label, so "send nothing" shows what upstream will apply. */
   protected readonly redditDefaultCallToAction = DEFAULT_REDDIT_CALL_TO_ACTION;
   /**
-   * True when the current objective is one the picker does not offer. Latent today — every
-   * `RedditObjective` is selectable now that `video_views` has its goal picker — and kept so an
-   * objective withheld later fails safe rather than silently showing index 0.
+   * True when the current objective is one the picker does not offer now: a draft's Lead Generation
+   * while its flag is off or unanswered (#7563). It also holds Create (`redditCreateRefusal`), since
+   * the create route refuses that objective.
    *
    * Exactly the Meta case, and it fails the same way if left out: the template binds `[selected]`
    * per `<option>` rather than `[value]` on the select, so with no matching option the browser
@@ -2174,7 +2498,7 @@ export class ImplementationTabComponent implements OnInit {
    * overwrites the stored value for good. A disabled option is what keeps the two in step.
    * The rule itself is `redditObjectiveIsUnavailable` in `campaign-reddit-form.utils` (#5980).
    */
-  protected readonly redditObjectiveIsUnavailable = computed(() => redditObjectiveIsUnavailable(this.redditObjective()));
+  protected readonly redditObjectiveIsUnavailable = computed(() => redditObjectiveIsUnavailable(this.redditObjective(), this.redditLeadGenerationEnabled()));
   /**
    * The same guard for the call to action, because the exposure is the same one.
    *
@@ -2185,8 +2509,7 @@ export class ImplementationTabComponent implements OnInit {
    * it ends in a campaign built on the wrong objective; here it ends in an upstream refusal, since
    * `redditCTAs` rejects any label outside the set.
    *
-   * Both guards are latent today: `REDDIT_SELECTABLE_OBJECTIVES` currently offers every
-   * `RedditObjective`, and `REDDIT_CALL_TO_ACTIONS` is the whole upstream set, so a stale CTA only
+   * This guard is latent today: `REDDIT_CALL_TO_ACTIONS` is the whole upstream set, so a stale CTA only
    * becomes possible once Reddit retires a label. Guarded anyway: the failure is identical in kind
    * and the control is a sibling of the objective's, so the two should not drift.
    *
@@ -2267,7 +2590,7 @@ export class ImplementationTabComponent implements OnInit {
     // Demand Gen's second creative, the video ad (#5226), and the choice between the two. Both groups
     // are kept whichever is chosen, so switching back restores what was typed; only the chosen one
     // renders and is sent (`googleCreativeGroupFor`).
-    demandGenVideoCreative: this.buildCreativeGroupFrom(GOOGLE_DEMAND_GEN_VIDEO_CREATIVE_FIELD_SPECS),
+    demandGenVideoCreative: this.buildCreativeGroupFrom(GOOGLE_DEMAND_GEN_VIDEO_CREATIVE_FIELD_SPECS, 'video'),
     demandGenAdFormat: this.fb.nonNullable.control<GoogleDemandGenAdFormat>('image'),
     // The Demand Gen campaign split into named ad groups (#5226), and the groups. Off by default, which
     // sends the single ad above exactly as before. The groups are kept whichever way the split sits,
@@ -2442,6 +2765,35 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly metaAdOptions = signal<MetaAdOptions>({});
   /** The Meta Instant Form picked or typed in `lfx-meta-lead-form-picker` (#5940); blank is none. Sent only under `leads`. */
   protected readonly metaLeadFormId = signal('');
+  /**
+   * The Meta spend cap, brand safety and Advantage+ creative as edited in `lfx-meta-create-controls` (#7418). Not kept in
+   * the draft: a reload starts them empty, which sends nothing.
+   */
+  protected readonly metaCreateControls = signal<MetaCreateControlsDraft>(emptyMetaCreateControlsDraft());
+  /** Which of those controls show: each on its explicit yes, or while it still holds a value, so it can be cleared. */
+  protected readonly metaCreateControlsShown = computed(() => metaCreateControlsShown(this.metaCreateControls(), this.metaCreateCapabilities()));
+  protected readonly metaCreateControlsAnyShown = computed<boolean>(() => Object.values(this.metaCreateControlsShown()).some(Boolean));
+  /** Why those controls hold Create, or `null`: one this deployment does not send, or a value campaign-service refuses. */
+  protected readonly metaCreateControlsError = computed<string | null>(() =>
+    metaCreateControlsDraftRefusal(this.metaCreateControls(), this.metaCreateCapabilities(), this.metaCreateControlsCheck())
+  );
+  /**
+   * Where the capability check stands for a held control: still running, impossible until the brief is saved, or
+   * neither (failed, or cleared with no read in flight), which the tab answers with Retry.
+   */
+  protected readonly metaCreateControlsCheck = computed<MetaCreateControlsCheck>(() => {
+    if (this.createCapabilityRead() === 'pending') return 'pending';
+    return this.briefPersistence().briefId ? 'failed' : 'unsaved';
+  });
+  /** Retry only where it can help: a failed or idle check, with a held control still unanswered (not a value error). */
+  protected readonly metaCreateControlsRetry = computed<boolean>(
+    () => this.metaCreateControlsCheck() === 'failed' && metaCreateControlsUnanswered(this.metaCreateControls(), this.metaCreateCapabilities())
+  );
+  /**
+   * The brief the controls were entered for. They are not in the draft, so a re-seed of the SAME brief (a save or merge
+   * while Implement stays open) keeps them; another brief's never reach its create (`resetMetaFields`).
+   */
+  private metaCreateControlsOwner: { briefId: string; event: string } = { briefId: '', event: '' };
   /** Why the picker's held form cannot be sent once the Page's forms are read (#6107), or `null`; set by the picker. */
   protected readonly metaLeadFormHeldRefusal = signal<string | null>(null);
   /**
@@ -2565,6 +2917,72 @@ export class ImplementationTabComponent implements OnInit {
    * keyword the create succeeds and LFX activation then refuses the campaign, so Create waits.
    */
   protected readonly googleSearchKeywordsError: Signal<string | null> = this.initGoogleSearchKeywordsError();
+  /**
+   * Each Search keyword's own max CPC as typed (G8, lfx-v2-campaign-service#872), keyed by
+   * `googleKeywordBidKey`; blank is unset. Cleared when a brief seeds new keywords, then restored from the
+   * Implement draft (#7469).
+   */
+  protected readonly googleKeywordBids = signal<Record<string, string>>({});
+  /** The keyword rows the bid column lists: one per keyword campaign-service would create. */
+  protected readonly googleKeywordBidRows = computed(() => googleKeywordBidRows(this.googleSearchKeywords()));
+  /** The bid column's rows as the template binds them: each keyword with its key and its typed bid. */
+  protected readonly googleKeywordBidTableRows = computed(() => {
+    const bids = this.googleKeywordBids();
+    return this.googleKeywordBidRows().map((keyword) => {
+      const key = googleKeywordBidKey(keyword.term, keyword.matchType);
+      return { keyword, key, bid: bids[key] || '' };
+    });
+  });
+  /**
+   * The pin chosen beside each first-ad headline and description (G11), parallel to the form arrays by
+   * index, `''` for none. Cleared whenever the arrays are rebuilt from a brief or a draft; `applyDraft` then
+   * restores the draft's own pins over its lines (#7469).
+   */
+  protected readonly googleHeadlinePins = signal<string[]>([]);
+  protected readonly googleDescriptionPins = signal<string[]>([]);
+  protected readonly googleHeadlinePinFields = GOOGLE_RSA_HEADLINE_PIN_FIELDS;
+  protected readonly googleDescriptionPinFields = GOOGLE_RSA_DESCRIPTION_PIN_FIELDS;
+  /**
+   * The countdown toggle and its settings (G12, #7529). Off by default and, unlike the pins, not kept in the
+   * draft, so a tab switch turns it off.
+   */
+  protected readonly googleCountdownOn = signal(false);
+  protected readonly googleCountdownText = signal<string>(GOOGLE_COUNTDOWN_DEFAULT_TEXT);
+  /**
+   * The days-before box exactly as typed (blank is Google's default of 5), and whether the box holds text that is
+   * not a number (`validity.badInput`, where `value` reads `''`), which holds Create rather than sending the default.
+   */
+  protected readonly googleCountdownDaysText = signal<string>('');
+  /**
+   * The days box that last reported half-typed text, or `null`. Reset whenever the box is removed or re-shown (the
+   * countdown turned off, or Search left), and counted only while that same element is the one on screen
+   * (`googleCountdownDaysInput`): Angular rebuilds the box from `googleCountdownDaysText`, so half-typed text no
+   * longer on screen never holds Create, even when nothing read this while the box was gone.
+   */
+  private readonly googleCountdownDaysBadInput = linkedSignal<boolean, EventTarget | null>({
+    source: () => this.googleCountdownShown() && this.googleCountdownOn(),
+    computation: () => null,
+  });
+  private readonly googleCountdownDaysInput = viewChild<ElementRef<HTMLInputElement>>('countdownDays');
+  /** The days before the event: `null` for blank (the default), `NaN` for a box that is not a number. */
+  private readonly googleCountdownDaysBefore = computed<number | null>(() => {
+    const bad = this.googleCountdownDaysBadInput();
+    // With no rendered box (a template-free state test) the report stands; with one, only for that same element.
+    const shown = this.googleCountdownDaysInput()?.nativeElement;
+    if (bad !== null && (shown === undefined || shown === bad)) return Number.NaN;
+    const text = this.googleCountdownDaysText();
+    return text === '' ? null : Number(text);
+  });
+  protected readonly googleCountdownDefaultDaysBefore = GOOGLE_COUNTDOWN_DEFAULT_DAYS_BEFORE;
+  /**
+   * The date the countdown runs to: the brief's event start date, until the operator changes it or the brief's
+   * start date itself changes, which re-seeds it. Linked to the derived date string, not the brief object, so a
+   * save that replaces the brief with the same dates keeps the operator's date.
+   */
+  private readonly googleCountdownBriefDate = computed(() => campaignEventStartDate(this.briefData()?.eventDetails?.dates) ?? '');
+  protected readonly googleCountdownDate = linkedSignal<string, string>({ source: this.googleCountdownBriefDate, computation: (date) => date });
+  protected readonly googleCountdownMarker = GOOGLE_COUNTDOWN_MARKER;
+  protected readonly googlePinFieldLabels = GOOGLE_RSA_PIN_FIELD_LABELS;
   protected readonly briefHsToken = signal<string | null>(null);
   protected readonly selectedPlatforms = signal<CampaignPlatform[]>(['google-ads']);
   /**
@@ -2663,22 +3081,32 @@ export class ImplementationTabComponent implements OnInit {
   /**
    * Whether the objective picker offers the target cost now (`linkedInTargetCostOffered`); hidden, a typed one is not sent.
    * Never with lead generation (campaign-service#664): a target cost on a MAX_LEAD campaign is not documented or probed.
-   * Nor with a document ad (campaign-service#665), for the same reason on its MAX_REACH engagement campaign.
+   * Nor with a document ad (campaign-service#665), for the same reason on its MAX_REACH engagement campaign, nor with the
+   * Engagement objective (campaign-service#836), which campaign-service creates with no target cost.
    */
   protected readonly linkedInTargetCostShown = computed<boolean>(
-    () => linkedInTargetCostOffered(this.linkedInTargetCostOfferInput()) && !this.linkedInLeadGenSelected() && !this.linkedInDocumentSelected()
+    () =>
+      linkedInTargetCostOffered(this.linkedInTargetCostOfferInput()) &&
+      !this.linkedInLeadGenSelected() &&
+      !this.linkedInDocumentSelected() &&
+      !this.linkedInEngagementSelected()
   );
   /** A typed target cost while the capability is unread holds Create (`linkedInTargetCostPending`) rather than being dropped. */
-  private readonly linkedInTargetCostAwaitingCapability = computed<boolean>(() =>
-    linkedInTargetCostPending(this.linkedInTargetCostOfferInput(), this.linkedInObjectiveDraft())
+  // Never while Engagement is chosen (campaign-service#836): it takes no target cost, so a retained one is not sent.
+  private readonly linkedInTargetCostAwaitingCapability = computed<boolean>(
+    () => !this.linkedInEngagementSelected() && linkedInTargetCostPending(this.linkedInTargetCostOfferInput(), this.linkedInObjectiveDraft())
   );
   /** The target cost field is on screen while it is offered, and while a typed one waits on the capability, so it can be cleared. */
   protected readonly linkedInTargetCostFieldShown = computed<boolean>(() => this.linkedInTargetCostShown() || this.linkedInTargetCostAwaitingCapability());
-  /** The objective picker is mounted while it shows the objective (either capability offers one) or the target cost field. */
+  /** Whether the objective picker offers Engagement now (campaign-service#836): offered, for an image, video or carousel ad. */
+  protected readonly linkedInEngagementOffered = computed<boolean>(() => linkedInEngagementOffered(this.linkedInEngagementAvailable(), this.linkedInFormat()));
+  /** The objective picker is mounted while it shows the objective (a capability offers one) or the target cost field. */
   protected readonly linkedInObjectivePickerShown = computed<boolean>(
     () =>
-      linkedInObjectiveShown(this.linkedInObjectiveDraft(), this.linkedInConversionsAvailable() || this.linkedInLeadGenAvailable()) ||
-      this.linkedInTargetCostFieldShown()
+      linkedInObjectiveShown(
+        this.linkedInObjectiveDraft(),
+        this.linkedInConversionsAvailable() || this.linkedInLeadGenAvailable() || this.linkedInEngagementOffered()
+      ) || this.linkedInTargetCostFieldShown()
   );
   /** An events brief (#6881): its LinkedIn objective defaults to Website conversions when it can (`linkedInEventDefaultObjective`). */
   protected readonly linkedInEventBrief = computed<boolean>(() => this.briefData()?.programType === 'events');
@@ -2724,6 +3152,20 @@ export class ImplementationTabComponent implements OnInit {
    * form's button replaces it), and a manual bid is refused in the Bidding control.
    */
   protected readonly linkedInLeadGenSelected = computed<boolean>(() => linkedInLeadGenChosen(this.linkedInObjectiveDraft()));
+  /** Engagement is the chosen objective (campaign-service#836), offered or not: no target cost, and Manual is refused. */
+  protected readonly linkedInEngagementSelected = computed<boolean>(() => linkedInEngagementChosen(this.linkedInObjectiveDraft()));
+  /** The location facet chosen (campaign-service#837): `'locations'` (recent or permanent) is the default and sends nothing. */
+  protected readonly linkedInLocationFacet = signal<LinkedInLocationFacet>('locations');
+  /** The choice shows on an explicit yes, and while permanent location only is held, so it can be set back. */
+  protected readonly linkedInLocationFacetShown = computed<boolean>(() =>
+    linkedInLocationFacetShown(this.linkedInLocationFacet(), this.linkedInLocationFacetEnabled())
+  );
+  /** The creative rotation chosen (campaign-service#963), `null` for LinkedIn's default; carried in the draft. */
+  protected readonly linkedInCreativeSelection = signal<LinkedInCreativeSelection | null>(null);
+  /** The choice shows on an explicit yes, and while the even rotation is held, so it can be set back. */
+  protected readonly linkedInCreativeSelectionShown = computed<boolean>(() =>
+    linkedInCreativeSelectionShown(this.linkedInCreativeSelection(), this.linkedInCreativeRotationEnabled())
+  );
   /** The Audience Expansion and Audience Network toggles as set (campaign-service#667), carried in the draft. */
   protected readonly linkedInDeliveryOptions = signal<LinkedInDeliveryOptionsDraft>(emptyLinkedInDeliveryOptionsDraft());
   /** The Audience Network goes with neither Text Ads nor lead generation; then a new opt-in is blocked and it is not sent. */
@@ -2841,10 +3283,35 @@ export class ImplementationTabComponent implements OnInit {
   );
   /** The Reddit budget type, placements, devices and expansion (#6108 row 5), kept whatever the capabilities say; only the request is gated. */
   protected readonly redditDelivery = signal<RedditDeliveryDraft>(redditBriefReset().delivery);
+  /** The Reddit comments, display URL, attribution window (#7477) and traffic goal (#7560), kept whatever the capabilities say; only the request is gated. */
+  protected readonly redditPostOptions = signal<RedditPostOptionsDraft>(redditBriefReset().postOptions);
+  /** Which post options are offered: comments and the display URL for an authored post, the window for conversions, the goal for traffic. */
+  protected readonly redditPostOptionsOffered = computed<RedditPostOptionsOffered>(() =>
+    redditPostOptionsOffered(this.redditPostOptionsCapabilities(), { postUrl: this.redditPostUrl(), objective: this.redditObjective() })
+  );
+  /**
+   * Why the display URL holds Create (`redditPostOptionsDraftRefusal`), or `null`. Matched against the SAVED brief's
+   * registration URL, which is the destination campaign-service reads.
+   */
+  protected readonly redditPostOptionsRefusal = computed<string | null>(() =>
+    redditPostOptionsDraftRefusal(this.redditPostOptions(), this.redditPostOptionsCapabilities(), {
+      postUrl: this.redditPostUrl(),
+      objective: this.redditObjective(),
+      registrationUrl: this.briefData()?.eventDetails?.registrationUrl ?? '',
+    })
+  );
+  /** The Reddit third-party trackers (D14), kept whatever the capability says; only the request is gated. */
+  protected readonly redditEventTrackers = signal<RedditEventTracker[]>(redditBriefReset().eventTrackers);
+  /** Why the trackers would be refused (`redditEventTrackersDraftRefusal`), or `null`; holds Create. */
+  protected readonly redditEventTrackersRefusal = computed<string | null>(() =>
+    redditEventTrackersDraftRefusal(this.redditEventTrackers(), this.redditEventTrackersEnabled())
+  );
   /** The budget box's label and hint: daily only once the budget type is offered and chosen. */
   protected readonly redditBudgetCopy = computed<RedditBudgetCopy>(() => redditBudgetCopy(this.redditDelivery(), this.redditDeliveryCapabilities()));
   /** Now, ticking at each UTC midnight, where a Reddit flight's start and end fall (`redditNextFlightDayChangeMs`). */
   private readonly redditFlightClockMs: Signal<number> = this.initFlightClock(redditNextFlightDayChangeMs);
+  /** Now, ticking at each UTC midnight, where the countdown date stops being after today (G12). */
+  private readonly googleCountdownClockMs: Signal<number> = this.initFlightClock(redditNextFlightDayChangeMs);
   /** The warning under the budget box when the budget is under Reddit's $5 daily minimum for the flight (cs#703), else `null`. */
   protected readonly redditBudgetFloorWarning = computed<string | null>(() => {
     void this.redditFlightClockMs();
@@ -2864,6 +3331,10 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly redditTargetingExclusions = signal<RedditTargetingExclusionsDraft>(redditBriefReset().targetingExclusions);
   /** The Reddit regions, cities and DMAs to target (#6108 row 7), kept whatever the capability says; only the request is gated. */
   protected readonly redditSubCountryGeoTargets = signal<string[]>(redditBriefReset().subCountryGeoTargets);
+  /** The Reddit regions, cities and DMAs to exclude (D12), kept whatever the capability says; only the request is gated. */
+  protected readonly redditExcludedSubCountryGeoTargets = signal<string[]>(redditBriefReset().excludedSubCountryGeoTargets);
+  /** The names of the Reddit locations and interests picked from the search (D24), by id, kept in the draft for their chips. */
+  protected readonly redditTargetingSearchNames = signal<Record<string, string>>(redditBriefReset().targetingSearchNames);
   /** The geo targets a Reddit create sends: each location's country dropped while the locations are sent (`redditGeoTargetsBesideSubCountry`). */
   protected readonly redditSentGeoTargets = computed<string[]>(() =>
     redditGeoTargetsBesideSubCountry(this.redditEffectiveGeoTargets(), this.redditSubCountryGeoTargets(), this.redditSubCountryGeoEnabled())
@@ -2905,6 +3376,67 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly redditSentExcludedGeoTargets = computed<string[]>(
     () => redditTargetingExclusionsField(this.redditTargetingExclusions(), this.redditTargetingExclusionsEnabled()).excludedGeoTargets ?? []
   );
+  /** The Reddit target cost or cost cap (D11), kept whatever the capability says; only the request is gated. */
+  protected readonly redditBidStrategy = signal<RedditBidStrategyDraft>(redditBriefReset().bidStrategy);
+  /** What the strategy rules read: the draft, the capability, the Bidding control's choice and the objective. */
+  private readonly redditBidStrategyInput = computed<RedditBidStrategyInput>(() => ({
+    draft: this.redditBidStrategy(),
+    enabled: this.redditBidStrategiesEnabled(),
+    baseStrategy: this.biddingDrafts()['reddit-ads']?.strategy ?? 'automatic',
+    objective: this.redditObjective(),
+  }));
+  /** The Reddit negative keywords (cs#901), kept whatever the capability says; only the request is gated. */
+  protected readonly redditNegativeKeywords = signal<string[]>(redditBriefReset().negativeKeywords);
+  /** Why the create's targeting cannot take negative keywords (no keywords, or communities beside them), or `null`. */
+  protected readonly redditNegativeKeywordsUnavailable = computed<string | null>(() =>
+    redditNegativeKeywordsTargetingRefusal(this.redditEffectiveSubreddits(), this.redditEffectiveKeywords())
+  );
+  /** Why the negative keywords would be refused, or are held (`redditNegativeKeywordsDraftRefusal`), or `null`; holds Create. */
+  protected readonly redditNegativeKeywordsRefusal = computed<string | null>(() =>
+    redditNegativeKeywordsDraftRefusal(
+      this.redditNegativeKeywords(),
+      { subreddits: this.redditEffectiveSubreddits(), keywords: this.redditEffectiveKeywords() },
+      this.redditNegativeKeywordsEnabled()
+    )
+  );
+  /** The Reddit per-ad-group budgets and spend cap (cs#902), kept whatever the capabilities say; only the request is gated. */
+  protected readonly redditAdGroupBudgets = signal<RedditAdGroupBudgetsDraft>(redditBriefReset().adGroupBudgets);
+  protected readonly redditSpendCapUsd = signal<number | null>(redditBriefReset().spendCapUsd);
+  /** What decides the per-ad-group budgets sent: the capability, whether the create splits its ad groups, and the budget. */
+  protected readonly redditAdGroupBudgetsContext = computed<RedditAdGroupBudgetsContext>(() => ({
+    enabled: this.redditAdGroupBudgetsEnabled(),
+    split: redditSplitsAdGroups(this.redditEffectiveSubreddits(), this.redditEffectiveKeywords()),
+    budgetUsd: this.redditBudgetUsd(),
+  }));
+  /** The attribution window, schedule and bidding the create sends, read by the per-ad-group budget conflict check. */
+  private readonly redditAdGroupBudgetsConflictInput = computed<RedditAdGroupBudgetsConflictInput>(() => ({
+    attributionWindow: redditPostOptionsField(this.redditPostOptions(), this.redditPostOptionsCapabilities(), {
+      postUrl: this.redditPostUrl(),
+      objective: this.redditObjective(),
+    }).attributionWindow,
+    schedule: redditDemographicsField(this.redditDemographics(), this.redditDemographicsEnabled()).schedule,
+    bidding: redditBiddingWithStrategy(this.biddingField('reddit-ads'), this.redditBidStrategyInput()).bidding,
+  }));
+  /** Why per-ad-group budgets cannot be turned on beside the create's other choices, or `null`: disables the toggle. */
+  protected readonly redditAdGroupBudgetsConflict = computed<string | null>(() => redditAdGroupBudgetsConflict(this.redditAdGroupBudgetsConflictInput()));
+  /** Why the per-ad-group budgets would be refused, or are held (`redditAdGroupBudgetsDraftRefusal`), or `null`; holds Create. */
+  protected readonly redditAdGroupBudgetsRefusal = computed<string | null>(() => {
+    void this.redditFlightClockMs();
+    const { start, end } = this.googleBudgetInputs();
+    const { budgetType } = redditDeliveryInEffect(this.redditDelivery(), this.redditDeliveryCapabilities());
+    return redditAdGroupBudgetsDraftRefusal(this.redditAdGroupBudgets(), this.redditAdGroupBudgetsContext(), this.redditAdGroupBudgetsConflictInput(), {
+      budgetType,
+      startDate: start,
+      endDate: end,
+      nowMs: Date.now(),
+    });
+  });
+  /** Why the spend cap would be refused, or is held (`redditSpendCapDraftRefusal`), or `null`; holds Create. */
+  protected readonly redditSpendCapRefusal = computed<string | null>(() => redditSpendCapDraftRefusal(this.redditSpendCapUsd(), this.redditSpendCapEnabled()));
+  /** Whether the strategy picker is shown: offered, or a strategy is held so it can be cleared (`redditBidStrategyShown`). */
+  protected readonly redditBidStrategyShown = computed<boolean>(() => redditBidStrategyShown(this.redditBidStrategyInput()));
+  /** Why the held strategy cannot be sent, or `null`; holds Create (`redditBidStrategyRefusal`). */
+  protected readonly redditBidStrategyRefusal = computed<string | null>(() => redditBidStrategyRefusal(this.redditBidStrategyInput()));
   /** Why the locations cannot be sent with the geo targets and excluded countries the create sends, or `null`; holds Create. */
   protected readonly redditSubCountryGeoRefusal = computed<string | null>(() =>
     redditSubCountryGeoDraftRefusal(
@@ -2912,6 +3444,21 @@ export class ImplementationTabComponent implements OnInit {
       this.redditSentGeoTargets(),
       this.redditSentExcludedGeoTargets(),
       this.redditSubCountryGeoEnabled()
+    )
+  );
+  /**
+   * Why the excluded regions, cities and DMAs cannot be sent with the geo targets, locations and excluded countries the
+   * create sends (`redditExcludedSubCountryGeoDraftRefusal`), or `null`; holds Create.
+   */
+  protected readonly redditExcludedSubCountryGeoRefusal = computed<string | null>(() =>
+    redditExcludedSubCountryGeoDraftRefusal(
+      this.redditExcludedSubCountryGeoTargets(),
+      {
+        geoTargets: this.redditSentGeoTargets(),
+        ...redditSubCountryGeoField(this.redditSubCountryGeoTargets(), this.redditSubCountryGeoEnabled()),
+        excludedGeoTargets: this.redditSentExcludedGeoTargets(),
+      },
+      this.redditExcludedSubCountryGeoEnabled()
     )
   );
   /** The Reddit gender, languages and schedule (#6108 row 9), kept whatever the capability says; only the request is gated. */
@@ -3070,6 +3617,13 @@ export class ImplementationTabComponent implements OnInit {
   private readonly googleImageUploadFailedBriefId = signal('');
   private readonly googleImageUploadError = signal('');
   private googleImageUploadSub: Subscription | null = null;
+  /**
+   * The Google image slots whose library control has a chosen file being measured or a crop open
+   * (#7459), by slot key. Create waits on one in a section still on screen, as it waits on an upload.
+   */
+  private readonly googleImageCropPending = signal<ReadonlySet<string>>(new Set());
+  /** Bumped to remount the named Display ad group pickers, closing their open crops (#7402); see `closeDisplayAdGroupCrops`. */
+  protected readonly displayAdGroupCropEpoch = signal(0);
   /**
    * The LinkedIn image upload, for the variant `linkedInImageUploadVariantKey` names. Each variant
    * holds its own finished upload (`LinkedInVariantDraft.imageAssetId`), which is what is sent (see
@@ -3446,6 +4000,103 @@ export class ImplementationTabComponent implements OnInit {
    */
   protected readonly googleSearchPartners = signal(false);
   /**
+   * Display optimized targeting and Performance Max final URL expansion (#7421, campaign-service #843). Off is today's
+   * behaviour and sends nothing; on sends `true`, and only on the toggle's own channel (`googleChannelSettingsFields`).
+   */
+  protected readonly googleDisplayOptimizedTargeting = signal(false);
+  protected readonly googlePerformanceMaxFinalUrlExpansion = signal(false);
+  protected readonly googleDisplayOptimizedTargetingAvailable = computed(() => this.googleChannelIn(['display']));
+  /**
+   * The Demand Gen channels (#7591), edited in `lfx-campaign-google-demand-gen-channels`, `null` for all channels.
+   * Offered and sent only on Demand Gen with the capability's explicit yes; a held list that cannot be sent holds Create
+   * (`googleDemandGenChannelsHeldWarning`), since leaving it out would serve on channels the operator turned off.
+   */
+  protected readonly googleDemandGenChannels = signal<GoogleDemandGenChannel[] | null>(null);
+  protected readonly googleDemandGenChannelsAvailable = computed(() => this.googleDemandGenChannelsEnabled() === true && this.googleChannelIn(['demand-gen']));
+  /**
+   * Whether the single Demand Gen ad is an image ad the create sends, which cannot serve on YouTube in-stream alone. An
+   * empty image ad is not sent (`googleCreativePayload` omits it), so it is `false` there and in-stream alone is allowed.
+   * Split into named ad groups, the single ad's format is not on screen or sent, so this is `false` too and
+   * campaign-service refuses the combination for a named group's image ad before Google is called.
+   */
+  protected readonly googleDemandGenImageAd = computed(() => {
+    this.campaignFormRevision();
+    const form = this.campaignForm.controls;
+    if (form.demandGenAdGroupsSplit.value || form.demandGenAdFormat.value !== 'image') return false;
+    return this.googleCreativePayload()[GOOGLE_CREATIVE_REQUEST_KEYS['demand-gen']] !== undefined;
+  });
+  /** Why the list as picked cannot be sent, or `null`; only while the input shows. */
+  protected readonly googleDemandGenChannelsError = computed(() =>
+    this.googleDemandGenChannelsAvailable() ? googleDemandGenChannelsInputError(this.googleDemandGenChannels(), this.googleDemandGenImageAd()) : null
+  );
+  /**
+   * Why a held list cannot be sent, or `''`; quiet off Demand Gen, where no choice is offered or sent. Keyed on the
+   * channel the create resolves to (`resolveGoogleChannel`), as the frequency cap's notice is.
+   */
+  protected readonly googleDemandGenChannelsHeldWarning = computed(() =>
+    this.resolveGoogleChannel() === 'demand-gen'
+      ? (googleDemandGenChannelsHeldMessage(this.googleDemandGenChannels(), this.googleDemandGenChannelsEnabled(), this.googleDemandGenChannelsAvailable()) ??
+        '')
+      : ''
+  );
+  /**
+   * The Display frequency cap (#7531), edited in `lfx-campaign-google-frequency-cap`, `null` for none. Offered and sent
+   * only on Display with the capability's explicit yes; a held cap that cannot be sent holds Create
+   * (`googleFrequencyCapHeldWarning`), since leaving it out would show the ads more often than asked.
+   */
+  protected readonly googleFrequencyCap = signal<GoogleAdsFrequencyCap | null>(null);
+  protected readonly googleFrequencyCapAvailable = computed(() => this.googleFrequencyCapEnabled() === true && this.googleChannelIn(['display']));
+  /** Why the cap as edited cannot be sent, or `null`; only while the input shows. */
+  protected readonly googleFrequencyCapError = computed(() =>
+    this.googleFrequencyCapAvailable() ? googleFrequencyCapInputError(this.googleFrequencyCap()) : null
+  );
+  /**
+   * Why a held cap cannot be sent, or `''`; quiet off Display, where no cap is offered or sent. Keyed on the channel the
+   * create resolves to (`resolveGoogleChannel`), not `googleChannelIn`, so it also speaks on the legacy road, where
+   * `googleBiddingChannel` is `null` and the cap would otherwise be dropped in silence.
+   */
+  protected readonly googleFrequencyCapHeldWarning = computed(() =>
+    this.resolveGoogleChannel() === 'display'
+      ? (googleFrequencyCapHeldMessage(this.googleFrequencyCap(), this.googleFrequencyCapEnabled(), this.googleFrequencyCapAvailable()) ?? '')
+      : ''
+  );
+  /**
+   * Google content exclusions (#7592), edited in `lfx-campaign-google-content-suitability`: the content labels the ads
+   * stay away from. Offered and sent only on Display and Demand Gen with the capability's explicit yes; held labels that
+   * cannot be sent hold Create (`googleContentLabelsHeldWarning`), since leaving them out would show the ads beside that
+   * content.
+   */
+  protected readonly googleExcludedContentLabels = signal<GoogleAdsContentLabel[]>([]);
+  protected readonly googleContentSuitabilityAvailable = computed(
+    () => this.googleContentSuitabilityEnabled() === true && this.googleChannelIn(GOOGLE_CHANNELS_WITH_CONTENT_SUITABILITY)
+  );
+  /**
+   * Why held labels cannot be sent, or `''`; quiet on a channel that takes none. Keyed on the channel the create resolves
+   * to (`resolveGoogleChannel`), as the frequency cap's notice is, so it also speaks on the legacy road.
+   */
+  protected readonly googleContentLabelsHeldWarning = computed(() => {
+    return googleChannelTakesContentSuitability(this.resolveGoogleChannel())
+      ? (googleContentLabelsHeldMessage(this.googleExcludedContentLabels(), this.googleContentSuitabilityEnabled(), this.googleContentSuitabilityAvailable()) ??
+          '')
+      : '';
+  });
+  protected readonly googlePerformanceMaxFinalUrlExpansionAvailable = computed(() => this.googleChannelIn(['performance-max']));
+  /**
+   * Advanced tracking (#7571), edited in `lfx-campaign-google-tracking`: the tracking template, final URL suffix and
+   * custom parameters as typed, on every Google channel. Offered and sent only on the capability's explicit yes; typed
+   * tracking that cannot be sent holds Create (`googleTrackingHeldWarning`), since leaving it out would create the
+   * campaign without the tracking asked for.
+   */
+  protected readonly googleTracking = signal<GoogleAdsTrackingDraft>({ ...EMPTY_GOOGLE_TRACKING_DRAFT });
+  protected readonly emptyGoogleTracking: GoogleAdsTrackingDraft = { ...EMPTY_GOOGLE_TRACKING_DRAFT };
+  protected readonly googleTrackingAvailable = computed(() => this.googleTrackingEnabled() === true);
+  /** Why the tracking as typed cannot be sent, or `null`; only while the inputs show. */
+  protected readonly googleTrackingError = computed(() => (this.googleTrackingAvailable() ? googleTrackingInputError(this.googleTracking()) : null));
+  /** Why typed tracking cannot be sent, or `''`. */
+  protected readonly googleTrackingHeldWarning = computed(
+    () => googleTrackingHeldMessage(this.googleTracking(), this.googleTrackingEnabled(), this.googleTrackingAvailable()) ?? ''
+  );
+  /**
    * The account's shared negative keyword lists picked for the Search campaign (#6837), as resource names. The picker
    * (`lfx-google-shared-negative-lists-picker`) owns the read and the rules of a pick; the tab only holds the lists and
    * sends them, on Search alone (`googleSharedNegativeKeywordListsPayload`). Not drafted.
@@ -3545,6 +4196,29 @@ export class ImplementationTabComponent implements OnInit {
    * Google is not selected. Set by every brief seed, so a brief switch never shows the previous brief's figure.
    */
   protected readonly googleBriefTotalBudget = signal<number | null>(null);
+  /**
+   * Whether the Google budget is a total for the flight rather than a daily amount (#7574). Offered and sent only on a
+   * single Search, Performance Max or Demand Gen type with the capability's explicit yes. A total chosen while it cannot
+   * be sent holds Create (`googleTotalBudgetHeldWarning`), since sending the amount as a daily budget would spend it
+   * every day.
+   */
+  protected readonly googleLifetimeBudget = signal(false);
+  protected readonly googleTotalBudgetAvailable = computed(() => {
+    void this.campaignFormRevision();
+    return this.googleTotalBudgetEnabled() === true && !this.googleMultiChannelCreate() && googleChannelTakesTotalBudget(this.googleBiddingChannel());
+  });
+  /** Whether a total budget is chosen and will be sent. The field, hints and overview read `googleLifetimeBudget`, also while held. */
+  protected readonly googleTotalBudgetInEffect = computed(() => this.googleLifetimeBudget() && this.googleTotalBudgetAvailable());
+  /** Why a chosen total budget cannot be sent, or `''`. */
+  protected readonly googleTotalBudgetHeldWarning = computed(
+    () => googleTotalBudgetHeldMessage(this.googleLifetimeBudget(), this.googleTotalBudgetEnabled(), this.googleTotalBudgetAvailable()) ?? ''
+  );
+  /** Why the flight on screen cannot carry the chosen total budget, or `null`; only while it will be sent. */
+  protected readonly googleTotalBudgetError = computed(() => {
+    if (!this.googleTotalBudgetInEffect()) return null;
+    const { start, end } = this.googleBudgetInputs();
+    return googleTotalBudgetFlightError(this.googleBiddingChannel(), start, end);
+  });
   /**
    * The loaded brief's total budget for the budget across channels (#6869). Not `googleBriefTotalBudget`, which is
    * null whenever the Google daily budget was not seeded from it, so a brief without Google would show no total.
@@ -3646,6 +4320,23 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleMaxPrices = GOOGLE_ADS_MAX_PRICE_EXTENSIONS;
   protected readonly googleMinPriceRows = GOOGLE_ADS_MIN_PRICE_OFFERINGS;
   protected readonly googleMaxPriceRows = GOOGLE_ADS_MAX_PRICE_OFFERINGS;
+  /**
+   * The Search lead form (#7420), as the editor holds it, raw; `null` for none. At most one per campaign,
+   * as campaign-service links one, so it is one value rather than a list. Judged by the shared
+   * `googleLeadFormRefusal`, the one the BFF refuses by; {@link googleLeadFormError} holds Create.
+   */
+  protected readonly googleLeadForm = signal<CampaignGoogleLeadForm | null>(null);
+  /** The lead form as the list the request and the withheld notices count. */
+  private readonly googleLeadForms = computed(() => {
+    const form = this.googleLeadForm();
+    return form ? [form] : [];
+  });
+  /** Why the BFF would refuse the lead form on screen, or `null`; only on Search, where it is sent. */
+  protected readonly googleLeadFormError = computed(() => {
+    const form = this.googleLeadForm();
+    if (!form || !this.googleAssetExtensionsAvailable()) return null;
+    return googleLeadFormRefusal(normalizeGoogleLeadForm(form));
+  });
   /**
    * The price selects' options. Google's own enum names, offered as a closed list for the reason the
    * language select is one — the operator picks rather than spells — while the BFF checks only their
@@ -5530,6 +6221,10 @@ export class ImplementationTabComponent implements OnInit {
         }
       }
     }
+    // A repeated line, a bad or repeated pasted image URL, or a stored image held twice (#7376, #7377):
+    // named by the BFF's own sentence, ahead of the generic invalid-control and minimums lines.
+    const entriesHold = googleSelected ? this.googleCreativeEntriesHold() : null;
+    if (entriesHold !== null) return `Google Ads: ${entriesHold}`;
     if (googleSelected && this.campaignForm.invalid) return `Google Ads: ${this.firstInvalidCampaignControlLabel()} is missing or not valid.`;
     // The bidding plan's own checking, which is a computed rather than control validators — see the
     // form declaration. Scoped to Google because the plan only exists there.
@@ -5539,6 +6234,8 @@ export class ImplementationTabComponent implements OnInit {
     // carries a warning instead ({@link googleCreativeEmptyWarning}), because blocking it would
     // refuse a create upstream makes.
     if (googleSelected && this.googleCreativeError() !== null) return "Google Ads: finish the ad creative. What is there is below Google's minimums.";
+    // Display copy Google's editorial policy refuses (#7421), which campaign-service refuses before create (#842).
+    if (googleSelected && this.googleDisplayCopyPolicyError() !== null) return `Google Ads: ${this.googleDisplayCopyPolicyError()}`;
     // The named Demand Gen ad groups campaign-service would refuse (#5226).
     if (googleSelected && this.demandGenAdGroupsError() !== null) return 'Google Ads: fix the Demand Gen ad groups.';
     // The single ad group's several ads campaign-service would refuse (#5226).
@@ -5562,6 +6259,8 @@ export class ImplementationTabComponent implements OnInit {
     if (googleSelected && this.displayAdGroupsError() !== null) return 'Google Ads: fix the Display ad groups.';
     // Performance Max search themes the BFF would refuse (#5262); the message is under the box.
     if (googleSelected && this.googleSearchThemesError() !== null) return 'Google Ads: fix the Performance Max search themes.';
+    // A Search lead form campaign-service would refuse (#7420); the message is in the lead form section.
+    if (googleSelected && this.googleLeadFormError() !== null) return 'Google Ads: fix the Search lead form.';
     // A Performance Max audience signal campaign-service would refuse (#5262); the message is under the picker.
     if (googleSelected && this.performanceMaxAudienceSignalError() !== null) return 'Google Ads: fix the Performance Max audience signal.';
     // A retained audience signal the request cannot carry (#5262), on the Demand Gen audience's terms: held,
@@ -5572,10 +6271,24 @@ export class ImplementationTabComponent implements OnInit {
     if (googleSelected && this.googleLocationsCapabilityBlock() !== null) return 'Google Ads: resolve the location targeting notice.';
     // A held "Presence or interest" the request cannot carry (#6557): leaving it out would narrow the campaign.
     if (googleSelected && this.googleGeoTargetTypeHeldWarning() !== '') return 'Google Ads: resolve the "Presence or interest" notice.';
+    // A held Demand Gen channel choice the request cannot carry, or one as picked that campaign-service would refuse (#7591).
+    if (googleSelected && this.googleDemandGenChannelsHeldWarning() !== '') return 'Google Ads: resolve the Demand Gen channels notice.';
+    if (googleSelected && this.googleDemandGenChannelsError() !== null) return 'Google Ads: fix the Demand Gen channels.';
+    // A held Display frequency cap the request cannot carry, or one as edited that campaign-service would refuse (#7531).
+    if (googleSelected && this.googleFrequencyCapHeldWarning() !== '') return 'Google Ads: resolve the frequency cap notice.';
+    if (googleSelected && this.googleFrequencyCapError() !== null) return 'Google Ads: fix the frequency cap.';
+    // Typed Advanced tracking the request cannot carry, or that campaign-service would refuse (#7571).
+    if (googleSelected && this.googleTrackingHeldWarning() !== '') return 'Google Ads: resolve the advanced tracking notice.';
+    // Held content exclusions the request cannot carry (#7592): leaving them out would show the ads beside that content.
+    if (googleSelected && this.googleContentLabelsHeldWarning() !== '') return 'Google Ads: resolve the excluded content notice.';
+    if (googleSelected && this.googleTrackingError() !== null) return 'Google Ads: fix the advanced tracking.';
     // Countries and postal ids together over upstream's cap (`GOOGLE_ADS_MAX_GEO_TARGETS`) — see `googleGeoTargetsOverCap`.
     if (googleSelected && this.googleGeoTargetsOverCap()) return 'Google Ads: too many locations are targeted. Remove some.';
     // An end date before the start, which Google refuses (#4848); the message is under End Date.
     if (googleSelected && this.googleFlightError() !== null) return 'Google Ads: the end date is before the start date.';
+    // A total budget the request cannot carry, or one the flight cannot hold (#7574).
+    if (googleSelected && this.googleTotalBudgetHeldWarning() !== '') return 'Google Ads: resolve the total budget notice.';
+    if (googleSelected && this.googleTotalBudgetError() !== null) return 'Google Ads: fix the flight for the total budget.';
     // Search with no keyword, which creates a campaign that can never serve (#4848).
     if (googleSelected && this.googleSearchKeywordsError() !== null) return 'Google Ads: add at least one Search keyword.';
     // An ad schedule or device adjustment the BFF would refuse; the message is under the panel.
@@ -5597,6 +6310,13 @@ export class ImplementationTabComponent implements OnInit {
     // The first ad's copy over Google's display width; the message is under Headlines or Descriptions.
     if (googleSelected && (this.googleFirstAdHeadlinesError() !== null || this.googleFirstAdDescriptionsError() !== null))
       return "Google Ads: the first ad's headlines or descriptions are too wide.";
+    // Pins Google could not serve (G11); the message is under Headlines or Descriptions.
+    if (googleSelected && (this.googleHeadlinePinsError() !== null || this.googleDescriptionPinsError() !== null))
+      return 'Google Ads: fix the headline or description pins.';
+    // The countdown headline (G12); the message is under it.
+    if (googleSelected && this.googleCountdownError() !== null) return 'Google Ads: fix the countdown headline.';
+    // A keyword bid out of range (G8); the message is under the keyword bids.
+    if (googleSelected && this.googleKeywordBidsError() !== null) return 'Google Ads: fix the keyword bids.';
     // The LinkedIn section's own rules (#5980): `linkedInCreateRefusal` holds them, in order.
     const linkedInRefusal = linkedInSelected ? this.linkedInCreateRefusalNow() : null;
     if (linkedInRefusal !== null) return linkedInRefusal;
@@ -5619,6 +6339,8 @@ export class ImplementationTabComponent implements OnInit {
           // The locations count too: a create that replaces every country with locations sends no geo targets (#6108 row 7).
           geoTargetCount: this.redditSentGeoTargets().length + (this.redditSubCountryGeoAvailable() ? this.redditSubCountryGeoTargets().length : 0),
           subCountryGeoRefusal: this.redditSubCountryGeoRefusal(),
+          excludedSubCountryGeoRefusal: this.redditExcludedSubCountryGeoRefusal(),
+          bidStrategyRefusal: this.redditBidStrategyRefusal(),
           videoGoalError: this.redditVideoGoalError(),
           videoPostError: this.redditVideoPostError(),
           // Read only while a video post is chosen (#6108 row 8), so a create without one never reads the library.
@@ -5633,6 +6355,19 @@ export class ImplementationTabComponent implements OnInit {
                 this.redditAdVariantsAvailable()
               )
             : null,
+          // Likewise read only while cards exist (#7481): cards kept from a draft hold Create even while the capability is off.
+          carouselRefusal:
+            this.redditCarouselCards().length > 0
+              ? redditCarouselCreateRefusal(
+                  this.redditCarouselCards(),
+                  this.redditCarouselEnabled(),
+                  this.googleCreativeLibrary(),
+                  this.briefPersistence().briefId ?? '',
+                  { ...this.redditAdVariantsConfig(), ...this.redditVideoPostFields(), ...this.redditCarouselFields() },
+                  this.redditAdVariantsAvailable(),
+                  this.redditObjective()
+                )
+              : null,
           conversionEventBlock: this.redditConversionEventBlock()?.message ?? null,
           customAudiencesBlock: this.redditCustomAudiencesBlock()?.message ?? null,
           customAudiencesRefusal: redditCustomAudiencesDraftRefusal(this.redditCustomAudiences()),
@@ -5641,6 +6376,11 @@ export class ImplementationTabComponent implements OnInit {
           deliveryRefusal: redditDeliveryRefusal(this.redditDelivery(), this.redditDeliveryCapabilities()),
           demographicsBlock: this.redditDemographicsBlock()?.message ?? null,
           demographicsRefusal: this.redditDemographicsRefusal(),
+          postOptionsRefusal: this.redditPostOptionsRefusal(),
+          eventTrackersRefusal: this.redditEventTrackersRefusal(),
+          negativeKeywordsRefusal: this.redditNegativeKeywordsRefusal(),
+          adGroupBudgetsRefusal: this.redditAdGroupBudgetsRefusal(),
+          spendCapRefusal: this.redditSpendCapRefusal(),
           variantsRefusal:
             redditAdPerVariantRefusal(this.redditAdVariantsConfig(), this.redditAdVariantsAvailable())?.message ??
             redditAdVariantsFirstHeadlineRefusal(this.redditAdVariants(), this.redditAdVariantsCheck()),
@@ -5658,6 +6398,7 @@ export class ImplementationTabComponent implements OnInit {
               : this.redditNoAdWarning(),
           creativeAvailable: this.redditCreativeAvailable(),
           imageSizeRefusal: this.redditImageSizeError(),
+          objectiveUnavailable: this.redditObjectiveIsUnavailable(),
         })
       : null;
     if (redditRefusal !== null) return redditRefusal;
@@ -5681,6 +6422,7 @@ export class ImplementationTabComponent implements OnInit {
           adOptionsBlock: this.metaAdOptionsBlock()?.message ?? null,
           adOptionsError: this.metaAdOptionsError(),
           leadFormError: this.metaLeadFormError(),
+          createControlsError: this.metaCreateControlsError(),
           // A carousel chosen but not offered is held, never sent (#6331); while chosen, its cards replace the variant check.
           carouselUnavailable: metaCarouselUnavailable(this.metaFormat(), this.metaCarouselOfferedState()),
           // The variants' videos (#6332), checked on the variants and lead form the request would carry.
@@ -5845,6 +6587,9 @@ export class ImplementationTabComponent implements OnInit {
     // section the operator un-ticked would not be sent, and its Cancel has gone with the section.
     if (this.googleAssetUploadAvailable() && this.googleImageUploadStatus() === 'uploading' && this.googleImageUploadInReach())
       return 'Waiting for the Google Ads image upload to finish.';
+    // A chosen image still in its crop panel (#7459): sending without it would drop an image the operator picked.
+    if (this.googleAssetUploadAvailable() && [...this.googleImageCropPending()].some((key) => this.googleCreativeGroupsInReach().has(key.split('.')[0])))
+      return 'Waiting for the Google Ads image crop: crop and upload the image, or cancel it.';
     // Not for an orphaned upload, whose image has no ad on screen to land on and no Cancel: that includes one for the
     // ads the chosen format hides (#5764 row 19), which the create does not send.
     if (
@@ -5914,7 +6659,9 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleBudgetOverPlan: Signal<boolean> = computed(() => {
     const flight = this.googleBudgetFlight();
     const planned = this.googleBriefTotalBudget();
-    return flight !== null && planned !== null && flight.total > planned;
+    // A total budget (#7574) is the flight's spend itself, also while held: the amount stays a total until switched.
+    const spend = this.googleLifetimeBudget() ? Number(this.googleBudgetInputs().daily) : (flight?.total ?? null);
+    return spend !== null && planned !== null && spend > planned;
   });
   /**
    * Whether the Google daily budget is missing or below the control's minimum of 1. Shown under the
@@ -5958,7 +6705,7 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleBiddingChannel: Signal<GoogleCampaignChannel | null> = this.initGoogleBiddingChannel();
   protected readonly googleCalloutsAvailable: Signal<boolean> = this.initGoogleCalloutsAvailable();
   /**
-   * Whether the campaign this form will dispatch takes call extensions, promotions and prices: Search
+   * Whether the campaign this form will dispatch takes call extensions, promotions, prices and the lead form: Search
    * alone (`GOOGLE_CHANNELS_WITH_AD_EXTENSIONS`). Narrower than {@link googleCalloutsAvailable}, because
    * upstream's `validateAssetPlan` refuses these three on Performance Max, where it takes callouts and
    * snippets. Their sections render on it and {@link googleAssetExtensionsPayload} sends on it.
@@ -6035,6 +6782,7 @@ export class ImplementationTabComponent implements OnInit {
   );
   protected readonly googlePromotionsWithheldWarning: Signal<string | null> = this.initGoogleAssetWithheldWarning(this.googlePromotions, 'promotions');
   protected readonly googlePricesWithheldWarning: Signal<string | null> = this.initGoogleAssetWithheldWarning(this.googlePrices, 'price extensions');
+  protected readonly googleLeadFormWithheldWarning: Signal<string | null> = this.initGoogleAssetWithheldWarning(this.googleLeadForms, 'lead forms');
   /**
    * Why generated callouts and sitelinks are being withheld because the CAPABILITY is not an
    * explicit yes, or `null`. The warnings above cover the other reason — the channel takes no
@@ -6179,6 +6927,56 @@ export class ImplementationTabComponent implements OnInit {
    * upstream takes them on.
    */
   protected readonly googleSearchAdsAvailable = computed(() => this.googleChannelIn(GOOGLE_CHANNELS_WITH_SEARCH_ADS));
+  /**
+   * The countdown toggle is offered on a Search create, on an explicit yes from the deployment (G12, #7529). Once
+   * turned on it stays shown, checked, if a capability refresh then says no, so Create is held on the refusal
+   * rather than creating without the headline the operator chose.
+   */
+  protected readonly googleCountdownShown = computed(
+    () => this.googleSearchAdsAvailable() && (this.googleCountdownEnabled() === true || this.googleCountdownOn())
+  );
+  /** The countdown headline's width as Google counts it, the countdown as 8 (`googleCountdownHeadlineWidth`). */
+  protected readonly googleCountdownWidth = computed(() => googleCountdownHeadlineWidth(this.googleCountdownText()));
+  /** The `headlineCountdown` the create sends, or `null` when the toggle is off or not offered. */
+  protected readonly googleCountdownRequest = computed(() => {
+    // Read first, on every evaluation (`canSubmit` reads this each check), so the half-typed flag sees the days
+    // box removed and resets (`googleCountdownDaysBad`), even while the countdown is off.
+    const daysBefore = this.googleCountdownDaysBefore();
+    return this.googleSearchAdsAvailable()
+      ? googleCountdownPayload(this.googleCountdownOn(), this.googleCountdownDate(), this.googleCountdownText(), daysBefore)
+      : null;
+  });
+  /**
+   * A note, never holding Create, when the campaign never runs while the countdown shows: it ends before the countdown
+   * first shows, or starts on or after the event (`googleCountdownWindowWarning`). Read through `campaignFormRevision`
+   * because the dates are form controls.
+   */
+  protected readonly googleCountdownWindowWarning: Signal<string | null> = computed(() => {
+    const request = this.googleCountdownRequest();
+    if (request === null) return null;
+    void this.campaignFormRevision();
+    const text = (name: 'startDate' | 'endDate'): string => {
+      const value: unknown = this.campaignForm.get(name)?.value;
+      return typeof value === 'string' ? value : '';
+    };
+    return googleCountdownWindowWarning(request.eventStartDate, request.daysBefore ?? null, text('startDate'), text('endDate'));
+  });
+  /** The shared countdown refusal, or `null`; `canSubmit` blocks on it (`initGoogleCountdownError`). */
+  protected readonly googleCountdownError: Signal<string | null> = this.initGoogleCountdownError();
+  /**
+   * Whether the keyword bid column shows and its bids are sent (G8): Search on the campaign-service road,
+   * under Manual CPC, the one strategy that bids a keyword's own CPC, with keywords to bid.
+   */
+  protected readonly googleKeywordBidsAvailable = computed(
+    () => this.googleSearchAdsAvailable() && this.googleTakesCpcBid() && this.googleKeywordBidRows().length > 0
+  );
+  /** The shared check on the typed keyword bids, or `null`; `canSubmit` blocks on it. */
+  protected readonly googleKeywordBidsError = computed(() =>
+    this.googleKeywordBidsAvailable() ? googleKeywordBidsInputError(this.googleKeywordBidRows(), this.googleKeywordBids()) : null
+  );
+  /** The shared pin refusal on the first ad's headlines or descriptions, or `null`; `canSubmit` blocks on each. */
+  protected readonly googleHeadlinePinsError: Signal<string | null> = this.initGoogleRsaPinsError('headline');
+  protected readonly googleDescriptionPinsError: Signal<string | null> = this.initGoogleRsaPinsError('description');
   /** The shared refusals the BFF would answer the create with, or `null`; `canSubmit` blocks on each. */
   protected readonly googleSearchPathsError: Signal<string | null> = this.initGoogleSearchPathsError();
   protected readonly googleAdditionalSearchAdsError: Signal<string | null> = this.initGoogleAdditionalSearchAdsError();
@@ -6323,6 +7121,8 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googlePickedConversionActions: Signal<string[]> = this.initGooglePickedConversionActions();
   protected readonly googleBiddingError: Signal<string | null> = this.initGoogleBiddingError();
   protected readonly googleCreativeError: Signal<string | null> = this.initGoogleCreativeError();
+  /** Display copy campaign-service would refuse on Google's editorial policy (#7421); see {@link initGoogleDisplayCopyPolicyError}. */
+  protected readonly googleDisplayCopyPolicyError: Signal<string | null> = this.initGoogleDisplayCopyPolicyError();
   /** The Demand Gen format the create will not send, when it holds anything (#5226); `''` otherwise. */
   protected readonly demandGenFormatHeldMessage: Signal<string> = this.initDemandGenFormatHeldMessage();
   /** Whether the Demand Gen split into named ad groups is on AND Demand Gen's creative section is on screen (#5226). */
@@ -6555,6 +7355,17 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly displayAdGroupFieldErrors: Signal<Record<string, string>> = this.initDisplayAdGroupFieldErrors();
   protected readonly displayAdGroupFields: readonly GoogleCreativeSectionField[] = this.resolveCreativeFields(GOOGLE_CREATIVE_FIELD_SPECS['display']);
   protected readonly displayMaxAdGroups = GOOGLE_DISPLAY_MAX_AD_GROUPS;
+  /** Each named Display ad group's image slot head, by position (#7402): its slots are keyed `<head>.<control>` in {@link googleImageSlots}. */
+  protected readonly displayAdGroupSlotHeads: Signal<string[]> = computed(() => {
+    void this.campaignFormRevision();
+    return this.campaignForm.controls.displayAdGroups.controls.map((_, index) => googleDisplayAdGroupSlotHead(index));
+  });
+  /** Whether the single Display ad holds typed text or a stored image to copy into a named group (#7402). */
+  protected readonly displaySingleAdCopyable: Signal<boolean> = computed(() => {
+    void this.campaignFormRevision();
+    const typed = Object.values(this.creativeGroup('displayCreative').getRawValue()).some((value) => typeof value === 'string' && value.trim() !== '');
+    return typed || Object.entries(this.googleHeldImages()).some(([key, images]) => key.startsWith('displayCreative.') && images.length > 0);
+  });
   protected readonly googleCreativeEmptyWarning: Signal<string | null> = this.initGoogleCreativeEmptyWarning();
   protected readonly redditNoAdWarning: Signal<string | null> = this.initRedditNoAdWarning();
   /**
@@ -7051,7 +7862,10 @@ export class ImplementationTabComponent implements OnInit {
 
   protected removeHeadline(index: number): void {
     const arr = this.campaignForm.controls.headlines as FormArray;
-    if (arr.length > 1) arr.removeAt(index);
+    if (arr.length <= 1) return;
+    // The pins follow their lines, so the line below the removed one keeps its own pin.
+    this.googleHeadlinePins.update((pins) => pins.filter((_, i) => i !== index));
+    arr.removeAt(index);
   }
 
   protected addDescription(): void {
@@ -7060,7 +7874,56 @@ export class ImplementationTabComponent implements OnInit {
 
   protected removeDescription(index: number): void {
     const arr = this.campaignForm.controls.descriptions as FormArray;
-    if (arr.length > 1) arr.removeAt(index);
+    if (arr.length <= 1) return;
+    this.googleDescriptionPins.update((pins) => pins.filter((_, i) => i !== index));
+    arr.removeAt(index);
+  }
+
+  /** The countdown toggle and its settings (G12). */
+  protected onGoogleCountdownToggle(on: boolean): void {
+    this.googleCountdownOn.set(on);
+  }
+
+  protected onGoogleCountdownText(event: Event): void {
+    this.googleCountdownText.set((event.target as HTMLInputElement).value);
+  }
+
+  protected onGoogleCountdownDate(event: Event): void {
+    this.googleCountdownDate.set((event.target as HTMLInputElement).value);
+  }
+
+  /** A blank box is Google's default; anything else is sent as typed, so a fraction is refused by name. */
+  protected onGoogleCountdownDays(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    // Half-typed text such as `1e` or `-` reads as `''`: held as not a number, and the text left as typed.
+    if (input.validity?.badInput) {
+      this.googleCountdownDaysBadInput.set(input);
+      return;
+    }
+    this.googleCountdownDaysBadInput.set(null);
+    this.googleCountdownDaysText.set(input.value.trim());
+  }
+
+  /** The pin picked beside headline `index` (G11); `''` unpins it. */
+  protected onGoogleHeadlinePinChange(index: number, event: Event): void {
+    const value = (event.target as HTMLSelectElement).value;
+    this.googleHeadlinePins.update((pins) => Array.from({ length: Math.max(pins.length, index + 1) }, (_, i) => (i === index ? value : (pins[i] ?? ''))));
+    // Not on `campaignForm`, so its `valueChanges` never carries the pin into the draft (#7469).
+    this.emitDraft();
+  }
+
+  /** The pin picked beside description `index` (G11); `''` unpins it. */
+  protected onGoogleDescriptionPinChange(index: number, event: Event): void {
+    const value = (event.target as HTMLSelectElement).value;
+    this.googleDescriptionPins.update((pins) => Array.from({ length: Math.max(pins.length, index + 1) }, (_, i) => (i === index ? value : (pins[i] ?? ''))));
+    this.emitDraft();
+  }
+
+  /** The bid typed beside one keyword row (G8), held under the keyword's key; blank unsets it. */
+  protected onGoogleKeywordBidInput(key: string, event: Event): void {
+    const value = (event.target as HTMLInputElement).value;
+    this.googleKeywordBids.update((bids) => ({ ...bids, [key]: value }));
+    this.emitDraft();
   }
 
   // The three handlers below write to `campaignForm` rather than to a signal (LFXV2-3230). That
@@ -7192,6 +8055,24 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
+  /** Start a carousel (#7481): a card per variant headline, at least two, each linking to the registration page. */
+  protected onRedditCarouselStart(): void {
+    const headlines = this.redditAdVariants().map((variant) => variant.headline);
+    this.redditCarouselCards.set(redditCarouselStart(headlines, this.campaignForm.controls.registrationUrl.value.trim()));
+    this.emitDraft();
+  }
+
+  /** After "Stop using a carousel" on Video Views, which offers no start (#7481): focus the objective, the way back. */
+  protected focusRedditObjective(): void {
+    this.host.nativeElement.querySelector<HTMLElement>('#reddit-objective')?.focus();
+  }
+
+  /** The carousel's cards as edited (#7481); empty once the operator stops using a carousel. */
+  protected onRedditCarouselCardsChange(cards: RedditCarouselCardDraft[]): void {
+    this.redditCarouselCards.set(cards);
+    this.emitDraft();
+  }
+
   /** The video post as picked (#6108 row 8), kept in the draft once either asset is picked. */
   protected onRedditVideoPostChange(videoPost: RedditVideoPostDraft): void {
     this.redditVideoPost.set(videoPost);
@@ -7234,6 +8115,12 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
+  /** The post options (#7477), kept in the draft. */
+  protected onRedditPostOptionsChange(postOptions: RedditPostOptionsDraft): void {
+    this.redditPostOptions.set(postOptions);
+    this.emitDraft();
+  }
+
   /** A pixel picked or typed in `lfx-reddit-pixel-picker`; the form's own trigger saves the draft. */
   protected onRedditConversionPixelPick(pixelId: string): void {
     this.redditConversionPixelForm.patchValue({ conversionPixelId: pixelId });
@@ -7251,9 +8138,51 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
+  /** The excluded regions, cities and DMAs, kept in the draft (D12). */
+  protected onRedditExcludedSubCountryGeoChange(locations: string[]): void {
+    this.redditExcludedSubCountryGeoTargets.set(locations);
+    this.emitDraft();
+  }
+
+  /** The negative keywords, kept in the draft (cs#901). */
+  protected onRedditNegativeKeywordsChange(negatives: string[]): void {
+    this.redditNegativeKeywords.set(negatives);
+    this.emitDraft();
+  }
+
+  /** The per-ad-group budgets, kept in the draft (cs#902). */
+  protected onRedditAdGroupBudgetsChange(budgets: RedditAdGroupBudgetsDraft): void {
+    this.redditAdGroupBudgets.set(budgets);
+    this.emitDraft();
+  }
+
+  /** The spend cap, kept in the draft (cs#902). */
+  protected onRedditSpendCapChange(capUsd: number | null): void {
+    this.redditSpendCapUsd.set(capUsd);
+    this.emitDraft();
+  }
+
+  /** The third-party trackers, kept in the draft (D14). */
+  protected onRedditEventTrackersChange(trackers: RedditEventTracker[]): void {
+    this.redditEventTrackers.set(trackers);
+    this.emitDraft();
+  }
+
+  /** The names of the locations and interests picked from the search (D24), kept in the draft. */
+  protected onRedditTargetingSearchNamesChange(names: Record<string, string>): void {
+    this.redditTargetingSearchNames.set(names);
+    this.emitDraft();
+  }
+
   /** The gender, languages and schedule, kept in the draft (#6108 row 9). */
   protected onRedditDemographicsChange(demographics: RedditDemographicsDraft): void {
     this.redditDemographics.set(demographics);
+    this.emitDraft();
+  }
+
+  /** A target cost or cost cap change (#7480): saved to the draft at once, so a tab switch keeps it, or keeps it cleared. */
+  protected onRedditBidStrategyChange(bidStrategy: RedditBidStrategyDraft): void {
+    this.redditBidStrategy.set(bidStrategy);
     this.emitDraft();
   }
 
@@ -7440,10 +8369,11 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * Images chosen in the carousel editor (campaign-service#665), queued into the brief's library the way the library
-   * upload below queues them, so they are listed there and offered to every card once stored (`onCreativeLibraryChanged`).
+   * Images chosen in a carousel editor (LinkedIn campaign-service#665, Reddit #7481), queued into the brief's library the
+   * way the library upload below queues them, so they are listed there and offered to every card once stored
+   * (`onCreativeLibraryChanged`).
    */
-  protected onLinkedInCarouselUpload(files: File[]): void {
+  protected onCarouselImageUpload(files: File[]): void {
     const briefId = this.briefPersistence().briefId ?? '';
     const projectSlug = this.activeFoundationSlug();
     if (!briefId || !projectSlug) return;
@@ -7453,6 +8383,18 @@ export class ImplementationTabComponent implements OnInit {
   /** Turn custom targeting on in place of the targeting profile (#5764 rows 8–11). */
   protected onLinkedInCustomTargetingOn(): void {
     this.linkedInCustomTargeting.set(true);
+    this.emitDraft();
+  }
+
+  /** The location facet chosen (campaign-service#837). */
+  protected onLinkedInLocationFacetChange(value: unknown): void {
+    this.linkedInLocationFacet.set(linkedInLocationFacetChoice(value));
+    this.emitDraft();
+  }
+
+  /** The creative rotation chosen (campaign-service#963). */
+  protected onLinkedInCreativeSelectionChange(value: unknown): void {
+    this.linkedInCreativeSelection.set(linkedInCreativeSelectionChoice(value));
     this.emitDraft();
   }
 
@@ -7482,6 +8424,12 @@ export class ImplementationTabComponent implements OnInit {
   /** The custom targeting editor's draft as edited (#5764 rows 8–11). */
   protected onLinkedInTargetingDraftChange(draft: LinkedInTargetingDraft): void {
     this.linkedInTargetingDraft.set(draft);
+    this.emitDraft();
+  }
+
+  /** An edit in the Search lead form editor (#7420), kept in the draft. */
+  protected onGoogleLeadFormChange(form: CampaignGoogleLeadForm | null): void {
+    this.googleLeadForm.set(form);
     this.emitDraft();
   }
 
@@ -8007,6 +8955,18 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
+  /** A slot's library control opened or closed a crop (#7459). */
+  protected onGoogleImageCropPending(slotKey: string, pending: boolean): void {
+    this.googleImageCropPending.update((keys) => {
+      // A mounting control reports `false` for a slot that holds no mark: leave the set as it is.
+      if (keys.has(slotKey) === pending) return keys;
+      const next = new Set(keys);
+      if (pending) next.add(slotKey);
+      else next.delete(slotKey);
+      return next;
+    });
+  }
+
   protected onGoogleImageUploadCancel(): void {
     this.clearGoogleImageUpload();
     this.emitDraft();
@@ -8099,9 +9059,9 @@ export class ImplementationTabComponent implements OnInit {
   /** One Meta ad choice (#5934); the empty "Not set" option removes the key, so nothing is sent. */
   protected onMetaAdOptionChange(key: MetaAdOptionKey, value: string | null): void {
     this.pendingMetaDraft = null;
-    // A conversion event or optimization goal the operator chooses is their answer too (#6976): moving the objective
-    // would clear it, so the seed no longer does.
-    if (key === 'conversionEvent' || key === 'optimizationGoal') this.metaEventObjectiveSeedPending.set(false);
+    // A conversion event, optimization goal or attribution window the operator chooses is their answer too (#6976,
+    // #7590): moving the objective would clear it, so the seed no longer does.
+    if (metaAdOptionStandsDownObjectiveSeed(key)) this.metaEventObjectiveSeedPending.set(false);
     this.metaAdOptions.update((options) => metaAdOptionsWithChoice(options, key, value));
     this.emitDraft();
   }
@@ -8202,8 +9162,18 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   protected onMetaPixelIdInput(event: Event): void {
-    this.metaPixelId.set((event.target as HTMLInputElement).value);
+    this.onMetaPixelIdChange((event.target as HTMLInputElement).value);
+  }
+
+  /** The pixel as picked or typed in `lfx-meta-pixel-picker` (#7418), or typed in the box it replaces. */
+  protected onMetaPixelIdChange(pixelId: string): void {
+    this.metaPixelId.set(pixelId);
     this.emitDraft();
+  }
+
+  protected onMetaCreateControlsChange(controls: MetaCreateControlsDraft): void {
+    this.metaCreateControlsOwner = this.metaCreateControlsOwnerNow();
+    this.metaCreateControls.set(controls);
   }
 
   protected removeMetaGeoTarget(index: number): void {
@@ -8558,6 +9528,17 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
+  protected onGoogleLifetimeBudgetChange(on: boolean): void {
+    if (on === this.googleLifetimeBudget()) return;
+    const { budgetUsd, startDate, endDate } = this.campaignForm.controls;
+    const converted = googleBudgetForPeriod(budgetUsd.value, on, startDate.value, endDate.value);
+    // Not convertible (no valid flight, or no amount): cleared, so a total of 3000 is never kept as 3000 a day once
+    // the dates are fixed. The field then asks for an amount for the new period. Nullable at runtime, as an emptied input is.
+    budgetUsd.setValue(converted ?? (null as unknown as number));
+    this.googleLifetimeBudget.set(on);
+    this.emitDraft();
+  }
+
   protected onGoogleAdSchedulesChange(schedules: CampaignAdSchedule[]): void {
     this.googleAdSchedules.set(schedules);
     this.emitDraft();
@@ -8630,6 +9611,36 @@ export class ImplementationTabComponent implements OnInit {
 
   protected onGoogleSearchPartnersChange(searchPartners: boolean): void {
     this.googleSearchPartners.set(searchPartners);
+    this.emitDraft();
+  }
+
+  protected onGoogleDemandGenChannelsChange(channels: GoogleDemandGenChannel[] | null): void {
+    this.googleDemandGenChannels.set(channels);
+    this.emitDraft();
+  }
+
+  protected onGoogleFrequencyCapChange(cap: GoogleAdsFrequencyCap | null): void {
+    this.googleFrequencyCap.set(cap);
+    this.emitDraft();
+  }
+
+  protected onGoogleExcludedContentLabelsChange(labels: GoogleAdsContentLabel[]): void {
+    this.googleExcludedContentLabels.set(labels);
+    this.emitDraft();
+  }
+
+  protected onGoogleTrackingChange(tracking: GoogleAdsTrackingDraft): void {
+    this.googleTracking.set(tracking);
+    this.emitDraft();
+  }
+
+  protected onGoogleDisplayOptimizedTargetingChange(on: boolean): void {
+    this.googleDisplayOptimizedTargeting.set(on);
+    this.emitDraft();
+  }
+
+  protected onGooglePerformanceMaxFinalUrlExpansionChange(on: boolean): void {
+    this.googlePerformanceMaxFinalUrlExpansion.set(on);
     this.emitDraft();
   }
 
@@ -9522,13 +10533,50 @@ export class ImplementationTabComponent implements OnInit {
     this.focusAdGroupAfterRender('display', groups.length - 1);
   }
 
+  /**
+   * "Copy the single ad into this group" (#7402): named group `index`'s ad becomes a copy of the single
+   * Display ad, its text and its stored images, replacing what the group's ad held, and an upload still
+   * running into the group is cancelled. The group's name and audiences are its own and stay. A group whose ad
+   * already holds text or images asks for confirmation first.
+   */
+  protected copyDisplaySingleAdIntoGroup(index: number): void {
+    const group = this.campaignForm.controls.displayAdGroups.at(index);
+    if (!group) return;
+    // An empty group is copied into straight away; one holding text or images asks first, as the copy replaces them.
+    if (!googleDisplayAdGroupHasContent(group.controls.creative.getRawValue(), this.googleHeldImages(), index)) {
+      this.applyDisplaySingleAdCopy(group);
+      return;
+    }
+    this.confirmationService.confirm({
+      key: 'display-ad-group-copy',
+      header: `Replace ad group ${index + 1}'s ad?`,
+      message: `Copying the single ad replaces the text and images in ad group ${index + 1}'s ad. Its name and audiences stay.`,
+      acceptLabel: 'Replace',
+      rejectLabel: 'Cancel',
+      acceptButtonStyleClass: 'p-button-sm',
+      rejectButtonStyleClass: 'p-button-outlined p-button-sm',
+      accept: () => this.applyDisplaySingleAdCopy(group),
+    });
+  }
+
   /** {@link removeDemandGenAdGroup} for Display (#475): focus to the group now in its place, the last, or Add. */
   protected removeDisplayAdGroup(index: number): void {
+    this.closeDisplayAdGroupCrops();
     const groups = this.campaignForm.controls.displayAdGroups;
     groups.removeAt(index);
     // Type filters are keyed by group position (#6591): move each later group's choice down with it.
     this.displayUserListTypeFilters.update((filters) => displayPickerChoicesAfterGroupRemoved(filters, index));
+    // So are its image slots (#7402): the removed group's held images go with it, later groups' move down,
+    // and an upload for the removed group is cancelled rather than landing in the group now in its place.
+    this.googleHeldImages.update((held) => googleHeldImagesAfterDisplayAdGroupRemoved(held, index));
+    const uploadSlot = this.googleImageUploadSlot();
+    if (uploadSlot !== '') {
+      const moved = googleDisplayAdGroupSlotAfterRemoved(uploadSlot, index);
+      if (moved === null) this.clearGoogleImageUpload();
+      else this.googleImageUploadSlot.set(moved);
+    }
     this.focusAdGroupAfterRender('display', Math.min(index, groups.length - 1));
+    this.emitDraft();
   }
 
   /** The second and later ads of ad group `group`, or of the single ad group for `null` (#5226). */
@@ -9580,6 +10628,36 @@ export class ImplementationTabComponent implements OnInit {
       this.creativeSelectOptions.set(choices, options);
     }
     return options;
+  }
+
+  /**
+   * Closes every open crop in the named Display ad groups (#7402) and drops their marks. A crop holds the positional
+   * slot key it opened on, so after a group is removed (later groups shift down) or copied over, confirming it would
+   * land in the wrong group, and its mark, under the old key, would keep Create waiting. The remounted pickers start
+   * with no crop open; a picker being destroyed emits nothing, so the marks are dropped here.
+   */
+  private closeDisplayAdGroupCrops(): void {
+    this.displayAdGroupCropEpoch.update((epoch) => epoch + 1);
+    this.googleImageCropPending.update((keys) => {
+      const kept = [...keys].filter((key) => googleDisplayAdGroupSlotIndex(key.split('.')[0]) === null);
+      return kept.length === keys.size ? keys : new Set(kept);
+    });
+  }
+
+  /** The copy itself, into `group` wherever it now sits; a group removed meanwhile is left alone. */
+  private applyDisplaySingleAdCopy(group: FormGroup<GoogleDisplayAdGroupControls>): void {
+    const index = this.campaignForm.controls.displayAdGroups.controls.indexOf(group);
+    if (index < 0) return;
+    this.closeDisplayAdGroupCrops();
+    const single = this.creativeGroup('displayCreative').getRawValue();
+    for (const [control, field] of Object.entries(group.controls.creative.controls)) {
+      const value = single[control];
+      field.setValue(typeof value === 'string' ? value : '');
+    }
+    this.googleHeldImages.update((held) => googleHeldImagesCopiedToDisplayAdGroup(held, index));
+    // An upload still running into this group would land on top of the copy, so it is cancelled.
+    if (googleDisplayAdGroupSlotIndex(this.googleImageUploadSlot().split('.')[0]) === index) this.clearGoogleImageUpload();
+    this.emitDraft();
   }
 
   // === Private Methods ===
@@ -9668,7 +10746,8 @@ export class ImplementationTabComponent implements OnInit {
       searchBudgetPct: form.searchBudgetPct,
       startDate: form.startDate,
       endDate: form.endDate,
-      keywords: this.googleSearchKeywords(),
+      // Each keyword's own bid (G8) only under Manual CPC on Search; otherwise the keywords as they were.
+      keywords: this.googleKeywordBidsAvailable() ? googleKeywordsWithBids(this.googleSearchKeywords(), this.googleKeywordBids()) : this.googleSearchKeywords(),
       headlines: (form.headlines as string[]).filter((h) => h.trim()),
       descriptions: (form.descriptions as string[]).filter((d) => d.trim()),
       // The SAME derivation the Google section previews, for the reason `metaEffectiveGeoTargets`
@@ -9763,9 +10842,19 @@ export class ImplementationTabComponent implements OnInit {
               // The objective and conversion rules (#5764 rows 2 and 4), only when chosen, so a create without a
               // choice sends what it always did and the bidding decides.
               // Lead generation (campaign-service#664) sends its form and button on its own capability.
-              ...linkedInObjectiveFieldsForCreate(this.linkedInObjectiveDraft(), this.linkedInConversionsAvailable(), this.linkedInLeadGenAvailable()),
+              // Engagement (campaign-service#836) sends its objective on its own capability.
+              ...linkedInObjectiveFieldsForCreate(
+                this.linkedInObjectiveDraft(),
+                this.linkedInConversionsAvailable(),
+                this.linkedInLeadGenAvailable(),
+                this.linkedInEngagementAvailable()
+              ),
+              // Permanent location only (campaign-service#837), only when chosen and offered; the default sends nothing.
+              ...linkedInLocationFacetForCreate(this.linkedInLocationFacet(), this.linkedInLocationFacetEnabled()),
               // Audience Expansion and the Audience Network (campaign-service#667), only when on and offered.
               ...linkedInDeliveryOptionsForCreate(this.linkedInDeliveryOptions(), this.linkedInDeliveryOptionsEnabled(), this.linkedInAudienceNetworkOffered()),
+              // The creative rotation (campaign-service#963), only when chosen and on an explicit yes.
+              ...linkedInCreativeSelectionForCreate(this.linkedInCreativeSelection(), this.linkedInCreativeRotationEnabled()),
             },
           }
         : {}),
@@ -9799,7 +10888,7 @@ export class ImplementationTabComponent implements OnInit {
               // Sent even when `redditObjectiveIsUnavailable()`, and that is the deliberate half:
               // omitting the field would fall back to `conversions` and quietly build a campaign the
               // operator never chose, against an objective the select is showing them as
-              // "(no longer available)". Unreachable today — every objective is selectable.
+              // "(no longer available)". Create is held meanwhile (`objectiveUnavailable`, #7563).
               objective: this.redditObjective(),
               // Only with `video_views`: both creators require it there and ignore it elsewhere, so
               // a goal left over from an earlier Video Views choice is not sent with another
@@ -9813,10 +10902,24 @@ export class ImplementationTabComponent implements OnInit {
               ...redditTargetingExclusionsField(this.redditTargetingExclusions(), this.redditTargetingExclusionsEnabled()),
               // The regions, cities and DMAs, only on an explicit yes and once one is added (#6108 row 7).
               ...redditSubCountryGeoField(this.redditSubCountryGeoTargets(), this.redditSubCountryGeoEnabled()),
+              // The excluded regions, cities and DMAs, only on an explicit yes and once one is added (D12).
+              ...redditExcludedSubCountryGeoField(this.redditExcludedSubCountryGeoTargets(), this.redditExcludedSubCountryGeoEnabled()),
               // The gender, languages and schedule, only on an explicit yes and each only once set (#6108 row 9).
               ...redditDemographicsField(this.redditDemographics(), this.redditDemographicsEnabled()),
               // Only what differs from campaign-service's default, and nothing a capability does not confirm (#6108 row 5).
               ...redditDeliveryField(this.redditDelivery(), this.redditDeliveryCapabilities()),
+              // The comments, display URL, attribution window (#7477) and traffic goal (#7560), each offered and other than its default.
+              ...redditPostOptionsField(this.redditPostOptions(), this.redditPostOptionsCapabilities(), {
+                postUrl: this.redditPostUrl(),
+                objective: this.redditObjective(),
+              }),
+              // The third-party trackers, only on an explicit yes and once one is added (D14).
+              ...redditEventTrackersField(this.redditEventTrackers(), this.redditEventTrackersEnabled()),
+              // The negative keywords (cs#901), per-ad-group budgets and spend cap (cs#902), each only on an explicit yes
+              // and once set; a value held without it, or one campaign-service would refuse, holds Create instead.
+              ...redditNegativeKeywordsField(this.redditNegativeKeywords(), this.redditNegativeKeywordsEnabled()),
+              ...redditAdGroupBudgetsField(this.redditAdGroupBudgets(), this.redditAdGroupBudgetsContext()),
+              ...redditSpendCapField(this.redditSpendCapUsd(), this.redditSpendCapEnabled()),
               // Omitted when blank rather than sent empty: upstream treats an empty `postUrl` as
               // "author a post instead", and an empty `callToAction` as "use the default" — both
               // the same decision an absent key makes, so a blank string would only add a value
@@ -9831,13 +10934,16 @@ export class ImplementationTabComponent implements OnInit {
               ...this.redditImageField(),
               // The stored video post, only on an explicit yes and once picked (#6108 row 8); Create holds an incomplete pair.
               ...this.redditVideoPostFields(),
+              // The carousel, only on an explicit yes and once started (#7481); Create holds an incomplete one.
+              ...this.redditCarouselFields(),
               ...(this.redditCreativeAvailable() && this.redditCallToAction() ? { callToAction: this.redditCallToAction() as RedditCallToAction } : {}),
               // Omitted when blank — upstream reads empty as "use the connection's pixel", the same
               // thing an absent key means — and gated on the capability, because the legacy
               // creator never reads it and the create route refuses it there (#3484).
               ...(this.redditConversionPixelAvailable() && this.redditConversionPixelId() ? { conversionPixelId: this.redditConversionPixelId() } : {}),
               project: this.briefData()?.eventDetails?.themes?.[0] || undefined,
-              ...this.biddingField('reddit-ads'),
+              // The Bidding control's choice, or the target cost or cost cap over it once one is held and sendable (D11).
+              ...redditBiddingWithStrategy(this.biddingField('reddit-ads'), this.redditBidStrategyInput()),
             },
           }
         : {}),
@@ -9872,6 +10978,8 @@ export class ImplementationTabComponent implements OnInit {
               ...this.metaDeliveryRequested(),
               // Only under `leads` for a caller who may send one; `canSubmit` has already refused a missing or bad form (#5940).
               ...(this.metaLeadFormRequested() ? { leadFormId: this.metaLeadFormId().trim() } : {}),
+              // The spend cap, brand safety and Advantage+ creative this deployment sends (#7418); any other holds Create.
+              ...metaCreateControlsForCreate(this.metaCreateControls(), this.metaCreateCapabilities()),
               project: this.briefData()?.eventDetails?.themes?.[0] || undefined,
               ...this.biddingField('meta-ads'),
             },
@@ -11031,6 +12139,10 @@ export class ImplementationTabComponent implements OnInit {
 
   /** `followMetaImageUpload`'s sibling, holding the stored image in `slotKey` once it lands. */
   private followGoogleImageUpload(upload$: Observable<CreativeAssetUploadResult>, briefId: string, fileName: string, slotKey: string): void {
+    // One listener per upload: a same-brief re-seed keeps the running one, and the draft restore then follows it
+    // again. Two listeners would each hold the image, the second in a slot a removed group has since shifted.
+    // Only this tab's listener goes; the shared upload keeps running.
+    this.googleImageUploadSub?.unsubscribe();
     this.googleImageUploadStatus.set('uploading');
     this.googleImageUploadError.set('');
     this.googleImageUploadSlot.set(slotKey);
@@ -11042,11 +12154,12 @@ export class ImplementationTabComponent implements OnInit {
         this.googleImageUploadPendingName.set('');
         this.googleImageUploadPendingBriefId.set('');
         if ((this.briefPersistence().briefId ?? '') !== briefId) {
-          this.failGoogleImageUpload('The brief changed during the upload. Choose the image again.', briefId, slotKey);
+          this.failGoogleImageUpload('The brief changed during the upload. Choose the image again.', briefId, this.googleImageUploadSlot() || slotKey);
           this.emitDraft();
           return;
         }
-        this.holdGoogleImage(slotKey, { id: asset.id, name: fileName, briefId });
+        // The slot as it is NOW: removing an earlier Display ad group (#7402) moves this one's slot down mid-upload.
+        this.holdGoogleImage(this.googleImageUploadSlot() || slotKey, { id: asset.id, name: fileName, briefId });
         this.googleImageUploadStatus.set('idle');
         this.googleImageUploadSlot.set('');
         this.creativeLibraryRevision.update((revision) => revision + 1);
@@ -11056,7 +12169,7 @@ export class ImplementationTabComponent implements OnInit {
         this.campaignService.forgetCreativeAssetUpload('google', upload$);
         this.googleImageUploadPendingName.set('');
         this.googleImageUploadPendingBriefId.set('');
-        this.failGoogleImageUpload(this.creativeAssetUploadErrorMessage(err), briefId, slotKey);
+        this.failGoogleImageUpload(this.creativeAssetUploadErrorMessage(err), briefId, this.googleImageUploadSlot() || slotKey);
         this.emitDraft();
       },
     });
@@ -11152,7 +12265,9 @@ export class ImplementationTabComponent implements OnInit {
 
   /** The catalogued shape of the slot `<request key>.<control>` names, or `null` for no image slot. */
   private googleImageShape(slotKey: string): GoogleCreativeImageShape | null {
-    const [groupName, control] = slotKey.split('.');
+    const [head, control] = slotKey.split('.');
+    // A named Display ad group's slot (#7402) takes the single Display ad's shapes.
+    const groupName = googleSlotCreativeGroupName(head);
     const group = GOOGLE_CREATIVE_GROUPS.find((candidate) => candidate.groupName === groupName);
     return group?.fields.find((field) => field.control === control)?.image ?? null;
   }
@@ -11473,6 +12588,8 @@ export class ImplementationTabComponent implements OnInit {
       textAdsUnavailable: this.linkedInFormat() === 'text' && !this.linkedInTextAdsAvailable(),
       // Text Ads beside lead generation (campaign-service#664): change the format, before the Text Ads checks ask for a manual bid.
       textAdsWithLeadGen: this.linkedInFormat() === 'text' && this.linkedInLeadGenSelected(),
+      // Text Ads beside Engagement (campaign-service#836): change the objective or format, never "add a manual bid".
+      textAdsWithEngagement: this.linkedInFormat() === 'text' && this.linkedInEngagementSelected(),
       // Likewise video ads (#5764 row 18); while chosen, every ad needs its video for this brief.
       videoAdsUnavailable: this.linkedInFormat() === 'video' && !this.linkedInVideoAdsAvailable(),
       // Likewise a carousel (campaign-service#665).
@@ -11544,6 +12661,7 @@ export class ImplementationTabComponent implements OnInit {
           leadGenAvailable: this.linkedInLeadGenAvailable(),
           format: this.linkedInFormatSent(),
           trafficManualBidAvailable: this.linkedInTrafficManualBidAvailable(),
+          engagementAvailable: this.linkedInEngagementAvailable(),
         }),
       // The target cost (campaign-service#674): held while offered and refused; hidden, it is not sent and holds nothing.
       targetCostRefusal: linkedInTargetCostCreateRefusal(
@@ -11557,6 +12675,10 @@ export class ImplementationTabComponent implements OnInit {
         this.linkedInDeliveryOptionsEnabled(),
         this.linkedInAudienceNetworkOffered()
       ),
+      // Permanent location only (campaign-service#837): held while it cannot be sent, never dropped.
+      locationFacetRefusal: linkedInLocationFacetCreateRefusal(this.linkedInLocationFacet(), this.linkedInLocationFacetEnabled()),
+      // The creative rotation (campaign-service#963): the even rotation held while it cannot be sent, never dropped.
+      creativeSelectionRefusal: linkedInCreativeSelectionCreateRefusal(this.linkedInCreativeSelection(), this.linkedInCreativeRotationEnabled()),
       // Text Ads replace the variant checks while chosen (#5764 row 19); they need a manual bid.
       ...(this.linkedInTextAdsSelected()
         ? {
@@ -11794,7 +12916,9 @@ export class ImplementationTabComponent implements OnInit {
     }
     // The stored images held in the Google image slots, on the Meta image's terms.
     if (draft.googleImageAssets !== undefined) {
-      this.googleHeldImages.set(this.restoreGoogleHeldImages(draft.googleImageAssets));
+      // A named Display ad group's slots (#7402) only for a group the draft restored, so none is left keyed to a missing group.
+      const groupCount = this.campaignForm.controls.displayAdGroups.length;
+      this.googleHeldImages.set(googleHeldImagesWithinDisplayAdGroups(this.restoreGoogleHeldImages(draft.googleImageAssets), groupCount));
     }
     if (draft.googleImageUploadFailedMessage && draft.googleImageUploadFailedBriefId) {
       this.failGoogleImageUpload(draft.googleImageUploadFailedMessage, draft.googleImageUploadFailedBriefId, draft.googleImageUploadFailedSlot ?? '');
@@ -11881,7 +13005,26 @@ export class ImplementationTabComponent implements OnInit {
     if (draft.googleAdditionalSearchAds !== undefined) {
       this.googleAdditionalSearchAds.set(draft.googleAdditionalSearchAds.map((ad) => this.copySearchAd(ad)));
     }
+    // The first ad's pins (#7469), after `replaceCopyArray` above rebuilt the lines and cleared them, so each
+    // lands on the line it was chosen for. The keyword bids after `populateFromBrief` cleared them; each is
+    // keyed by its keyword, so a bid for a keyword the brief no longer has is held, not sent.
+    if (draft.googleHeadlinePins !== undefined) this.googleHeadlinePins.set([...draft.googleHeadlinePins]);
+    if (draft.googleDescriptionPins !== undefined) this.googleDescriptionPins.set([...draft.googleDescriptionPins]);
+    if (draft.googleKeywordBids !== undefined) this.googleKeywordBids.set({ ...draft.googleKeywordBids });
+    if (draft.googleLifetimeBudget !== undefined) this.googleLifetimeBudget.set(draft.googleLifetimeBudget === true);
     if (draft.googleSearchPartners !== undefined) this.googleSearchPartners.set(draft.googleSearchPartners === true);
+    if (draft.googleDisplayOptimizedTargeting !== undefined) this.googleDisplayOptimizedTargeting.set(draft.googleDisplayOptimizedTargeting === true);
+    // A stored draft is not trusted to hold channels: unknown ones are dropped; an empty list is kept with its error (#7591).
+    if (draft.googleDemandGenChannels !== undefined) this.googleDemandGenChannels.set(googleDemandGenChannelsFromDraft(draft.googleDemandGenChannels));
+    // A stored draft is not trusted to hold a cap: anything not a cap's shape is none; a half-typed one is kept with its error (#7531).
+    if (draft.googleFrequencyCap !== undefined) this.googleFrequencyCap.set(googleFrequencyCapFromDraft(draft.googleFrequencyCap));
+    // A stored draft is not trusted: only known labels come back (#7592).
+    if (draft.googleExcludedContentLabels !== undefined) this.googleExcludedContentLabels.set(googleContentLabelsFromDraft(draft.googleExcludedContentLabels));
+    // A stored draft is not trusted: a non-text field reads as empty (#7571).
+    if (draft.googleTracking !== undefined) this.googleTracking.set(googleTrackingDraftFromStored(draft.googleTracking) ?? { ...EMPTY_GOOGLE_TRACKING_DRAFT });
+    if (draft.googlePerformanceMaxFinalUrlExpansion !== undefined) {
+      this.googlePerformanceMaxFinalUrlExpansion.set(draft.googlePerformanceMaxFinalUrlExpansion === true);
+    }
     if (draft.googleNegativeKeywordsText !== undefined) this.googleNegativeKeywordsText.set(draft.googleNegativeKeywordsText);
     if (draft.googleNegativeKeywordMatchType !== undefined) this.googleNegativeKeywordMatchType.set(draft.googleNegativeKeywordMatchType);
     // Copied on the same rule, and restored whatever the channel selection is: the section and
@@ -11927,6 +13070,9 @@ export class ImplementationTabComponent implements OnInit {
     }
     if (draft.googlePrices !== undefined) {
       this.googlePrices.set(this.copyGooglePrices(draft.googlePrices));
+    }
+    if (draft.googleLeadForm !== undefined) {
+      this.googleLeadForm.set(this.copyGoogleLeadForm(draft.googleLeadForm));
     }
     // The bidding controls, each on the same present-only rule. One `if` per field rather than a
     // single patch, because a draft saved before this section shipped carries some of these and
@@ -12013,12 +13159,21 @@ export class ImplementationTabComponent implements OnInit {
     if (redditRestore.pendingUpload) this.resumeRedditImageUpload(redditRestore.pendingUpload.name, redditRestore.pendingUpload.briefId);
     if (redditRestore.videoGoal !== undefined) this.redditVideoGoal.set(redditRestore.videoGoal);
     if (redditRestore.videoPost !== undefined) this.redditVideoPost.set(redditRestore.videoPost);
+    if (redditRestore.carouselCards !== undefined) this.redditCarouselCards.set(redditRestore.carouselCards);
     if (redditRestore.conversionEvent !== undefined) this.redditConversionEvent.set(redditRestore.conversionEvent);
     if (redditRestore.customAudiences !== undefined) this.redditCustomAudiences.set(redditRestore.customAudiences);
     if (redditRestore.targetingExclusions !== undefined) this.redditTargetingExclusions.set(redditRestore.targetingExclusions);
     if (redditRestore.subCountryGeoTargets !== undefined) this.redditSubCountryGeoTargets.set(redditRestore.subCountryGeoTargets);
+    if (redditRestore.excludedSubCountryGeoTargets !== undefined) this.redditExcludedSubCountryGeoTargets.set(redditRestore.excludedSubCountryGeoTargets);
+    if (redditRestore.targetingSearchNames !== undefined) this.redditTargetingSearchNames.set(redditRestore.targetingSearchNames);
+    if (redditRestore.bidStrategy !== undefined) this.redditBidStrategy.set(redditRestore.bidStrategy);
     if (redditRestore.demographics !== undefined) this.redditDemographics.set(redditRestore.demographics);
     if (redditRestore.delivery !== undefined) this.redditDelivery.set(redditRestore.delivery);
+    if (redditRestore.postOptions !== undefined) this.redditPostOptions.set(redditRestore.postOptions);
+    if (redditRestore.eventTrackers !== undefined) this.redditEventTrackers.set(redditRestore.eventTrackers);
+    if (redditRestore.negativeKeywords !== undefined) this.redditNegativeKeywords.set(redditRestore.negativeKeywords);
+    if (redditRestore.adGroupBudgets !== undefined) this.redditAdGroupBudgets.set(redditRestore.adGroupBudgets);
+    if (redditRestore.spendCapUsd !== undefined) this.redditSpendCapUsd.set(redditRestore.spendCapUsd);
     if (redditRestore.editedTargetingLists !== undefined) this.redditEditedTargetingLists.set(redditRestore.editedTargetingLists);
     if (redditRestore.editedKeywords !== undefined) this.redditEditedKeywords.set(redditRestore.editedKeywords);
     if (redditRestore.editedGeoTargets !== undefined) this.redditEditedGeoTargets.set(redditRestore.editedGeoTargets);
@@ -12064,6 +13219,8 @@ export class ImplementationTabComponent implements OnInit {
     const linkedInLeadGenSeedPending = linkedInLeadGenGoalSeedPendingFromDraft(draft);
     if (linkedInLeadGenSeedPending !== null) this.linkedInLeadGenGoalSeedPending.set(linkedInLeadGenSeedPending);
     if (linkedInRestore.deliveryOptions) this.linkedInDeliveryOptions.set(linkedInRestore.deliveryOptions);
+    if (linkedInRestore.locationFacet) this.linkedInLocationFacet.set(linkedInRestore.locationFacet);
+    if (linkedInRestore.creativeSelection !== undefined) this.linkedInCreativeSelection.set(linkedInRestore.creativeSelection);
     // The LinkedIn upload, on the Meta upload's terms above, for the variant it was chosen for.
     this.linkedInImageUploadVariantKey.set(linkedInRestore.uploadVariantKey);
     if (linkedInRestore.failedUpload) this.failLinkedInImageUpload(linkedInRestore.failedUpload.message, linkedInRestore.failedUpload.briefId);
@@ -12115,7 +13272,7 @@ export class ImplementationTabComponent implements OnInit {
    * brief already holds copy of the right shape: Search headlines fit its headlines (both 30 wide),
    * the brief's long headlines, then its Demand Gen headlines, fit its long headlines (90,
    * `googlePerformanceMaxLongHeadlineSource`, #7086), Search and Demand Gen descriptions fit its
-   * descriptions (90), and Demand Gen's business name is the business name. Images are never
+   * descriptions (90), and the business name is Demand Gen's, or the Search block's when that one does not fit or is missing (#7401). Images are never
    * generated, so they stay the operator's.
    *
    * Every value is held to its field's own catalogue bounds by {@link fittingCreativeCopy} and
@@ -12153,7 +13310,7 @@ export class ImplementationTabComponent implements OnInit {
     if (short !== undefined && !descriptions.some(isShort)) {
       descriptions[descriptions.length - 1] = short;
     }
-    const businessName = this.fittingCreativeCopy(channel, 'businessName', [demandGen?.['business_name']])[0] ?? '';
+    const businessName = this.fittingCreativeCopy(channel, 'businessName', googleBriefBusinessNames(demandGen, search))[0] ?? '';
 
     this.seedGoogleCreative(channel, {
       headlines: headlines.join('\n'),
@@ -12216,7 +13373,7 @@ export class ImplementationTabComponent implements OnInit {
       headlines: headlines.join('\n'),
       longHeadlines: longHeadlines.join('\n'),
       descriptions: list('descriptions', source.descriptions).join('\n'),
-      businessName: this.fittingCreativeLines(specs, 'businessName', [source.businessName])[0] ?? '',
+      businessName: this.fittingCreativeLines(specs, 'businessName', source.businessNames)[0] ?? '',
       callToAction: source.callToAction,
     };
     this.demandGenVideoSeed.set(Object.values(seed).some((value) => value !== '') ? seed : {});
@@ -12254,7 +13411,7 @@ export class ImplementationTabComponent implements OnInit {
 
   /**
    * Prefill the Search campaign's business name from the brief (#6483), as Demand Gen's is filled: the
-   * Demand Gen copy's name, fitted to the field's 25 units or left empty. Only the name: the images
+   * Demand Gen copy's name, or on a Search-only plan the Search copy's (#7401), fitted to the field's 25 units or left empty. Only the name: the images
    * (#5262) are linked before the ad groups and a refused one leaves the campaign without its ads, so
    * they are sent only when the operator adds them. campaign-service accepts the name on its own and
    * checks its width before any request, so the fitted seed cannot be refused for its width. Google
@@ -12264,7 +13421,12 @@ export class ImplementationTabComponent implements OnInit {
   private seedSearchCreative(brief: CampaignBriefOutput): void {
     const channel = 'search';
     this.seedGoogleCreative(channel, {
-      businessName: this.fittingCreativeCopy(channel, 'businessName', [this.generatedDemandGenCopy(brief)?.['business_name']])[0] ?? '',
+      businessName:
+        this.fittingCreativeCopy(
+          channel,
+          'businessName',
+          googleBriefBusinessNames(this.generatedDemandGenCopy(brief), this.generatedCopy(brief, ['google_search']))
+        )[0] ?? '',
     });
   }
 
@@ -12332,7 +13494,7 @@ export class ImplementationTabComponent implements OnInit {
         googleImageAdHeadlineSource(this.asArray(demandGen?.['headlines']), this.asArray(search?.['headlines']), googleBriefEventFacts(brief.eventDetails))
       ),
       descriptions: list('descriptions', [...this.asArray(demandGen?.['descriptions']), ...this.asArray(search?.['descriptions'])]),
-      businessName: this.fittingCreativeCopy(channel, 'businessName', [demandGen?.['business_name']])[0] ?? '',
+      businessName: this.fittingCreativeCopy(channel, 'businessName', googleBriefBusinessNames(demandGen, search))[0] ?? '',
       callToActionText: this.listedCallToAction(channel, demandGen?.['call_to_action']),
     };
   }
@@ -12474,6 +13636,9 @@ export class ImplementationTabComponent implements OnInit {
    * other.
    */
   private replaceCopyArray(target: FormArray, values: string[], maxLength: number, emitEvent: boolean): void {
+    // New lines start unpinned (G11): a pin chosen for the old lines would land on whatever replaced them.
+    if (target === this.headlinesArray) this.googleHeadlinePins.set([]);
+    if (target === this.descriptionsArray) this.googleDescriptionPins.set([]);
     target.clear({ emitEvent: false });
     for (const value of values) {
       // Width bound only, matching the array declaration and the two add handlers. Required-ness
@@ -12603,7 +13768,18 @@ export class ImplementationTabComponent implements OnInit {
       googleSearchPath1: this.googleSearchPath1(),
       googleSearchPath2: this.googleSearchPath2(),
       googleAdditionalSearchAds: this.googleAdditionalSearchAds().map((ad) => this.copySearchAd(ad)),
+      // The first ad's pins, by line, and each keyword's own bid, by keyword (#7469), so a tab switch keeps them.
+      googleHeadlinePins: [...this.googleHeadlinePins()],
+      googleDescriptionPins: [...this.googleDescriptionPins()],
+      googleKeywordBids: { ...this.googleKeywordBids() },
       googleSearchPartners: this.googleSearchPartners(),
+      googleLifetimeBudget: this.googleLifetimeBudget(),
+      googleDisplayOptimizedTargeting: this.googleDisplayOptimizedTargeting(),
+      googleDemandGenChannels: this.googleDemandGenChannels(),
+      googleFrequencyCap: this.googleFrequencyCap(),
+      googleExcludedContentLabels: [...this.googleExcludedContentLabels()],
+      googleTracking: { ...this.googleTracking() },
+      googlePerformanceMaxFinalUrlExpansion: this.googlePerformanceMaxFinalUrlExpansion(),
       googleNegativeKeywordsText: this.googleNegativeKeywordsText(),
       googleNegativeKeywordMatchType: this.googleNegativeKeywordMatchType(),
       googleAudienceSegments: [...this.googleAudienceSegments()],
@@ -12617,6 +13793,7 @@ export class ImplementationTabComponent implements OnInit {
       googleCallExtensions: this.googleCallExtensions().map((c) => ({ ...c })),
       googlePromotions: this.googlePromotions().map((p) => ({ ...p })),
       googlePrices: this.copyGooglePrices(this.googlePrices()),
+      googleLeadForm: this.copyGoogleLeadForm(this.googleLeadForm()),
       // The bidding plan as TYPED, not as resolved: the raw strategy the operator picked, not the
       // channel default standing in for it, and the raw text of each number. A draft gives back
       // the form that was left, and resolving here would make a reopened draft claim a choice
@@ -12734,6 +13911,8 @@ export class ImplementationTabComponent implements OnInit {
         targetingDraft: this.linkedInTargetingDraft(),
         objectiveDraft: this.linkedInObjectiveDraft(),
         deliveryOptions: this.linkedInDeliveryOptions(),
+        locationFacet: this.linkedInLocationFacet(),
+        creativeSelection: this.linkedInCreativeSelection(),
       }),
       // Snapshotted whatever `redditCreativeAvailable()` says — see the draft interface for why a
       // capability must not decide what the draft remembers. A failed upload is kept with its brief
@@ -12754,15 +13933,24 @@ export class ImplementationTabComponent implements OnInit {
         uploadFailedBriefId: this.redditImageUploadFailedBriefId(),
         videoGoal: this.redditVideoGoal(),
         videoPost: this.redditVideoPost(),
+        carouselCards: this.redditCarouselCards(),
         conversionEvent: this.redditConversionEvent(),
         customAudiences: this.redditCustomAudiences(),
         targetingExclusions: this.redditTargetingExclusions(),
         subCountryGeoTargets: this.redditSubCountryGeoTargets(),
+        excludedSubCountryGeoTargets: this.redditExcludedSubCountryGeoTargets(),
+        targetingSearchNames: this.redditTargetingSearchNames(),
+        bidStrategy: this.redditBidStrategy(),
         demographics: this.redditDemographics(),
         editedTargetingLists: this.redditEditedTargetingLists(),
         editedKeywords: this.redditEditedKeywords(),
         editedGeoTargets: this.redditEditedGeoTargets(),
         delivery: this.redditDelivery(),
+        postOptions: this.redditPostOptions(),
+        eventTrackers: this.redditEventTrackers(),
+        negativeKeywords: this.redditNegativeKeywords(),
+        adGroupBudgets: this.redditAdGroupBudgets(),
+        spendCapUsd: this.redditSpendCapUsd(),
         editedVariants: this.redditEditedVariants(),
       }),
       // The variants' videos and the one video upload in flight (#6332), whatever the capability says.
@@ -12821,12 +14009,21 @@ export class ImplementationTabComponent implements OnInit {
     this.redditObjective.set(redditReset.objective);
     this.redditVideoGoal.set(redditReset.videoGoal);
     this.redditVideoPost.set(redditReset.videoPost);
+    this.redditCarouselCards.set(redditReset.carouselCards);
     this.redditConversionEvent.set(redditReset.conversionEvent);
     this.redditCustomAudiences.set(redditReset.customAudiences);
     this.redditTargetingExclusions.set(redditReset.targetingExclusions);
     this.redditSubCountryGeoTargets.set(redditReset.subCountryGeoTargets);
+    this.redditExcludedSubCountryGeoTargets.set(redditReset.excludedSubCountryGeoTargets);
+    this.redditTargetingSearchNames.set(redditReset.targetingSearchNames);
+    this.redditBidStrategy.set(redditReset.bidStrategy);
     this.redditDemographics.set(redditReset.demographics);
     this.redditDelivery.set(redditReset.delivery);
+    this.redditPostOptions.set(redditReset.postOptions);
+    this.redditEventTrackers.set(redditReset.eventTrackers);
+    this.redditNegativeKeywords.set(redditReset.negativeKeywords);
+    this.redditAdGroupBudgets.set(redditReset.adGroupBudgets);
+    this.redditSpendCapUsd.set(redditReset.spendCapUsd);
     this.redditEditedTargetingLists.set(null);
     this.redditEditedKeywords.set(null);
     this.redditEditedGeoTargets.set(null);
@@ -13057,6 +14254,8 @@ export class ImplementationTabComponent implements OnInit {
 
     // A stored brief can lack the list; every reader maps or filters it (#4848).
     this.briefKeywords.set(Array.isArray(brief.keywords) ? brief.keywords : []);
+    // A new brief's keywords start with no bid of their own (G8).
+    this.googleKeywordBids.set({});
     // The brief's suggested negatives seed the create-time editor (#4991), one per line, filtered to
     // what the shared judge accepts and capped at its count, as the Microsoft seed below is filtered:
     // an untouched create must not open held on a suggestion. A draft's own text restores over this.
@@ -13143,6 +14342,23 @@ export class ImplementationTabComponent implements OnInit {
    */
 
   /** Meta: objective, placements, pixel, Instagram/DSA, budget and its mode, image URL; geos and variants until the brief's Meta copy seeds them. */
+  /** The brief the Meta create controls belong to right now: its saved id, and its event for a brief with none yet. */
+  private metaCreateControlsOwnerNow(): { briefId: string; event: string } {
+    const event = this.briefData()?.eventDetails;
+    return { briefId: this.briefPersistence().briefId ?? '', event: event ? `${event.name}|${event.registrationUrl}` : '' };
+  }
+
+  /**
+   * Whether a re-seed is the SAME brief the controls were entered for: the same saved id, or, when they were entered
+   * before the brief had one (a first save, or one refused as another's), the same event.
+   */
+  private metaCreateControlsKept(): boolean {
+    const owner = this.metaCreateControlsOwner;
+    const now = this.metaCreateControlsOwnerNow();
+    if (owner.briefId !== '') return owner.briefId === now.briefId;
+    return owner.event !== '' && owner.event === now.event;
+  }
+
   private resetMetaFields(): void {
     // A draft still waiting for the foundation belongs to the previous brief (#6107).
     this.pendingMetaDraft = null;
@@ -13158,6 +14374,9 @@ export class ImplementationTabComponent implements OnInit {
     this.metaDeviceOs.set(emptyMetaDeviceOsDraft());
     this.metaAdOptions.set({});
     this.metaLeadFormId.set('');
+    // Kept controls are re-bound to the brief as it is now, so a later brief for the same event never inherits them.
+    if (this.metaCreateControlsKept()) this.metaCreateControlsOwner = this.metaCreateControlsOwnerNow();
+    else this.metaCreateControls.set(emptyMetaCreateControlsDraft());
     this.metaBudgetUsd.set(DEFAULT_META_BUDGET_USD);
     this.metaLifetimeBudget.set(false);
     this.metaImageUrl.set('');
@@ -13192,6 +14411,8 @@ export class ImplementationTabComponent implements OnInit {
     this.linkedInTargetingDraft.set(emptyLinkedInTargetingDraft());
     this.linkedInObjectiveDraft.set(emptyLinkedInObjectiveDraft());
     this.linkedInDeliveryOptions.set(emptyLinkedInDeliveryOptionsDraft());
+    this.linkedInLocationFacet.set('locations');
+    this.linkedInCreativeSelection.set(null);
     this.campaignForm.patchValue({
       linkedInAccountId: untracked(() => this.linkedInAccounts())[0]?.accountId ?? '',
       linkedInGeoTargets: [],
@@ -13248,6 +14469,16 @@ export class ImplementationTabComponent implements OnInit {
     this.campaignForm.controls.demandGenDemographics.reset();
     this.campaignForm.controls.displayAdGroupsSplit.reset();
     this.campaignForm.controls.displayAdGroups.clear();
+    // The groups' stored images (#7402) go with them, so a group added for the next brief starts empty rather
+    // than inheriting this brief's images by position.
+    this.googleHeldImages.update((held) => googleHeldImagesWithinDisplayAdGroups(held, 0));
+    // So does an upload aimed at one of them, running or failed, when it was for another brief: its result or error
+    // would land on the next brief's group at the same position. A re-seed of the same brief keeps it, so the draft
+    // restore that follows can resume it.
+    const uploadBriefId = this.googleImageUploadPendingBriefId() || this.googleImageUploadFailedBriefId();
+    if (googleDisplayAdGroupSlotIndex(this.googleImageUploadSlot().split('.')[0]) !== null && uploadBriefId !== (this.briefPersistence().briefId ?? '')) {
+      this.clearGoogleImageUpload();
+    }
     this.campaignForm.controls.displayAudiences.reset();
     this.campaignForm.controls.displayExcludedUserLists.reset();
     this.displayAudiencePickedNames.set(new Map());
@@ -13276,6 +14507,13 @@ export class ImplementationTabComponent implements OnInit {
     this.googleSearchPath2.set('');
     this.googleAdditionalSearchAds.set([]);
     this.googleSearchPartners.set(false);
+    this.googleLifetimeBudget.set(false);
+    this.googleDisplayOptimizedTargeting.set(false);
+    this.googleDemandGenChannels.set(null);
+    this.googleFrequencyCap.set(null);
+    this.googleExcludedContentLabels.set([]);
+    this.googleTracking.set({ ...EMPTY_GOOGLE_TRACKING_DRAFT });
+    this.googlePerformanceMaxFinalUrlExpansion.set(false);
     this.googleNegativeKeywordsText.set('');
     this.googleNegativeKeywordMatchType.set(CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES['google-ads'].defaultMatchType);
     this.googleAudienceSegments.set([]);
@@ -13287,6 +14525,7 @@ export class ImplementationTabComponent implements OnInit {
     this.googleCallExtensions.set([]);
     this.googlePromotions.set([]);
     this.googlePrices.set([]);
+    this.googleLeadForm.set(null);
   }
 
   /** X: the budget, tweet text and locations. */
@@ -13690,7 +14929,7 @@ export class ImplementationTabComponent implements OnInit {
         // so the row adds up what is sent rather than the entered total.
         const split = this.googleChannelSplit();
         const sent = split !== null && split.error === null ? Math.round(split.shares.reduce((sum, share) => sum + share.budgetUsd, 0) * 100) / 100 : daily;
-        channels.push({ platform: 'google-ads', amount: sent, period: 'daily' });
+        channels.push({ platform: 'google-ads', amount: sent, period: this.googleLifetimeBudget() ? 'lifetime' : 'daily' });
       }
       if (this.showLinkedInSection()) {
         channels.push({ platform: 'linkedin-ads', amount: this.linkedInBudgetUsd(), period: this.linkedInLifetimeBudget() ? 'lifetime' : 'daily' });
@@ -13816,8 +15055,8 @@ export class ImplementationTabComponent implements OnInit {
 
   /**
    * Read off {@link googleCreativePayload}, as {@link googleCreativeError} is, so the warnings judge exactly the lines
-   * Create would send. Demand Gen only: the reviewer's rules cover Search and Demand Gen, and its video ad and named ad
-   * groups keep their copy elsewhere.
+   * Create would send. The Demand Gen image ad (its video ad and named ad groups keep their copy elsewhere), and Display
+   * (#7399): the single ad, or each named ad group's ad while split ({@link googleDisplayAdGroupsPayload}).
    */
   private initGoogleCreativeCopyWarnings(): Signal<Partial<Record<GoogleCreativeChannel, GoogleCopyWarning[]>>> {
     return computed(() => {
@@ -13827,6 +15066,29 @@ export class ImplementationTabComponent implements OnInit {
       const eventName = this.campaignForm.getRawValue().eventName ?? '';
       for (const section of this.googleCreativeSections()) {
         const creative = payload[section.groupName];
+        if (section.channel === 'display') {
+          const groups = this.googleDisplayAdGroupsPayload().displayAdGroups;
+          const ads = groups?.map((group) => ({ groupName: group.name, creative: group.creative })) ?? (creative === undefined ? [] : [{ creative }]);
+          const displayField = (control: string): GoogleCreativeSectionField | undefined =>
+            this.displayAdGroupFields.find((field) => field.control === control);
+          const displayWidth = (control: string, fallback: number): number => displayField(control)?.width ?? fallback;
+          const display = googleDisplayCopyWarnings({
+            programType: this.briefData()?.programType,
+            eventName,
+            ads,
+            widths: {
+              headline: displayWidth('headlines', CAMPAIGN_CHAR_LIMITS.searchHeadline),
+              longHeadline: displayWidth('longHeadline', CAMPAIGN_CHAR_LIMITS.searchDescription),
+              description: displayWidth('descriptions', CAMPAIGN_CHAR_LIMITS.searchDescription),
+            },
+            maxCounts: {
+              headline: displayField('headlines')?.max ?? Number.POSITIVE_INFINITY,
+              description: displayField('descriptions')?.max ?? Number.POSITIVE_INFINITY,
+            },
+          });
+          if (display.length > 0) warningsByChannel.display = display;
+          continue;
+        }
         if (section.channel !== 'demand-gen' || section.format !== 'image' || creative === undefined) continue;
         const width = (control: string, fallback: number): number => section.fields.find((field) => field.control === control)?.width ?? fallback;
         const warnings = googleCopyWarnings({
@@ -13973,6 +15235,8 @@ export class ImplementationTabComponent implements OnInit {
           (this.metaCarouselSelected() && this.metaAssetUploadAvailable()) ||
           // And a Reddit video post's video and thumbnail (#6108 row 8), while offered.
           (this.showRedditSection() && this.redditVideoAvailable()) ||
+          // And a Reddit carousel's cards (#7481), once one is started.
+          (this.showRedditSection() && this.redditCarouselSelected()) ||
           // And the Meta variants' video pickers (#6332).
           (this.showMetaSection() && this.metaVideoShown()),
       }),
@@ -14022,12 +15286,11 @@ export class ImplementationTabComponent implements OnInit {
       const briefId = this.briefPersistence().briefId ?? '';
       const heldBySlot = this.googleHeldImages();
       const uploadSlot = this.googleImageUploadSlot();
-      for (const section of this.googleCreativeSections()) {
-        const raw = this.creativeGroup(section.groupName).getRawValue() as Record<string, string | null | undefined>;
-        for (const field of section.fields) {
+      const addSlots = (head: string, fields: readonly GoogleCreativeFieldSpec[], raw: Record<string, string | null | undefined>): void => {
+        for (const field of fields) {
           const shape = field.image;
           if (!shape) continue;
-          const key = `${section.groupName}.${field.control}`;
+          const key = `${head}.${field.control}`;
           const held = heldBySlot[key] ?? [];
           const heldIds = new Set(held.map((image) => image.id));
           const options = library.assets
@@ -14056,7 +15319,22 @@ export class ImplementationTabComponent implements OnInit {
             canAdd,
             uploading: this.googleImageUploadStatus() === 'uploading' && uploadSlot === key,
             error: this.googleImageUploadStatus() === 'error' && uploadSlot === key ? this.googleImageUploadError() : '',
+            shape,
+            cropTargets: [],
           };
+        }
+        // A file that misfits one slot may be cropped into any open slot of the same channel (#7459), or of the
+        // same named Display ad group (#7402).
+        const channelSlots = Object.values(views).filter((view) => view.key.startsWith(`${head}.`));
+        for (const view of channelSlots) view.cropTargets = googleCreativeCropTargets(view.key, channelSlots);
+      };
+      for (const section of this.googleCreativeSections()) {
+        addSlots(section.groupName, section.fields, this.creativeGroup(section.groupName).getRawValue() as Record<string, string | null | undefined>);
+      }
+      // Each named Display ad group's image slots (#7402), the single ad's picker per group.
+      if (this.displayAdGroupsActive()) {
+        for (const [index, group] of this.campaignForm.controls.displayAdGroups.controls.entries()) {
+          addSlots(googleDisplayAdGroupSlotHead(index), this.displayAdGroupFields, group.controls.creative.getRawValue());
         }
       }
       return views;
@@ -14274,7 +15552,7 @@ export class ImplementationTabComponent implements OnInit {
       const payload = this.googleCreativePayload();
       for (const section of this.googleCreativeSections()) {
         for (const field of section.fields) {
-          const message = this.creativeFieldError(section.groupName, field) ?? this.creativeListRuleError(section, field, payload);
+          const message = this.creativeSectionFieldError(section, field, payload);
           if (message !== null) errors[`${section.groupName}.${field.control}`] = message;
         }
       }
@@ -14282,10 +15560,28 @@ export class ImplementationTabComponent implements OnInit {
     });
   }
 
+  /** One field's line in {@link initCreativeFieldErrors}: its format's own judge on the assembled entries first, as Create names it. */
+  private creativeSectionFieldError(
+    section: GoogleCreativeSection,
+    field: GoogleCreativeFieldSpec,
+    payload: Record<string, Record<string, string | GoogleCreativeImageRef[]>>
+  ): string | null {
+    // The Demand Gen video ad: its judge's sentence for this field (googleDemandGenVideoListProblem, over
+    // pasted URLs and held images together), so the field says what the video judge says.
+    if (section.format === 'video') {
+      return googleDemandGenVideoListProblem(field.control, payload[section.groupName]?.[field.control]) ?? this.creativeFieldError(section.groupName, field);
+    }
+    // An image ad's image slot: the shared slot rule on the assembled entries goes first; the textarea's
+    // own errors see only the pasted lines.
+    if (field.image !== undefined) return this.creativeListRuleError(section, field, payload) ?? this.creativeFieldError(section.groupName, field);
+    return this.creativeFieldError(section.groupName, field) ?? this.creativeListRuleError(section, field, payload);
+  }
+
   /**
    * A rule over a creative list that holds Create, said under the field it is about as well as beneath
-   * the sections, or null. Today only Performance Max's short description (#5219), which the
-   * prefilled copy breaks whenever none of the brief's descriptions is 60 wide or less, so it is
+   * the sections, or null. Two rules: an image slot's assembled entries (#7387: a malformed or repeated
+   * pasted URL, or one stored image held twice), and Performance Max's short description (#5219), which
+   * the prefilled copy breaks whenever none of the brief's descriptions is 60 wide or less. Both are
    * shown without waiting for a blur.
    * Read off {@link googleCreativePayload}, as {@link googleCreativeError} is, so the two agree.
    */
@@ -14294,6 +15590,10 @@ export class ImplementationTabComponent implements OnInit {
     field: GoogleCreativeFieldSpec,
     payload: Record<string, Record<string, string | GoogleCreativeImageRef[]>>
   ): string | null {
+    // An image slot judged on its assembled entries, pasted URLs and held stored images together (#7387):
+    // the control validator sees only the textarea, and a restored draft can hold one image twice.
+    // The image ad's slot rule; the Demand Gen video ad never reaches here (creativeSectionFieldError).
+    if (field.image !== undefined) return googleCreativeListEntriesProblem(field, this.asArray(payload[section.groupName]?.[field.control]));
     if (section.channel !== 'performance-max' || field.control !== 'descriptions') return null;
     return googlePerformanceMaxShortDescriptionMissing(payload[section.groupName]?.['descriptions']) ? GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_REFUSAL : null;
   }
@@ -14377,6 +15677,30 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
+   * Display copy Google's editorial policy refuses (#7421, P0-1), named with its field, or null: the single Display ad,
+   * or each named ad group's ad while split, judged by `googleDisplayCopyPolicyProblem`, the mirror of campaign-service's
+   * preflight check (#842). Holds Create, as campaign-service would refuse the create.
+   */
+  private initGoogleDisplayCopyPolicyError(): Signal<string | null> {
+    return computed(() => {
+      void this.campaignFormRevision();
+      const section = this.googleCreativeSections().find((candidate) => candidate.channel === 'display');
+      if (section === undefined) return null;
+      const groups = this.googleDisplayAdGroupsPayload().displayAdGroups;
+      if (groups !== undefined) {
+        for (const group of groups) {
+          const problem = group.creative === undefined ? null : googleDisplayCopyPolicyProblem(group.creative);
+          if (problem !== null) return `Display ad group "${group.name}": ${problem}`;
+        }
+        return null;
+      }
+      const creative = this.googleCreativePayload()[section.groupName] as Parameters<typeof googleDisplayCopyPolicyProblem>[0] | undefined;
+      const problem = creative === undefined ? null : googleDisplayCopyPolicyProblem(creative);
+      return problem === null ? null : `Display ${problem}`;
+    });
+  }
+
+  /**
    * The per-entry checks (range, repeat, overlap, per-day cap) run whenever the section is shown;
    * only the strategy pass needs a resolved channel and strategy. With either unresolved the judge
    * runs under Manual CPC, a strategy that takes schedule adjustments and so skips that pass, and
@@ -14424,8 +15748,51 @@ export class ImplementationTabComponent implements OnInit {
     return computed(() => (this.googleSearchAdsAvailable() ? googleSearchAdPathsRefusal(this.googleSearchPath1(), this.googleSearchPath2()) : null));
   }
 
+  /** The further ads' refusal, then their pins' (#7469) judged on the entries the request sends, as the BFF judges them. */
   private initGoogleAdditionalSearchAdsError(): Signal<string | null> {
-    return computed(() => (this.googleSearchAdsAvailable() ? googleAdditionalSearchAdsRefusal(this.googleAdditionalSearchAds()) : null));
+    return computed(() => {
+      if (!this.googleSearchAdsAvailable()) return null;
+      const ads = this.googleAdditionalSearchAds();
+      return googleAdditionalSearchAdsRefusal(ads) ?? googleAdditionalSearchAdsPinsRefusal(ads.map((ad) => googleAdditionalSearchAdRequest(ad)));
+    });
+  }
+
+  /**
+   * The countdown judged by the shared rule campaign-service applies (`resolveHeadlineCountdown`,
+   * `applyHeadlineCountdown`), against every ad the headline is added to, each as the request sends it: its
+   * headlines and its headline pins, the first ad first. Read through `campaignFormRevision` because the copy
+   * controls are not signals.
+   */
+  private initGoogleCountdownError(): Signal<string | null> {
+    return computed(() => {
+      const request = this.googleCountdownRequest();
+      if (request === null) return null;
+      const disabled = googleCountdownDisabledRefusal(request, this.googleCountdownEnabled() === true);
+      if (disabled !== null) return disabled;
+      void this.campaignFormRevision();
+      const firstHeadlines = this.googleSentCopyLines('headlines');
+      const extraAds = this.googleAdditionalSearchAds().map((ad) => googleAdditionalSearchAdRequest(ad));
+      const ads = [firstHeadlines, ...extraAds.map((ad) => ad.headlines)];
+      const pins = [googleRsaPinsPayload(firstHeadlines, this.googleHeadlinePins()), ...extraAds.map((ad) => ad.headlinePins ?? [])];
+      // Today from a clock that ticks at UTC midnight, so a tab left open overnight re-judges the date, and holds
+      // Create, without an edit, as the BFF would refuse it.
+      const today = new Date(this.googleCountdownClockMs()).toISOString().slice(0, 10);
+      return googleCountdownRefusal(request, today, ads, pins);
+    });
+  }
+
+  /**
+   * The first ad's pins judged by the shared rule campaign-service applies (`resolvePins`), on the lines
+   * the request sends. Read through `campaignFormRevision` because the copy controls are not signals.
+   */
+  private initGoogleRsaPinsError(kind: GoogleRsaPinKind): Signal<string | null> {
+    return computed(() => {
+      if (!this.googleSearchAdsAvailable()) return null;
+      void this.campaignFormRevision();
+      const lines = this.googleSentCopyLines(kind === 'headline' ? 'headlines' : 'descriptions');
+      const pins = kind === 'headline' ? this.googleHeadlinePins() : this.googleDescriptionPins();
+      return googleRsaPinsRefusal(kind, lines, googleRsaPinsPayload(lines, pins));
+    });
   }
 
   /**
@@ -14965,7 +16332,7 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * Why the ad extensions (callouts, sitelinks, structured snippets, calls, promotions and prices) and
+   * Why the ad extensions (callouts, sitelinks, structured snippets, calls, promotions, prices and the lead form) and
    * the Performance Max search themes on this brief are being withheld for want of a capability answer.
    * Search themes ride the same gate ({@link googleSearchThemesAvailable} reads `googleBiddingChannel`),
    * so a restored list is counted here like the extensions, never dropped unannounced.
@@ -15019,6 +16386,7 @@ export class ImplementationTabComponent implements OnInit {
         [this.googleCallExtensions().length, 'call extension', takesExtensions],
         [this.googlePromotions().length, 'promotion', takesExtensions],
         [this.googlePrices().length, 'price extension', takesExtensions],
+        [this.googleLeadForms().length, 'lead form', takesExtensions],
         [this.googleSearchThemes().length, 'search theme', takesSearchThemes],
       ];
       const held = counted.filter(([count, , taken]) => taken && count > 0);
@@ -15258,6 +16626,8 @@ export class ImplementationTabComponent implements OnInit {
         this.linkedInConversionsAvailable() && this.linkedInTrafficManualBidAvailable()
       );
       if (linkedInManual !== null) views['linkedin-ads'] = { ...views['linkedin-ads'], manualDescription: linkedInManual };
+      // Reddit's Manual reads as the CPM or CPV15 bid it makes, while offered (#7562).
+      views['reddit-ads'] = redditBiddingView(views['reddit-ads'], this.biddingContext('reddit-ads'), this.redditManualCpmCpvEnabled());
       return views;
     });
   }
@@ -15553,9 +16923,13 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * The first minimum a non-empty creative fails, as a clause, or null when it meets them all.
+   * The first minimum a non-empty creative fails, as a clause, or null when it meets them all — or,
+   * ahead of the floors, an image slot's assembled entries that campaign-service would refuse (#7387).
+   * That one is here, and not only under the field, because a stored image is not on any control: the
+   * section alert is where a slot holding one picked image twice is said. Copy repeats need no such
+   * line; the control validator sees every line of a copy list and says them under the field.
    *
-   * Four rule kinds, every one of them Google's and none of them tighter: the catalogued `min` on
+   * The minimums are four rule kinds, every one of them Google's and none of them tighter: the catalogued `min` on
    * a list, the `requiredOnce` scalars Google marks required, the either-or pairs no per-field
    * bound can state ({@link GOOGLE_CREATIVE_EITHER_OR_RULES}), and the ceilings Google shares
    * across several image fields ({@link GOOGLE_CREATIVE_SHARED_CAPS}, #4848). campaign-service
@@ -15569,6 +16943,14 @@ export class ImplementationTabComponent implements OnInit {
     // `as const` gives each entry a literal type carrying only the keys that entry happens to set,
     // so `field.min` and `field.requiredOnce` are not readable across the union without this.
     const fields: readonly GoogleCreativeFieldSpec[] = GOOGLE_CREATIVE_FIELD_SPECS[channel];
+    // The shared image-slot check on the assembled entries (#7387), as the BFF judges them, in its own
+    // pass ahead of every cap and floor: Create names it first ({@link googleCreativeEntriesHold}), and
+    // so does the field, so the alert does too.
+    for (const field of fields) {
+      const value = creative[field.control];
+      const imageProblem = field.image !== undefined && Array.isArray(value) ? googleCreativeListEntriesProblem(field, value) : null;
+      if (imageProblem !== null) return `cannot be created: ${imageProblem}`;
+    }
     for (const field of fields) {
       const value = creative[field.control];
       if (field.kind === 'text') {
@@ -15704,8 +17086,8 @@ export class ImplementationTabComponent implements OnInit {
    */
   private initRedditNoAdWarning(): Signal<string | null> {
     return computed(() =>
-      // A video post (#6108 row 8) authors the post, so an ad is created.
-      this.redditVideoPostSelected()
+      // A video post (#6108 row 8) or a carousel (#7481) authors the post, so an ad is created.
+      this.redditVideoPostSelected() || this.redditCarouselSelected()
         ? null
         : redditNoAdWarning({
             showRedditSection: this.showRedditSection(),
@@ -15806,6 +17188,8 @@ export class ImplementationTabComponent implements OnInit {
    */
   private googleTargetingPayload(): Partial<CampaignCreateRequest> {
     const payload: Partial<CampaignCreateRequest> = {};
+    // The total budget (#7574), only while it can be sent; the BFF sends it as `googleAdsConfig.lifetimeBudget`.
+    if (this.googleTotalBudgetInEffect()) payload.googleLifetimeBudget = true;
     const schedules = this.googleAdSchedules();
     if (this.googleAdSchedulesAvailable() && schedules.length > 0) payload.adSchedules = schedules.map((s) => ({ ...s }));
     const devices = this.googleDeviceBidModifiersSent();
@@ -15824,6 +17208,26 @@ export class ImplementationTabComponent implements OnInit {
     // Display placement exclusions (#462), one per non-blank line, trimmed; repeats are left for upstream to fold.
     const placements = this.googlePlacementLines(this.campaignForm.controls.googleExcludedPlacements.value);
     if (this.googleExcludedPlacementsAvailable() && placements.length > 0) payload.excludedPlacements = placements;
+    // Display optimized targeting and Performance Max final URL expansion (#7421): only `true`, only on their own channel.
+    Object.assign(
+      payload,
+      googleChannelSettingsFields(this.googleBiddingChannel(), {
+        displayOptimizedTargeting: this.googleDisplayOptimizedTargeting(),
+        performanceMaxFinalUrlExpansion: this.googlePerformanceMaxFinalUrlExpansion(),
+      })
+    );
+    // The Demand Gen channels (#7591), only while the input shows; the BFF sends them as `googleAdsConfig.demandGenChannels`.
+    const demandGenChannels = this.googleDemandGenChannels();
+    if (this.googleDemandGenChannelsAvailable() && demandGenChannels !== null) payload.googleDemandGenChannels = [...demandGenChannels];
+    // The Display frequency cap (#7531), only while the input shows; the BFF sends it as `googleAdsConfig.frequencyCap`.
+    const frequencyCap = this.googleFrequencyCap();
+    if (this.googleFrequencyCapAvailable() && frequencyCap !== null) payload.googleFrequencyCap = { ...frequencyCap };
+    // Content exclusions (#7592), only while the boxes show; the BFF sends them as `googleAdsConfig.excludedContentLabels`.
+    const contentLabels = this.googleExcludedContentLabels();
+    if (this.googleContentSuitabilityAvailable() && contentLabels.length > 0) payload.googleExcludedContentLabels = [...contentLabels];
+    // Advanced tracking (#7571), only while the inputs show; the BFF sends it as googleAdsConfig's tracking fields.
+    const tracking = googleTrackingFromDraft(this.googleTracking());
+    if (this.googleTrackingAvailable() && tracking !== null) payload.googleTracking = tracking;
     return payload;
   }
 
@@ -15839,16 +17243,42 @@ export class ImplementationTabComponent implements OnInit {
     if (this.googleSearchPath1().trim() !== '') payload.path1 = this.googleSearchPath1();
     if (this.googleSearchPath2().trim() !== '') payload.path2 = this.googleSearchPath2();
     const ads = this.googleAdditionalSearchAds();
-    if (ads.length > 0) payload.additionalSearchAds = ads.map((ad) => this.copySearchAd(ad));
+    // Each further ad with its own pins (#7469), when a line of it is pinned.
+    if (ads.length > 0) payload.additionalSearchAds = ads.map((ad) => googleAdditionalSearchAdRequest(ad));
     // Only `true`: absent means Google Search only upstream, as every create before the toggle.
     if (this.googleSearchPartners()) payload.searchPartners = true;
     const negatives = googleCreateNegativeKeywords(this.googleNegativeKeywordsText(), this.googleNegativeKeywordMatchType());
     if (negatives.length > 0) payload.negativeKeywords = negatives;
+    // The first ad's pins (G11), each list only when a line is pinned.
+    const headlinePins = googleRsaPinsPayload(this.googleSentCopyLines('headlines'), this.googleHeadlinePins());
+    if (headlinePins.length > 0) payload.headlinePins = headlinePins;
+    const descriptionPins = googleRsaPinsPayload(this.googleSentCopyLines('descriptions'), this.googleDescriptionPins());
+    if (descriptionPins.length > 0) payload.descriptionPins = descriptionPins;
+    // The countdown headline (G12), only while the toggle is on.
+    const countdown = this.googleCountdownRequest();
+    if (countdown !== null) payload.headlineCountdown = countdown;
     return payload;
   }
 
+  /**
+   * The first ad's lines as `buildCreateRequest` sends them, kept at their indexes so each still lines up
+   * with the pin beside it: a line the request drops (blank under `trim`, such as one made only of U+FEFF)
+   * is blanked here, so it is neither pinned nor judged by the pin check.
+   */
+  private googleSentCopyLines(field: 'headlines' | 'descriptions'): string[] {
+    return (this.campaignForm.getRawValue()[field] as string[]).map((line) => (line.trim() === '' ? '' : line));
+  }
+
   private copySearchAd(ad: CampaignSearchAd): CampaignSearchAd {
-    return { headlines: [...ad.headlines], descriptions: [...ad.descriptions], path1: ad.path1 ?? '', path2: ad.path2 ?? '' };
+    return {
+      headlines: [...ad.headlines],
+      descriptions: [...ad.descriptions],
+      path1: ad.path1 ?? '',
+      path2: ad.path2 ?? '',
+      // Each line's pin (#7469), copied with its lines; absent stays absent, as on a draft saved before pins.
+      ...(ad.headlinePinFields ? { headlinePinFields: [...ad.headlinePinFields] } : {}),
+      ...(ad.descriptionPinFields ? { descriptionPinFields: [...ad.descriptionPinFields] } : {}),
+    };
   }
 
   /** Whether the dispatched Google channel (`googleBiddingChannel`, null off the campaign-service road) is in `channels`. */
@@ -16018,8 +17448,8 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * The call, promotion and price extensions as the request carries them, each key omitted when its
-   * list is empty.
+   * The call, promotion and price extensions and the lead form (#7420) as the request carries them, each
+   * key omitted when its list is empty.
    *
    * Withholding and omit-when-empty are {@link googleCalloutsPayload}'s; the gate is
    * {@link googleAssetExtensionsAvailable}, Search alone. Every entry is COPIED, and a price table's rows with it — the rows are an array inside the entry, as a
@@ -16030,10 +17460,13 @@ export class ImplementationTabComponent implements OnInit {
     const calls = this.googleCallExtensions();
     const promotions = this.googlePromotions();
     const prices = this.googlePrices();
+    const leadForm = this.googleLeadForm();
     return {
       ...(calls.length > 0 ? { callExtensions: calls.map((c) => ({ ...c })) } : {}),
       ...(promotions.length > 0 ? { promotions: promotions.map((p) => ({ ...p })) } : {}),
       ...(prices.length > 0 ? { prices: this.copyGooglePrices(prices) } : {}),
+      // Normalised as upstream judges it: trimmed, blank optional fields omitted (#7420).
+      ...(leadForm ? { leadForms: [normalizeGoogleLeadForm(leadForm)] } : {}),
     };
   }
 
@@ -16155,6 +17588,11 @@ export class ImplementationTabComponent implements OnInit {
     return parts.join(' · ');
   }
 
+  /** The lead form copied with its question list, so the draft never shares an array with the tab. */
+  private copyGoogleLeadForm(form: CampaignGoogleLeadForm | null): CampaignGoogleLeadForm | null {
+    return form ? { ...form, fields: [...form.fields] } : null;
+  }
+
   /** Price tables copied with their rows, so no list shares a row array with another. */
   private copyGooglePrices(prices: readonly CampaignPriceExtension[]): CampaignPriceExtension[] {
     return prices.map((price) => ({ ...price, offerings: price.offerings.map((row) => ({ ...row })) }));
@@ -16214,17 +17652,25 @@ export class ImplementationTabComponent implements OnInit {
     return this.buildCreativeGroupFrom(GOOGLE_CREATIVE_FIELD_SPECS[channel]);
   }
 
-  /** {@link buildCreativeGroup} for any creative catalogue — the Demand Gen video ad's included (#5226). */
-  private buildCreativeGroupFrom(fields: readonly GoogleCreativeFieldSpec[]): FormGroup<Record<string, FormControl<string>>> {
+  /**
+   * {@link buildCreativeGroup} for any creative catalogue — the Demand Gen video ad's included (#5226).
+   * `format` sets the order of the list checks ({@link creativeListBounds}): the image ad's, or the video ad's.
+   */
+  private buildCreativeGroupFrom(
+    fields: readonly GoogleCreativeFieldSpec[],
+    format: GoogleDemandGenAdFormat = 'image'
+  ): FormGroup<Record<string, FormControl<string>>> {
     const controls: Record<string, FormControl<string>> = {};
     for (const field of fields) {
-      controls[field.control] = this.fb.nonNullable.control('', this.creativeFieldValidators(field));
+      controls[field.control] = this.fb.nonNullable.control('', this.creativeFieldValidators(field, format));
     }
     return new FormGroup(controls);
   }
 
   /**
-   * The bounds a creative field is validated against — `max` and `width`, never `min`.
+   * The bounds a creative field is validated against — `max`, `width` and the shared entries rule
+   * (repeats, pasted image URLs), never `min`, in the order `format`'s judge reports them
+   * ({@link creativeListBounds}).
    *
    * `min` is deliberately absent, and so is `requiredOnce`. campaign-service ACCEPTS a channel with
    * no creative at all, and a validator carrying either one would refuse a create that upstream
@@ -16238,12 +17684,12 @@ export class ImplementationTabComponent implements OnInit {
    * refuses only what Google would have refused anyway — after the campaign already exists, which
    * is the expensive place to find out.
    */
-  private creativeFieldValidators(field: GoogleCreativeFieldSpec): ValidatorFn[] {
+  private creativeFieldValidators(field: GoogleCreativeFieldSpec, format: GoogleDemandGenAdFormat): ValidatorFn[] {
     if (field.kind === 'text') {
       const bounds = field.width === undefined ? [] : [this.creativeTextBounds(field.control, field.width)];
       return field.options === undefined ? bounds : [...bounds, this.creativeOptionBound(field)];
     }
-    return [this.creativeListBounds(field)];
+    return [this.creativeListBounds(field, format)];
   }
 
   /**
@@ -16299,6 +17745,9 @@ export class ImplementationTabComponent implements OnInit {
     // draft), the select cannot display it, and without the line Create would be held unexplained.
     const option = control?.errors?.['creativeOption'] as { message: string } | undefined;
     if (option !== undefined) return option.message;
+    // Shown untouched too: a restored draft or seeded copy can carry the repeat (#7376, #7377).
+    const entry = control?.errors?.['creativeListEntry'] as { message: string } | undefined;
+    if (entry !== undefined) return entry.message;
     if (!control?.touched) return null;
     const errors = control.errors;
     if (!errors) return null;
@@ -16362,10 +17811,26 @@ export class ImplementationTabComponent implements OnInit {
    * Per-line bounds for a list field, which `Validators.maxLength` cannot express: the control
    * holds one multi-line string, so its own length is the sum of every entry plus the newlines,
    * and bounding that would refuse five short headlines for being long together.
+   *
+   * Plus the shared entries rule (#7376, #7377): a repeated line, or a malformed or repeated pasted
+   * image URL. The order is the one the format's judge reports, so the field says what Create names.
+   * On an image ad the entries rule comes first, as {@link googleCreativeEntriesHold} names it ahead of
+   * everything. On the Demand Gen video ad the field takes its judge's own sentence
+   * (`googleDemandGenVideoListProblem`: the count, then each line's width before its repeat, on the
+   * judge's normalised lines), so the two cannot order or count differently.
    */
-  private creativeListBounds(field: GoogleCreativeFieldSpec): ValidatorFn {
+  private creativeListBounds(field: GoogleCreativeFieldSpec, format: GoogleDemandGenAdFormat): ValidatorFn {
     return (control: AbstractControl): ValidationErrors | null => {
       const lines = this.splitCreativeLines(control.value as string);
+      // The video ad: its judge's own sentence for the field, on the lines it normalises the same way.
+      // Nothing else: the raw lines keep what Go's trim drops (a lone U+0085), so a raw count or width
+      // here could refuse an ad the judge and the BFF accept.
+      if (format === 'video') {
+        const video = googleDemandGenVideoListProblem(field.control, lines);
+        return video === null ? null : { creativeListEntry: { message: video } };
+      }
+      const problem = googleCreativeListEntriesProblem(field, lines);
+      if (problem !== null) return { creativeListEntry: { message: problem } };
       if (field.max !== undefined && lines.length > field.max) {
         return { creativeListMax: { label: field.label, max: field.max, actual: lines.length } };
       }
@@ -16402,8 +17867,8 @@ export class ImplementationTabComponent implements OnInit {
 
   /**
    * One creative's wire object from its raw text, or `null` when every field trims to nothing. `slots`
-   * names the group whose stored images ride in its image slots; `null` for a named Demand Gen ad
-   * group (#5226), which takes pasted URLs only.
+   * names the slot head whose stored images ride in its image slots (a named Display ad group's is
+   * `displayAdGroups[i]`, #7402); `null` for a named Demand Gen ad group (#5226), which takes pasted URLs only.
    */
   private creativeFrom(
     fields: readonly GoogleCreativeFieldSpec[],
@@ -16452,11 +17917,15 @@ export class ImplementationTabComponent implements OnInit {
   private googleCreativeGroupsInReach(): Set<string> {
     const split = this.campaignForm.controls.demandGenAdGroupsSplit.value;
     const displaySplit = this.campaignForm.controls.displayAdGroupsSplit.value;
-    return new Set(
-      this.googleCreativeChannelsInReach()
-        .filter((channel) => !(split && channel === 'demand-gen') && !(displaySplit && channel === 'display'))
-        .map((channel) => this.googleCreativeGroupFor(channel).groupName)
-    );
+    const channels = this.googleCreativeChannelsInReach();
+    const groups = channels
+      .filter((channel) => !(split && channel === 'demand-gen') && !(displaySplit && channel === 'display'))
+      .map((channel) => this.googleCreativeGroupFor(channel).groupName);
+    // Each named Display ad group's slots (#7402) in place of the single ad's while the split is on.
+    if (displaySplit && channels.includes('display')) {
+      groups.push(...this.campaignForm.controls.displayAdGroups.controls.map((_, index) => googleDisplayAdGroupSlotHead(index)));
+    }
+    return new Set(groups);
   }
 
   /**
@@ -16545,6 +18014,20 @@ export class ImplementationTabComponent implements OnInit {
     if (creative !== undefined && format === 'video') first.videoCreative = creative as GoogleDemandGenAd['videoCreative'];
     else if (creative !== undefined) first.creative = creative as GoogleDemandGenAd['creative'];
     return { demandGenAds: [first, ...extra.map((ad) => this.demandGenAdEntry(ad.controls.name.value, ad))] };
+  }
+
+  /**
+   * The refusal the BFF's `googleCreativeEntriesRefusal` would make on what this create sends, or null
+   * (#7376, #7377): each ticked channel judged on the single creatives, several Demand Gen ads and the
+   * named Demand Gen and Display ad groups, pasted URLs and held stored images together.
+   */
+  private googleCreativeEntriesHold(): string | null {
+    const body = { ...this.googleCreativeWirePayload(), ...this.googleDemandGenAdGroupsPayload(), ...this.googleDisplayAdGroupsPayload() };
+    for (const channel of this.selectedGoogleChannels()) {
+      const refusal = googleCreativeEntriesRefusal(body, channel);
+      if (refusal !== null) return refusal.message;
+    }
+    return null;
   }
 
   /** {@link googleCreativePayload} as the request carries it: with several Demand Gen ads, `demandGenAds` replaces the single ad. */
@@ -17176,14 +18659,15 @@ export class ImplementationTabComponent implements OnInit {
   /**
    * The named Display ad groups as the create sends them (#475), or `{}` while the split is not active,
    * so a create without it is byte-identical. Each group sends its name and its ad, built as the sections'
-   * creatives are, with pasted URLs only; an ad that empties out is omitted, which the judge refuses. Each
+   * creatives are, its stored images (#7402) after its pasted URLs; an ad that empties out is omitted, which the judge refuses. Each
    * group's picked audience lists (#5262) follow, a list only when it holds any.
    */
   private googleDisplayAdGroupsPayload(): { displayAdGroups?: GoogleDisplayAdGroup[] } {
     if (!this.displayAdGroupsActive()) return {};
-    const groups = this.campaignForm.controls.displayAdGroups.controls.map((group): GoogleDisplayAdGroup => {
+    const groups = this.campaignForm.controls.displayAdGroups.controls.map((group, index): GoogleDisplayAdGroup => {
       const name = group.controls.name.value.trim();
-      const creative = this.creativeFrom(this.displayAdGroupFields, group.controls.creative.getRawValue(), null);
+      // The group's stored images (#7402) ride in its image slots after its pasted URLs, as the single ad's do.
+      const creative = this.creativeFrom(this.displayAdGroupFields, group.controls.creative.getRawValue(), googleDisplayAdGroupSlotHead(index));
       // The group's picked audiences (#5262) after its ad, each list only when it holds any.
       const audiences = this.displayAudienceListsFrom(group.controls.audiences.controls);
       return creative === null ? { name, ...audiences } : { name, creative: creative as GoogleDisplayAdGroup['creative'], ...audiences };
@@ -17223,8 +18707,13 @@ export class ImplementationTabComponent implements OnInit {
         if (!held && !typed(this.creativeGroup('displayCreative').getRawValue())) return '';
         return 'The single Display ad is kept but not sent while the campaign is split into ad groups. Turn the split off to send it instead.';
       }
+      const heldImages = this.googleHeldImages();
       const groups = this.campaignForm.controls.displayAdGroups.controls.filter(
-        (group) => group.controls.name.value.trim() !== '' || typed(group.controls.creative.getRawValue())
+        (group, index) =>
+          group.controls.name.value.trim() !== '' ||
+          typed(group.controls.creative.getRawValue()) ||
+          // A group's stored images (#7402) are kept and not sent too.
+          Object.entries(heldImages).some(([key, images]) => key.startsWith(`${googleDisplayAdGroupSlotHead(index)}.`) && images.length > 0)
       );
       if (groups.length === 0) return '';
       const subject = groups.length === 1 ? 'ad group you entered is' : 'ad groups you entered are';
@@ -17597,7 +19086,7 @@ export class ImplementationTabComponent implements OnInit {
       name: this.fb.nonNullable.control(typeof saved?.name === 'string' ? saved.name : ''),
       format: this.fb.nonNullable.control<GoogleDemandGenAdFormat>(saved?.format === 'video' ? 'video' : 'image'),
       creative: this.buildCreativeGroup('demand-gen'),
-      videoCreative: this.buildCreativeGroupFrom(GOOGLE_DEMAND_GEN_VIDEO_CREATIVE_FIELD_SPECS),
+      videoCreative: this.buildCreativeGroupFrom(GOOGLE_DEMAND_GEN_VIDEO_CREATIVE_FIELD_SPECS, 'video'),
     };
     // Field by field, as `restoreGoogleCreatives` replays a draft: persisted JSON can name a field
     // the catalogue no longer has.
@@ -17705,14 +19194,23 @@ export class ImplementationTabComponent implements OnInit {
     switch (platform) {
       case 'meta-ads':
         return { objective: this.metaObjective(), dailyBudget: this.metaLifetimeBudget() ? null : this.metaBudgetUsd() };
+      // A manual CPM or CPV15 bid with per-ad-group budgets, while offered (#7562); otherwise the max CPC on Traffic.
       case 'reddit-ads':
-        return { objective: this.redditObjective() };
+        return redditManualBidContext({
+          objective: this.redditObjective(),
+          videoGoal: this.redditVideoGoalPayload().videoGoal ?? null,
+          adGroupBudgets: redditAdGroupBudgetsField(this.redditAdGroupBudgets(), this.redditAdGroupBudgetsContext()).adGroupBudgets !== undefined,
+          enabled: this.redditManualCpmCpvEnabled(),
+        });
       // X's manual bid may not exceed the daily budget (`twitterBidPlan`).
       case 'twitter-ads':
         return { dailyBudget: this.twitterBudgetAmount() };
-      // A lead gen create optimises for leads with automatic bidding only (campaign-service#664).
-      case 'linkedin-ads':
-        return this.linkedInLeadGenSelected() ? { manualRefusal: 'Lead generation campaigns take automatic bidding only. Choose Automatic.' } : {};
+      // A lead gen create optimises for leads, and an Engagement create for engagement clicks, with automatic bidding only
+      // (campaign-service#664, #836).
+      case 'linkedin-ads': {
+        const manualRefusal = linkedInObjectiveManualBidRefusal(this.linkedInObjectiveDraft().objective);
+        return manualRefusal === null ? {} : { manualRefusal };
+      }
       default:
         return {};
     }

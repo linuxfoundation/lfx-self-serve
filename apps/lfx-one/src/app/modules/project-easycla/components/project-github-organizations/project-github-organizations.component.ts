@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, Signal, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, linkedSignal, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup } from '@angular/forms';
 import { environment } from '@environments/environment';
@@ -49,6 +49,10 @@ export class ProjectGithubOrganizationsComponent {
   private readonly selectedName = signal('');
 
   protected readonly state: Signal<ProjectGithubOrganizationsState> = this.initState();
+  protected readonly listRevision = linkedSignal<ProjectGithubOrganizationsState, number>({
+    source: this.state,
+    computation: (_state, previous) => (previous?.value ?? 0) + 1,
+  });
   protected readonly rows = computed((): ProjectGithubOrganizationRow[] => this.initRows());
   protected readonly canAdd = computed((): boolean => this.initCanAdd());
   protected readonly selected = computed((): ProjectGithubOrganizationRow | null => this.initSelected());

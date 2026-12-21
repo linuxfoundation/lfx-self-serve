@@ -8,6 +8,9 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { By } from '@angular/platform-browser';
 import {
   CAMPAIGN_BUDGET_BLOCKED_AD_SET_REASON,
+  CAMPAIGN_BUDGET_BLOCKED_OTHER_CHANGE_REASON,
+  LINKEDIN_SCHEDULE_UPDATE_ADOPTED_REASON,
+  LINKEDIN_SCHEDULE_UPDATE_CS_DISABLED_MESSAGE,
   CAMPAIGN_BID_CONFLICT_MESSAGE,
   CAMPAIGN_BID_OUTCOME_UNCONFIRMED,
   CAMPAIGN_BID_UNAVAILABLE_PLATFORM_REASON,
@@ -22,6 +25,7 @@ import {
   CAMPAIGN_RESUME_REFUSED_CODE,
   CAMPAIGN_TOGGLE_FAILURE_MESSAGES,
   CAMPAIGN_TOGGLE_UNCONFIRMED_MESSAGES,
+  LINKEDIN_TARGETING_UPDATE_CONFLICT_MESSAGE,
   META_AD_SET_BLOCKED_STALE_REASON,
   META_AD_SET_CONFLICT_MESSAGE,
   META_AD_SET_DELIBERATE_PAUSE_ADVICE,
@@ -38,6 +42,7 @@ import {
   campaignResumeRefusedAdoptedMessage,
   campaignResumeRefusedMessage,
 } from '@lfx-one/shared/constants';
+import { REDDIT_TARGETING_UPDATE_CONFLICT_MESSAGE } from '@lfx-one/shared/constants/campaign-reddit-targeting-update.constants';
 import {
   BriefMetrics,
   BriefMetricsActionItem,
@@ -50,6 +55,7 @@ import {
   CampaignServiceMetaAdSets,
   CampaignServiceSettingsReadback,
   CampaignStatusUpdateResult,
+  RedditEntityPanelRequest,
 } from '@lfx-one/shared/interfaces';
 import { CampaignKeywordTargetingService } from '@services/campaign-keyword-targeting.service';
 import { CampaignNegativeKeywordsService } from '@services/campaign-negative-keywords.service';
@@ -59,6 +65,9 @@ import { NEVER, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CampaignBidFormComponent } from '../campaign-bid-form/campaign-bid-form.component';
+import { LinkedInEndDateFormComponent } from '../linkedin-end-date-form/linkedin-end-date-form.component';
+import { LinkedInTargetingUpdateFormComponent } from '../linkedin-targeting-update-form/linkedin-targeting-update-form.component';
+import { RedditTargetingUpdateFormComponent } from '../reddit-targeting-update-form/reddit-targeting-update-form.component';
 import { CampaignSettingsDrawerComponent } from '../campaign-settings-drawer/campaign-settings-drawer.component';
 import { CampaignBudgetFormComponent } from '../campaign-budget-form/campaign-budget-form.component';
 import { CampaignKeywordTargetingPanelComponent } from '../campaign-keyword-targeting-panel/campaign-keyword-targeting-panel.component';
@@ -66,8 +75,10 @@ import { CampaignLiveMetricsComponent } from '../campaign-live-metrics/campaign-
 import { CampaignNegativeKeywordsFormComponent } from '../campaign-negative-keywords-form/campaign-negative-keywords-form.component';
 import { MetaAdSetsPanelComponent } from '../meta-ad-sets-panel/meta-ad-sets-panel.component';
 import { MicrosoftKeywordsTableComponent } from '../microsoft-keywords-table/microsoft-keywords-table.component';
+import { RedditEntitiesPanelComponent } from '../reddit-entities-panel/reddit-entities-panel.component';
 import { RedditKeywordsTableComponent } from '../reddit-keywords-table/reddit-keywords-table.component';
 import { OptimizationTabComponent } from './optimization-tab.component';
+import { OptimizationWriteStateService } from './optimization-write-state.service';
 
 /**
  * Pause/resume from the Optimize tab (LFXV2-3224).
@@ -118,6 +129,18 @@ describe('OptimizationTabComponent — pause/resume (LFXV2-3224)', () => {
           provide: CampaignService,
           useValue: {
             updateCampaignStatus,
+            // A LinkedIn row with a bid reads its live bid currency (#7397).
+            getCampaignSettings: vi.fn().mockReturnValue(
+              of({
+                campaign_id: 'c-1',
+                platform_campaign_id: '612',
+                platform: 'linkedin-ads',
+                read_at: '',
+                fields: [{ field: 'unit_cost_currency', upstream: 'EUR', comparison: 'unknown' }],
+                diverged_count: 0,
+                unknown_count: 0,
+              })
+            ),
             // The tab loads its own monitor data on init; stub the reads it makes so the
             // component constructs without reaching the network.
             getMonitorData: vi.fn().mockReturnValue(of(null)),
@@ -172,7 +195,7 @@ describe('OptimizationTabComponent — pause/resume (LFXV2-3224)', () => {
    */
   it('shows the recorded bidding read-only, and nothing when none is recorded', () => {
     render([
-      doc({ id: 'c-1', platform: 'linkedin-ads', bidding_strategy: 'manual', max_cpc_bid: 2.5 }),
+      doc({ id: 'c-1', platform: 'linkedin-ads', platform_campaign_id: '612', bidding_strategy: 'manual', max_cpc_bid: 2.5 }),
       doc({ id: 'c-2', platform: 'meta-ads', bidding_strategy: 'automatic' }),
       doc({ id: 'c-3', platform: 'reddit-ads' }),
       doc({ id: 'c-4', platform: 'meta-ads', bidding_strategy: 'Manual' }),
@@ -180,7 +203,8 @@ describe('OptimizationTabComponent — pause/resume (LFXV2-3224)', () => {
 
     const bidding = (id: string): string | null =>
       (fixture.nativeElement.querySelector(`[data-testid="optimization-campaign-bidding-${id}"]`) as HTMLElement | null)?.textContent?.trim() ?? null;
-    expect(bidding('c-1')).toBe('Bidding: manual · max CPC bid 2.5 USD');
+    // LinkedIn's bid is labelled with the currency its live settings report (#7397).
+    expect(bidding('c-1')).toBe('Bidding: manual · max CPC bid 2.5 EUR');
     expect(bidding('c-2')).toBe('Bidding: automatic');
     expect(bidding('c-3')).toBeNull();
     expect(bidding('c-4')).toBeNull();
@@ -2670,6 +2694,39 @@ describe('OptimizationTabComponent — keyword action outcome states', () => {
     expect(text, 'the single unconfirmed row was not reported as one').toMatch(/\b1 keyword\b|\bkeyword\b/);
   });
 
+  it("holds a Google campaign's Add keywords while its keyword pause or removal runs, past a tab switch, and releases it on each settle (G28)", () => {
+    const campaignService = TestBed.inject(CampaignService) as unknown as {
+      executeKeywordActions: ReturnType<typeof vi.fn>;
+    };
+    const single = new Subject<{ results: { success: boolean; message: string }[] }>();
+    const bulk = new Subject<{ results: { success: boolean; message: string }[] }>();
+    campaignService.executeKeywordActions = vi.fn().mockReturnValueOnce(single.asObservable()).mockReturnValueOnce(bulk.asObservable());
+
+    const component = fixture.componentInstance as unknown as {
+      executeKeywordAction(kw: unknown, action: string): void;
+      bulkKeywordAction(keywords: unknown[], action: string): void;
+    };
+    const running = TestBed.inject(CampaignKeywordTargetingService).googleKeywordActionsRunning;
+    component.executeKeywordAction({ campaignId: 'g-1', adGroupId: 'ag1', criterionId: 'cr1' }, 'pause');
+    component.bulkKeywordAction(
+      [
+        { campaignId: 'g-1', adGroupId: 'ag1', criterionId: 'cr2' },
+        { campaignId: 'g-2', adGroupId: 'ag2', criterionId: 'cr3' },
+      ],
+      'pause'
+    );
+    expect(running()).toEqual({ 'g-1': 2, 'g-2': 1 });
+    // A tab switch destroys the Optimize tab; the requests carry on (`take(1)`) and so does the hold.
+    fixture.destroy();
+    expect(running()).toEqual({ 'g-1': 2, 'g-2': 1 });
+
+    single.next({ results: [{ success: true, message: 'Paused.' }] });
+    expect(running()).toEqual({ 'g-1': 1, 'g-2': 1 });
+
+    bulk.error({ status: 0, message: 'Http failure response' });
+    expect(running()).toEqual({});
+  });
+
   it('completes a keyword REMOVE the operator navigated away from, and says so', () => {
     // Copilot: this component renders inside `@case ('optimization')`, so a tab switch DESTROYS
     // it. Bound to `takeUntilDestroyed`, the XHR was aborted mid-flight -- an irreversible REMOVE
@@ -3691,6 +3748,9 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
   let fixture: ComponentFixture<OptimizationTabComponent>;
   let updateCampaignBid: ReturnType<typeof vi.fn>;
   let updateCampaignBudget: ReturnType<typeof vi.fn>;
+  let updateCampaignTargeting: ReturnType<typeof vi.fn>;
+  let updateRedditCampaignTargeting: ReturnType<typeof vi.fn>;
+  let updateCampaignSchedule: ReturnType<typeof vi.fn>;
   let executeKeywordActions: ReturnType<typeof vi.fn>;
   let messageAdd: ReturnType<typeof vi.fn>;
 
@@ -3724,6 +3784,9 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
       .fn()
       .mockReturnValue(of({ platform: 'microsoft-ads', campaignId: 'c-1', budget: 10, budgetType: 'daily', etag: '"5"', serviceStatus: 'created' }));
     executeKeywordActions = vi.fn().mockReturnValue(of({ success: true, total: 1, succeeded: 1, failed: 0, results: [] }));
+    updateCampaignTargeting = vi.fn().mockReturnValue(of({ campaignId: 'c-1', etag: '"4"', serviceStatus: 'created' }));
+    updateRedditCampaignTargeting = vi.fn().mockReturnValue(of({ campaignId: 'c-1', etag: '"4"', serviceStatus: 'created' }));
+    updateCampaignSchedule = vi.fn().mockReturnValue(of({ campaignId: 'c-1', endDate: '2099-03-31', etag: '"4"', serviceStatus: 'created' }));
     messageAdd = vi.fn();
 
     await TestBed.configureTestingModule({
@@ -3738,6 +3801,24 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
           useValue: {
             updateCampaignBid,
             updateCampaignBudget,
+            updateCampaignTargeting,
+            updateRedditCampaignTargeting,
+            getRedditCampaignTargeting: vi.fn().mockReturnValue(new Subject()),
+            updateCampaignSchedule,
+            getCampaignTargeting: vi.fn().mockReturnValue(
+              of({
+                campaign_id: 'c-1',
+                platform_campaign_id: '1',
+                version: 3,
+                etag: '"3"',
+                geo_targets: ['urn:li:geo:103644278'],
+                location_facet: 'locations',
+                targeting: { include: [{ skills: ['urn:li:skill:17'] }] },
+                editable: true,
+              })
+            ),
+            getLinkedInAudiences: vi.fn().mockReturnValue(of({ accountId: '1', audiences: [] })),
+            searchLinkedInGeoTargets: vi.fn(),
             updateCampaignStatus: vi.fn().mockReturnValue(of(null)),
             addNegativeKeywords: vi.fn(),
             getCampaignSettings: vi
@@ -3974,6 +4055,383 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
 
     expect((q('optimization-campaign-bid-edit-c-1') as HTMLButtonElement).disabled).toBe(true);
     expect(q('optimization-campaign-bid-unavailable-c-1')!.textContent).toContain('not been created');
+  });
+
+  /** #7404: LinkedIn rows replace their targeting; the rules are table-tested in campaign-linkedin-targeting-update.utils.spec.ts. */
+  it('offers Change targeting on LinkedIn rows only while the deployment sends custom targeting', () => {
+    render([doc({ platform: 'linkedin-ads' }), doc({ id: 'c-2', platform: 'reddit-ads' })]);
+    expect(q('optimization-campaign-li-targeting-edit-c-1')).toBeNull();
+
+    fixture.componentRef.setInput('linkedInTargetingEnabled', true);
+    fixture.detectChanges();
+
+    expect((q('optimization-campaign-li-targeting-edit-c-1') as HTMLButtonElement).disabled).toBe(false);
+    expect(q('optimization-campaign-li-targeting-edit-c-2')).toBeNull();
+  });
+
+  it('sends the whole targeting with the ETag of the read the panel opened on, then uses the FRESH etag for the next write on the row', () => {
+    fixture.componentRef.setInput('linkedInTargetingEnabled', true);
+    render([doc({ platform: 'linkedin-ads' })]);
+    (q('optimization-campaign-li-targeting-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const form = fixture.debugElement.query(By.directive(LinkedInTargetingUpdateFormComponent)).componentInstance as LinkedInTargetingUpdateFormComponent;
+    form.submitTargeting.emit({
+      change: {
+        draft: { clauses: [{ skills: [{ urn: 'urn:li:skill:17', name: 'Kubernetes' }] }], exclude: {}, segmentsAccountId: null },
+        geoTargets: [{ urn: 'urn:li:geo:103644278', label: 'United States' }],
+      },
+      etag: '"5"',
+    });
+    fixture.detectChanges();
+
+    expect(updateCampaignTargeting).toHaveBeenCalledWith({
+      projectSlug: 'tlf',
+      briefId: 'b-1',
+      campaignId: 'c-1',
+      targeting: { include: [{ skills: ['urn:li:skill:17'] }] },
+      geoTargets: ['urn:li:geo:103644278'],
+      etag: '"5"',
+    });
+    expect(q('optimization-campaign-li-targeting-form-c-1')).toBeNull();
+    changeBid(2);
+    expect(updateCampaignBid).toHaveBeenLastCalledWith(expect.objectContaining({ etag: '"4"' }));
+  });
+
+  it("gives the panel the brief and the row's newest ETag, which an end-date change moves on", () => {
+    fixture.componentRef.setInput('linkedInTargetingEnabled', true);
+    fixture.componentRef.setInput('linkedInScheduleUpdateEnabled', true);
+    render([doc({ platform: 'linkedin-ads' })]);
+    (q('optimization-campaign-li-targeting-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const form = (): LinkedInTargetingUpdateFormComponent =>
+      fixture.debugElement.query(By.directive(LinkedInTargetingUpdateFormComponent)).componentInstance as LinkedInTargetingUpdateFormComponent;
+    expect(form().briefId()).toBe('b-1');
+    expect(form().rowEtag()).toBe('"3"');
+
+    (q('optimization-campaign-li-end-date-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    (fixture.debugElement.query(By.directive(LinkedInEndDateFormComponent)).componentInstance as LinkedInEndDateFormComponent).submitEndDate.emit({
+      endDate: '2099-03-31',
+    });
+    fixture.detectChanges();
+
+    expect(form().rowEtag()).toBe('"4"');
+  });
+
+  /** #7462: LinkedIn rows change their end date; the date rules are table-tested in campaign-linkedin-schedule-update.utils.spec.ts. */
+  it('offers Change end date on LinkedIn rows only while the deployment turns it on, and sends it with the row etag', () => {
+    render([doc({ platform: 'linkedin-ads' }), doc({ id: 'c-2', platform: 'reddit-ads' })]);
+    expect(q('optimization-campaign-li-end-date-edit-c-1')).toBeNull();
+
+    fixture.componentRef.setInput('linkedInScheduleUpdateEnabled', true);
+    fixture.detectChanges();
+    expect(q('optimization-campaign-li-end-date-edit-c-2')).toBeNull();
+    (q('optimization-campaign-li-end-date-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const form = fixture.debugElement.query(By.directive(LinkedInEndDateFormComponent)).componentInstance as LinkedInEndDateFormComponent;
+    form.submitEndDate.emit({ endDate: '2099-03-31' });
+    fixture.detectChanges();
+
+    expect(updateCampaignSchedule).toHaveBeenCalledWith({
+      projectSlug: 'tlf',
+      briefId: 'b-1',
+      campaignId: 'c-1',
+      endDate: '2099-03-31',
+      etag: '"3"',
+      platform: 'linkedin-ads',
+    });
+    expect(q('optimization-campaign-li-end-date-form-c-1')).toBeNull();
+
+    changeBid(2);
+    expect(updateCampaignBid).toHaveBeenLastCalledWith(expect.objectContaining({ etag: '"4"' }));
+  });
+
+  /** #7515: Reddit rows behind their own flag; the Reddit date rule is table-tested in campaign-schedule-update.utils.spec.ts. */
+  it("offers Change end date on Reddit rows behind Reddit's own flag, and sends the Reddit platform to the panel and request", () => {
+    fixture.componentRef.setInput('linkedInScheduleUpdateEnabled', true);
+    render([doc({ platform: 'reddit-ads' })]);
+    expect(q('optimization-campaign-rd-end-date-edit-c-1')).toBeNull();
+
+    fixture.componentRef.setInput('redditScheduleUpdateEnabled', true);
+    fixture.detectChanges();
+    (q('optimization-campaign-rd-end-date-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const form = fixture.debugElement.query(By.directive(LinkedInEndDateFormComponent)).componentInstance as LinkedInEndDateFormComponent;
+    expect(form.platform()).toBe('reddit-ads');
+    form.submitEndDate.emit({ endDate: '2099-04-01' });
+    fixture.detectChanges();
+
+    expect(updateCampaignSchedule).toHaveBeenCalledWith(expect.objectContaining({ campaignId: 'c-1', endDate: '2099-04-01', platform: 'reddit-ads' }));
+    expect(q('optimization-campaign-rd-end-date-form-c-1')).toBeNull();
+  });
+
+  /** #7548: Google Ads rows behind their own flag; the panel may send a start date, kept for a retry of an unconfirmed change. */
+  it("offers Change end date on Google Ads rows behind Google's own flag, and sends the start date with the end", () => {
+    fixture.componentRef.setInput('linkedInScheduleUpdateEnabled', true);
+    fixture.componentRef.setInput('redditScheduleUpdateEnabled', true);
+    render([doc({ platform: 'google-ads' })]);
+    expect(q('optimization-campaign-gg-end-date-edit-c-1')).toBeNull();
+
+    fixture.componentRef.setInput('googleScheduleUpdateEnabled', true);
+    fixture.detectChanges();
+    updateCampaignSchedule.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })));
+    (q('optimization-campaign-gg-end-date-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const form = fixture.debugElement.query(By.directive(LinkedInEndDateFormComponent)).componentInstance as LinkedInEndDateFormComponent;
+    expect(form.platform()).toBe('google-ads');
+    form.submitEndDate.emit({ endDate: '2099-04-30', startDate: '2099-04-01' });
+    fixture.detectChanges();
+
+    expect(updateCampaignSchedule).toHaveBeenCalledWith(
+      expect.objectContaining({ campaignId: 'c-1', endDate: '2099-04-30', startDate: '2099-04-01', platform: 'google-ads' })
+    );
+    expect(form.retryStartDate()).toBe('2099-04-01');
+  });
+
+  it('names an end-date change in flight as another change, not an ad set change, on the budget editor', () => {
+    updateCampaignSchedule.mockReturnValue(new Subject<never>().asObservable());
+    fixture.componentRef.setInput('linkedInScheduleUpdateEnabled', true);
+    render([doc({ platform: 'linkedin-ads' })]);
+    (q('optimization-campaign-li-end-date-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    (fixture.debugElement.query(By.directive(LinkedInEndDateFormComponent)).componentInstance as LinkedInEndDateFormComponent).submitEndDate.emit({
+      endDate: '2099-03-31',
+    });
+    fixture.detectChanges();
+
+    (q('optimization-campaign-budget-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain(CAMPAIGN_BUDGET_BLOCKED_OTHER_CHANGE_REASON);
+    expect(fixture.nativeElement.textContent).not.toContain(CAMPAIGN_BUDGET_BLOCKED_AD_SET_REASON);
+  });
+
+  it("blocks an open end-date panel with the row's reason once a refresh finds the row adopted", () => {
+    fixture.componentRef.setInput('linkedInScheduleUpdateEnabled', true);
+    render([doc({ platform: 'linkedin-ads' })]);
+    (q('optimization-campaign-li-end-date-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    render([doc({ platform: 'linkedin-ads', adopted: true })]);
+    expect((fixture.debugElement.query(By.directive(LinkedInEndDateFormComponent)).componentInstance as LinkedInEndDateFormComponent).blockedReason()).toBe(
+      LINKEDIN_SCHEDULE_UPDATE_ADOPTED_REASON
+    );
+
+    // The disclosure stays focusable for Cancel to hand focus back to, and reads as disabled once the panel closes.
+    const disclosure = q('optimization-campaign-li-end-date-edit-c-1') as HTMLButtonElement;
+    expect(disclosure.disabled).toBe(false);
+    expect(disclosure.getAttribute('aria-expanded')).toBe('true');
+    disclosure.click();
+    fixture.detectChanges();
+    expect(q('optimization-campaign-li-end-date-form-c-1')).toBeNull();
+    expect(disclosure.getAttribute('aria-disabled')).toBe('true');
+    disclosure.click();
+    fixture.detectChanges();
+    expect(q('optimization-campaign-li-end-date-form-c-1')).toBeNull();
+  });
+
+  it("shows campaign-service's end-date refusal readably in the panel", () => {
+    const gateOff =
+      'the requested end date is not accepted: LinkedIn end-date updates are disabled on this deployment (LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED is not "true")';
+    updateCampaignSchedule.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 400, error: { error: gateOff, code: 'BAD_REQUEST' } })));
+    fixture.componentRef.setInput('linkedInScheduleUpdateEnabled', true);
+    render([doc({ platform: 'linkedin-ads' })]);
+    (q('optimization-campaign-li-end-date-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    (document.activeElement as HTMLElement | null)?.blur();
+    (fixture.debugElement.query(By.directive(LinkedInEndDateFormComponent)).componentInstance as LinkedInEndDateFormComponent).submitEndDate.emit({
+      endDate: '2099-03-31',
+    });
+    fixture.detectChanges();
+
+    expect(q('optimization-campaign-li-end-date-outcome-c-1')!.textContent!.trim()).toBe(LINKEDIN_SCHEDULE_UPDATE_CS_DISABLED_MESSAGE);
+
+    // The save's disabled controls dropped focus to the page: the failure hands it back to the field.
+    expect(document.activeElement?.id).toBe('campaign-li-end-date-c-1');
+
+    // A definite refusal leaves nothing to retry.
+    expect(
+      (fixture.debugElement.query(By.directive(LinkedInEndDateFormComponent)).componentInstance as LinkedInEndDateFormComponent).retryEndDate()
+    ).toBeNull();
+
+    // An unconfirmed change keeps its date with the row, so the reopened panel can still retry it once it has passed.
+    updateCampaignSchedule.mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 500, error: { error: 'Internal server error', code: 'INTERNAL_ERROR' } }))
+    );
+    (fixture.debugElement.query(By.directive(LinkedInEndDateFormComponent)).componentInstance as LinkedInEndDateFormComponent).submitEndDate.emit({
+      endDate: '2099-03-30',
+    });
+    fixture.detectChanges();
+    (q('optimization-campaign-li-end-date-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    (q('optimization-campaign-li-end-date-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect((fixture.debugElement.query(By.directive(LinkedInEndDateFormComponent)).componentInstance as LinkedInEndDateFormComponent).retryEndDate()).toBe(
+      '2099-03-30'
+    );
+
+    // A later 412 may also follow a LinkedIn write, so its date replaces the earlier one as the date to retry.
+    updateCampaignSchedule.mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 412, error: { error: 'version mismatch', code: 'PRECONDITION_FAILED' } }))
+    );
+    (fixture.debugElement.query(By.directive(LinkedInEndDateFormComponent)).componentInstance as LinkedInEndDateFormComponent).submitEndDate.emit({
+      endDate: '2099-03-29',
+    });
+    fixture.detectChanges();
+    expect((fixture.debugElement.query(By.directive(LinkedInEndDateFormComponent)).componentInstance as LinkedInEndDateFormComponent).retryEndDate()).toBe(
+      '2099-03-29'
+    );
+
+    // The flag going off takes the open panel with its button, rather than leaving a Save that does nothing.
+    fixture.componentRef.setInput('linkedInScheduleUpdateEnabled', false);
+    fixture.detectChanges();
+    expect(q('optimization-campaign-li-end-date-form-c-1')).toBeNull();
+  });
+
+  it('drops a targeting 412 message once a refresh shows the row moved on', () => {
+    updateCampaignTargeting.mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 412, error: { error: 'etag mismatch', code: 'PRECONDITION_FAILED' } }))
+    );
+    fixture.componentRef.setInput('linkedInTargetingEnabled', true);
+    render([doc({ platform: 'linkedin-ads' })]);
+    (q('optimization-campaign-li-targeting-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    (
+      fixture.debugElement.query(By.directive(LinkedInTargetingUpdateFormComponent)).componentInstance as LinkedInTargetingUpdateFormComponent
+    ).submitTargeting.emit({
+      change: {
+        draft: { clauses: [{ skills: [{ urn: 'urn:li:skill:17', name: 'Kubernetes' }] }], exclude: {}, segmentsAccountId: null },
+        geoTargets: [{ urn: 'urn:li:geo:103644278', label: 'United States' }],
+      },
+      etag: '"3"',
+    });
+    fixture.detectChanges();
+    expect(q('optimization-campaign-li-targeting-error-c-1')!.textContent!.trim()).toBe(LINKEDIN_TARGETING_UPDATE_CONFLICT_MESSAGE);
+
+    render([doc({ platform: 'linkedin-ads', version: 4, etag: '"4"' })]);
+
+    expect(q('optimization-campaign-li-targeting-error-c-1')).toBeNull();
+  });
+
+  /** #7525: the tab owns the Reddit write; the rules are table-tested in campaign-reddit-targeting-update.utils.spec.ts. */
+  it("sends a Reddit panel's change with its read ETag, then hands the panel the FRESH etag, the confirmed status and a reload", () => {
+    // Another manager paused the campaign since the list was read: the row adopts the status confirmed with the new ETag (#7537).
+    updateRedditCampaignTargeting.mockReturnValue(of({ campaignId: 'c-1', etag: '"4"', serviceStatus: 'paused' }));
+    fixture.componentRef.setInput('redditTargetingUpdateEnabled', true);
+    render([doc({ platform: 'reddit-ads' })]);
+    (q('optimization-campaign-rd-targeting-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const form = fixture.debugElement.query(By.directive(RedditTargetingUpdateFormComponent)).componentInstance as RedditTargetingUpdateFormComponent;
+    form.submitTargeting.emit({ redditTargeting: { interests: [] }, etag: '"3"' });
+    fixture.detectChanges();
+
+    expect(updateRedditCampaignTargeting).toHaveBeenCalledWith({
+      projectSlug: 'tlf',
+      briefId: 'b-1',
+      campaignId: 'c-1',
+      etag: '"3"',
+      redditTargeting: { interests: [] },
+    });
+    expect(form.rowEtag()).toBe('"4"');
+    expect(form.savedCount()).toBe(1);
+    expect(form.pending()).toBe(false);
+    expect(q('optimization-campaign-toggle-c-1')!.textContent).toContain('Resume');
+    // Reddit's keyword revision fingerprints the whole ad-group targeting, so open keyword panels re-read it.
+    expect(Object.values(TestBed.inject(CampaignKeywordTargetingService).settledWrites())).toEqual([1]);
+  });
+
+  it('refuses a second Reddit targeting change while the row has a write out, and holds the keyword levers meanwhile', () => {
+    const response = new Subject<unknown>();
+    updateRedditCampaignTargeting.mockReturnValue(response);
+    fixture.componentRef.setInput('redditTargetingUpdateEnabled', true);
+    render([doc({ platform: 'reddit-ads' })]);
+    (q('optimization-campaign-rd-targeting-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const form = fixture.debugElement.query(By.directive(RedditTargetingUpdateFormComponent)).componentInstance as RedditTargetingUpdateFormComponent;
+    const keywords = TestBed.inject(CampaignNegativeKeywordsService);
+    form.submitTargeting.emit({ redditTargeting: { interests: [] }, etag: '"3"' });
+    form.submitTargeting.emit({ redditTargeting: { interests: [] }, etag: '"3"' });
+    fixture.detectChanges();
+
+    expect(updateRedditCampaignTargeting).toHaveBeenCalledTimes(1);
+    expect(keywords.isWriteHeld('tlf', 'c-1')).toBe(true);
+
+    response.next({ campaignId: 'c-1', etag: '"4"', serviceStatus: 'created' });
+    response.complete();
+    fixture.detectChanges();
+    expect(keywords.isWriteHeld('tlf', 'c-1')).toBe(false);
+  });
+
+  it('holds the row on a Reddit 412 until Refresh campaigns, whatever the panel re-reads', () => {
+    updateRedditCampaignTargeting.mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 412, error: { error: 'etag mismatch', code: 'PRECONDITION_FAILED' } }))
+    );
+    fixture.componentRef.setInput('redditTargetingUpdateEnabled', true);
+    render([doc({ platform: 'reddit-ads' })]);
+    (q('optimization-campaign-rd-targeting-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const form = fixture.debugElement.query(By.directive(RedditTargetingUpdateFormComponent)).componentInstance as RedditTargetingUpdateFormComponent;
+    form.submitTargeting.emit({ redditTargeting: { interests: [] }, etag: '"3"' });
+    fixture.detectChanges();
+
+    expect(form.pending()).toBe(false);
+    expect(form.outcome()).toEqual({ state: 'conflict', message: REDDIT_TARGETING_UPDATE_CONFLICT_MESSAGE });
+    expect(form.blockedReason()).not.toBe('');
+
+    // Reload targeting re-reads for display only: it neither dismisses the conflict nor frees the row.
+    form.dismissOutcome.emit();
+    fixture.detectChanges();
+    expect(form.outcome()?.state).toBe('conflict');
+    expect(form.blockedReason()).not.toBe('');
+
+    render([doc({ platform: 'reddit-ads', version: 4, etag: '"4"' })]);
+    expect(form.outcome()).toBeNull();
+    expect(form.blockedReason()).toBe('');
+  });
+
+  it('drops a Reddit targeting conflict when a complete list no longer carries the row, so it never returns with it', () => {
+    updateRedditCampaignTargeting.mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 412, error: { error: 'etag mismatch', code: 'PRECONDITION_FAILED' } }))
+    );
+    fixture.componentRef.setInput('redditTargetingUpdateEnabled', true);
+    render([doc({ platform: 'reddit-ads' })]);
+    (q('optimization-campaign-rd-targeting-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const form = () => fixture.debugElement.query(By.directive(RedditTargetingUpdateFormComponent))?.componentInstance as RedditTargetingUpdateFormComponent;
+    form().submitTargeting.emit({ redditTargeting: { interests: [] }, etag: '"3"' });
+    fixture.detectChanges();
+    expect(form().outcome()?.state).toBe('conflict');
+
+    // A complete list without the row ends its conflict; Refresh campaigns' advanced-etag path never runs for it.
+    render([doc({ id: 'c-2' })]);
+    // Back at the same version, so nothing advanced: the row is free and the old conflict message is gone with it.
+    render([doc({ platform: 'reddit-ads' }), doc({ id: 'c-2' })]);
+    expect(form().blockedReason()).toBe('');
+    expect(form().outcome()).toBeNull();
+  });
+
+  it('frees the row when the brief changes while a targeting change is in flight', () => {
+    updateCampaignTargeting.mockReturnValue(new Subject());
+    fixture.componentRef.setInput('linkedInTargetingEnabled', true);
+    render([doc({ platform: 'linkedin-ads' })]);
+    (q('optimization-campaign-li-targeting-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    (
+      fixture.debugElement.query(By.directive(LinkedInTargetingUpdateFormComponent)).componentInstance as LinkedInTargetingUpdateFormComponent
+    ).submitTargeting.emit({
+      change: {
+        draft: { clauses: [{ skills: [{ urn: 'urn:li:skill:17', name: 'Kubernetes' }] }], exclude: {}, segmentsAccountId: null },
+        geoTargets: [{ urn: 'urn:li:geo:103644278', label: 'United States' }],
+      },
+      etag: '"3"',
+    });
+    fixture.detectChanges();
+    expect((q('optimization-campaign-li-targeting-edit-c-1') as HTMLButtonElement).disabled).toBe(true);
+
+    fixture.componentRef.setInput('briefId', 'b-2');
+    fixture.detectChanges();
+    fixture.componentRef.setInput('briefId', 'b-1');
+    fixture.detectChanges();
+
+    expect((q('optimization-campaign-li-targeting-edit-c-1') as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('sends the bid with the brief, the row etag and the cpc bid type, then uses the FRESH etag for the next write', () => {
@@ -4547,6 +5005,8 @@ describe('OptimizationTabComponent — Meta ad sets (#3299)', () => {
   let listMetaAdSets: ReturnType<typeof vi.fn>;
   let updateCampaignStatus: ReturnType<typeof vi.fn>;
   let getCampaignRecord: ReturnType<typeof vi.fn>;
+  let updateRedditEntityStatus: ReturnType<typeof vi.fn>;
+  let changeRedditAdCreative: ReturnType<typeof vi.fn>;
   let messageAdd: ReturnType<typeof vi.fn>;
 
   const doc = (over: Partial<CampaignIndexDoc> = {}): CampaignIndexDoc => ({
@@ -4605,6 +5065,8 @@ describe('OptimizationTabComponent — Meta ad sets (#3299)', () => {
     // The authoritative row read does not answer unless a test says so, so the index path is what
     // releases a hold by default.
     getCampaignRecord = vi.fn().mockReturnValue(NEVER);
+    updateRedditEntityStatus = vi.fn().mockReturnValue(NEVER);
+    changeRedditAdCreative = vi.fn().mockReturnValue(NEVER);
     updateCampaignStatus = vi
       .fn()
       .mockReturnValue(of({ platform: 'meta-ads', campaignId: 'c-1', newStatus: 'PAUSED', success: true, serviceStatus: 'paused', etag: '"9"' }));
@@ -4637,6 +5099,9 @@ describe('OptimizationTabComponent — Meta ad sets (#3299)', () => {
             ),
             getCampaignRecord,
             updateCampaignStatus,
+            listRedditEntities: vi.fn().mockReturnValue(NEVER),
+            updateRedditEntityStatus,
+            changeRedditAdCreative,
             getMonitorData: vi.fn().mockReturnValue(of(null)),
             getKeywords: vi.fn().mockReturnValue(of({ keywords: [] })),
             getMicrosoftKeywords: vi.fn().mockReturnValue(of(null)),
@@ -4676,6 +5141,117 @@ describe('OptimizationTabComponent — Meta ad sets (#3299)', () => {
     (q(`meta-ad-set-toggle-${id}`) as HTMLButtonElement).click();
     fixture.detectChanges();
   }
+
+  /** #7524: the panel's rules and its own read and write are tested in the shared utils spec and the panel's spec. */
+  it('offers Ad groups on Reddit rows only while its flag is on, withheld with its reason for an adopted campaign', () => {
+    const reddit = (over: Partial<CampaignIndexDoc> = {}): CampaignIndexDoc =>
+      doc({ id: 'r-1', platform: 'reddit-ads', platform_campaign_id: 't2_1', ...over });
+    render([doc(), reddit(), reddit({ id: 'r-2', adopted: true })]);
+    expect(q('optimization-campaign-reddit-entities-r-1')).toBeNull();
+
+    fixture.componentRef.setInput('redditEntityStatusEnabled', true);
+    fixture.detectChanges();
+
+    expect(q('optimization-campaign-reddit-entities-c-1')).toBeNull();
+    expect((q('optimization-campaign-reddit-entities-r-2') as HTMLButtonElement).disabled).toBe(true);
+    expect(q('optimization-campaign-reddit-entities-unavailable-r-2')!.textContent).toContain('adopted');
+    (q('optimization-campaign-reddit-entities-r-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(q('reddit-entities-panel-r-1')).not.toBeNull();
+  });
+
+  describe('Reddit ad-group and ad changes (#7524)', () => {
+    const request: RedditEntityPanelRequest = {
+      id: 'g1',
+      kind: 'ad_group',
+      name: 'Group 1',
+      status: 'PAUSED',
+      recordOnly: false,
+      readStatus: 'ACTIVE',
+      question: '',
+      confirmLabel: '',
+    };
+
+    function requestChange(over: Partial<CampaignIndexDoc> = {}, change: RedditEntityPanelRequest = request): void {
+      fixture.componentRef.setInput('redditEntityStatusEnabled', true);
+      render([doc({ platform: 'reddit-ads', platform_campaign_id: 't2_1', etag: '"7"', ...over })]);
+      (q('optimization-campaign-reddit-entities-c-1') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      const panel = fixture.debugElement.query(By.directive(RedditEntitiesPanelComponent)).componentInstance as RedditEntitiesPanelComponent;
+      panel.changeRequested.emit(change);
+      fixture.detectChanges();
+    }
+
+    it("sends the panel's change with the row's validator, holds and announces the row while it is out, and adopts the answer's", () => {
+      const inFlight = new Subject<unknown>();
+      updateRedditEntityStatus.mockReturnValue(inFlight);
+      requestChange();
+
+      expect(updateRedditEntityStatus).toHaveBeenCalledWith('tlf', 'c-1', 'ad_group', 'g1', { briefId: 'b-1', status: 'PAUSED', etag: '"7"' });
+      expect((q('optimization-campaign-toggle-c-1') as HTMLButtonElement).disabled).toBe(true);
+      expect(q('optimization-toggle-announcement')!.textContent).toContain('Changing an ad group or ad of');
+
+      inFlight.next({ entity: 'ad_group', entity_id: 'g1', requested_status: 'PAUSED', outcome: 'APPLIED', deliberately_paused: true, etag: '"8"' });
+      inFlight.complete();
+      fixture.detectChanges();
+      expect(q('reddit-entities-outcome-applied')).not.toBeNull();
+      (q('optimization-campaign-toggle-c-1') as HTMLButtonElement).click();
+      expect(updateCampaignStatus).toHaveBeenCalledWith(expect.objectContaining({ etag: '"8"' }));
+    });
+
+    it("holds the row after an unconfirmed change until campaign-service's own row is read, and keeps the outcome past the panel", () => {
+      updateRedditEntityStatus.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 504 })));
+      requestChange();
+
+      expect(getCampaignRecord).toHaveBeenCalledWith('tlf', 'b-1', 'c-1');
+      expect((q('optimization-campaign-toggle-c-1') as HTMLButtonElement).disabled).toBe(true);
+      (q('optimization-campaign-reddit-entities-c-1') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      (q('optimization-campaign-reddit-entities-c-1') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      expect(q('reddit-entities-outcome-unconfirmed')).not.toBeNull();
+    });
+
+    it('re-reads an open panel after any completed write on its row, a campaign pause included, so no stale confirmation survives', () => {
+      const inFlight = new Subject<CampaignStatusUpdateResult>();
+      updateCampaignStatus.mockReturnValue(inFlight.asObservable());
+      fixture.componentRef.setInput('redditEntityStatusEnabled', true);
+      render([doc({ platform: 'reddit-ads', platform_campaign_id: 't2_1', status: 'active', etag: '"7"' })]);
+      (q('optimization-campaign-reddit-entities-c-1') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      const panel = fixture.debugElement.query(By.directive(RedditEntitiesPanelComponent)).componentInstance as RedditEntitiesPanelComponent;
+      expect(panel.reloadToken()).toBe(0);
+
+      (q('optimization-campaign-toggle-c-1') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      inFlight.next({ platform: 'reddit-ads', campaignId: 'c-1', newStatus: 'PAUSED', success: true, serviceStatus: 'paused', etag: '"8"' });
+      inFlight.complete();
+      fixture.detectChanges();
+      expect(panel.reloadToken()).toBe(1);
+    });
+
+    it("sends an ad's creative change (#7566) with the row's validator, and holds the row with no retry when it is unconfirmed", () => {
+      const creative = { headline: 'Hi', callToAction: 'Learn More', imageUrl: 'https://events.example.org/b.png' };
+      changeRedditAdCreative.mockReturnValue(
+        throwError(() => new HttpErrorResponse({ status: 503, error: { error: 'x', code: 'REDDIT_AD_CREATIVE_UNCONFIRMED' } }))
+      );
+      requestChange({ status: 'created_degraded' }, { ...request, id: 'a1', kind: 'ad', status: 'ACTIVE', readStatus: 'ACTIVE', creative });
+
+      expect(changeRedditAdCreative).toHaveBeenCalledWith('tlf', 'c-1', 'a1', { ...creative, briefId: 'b-1', etag: '"7"' });
+      expect(updateRedditEntityStatus).not.toHaveBeenCalled();
+      expect(getCampaignRecord).toHaveBeenCalledWith('tlf', 'b-1', 'c-1');
+      expect(q('reddit-entities-outcome-unconfirmed')!.textContent).toContain('Reddit Ads Manager');
+      expect(q('reddit-entities-panel-c-1')!.textContent).not.toContain('Retry');
+    });
+
+    it('gives the panel the campaign state: a created_degraded campaign refuses a resume without sending it', () => {
+      requestChange({ status: 'created_degraded' }, { ...request, status: 'ACTIVE' });
+      const panel = fixture.debugElement.query(By.directive(RedditEntitiesPanelComponent)).componentInstance as RedditEntitiesPanelComponent;
+      expect(panel.eligibility()).toEqual(expect.objectContaining({ pause: true, resume: false }));
+      expect(updateRedditEntityStatus).not.toHaveBeenCalled();
+      expect(q('reddit-entities-outcome-failed')).not.toBeNull();
+    });
+  });
 
   it('offers the ad-set panel on Meta rows only', () => {
     render([doc(), doc({ id: 'c-2', platform: 'google-ads' })]);
@@ -5644,5 +6220,153 @@ describe('OptimizationTabComponent — shared Google Ads account restriction', (
     expect(el('optimization-keywords-restricted')).toBeNull();
     expect(el('optimization-low-qs')?.textContent).toContain('cheap cloud');
     expect(service['getKeywords']).toHaveBeenLastCalledWith('acme-foundation', 30);
+  });
+});
+
+/**
+ * The write state survives a tab switch (#7533). The campaigns page provides `OptimizationWriteStateService`; the
+ * parent's `@switch` destroys the tab, and a rebuilt one must still show the row lock and the conflict. Wiring only:
+ * the context rule itself is `optimization-write-state.service.spec.ts`'s.
+ */
+describe('OptimizationTabComponent — write state across a tab switch (#7533)', () => {
+  let updateCampaignStatus: ReturnType<typeof vi.fn>;
+  const doc = (): CampaignIndexDoc => ({
+    id: 'c-1',
+    project_id: 'tlf',
+    brief_id: 'b-1',
+    platform: 'google-ads',
+    campaign_name: 'KubeCon EU',
+    status: 'created',
+    version: 3,
+    etag: '"3"',
+  });
+
+  beforeEach(async () => {
+    updateCampaignStatus = vi.fn();
+    await TestBed.configureTestingModule({
+      imports: [OptimizationTabComponent],
+      providers: [
+        provideNoopAnimations(),
+        OptimizationWriteStateService,
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        {
+          provide: CampaignService,
+          useValue: {
+            updateCampaignStatus,
+            getMonitorData: vi.fn().mockReturnValue(of(null)),
+            getKeywords: vi.fn().mockReturnValue(of({ keywords: [] })),
+            getMicrosoftKeywords: vi.fn().mockReturnValue(of(null)),
+            getRedditKeywords: vi.fn().mockReturnValue(of(null)),
+            getLinkedInAccounts: vi.fn().mockReturnValue(of([])),
+            getMonitorConnections: vi.fn().mockReturnValue(of({ viaCampaignService: false, platforms: {} })),
+            getGoogleAdsAccounts: vi.fn().mockReturnValue(of([])),
+            getTwitterAdsAccounts: vi.fn().mockReturnValue(of({ accounts: [], connection: { state: 'no_connection', accountId: null, label: null } })),
+            getRedditAccounts: vi.fn().mockReturnValue(of([])),
+            getBriefMetrics: vi.fn().mockReturnValue(of({ brief_id: 'b-1', window: 'last_30_days', rows: [], ok_count: 0, action_items: [] })),
+            getMetaAccounts: vi.fn().mockReturnValue(of([])),
+            getLinkedInMonitor: vi.fn().mockReturnValue(of(null)),
+            getRedditMonitor: vi.fn().mockReturnValue(of(null)),
+            getMetaMonitor: vi.fn().mockReturnValue(of(null)),
+          },
+        },
+      ],
+    }).compileComponents();
+  });
+
+  function mount(briefId = 'b-1'): ComponentFixture<OptimizationTabComponent> {
+    const fixture = TestBed.createComponent(OptimizationTabComponent);
+    fixture.componentRef.setInput('projectSlug', 'tlf');
+    fixture.componentRef.setInput('briefId', briefId);
+    fixture.componentRef.setInput('briefCampaigns', [doc()]);
+    fixture.componentRef.setInput('statusToggleEnabled', true);
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  const toggle = (fixture: ComponentFixture<OptimizationTabComponent>): HTMLButtonElement =>
+    fixture.nativeElement.querySelector('[data-testid="optimization-campaign-toggle-c-1"]');
+
+  it('keeps the row locked while its write runs, and settles it after the tab that sent it is gone', () => {
+    const response = new Subject<unknown>();
+    updateCampaignStatus.mockReturnValue(response);
+    const first = mount();
+    toggle(first).click();
+    first.destroy();
+
+    const rebuilt = mount();
+    expect(toggle(rebuilt).disabled).toBe(true);
+
+    response.next({ platform: 'google-ads', campaignId: 'c-1', newStatus: 'PAUSED', success: true, serviceStatus: 'paused', etag: '"4"' });
+    response.complete();
+    rebuilt.detectChanges();
+    expect(toggle(rebuilt).disabled).toBe(false);
+    expect(TestBed.inject(OptimizationWriteStateService).toggledEtag()['c-1']).toBe('"4"');
+    // The shared panel token moves too, so an entity panel the rebuilt tab opened meanwhile re-reads.
+    expect(TestBed.inject(OptimizationWriteStateService).redditEntitiesReload()['c-1']).toBe(1);
+  });
+
+  it('lets a provably newer list supersede a validator a read-in-flight marker kept, after the tab was gone', () => {
+    const response = new Subject<unknown>();
+    updateCampaignStatus.mockReturnValue(response);
+    const first = mount();
+    toggle(first).click();
+    // The parent begins a re-read, then the operator leaves the tab before the toggle answers.
+    first.componentRef.setInput('briefCampaigns', null);
+    first.detectChanges();
+    first.destroy();
+    response.next({ platform: 'google-ads', campaignId: 'c-1', newStatus: 'PAUSED', success: true, serviceStatus: 'paused', etag: '"4"' });
+    response.complete();
+    const state = TestBed.inject(OptimizationWriteStateService);
+    expect(state.toggledEtag()['c-1']).toBe('"4"');
+
+    const rebuilt = TestBed.createComponent(OptimizationTabComponent);
+    rebuilt.componentRef.setInput('projectSlug', 'tlf');
+    rebuilt.componentRef.setInput('briefId', 'b-1');
+    rebuilt.componentRef.setInput('briefCampaigns', [{ ...doc(), status: 'paused', etag: '"5"' }]);
+    rebuilt.detectChanges();
+
+    expect(state.toggledEtag()['c-1']).toBeUndefined();
+  });
+
+  it('clears a validator a late write cached below a newer baseline the rebuilt tab already took', () => {
+    const response = new Subject<unknown>();
+    updateCampaignStatus.mockReturnValue(response);
+    const first = mount();
+    toggle(first).click();
+    first.destroy();
+
+    // The rebuilt tab's list arrives at "5" BEFORE the original write answers with "4".
+    const rebuilt = TestBed.createComponent(OptimizationTabComponent);
+    rebuilt.componentRef.setInput('projectSlug', 'tlf');
+    rebuilt.componentRef.setInput('briefId', 'b-1');
+    rebuilt.componentRef.setInput('briefCampaigns', [{ ...doc(), status: 'paused', etag: '"5"' }]);
+    rebuilt.detectChanges();
+    response.next({ platform: 'google-ads', campaignId: 'c-1', newStatus: 'PAUSED', success: true, serviceStatus: 'paused', etag: '"4"' });
+    response.complete();
+    const state = TestBed.inject(OptimizationWriteStateService);
+    expect(state.toggledEtag()['c-1']).toBe('"4"');
+
+    // A refresh still at "5" matches the baseline, but is newer than the cached "4", so it wins.
+    rebuilt.componentRef.setInput('briefCampaigns', [{ ...doc(), status: 'paused', etag: '"5"' }]);
+    rebuilt.detectChanges();
+
+    expect(state.toggledEtag()['c-1']).toBeUndefined();
+  });
+
+  it('keeps a 412 conflict for the same brief, and drops it for another', () => {
+    updateCampaignStatus.mockReturnValue(
+      throwError(
+        () => new HttpErrorResponse({ status: 412, statusText: 'Precondition Failed', error: { error: 'etag mismatch', code: 'PRECONDITION_FAILED' } })
+      )
+    );
+    const first = mount();
+    toggle(first).click();
+    first.destroy();
+
+    const rebuilt = mount();
+    expect(rebuilt.nativeElement.querySelector('[data-testid="optimization-campaigns-conflict"]')).not.toBeNull();
+    rebuilt.destroy();
+
+    expect(mount('b-2').nativeElement.querySelector('[data-testid="optimization-campaigns-conflict"]')).toBeNull();
   });
 });

@@ -13,6 +13,11 @@ import {
   parseCampaignName,
   VALID_CAMPAIGN_STATUSES,
 } from '@lfx-one/shared/constants';
+import { linkedInCreativeReviewFromWire } from '@lfx-one/shared/utils/campaign-linkedin-creative-review.utils';
+// Deep import: the utils barrel loads Angular, which the plain-Node server spec cannot compile.
+import { linkedInEngagementFromWire } from '@lfx-one/shared/utils/campaign-linkedin-engagement-metrics.utils';
+import { redditAdReviewFromWire } from '@lfx-one/shared/utils/campaign-reddit-ad-review.utils';
+import { metaAdReviewFromWire, metaEffectiveStatusFromWire } from '@lfx-one/shared/utils/campaign-meta-ad-review.utils';
 import type {
   AccountMonitorConflictReason,
   CampaignActionItem,
@@ -36,6 +41,9 @@ import type {
   RedditMonitorResponse,
   ReportBackedMonitorResponse,
 } from '@lfx-one/shared/interfaces';
+import { linkedInMonitorCount } from '@lfx-one/shared/utils/campaign-linkedin-monitor.utils';
+
+import { googleCampaignActionItem, withGoogleDisapprovedAdsActionItems } from '@lfx-one/shared/utils/campaign-google-monitor.utils';
 
 import { MicroserviceError } from '../errors/microservice.error';
 import { getCodeForStatus, getDefaultMessageForStatus } from '../helpers/http-status.helper';
@@ -129,14 +137,57 @@ function toLegacyMonitorBody(payload: CampaignServiceAccountMonitor): LegacyMoni
   };
 }
 
-/** campaign-service's Reddit account monitor as the Reddit Monitor/Optimize panels consume it. */
+/**
+ * campaign-service's Reddit account monitor as the Reddit Monitor/Optimize panels consume it. Each row carries its ad
+ * review (lfx-v2-campaign-service#862) as `adReview` only when campaign-service read it, so an unread review is not 0.
+ */
 export function toRedditMonitorResponse(payload: CampaignServiceAccountMonitor, accountLabel: string, pulledAt: string): RedditMonitorResponse {
-  return { accountLabel, pulledAt, ...toLegacyMonitorBody(payload) };
+  const body = toLegacyMonitorBody(payload);
+  // Positional: `body.campaigns[i]` IS `payload.campaigns[i]` mapped, so no join on an id is needed.
+  const rows = payload.campaigns ?? [];
+  return {
+    accountLabel,
+    pulledAt,
+    ...body,
+    campaigns: body.campaigns.map((campaign, i) => {
+      const adReview = redditAdReviewFromWire(rows[i].ads_rejected, rows[i].ads_pending_review, rows[i].ad_rejection_reasons);
+      return adReview ? { ...campaign, adReview } : campaign;
+    }),
+  };
 }
 
-/** campaign-service's Meta account monitor as the Meta Monitor/Optimize panels consume it. */
+/**
+ * campaign-service's Meta account monitor as the Meta Monitor/Optimize panels consume it. Each row carries its ad review
+ * (lfx-v2-campaign-service#919) as `metaAdReview` and its `effectiveStatus` only when campaign-service sent them, so an
+ * older campaign-service, or an unread review, shows nothing rather than 0.
+ */
 export function toMetaMonitorResponse(payload: CampaignServiceAccountMonitor, accountLabel: string, pulledAt: string): MetaMonitorResponse {
-  return { accountLabel, pulledAt, ...toLegacyMonitorBody(payload) };
+  const body = toLegacyMonitorBody(payload);
+  // Positional: `body.campaigns[i]` IS `payload.campaigns[i]` mapped, so no join on an id is needed.
+  const rows = payload.campaigns ?? [];
+  return {
+    accountLabel,
+    pulledAt,
+    ...body,
+    campaigns: body.campaigns.map((campaign, i) => {
+      const row = rows[i];
+      const metaAdReview = metaAdReviewFromWire(
+        row.ads_rejected,
+        row.ads_pending_review,
+        row.ads_with_issues,
+        row.ad_rejection_reasons,
+        row.ad_issue_summaries
+      );
+      const effectiveStatus = metaEffectiveStatusFromWire(row.effective_status);
+      return { ...campaign, ...(metaAdReview ? { metaAdReview } : {}), ...(effectiveStatus ? { effectiveStatus } : {}) };
+    }),
+  };
+}
+
+/** `{ creativeReview }` when campaign-service sent a readable `creative_review` (#874), else `{}`: the key stays absent. */
+function creativeReviewField(raw: unknown): Pick<LinkedInMonitorResponse['campaigns'][number], 'creativeReview'> {
+  const creativeReview = linkedInCreativeReviewFromWire(raw);
+  return creativeReview ? { creativeReview } : {};
 }
 
 /**
@@ -148,9 +199,13 @@ export function toMetaMonitorResponse(payload: CampaignServiceAccountMonitor, ac
  *   campaign at 90.4% across the band the label already reports.
  * - `eventName` is derived from the campaign name exactly as the legacy engine derived it (the
  *   second ` | ` segment, else the whole name), because the panel shows it as the row title.
- * - `creatives` is always EMPTY: campaign-service does not read LinkedIn creative analytics. Each row
- *   therefore carries `creativesMeasured: false`, so the panel shows the count as not read rather than
- *   0, and the legacy HIGH "no ad creatives" item is never produced.
+ * - `creatives` is always EMPTY: campaign-service does not read per-creative analytics. It does read the
+ *   creative COUNT (`creative_count`, lfx-v2-campaign-service#825), for an active campaign where the
+ *   deployment enables it. `creativesMeasured` says whether it did: absent upstream is "Not read", never
+ *   0; a present 0 is a measured zero (campaign-service raises the "No ad creatives" item for it).
+ * - `leads` (#825) is passed on only when LinkedIn reported it, so an unreported count is not a 0.
+ * - `engagement` (lfx-v2-campaign-service#931) is passed on checked, field by field, and only when something in it
+ *   is usable: an older campaign-service sends none, and then the key stays absent.
  */
 export function toLinkedInMonitorResponse(payload: CampaignServiceAccountMonitor, accountLabel: string, pulledAt: string): LinkedInMonitorResponse {
   const body = toLegacyMonitorBody(payload);
@@ -163,12 +218,20 @@ export function toLinkedInMonitorResponse(payload: CampaignServiceAccountMonitor
     campaigns: body.campaigns.map((campaign, i) => {
       const row = rows[i];
       const pacingTrusted = !row.pacing_unknown && !row.fetch_failed;
+      const creativeCount = linkedInMonitorCount(row.creative_count);
+      const leads = linkedInMonitorCount(row.leads);
+      const engagement = linkedInEngagementFromWire(row.engagement);
       return {
         ...campaign,
         eventName: campaign.campaignName.split(' | ')[1] ?? campaign.campaignName,
+        // Ad review and serving status (lfx-v2-campaign-service#874); absent upstream stays absent, so nothing is shown.
+        ...creativeReviewField(row.creative_review),
         pacingPct: pacingTrusted ? row.pacing_pct : 0,
         creatives: [],
-        creativesMeasured: false,
+        creativesMeasured: creativeCount !== undefined,
+        ...(creativeCount === undefined ? {} : { creativeCount }),
+        ...(leads === undefined ? {} : { leads }),
+        ...(engagement === undefined ? {} : { engagement }),
       };
     }),
   };
@@ -236,6 +299,8 @@ export function toGoogleMonitorResponse(payload: CampaignServiceAccountMonitor, 
       pacingUnknown: row.pacing_unknown,
       fetchFailed: row.fetch_failed,
       conversionsMeasured,
+      // #7398: each kept only when campaign-service sent it, so an unread figure stays absent rather than 0.
+      ...googleMonitorRowExtras(row),
     };
   });
 
@@ -243,24 +308,7 @@ export function toGoogleMonitorResponse(payload: CampaignServiceAccountMonitor, 
   const actionItems = (payload.action_items ?? []).map((item): CampaignActionItem => {
     const campaign = item.campaign_id ? byId.get(item.campaign_id) : undefined;
     if (campaign) {
-      return {
-        eventName: campaign.eventName,
-        campaigns: [campaign.shortName],
-        campaignId: campaign.campaignId,
-        campaignUrls: campaign.googleAdsUrl ? { [campaign.shortName]: campaign.googleAdsUrl } : {},
-        priority: item.priority,
-        issue: item.issue,
-        action: item.action,
-        metrics: {
-          spend: campaign.spend,
-          budget: campaign.budgetDay,
-          pacingPct: campaign.pacingPct,
-          impressions: campaign.impressions,
-          clicks: campaign.clicks,
-          conversions: campaign.conversions,
-          pacingUnknown: campaign.pacingUnknown === true || campaign.fetchFailed === true,
-        },
-      };
+      return googleCampaignActionItem(campaign, item);
     }
     const named = item.campaign_name ? parseCampaignName(item.campaign_name).baseName || item.campaign_name : '';
     return {
@@ -285,10 +333,28 @@ export function toGoogleMonitorResponse(payload: CampaignServiceAccountMonitor, 
       clicks: payload.totals.clicks,
       conversions: typeof payload.totals.conversions === 'number' ? payload.totals.conversions : 0,
       conversionsMeasured: typeof payload.totals.conversions === 'number',
+      ...(typeof payload.totals.conversion_value === 'number' && Number.isFinite(payload.totals.conversion_value)
+        ? { conversionValue: payload.totals.conversion_value }
+        : {}),
     },
-    actionItems,
+    // #7398: a disapproved ad's item, replacing campaign-service's "limited" item when disapproval is its only reason;
+    // nothing for a campaign campaign-service already raised it for (lfx-v2-campaign-service#894, #7506).
+    actionItems: withGoogleDisapprovedAdsActionItems(actionItems, campaigns),
     amountsInAccountCurrency: true,
   };
+}
+
+/** The Google-only figures of a monitor row (#7398), each present only when campaign-service sent a usable value. */
+function googleMonitorRowExtras(row: CampaignServiceAccountMonitorCampaign): Partial<CampaignMetrics> {
+  const extras: Partial<CampaignMetrics> = {};
+  const number = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+  if (number(row.conversion_value)) extras.conversionValue = row.conversion_value;
+  if (row.primary_status) extras.primaryStatus = row.primary_status;
+  if (Array.isArray(row.primary_status_reasons) && row.primary_status_reasons.length > 0) extras.primaryStatusReasons = row.primary_status_reasons;
+  if (number(row.search_impression_share)) extras.searchImpressionShare = row.search_impression_share;
+  if (number(row.search_budget_lost_impression_share)) extras.searchBudgetLostImpressionShare = row.search_budget_lost_impression_share;
+  if (number(row.search_rank_lost_impression_share)) extras.searchRankLostImpressionShare = row.search_rank_lost_impression_share;
+  return extras;
 }
 
 /**

@@ -6,6 +6,7 @@ import type {
   AttachmentCategory,
   CardSelectorOption,
   ComposerAccessIcon,
+  MeetingResponseResets,
   MeetingTypeConfig,
   MeetingComposerPreviewFeature,
   MeetingComposerSectionId,
@@ -14,6 +15,9 @@ import type {
   ShowMeetingAttendeesLockOptions,
 } from '../interfaces';
 import { lfxColors } from './colors.constants';
+
+/** A meeting with no schedule changes on record: no answer is judged stale. */
+export const NO_RESPONSE_RESETS: MeetingResponseResets = { resets: [] };
 
 /** Every valid RSVP answer; used to reject an acknowledgement whose answer is missing or unrecognised. */
 export const RSVP_RESPONSES: readonly RsvpResponse[] = ['accepted', 'maybe', 'declined'];
@@ -1022,6 +1026,9 @@ export const PUBLIC_MEETING_INCLUDE_JOIN_PAGE = 'join_page';
 /** `include` value that opts public meeting detail into only the count, hosts and guest-list eligibility, as the meetings-list drawer needs (#6978). */
 export const PUBLIC_MEETING_INCLUDE_GUEST_FACTS = 'guest_facts';
 
+/** `include` value that makes public past meeting detail return only the host participants, without the counts, for a row that already carries them (#6979). */
+export const PUBLIC_PAST_MEETING_INCLUDE_HOSTS = 'hosts';
+
 /** People an ended date's avatar row reads before Participants is opened: the drawer grid's 8 columns by its 2 rows (#6978). */
 export const PAST_MEETING_PARTICIPANT_PREVIEW_SIZE = 16;
 
@@ -1195,3 +1202,17 @@ export const MEETING_MATERIALS_UPDATED_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Shown when an attachment's scope change was refused because the attachment changed after it was read for the edit. */
 export const MEETING_ATTACHMENT_STALE_WRITE_MESSAGE = 'An attachment was changed by someone else while saving, so its scope was not updated. Please try again.';
+
+/**
+ * How many days ahead of its last start (or of its creation, if it was never started) a meeting may be
+ * scheduled. Zoom deletes a meeting that is not started for about 12 months, with no warning, and the
+ * meetings API refuses a start beyond this limit. Keep in sync with `DefaultZoomExpiryHorizonDays` in
+ * itx-service-zoom; the API is the source of truth (PCC-1739).
+ */
+export const ZOOM_EXPIRY_HORIZON_DAYS = 360;
+
+/** Part of the sentence the meetings API puts in its 400 when it refuses a start beyond the Zoom expiry limit. */
+export const ZOOM_EXPIRY_REFUSAL_MARKER = 'not started for 12 months';
+
+/** Shown on the schedule form as a notice, and as the error when a start is beyond the limit. Same wording as PCC. */
+export const ZOOM_EXPIRY_MESSAGE = `Zoom deletes meetings that are not started for 12 months, so a meeting can't be scheduled or moved more than ${ZOOM_EXPIRY_HORIZON_DAYS} days ahead.`;

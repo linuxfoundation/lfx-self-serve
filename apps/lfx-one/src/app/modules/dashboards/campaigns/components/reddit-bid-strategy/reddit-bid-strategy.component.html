@@ -1,0 +1,44 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-2" data-testid="reddit-bid-strategy">
+  <lfx-ui-select
+    label="Target cost or cost cap"
+    size="small"
+    [value]="draft().strategy ?? ''"
+    (valueChange)="onStrategyChange($event)"
+    data-testid="reddit-bid-strategy-select">
+    <lfx-ui-option value="" label="No target" />
+    @for (option of options; track option.value) {
+      <lfx-ui-option [value]="option.value" [label]="option.label" />
+    }
+  </lfx-ui-select>
+  <p class="text-xs text-gray-500" data-testid="reddit-bid-strategy-description">{{ description() }}</p>
+  @if (draft().strategy !== null) {
+    <!--
+      Raw <input type="number"> by exception to docs/reviews/frontend-checklist.md §14.1, as in meta-delivery-options:
+      lfx-ui-input has no number type, and lfx-input-number binds a FormGroup, which this signal-driven child does not hold.
+    -->
+    <div class="flex flex-col gap-1">
+      <label class="text-xs font-medium text-gray-700" for="reddit-bid-strategy-amount">{{ amountLabel() }}</label>
+      <input
+        id="reddit-bid-strategy-amount"
+        type="number"
+        min="0"
+        step="any"
+        placeholder="e.g. 2.50"
+        [value]="draft().amount ?? ''"
+        (input)="onAmountInput($event)"
+        [attr.aria-invalid]="refusal() !== null"
+        [attr.aria-describedby]="refusal() !== null ? 'reddit-bid-strategy-hint reddit-bid-strategy-error' : 'reddit-bid-strategy-hint'"
+        class="w-48 rounded-md border border-gray-300 px-2 py-1 text-xs text-gray-900"
+        data-testid="reddit-bid-strategy-amount" />
+      <p id="reddit-bid-strategy-hint" class="text-xs text-gray-500" data-testid="reddit-bid-strategy-hint">
+        In the ad account's currency, not converted from USD. Up to six decimal places, never rounded.
+      </p>
+    </div>
+  }
+  @if (refusal(); as refused) {
+    <p id="reddit-bid-strategy-error" role="alert" class="text-xs text-red-600" data-testid="reddit-bid-strategy-error">{{ refused }}</p>
+  }
+</div>

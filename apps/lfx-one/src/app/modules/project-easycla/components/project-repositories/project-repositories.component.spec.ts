@@ -20,10 +20,11 @@ class GithubStubComponent {
   public readonly claGroupId = input.required<string>();
 }
 
-@Component({ selector: 'lfx-project-gitlab-groups', template: '<p data-testid="gitlab-stub">{{ projectUid() }} {{ projectName() }}</p>' })
+@Component({ selector: 'lfx-project-gitlab-groups', template: '<p data-testid="gitlab-stub">{{ projectUid() }} {{ projectName() }} {{ claGroupId() }}</p>' })
 class GitlabStubComponent {
   public readonly projectUid = input.required<string>();
   public readonly projectName = input.required<string>();
+  public readonly claGroupId = input.required<string>();
 }
 
 @Component({ selector: 'lfx-project-gerrit-instances', template: '<p data-testid="gerrit-stub">{{ projectUid() }} {{ claGroupId() }}</p>' })
@@ -70,7 +71,7 @@ describe('ProjectRepositoriesComponent (#6712)', () => {
 
     expect(query('project-repositories-tab-gitlab')?.getAttribute('aria-selected')).toBe('true');
     expect(query('project-repositories-panel-gitlab')?.getAttribute('aria-labelledby')).toBe('project-repositories-tab-gitlab');
-    expect(query('gitlab-stub')?.textContent).toContain(`${PROJECT_UID} Synthetic Project`);
+    expect(query('gitlab-stub')?.textContent).toContain(`${PROJECT_UID} Synthetic Project ${CLA_GROUP_ID}`);
     expect(query('github-stub')).toBeNull();
   });
 

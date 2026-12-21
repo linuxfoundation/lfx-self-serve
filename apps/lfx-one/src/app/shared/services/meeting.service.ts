@@ -37,6 +37,7 @@ import {
   ITXCreatePastMeetingParticipantRequest,
   ITXPastMeetingParticipantResult,
   ITXUpdatePastMeetingParticipantRequest,
+  MailingListMeetingMaterial,
   Meeting,
   MeetingAttachment,
   MeetingAttachmentChangeInput,
@@ -70,6 +71,7 @@ import {
   PresignAttachmentResponse,
   PublicMeetingOccurrencesResponse,
   PublicMeetingInclude,
+  PublicPastMeetingInclude,
   PublicMeetingResponse,
   PublicMeetingRegistrationResponse,
   PublicPastMeetingResponse,
@@ -139,6 +141,13 @@ export class MeetingService {
   public readonly removedRegistrationMeetingIds: Signal<ReadonlySet<string>> = this.removedRegistrationIds.asReadonly();
   /** Registrant uids removed with each entry of {@link removedRegistrationMeetingIds}, to tell a re-invite from index lag. */
   private readonly removedSelfRegistrantUids = new Map<string, ReadonlySet<string>>();
+  private readonly changedPastMeetingIdsState: WritableSignal<ReadonlySet<string>> = signal(new Set<string>());
+  /**
+   * Past meetings whose participants changed in this session, such as by a reconcile (#6979).
+   * @description The past feed's attendance counts are cached on the server for a minute and the index lags, so a list row
+   * reopened on one of these meetings may carry the counts from before the change; its drawer counts again instead.
+   */
+  public readonly changedPastMeetingIds: Signal<ReadonlySet<string>> = this.changedPastMeetingIdsState.asReadonly();
 
   private readonly attachmentScopeOverridesState: WritableSignal<AttachmentScopeOverrides> = signal(new Map<string, string>());
   /**
@@ -831,8 +840,10 @@ export class MeetingService {
     return this.http.get<MeetingRegistrant[]>(`/api/meetings/${meetingUid}/my-meeting-registrants`, { params });
   }
 
-  public getPublicPastMeeting(id: string): Observable<PublicPastMeetingResponse> {
-    return this.http.get<PublicPastMeetingResponse>(`/public/api/meetings/past/${id}`);
+  /** An `include` of `hosts` returns only the host participants, without the counts (#6979). */
+  public getPublicPastMeeting(id: string, include: PublicPastMeetingInclude | null = null): Observable<PublicPastMeetingResponse> {
+    const params = include ? { include } : undefined;
+    return this.http.get<PublicPastMeetingResponse>(`/public/api/meetings/past/${id}`, { params });
   }
 
   public getPastMeetingById(pastMeetingUid: string): Observable<PastMeeting> {
@@ -948,6 +959,29 @@ export class MeetingService {
           return throwError(() => error);
         })
       );
+  }
+
+  /**
+   * Files emailed to a governing board's mailing lists that belong to one occurrence of a meeting. Read-only. Any failure
+   * is an empty list: the section is supplementary, so a broken lookup must not disturb the meeting's own materials.
+   */
+  public getMeetingMailingListMaterials(meetingId: string, occurrenceId?: string): Observable<MailingListMeetingMaterial[]> {
+    return this.http
+      .get<MailingListMeetingMaterial[]>(`/api/meetings/${encodeURIComponent(meetingId)}/mailing-list-materials`, {
+        params: occurrenceId ? { occurrence_id: occurrenceId } : {},
+      })
+      .pipe(
+        take(1),
+        catchError(() => of([] as MailingListMeetingMaterial[]))
+      );
+  }
+
+  /** Files emailed to a governing board's mailing lists that belong to a past meeting. Read-only; any failure is an empty list. */
+  public getPastMeetingMailingListMaterials(pastMeetingUid: string): Observable<MailingListMeetingMaterial[]> {
+    return this.http.get<MailingListMeetingMaterial[]>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/mailing-list-materials`).pipe(
+      take(1),
+      catchError(() => of([] as MailingListMeetingMaterial[]))
+    );
   }
 
   public getPastMeetingAttachments(pastMeetingUid: string): Observable<PastMeetingAttachment[]> {
@@ -1123,6 +1157,12 @@ export class MeetingService {
         return throwError(() => error);
       })
     );
+  }
+
+  /** Records a participant change on a past meeting for {@link changedPastMeetingIds}. */
+  public markPastMeetingParticipantsChanged(pastMeetingId: string): void {
+    if (this.changedPastMeetingIdsState().has(pastMeetingId)) return;
+    this.changedPastMeetingIdsState.update((ids) => new Set(ids).add(pastMeetingId));
   }
 
   public markRegistrationRemoved(meetingUid: string, registrantUids: readonly string[] = []): void {

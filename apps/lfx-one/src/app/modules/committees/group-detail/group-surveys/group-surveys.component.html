@@ -138,12 +138,20 @@
             <lfx-ui-button variant="tertiary-accent" size="small" (click)="edit(item.survey)" data-testid="group-surveys-edit">Edit</lfx-ui-button>
           }
           @case ('take') {
-            <lfx-ui-button variant="tertiary-accent" size="small" [href]="item.survey.survey_link ?? null" data-testid="group-surveys-take"
+            <!-- Masked: the personal link lets anyone answer as this member. -->
+            <lfx-ui-button
+              variant="tertiary-accent"
+              size="small"
+              data-dd-privacy="mask"
+              [href]="item.survey.survey_link ?? null"
+              data-testid="group-surveys-take"
               >Take Survey</lfx-ui-button
             >
           }
           @case ('update') {
-            <lfx-ui-button variant="tertiary" size="small" [href]="item.survey.survey_link ?? null" data-testid="group-surveys-update">Update</lfx-ui-button>
+            <lfx-ui-button variant="tertiary" size="small" data-dd-privacy="mask" [href]="item.survey.survey_link ?? null" data-testid="group-surveys-update"
+              >Update</lfx-ui-button
+            >
           }
           @case ('results') {
             <lfx-ui-button variant="tertiary" size="small" (click)="onViewResults(item.survey)" data-testid="group-surveys-results">Results</lfx-ui-button>

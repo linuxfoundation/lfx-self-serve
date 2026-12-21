@@ -29,6 +29,7 @@ import {
   isMeetingInviteResponsesEnabled,
   resolveRsvpOccurrenceId,
   selectApplicableRsvp,
+  selectMeetingRsvp,
 } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { catchError, map, of, switchMap, tap } from 'rxjs';
@@ -219,7 +220,7 @@ export class MeetingRsvpDetailsComponent {
   private isApplicableRsvp(rsvp: MeetingRsvp): boolean {
     const occurrenceId = this.resolvedOccurrenceId();
     if (this.meeting().recurrence && !occurrenceId) return rsvp.scope === 'all';
-    return !!selectApplicableRsvp(occurrenceId, [rsvp]);
+    return !!selectMeetingRsvp(this.meeting(), occurrenceId, [rsvp]);
   }
 
   private initializeUpcomingData(): Signal<{ rsvps: MeetingRsvp[]; registrants: MeetingRegistrant[] }> {
@@ -324,7 +325,7 @@ export class MeetingRsvpDetailsComponent {
       // typical detail-page case has explicit RSVPs anyway.
       const rsvps = this.rsvps();
       const occurrence = this.currentOccurrence() ?? getCurrentOrNextOccurrence(this.meeting());
-      return calculateRsvpCounts(occurrence, rsvps);
+      return calculateRsvpCounts(occurrence, rsvps, this.meeting().response_resets);
     });
   }
 

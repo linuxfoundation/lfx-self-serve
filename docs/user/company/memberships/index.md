@@ -4,7 +4,7 @@ description: How to read the Memberships list for the selected company, open a f
 audience: [all]
 product_area: Company
 tags: [company, org, org-lens, memberships, membership, key-contacts, board, committee, agreements, roll-up, company-family]
-last_updated: 2026-12-11
+last_updated: 2026-12-18
 intercom_collection: Company
 ---
 
@@ -38,7 +38,9 @@ For a single company, the three cards on **Active** summarize the company's acti
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Active Memberships**      | How many active foundation memberships the company has                                                                                          |
 | **Renewing Within 90 Days** | How many of those memberships have a tier end date between today and 90 days from today. A tier end date that has already passed is not counted |
-| **Governance Roles**        | The board seats and committee seats on those memberships, added together                                                                        |
+| **Governance Roles**        | Board and committee seats at foundations where the company has an active membership.                                                            |
+
+One person with two seats at those foundations counts twice here. The [Company Overview](../company-overview/) counts people separately for Board and Committee across the whole company, even at foundations where the company is not a member.
 
 While the list is loading, or when it fails to load, each card shows a dash (**—**) instead of a number. A count of zero shows **0**.
 

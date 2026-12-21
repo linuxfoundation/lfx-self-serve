@@ -62,6 +62,7 @@ vi.mock('../utils/auth-helper', () => ({
   getUsernameFromAuth,
   getEffectiveEmail,
   getRawEffectiveEmail: vi.fn(),
+  getEffectiveUsername: vi.fn(() => null),
   stripAuthPrefix: (value: string) => value,
   isImpersonating,
   // Composed from the mocks above (stripAuthPrefix is the identity here) so per-test identity
@@ -923,6 +924,58 @@ describe('UserService.getUserMeetings my_rsvp enrichment', () => {
     const [result] = await service.getUserMeetings(req);
 
     expect(result.my_rsvps?.map((rsvp) => rsvp.id)).toEqual(['series', 'single']);
+  });
+
+  it('treats a stale series answer as unanswered for this date, even with a fresh answer for another date', async () => {
+    const occurrenceId = String(Math.floor(Date.parse(tomorrow) / 1000));
+    const otherDate = new Date(Date.parse(tomorrow) + 7 * 24 * 60 * 60 * 1000).toISOString();
+    const otherOccurrenceId = String(Math.floor(Date.parse(otherDate) / 1000));
+    const meeting: Partial<Meeting> = {
+      id: 'synthetic-weekly',
+      start_time: tomorrow,
+      duration: 60,
+      recurrence: { type: 2, repeat_interval: 1 },
+      occurrences: [
+        { occurrence_id: occurrenceId, start_time: tomorrow, duration: 60 },
+        { occurrence_id: otherOccurrenceId, start_time: otherDate, duration: 60 },
+      ],
+      response_resets: [{ from_occurrence_id: occurrenceId, single_occurrence: true, ics_sequence: 3, reset_at: '2026-01-02T00:00:00Z' }],
+    };
+    const series: Partial<MeetingRsvp> = {
+      id: 'series',
+      meeting_id: meeting.id,
+      registrant_id: 'reg-1',
+      response_type: 'declined',
+      scope: 'all',
+      ics_sequence: 1,
+    };
+    const elsewhere: Partial<MeetingRsvp> = {
+      ...series,
+      id: 'elsewhere',
+      response_type: 'accepted',
+      scope: 'single',
+      occurrence_id: otherOccurrenceId,
+      ics_sequence: 3,
+    };
+    proxyRequest.mockImplementation((_req: Request, _svc: string, _path: string, _method: string, params?: { type?: string }) => {
+      if (params?.type === 'v1_meeting') return queryPage([meeting]);
+      if (params?.type === 'v1_meeting_registrant') return queryPage([{ uid: 'reg-1', meeting_id: meeting.id }]);
+      if (params?.type === 'v1_meeting_rsvp') return queryPage([series, elsewhere]);
+      return queryPage([]);
+    });
+    const service = new UserService();
+    Object.assign(service, {
+      meetingService: { getMeetingProjectName: async (_req: Request, items: Meeting[]) => items, getCommitteeNameMap: async () => new Map<string, string>() },
+      accessCheckService: {
+        addAccessToResources: async (_req: Request, items: Meeting[]) => items,
+        addPastMeetingSummaryAccessToResources: async (_req: Request, items: Meeting[]) => items,
+      },
+    });
+
+    const [result] = await service.getUserMeetings(req);
+
+    expect(result.my_rsvp).toBeNull();
+    expect(result.my_previous_rsvp?.id).toBe('series');
   });
 
   it.each(['identity-rsvp', 'registrant', 'registrant-rsvp', 'empty'])(
@@ -2099,6 +2152,42 @@ describe('UserService.getUserPastMeetings artifact flags', () => {
     expect(result.has_recording).toBeUndefined();
     expect(result.recording_share_url).toBeUndefined();
     expect(result.has_ai_summary).toBe(true);
+  });
+
+  it('adds artifacts and the viewer attendance to the latest past meetings when asked, and skips both otherwise', async () => {
+    proxyRequest.mockImplementation((_req: Request, _svc: string, _path: string, _method: string, params?: { type?: string }) => {
+      if (params?.type === 'v1_past_meeting') return queryPage([pastMeeting('m1:1'), pastMeeting('m2:1')]);
+      if (params?.type === 'v1_past_meeting_recording') return queryPage([recording('m1:1', 'https://zoom.example/rec/1')]);
+      if (params?.type === 'v1_past_meeting_summary') return queryPage([summary('m2:1')]);
+      if (params?.type === 'v1_past_meeting_participant') return queryPage([{ meeting_and_occurrence_id: 'm2:1', is_attended: true }]);
+      return queryPage([]);
+    });
+
+    const result = await service.getUserLatestPastMeetings(req, undefined, undefined, {
+      includeArtifacts: true,
+      includeAttendance: true,
+      email: 'user@example.com',
+    });
+
+    expect(result.map((m) => [m.id, m.has_recording, m.has_ai_summary, m.user_attended])).toEqual([
+      ['m1:1', true, false, false],
+      ['m2:1', false, true, true],
+    ]);
+    expect(proxyRequest).toHaveBeenCalledWith(
+      req,
+      'LFX_V2_SERVICE',
+      '/query/resources',
+      'GET',
+      expect.objectContaining({ type: 'v1_past_meeting_participant', tags: ['meeting_and_occurrence_id:m1:1', 'meeting_and_occurrence_id:m2:1'] })
+    );
+
+    proxyRequest.mockClear();
+    const [plain] = await service.getUserLatestPastMeetings(req);
+    const types = proxyRequest.mock.calls.map(([, , , , params]) => (params as { type?: string })?.type);
+    expect(types).not.toContain('v1_past_meeting_recording');
+    expect(types).not.toContain('v1_past_meeting_participant');
+    expect(plain).not.toHaveProperty('has_recording');
+    expect(plain).not.toHaveProperty('user_attended');
   });
 
   it('skips the artifact lookups and leaves the flags absent unless asked', async () => {

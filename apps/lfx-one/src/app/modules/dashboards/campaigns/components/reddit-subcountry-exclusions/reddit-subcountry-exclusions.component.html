@@ -1,0 +1,36 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-2" data-testid="reddit-subcountry-exclusions">
+  <lfx-ui-combobox
+    #box
+    freeText
+    size="small"
+    [label]="heading()"
+    [error]="refusal() ?? addError() ?? ''"
+    placeholder="Enter a Reddit geolocation id to exclude, e.g. US-CA, CA:6167865 or 662"
+    emptyText="Press Enter to add"
+    (valueChange)="onAdd($event, box)"
+    data-testid="reddit-subcountry-exclusions-add" />
+  <div class="flex flex-wrap items-center gap-2">
+    @for (chip of chips(); track chip.id) {
+      <span
+        class="inline-flex items-center gap-1 rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-700"
+        [attr.data-testid]="'reddit-subcountry-exclusions-' + chip.id">
+        {{ chip.label }}
+        <button
+          type="button"
+          (click)="onRemove(chip.id)"
+          class="ml-0.5 text-gray-600 hover:text-gray-800"
+          [attr.aria-label]="'Remove ' + chip.label"
+          [attr.data-testid]="'reddit-subcountry-exclusions-remove-' + chip.id">
+          <i class="fa-light fa-xmark text-[10px]" aria-hidden="true"></i>
+        </button>
+      </span>
+    }
+  </div>
+  <p class="text-xs text-gray-500" data-testid="reddit-subcountry-exclusions-hint">
+    A region, city or DMA inside a country the geo targets above target as a whole, such as a state left out of a US campaign. Reddit checks each id when the
+    campaign is created.
+  </p>
+</div>

@@ -45,8 +45,12 @@ import type {
   CdpCompanySectionPayloads,
   CdpDataSectionKey,
   OrgContributionsResponse,
+  OrgEvent,
+  OrgEventSpeakersResponse,
   OrgLensProject,
   OrgLensProjectsResponse,
+  OrgTrainingGroupsResponse,
+  OrgTrainingStats,
 } from '@lfx-one/shared/interfaces';
 
 import { SYNTHETIC_ORG_ACCOUNT_ID, SYNTHETIC_ORG_DOMAIN, SYNTHETIC_ORG_NAME, SYNTHETIC_ORG_SLUG } from './fixtures/mock-data/synthetic-org.mock';
@@ -199,10 +203,79 @@ const CDP_CONTRIBUTIONS: OrgContributionsResponse = {
   commitsTotalRecords: 1,
 };
 
+const CDP_EVENT_NAME = 'KubeCon + CloudNativeCon North America 2025';
+const CDP_SPEAKER = 'Jo Speaker';
+// A CDP company's event row: submitted talks and sponsorship are not measured (null), never 0 or false.
+const CDP_EVENT: OrgEvent = {
+  eventId: 'evt-1',
+  eventName: CDP_EVENT_NAME,
+  foundation: 'CNCF',
+  eventStartDate: '2025-11-10',
+  eventEndDate: '2025-11-13',
+  eventLocation: null,
+  eventCity: 'Atlanta',
+  eventCountry: 'US',
+  eventUrl: null,
+  eventRegistrationUrl: null,
+  orgAttendeeCount: 42,
+  orgSpeakerAcceptedCount: 1,
+  orgSpeakerSubmittedCount: null,
+  isOrgSponsor: null,
+};
+const CDP_EVENT_SPEAKERS: OrgEventSpeakersResponse = {
+  eventId: CDP_EVENT.eventId,
+  eventName: CDP_EVENT_NAME,
+  acceptedCount: 1,
+  submittedCount: null,
+  data: [{ contactId: '0', name: CDP_SPEAKER, jobTitle: null, status: 'ACCEPTED' }],
+};
+const CDP_TRAINING_STATS: OrgTrainingStats = {
+  range: '730d',
+  asOf: '2026-12-17T00:00:00.000Z',
+  rosterMembers: null,
+  rosterMembersAsOf: null,
+  peopleWithTrainingActivity: 87,
+  learnersOutsidePeopleList: 3,
+  coursesTaken: 90,
+  certifications: 12,
+  certifiedPeople: 11,
+  trainingsCompleted: 20,
+  completionRatePct: 36,
+  coursesInProgress: 58,
+  peopleInTraining: 60,
+};
+const CDP_TRAINING_COURSE = 'Kubernetes and Cloud Native Associate';
+const CDP_TRAINING_GROUPS: OrgTrainingGroupsResponse = {
+  data: [
+    {
+      key: 'kcna',
+      label: CDP_TRAINING_COURSE,
+      people: 12,
+      coursesTaken: 12,
+      completed: 12,
+      inProgress: 0,
+      level: 'Beginner',
+      foundation: 'CNCF',
+      logoUrl: null,
+    },
+  ],
+  total: 1,
+  totals: { people: 12, coursesTaken: 12, completed: 12, inProgress: 0 },
+};
+
+/** The Events and Training reads a CDP company's account pages make with its CDP id (lfx-self-serve#6613, #6614), by path suffix. */
+const CDP_LENS_READS: Record<string, unknown> = {
+  'events/summary': { totalEvents: 1, pastEvents: 1, upcomingEvents: 0 },
+  'events/foundations': { data: [{ id: 'cncf', name: 'CNCF' }] },
+  events: { data: [CDP_EVENT], total: 1, pageSize: 10, offset: 0 },
+  [`events/${CDP_EVENT.eventId}/speakers`]: CDP_EVENT_SPEAKERS,
+  'training/stats': CDP_TRAINING_STATS,
+  'training/filter-options': { foundations: [], projects: [], courses: [], levels: [], formats: [] },
+  'training/groups': CDP_TRAINING_GROUPS,
+};
+
 const SECTION_PAYLOADS: CdpCompanySectionPayloads = {
   profile: { name: COMPANY_NAME, topProjectName: TOP_PROJECT, lastActiveMonth: '2026-10' },
-  events: { rows: [{ eventName: 'KubeCon + CloudNativeCon North America 2025', eventDate: '2025-11-10', attendees: 42 }] },
-  training: { enrollments: 87 },
   meetings: { rows: [{ projectName: TOP_PROJECT, meetingType: 'Technical', attendance: 31 }] },
   groups: { rows: [{ committeeName: 'Technical Oversight Committee', projectName: TOP_PROJECT, activeSeats: 4 }] },
 };
@@ -232,6 +305,8 @@ interface CdpTraffic {
   projectsQueries: URLSearchParams[];
   /** The query of every Code Contributions request the browser made with a CDP id. */
   contributionsQueries: URLSearchParams[];
+  /** Every Events and Training read the browser made with a CDP id: its path after `/lens/`, and its query. */
+  lensReads: { path: string; query: URLSearchParams }[];
 }
 
 const NOT_FOUND: StubAnswer = { status: 404, body: { code: 'NOT_FOUND' } };
@@ -253,7 +328,7 @@ function skipWhenAuthMissing(page: Page): void {
  * stubbed resolver answers with the company's canonical slug.
  */
 async function stubCdp(page: Page, stub: CdpStub): Promise<CdpTraffic> {
-  const traffic: CdpTraffic = { requests: [], bodies: [], resolved: [], projectsQueries: [], contributionsQueries: [] };
+  const traffic: CdpTraffic = { requests: [], bodies: [], resolved: [], projectsQueries: [], contributionsQueries: [], lensReads: [] };
 
   // The Projects page reads the account endpoint with the CDP id (lfx-self-serve#6610).
   await page.route(
@@ -262,6 +337,19 @@ async function stubCdp(page: Page, stub: CdpStub): Promise<CdpTraffic> {
       traffic.projectsQueries.push(new URL(route.request().url()).searchParams);
       const answer = stub.projects ?? { status: 200, body: CDP_PROJECTS };
       return route.fulfill({ status: answer.status, contentType: 'application/json', body: JSON.stringify(answer.body) });
+    }
+  );
+  // So do the Events and Training & Certification pages (lfx-self-serve#6613, #6614).
+  await page.route(
+    (url) => /^\/api\/orgs\/[^/]+\/lens\/(events|training)(\/|$)/.test(url.pathname),
+    (route) => {
+      const url = new URL(route.request().url());
+      const path = url.pathname.replace(/^\/api\/orgs\/[^/]+\/lens\//, '');
+      traffic.lensReads.push({ path, query: url.searchParams });
+      const body = CDP_LENS_READS[path];
+      return body === undefined
+        ? route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ code: 'NOT_FOUND' }) })
+        : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
     }
   );
   // So does the Code Contributions page (lfx-self-serve#6612).
@@ -615,8 +703,8 @@ test.describe('CDP companies — outside the audience', () => {
     expect(unknown.status()).toBe(404);
     expect(await readJson(unknown)).toEqual({ code: 'NOT_FOUND' });
 
-    const unknownSection = await page.request.get(`/api/companies/${UNKNOWN_ID}/sections/events`, { failOnStatusCode: false });
-    const malformedSection = await page.request.get('/api/companies/not-a-cdp-id/sections/events', { failOnStatusCode: false });
+    const unknownSection = await page.request.get(`/api/companies/${UNKNOWN_ID}/sections/profile`, { failOnStatusCode: false });
+    const malformedSection = await page.request.get('/api/companies/not-a-cdp-id/sections/profile', { failOnStatusCode: false });
     expect(malformedSection.status()).toBe(unknownSection.status());
     expect(await malformedSection.text()).toBe(await unknownSection.text());
 
@@ -639,10 +727,10 @@ test.describe('CDP companies — reduced page', () => {
     skipWhenAuthMissing(page);
     await expect(page.locator('[data-testid^="org-projects-row-"]')).toHaveCount(2, { timeout: UI_TIMEOUT });
 
-    for (const key of ['overview', 'projects', 'people', 'contributions', 'profile', 'events', 'training']) {
+    for (const key of ['overview', 'projects', 'people', 'contributions', 'profile', 'events', 'training', 'easycla', 'roi']) {
       await expect(page.getByTestId(`sidebar-cdp-${key}`)).toHaveAttribute('href', `/company/${OK_ID}/${key}`);
     }
-    for (const key of ['memberships', 'initiatives', 'easycla', 'meetings', 'groups']) {
+    for (const key of ['memberships', 'initiatives', 'meetings', 'groups']) {
       const item = page.getByTestId(`sidebar-cdp-off-${key}`);
       await expect(item).toBeVisible();
       await expect(item).toHaveAttribute('aria-disabled', 'true');
@@ -659,6 +747,31 @@ test.describe('CDP companies — reduced page', () => {
     expect(traffic.requests.some((path) => path.endsWith('/sections/meetings'))).toBe(false);
 
     for (const body of traffic.bodies) assertCompanyLevelOnly(body, 'stub', body === SECTION_PAYLOADS.profile);
+  });
+
+  test('EasyCLA and ROI Metrics open "no linked company account" and read neither page', async ({ page }) => {
+    await stubCdp(page, { availability: AVAILABLE, pages: STANDARD_PAGES });
+    const pageReads: string[] = [];
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (/^\/api\/.*\/lens\/(cla-groups|roi)(\/|$)/.test(path)) pageReads.push(path);
+    });
+
+    for (const [key, title] of [
+      ['easycla', 'EasyCLA'],
+      ['roi', 'ROI Metrics'],
+    ] as const) {
+      await page.goto(`/company/${OK_ID}/${key}`, { waitUntil: 'domcontentloaded' });
+      skipWhenAuthMissing(page);
+      await expect(page).toHaveURL(new RegExp(`/company/${OK_ID}/${key}$`));
+      await expect(page.getByTestId(`cdp-company-${key}-page-title`)).toHaveText(title, { timeout: UI_TIMEOUT });
+      await expect(page.getByTestId('cdp-company-name')).toHaveText(COMPANY_NAME);
+      const state = page.getByTestId(`cdp-company-${key}-state`);
+      await expect(state).toHaveAttribute('data-state', 'no-company-account');
+      await expect(state).toContainText('Not available: no linked company account');
+      await expect(page.getByTestId(`sidebar-cdp-${key}`)).toHaveAttribute('href', `/company/${OK_ID}/${key}`);
+    }
+    expect(pageReads).toEqual([]);
   });
 
   test('Projects is the Company Lens Projects page, read-only: the default list with no account control', async ({ page }) => {
@@ -738,22 +851,45 @@ test.describe('CDP companies — reduced page', () => {
     expect(traffic.projectsQueries).toEqual([]);
   });
 
-  test('every on section renders its counts and labels', async ({ page }) => {
+  test('the Company Profile section renders its labels', async ({ page }) => {
     await stubCdp(page, { availability: AVAILABLE, pages: STANDARD_PAGES });
-    await page.goto(`/company/${OK_ID}/events`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`/company/${OK_ID}/profile`, { waitUntil: 'domcontentloaded' });
     skipWhenAuthMissing(page);
-    await expect(page.getByTestId('cdp-company-events-row')).toContainText('KubeCon', { timeout: UI_TIMEOUT });
-    await expect(page.getByTestId('cdp-company-events-row')).toContainText('42');
-
-    await page.getByTestId('sidebar-cdp-training').click();
-    const training = page.getByTestId('cdp-company-training-stats');
-    await expect(training).toContainText('87', { timeout: UI_TIMEOUT });
-    // Certifications are withheld under 5 people: shown as hidden, never as 0.
-    await expect(training).toContainText('Fewer than 5');
-
-    await page.getByTestId('sidebar-cdp-profile').click();
     await expect(page.getByTestId('cdp-company-profile-name')).toHaveText(COMPANY_NAME, { timeout: UI_TIMEOUT });
     await expect(page.getByTestId('cdp-company-profile-last-active')).toHaveText('October 2026');
+  });
+
+  test('Events is the Company Lens page; submitted talks and sponsorship read "Not available", never 0 or "No"', async ({ page }) => {
+    const traffic = await stubCdp(page, { availability: AVAILABLE, pages: STANDARD_PAGES });
+    await page.goto(`/company/${OK_ID}/events?tab=past`, { waitUntil: 'domcontentloaded' });
+    skipWhenAuthMissing(page);
+    await expect(page.getByTestId(`org-event-name-${CDP_EVENT.eventId}`)).toContainText(CDP_EVENT_NAME, { timeout: UI_TIMEOUT });
+    await expect(page.getByTestId(`org-event-attendees-${CDP_EVENT.eventId}`)).toContainText('42');
+    await expect(page.getByTestId(`org-event-sponsor-${CDP_EVENT.eventId}`)).toHaveText('Not available');
+    const speakers = page.getByTestId(`org-event-speakers-${CDP_EVENT.eventId}`);
+    await expect(speakers).toHaveText('1 / —');
+
+    await speakers.getByRole('button').click();
+    await expect(page.getByTestId('event-speakers-drawer-subtitle')).toHaveText(`${CDP_EVENT_NAME} · 1 accepted`, { timeout: UI_TIMEOUT });
+    await expect(page.getByTestId('event-speakers-drawer')).toContainText(CDP_SPEAKER);
+
+    // The unmeasured statuses are never asked for, and the old CDP section is never read.
+    expect(traffic.lensReads.some(({ path }) => path === 'events')).toBe(true);
+    for (const { query } of traffic.lensReads) expect(['speaker-submitted', 'event-sponsor']).not.toContain(query.get('status'));
+    expect(traffic.requests.some((path) => path.endsWith('/sections/events'))).toBe(false);
+  });
+
+  test('Training & Certification is the Company Lens page, read as the Training view', async ({ page }) => {
+    const traffic = await stubCdp(page, { availability: AVAILABLE, pages: STANDARD_PAGES });
+    await page.goto(`/company/${OK_ID}/training`, { waitUntil: 'domcontentloaded' });
+    skipWhenAuthMissing(page);
+    await expect(page.getByTestId('org-training-group-name-kcna')).toContainText(CDP_TRAINING_COURSE, { timeout: UI_TIMEOUT });
+    await expect(page.getByTestId('org-training-groups-totals-people')).toContainText('12');
+
+    const stats = traffic.lensReads.filter(({ path }) => path === 'training/stats');
+    expect(stats.length).toBeGreaterThan(0);
+    for (const { query } of stats) expect(query.get('view')).toBe('training');
+    expect(traffic.requests.some((path) => path.endsWith('/sections/training'))).toBe(false);
   });
 
   test('a section refusal renders by its code, and an empty section says so', async ({ page }) => {
@@ -761,8 +897,7 @@ test.describe('CDP companies — reduced page', () => {
       availability: AVAILABLE,
       pages: { [OK_ID]: { status: 200, body: okPage('on') } },
       sections: {
-        events: { status: 503, body: { code: 'SECTION_COULD_NOT_VERIFY' } },
-        training: { status: 503, body: { code: 'SECTION_COULD_NOT_LOAD' } },
+        profile: { status: 503, body: { code: 'SECTION_COULD_NOT_LOAD' } },
         meetings: { status: 200, body: { rows: [] } },
       },
     });
@@ -770,12 +905,9 @@ test.describe('CDP companies — reduced page', () => {
     skipWhenAuthMissing(page);
     await expect(page.getByTestId('cdp-company-meetings-state')).toHaveAttribute('data-state', 'section-empty', { timeout: UI_TIMEOUT });
 
-    await page.getByTestId('sidebar-cdp-events').click();
-    await expect(page.getByTestId('cdp-company-events-state')).toHaveAttribute('data-state', 'section-could-not-verify', { timeout: UI_TIMEOUT });
-
-    await page.getByTestId('sidebar-cdp-training').click();
-    await expect(page.getByTestId('cdp-company-training-state')).toHaveAttribute('data-state', 'section-could-not-load', { timeout: UI_TIMEOUT });
-    await expect(page.getByTestId('cdp-company-training-retry')).toBeVisible();
+    await page.getByTestId('sidebar-cdp-profile').click();
+    await expect(page.getByTestId('cdp-company-profile-state')).toHaveAttribute('data-state', 'section-could-not-load', { timeout: UI_TIMEOUT });
+    await expect(page.getByTestId('cdp-company-profile-retry')).toBeVisible();
   });
 
   test('real BFF: every section is on, and every section answer is company-level only', async ({ page }) => {
@@ -841,10 +973,13 @@ test.describe('CDP companies — reduced page', () => {
 
     const lowPage = await realPage(page, lowActivityId);
     expect(lowPage.state, 'E2E_CDP_LOW_ACTIVITY_ID must have no counted activity; LF staff see a one-contributor company in full').toBe('no-activity');
-    for (const key of ['profile', 'events', 'training'] as const) {
-      const section = await page.request.get(`/api/companies/${lowActivityId}/sections/${key}`, { failOnStatusCode: false });
-      expect(section.status(), `${key} of a low-activity company`).toBe(404);
-      expect(await readJson(section)).toEqual({ code: 'NOT_FOUND' });
+    const section = await page.request.get(`/api/companies/${lowActivityId}/sections/profile`, { failOnStatusCode: false });
+    expect(section.status(), 'profile of a low-activity company').toBe(404);
+    expect(await readJson(section)).toEqual({ code: 'NOT_FOUND' });
+    for (const path of ['events', 'training/stats?view=training']) {
+      const read = await page.request.get(`/api/orgs/${encodeURIComponent(lowActivityId)}/lens/${path}`, { failOnStatusCode: false });
+      expect(read.status(), `${path} of a low-activity company`).toBe(404);
+      expect(await readJson(read)).toEqual({ code: 'NOT_FOUND' });
     }
     const contributions = await page.request.get(`/api/orgs/${encodeURIComponent(lowActivityId)}/lens/contributions`, { failOnStatusCode: false });
     expect(contributions.status(), 'Code Contributions of a low-activity company').toBe(404);

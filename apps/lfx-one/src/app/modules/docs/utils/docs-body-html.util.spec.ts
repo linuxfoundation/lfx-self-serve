@@ -12,13 +12,17 @@ function check(html: string): boolean {
 }
 
 describe('isAllowlistedDocsBodyHtml', () => {
-  it('accepts every article in the generated docs manifest', () => {
+  it('accepts every article and article variant in the generated docs manifest', () => {
     // A failure here means the build emits markup the render-time check
     // rejects, so that article would render without heading ids and its
     // #fragment links would stop working.
     const rejected = Object.values(docsManifest.articles)
-      .filter((article) => !check(article.bodyHtml))
-      .map((article) => article.sourcePath);
+      .flatMap((article) => [
+        { id: article.sourcePath, bodyHtml: article.bodyHtml },
+        ...(article.variants ?? []).map((variant) => ({ id: `${article.sourcePath} (${variant.flag})`, bodyHtml: variant.bodyHtml })),
+      ])
+      .filter((body) => !check(body.bodyHtml))
+      .map((body) => body.id);
 
     expect(rejected).toEqual([]);
   });

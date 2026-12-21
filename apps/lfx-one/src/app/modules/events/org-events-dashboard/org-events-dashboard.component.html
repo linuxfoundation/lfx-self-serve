@@ -21,7 +21,7 @@
       [values]="{ correlationId: correlationId() }"
       [retrying]="emptyState.retrying()"
       (retry)="emptyState.retry()" />
-  } @else if (!emptyState.settled()) {
+  } @else if (!settled()) {
     <div class="flex flex-col gap-6" data-testid="org-events-skeleton">
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
         @for (slot of [1, 2, 3]; track slot) {
@@ -158,7 +158,7 @@
             <p-select
               inputId="org-events-status-id"
               ariaLabel="Filter by status"
-              [options]="statusOptions"
+              [options]="statusOptions()"
               optionLabel="label"
               optionValue="value"
               styleClass="w-full"
@@ -238,6 +238,7 @@
               [sortOrder]="upcomingSortOrder()"
               [attendeesCaption]="upcomingAttendeesCaption()"
               [rollUp]="isRollUp()"
+              [pageCopy]="pageCopy()"
               [emptyStateSubtitle]="pageCopy().upcomingEmpty"
               (pageChange)="onUpcomingPageChange($event)"
               (sortChange)="onUpcomingSortChange($event)"
@@ -260,6 +261,7 @@
               [rollUp]="isRollUp()"
               [showAction]="false"
               emptyStateTitle="No past events"
+              [pageCopy]="pageCopy()"
               [emptyStateSubtitle]="pageCopy().pastEmpty"
               emptyStateIcon="fa-light fa-calendar-check"
               (pageChange)="onPastPageChange($event)"
@@ -290,7 +292,7 @@
       [eventId]="activeDrawerEvent()?.eventId ?? ''"
       [eventName]="activeDrawerEvent()?.eventName ?? ''"
       [acceptedCount]="activeDrawerEvent()?.orgSpeakerAcceptedCount ?? 0"
-      [submittedCount]="activeDrawerEvent()?.orgSpeakerSubmittedCount ?? 0"
+      [submittedCount]="activeDrawerEvent()?.orgSpeakerSubmittedCount ?? null"
       [company]="activeDrawerEvent()?.organization?.accountId ?? ''"
       [companyLabel]="activeDrawerEvent()?.organization?.name ?? ''"
       data-testid="org-events-speakers-drawer" />

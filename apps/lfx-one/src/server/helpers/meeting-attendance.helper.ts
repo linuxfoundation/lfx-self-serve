@@ -14,7 +14,13 @@ import {
   PastMeetingParticipant,
   QueryServiceResponse,
 } from '@lfx-one/shared/interfaces';
-import { countMeetingRsvpSummary, expandMeetingOccurrences, isMeetingHomeOrganizer, isMeetingInviteResponsesEnabled } from '@lfx-one/shared/utils';
+import {
+  countMeetingRsvpSummary,
+  expandMeetingOccurrences,
+  isMeetingHomeOrganizer,
+  isMeetingInviteResponsesEnabled,
+  resolveRsvpFreshnessOccurrenceId,
+} from '@lfx-one/shared/utils';
 import { Request } from 'express';
 
 import { logger } from '../services/logger.service';
@@ -173,11 +179,17 @@ async function fetchRsvpSummaries(
     ids.map((id) => {
       const roster = registrantsByMeeting.get(id) ?? [];
       const active = filterRsvpsToActiveRegistrants(rsvpsByMeeting.get(id) ?? [], roster);
-      const recurring = !!meetingsById.get(id)?.recurrence;
+      const meeting = meetingsById.get(id);
+      const recurring = !!meeting?.recurrence;
+      // A one-off meeting is judged against its own start, since its rows name no occurrence.
+      const oneOffDate = meeting && !recurring ? resolveRsvpFreshnessOccurrenceId(meeting) : undefined;
       const byKey: MeetingRsvpSummaries = {};
       for (const { key } of rowsByMeeting.get(id) ?? []) {
         // A series row without an occurrence id counts only answers for all dates, as the meeting page does.
-        byKey[key] = countMeetingRsvpSummary(attachRsvpsToRegistrants(roster, active, key || undefined, !key && recurring));
+        // Answers a schedule change made stale for the date are left out, as on the meeting page.
+        byKey[key] = countMeetingRsvpSummary(
+          attachRsvpsToRegistrants(roster, active, key || undefined, !key && recurring, meeting?.response_resets ?? [], oneOffDate)
+        );
       }
       return [id, byKey];
     })

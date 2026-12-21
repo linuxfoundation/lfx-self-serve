@@ -3,6 +3,7 @@
 
 import {
   LINKEDIN_CONVERSIONS_FIELD,
+  LINKEDIN_ENGAGEMENT_OBJECTIVE,
   LINKEDIN_LEAD_GEN_OBJECTIVE,
   LINKEDIN_MAX_CONVERSIONS,
   LINKEDIN_OBJECTIVE_FIELD,
@@ -60,8 +61,8 @@ function conversionsRefusal(conversions: string[]): LinkedInConfigKeyRefusal | n
 
 /**
  * Why `raw`'s `objective` or `conversions` cannot be sent, or `null` (#5764 rows 2 and 4). Typed runtime checks, since
- * the create route has no body validator. Absent both, nothing is checked, and the `lead_generation` objective counts as
- * absent: it is `linkedInLeadGenRefusal`'s. Refused:
+ * the create route has no body validator. Absent both, nothing is checked, and the `lead_generation` and `engagement`
+ * objectives count as absent: they are `linkedInLeadGenRefusal`'s and `linkedInEngagementRefusal`'s. Refused:
  *
  * - a `conversions` that is not a list of text (`null` included), or an `objective` that is not non-empty text;
  * - either field while this deployment cannot send them (`enabled`): refused, never dropped, since the legacy creator
@@ -79,8 +80,10 @@ function conversionsRefusal(conversions: string[]): LinkedInConfigKeyRefusal | n
 export function linkedInObjectiveRefusal(raw: unknown, enabled: boolean, trafficManualBid = false): LinkedInConfigKeyRefusal | null {
   const config = plainRecord(raw);
   if (!config) return null;
-  // The lead generation objective has its own flag and rules (`linkedInLeadGenRefusal`), so it is read here as omitted.
-  if (config['objective'] === LINKEDIN_LEAD_GEN_OBJECTIVE) return linkedInObjectiveRefusal(withoutKey(config, 'objective'), enabled, trafficManualBid);
+  // The lead generation and engagement objectives have their own capabilities and rules (`linkedInLeadGenRefusal`,
+  // `linkedInEngagementRefusal`, campaign-service#664, #836), so they are read here as omitted.
+  if (config['objective'] === LINKEDIN_LEAD_GEN_OBJECTIVE || config['objective'] === LINKEDIN_ENGAGEMENT_OBJECTIVE)
+    return linkedInObjectiveRefusal(withoutKey(config, 'objective'), enabled, trafficManualBid);
   if (!('objective' in config || 'conversions' in config)) return null;
   const conversions = config['conversions'];
   const objective = config['objective'];

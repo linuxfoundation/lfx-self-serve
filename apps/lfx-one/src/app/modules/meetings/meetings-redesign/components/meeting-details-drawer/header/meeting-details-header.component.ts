@@ -68,17 +68,15 @@ export class MeetingDetailsHeaderComponent {
   );
   /** Any organizer, on upcoming and ended dates alike, as the row menu. */
   protected readonly canDuplicate: Signal<boolean> = computed(() => this.context.organizer());
-  /** Organizer of an upcoming meeting, as the row menu; never a past row, as Edit. */
-  protected readonly canDelete: Signal<boolean> = computed(
-    () => this.context.organizer() && this.context.state() !== 'ended' && !isPastMeetingCalendarRow(this.context.row().meeting)
-  );
-  /** The shown date of a series, also when the list left out its occurrence; null hides Cancel Occurrence. */
+  /** Any organizer, on upcoming and ended dates alike, as the row menu; an ended date deletes its parent meeting. */
+  protected readonly canDelete: Signal<boolean> = computed(() => this.context.organizer());
+  /** The shown upcoming date of a series, also when the list left out its occurrence; null hides Cancel Occurrence. */
   protected readonly cancellableOccurrence: Signal<MeetingOccurrence | null> = computed(() =>
-    this.canDelete()
+    this.canDelete() && this.context.state() !== 'ended' && !isPastMeetingCalendarRow(this.context.row().meeting)
       ? resolveMeetingHomeRowOccurrence({ ...this.context.shownRow(), occurrence: this.context.occurrence() }, this.context.meeting(), this.context.now())
       : null
   );
-  /** Whoever can delete an upcoming series can also cancel the shown date. */
+  /** Whoever can delete the meeting can also cancel an upcoming shown date; never a past row, as Edit. */
   protected readonly canCancel: Signal<boolean> = computed(() => !!this.cancellableOccurrence());
 
   /** Message Guests and Resend Invites: an organizer on an upcoming, not cancelled date; never a past row (#6840). */

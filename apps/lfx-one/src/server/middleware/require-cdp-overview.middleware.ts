@@ -6,6 +6,7 @@ import {
   CDP_COMPANY_ID_PATTERN,
   CDP_OVERVIEW_COMPANY_LOCALS_KEY,
   CDP_VIEW_OUTCOME_LOCALS_KEY,
+  ORG_TRAINING_PAGE_VIEW,
   ORG_TRAINING_PEOPLE_VIEW,
   ORG_TRAINING_PEOPLE_VIEW_QUERY_PARAM,
 } from '@lfx-one/shared/constants';
@@ -21,8 +22,8 @@ const cdpCompanyService = new CdpCompanyService();
 
 /**
  * Key resolver of the Company Lens endpoints a CDP company shares with an account (lfx-self-serve#2092): the Overview,
- * the Projects page, the People page and the Code Contributions page. Each is keyed by a company id the caller supplies, and the id's shape decides which company it
- * names and which check authorizes it:
+ * the Projects, People, Code Contributions, Events and Training & Certification pages. Each is keyed by a company id the
+ * caller supplies, and the id's shape decides which company it names and which check authorizes it:
  *
  * - an account id (or anything that is not a CDP id) is passed on untouched, to the route's own access check and its
  *   account handler, exactly as before;
@@ -102,20 +103,41 @@ export function cdpContributionsByOrgUidParam(handler: RequestHandler): RequestH
   return cdpKeyGate((req) => req.params['orgUid'], 'contributions', handler);
 }
 
+/** The resolver for the Events page reads, keyed by the `:accountId` or `:orgUid` path parameter its route names. */
+export function cdpEventsByParam(param: 'accountId' | 'orgUid', handler: RequestHandler): RequestHandler {
+  return cdpKeyGate((req) => req.params[param], 'events', handler);
+}
+
+/** The page a CDP training read comes from: People → Trainees (`?view=people`), Training & Certification (`?view=training`), else the Overview. */
+function cdpTrainingView(req: Request): Extract<CdpAccountPageKey, 'people' | 'training' | 'overview'> {
+  const view = getStringQueryParam(req, ORG_TRAINING_PEOPLE_VIEW_QUERY_PARAM);
+  if (view === ORG_TRAINING_PEOPLE_VIEW) return 'people';
+  return view === ORG_TRAINING_PAGE_VIEW ? 'training' : 'overview';
+}
+
 /**
- * The resolver for `/api/orgs/:orgUid/lens/training/stats`, read by the Overview tile and by the People → Trainees cards:
- * the Trainees tab asks for its people-list view (`?view=people`), anything else is the Overview's read.
+ * The resolver for `/api/orgs/:orgUid/lens/training/stats`, read by the Overview tile, the People → Trainees cards and the
+ * Training & Certification page: the two pages ask for the people-list view (`?view=people`, `?view=training`), anything
+ * else is the Overview's read.
  */
-export function cdpTrainingStatsByOrgUidParam(overview: RequestHandler, people: RequestHandler): RequestHandler {
-  const isPeopleView = (req: Request): boolean => getStringQueryParam(req, ORG_TRAINING_PEOPLE_VIEW_QUERY_PARAM) === ORG_TRAINING_PEOPLE_VIEW;
+export function cdpTrainingStatsByOrgUidParam(overview: RequestHandler, page: RequestHandler): RequestHandler {
   return cdpKeyGate(
     (req) => req.params['orgUid'],
-    (req) => (isPeopleView(req) ? 'people' : 'overview'),
-    (req, res, next) => (isPeopleView(req) ? people : overview)(req, res, next)
+    cdpTrainingView,
+    (req, res, next) => (cdpTrainingView(req) === 'overview' ? overview : page)(req, res, next)
   );
 }
 
-/** The CDP company the key resolver admitted for this request (Overview, Projects, People or Code Contributions). Throws when the resolver did not run: a handler is never reached without it. */
+/** The resolver for the other `/api/orgs/:orgUid/lens/training/*` reads: People → Trainees asks with `?view=people`, the Training & Certification page without. */
+export function cdpTrainingByOrgUidParam(handler: RequestHandler): RequestHandler {
+  return cdpKeyGate(
+    (req) => req.params['orgUid'],
+    (req) => (cdpTrainingView(req) === 'people' ? 'people' : 'training'),
+    handler
+  );
+}
+
+/** The CDP company the key resolver admitted for this request (any of the pages above). Throws when the resolver did not run: a handler is never reached without it. */
 export function cdpOverviewCompanyOf(res: Response): CdpOverviewCompany {
   const company = res.locals[CDP_OVERVIEW_COMPANY_LOCALS_KEY] as CdpOverviewCompany | undefined;
   if (!company) {

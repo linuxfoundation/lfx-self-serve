@@ -106,22 +106,44 @@ describe('toPlatformAudienceView', () => {
     expect(view.currency).toBeNull();
   });
 
-  it('orders LinkedIn pivots by the contract, prices them in USD and flags them approximate', () => {
+  it('shows Reddit placements in words and keeps the daily trend oldest first (#866, #879)', () => {
+    const view = toPlatformAudienceView('reddit-ads', {
+      window: 'last_7_days',
+      bucket_count: 3,
+      buckets: [
+        { dimension: 'placement', value: 'COMMENTS_PAGE', impressions: 20, clicks: 1, cost_micros: 100_000, ctr: 0.05 },
+        { dimension: 'date', value: '2026-12-01', date: '2026-12-01', impressions: 10, clicks: 1, cost_micros: 50_000, ctr: 0.1 },
+        { dimension: 'date', value: '2026-12-02', date: '2026-12-02', impressions: 40, clicks: 2, cost_micros: 150_000, ctr: 0.05 },
+      ],
+    });
+
+    expect(view.sections.map((s) => s.title)).toEqual(['Placement', 'Daily trend (UTC days with delivery)']);
+    expect(view.sections[0].rows[0].label).toBe('Comments page');
+    expect(view.sections[1].rows.map((r) => r.label)).toEqual(['2026-12-01', '2026-12-02']);
+  });
+
+  it("orders LinkedIn pivots by the contract, prices them in the account's named currency and flags them approximate", () => {
     const view = toPlatformAudienceView('linkedin-ads', {
       window: 'last_30_days',
-      bucket_count: 2,
+      bucket_count: 3,
+      account_currency: 'EUR',
       approximate: true,
       buckets: [
         { dimension: 'country', value: 'urn:li:geo:103644278', impressions: 10, clicks: 1, cost_micros: 1, ctr: 0.1 },
         { dimension: 'job_function', value: 'urn:li:function:8', impressions: 20, clicks: 2, cost_micros: 2, ctr: 0.1 },
+        { dimension: 'industry', value: 'urn:li:industry:4', value_name: 'Software Development', impressions: 5, clicks: 1, cost_micros: 1, ctr: 0.2 },
       ],
     });
 
-    expect(view.sections.map((s) => s.title)).toEqual(['Job function', 'Country']);
+    expect(view.sections.map((s) => s.title)).toEqual(['Job function', 'Industry', 'Country']);
     expect(view.sections[0].rows[0].label).toBe('Engineering');
-    expect(view.sections[1].rows[0].label).toBe('United States');
-    expect(view.currency).toBe('USD');
+    // campaign-service's value_name names the industry (#7483).
+    expect(view.sections[1].rows[0].label).toBe('Software Development');
+    expect(view.sections[2].rows[0].label).toBe('United States');
+    expect(view.currency).toBe('EUR');
     expect(view.approximate).toBe(true);
+    // No account_currency: unknown, not USD (#7397).
+    expect(toPlatformAudienceView('linkedin-ads', { window: 'last_30_days', bucket_count: 0, approximate: true, buckets: [] }).currency).toBeNull();
   });
 });
 

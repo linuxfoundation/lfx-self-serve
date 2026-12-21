@@ -15,9 +15,13 @@ import {
   GOOGLE_CREATIVE_WIRE_FIELDS,
   GOOGLE_DEMAND_GEN_VIDEO_WIRE_FIELDS,
   googleCallToActionRefusal,
+  googleCreativeEntriesRefusal,
   googleCreativeFieldWidth,
   googleCreativeImageFit,
   googleCreativeImageRequirement,
+  googleCreativeImageUrlUsable,
+  googleCreativeListEntriesProblem,
+  googleCreativeTextRepeatIndex,
   googlePerformanceMaxSearchThemesRefusal,
   googlePerformanceMaxShortDescriptionMissing,
   storedCreativeAssetLabel,
@@ -291,5 +295,189 @@ describe('googleCallToActionRefusal (#1614, F13)', () => {
     const body = { displayCreative: { callToActionText: 'Register' }, demandGenCreative: { callToActionText: 'Register' } };
     expect(googleCallToActionRefusal(body, 'performance-max')).toBeNull();
     expect(googleCallToActionRefusal(body, 'search')).toBeNull();
+  });
+});
+
+describe('googleCreativeTextRepeatIndex', () => {
+  it.each([
+    ['no repeat', ['Join us', 'Register'], -1],
+    ['an exact repeat', ['Join us', 'Join us'], 1],
+    ['a repeat differing only in case', ['Join us', 'Register', 'JOIN US'], 2],
+    // Go lower-cases rune by rune: a final sigma is not special.
+    ['a Greek word-final sigma', ['ΟΔΟΣ', 'οδοσ'], 1],
+    // JS trim() keeps U+0085; Go's TrimSpace strips it before the compare.
+    ['a trailing U+0085', ['Join us', 'Join us\u0085'], 1],
+    ['an empty list', [], -1],
+  ])('%s', (_name, lines, want) => {
+    expect(googleCreativeTextRepeatIndex(lines)).toBe(want);
+  });
+});
+
+describe('googleCreativeImageUrlUsable', () => {
+  it.each([
+    ['an https URL', 'https://cdn.example.org/a.png', true],
+    ['an upper-case scheme', 'HTTPS://cdn.example.org/a.png', true],
+    ['userinfo before the host', 'https://u:p@cdn.example.org/a.png', true],
+    ['percent-escaped non-ASCII userinfo', 'https://%C3%A9@cdn.example.org/a.png', true],
+    // Go's validUserinfo refuses a raw non-ASCII character (#7387).
+    ['raw non-ASCII userinfo', 'https://é@cdn.example.org/a.png', false],
+    // Go's host unescape: only a non-ASCII byte or %25 may be escaped in a host; a zone has its own rules.
+    ['a host escape of an ASCII byte', 'https://cdn%2Eexample.org/a.png', false],
+    ['a host escape of a non-ASCII byte', 'https://caf%C3%A9.example.org/a.png', true],
+    ['an IPv6 zone escaping a host byte', 'https://[fe80::1%25en%2E0]/a.png', true],
+    ['an IPv6 zone escaping a slash', 'https://[fe80::1%25en%2F0]/a.png', false],
+    ['an IPv6 zone escaping a space', 'https://[fe80::1%25en%200]/a.png', true],
+    ['an IPv6 zone escaping a non-ASCII byte', 'https://[fe80::1%25en%C3%A9]/a.png', false],
+    ['an IPv6 zone with a bad escape', 'https://[fe80::1%25en%zz]/a.png', false],
+    ['an empty IPv6 zone', 'https://[fe80::1%25]/a.png', false],
+    ['an escape before the zone', 'https://[a%2E%25en]/a.png', false],
+    ['junk after the closing bracket', 'https://[::1]x/a.png', false],
+    // Go 1.26+ parseHost, which campaign-service builds with: a bracketed host must be an IPv6 address,
+    // a `[` may only open the host, and the port starts at the FIRST colon.
+    ['a bracketed IPv6 host and port', 'https://[2001:db8::1]:8443/a.png', true],
+    ['a bracketed IPv4-mapped IPv6 host', 'https://[::ffff:192.0.2.1]/a.png', true],
+    ['a bracketed IPv4 host', 'https://[192.0.2.1]/a.png', false],
+    ['a bracketed host name', 'https://[cdn.example.org]/a.png', false],
+    ['an empty bracketed host', 'https://[]/a.png', false],
+    ['an IPv6 group of five digits', 'https://[12345::1]/a.png', false],
+    ['two :: in one IPv6 host', 'https://[1::2::3]/a.png', false],
+    ['an IPv6 :: standing for no group', 'https://[1:2:3:4:5:6:7:8::]/a.png', false],
+    ['an IPv4 tail with a leading zero', 'https://[::192.0.2.01]/a.png', false],
+    ['a bracket inside the host', 'https://cdn[1].example.org/a.png', false],
+    ['two ports', 'https://cdn.example.org:443:443/a.png', false],
+    ['a %25 in an unbracketed host', 'https://cdn%25.example.org/a.png', true],
+    ['http', 'http://cdn.example.org/a.png', false],
+    ['no scheme', 'cdn.example.org/a.png', false],
+    ['scheme-relative', '//cdn.example.org/a.png', false],
+    ['opaque', 'https:cdn.example.org/a.png', false],
+    ['no host', 'https:///a.png', false],
+    ['userinfo and no host', 'https://user@/a.png', false],
+    ['a bad port', 'https://cdn.example.org:x/a.png', false],
+    ['a bad escape in the path', 'https://cdn.example.org/%zz.png', false],
+  ])('%s', (_name, url, want) => {
+    expect(googleCreativeImageUrlUsable(url)).toBe(want);
+  });
+});
+
+describe('googleCreativeListEntriesProblem', () => {
+  const fields: readonly GoogleCreativeFieldSpec[] = GOOGLE_CREATIVE_FIELD_SPECS['performance-max'];
+  const field = (control: string): GoogleCreativeFieldSpec => {
+    const found = fields.find((f) => f.control === control);
+    if (found === undefined) throw new Error(`no field ${control}`);
+    return found;
+  };
+
+  it.each([
+    ['headlines', ['A', 'B', 'a'], 'Headline 3 repeats an earlier one'],
+    ['longHeadlines', ['Long one', 'LONG ONE'], 'Long headline 2 repeats an earlier one'],
+    ['descriptions', ['Short', 'short'], 'Description 2 repeats an earlier one'],
+  ])('refuses a case-insensitive repeat in %s', (control, lines, want) => {
+    expect(googleCreativeListEntriesProblem(field(control), lines)).toContain(want);
+  });
+
+  it('passes distinct copy', () => {
+    expect(googleCreativeListEntriesProblem(field('headlines'), ['A', 'B', 'C'])).toBeNull();
+  });
+
+  it.each([
+    [
+      'a non-https URL',
+      ['https://cdn.example.org/a.png', 'http://cdn.example.org/b.png'],
+      'Entry 2 in Marketing images (1.91:1) is not a well-formed https URL',
+    ],
+    ['a repeated URL', ['https://cdn.example.org/a.png', 'https://cdn.example.org/a.png'], 'Entry 2 in Marketing images (1.91:1) repeats an earlier image'],
+    ['a repeated stored image', [{ imageAssetId: 'a1' }, { imageAssetId: 'a1' }], 'Entry 2 in Marketing images (1.91:1) repeats an earlier image'],
+  ])('refuses %s in an image slot', (_name, entries, want) => {
+    expect(googleCreativeListEntriesProblem(field('marketingImages'), entries)).toContain(want);
+  });
+
+  // Review round (#7387): the Implement tab passes its split lines, the BFF the raw list; both are
+  // normalised here as Go decodes and trims them, so the two cannot disagree.
+  it('drops a line that is blank only under Go trim (U+0085), as the BFF does', () => {
+    expect(googleCreativeListEntriesProblem(field('marketingImages'), ['https://cdn.example.org/a.png', '\u0085'])).toBeNull();
+    expect(googleCreativeListEntriesProblem(field('headlines'), ['A', '\u0085', '\u0085'])).toBeNull();
+  });
+
+  it('decodes lone surrogates before comparing, as upstream decodes the JSON', () => {
+    expect(googleCreativeListEntriesProblem(field('headlines'), ['Join\ud800', 'join\udfff'])).toContain('Headline 2 repeats an earlier one');
+  });
+
+  it('counts the plain and braced spellings of one stored image as a repeat', () => {
+    const id = '123e4567-e89b-12d3-a456-426614174000';
+    expect(googleCreativeListEntriesProblem(field('marketingImages'), [{ imageAssetId: id }, { imageAssetId: `{${id.toUpperCase()}}` }])).toContain(
+      'Entry 2 in Marketing images (1.91:1) repeats an earlier image'
+    );
+  });
+
+  it('compares URLs exactly, as upstream compares the entry strings', () => {
+    expect(
+      googleCreativeListEntriesProblem(field('marketingImages'), ['https://cdn.example.org/a.png', 'https://cdn.example.org/A.png', { imageAssetId: 'a1' }])
+    ).toBeNull();
+  });
+
+  it('never echoes the entry', () => {
+    expect(googleCreativeListEntriesProblem(field('marketingImages'), ['http://user:secret@cdn.example.org/a.png'])).not.toContain('secret');
+  });
+});
+
+describe('googleCreativeEntriesRefusal', () => {
+  it.each([
+    ['display', { displayCreative: { headlines: ['Join', 'join'] } }, 'displayCreative.headlines', 'Display ad: Headline 2'],
+    [
+      'display',
+      { displayAdGroups: [{ name: 'g', creative: { marketingImages: ['ftp://cdn.example.org/a.png'] } }] },
+      'displayAdGroups[0].creative.marketingImages',
+      'Display ad in ad group 1',
+    ],
+    ['demand-gen', { demandGenCreative: { descriptions: ['Come', ' COME '] } }, 'demandGenCreative.descriptions', 'Demand Gen image ad: Description 2'],
+    ['demand-gen', { demandGenAds: [{ name: 'a', creative: { headlines: ['A', 'a'] } }] }, 'demandGenAds[0].creative.headlines', 'Demand Gen image ad 1'],
+    [
+      'demand-gen',
+      { demandGenAdGroups: [{ name: 'g', creative: { headlines: ['A', 'a'] } }] },
+      'demandGenAdGroups[0].creative.headlines',
+      'Demand Gen image ad in ad group 1: Headline 2',
+    ],
+    [
+      'demand-gen',
+      {
+        demandGenAdGroups: [{ name: 'g', ads: [{ name: 'a', creative: { logoImages: ['https://cdn.example.org/l.png', 'https://cdn.example.org/l.png'] } }] }],
+      },
+      'demandGenAdGroups[0].ads[0].creative.logoImages',
+      'ad group 1, ad 1',
+    ],
+    [
+      'performance-max',
+      { performanceMaxCreative: { longHeadlines: ['L', 'l'] } },
+      'performanceMaxCreative.longHeadlines',
+      'Performance Max asset group: Long headline 2',
+    ],
+    ['search', { searchAssets: { adImages: ['https:///a.png'] } }, 'searchAssets.adImages', 'Search campaign assets: Entry 1'],
+  ])('refuses on %s, naming the field', (channel, body, field, message) => {
+    const refusal = googleCreativeEntriesRefusal(body, channel);
+    expect(refusal?.field).toBe(field);
+    expect(refusal?.message).toContain(message);
+    expect(refusal?.message).toMatch(/create again\.$/);
+  });
+
+  it('passes a request that is not an object, and a channel it does not judge', () => {
+    expect(googleCreativeEntriesRefusal(null, 'display')).toBeNull();
+    expect(googleCreativeEntriesRefusal([], 'display')).toBeNull();
+    expect(googleCreativeEntriesRefusal({ displayCreative: { headlines: ['A', 'a'] } }, 'video')).toBeNull();
+  });
+
+  it('names the entry by its index in the request, past entries that are not objects', () => {
+    const body = { demandGenAdGroups: [null, { name: 'g', ads: [{ name: 'a' }, { name: 'b', creative: { headlines: ['A', 'a'] } }] }] };
+    expect(googleCreativeEntriesRefusal(body, 'demand-gen')?.field).toBe('demandGenAdGroups[1].ads[1].creative.headlines');
+  });
+
+  it('passes distinct copy and good URLs, and drops blanks as the wire does', () => {
+    const body = { displayCreative: { headlines: ['A', '  ', 'B'], marketingImages: ['https://cdn.example.org/a.png', ''] } };
+    expect(googleCreativeEntriesRefusal(body, 'display')).toBeNull();
+  });
+
+  it('reads only the channel being created', () => {
+    const body = { displayCreative: { headlines: ['A', 'a'] } };
+    expect(googleCreativeEntriesRefusal(body, 'performance-max')).toBeNull();
+    expect(googleCreativeEntriesRefusal(body, 'video')).toBeNull();
   });
 });

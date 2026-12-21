@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { ImplementationTabComponent } from './implementation-tab.component';
 import {
   configureGoogleTab,
+  restoreGoogleDraft,
   seedChannel,
   stubCreativeLibraryUpload,
   STATE_ONLY,
@@ -253,5 +254,125 @@ describe('ImplementationTabComponent google bidding', () => {
     expect(c['campaignForm'].controls.googleBiddingStrategy.value).toBe('retired-strategy');
     expect(c['googleBiddingStrategy']()).toBe(GOOGLE_BIDDING_DEFAULT_BY_CHANNEL.search);
     expect(c['googleBiddingPayload']().biddingStrategy).toBeUndefined();
+  });
+
+  it('sends a keyword bid only under Manual CPC on Search (G8)', STATE_ONLY, () => {
+    const c = seedChannel(fixture, { includeSearch: true });
+    c['briefKeywords'].set([{ term: 'kubernetes', matchType: 'Exact', intentLevel: 'High', notes: '' }]);
+    c['campaignForm'].controls.googleBiddingStrategy.setValue('manual-cpc');
+    c['googleKeywordBids'].set({ [c['googleKeywordBidTableRows']()[0].key]: '1.25' });
+
+    expect(c['googleKeywordBidsAvailable']()).toBe(true);
+    expect(c['buildCreateRequest'](['google-ads']).keywords[0].cpcBid).toBe(1.25);
+
+    c['campaignForm'].controls.googleBiddingStrategy.setValue('maximize-clicks');
+    expect(c['googleKeywordBidsAvailable']()).toBe(false);
+    expect(c['buildCreateRequest'](['google-ads']).keywords[0]).not.toHaveProperty('cpcBid');
+  });
+
+  it('sends the pins picked beside the first ad, keeps them on their lines, and holds Create on an unfillable set (G11)', STATE_ONLY, () => {
+    const c = seedChannel(fixture, { includeSearch: true });
+    expect(c['googleSearchAdsPayload']()).not.toHaveProperty('headlinePins');
+    c['replaceCopyArray'](c['headlinesArray'], ['A', 'B', 'C'], 30, true);
+    const pick = (i: number, value: string) => c['onGoogleHeadlinePinChange'](i, { target: { value } } as unknown as Event);
+    pick(1, 'HEADLINE_1');
+    pick(2, 'HEADLINE_2');
+    c['removeHeadline'](0);
+
+    expect(c['googleSearchAdsPayload']().headlinePins).toEqual([
+      { text: 'B', pinnedField: 'HEADLINE_1' },
+      { text: 'C', pinnedField: 'HEADLINE_2' },
+    ]);
+
+    c['addHeadline']();
+    pick(2, 'HEADLINE_1');
+    c['headlinesArray'].at(2).setValue('D');
+    expect(c['googleHeadlinePinsError']()).toContain('Google fills every position');
+    expect(c['canSubmit']()).toBe(false);
+
+    // A line the request drops (blank under trim) is neither pinned nor judged.
+    c['headlinesArray'].at(2).setValue('\ufeff');
+    expect(c['googleHeadlinePinsError']()).toBeNull();
+    expect(c['googleSearchAdsPayload']().headlinePins).toHaveLength(2);
+  });
+
+  it('keeps keyword bids and first-ad pins through a tab switch, each on its keyword and line (#7469)', STATE_ONLY, () => {
+    let emitted: CampaignImplementationDraft | undefined;
+    fixture.componentRef.instance.draftChange.subscribe((d: CampaignImplementationDraft) => (emitted = d));
+    const c = seedChannel(fixture, { includeSearch: true });
+    c['campaignForm'].controls.googleBiddingStrategy.setValue('manual-cpc');
+    const key = c['googleKeywordBidTableRows']()[0].key;
+    c['onGoogleKeywordBidInput'](key, { target: { value: '1.25' } } as unknown as Event);
+    c['replaceCopyArray'](c['headlinesArray'], ['A', 'B', 'C'], 30, true);
+    c['onGoogleHeadlinePinChange'](1, { target: { value: 'HEADLINE_1' } } as unknown as Event);
+    const draft = emitted as CampaignImplementationDraft;
+
+    // The remount: the brief seeds its copy and keywords again, which clears both, then the draft replays.
+    c['populateFromBrief'](c['briefData']());
+    expect(c['googleKeywordBids']()).toEqual({});
+    restoreGoogleDraft(fixture, c, { ...draft });
+
+    expect(c['buildCreateRequest'](['google-ads']).keywords[0].cpcBid).toBe(1.25);
+    expect(c['googleSearchAdsPayload']().headlinePins).toEqual([{ text: 'B', pinnedField: 'HEADLINE_1' }]);
+  });
+
+  it('sends the countdown only on an explicit yes from the deployment, and holds Create until it has a date (G12)', STATE_ONLY, () => {
+    const c = seedChannel(fixture, { includeSearch: true });
+    const toggle = (on: boolean) => c['onGoogleCountdownToggle'](on);
+    // Unanswered: no toggle offered, nothing sent, nothing held.
+    expect(c['googleCountdownShown']()).toBe(false);
+    expect(c['googleSearchAdsPayload']()).not.toHaveProperty('headlineCountdown');
+
+    fixture.componentRef.setInput('googleCountdownEnabled', true);
+    toggle(true);
+    // The brief states no dates, so the date is blank and Create is held on it.
+    expect(c['googleCountdownError']()).toContain('needs the event start date');
+    expect(c['canSubmit']()).toBe(false);
+
+    c['onGoogleCountdownDate']({ target: { value: '2099-03-10' } } as unknown as Event);
+    c['onGoogleCountdownDays']({ target: { value: '7' } } as unknown as Event);
+    expect(c['googleCountdownError']()).toBeNull();
+    expect(c['googleSearchAdsPayload']().headlineCountdown).toEqual({ eventStartDate: '2099-03-10', daysBefore: 7 });
+
+    // A campaign ending before the countdown first shows (7 days before) gets a note, never a hold.
+    c['campaignForm'].patchValue({ startDate: '2099-02-01', endDate: '2099-03-01' });
+    expect(c['googleCountdownWindowWarning']()).toContain('first shows on 2099-03-03');
+    expect(c['googleCountdownError']()).toBeNull();
+    c['campaignForm'].patchValue({ endDate: '2099-03-05' });
+    expect(c['googleCountdownWindowWarning']()).toBeNull();
+
+    // Half-typed days (`validity.badInput`, value '') hold Create instead of sending the default.
+    c['onGoogleCountdownDays']({ target: { value: '', validity: { badInput: true } } } as unknown as Event);
+    expect(c['googleCountdownError']()).toContain('whole number');
+    c['onGoogleCountdownDays']({ target: { value: '', validity: { badInput: false } } } as unknown as Event);
+    expect(c['googleCountdownError']()).toBeNull();
+    // Half-typed text dropped by turning the countdown off and on (the box is rebuilt) no longer holds Create.
+    c['onGoogleCountdownDays']({ target: { value: '', validity: { badInput: true } } } as unknown as Event);
+    toggle(false);
+    expect(c['canSubmit']()).toBe(true);
+    toggle(true);
+    expect(c['googleCountdownError']()).toBeNull();
+
+    // A capability refresh that says no keeps the checked toggle shown and holds Create on the refusal.
+    fixture.componentRef.setInput('googleCountdownEnabled', false);
+    expect(c['googleCountdownShown']()).toBe(true);
+    expect(c['googleCountdownError']()).toContain('cannot add a Google Ads countdown headline');
+    expect(c['canSubmit']()).toBe(false);
+
+    toggle(false);
+    expect(c['googleSearchAdsPayload']()).not.toHaveProperty('headlineCountdown');
+  });
+
+  it("seeds the countdown date from the brief's event dates (G12)", STATE_ONLY, () => {
+    const c = seedChannel(fixture, { includeSearch: true });
+    fixture.componentRef.setInput('briefData', { ...c['briefData'](), eventDetails: { ...c['briefData']().eventDetails, dates: 'March 10-12, 2099' } });
+    expect(c['googleCountdownDate']()).toBe('2099-03-10');
+
+    // A save that replaces the brief with the same dates keeps the operator's date; new dates re-seed it.
+    c['onGoogleCountdownDate']({ target: { value: '2099-03-11' } } as unknown as Event);
+    fixture.componentRef.setInput('briefData', { ...c['briefData']() });
+    expect(c['googleCountdownDate']()).toBe('2099-03-11');
+    fixture.componentRef.setInput('briefData', { ...c['briefData'](), eventDetails: { ...c['briefData']().eventDetails, dates: 'April 2-4, 2099' } });
+    expect(c['googleCountdownDate']()).toBe('2099-04-02');
   });
 });

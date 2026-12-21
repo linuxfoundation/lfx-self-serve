@@ -61,6 +61,7 @@ import { AiService } from '../services/ai.service';
 import { CommitteeService } from '../services/committee.service';
 import { logger } from '../services/logger.service';
 import { MeetingMessageService } from '../services/meeting-message.service';
+import { MailingListMaterialsService } from '../services/mailing-list-materials.service';
 import { MeetingService } from '../services/meeting.service';
 import { NatsService } from '../services/nats.service';
 import { UserPreferenceService } from '../services/user-preference.service';
@@ -78,6 +79,7 @@ export class MeetingController {
   private natsService: NatsService = new NatsService();
   private meetingMessageService: MeetingMessageService = new MeetingMessageService(this.meetingService, this.natsService);
   private userService: UserService = new UserService();
+  private mailingListMaterialsService: MailingListMaterialsService = new MailingListMaterialsService();
   private userPreferenceService: UserPreferenceService = new UserPreferenceService();
 
   /**
@@ -1735,6 +1737,43 @@ export class MeetingController {
       });
 
       res.status(200).json(attachments);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * GET /meetings/:uid/mailing-list-materials?occurrence_id=
+   * Files emailed to a governing board's mailing lists that belong to one occurrence. Read-only; an empty list when
+   * the meeting has no governing board, nothing arrived for it, or the feature is off.
+   */
+  public async getMeetingMailingListMaterials(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { uid } = req.params;
+    const occurrenceId = getStringQueryParam(req, 'occurrence_id')?.trim() || undefined;
+
+    const startTime = logger.startOperation(req, 'get_meeting_mailing_list_materials', {
+      meeting_id: uid,
+      occurrence_id: occurrenceId,
+    });
+
+    try {
+      if (
+        !validateUidParameter(uid, req, next, {
+          operation: 'get_meeting_mailing_list_materials',
+          service: 'meeting_controller',
+        })
+      ) {
+        return;
+      }
+
+      const materials = await this.mailingListMaterialsService.getForMeeting(req, uid, occurrenceId);
+
+      logger.success(req, 'get_meeting_mailing_list_materials', startTime, {
+        meeting_id: uid,
+        material_count: materials.length,
+      });
+
+      res.status(200).json(materials);
     } catch (error) {
       next(error);
     }

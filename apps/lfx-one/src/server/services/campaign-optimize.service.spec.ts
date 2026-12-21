@@ -43,7 +43,23 @@ import {
   META_AD_SET_STATUS_UNCONFIRMED_CODE,
   META_AD_STATUS_OUTCOME_UNCONFIRMED,
   META_AD_STATUS_UNCONFIRMED_CODE,
+  REDDIT_KEYWORD_ADD_OUTCOME_UNCONFIRMED,
+  REDDIT_KEYWORD_ADD_UNCONFIRMED_CODE,
+  REDDIT_AD_CREATIVE_UNCONFIRMED_CODE,
 } from '@lfx-one/shared/constants';
+import {
+  GOOGLE_BID_STRATEGY_OUTCOME_UNCONFIRMED,
+  GOOGLE_BID_STRATEGY_UNCONFIRMED_CODE,
+} from '@lfx-one/shared/constants/campaign-google-bid-strategy.constants';
+import { GOOGLE_KEYWORD_ADD_OUTCOME_UNCONFIRMED, GOOGLE_KEYWORD_ADD_UNCONFIRMED_CODE } from '@lfx-one/shared/constants/campaign-google-keyword-add.constants';
+import { GOOGLE_NEGATIVE_EDIT_OUTCOME_UNCONFIRMED, GOOGLE_NEGATIVE_EDIT_UNCONFIRMED_CODE } from '@lfx-one/shared/constants/campaign-google-negatives.constants';
+import {
+  REDDIT_ENTITIES_READ_FAILURES,
+  REDDIT_ENTITY_PAUSE_RECORD_UNCONFIRMED_CODE,
+  REDDIT_ENTITY_STATUS_UNCONFIRMED_CODE,
+} from '@lfx-one/shared/constants/campaign-reddit-entity-status.constants';
+import type { CampaignServiceRedditAdCreativeChange } from '@lfx-one/shared/interfaces';
+import { redditAdCreativeSuccessOutcome } from '@lfx-one/shared/utils/campaign-reddit-ad-creative.utils';
 import type { Request } from 'express';
 
 import { MicroserviceError } from '../errors/microservice.error';
@@ -89,6 +105,17 @@ describe('CampaignOptimizeService.getPlatformAudience', () => {
     await new CampaignOptimizeService().getPlatformAudience(req, 'tlf', platform, 'today');
 
     expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', path, 'GET', { window: 'today' });
+  });
+
+  it("sends Reddit's dimensions as a repeated QUERY parameter beside the window (#866, #879)", async () => {
+    proxyRequest.mockResolvedValueOnce({ window: 'last_7_days', buckets: [], bucket_count: 0 });
+
+    await new CampaignOptimizeService().getPlatformAudience(req, 'tlf', 'reddit-ads', 'last_7_days', ['placement', 'region', 'dma']);
+
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/tlf/reddit-ads/audience', 'GET', {
+      window: 'last_7_days',
+      dimensions: ['placement', 'region', 'dma'],
+    });
   });
 
   it('encodes the project and sends no window when none is named', async () => {
@@ -265,6 +292,17 @@ describe('CampaignOptimizeService per-campaign reads', () => {
     await new CampaignOptimizeService().getCampaignSettings(req, { projectSlug: 'a/b', briefId: 'c d', campaignId: 'e?f' });
 
     expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/a%2Fb/briefs/c%20d/campaigns/e%3Ff/settings', 'GET');
+  });
+
+  it("passes the caller's disconnect signal to the upstream settings read", async () => {
+    proxyRequest.mockResolvedValueOnce({ campaign_id: 'c-1', fields: [] });
+    const signal = new AbortController().signal;
+
+    await new CampaignOptimizeService().getCampaignSettings(req, ref, signal);
+
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', expect.stringMatching(/\/settings$/), 'GET', undefined, undefined, undefined, {
+      signal,
+    });
   });
 
   it('GETs the Meta ad sets with the window as a QUERY parameter', async () => {
@@ -444,6 +482,130 @@ describe('CampaignOptimizeService.updateMetaAdStatus', () => {
   });
 });
 
+describe('CampaignOptimizeService Reddit entity status (#7524)', () => {
+  const args = { ...ref, kind: 'ad' as const, entityId: 'a_1', status: 'PAUSED' as const, etag: '"3"' };
+
+  it('reads the list and carries its ETag header as the etag', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse({ campaign_id: 'c-1', entities: [], entity_count: 0, truncated: false }, { etag: '"3"' }));
+
+    const result = await new CampaignOptimizeService().listRedditEntities(req, ref);
+
+    expect(proxyRequestWithResponse.mock.calls[0][2]).toBe('/projects/tlf/briefs/b-1/campaigns/c-1/reddit-entities');
+    expect(result.etag).toBe('"3"');
+  });
+
+  it.each([
+    [
+      'the flag-off 400',
+      upstreamError(400, 'listing a Reddit campaign\'s ad groups and ads is disabled on this deployment (REDDIT_ENTITY_STATUS_ENABLED is not "true")'),
+      REDDIT_ENTITIES_READ_FAILURES.disabled,
+    ],
+    ['a non-Reddit 400', upstreamError(400, 'ad groups and ads are listed for Reddit campaigns only'), REDDIT_ENTITIES_READ_FAILURES.refused],
+    ['a 404', upstreamError(404, 'this project has no connection'), REDDIT_ENTITIES_READ_FAILURES.notFound],
+    ['a 409', upstreamError(409, 'campaign is not fully provisioned'), REDDIT_ENTITIES_READ_FAILURES.conflict],
+    ['a gateway page', gatewayError(502), { code: 'BAD_GATEWAY', message: REDDIT_ENTITIES_READ_FAILURES.failed.message }],
+  ])("answers a failed list read (%s) in fixed words, never campaign-service's", async (_label, raw, expected) => {
+    proxyRequestWithResponse.mockRejectedValueOnce(raw);
+    const caught = (await new CampaignOptimizeService().listRedditEntities(req, ref).catch((e: unknown) => e)) as MicroserviceError;
+    expect(caught.toResponse()).toMatchObject({ code: expected.code, error: expected.message });
+    expect(caught.toResponse()['error']).not.toContain('REDDIT_ENTITY_STATUS_ENABLED');
+  });
+
+  it("POSTs to the kind's own path with the etag as If-Match, and returns the ETag header", async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse({ campaign_id: 'c-1', entity_id: 'a_1', outcome: 'APPLIED' }, { etag: '"4"' }));
+
+    const result = await new CampaignOptimizeService().updateRedditEntityStatus(req, { ...args, kind: 'ad_group' });
+
+    const call = proxyRequestWithResponse.mock.calls[0];
+    expect(call[2]).toBe('/projects/tlf/briefs/b-1/campaigns/c-1/reddit-ad-groups/a_1/status');
+    expect(call[5]).toEqual({ status: 'PAUSED' });
+    expect(call[6]).toEqual({ 'If-Match': '"3"' });
+    expect(result.etag).toBe('"4"');
+  });
+
+  it.each([
+    ['a gateway page', gatewayError(502), REDDIT_ENTITY_STATUS_UNCONFIRMED_CODE],
+    [
+      'an unconfirmed 503',
+      upstreamError(503, 'the ad status change is unconfirmed — it may or may not have been applied on Reddit'),
+      REDDIT_ENTITY_STATUS_UNCONFIRMED_CODE,
+    ],
+    [
+      'a record-only 503',
+      upstreamError(503, 'the ad WAS paused on Reddit, but whether that was recorded on the campaign could not be confirmed'),
+      REDDIT_ENTITY_PAUSE_RECORD_UNCONFIRMED_CODE,
+    ],
+    ['a stale etag', upstreamError(412, 'etag mismatch'), CAMPAIGN_ETAG_STALE_CODE],
+    ['a definite 503', upstreamError(503, "the ad's status could not be changed; nothing was changed on Reddit"), 'UPSTREAM'],
+    ['a 409 refusal', upstreamError(409, 'the ad is archived or deleted on Reddit, so its status cannot be changed — nothing was changed'), 'UPSTREAM'],
+  ])('classifies %s', async (_label, raw, code) => {
+    proxyRequestWithResponse.mockRejectedValueOnce(raw);
+    const caught = (await new CampaignOptimizeService().updateRedditEntityStatus(req, args).catch((e: unknown) => e)) as MicroserviceError;
+    expect(caught.toResponse()['code']).toBe(code);
+  });
+});
+
+describe('CampaignOptimizeService.changeRedditAdCreative', () => {
+  const args = {
+    projectSlug: 'tlf',
+    briefId: 'b-1',
+    campaignId: 'c-1',
+    adId: 'a_1',
+    etag: '"3"',
+    change: { headline: 'Hi', callToAction: 'Sign Up', imageAssetId: '0b7f6a7e-2c43-4a8e-9a3e-5c1d7f9b2e11' },
+  };
+
+  it("POSTs campaign-service's snake_case body to the ad's creative path with the etag as If-Match, and returns the ETag header", async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(
+      apiResponse({ campaign_id: 'c-1', ad_id: 'a_1', post_id: 't3_n', click_url_changed: false }, { etag: '"4"' })
+    );
+
+    const result = await new CampaignOptimizeService().changeRedditAdCreative(req, args);
+
+    const call = proxyRequestWithResponse.mock.calls[0];
+    expect(call[2]).toBe('/projects/tlf/briefs/b-1/campaigns/c-1/reddit-ads/a_1/creative');
+    expect(call[3]).toBe('POST');
+    expect(call[5]).toEqual({ headline: 'Hi', call_to_action: 'Sign Up', image_asset_id: '0b7f6a7e-2c43-4a8e-9a3e-5c1d7f9b2e11' });
+    expect(call[6]).toEqual({ 'If-Match': '"3"' });
+    expect(result.etag).toBe('"4"');
+  });
+
+  it.each([
+    ['an empty', ''],
+    ['a JSON-null', null],
+  ])('returns %s 200 without throwing, which the panel reads as unconfirmed', async (_label, data) => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse(data as unknown as CampaignServiceRedditAdCreativeChange));
+
+    const result = await new CampaignOptimizeService().changeRedditAdCreative(req, args);
+
+    expect(result.etag).toBeUndefined();
+    expect(redditAdCreativeSuccessOutcome({ id: 'a_1', name: 'Ad' }, result).state).toBe('unconfirmed');
+  });
+
+  it.each([
+    ['a gateway page', gatewayError(502), REDDIT_AD_CREATIVE_UNCONFIRMED_CODE],
+    [
+      'an unconfirmed PATCH',
+      upstreamError(503, 'the new promoted post t3_n was created, but whether the ad now shows it is UNCONFIRMED'),
+      REDDIT_AD_CREATIVE_UNCONFIRMED_CODE,
+    ],
+    ['an unconfirmed post', upstreamError(503, 'creating the new promoted post is UNCONFIRMED — a post may exist'), REDDIT_AD_CREATIVE_UNCONFIRMED_CODE],
+    ['a stale etag', upstreamError(412, 'etag mismatch'), CAMPAIGN_ETAG_STALE_CODE],
+    ['a refused PATCH', upstreamError(503, 'the new promoted post t3_n was created, but Reddit refused to point the ad at it'), 'UPSTREAM'],
+    [
+      'a changed-but-unrecorded 503',
+      upstreamError(503, "the ad's creative WAS changed on Reddit (it now shows post t3_n), but the record could not be updated"),
+      'UPSTREAM',
+    ],
+    ['an invalid creative', upstreamError(400, 'the headline is too long — nothing was changed'), 'UPSTREAM'],
+    ['a forbidden write', upstreamError(403, 'not allowed to change this campaign'), 'UPSTREAM'],
+  ])('classifies %s', async (_label, raw, code) => {
+    proxyRequestWithResponse.mockRejectedValueOnce(raw);
+    const caught = (await new CampaignOptimizeService().changeRedditAdCreative(req, args).catch((e: unknown) => e)) as MicroserviceError;
+    expect(caught.toResponse()['code']).toBe(code);
+  });
+});
+
 describe('CampaignOptimizeService.adoptCampaign', () => {
   const args = { projectSlug: 'tlf', briefId: 'b-1', platform: 'meta-ads' as const, platformCampaignId: '120210000000000555' };
 
@@ -601,6 +763,206 @@ describe('CampaignOptimizeService.removeKeywordTargeting', () => {
   });
 });
 
+describe('CampaignOptimizeService.addRedditKeywordTargeting', () => {
+  const add = { ...ref, keywords: ['kubernetes', 'service mesh'] };
+
+  beforeEach(() => {
+    proxyRequestWithResponse.mockResolvedValue(apiResponse({ id: 'c-1', platform: 'reddit-ads' }));
+  });
+
+  it('refuses a campaign on another platform before the write', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse({ id: 'c-1', platform: 'twitter-ads' }));
+
+    await expect(new CampaignOptimizeService().addRedditKeywordTargeting(req, add)).rejects.toBeInstanceOf(ServiceValidationError);
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+
+  it('posts the keywords and returns a positional answer', async () => {
+    const answer = {
+      campaign_id: 'c-1',
+      results: [
+        { keyword: 'kubernetes', outcome: 'APPLIED' },
+        { keyword: 'service mesh', outcome: 'ALREADY_PRESENT' },
+      ],
+      applied_count: 2,
+    };
+    proxyRequest.mockResolvedValueOnce(answer);
+
+    await expect(new CampaignOptimizeService().addRedditKeywordTargeting(req, add)).resolves.toEqual(answer);
+    expect(proxyRequest).toHaveBeenCalledWith(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      '/projects/tlf/briefs/b-1/campaigns/c-1/keyword-targeting/additions',
+      'POST',
+      undefined,
+      {
+        keywords: ['kubernetes', 'service mesh'],
+      }
+    );
+  });
+
+  it('refuses an answer it cannot read positionally, and a failure nobody answered, as unconfirmed', async () => {
+    proxyRequest.mockResolvedValueOnce({
+      campaign_id: 'c-1',
+      results: [
+        { keyword: 'service mesh', outcome: 'APPLIED' },
+        { keyword: 'kubernetes', outcome: 'APPLIED' },
+      ],
+      applied_count: 2,
+    });
+    const mismatched = (await new CampaignOptimizeService().addRedditKeywordTargeting(req, add).catch((e: unknown) => e)) as MicroserviceError;
+    expect(mismatched.statusCode).toBe(502);
+    expect(mismatched.toResponse()).toMatchObject({ code: REDDIT_KEYWORD_ADD_UNCONFIRMED_CODE, error: REDDIT_KEYWORD_ADD_OUTCOME_UNCONFIRMED });
+
+    proxyRequest.mockRejectedValueOnce(transportError());
+    const unanswered = (await new CampaignOptimizeService().addRedditKeywordTargeting(req, add).catch((e: unknown) => e)) as MicroserviceError;
+    expect(unanswered.toResponse()['code']).toBe(REDDIT_KEYWORD_ADD_UNCONFIRMED_CODE);
+  });
+
+  it("gives campaign-service's known 409s their own code and keeps any other", async () => {
+    proxyRequest.mockRejectedValueOnce(
+      upstreamError(409, 'this campaign has no keyword-targeted ad group, so keywords cannot be added to it; nothing was changed')
+    );
+    const known = (await new CampaignOptimizeService().addRedditKeywordTargeting(req, add).catch((e: unknown) => e)) as MicroserviceError;
+    expect(known.statusCode).toBe(409);
+    expect(known.toResponse()['code']).toBe('REDDIT_KEYWORD_ADD_NO_KEYWORD_AD_GROUP');
+
+    const other = upstreamError(409, 'another change to this ad group is still in progress');
+    proxyRequest.mockRejectedValueOnce(other);
+    await expect(new CampaignOptimizeService().addRedditKeywordTargeting(req, add)).rejects.toBe(other);
+  });
+});
+
+describe('CampaignOptimizeService.addGoogleKeywords', () => {
+  const add = {
+    ...ref,
+    adGroupId: '77',
+    entries: [
+      { text: 'kubecon', matchType: 'Exact' as const, cpcBid: 2.5 },
+      { text: 'cloud native', matchType: 'Phrase' as const, cpcBid: null },
+    ],
+  };
+
+  beforeEach(() => {
+    proxyRequestWithResponse.mockResolvedValue(apiResponse({ id: 'c-1', platform: 'google-ads' }));
+  });
+
+  it('refuses a campaign on another platform before the write', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse({ id: 'c-1', platform: 'reddit-ads' }));
+
+    await expect(new CampaignOptimizeService().addGoogleKeywords(req, add)).rejects.toBeInstanceOf(ServiceValidationError);
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+
+  it('posts keyword_entries and the ad group, and returns a positional answer', async () => {
+    const answer = {
+      campaign_id: 'c-1',
+      ad_group_id: '77',
+      results: [
+        { keyword: 'kubecon', match_type: 'Exact', outcome: 'APPLIED', criterion_id: '1' },
+        { keyword: 'cloud native', match_type: 'Phrase', outcome: 'FAILED', error_code: 'PAUSED' },
+      ],
+      applied_count: 1,
+    };
+    proxyRequest.mockResolvedValueOnce(answer);
+
+    await expect(new CampaignOptimizeService().addGoogleKeywords(req, add)).resolves.toEqual(answer);
+    expect(proxyRequest).toHaveBeenCalledWith(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      '/projects/tlf/briefs/b-1/campaigns/c-1/keyword-targeting/additions',
+      'POST',
+      undefined,
+      {
+        keyword_entries: [
+          { text: 'kubecon', match_type: 'Exact', cpc_bid: 2.5 },
+          { text: 'cloud native', match_type: 'Phrase' },
+        ],
+        ad_group_id: '77',
+      }
+    );
+  });
+
+  it('refuses an unreadable answer as unconfirmed and words a known 409', async () => {
+    proxyRequest.mockResolvedValueOnce({
+      campaign_id: 'c-1',
+      results: [
+        { keyword: 'kubecon', match_type: 'Phrase', outcome: 'APPLIED' },
+        { keyword: 'cloud native', match_type: 'Phrase', outcome: 'APPLIED' },
+      ],
+      applied_count: 2,
+    });
+    const mismatched = (await new CampaignOptimizeService().addGoogleKeywords(req, add).catch((e: unknown) => e)) as MicroserviceError;
+    expect(mismatched.toResponse()).toMatchObject({ code: GOOGLE_KEYWORD_ADD_UNCONFIRMED_CODE, error: GOOGLE_KEYWORD_ADD_OUTCOME_UNCONFIRMED });
+
+    proxyRequest.mockRejectedValueOnce(upstreamError(409, 'keywords can be added to a Google Ads Search campaign only; nothing was added'));
+    const known = (await new CampaignOptimizeService().addGoogleKeywords(req, add).catch((e: unknown) => e)) as MicroserviceError;
+    expect(known.toResponse()['code']).toBe('GOOGLE_KEYWORD_ADD_NOT_SEARCH');
+  });
+});
+
+describe('CampaignOptimizeService Google negatives (G29)', () => {
+  const list = 'customers/123/sharedSets/55';
+
+  beforeEach(() => {
+    proxyRequestWithResponse.mockResolvedValue(apiResponse({ id: 'c-1', platform: 'google-ads' }));
+  });
+
+  it('refuses a campaign on another platform before the write', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse({ id: 'c-1', platform: 'reddit-ads' }));
+
+    await expect(new CampaignOptimizeService().removeGoogleNegativeKeywords(req, { ...ref, criterionIds: ['11'] })).rejects.toBeInstanceOf(
+      ServiceValidationError
+    );
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+
+  it('posts the criterion ids and the list changes, and returns positional answers', async () => {
+    const removal = { campaign_id: 'c-1', results: [{ criterion_id: '11', outcome: 'APPLIED' }], removed_count: 1 };
+    proxyRequest.mockResolvedValueOnce(removal);
+    await expect(new CampaignOptimizeService().removeGoogleNegativeKeywords(req, { ...ref, criterionIds: ['11'] })).resolves.toEqual(removal);
+    expect(proxyRequest).toHaveBeenLastCalledWith(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      '/projects/tlf/briefs/b-1/campaigns/c-1/negative-keywords/removals',
+      'POST',
+      undefined,
+      {
+        criterion_ids: ['11'],
+      }
+    );
+
+    const change = { campaign_id: 'c-1', results: [{ resource_name: list, action: 'detach', outcome: 'APPLIED' }], applied_count: 1 };
+    proxyRequest.mockResolvedValueOnce(change);
+    await expect(new CampaignOptimizeService().changeGoogleSharedNegativeLists(req, { ...ref, attach: [], detach: [list] })).resolves.toEqual(change);
+    expect(proxyRequest).toHaveBeenLastCalledWith(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      '/projects/tlf/briefs/b-1/campaigns/c-1/shared-negative-lists',
+      'POST',
+      undefined,
+      {
+        attach: [],
+        detach: [list],
+      }
+    );
+  });
+
+  it('refuses an unreadable answer as unconfirmed, and words an unconfirmed 503', async () => {
+    proxyRequest.mockResolvedValueOnce({ campaign_id: 'c-1', results: [{ criterion_id: '12', outcome: 'APPLIED' }], removed_count: 1 });
+    const mismatched = (await new CampaignOptimizeService()
+      .removeGoogleNegativeKeywords(req, { ...ref, criterionIds: ['11'] })
+      .catch((e: unknown) => e)) as MicroserviceError;
+    expect(mismatched.toResponse()).toMatchObject({ code: GOOGLE_NEGATIVE_EDIT_UNCONFIRMED_CODE, error: GOOGLE_NEGATIVE_EDIT_OUTCOME_UNCONFIRMED });
+
+    proxyRequest.mockRejectedValueOnce(upstreamError(503, 'the change is unconfirmed — it may or may not have been applied in Google Ads'));
+    const unconfirmed = (await new CampaignOptimizeService()
+      .changeGoogleSharedNegativeLists(req, { ...ref, attach: [list], detach: [] })
+      .catch((e: unknown) => e)) as MicroserviceError;
+    expect(unconfirmed.toResponse()['code']).toBe(GOOGLE_NEGATIVE_EDIT_UNCONFIRMED_CODE);
+  });
+});
+
 describe('CampaignOptimizeService.getCampaign', () => {
   it('GETs the campaign row and takes the ETag from the header', async () => {
     proxyRequestWithResponse.mockResolvedValueOnce(
@@ -662,5 +1024,42 @@ describe('CampaignOptimizeService.listAdoptableBriefs', () => {
   it('refuses an empty project without calling the Query Service', async () => {
     await expect(new CampaignOptimizeService().listAdoptableBriefs(req, '')).rejects.toBeInstanceOf(ServiceValidationError);
     expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignOptimizeService.updateGoogleBidStrategy', () => {
+  const change = { ...ref, strategy: 'target-cpa' as const, targetCpa: 25 };
+
+  beforeEach(() => {
+    proxyRequestWithResponse.mockResolvedValue(apiResponse({ id: 'c-1', platform: 'google-ads' }));
+  });
+
+  it('refuses a campaign on another platform before the write', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse({ id: 'c-1', platform: 'reddit-ads' }));
+
+    await expect(new CampaignOptimizeService().updateGoogleBidStrategy(req, change)).rejects.toBeInstanceOf(ServiceValidationError);
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+
+  it('patches the strategy with its target, and words an unconfirmed 503', async () => {
+    const answer = { campaign_id: 'c-1', strategy: 'target-cpa', target_cpa: 25, portfolio: false, allowed_strategies: ['target-cpa'] };
+    proxyRequest.mockResolvedValueOnce(answer);
+
+    await expect(new CampaignOptimizeService().updateGoogleBidStrategy(req, change)).resolves.toEqual(answer);
+    expect(proxyRequest).toHaveBeenCalledWith(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      '/projects/tlf/briefs/b-1/campaigns/c-1/google-bid-strategy',
+      'PATCH',
+      undefined,
+      {
+        strategy: 'target-cpa',
+        target_cpa: 25,
+      }
+    );
+
+    proxyRequest.mockRejectedValueOnce(upstreamError(503, 'the bid strategy change is unconfirmed; re-read the campaign before retrying'));
+    const unconfirmed = (await new CampaignOptimizeService().updateGoogleBidStrategy(req, change).catch((e: unknown) => e)) as MicroserviceError;
+    expect(unconfirmed.toResponse()).toMatchObject({ code: GOOGLE_BID_STRATEGY_UNCONFIRMED_CODE, error: GOOGLE_BID_STRATEGY_OUTCOME_UNCONFIRMED });
   });
 });

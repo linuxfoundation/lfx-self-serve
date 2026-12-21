@@ -37,6 +37,7 @@ vi.mock('./logger.service', () => ({ logger }));
 
 import {
   CAMPAIGN_BID_OUTCOME_UNCONFIRMED,
+  LINKEDIN_TARGETING_UPDATE_OUTCOME_UNCONFIRMED,
   CAMPAIGN_BUDGET_OUTCOME_UNCONFIRMED,
   CAMPAIGN_CREATE_STALE_BRIEF_MESSAGE,
   CAMPAIGN_NEGATIVE_KEYWORDS_OUTCOME_UNCONFIRMED,
@@ -48,7 +49,10 @@ import {
   JOB_LOST_MESSAGE,
   MAX_GOOGLE_NEGATIVE_KEYWORD_TEXT_LENGTH,
   MAX_NEGATIVE_KEYWORDS_PER_REQUEST,
+  LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED,
+  REDDIT_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED,
 } from '@lfx-one/shared/constants';
+import { REDDIT_TARGETING_UPDATE_OUTCOME_UNCONFIRMED } from '@lfx-one/shared/constants/campaign-reddit-targeting-update.constants';
 import { readFileSync } from 'node:fs';
 
 import type { Request } from 'express';
@@ -4477,6 +4481,160 @@ describe('CampaignServiceClient.updateCampaignBudget', () => {
   });
 });
 
+/** The targeting write follows the bid write's wire pattern, with its own unconfirmed message. */
+describe('CampaignServiceClient.updateCampaignTargeting (#7404)', () => {
+  const targeting = { include: [{ skills: ['urn:li:skill:17'] }] };
+  const args = { projectSlug: 'tlf', briefId: 'b-1', campaignId: 'c-1', targeting, geoTargets: ['urn:li:geo:103644278'], etag: '"3"' };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('PATCHes the targeting path with the targeting and geo_targets as the BODY and the etag as If-Match, and returns the fresh ETag', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse({ id: 'c-1', status: 'active', version: 4, etag: 'stale' }, { etag: '"4"' }));
+
+    const result = await new CampaignServiceClient().updateCampaignTargeting(req, args);
+
+    const call = proxyRequestWithResponse.mock.calls[0];
+    expect(call[2]).toBe('/projects/tlf/briefs/b-1/campaigns/c-1/targeting');
+    expect(call[3]).toBe('PATCH');
+    expect(call[4]).toBeUndefined();
+    expect(call[5]).toEqual({ targeting, geo_targets: ['urn:li:geo:103644278'] });
+    expect(call[6]).toEqual({ 'If-Match': '"3"' });
+    expect(result.etag).toBe('"4"');
+  });
+
+  it('reports a transport failure as an unconfirmed TARGETING change', async () => {
+    proxyRequestWithResponse.mockRejectedValueOnce(
+      new MicroserviceError('The request could not be completed. Please try again.', 503, 'NETWORK_ERROR', {
+        originalError: new Error('socket hang up'),
+        transportFailure: true,
+      })
+    );
+
+    const caught = (await new CampaignServiceClient().updateCampaignTargeting(req, args).catch((e: unknown) => e)) as MicroserviceError;
+
+    expect(caught.toResponse()['error']).toBe(LINKEDIN_TARGETING_UPDATE_OUTCOME_UNCONFIRMED);
+  });
+});
+
+describe('CampaignServiceClient.updateRedditCampaignTargeting (#7525)', () => {
+  const redditTargeting = { communities: ['kubernetes'], interests: [] };
+  const args = { projectSlug: 'tlf', briefId: 'b-1', campaignId: 'c-1', redditTargeting, etag: '"3"' };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('PATCHes the targeting path with reddit_targeting as the BODY and the etag as If-Match, and returns the fresh ETag', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse({ id: 'c-1', status: 'active', version: 4, etag: 'stale' }, { etag: '"4"' }));
+
+    const result = await new CampaignServiceClient().updateRedditCampaignTargeting(req, args);
+
+    const call = proxyRequestWithResponse.mock.calls[0];
+    expect(call[2]).toBe('/projects/tlf/briefs/b-1/campaigns/c-1/targeting');
+    expect(call[3]).toBe('PATCH');
+    expect(call[4]).toBeUndefined();
+    expect(call[5]).toEqual({ reddit_targeting: redditTargeting });
+    expect(call[6]).toEqual({ 'If-Match': '"3"' });
+    expect(result.etag).toBe('"4"');
+  });
+
+  it('reports a transport failure as an unconfirmed Reddit targeting change', async () => {
+    proxyRequestWithResponse.mockRejectedValueOnce(
+      new MicroserviceError('The request could not be completed. Please try again.', 503, 'NETWORK_ERROR', {
+        originalError: new Error('socket hang up'),
+        transportFailure: true,
+      })
+    );
+
+    const caught = (await new CampaignServiceClient().updateRedditCampaignTargeting(req, args).catch((e: unknown) => e)) as MicroserviceError;
+
+    expect(caught.toResponse()['error']).toBe(REDDIT_TARGETING_UPDATE_OUTCOME_UNCONFIRMED);
+  });
+});
+
+/** The read the targeting panel opens on (#7505): the update's path, GET, no body, the ETag off the header. */
+describe('CampaignServiceClient.getCampaignTargeting (#7505)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('GETs the targeting path and prefers the ETag header to the body', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse({ campaign_id: 'c-1', version: 4, etag: 'stale', editable: false }, { etag: '"4"' }));
+
+    const result = await new CampaignServiceClient().getCampaignTargeting(req, { projectSlug: 'tlf', briefId: 'b-1', campaignId: 'c-1' });
+
+    const call = proxyRequestWithResponse.mock.calls[0];
+    expect(call[2]).toBe('/projects/tlf/briefs/b-1/campaigns/c-1/targeting');
+    expect(call[3]).toBe('GET');
+    expect(call[5]).toBeUndefined();
+    expect(result).toEqual({ campaign_id: 'c-1', version: 4, etag: '"4"', editable: false });
+  });
+});
+
+/** The LinkedIn end-date write (#7462): the bid write's wire facts, with its own path, body and unconfirmed message. */
+describe('CampaignServiceClient.updateCampaignSchedule', () => {
+  const args = { projectSlug: 'tlf', briefId: 'b-1', campaignId: 'c-1', endDate: '2027-03-31', etag: '"3"' };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('PATCHes the schedule path with end_date as the BODY, the etag as If-Match, and keeps the fresh ETag', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse({ id: 'c-1', platform: 'linkedin-ads', status: 'active', version: 4 }, { etag: '"4"' }));
+
+    const result = await new CampaignServiceClient().updateCampaignSchedule(req, args);
+
+    const call = proxyRequestWithResponse.mock.calls[0];
+    expect(call[2]).toBe('/projects/tlf/briefs/b-1/campaigns/c-1/schedule');
+    expect(call[3]).toBe('PATCH');
+    expect(call[4]).toBeUndefined();
+    expect(call[5]).toEqual({ end_date: '2027-03-31' });
+    expect(call[6]).toEqual({ 'If-Match': '"3"' });
+    expect(result.etag).toBe('"4"');
+  });
+
+  it('sends start_date beside end_date for a Google Ads start change (#7548)', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse({ id: 'c-1', platform: 'google-ads', status: 'active', version: 4 }, { etag: '"4"' }));
+
+    await new CampaignServiceClient().updateCampaignSchedule(req, { ...args, platform: 'google-ads', startDate: '2027-03-01' });
+
+    expect(proxyRequestWithResponse.mock.calls[0][5]).toEqual({ end_date: '2027-03-31', start_date: '2027-03-01' });
+  });
+
+  it("passes campaign-service's 400 through, and reports an unanswered failure as an unconfirmed END-DATE change", async () => {
+    const gate =
+      'the requested end date is not accepted: LinkedIn end-date updates are disabled on this deployment (LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED is not "true")';
+    proxyRequestWithResponse.mockRejectedValueOnce(new MicroserviceError(gate, 400, 'UPSTREAM', { errorBody: { code: '400', message: gate } }));
+    const refused = (await new CampaignServiceClient().updateCampaignSchedule(req, args).catch((e: unknown) => e)) as MicroserviceError;
+    expect(refused.toResponse()['error']).toBe(gate);
+
+    proxyRequestWithResponse.mockRejectedValueOnce(
+      new MicroserviceError('The request could not be completed. Please try again.', 503, 'NETWORK_ERROR', {
+        originalError: new Error('socket hang up'),
+        transportFailure: true,
+      })
+    );
+    const lost = (await new CampaignServiceClient().updateCampaignSchedule(req, args).catch((e: unknown) => e)) as MicroserviceError;
+    expect(lost.toResponse()['error']).toBe(LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED);
+  });
+
+  it("reports an unanswered Reddit change in Reddit's words (#7515), and does not send the platform", async () => {
+    proxyRequestWithResponse.mockRejectedValueOnce(
+      new MicroserviceError('The request could not be completed. Please try again.', 503, 'NETWORK_ERROR', {
+        originalError: new Error('socket hang up'),
+        transportFailure: true,
+      })
+    );
+    const lost = (await new CampaignServiceClient()
+      .updateCampaignSchedule(req, { ...args, platform: 'reddit-ads' })
+      .catch((e: unknown) => e)) as MicroserviceError;
+    expect(lost.toResponse()['error']).toBe(REDDIT_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED);
+    expect(proxyRequestWithResponse.mock.calls[0][5]).toEqual({ end_date: '2027-03-31' });
+  });
+});
+
 /**
  * The bid write is the budget write's sibling: the same wire facts, the same split between
  * upstream's own answers (passed through) and unanswered failures (rewritten as unconfirmed),
@@ -4999,14 +5157,35 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditConversionEventEnabled: false,
       redditTargetingExclusionsEnabled: false,
       redditSubCountryGeoEnabled: false,
+      redditTargetingLookupEnabled: false,
+      redditBidStrategiesEnabled: false,
       googleGeoTargetTypeEnabled: false,
+      googleCountdownEnabled: false,
+      googleFrequencyCapEnabled: false,
+      googleDemandGenChannelsEnabled: false,
+      googleContentSuitabilityEnabled: false,
+      googleTrackingEnabled: false,
+      googleTotalBudgetEnabled: false,
       redditTargetingResolutionEnabled: false,
       redditPlacementsEnabled: false,
       redditBudgetTypeEnabled: false,
       redditAdPerVariantEnabled: false,
       redditDemographicsEnabled: false,
       redditVideoEnabled: false,
+      redditCarouselEnabled: false,
       redditPixelListEnabled: false,
+      redditRetargetingAudienceCreateEnabled: false,
+      redditAllowCommentsEnabled: false,
+      redditDisplayUrlEnabled: false,
+      redditAttributionWindowEnabled: false,
+      redditTrafficGoalEnabled: false,
+      redditEventTrackersEnabled: false,
+      redditExcludedSubCountryGeoEnabled: false,
+      redditNegativeKeywordsAtCreateEnabled: false,
+      redditAdGroupBudgetsEnabled: false,
+      redditSpendCapEnabled: false,
+      redditLeadGenerationEnabled: false,
+      redditManualCpmCpvEnabled: false,
       googleAssetUploadEnabled: false,
       metaCreativeEnabled: false,
       metaAssetUploadEnabled: false,
@@ -5027,6 +5206,19 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       linkedInBoostEnabled: false,
       linkedInDeliveryOptionsEnabled: false,
       linkedInTrafficManualBidEnabled: false,
+      linkedInEngagementEnabled: false,
+      linkedInLocationFacetEnabled: false,
+      linkedInCreativeRotationEnabled: false,
+      linkedInScheduleUpdateEnabled: false,
+      redditScheduleUpdateEnabled: false,
+      googleScheduleUpdateEnabled: false,
+      redditTargetingUpdateEnabled: false,
+      redditEntityStatusEnabled: false,
+      redditAdCreativeUpdateEnabled: false,
+      redditKeywordAddEnabled: false,
+      googleKeywordAddEnabled: false,
+      googleBidStrategyUpdateEnabled: false,
+      googleNegativeKeywordRemoveEnabled: false,
       microsoftAssetUploadEnabled: false,
       // OFF with every flag off: bidding needs the create cutover AND its own flag (#3299).
       biddingEnabled: false,
@@ -5041,6 +5233,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaCallToActionEnabled: false,
       metaConversionEventEnabled: false,
       metaOptimizationGoalEnabled: false,
+      metaAttributionSettingEnabled: false,
       metaInterestTargetingEnabled: false,
       metaBehaviorTargetingEnabled: false,
       metaLocaleTargetingEnabled: false,
@@ -5050,6 +5243,10 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaAdScheduleEnabled: false,
       metaFrequencyCapEnabled: false,
       metaCarouselEnabled: false,
+      metaPixelListEnabled: false,
+      metaSpendCapEnabled: false,
+      metaBrandSafetyEnabled: false,
+      metaAdvantageCreativeEnabled: false,
       metaVideoEnabled: false,
       googleAudienceSegmentsEnabled: false,
       googleGeoSearchEnabled: false,
@@ -5327,6 +5524,34 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       const result = await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1');
 
       expect([result.metaAdScheduleEnabled, result.metaFrequencyCapEnabled, result.metaCarouselEnabled]).toEqual([expected, expected, expected]);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
+  it.each([
+    [{ cutover: true, own: true }, true],
+    [{ cutover: true, own: false }, false],
+    [{ cutover: false, own: true }, false],
+  ])('reports the meta pixel list, spend cap, brand safety and advantage+ capabilities only with the cutover and their flag (%o)', async (flags, expected) => {
+    const own = [
+      ServerFeatureFlag.CampaignServiceMetaPixelList,
+      ServerFeatureFlag.CampaignServiceMetaSpendCap,
+      ServerFeatureFlag.CampaignServiceMetaBrandSafety,
+      ServerFeatureFlag.CampaignServiceMetaAdvantageCreative,
+    ];
+    isServerFeatureEnabled.mockImplementation((flag: unknown) => (own.includes(flag as ServerFeatureFlag) ? flags.own : flags.cutover));
+    proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+
+    try {
+      const result = await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1');
+
+      expect([result.metaPixelListEnabled, result.metaSpendCapEnabled, result.metaBrandSafetyEnabled, result.metaAdvantageCreativeEnabled]).toEqual([
+        expected,
+        expected,
+        expected,
+        expected,
+      ]);
     } finally {
       isServerFeatureEnabled.mockImplementation(() => false);
     }
@@ -5755,15 +5980,36 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     }
   });
 
-  /** Reddit placements, budget type and pixel list (#6108 row 5), one ad per variant (row 6), regions, cities and DMAs (row 7), and demographics (row 9), and Google's location targeting mode (#6557): the cutover and each one's own flag. */
+  /** Reddit placements, budget type and pixel list (#6108 row 5), one ad per variant (row 6), regions, cities and DMAs (row 7), and demographics (row 9), Google's location targeting mode (#6557) and countdown headline (#7529), Reddit target cost and cost cap (#7480), and the Reddit targeting search (D24): the cutover and each one's own flag. */
   it.each([
     ['redditSubCountryGeoEnabled', ServerFeatureFlag.CampaignServiceRedditSubCountryGeo],
     ['googleGeoTargetTypeEnabled', ServerFeatureFlag.CampaignServiceGoogleGeoTargetType],
+    ['googleCountdownEnabled', ServerFeatureFlag.CampaignServiceGoogleCountdown],
+    ['googleFrequencyCapEnabled', ServerFeatureFlag.CampaignServiceGoogleFrequencyCap],
+    ['googleDemandGenChannelsEnabled', ServerFeatureFlag.CampaignServiceGoogleDemandGenChannels],
+    ['googleContentSuitabilityEnabled', ServerFeatureFlag.CampaignServiceGoogleContentSuitability],
+    ['googleTrackingEnabled', ServerFeatureFlag.CampaignServiceGoogleTracking],
+    ['googleTotalBudgetEnabled', ServerFeatureFlag.CampaignServiceGoogleTotalBudget],
     ['redditPlacementsEnabled', ServerFeatureFlag.CampaignServiceRedditPlacements],
     ['redditBudgetTypeEnabled', ServerFeatureFlag.CampaignServiceRedditDailyBudget],
     ['redditDemographicsEnabled', ServerFeatureFlag.CampaignServiceRedditGenderLanguageDayparting],
     ['redditPixelListEnabled', ServerFeatureFlag.CampaignServiceRedditPixelList],
+    ['redditRetargetingAudienceCreateEnabled', ServerFeatureFlag.CampaignServiceRedditAudienceCreate],
     ['redditAdPerVariantEnabled', ServerFeatureFlag.CampaignServiceRedditAdPerVariant],
+    ['redditBidStrategiesEnabled', ServerFeatureFlag.CampaignServiceRedditBidStrategies],
+    ['redditAllowCommentsEnabled', ServerFeatureFlag.CampaignServiceRedditAllowComments],
+    ['redditDisplayUrlEnabled', ServerFeatureFlag.CampaignServiceRedditDisplayUrl],
+    ['redditAttributionWindowEnabled', ServerFeatureFlag.CampaignServiceRedditAttributionWindow],
+    ['redditTrafficGoalEnabled', ServerFeatureFlag.CampaignServiceRedditTrafficGoal],
+    ['redditEventTrackersEnabled', ServerFeatureFlag.CampaignServiceRedditEventTrackers],
+    ['redditExcludedSubCountryGeoEnabled', ServerFeatureFlag.CampaignServiceRedditSubCountryExclusions],
+    ['redditNegativeKeywordsAtCreateEnabled', ServerFeatureFlag.CampaignServiceRedditNegativeKeywordsAtCreate],
+    ['redditAdGroupBudgetsEnabled', ServerFeatureFlag.CampaignServiceRedditAdGroupBudgets],
+    ['redditSpendCapEnabled', ServerFeatureFlag.CampaignServiceRedditSpendCap],
+    ['redditLeadGenerationEnabled', ServerFeatureFlag.CampaignServiceRedditLeadGeneration],
+    ['redditManualCpmCpvEnabled', ServerFeatureFlag.CampaignServiceRedditManualCpmCpv],
+    ['redditAdCreativeUpdateEnabled', ServerFeatureFlag.CampaignServiceRedditAdCreativeUpdate],
+    ['redditTargetingLookupEnabled', ServerFeatureFlag.CampaignServiceRedditTargetingLookup],
   ] as const)('reports %s from the cutover and %s', async (field, own) => {
     const read = async (cutover: boolean, enabled: boolean): Promise<boolean | undefined> => {
       isServerFeatureEnabled.mockImplementation((flag: unknown) => (flag === own ? enabled : cutover));
@@ -5949,6 +6195,23 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     }
   });
 
+  /** LinkedIn creative rotation (campaign-service#963): the create cutover and its own flag, like the delivery options above. */
+  it.each([
+    [{ cutover: true, rotation: true }, true],
+    [{ cutover: true, rotation: false }, false],
+    [{ cutover: false, rotation: true }, false],
+  ])('reports LinkedIn creative rotation (%o) as %s', async (flags, expected) => {
+    isServerFeatureEnabled.mockImplementation((flag: unknown) =>
+      flag === ServerFeatureFlag.CampaignServiceLinkedInCreativeRotation ? flags.rotation : flags.cutover
+    );
+    proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+    try {
+      expect((await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1')).linkedInCreativeRotationEnabled).toBe(expected);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
   /** LinkedIn traffic with a manual bid (campaign-service#676): the create cutover and its own flag. */
   it.each([
     [{ cutover: true, flag: true }, true],
@@ -5961,6 +6224,26 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
     try {
       expect((await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1')).linkedInTrafficManualBidEnabled).toBe(expected);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
+  /** LinkedIn Engagement and permanent-location targeting (campaign-service#836, #837): the create cutover alone. */
+  it.each([
+    [{ create: true, briefs: true, jobs: true, others: false }, true],
+    [{ create: false, briefs: true, jobs: true, others: true }, false],
+  ])('reports LinkedIn Engagement and the location facet from the cutover alone (%o)', async (flags, expected) => {
+    isServerFeatureEnabled.mockImplementation((flag: unknown) => {
+      if (flag === ServerFeatureFlag.CampaignServiceCreate) return flags.create;
+      if (flag === ServerFeatureFlag.CampaignServiceBriefs) return flags.briefs;
+      if (flag === ServerFeatureFlag.CampaignServiceJobs) return flags.jobs;
+      return flags.others;
+    });
+    proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+    try {
+      const result = await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1');
+      expect([result.linkedInEngagementEnabled, result.linkedInLocationFacetEnabled]).toEqual([expected, expected]);
     } finally {
       isServerFeatureEnabled.mockImplementation(() => false);
     }
@@ -6057,14 +6340,35 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditConversionEventEnabled: false,
       redditTargetingExclusionsEnabled: false,
       redditSubCountryGeoEnabled: false,
+      redditTargetingLookupEnabled: false,
+      redditBidStrategiesEnabled: false,
       googleGeoTargetTypeEnabled: false,
+      googleCountdownEnabled: false,
+      googleFrequencyCapEnabled: false,
+      googleDemandGenChannelsEnabled: false,
+      googleContentSuitabilityEnabled: false,
+      googleTrackingEnabled: false,
+      googleTotalBudgetEnabled: false,
       redditTargetingResolutionEnabled: false,
       redditPlacementsEnabled: false,
       redditBudgetTypeEnabled: false,
       redditAdPerVariantEnabled: false,
       redditDemographicsEnabled: false,
       redditVideoEnabled: false,
+      redditCarouselEnabled: false,
       redditPixelListEnabled: false,
+      redditRetargetingAudienceCreateEnabled: false,
+      redditAllowCommentsEnabled: false,
+      redditDisplayUrlEnabled: false,
+      redditAttributionWindowEnabled: false,
+      redditTrafficGoalEnabled: false,
+      redditEventTrackersEnabled: false,
+      redditExcludedSubCountryGeoEnabled: false,
+      redditNegativeKeywordsAtCreateEnabled: false,
+      redditAdGroupBudgetsEnabled: false,
+      redditSpendCapEnabled: false,
+      redditLeadGenerationEnabled: false,
+      redditManualCpmCpvEnabled: false,
       googleAssetUploadEnabled: false,
       metaCreativeEnabled: false,
       metaAssetUploadEnabled: false,
@@ -6085,6 +6389,19 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       linkedInBoostEnabled: false,
       linkedInDeliveryOptionsEnabled: false,
       linkedInTrafficManualBidEnabled: false,
+      linkedInEngagementEnabled: false,
+      linkedInLocationFacetEnabled: false,
+      linkedInCreativeRotationEnabled: false,
+      linkedInScheduleUpdateEnabled: false,
+      redditScheduleUpdateEnabled: false,
+      googleScheduleUpdateEnabled: false,
+      redditTargetingUpdateEnabled: false,
+      redditEntityStatusEnabled: false,
+      redditAdCreativeUpdateEnabled: false,
+      redditKeywordAddEnabled: false,
+      googleKeywordAddEnabled: false,
+      googleBidStrategyUpdateEnabled: false,
+      googleNegativeKeywordRemoveEnabled: false,
       microsoftAssetUploadEnabled: false,
       // OFF with every flag off: bidding needs the create cutover AND its own flag (#3299).
       biddingEnabled: false,
@@ -6099,6 +6416,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaCallToActionEnabled: false,
       metaConversionEventEnabled: false,
       metaOptimizationGoalEnabled: false,
+      metaAttributionSettingEnabled: false,
       metaInterestTargetingEnabled: false,
       metaBehaviorTargetingEnabled: false,
       metaLocaleTargetingEnabled: false,
@@ -6108,6 +6426,10 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaAdScheduleEnabled: false,
       metaFrequencyCapEnabled: false,
       metaCarouselEnabled: false,
+      metaPixelListEnabled: false,
+      metaSpendCapEnabled: false,
+      metaBrandSafetyEnabled: false,
+      metaAdvantageCreativeEnabled: false,
       metaVideoEnabled: false,
       googleAudienceSegmentsEnabled: false,
       googleGeoSearchEnabled: false,
@@ -6185,7 +6507,8 @@ describe('CampaignServiceClient.getBriefMetrics', () => {
    * rather than against `origin/main`, so it confirmed an outdated contract.
    *
    * `conversions` is FRACTIONAL and OPTIONAL, and those two properties are the whole point.
-   * Absent means "this channel does not report it" — Meta, X, Reddit and email never do — which
+   * Absent means "this channel does not report it" — X and email never do, and Meta and Reddit do
+   * only for a conversions campaign campaign-service created while their flag is on — which
    * is not a measured 0, so a consumer must not default it. And 0.4 of a conversion is real under
    * data-driven attribution, so it must not be rounded or floored to zero.
    */
@@ -6210,8 +6533,8 @@ describe('CampaignServiceClient.getBriefMetrics', () => {
           },
           pacing: { pct: 94.2, label: 'normal' },
         },
-        // Reddit never reports a campaign-level conversion count, so the field is ABSENT here —
-        // not zero. The two rows together are what make the distinction assertable.
+        // This Reddit row reports no campaign-level conversion count (not a flagged conversions
+        // campaign), so the field is ABSENT here — not zero. The two rows together are what make the distinction assertable.
         {
           campaign_id: 'c-2',
           platform: 'reddit-ads',
@@ -7108,6 +7431,31 @@ describe('CampaignServiceClient.listRedditCustomAudiences', () => {
   });
 });
 
+/** The Reddit retargeting audience create (#7567): wiring only. Sent once, as a POST with the payload. */
+describe('CampaignServiceClient.createRedditRetargetingAudience', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("POSTs the payload to the project's retargeting-audience create, the project encoded", async () => {
+    const payload = { name: 'Visitors', type: 'PIXEL_RETARGETING' as const, lookback_window_days: 30, conversion_events: ['PAGE_VISIT' as const] };
+    const created = { account_id: 't2_acct', id: 'ca.1', name: 'Visitors', type: 'PIXEL_RETARGETING' };
+    proxyRequest.mockResolvedValueOnce(created);
+
+    expect(await new CampaignServiceClient().createRedditRetargetingAudience(req, 'lf/ai', payload)).toBe(created);
+    expect(proxyRequest).toHaveBeenCalledTimes(1);
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/reddit-ads/retargeting-audiences', 'POST', undefined, payload);
+  });
+
+  it('refuses an empty project without calling the proxy', async () => {
+    const payload = { name: 'Visitors', type: 'PIXEL_RETARGETING' as const, lookback_window_days: 30, conversion_events: ['PAGE_VISIT' as const] };
+    const caught = await new CampaignServiceClient().createRedditRetargetingAudience(req, '', payload).catch((e: unknown) => e);
+
+    expect(caught).toBeInstanceOf(ServiceValidationError);
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});
+
 describe('CampaignServiceClient.listRedditPixels', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -7227,6 +7575,50 @@ describe('CampaignServiceClient.listMetaLeadForms', () => {
   });
 });
 
+describe('CampaignServiceClient.listMetaPixels', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("GETs the project's pixels read, the project encoded", async () => {
+    const answer = { account_id: 'act_1' };
+    proxyRequest.mockResolvedValueOnce(answer);
+
+    expect(await new CampaignServiceClient().listMetaPixels(req, 'lf/ai')).toBe(answer);
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/meta-ads/pixels', 'GET');
+  });
+
+  it('refuses an empty project without calling the proxy', async () => {
+    const caught = await new CampaignServiceClient().listMetaPixels(req, '').catch((e: unknown) => e);
+
+    expect(caught).toBeInstanceOf(ServiceValidationError);
+    expect((caught as ServiceValidationError).validationErrors[0].field).toBe('project');
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignServiceClient.listMetaPublisherBlockLists', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("GETs the project's publisher-block-lists read, the project encoded", async () => {
+    const answer = { account_id: 'act_1' };
+    proxyRequest.mockResolvedValueOnce(answer);
+
+    expect(await new CampaignServiceClient().listMetaPublisherBlockLists(req, 'lf/ai')).toBe(answer);
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/meta-ads/publisher-block-lists', 'GET');
+  });
+
+  it('refuses an empty project without calling the proxy', async () => {
+    const caught = await new CampaignServiceClient().listMetaPublisherBlockLists(req, '').catch((e: unknown) => e);
+
+    expect(caught).toBeInstanceOf(ServiceValidationError);
+    expect((caught as ServiceValidationError).validationErrors[0].field).toBe('project');
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});
+
 describe('CampaignServiceClient.searchMetaTargetingOptions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -7241,6 +7633,37 @@ describe('CampaignServiceClient.searchMetaTargetingOptions', () => {
       type: 'interest',
       query: 'kubernetes',
     });
+  });
+});
+
+describe('CampaignServiceClient.searchRedditTargeting', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("GETs the project's Reddit targeting search with the country for a location, without it for an interest, the project encoded", async () => {
+    const answer = { type: 'location', options: [], option_count: 0, truncated: false };
+    proxyRequest.mockResolvedValue(answer);
+    const client = new CampaignServiceClient();
+
+    expect(await client.searchRedditTargeting(req, 'lf/ai', 'location', 'virg', 'US')).toBe(answer);
+    expect(proxyRequest).toHaveBeenLastCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/reddit-ads/targeting-search', 'GET', {
+      type: 'location',
+      query: 'virg',
+      country: 'US',
+      limit: 25,
+    });
+    await client.searchRedditTargeting(req, 'lf/ai', 'interest', 'tech');
+    expect(proxyRequest).toHaveBeenLastCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/reddit-ads/targeting-search', 'GET', {
+      type: 'interest',
+      query: 'tech',
+      limit: 25,
+    });
+  });
+
+  it('refuses a search without a project before any upstream call', async () => {
+    await expect(new CampaignServiceClient().searchRedditTargeting(req, '', 'interest', 'tech')).rejects.toThrow('Validation failed for project');
+    expect(proxyRequest).not.toHaveBeenCalled();
   });
 });
 
@@ -8175,6 +8598,72 @@ describe('CampaignServiceClient.getCampaignAdStrength (#7137)', () => {
   });
 });
 
+describe('CampaignServiceClient.getCampaignCreativePerformance (#7535)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    ['no days, leaving the window to campaign-service', undefined, undefined],
+    ['days as a query argument, never in the path (the proxy refuses a path holding ?)', 14, { days: 14 }],
+  ])('GETs the encoded per-campaign path with %s', async (_label, days, query) => {
+    proxyRequest.mockResolvedValue({ campaign_id: 'c?1', creatives: [] });
+
+    await new CampaignServiceClient().getCampaignCreativePerformance(req, 'a b', 'b/1', 'c?1', days);
+
+    expect(proxyRequest).toHaveBeenCalledWith(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      '/projects/a%20b/briefs/b%2F1/campaigns/c%3F1/creative-performance',
+      'GET',
+      query
+    );
+  });
+
+  it.each([
+    ['no project', '', 'b-1', 'c-1'],
+    ['no brief id', 'cncf', '', 'c-1'],
+    ['no campaign id', 'cncf', 'b-1', ''],
+  ])('refuses a request with %s without calling the proxy', async (_label, slug, brief, campaign) => {
+    await expect(new CampaignServiceClient().getCampaignCreativePerformance(req, slug, brief, campaign)).rejects.toBeInstanceOf(ServiceValidationError);
+
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignServiceClient.getCampaignConversionPerformance (#7556)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    ['no days, leaving the window to campaign-service', undefined, undefined],
+    ['days as a query argument, never in the path (the proxy refuses a path holding ?)', 14, { days: 14 }],
+  ])('GETs the encoded per-campaign path with %s', async (_label, days, query) => {
+    proxyRequest.mockResolvedValue({ campaign_id: 'c?1', conversion_rules: [] });
+
+    await new CampaignServiceClient().getCampaignConversionPerformance(req, 'a b', 'b/1', 'c?1', days);
+
+    expect(proxyRequest).toHaveBeenCalledWith(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      '/projects/a%20b/briefs/b%2F1/campaigns/c%3F1/conversion-performance',
+      'GET',
+      query
+    );
+  });
+
+  it.each([
+    ['no project', '', 'b-1', 'c-1'],
+    ['no brief id', 'cncf', '', 'c-1'],
+    ['no campaign id', 'cncf', 'b-1', ''],
+  ])('refuses a request with %s without calling the proxy', async (_label, slug, brief, campaign) => {
+    await expect(new CampaignServiceClient().getCampaignConversionPerformance(req, slug, brief, campaign)).rejects.toBeInstanceOf(ServiceValidationError);
+
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});
+
 describe('CampaignServiceClient.abandonCampaign (#7148)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -8384,5 +8873,54 @@ describe('CampaignServiceClient.saveBrief merge (#7313)', () => {
     });
 
     expect(result).toMatchObject({ conflict: 'merge-refused', mergeRefusal: 'moved', briefId: '' });
+  });
+});
+
+describe('CampaignServiceClient.getCampaignConversionsByAction (#7570)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('GETs the encoded per-campaign path with days as a query argument', async () => {
+    proxyRequest.mockResolvedValue({ campaign_id: 'c?1', actions: [], view_through_conversions: 0, truncated: false });
+
+    await new CampaignServiceClient().getCampaignConversionsByAction(req, 'a b', 'b/1', 'c?1', 14);
+
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/a%20b/briefs/b%2F1/campaigns/c%3F1/conversions-by-action', 'GET', {
+      days: 14,
+    });
+  });
+
+  it('refuses a request with an empty segment without calling the proxy', async () => {
+    await expect(new CampaignServiceClient().getCampaignConversionsByAction(req, 'cncf', '', 'c-1')).rejects.toBeInstanceOf(ServiceValidationError);
+
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignServiceClient.getCampaignSearchTerms (#7555)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    ['no days, leaving the window to campaign-service', undefined, undefined],
+    ['days as a query argument, never in the path (the proxy refuses a path holding ?)', 14, { days: 14 }],
+  ])('GETs the encoded per-campaign path with %s', async (_label, days, query) => {
+    proxyRequest.mockResolvedValue({ campaign_id: 'c?1', terms: [], truncated: false });
+
+    await new CampaignServiceClient().getCampaignSearchTerms(req, 'a b', 'b/1', 'c?1', days);
+
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/a%20b/briefs/b%2F1/campaigns/c%3F1/search-terms', 'GET', query);
+  });
+
+  it.each([
+    ['no project', '', 'b-1', 'c-1'],
+    ['no brief id', 'cncf', '', 'c-1'],
+    ['no campaign id', 'cncf', 'b-1', ''],
+  ])('refuses a request with %s without calling the proxy', async (_label, slug, brief, campaign) => {
+    await expect(new CampaignServiceClient().getCampaignSearchTerms(req, slug, brief, campaign)).rejects.toBeInstanceOf(ServiceValidationError);
+
+    expect(proxyRequest).not.toHaveBeenCalled();
   });
 });

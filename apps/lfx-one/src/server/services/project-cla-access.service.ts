@@ -61,6 +61,14 @@ export class ProjectClaAccessService {
     return { view: permissions.gerritsView === true, remove: permissions.gerritRemove === true };
   }
 
+  public async hasGitlabPermission(
+    req: Request,
+    projectSfid: string,
+    key: 'gitlabRepositoriesUpdate' | 'gitlabOrganizationsConfigure' | 'gitlabOrganizationDelete'
+  ): Promise<boolean> {
+    return (await this.checkPermissions(req, projectSfid))[key] === true;
+  }
+
   private async checkPermissions(req: Request, projectSfid: string): Promise<ProjectClaPermissions> {
     const operation = 'check_project_cla_permissions';
     try {

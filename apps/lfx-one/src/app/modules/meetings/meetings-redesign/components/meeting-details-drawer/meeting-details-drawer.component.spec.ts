@@ -157,6 +157,8 @@ describe('MeetingDetailsDrawerComponent', () => {
             getMeetingDetail,
             clearRemovedRegistration,
             removedRegistrationMeetingIds: signal(new Set<string>()),
+            changedPastMeetingIds: signal(new Set<string>()),
+            markPastMeetingParticipantsChanged: vi.fn(),
             getMeetingRegistrants: () => of([]),
             getPublicMeeting: () => of({ meeting: {} }),
             getPublicPastMeeting: () => of({ meeting: {}, full_access: false }),
@@ -167,6 +169,8 @@ describe('MeetingDetailsDrawerComponent', () => {
             getPastMeetingSummary: () => throwError(() => new HttpErrorResponse({ status: 404 })),
             getMeetingAttachments: () => of([]),
             getPastMeetingAttachments: () => of([]),
+            getMeetingMailingListMaterials: () => of([]),
+            getPastMeetingMailingListMaterials: () => of([]),
             attachmentChanges: signal(new Map()),
             attachmentScopeOverrides: signal(new Map()),
             // Upcoming guests stay loading, so tests set the hosts and count themselves.
@@ -661,13 +665,24 @@ describe('MeetingDetailsDrawerComponent', () => {
         expect(find('meeting-details-more')).toBeNull();
       });
 
-      it('is not offered once the meeting has ended', async () => {
+      it('is still offered once the meeting has ended', async () => {
         now.set(new Date('2026-11-06T12:00:00Z'));
         await render(row({ ...MEETING, organizer: true }));
         await click('meeting-details-more');
 
-        expect(menuItem('meeting-details-duplicate')).not.toBeNull();
-        expect(menuItem('meeting-details-delete')).toBeNull();
+        expect(menuItem('meeting-details-delete')).not.toBeNull();
+        expect(menuItem('meeting-details-cancel-occurrence')).toBeNull();
+      });
+
+      it('is offered on a past row, handing that row to the delete flow', async () => {
+        const past = { ...MEETING, organizer: true, id: 'synthetic-meeting-1762362000000', meeting_id: MEETING.id } as unknown as PastMeeting;
+        const pastRow = row(past);
+        await render(pastRow);
+        await click('meeting-details-more');
+        menuItem('meeting-details-delete')?.click();
+        await settle();
+
+        expect(deleteMeeting).toHaveBeenCalledWith(pastRow, 'drawer');
       });
     });
 

@@ -4,6 +4,8 @@
 import {
   ADOPT_PLATFORM_CAMPAIGN_ID_PATTERN,
   CAMPAIGN_ADOPT_PLATFORMS,
+  CAMPAIGN_AUDIENCE_NOT_ENABLED_CODE,
+  CAMPAIGN_AUDIENCE_NOT_ENABLED_MESSAGE,
   CAMPAIGN_AUDIENCE_PLATFORMS_PENDING_UPSTREAM,
   CAMPAIGN_AUDIENCE_WINDOWS,
   CAMPAIGN_ETAG_HEADER_PATTERN,
@@ -32,15 +34,31 @@ import type {
   KeywordTargetingRemovalsRequest,
   MetaAdSetStatus,
   MetaAdSetStatusRequest,
+  RedditEntityKind,
+  RedditEntityRequestedStatus,
+  RedditEntityStatusRequest,
+  RedditAdCreativeChangeRequest,
   RedditKeywordsWindow,
 } from '@lfx-one/shared/interfaces';
+import { redditAudienceDimensionsFromQuery, redditAudienceReadsAdResults } from '@lfx-one/shared/utils/campaign-reddit-audience.utils';
+import { readGoogleBidStrategyBody } from '@lfx-one/shared/utils/campaign-google-bid-strategy.utils';
+import { readGoogleKeywordAddBody } from '@lfx-one/shared/utils/campaign-google-keyword-add.utils';
+import { readGoogleNegativeRemovalBody, readGoogleSharedListChangeBody } from '@lfx-one/shared/utils/campaign-google-negatives.utils';
+import { readRedditKeywordAddBody } from '@lfx-one/shared/utils/campaign-reddit-keyword-add.utils';
+import { parseRedditAdCreativeChange } from '@lfx-one/shared/utils/campaign-reddit-ad-creative.utils';
+import { isRedditEntityId } from '@lfx-one/shared/utils/campaign-reddit-entity-status.utils';
 import type { NextFunction, Request, Response } from 'express';
 
-import { ResourceNotFoundError, ServiceValidationError } from '../errors';
+import { InvalidRequestError, ResourceNotFoundError, ServiceValidationError } from '../errors';
 import { isServerFeatureEnabled, ServerFeatureFlag } from '../helpers/server-feature-flag.helper';
 import { toRedditKeywordMetricsResponse } from '../services/campaign-insights-mapper';
 import { CampaignOptimizeService } from '../services/campaign-optimize.service';
-import { isCampaignServiceJobId } from '../services/campaign-service.service';
+import {
+  canChangeRedditAdCreative,
+  canChangeRedditEntityStatus,
+  canUseRedditCreativeAssets,
+  isCampaignServiceJobId,
+} from '../services/campaign-service.service';
 import { logger } from '../services/logger.service';
 
 /**
@@ -60,7 +78,10 @@ import { logger } from '../services/logger.service';
 export class CampaignOptimizeController {
   private readonly optimizeService = new CampaignOptimizeService();
 
-  /** `GET /api/campaigns/{meta|twitter|microsoft|reddit|linkedin}/audience?project=&window=`. */
+  /**
+   * `GET /api/campaigns/{meta|twitter|microsoft|reddit|linkedin}/audience?project=&window=`, and on Reddit
+   * `&dimensions=` (repeated, 1 to 3: #866 and #879). Omitted, campaign-service reads its default breakdowns.
+   */
   public async getPlatformAudience(req: Request, res: Response, next: NextFunction, platform: CampaignAudiencePlatform): Promise<void> {
     const operation = 'campaign_platform_audience';
     if (CAMPAIGN_AUDIENCE_PLATFORMS_PENDING_UPSTREAM.has(platform) && !isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceOptimizeReads)) {
@@ -85,11 +106,33 @@ export class CampaignOptimizeController {
       window = rawWindow;
     }
 
-    const startTime = logger.startOperation(req, operation, { platform, window });
+    // Only Reddit's read takes `dimensions`; another platform's would silently ignore it, so it is refused.
+    const rawDimensions = req.query['dimensions'];
+    const dimensions = platform === 'reddit-ads' ? redditAudienceDimensionsFromQuery(rawDimensions) : undefined;
+    if (dimensions === null || (platform !== 'reddit-ads' && rawDimensions !== undefined)) {
+      next(fieldError('dimensions', 'dimensions must be 1 to 3 distinct Reddit audience breakdowns', operation, req));
+      return;
+    }
+    // Results by ad group and by ad (#7494) only where this deployment reads them; the panel does not offer them otherwise.
+    // Refused with campaign-service's own "not enabled" code, so a panel served by a pod with the flag off during a
+    // rollout says the read is not enabled rather than offering a retry that cannot help.
+    const adResultsEnabled = platform === 'reddit-ads' && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditAdResults);
+    if (!adResultsEnabled && redditAudienceReadsAdResults(dimensions)) {
+      next(
+        new InvalidRequestError(CAMPAIGN_AUDIENCE_NOT_ENABLED_MESSAGE, CAMPAIGN_AUDIENCE_NOT_ENABLED_CODE, {
+          operation,
+          service: 'campaign_optimize_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { platform, window, dimensions });
     try {
-      const data = await this.optimizeService.getPlatformAudience(req, projectSlug, platform, window);
+      const data = await this.optimizeService.getPlatformAudience(req, projectSlug, platform, window, dimensions);
       logger.success(req, operation, startTime, { platform, buckets: data.bucket_count });
-      res.json(data);
+      res.json(platform === 'reddit-ads' ? { ...data, adResultsEnabled } : data);
     } catch (error) {
       next(error);
     }
@@ -168,8 +211,25 @@ export class CampaignOptimizeController {
     }
 
     const startTime = logger.startOperation(req, operation, { campaignId: target.campaignId, briefId: target.briefId });
+    // The Optimize tab cancels its settings reads on a project switch (#7397). The response's
+    // `close` before it was sent means the browser went away: abort the upstream platform read
+    // too, so it stops counting against LinkedIn's request allowance. (`req`'s `close` fires once
+    // the request body is read, not on a disconnect, so it is the response that is watched.)
+    // A browser that left while the request was still in authentication or the role guard has
+    // already fired `close`, which won't fire again: start no platform read for it at all.
+    if (res.destroyed) {
+      logger.debug(req, operation, 'Client disconnected before dispatch; settings read skipped', { campaignId: target.campaignId });
+      return;
+    }
+    const disconnect = new AbortController();
+    const onClose = (): void => {
+      if (!res.writableEnded) {
+        disconnect.abort();
+      }
+    };
+    res.once('close', onClose);
     try {
-      const data = await this.optimizeService.getCampaignSettings(req, target);
+      const data = await this.optimizeService.getCampaignSettings(req, target, disconnect.signal);
       logger.success(req, operation, startTime, {
         campaignId: target.campaignId,
         platform: data.platform,
@@ -178,7 +238,13 @@ export class CampaignOptimizeController {
       });
       res.json(data);
     } catch (error) {
+      if (disconnect.signal.aborted) {
+        logger.debug(req, operation, 'Client disconnected; upstream settings read aborted', { campaignId: target.campaignId });
+        return;
+      }
       next(error);
+    } finally {
+      res.off('close', onClose);
     }
   }
 
@@ -337,6 +403,159 @@ export class CampaignOptimizeController {
   }
 
   /**
+   * `GET /api/campaigns/:campaignId/reddit-entities?project=&briefId=` (#7524): a Reddit campaign's recorded ad groups
+   * and ads with their status and LFX's deliberate pauses (cs#911). Behind `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ENTITY_STATUS`
+   * (404 while off). The answer carries the campaign row's ETag at read time as `etag`, for reference only: the levers
+   * below are sent the row's own validator. Entity names are never logged.
+   */
+  public async listRedditEntities(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_reddit_entities_list';
+    if (!canChangeRedditEntityStatus()) {
+      next(new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_optimize_controller', path: req.path }));
+      return;
+    }
+    const target = readTargetFromQuery(req, operation, next);
+    if (!target) {
+      return;
+    }
+    const startTime = logger.startOperation(req, operation, { campaignId: target.campaignId });
+    try {
+      const data = await this.optimizeService.listRedditEntities(req, target);
+      logger.success(req, operation, startTime, { campaignId: target.campaignId, entityCount: data.entity_count, truncated: data.truncated });
+      res.json(data);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * `POST /api/campaigns/:campaignId/reddit-ad-groups/:entityId/status?project=` (or `reddit-ads`) with
+   * `{ briefId, status, etag }` (#7524): pause or resume ONE Reddit ad group or ad (cs#908). `kind` comes from the route.
+   * The etag is the campaign row's current validator (the Optimize tab's, not the list's) and goes upstream as
+   * `If-Match`; it is required here because
+   * upstream answers its absence with 428. Behind the same flag as the list.
+   */
+  public async updateRedditEntityStatus(req: Request, res: Response, next: NextFunction, kind: RedditEntityKind): Promise<void> {
+    const operation = kind === 'ad_group' ? 'campaign_reddit_ad_group_status' : 'campaign_reddit_ad_status';
+    if (!canChangeRedditEntityStatus()) {
+      next(new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_optimize_controller', path: req.path }));
+      return;
+    }
+    const campaignId = readCampaignId(req, operation, next);
+    if (!campaignId) {
+      return;
+    }
+    const entityId = req.params['entityId'];
+    if (!isRedditEntityId(entityId)) {
+      next(fieldError('entityId', 'entityId must be a Reddit id: 1-64 letters, digits or underscores', operation, req));
+      return;
+    }
+    const body = readBody<RedditEntityStatusRequest>(req, operation, next);
+    if (!body) {
+      return;
+    }
+    if (body.status !== 'ACTIVE' && body.status !== 'PAUSED') {
+      next(fieldError('status', 'status must be one of: ACTIVE, PAUSED', operation, req));
+      return;
+    }
+    const status: RedditEntityRequestedStatus = body.status;
+    const projectSlug = readProject(req);
+    if (!projectSlug) {
+      next(fieldError('project', 'project is required', operation, req));
+      return;
+    }
+    const briefId = readBriefId(body.briefId, operation, req, next);
+    if (!briefId) {
+      return;
+    }
+    const etag = typeof body.etag === 'string' ? body.etag.trim() : '';
+    if (!etag) {
+      next(fieldError('etag', 'etag is required so a concurrent edit cannot be overwritten', operation, req));
+      return;
+    }
+    // A value fetch cannot send as a header would be raised as a transport failure and reported as UNCONFIRMED.
+    if (!CAMPAIGN_ETAG_HEADER_PATTERN.test(etag)) {
+      next(fieldError('etag', 'etag must be a valid HTTP header value', operation, req));
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, entityId, status });
+    try {
+      const result = await this.optimizeService.updateRedditEntityStatus(req, { projectSlug, briefId, campaignId, kind, entityId, status, etag });
+      logger.success(req, operation, startTime, { campaignId, entityId, status, outcome: result.outcome, deliberatelyPaused: result.deliberately_paused });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * `POST /api/campaigns/:campaignId/reddit-ads/:adId/creative?project=` with `{ briefId, etag, headline, callToAction,
+   * imageUrl | imageAssetId, clickUrl? }` (#7566): point ONE Reddit ad at a new image post (campaign-service's
+   * `change-reddit-ad-creative`, linuxfoundation/lfx-v2-campaign-service#950). The etag is the campaign row's validator
+   * and goes upstream as `If-Match`. Every field is checked by `parseRedditAdCreativeChange`, which mirrors
+   * campaign-service's rules, before anything is sent; a stored image also needs `canUseRedditCreativeAssets`. Behind `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_CREATIVE_UPDATE` (404 while off). The headline
+   * and URLs are never logged.
+   */
+  public async changeRedditAdCreative(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_reddit_ad_creative';
+    if (!canChangeRedditAdCreative()) {
+      next(new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_optimize_controller', path: req.path }));
+      return;
+    }
+    const campaignId = readCampaignId(req, operation, next);
+    if (!campaignId) {
+      return;
+    }
+    const adId = req.params['adId'];
+    if (!isRedditEntityId(adId)) {
+      next(fieldError('adId', 'adId must be a Reddit id: 1-64 letters, digits or underscores', operation, req));
+      return;
+    }
+    const body = readBody<RedditAdCreativeChangeRequest>(req, operation, next);
+    if (!body) {
+      return;
+    }
+    const parsed = parseRedditAdCreativeChange(body);
+    if ('field' in parsed) {
+      next(fieldError(parsed.field, parsed.message, operation, req));
+      return;
+    }
+    // A stored image needs campaign-service's asset URL signing, as on create: refused here rather than by its 400.
+    if (parsed.change.imageAssetId !== undefined && !canUseRedditCreativeAssets()) {
+      next(fieldError('imageAssetId', 'Stored images are not available for Reddit on this deployment; use an image URL', operation, req));
+      return;
+    }
+    const projectSlug = readProject(req);
+    if (!projectSlug) {
+      next(fieldError('project', 'project is required', operation, req));
+      return;
+    }
+    const briefId = readBriefId(body.briefId, operation, req, next);
+    if (!briefId) {
+      return;
+    }
+    const etag = typeof body.etag === 'string' ? body.etag.trim() : '';
+    if (!etag) {
+      next(fieldError('etag', 'etag is required so a concurrent edit cannot be overwritten', operation, req));
+      return;
+    }
+    if (!CAMPAIGN_ETAG_HEADER_PATTERN.test(etag)) {
+      next(fieldError('etag', 'etag must be a valid HTTP header value', operation, req));
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, adId });
+    try {
+      const result = await this.optimizeService.changeRedditAdCreative(req, { projectSlug, briefId, campaignId, adId, change: parsed.change, etag });
+      logger.success(req, operation, startTime, { campaignId, adId, postId: result.post_id, clickUrlChanged: result.click_url_changed });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * `POST /api/campaigns/adopt?project=` with `{ briefId, platform, platformCampaignId }`. Answers
    * 201 with the new campaign row and its ETag. Every platform `CAMPAIGN_ADOPT_PLATFORMS` lists, Google Ads included (#7380).
    */
@@ -467,6 +686,290 @@ export class CampaignOptimizeController {
     } catch (error) {
       next(error);
     }
+  }
+
+  /**
+   * `POST /api/campaigns/:campaignId/keyword-targeting/additions?project=` with `{ briefId, keywords }` (#7495): adds
+   * positive keywords to a live Reddit campaign's keyword ad group through campaign-service's `add-keyword-targeting`
+   * (cs#891). Behind `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_KEYWORD_ADD` (404 while off). The keywords must already be
+   * normalized as the panel sends them (`readRedditKeywordAddBody`). The service reads the campaign row first and refuses
+   * any platform but Reddit. The answer is positional: `results[i]` answers `keywords[i]`.
+   */
+  public async addRedditKeywordTargeting(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_reddit_keyword_targeting_add';
+    if (!isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditKeywordAdd)) {
+      next(new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_optimize_controller', path: req.path }));
+      return;
+    }
+    const campaignId = readCampaignId(req, operation, next);
+    if (!campaignId) {
+      return;
+    }
+    const projectSlug = readProject(req);
+    if (!projectSlug) {
+      next(fieldError('project', 'project is required', operation, req));
+      return;
+    }
+    const body = readRedditKeywordAddBody(req.body);
+    if ('field' in body) {
+      next(fieldError(body.field, body.message, operation, req));
+      return;
+    }
+    const briefId = readBriefId(body.briefId, operation, req, next);
+    if (!briefId) {
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, count: body.keywords.length });
+    try {
+      const result = await this.optimizeService.addRedditKeywordTargeting(req, { projectSlug, briefId, campaignId, keywords: body.keywords });
+      logger.success(req, operation, startTime, { campaignId, requested: body.keywords.length, appliedCount: result.applied_count });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * `POST /api/campaigns/:campaignId/google-keywords/additions?project=` with `{ briefId, adGroupId?, entries }` (G28,
+   * #7543): adds keywords to an ad group of a live Google Search campaign through campaign-service's
+   * `add-keyword-targeting` (cs#926). Behind `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_KEYWORD_ADD` (404 while off). The
+   * entries must already be normalized as the panel sends them (`readGoogleKeywordAddBody`). The service reads the
+   * campaign row first and refuses any platform but Google Ads. The answer is positional: `results[i]` answers
+   * `entries[i]`.
+   */
+  public async addGoogleKeywords(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_google_keyword_add';
+    if (!isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleKeywordAdd)) {
+      next(new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_optimize_controller', path: req.path }));
+      return;
+    }
+    const campaignId = readCampaignId(req, operation, next);
+    if (!campaignId) {
+      return;
+    }
+    const projectSlug = readProject(req);
+    if (!projectSlug) {
+      next(fieldError('project', 'project is required', operation, req));
+      return;
+    }
+    const body = readGoogleKeywordAddBody(req.body);
+    if ('field' in body) {
+      next(fieldError(body.field, body.message, operation, req));
+      return;
+    }
+    const briefId = readBriefId(body.briefId, operation, req, next);
+    if (!briefId) {
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, count: body.entries.length });
+    try {
+      const result = await this.optimizeService.addGoogleKeywords(req, { projectSlug, briefId, campaignId, adGroupId: body.adGroupId, entries: body.entries });
+      logger.success(req, operation, startTime, { campaignId, requested: body.entries.length, appliedCount: result.applied_count });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * `GET /api/campaigns/:campaignId/google-negatives?project=&briefId=` (G29, #7573): a Google Search campaign's negative
+   * keywords and attached shared negative keyword lists, through campaign-service's `get-google-campaign-negatives`
+   * (cs#961). Behind `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_NEGATIVE_KEYWORD_REMOVE` (404 while off).
+   */
+  public async getGoogleNegatives(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_google_negatives_read';
+    if (!this.googleNegativesEnabled(req, operation, next)) {
+      return;
+    }
+    const target = readTargetFromQuery(req, operation, next);
+    if (!target) {
+      return;
+    }
+    const startTime = logger.startOperation(req, operation, { campaignId: target.campaignId, briefId: target.briefId });
+    try {
+      const result = await this.optimizeService.getGoogleNegatives(req, target);
+      logger.success(req, operation, startTime, {
+        campaignId: target.campaignId,
+        negativeKeywords: result.negative_keywords?.length ?? 0,
+        sharedLists: result.shared_negative_lists?.length ?? 0,
+      });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * `POST /api/campaigns/:campaignId/google-negatives/removals?project=` with `{ briefId, criterionIds }` (G29, #7573):
+   * removes negative keywords from a live Google Search campaign through campaign-service's
+   * `remove-google-negative-keywords` (cs#961). Behind `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_NEGATIVE_KEYWORD_REMOVE` (404
+   * while off). The answer is positional: `results[i]` answers `criterionIds[i]`.
+   */
+  public async removeGoogleNegativeKeywords(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_google_negative_keyword_removal';
+    if (!this.googleNegativesEnabled(req, operation, next)) {
+      return;
+    }
+    const campaignId = readCampaignId(req, operation, next);
+    if (!campaignId) {
+      return;
+    }
+    const projectSlug = readProject(req);
+    if (!projectSlug) {
+      next(fieldError('project', 'project is required', operation, req));
+      return;
+    }
+    const body = readGoogleNegativeRemovalBody(req.body);
+    if ('field' in body) {
+      next(fieldError(body.field, body.message, operation, req));
+      return;
+    }
+    const briefId = readBriefId(body.briefId, operation, req, next);
+    if (!briefId) {
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, count: body.criterionIds.length });
+    try {
+      const result = await this.optimizeService.removeGoogleNegativeKeywords(req, { projectSlug, briefId, campaignId, criterionIds: body.criterionIds });
+      logger.success(req, operation, startTime, { campaignId, requested: body.criterionIds.length, removedCount: result.removed_count });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * `POST /api/campaigns/:campaignId/google-negatives/shared-lists?project=` with `{ briefId, attach?, detach? }` (G29,
+   * #7573): attaches and detaches shared negative keyword lists on a live Google Search campaign through
+   * campaign-service's `change-google-shared-negative-lists` (cs#961), which also requires global_marketing_ops. Behind
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_NEGATIVE_KEYWORD_REMOVE` (404 while off). The answer lists the attaches in
+   * request order, then the detaches.
+   */
+  public async changeGoogleSharedNegativeLists(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_google_shared_negative_list_change';
+    if (!this.googleNegativesEnabled(req, operation, next)) {
+      return;
+    }
+    const campaignId = readCampaignId(req, operation, next);
+    if (!campaignId) {
+      return;
+    }
+    const projectSlug = readProject(req);
+    if (!projectSlug) {
+      next(fieldError('project', 'project is required', operation, req));
+      return;
+    }
+    const body = readGoogleSharedListChangeBody(req.body);
+    if ('field' in body) {
+      next(fieldError(body.field, body.message, operation, req));
+      return;
+    }
+    const briefId = readBriefId(body.briefId, operation, req, next);
+    if (!briefId) {
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, attach: body.attach.length, detach: body.detach.length });
+    try {
+      const result = await this.optimizeService.changeGoogleSharedNegativeLists(req, {
+        projectSlug,
+        briefId,
+        campaignId,
+        attach: body.attach,
+        detach: body.detach,
+      });
+      logger.success(req, operation, startTime, { campaignId, attach: body.attach.length, detach: body.detach.length, appliedCount: result.applied_count });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * `GET /api/campaigns/:campaignId/google-bid-strategy?project=&briefId=` (G27, #7572): a live Google Ads campaign's
+   * bidding through campaign-service's `get-google-bid-strategy` (cs#957). Behind
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_BID_STRATEGY_UPDATE` (404 while off), since only the change card reads it.
+   */
+  public async getGoogleBidStrategy(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_google_bid_strategy_read';
+    if (!isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleBidStrategyUpdate)) {
+      next(new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_optimize_controller', path: req.path }));
+      return;
+    }
+    const target = readTargetFromQuery(req, operation, next);
+    if (!target) {
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { campaignId: target.campaignId });
+    try {
+      const data = await this.optimizeService.getGoogleBidStrategy(req, target);
+      logger.success(req, operation, startTime, { campaignId: target.campaignId, strategy: data.strategy, portfolio: data.portfolio });
+      res.json(data);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * `PATCH /api/campaigns/:campaignId/google-bid-strategy?project=` with `{ briefId, strategy, targetCpa?, targetRoas? }`
+   * (G27, #7572): changes a live Google Ads campaign's bid strategy and target through campaign-service's
+   * `update-google-bid-strategy` (cs#957), which applies the create path's strategy set for the channel. Behind
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_BID_STRATEGY_UPDATE` (404 while off). The body is read by the card's own rules
+   * (`readGoogleBidStrategyBody`); the service refuses any platform but Google Ads.
+   */
+  public async updateGoogleBidStrategy(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_google_bid_strategy_update';
+    if (!isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleBidStrategyUpdate)) {
+      next(new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_optimize_controller', path: req.path }));
+      return;
+    }
+    const campaignId = readCampaignId(req, operation, next);
+    if (!campaignId) {
+      return;
+    }
+    const projectSlug = readProject(req);
+    if (!projectSlug) {
+      next(fieldError('project', 'project is required', operation, req));
+      return;
+    }
+    const body = readGoogleBidStrategyBody(req.body);
+    if ('field' in body) {
+      next(fieldError(body.field, body.message, operation, req));
+      return;
+    }
+    const briefId = readBriefId(body.briefId, operation, req, next);
+    if (!briefId) {
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, strategy: body.strategy });
+    try {
+      const result = await this.optimizeService.updateGoogleBidStrategy(req, {
+        projectSlug,
+        briefId,
+        campaignId,
+        strategy: body.strategy,
+        targetCpa: body.targetCpa,
+        targetRoas: body.targetRoas,
+      });
+      logger.success(req, operation, startTime, { campaignId, strategy: result.strategy });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /** Whether the Google negatives routes are on; reports a 404 (as if the route did not exist) and returns false when not. */
+  private googleNegativesEnabled(req: Request, operation: string, next: NextFunction): boolean {
+    if (isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleNegativeKeywordRemove)) {
+      return true;
+    }
+    next(new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_optimize_controller', path: req.path }));
+    return false;
   }
 }
 

@@ -3,7 +3,7 @@
 
 import { HttpClient } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import { of } from 'rxjs';
+import { Observable, of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CampaignService } from './campaign.service';
@@ -31,6 +31,10 @@ describe('CampaignService monitor reads — account source marker', () => {
     service = TestBed.inject(CampaignService);
   });
 
+  // The three reads return different response types (Meta's rows carry #919's review), so call each through one signature.
+  type MonitorRead = (project: string, accountKey: string, days: number, source?: 'connection' | 'legacy') => Observable<unknown>;
+  const read = (method: 'getLinkedInMonitorData' | 'getRedditMonitorData' | 'getMetaMonitorData'): MonitorRead => service[method].bind(service) as MonitorRead;
+
   const params = (): Record<string, unknown> => (get.mock.calls[0][1] as { params: Record<string, unknown> }).params;
 
   it.each([
@@ -38,7 +42,7 @@ describe('CampaignService monitor reads — account source marker', () => {
     ['getRedditMonitorData', '/api/campaigns/reddit/monitor'],
     ['getMetaMonitorData', '/api/campaigns/meta/monitor'],
   ] as const)('%s sends no marker when no source is given', (method, url) => {
-    service[method]('cncf', 'acct', 14).subscribe();
+    read(method)('cncf', 'acct', 14).subscribe();
 
     expect(get.mock.calls[0][0]).toBe(url);
     expect(params()).toEqual({ project: 'cncf', days: 14, accountKey: 'acct' });
@@ -47,7 +51,7 @@ describe('CampaignService monitor reads — account source marker', () => {
   it.each(['getLinkedInMonitorData', 'getRedditMonitorData', 'getMetaMonitorData'] as const)(
     '%s marks a read whose account came from the connection',
     (method) => {
-      service[method]('cncf', 'acct', 14, 'connection').subscribe();
+      read(method)('cncf', 'acct', 14, 'connection').subscribe();
 
       expect(params()).toEqual({ project: 'cncf', days: 14, accountKey: 'acct', accountSource: 'connection' });
     }
@@ -56,7 +60,7 @@ describe('CampaignService monitor reads — account source marker', () => {
   it.each(['getLinkedInMonitorData', 'getRedditMonitorData', 'getMetaMonitorData'] as const)(
     '%s marks a read whose account came from a legacy picker',
     (method) => {
-      service[method]('cncf', 'acct', 14, 'legacy').subscribe();
+      read(method)('cncf', 'acct', 14, 'legacy').subscribe();
 
       expect(params()).toEqual({ project: 'cncf', days: 14, accountKey: 'acct', accountSource: 'legacy' });
     }

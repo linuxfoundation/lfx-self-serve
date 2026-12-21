@@ -1347,9 +1347,9 @@ export const PROJECT_REPOSITORIES_COPY = {
 
 export const PROJECT_GITLAB_GROUPS_LOADING_STATE: ProjectGitlabGroupsState = { kind: 'loading' };
 
-export const GITLAB_GROUP_URL_MAX_LENGTH = 'https://gitlab.com/'.length + 255;
+export const GITLAB_GROUP_PATH_MAX_LENGTH = 255;
 
-export const PROJECT_GITLAB_GROUP_REJECTIONS = [{ match: 'already taken by another project', copy: 'GitLab group already exists in another project' }] as const;
+export const GITLAB_GROUP_URL_MAX_LENGTH = 'https://gitlab.com/'.length + GITLAB_GROUP_PATH_MAX_LENGTH;
 
 export const PROJECT_GITLAB_GROUP_COPY = {
   heading: 'GitLab',
@@ -1388,6 +1388,39 @@ export const PROJECT_GITLAB_GROUP_COPY = {
   ],
   dialogAlreadyAuthorized: 'If you have authorized the EasyCLA GitLab App before, GitLab skips the authorization page.',
   dialogOwnerOnly: "Only an owner of the GitLab group can authorize the app. When it's done, click I'm Done Installing.",
+  enforceHint: 'Turn on Enforce CLA to require a signed CLA on merge requests to a repository.',
+  repositoriesTitle: 'Repositories in',
+  noRepositories: 'No repositories found in this group yet.',
+  enforceFor: 'Enforce CLA on',
+  enforceTitle: 'Enforce CLA',
+  unenforceTitle: 'Unenforce CLA',
+  enforcePrompt: 'Require a signed CLA for merge requests to',
+  unenforcePrompt: 'Stop requiring a signed CLA for merge requests to',
+  enforced: 'CLA enforced.',
+  unenforced: 'CLA no longer enforced.',
+  enforceFailed: 'CLA could not be enforced. Please try again.',
+  unenforceFailed: 'CLA enforcement could not be removed. Please try again.',
+  locked: 'Locked',
+  unreachable: "Can't reach",
+  unreachableDetail: 'The EasyCLA GitLab App can no longer reach this repository. It may have been moved, deleted, or removed from the group.',
+  additionalSettings: 'Additional settings',
+  autoEnableChip: 'Auto Enable New Repositories',
+  branchProtectionChip: 'Branch Protection',
+  on: 'On',
+  off: 'Off',
+  onForGroup: 'On for',
+  settingsTitle: 'Manage Group',
+  settingsSaved: 'Group settings saved.',
+  settingsSaveFailed: 'The group settings could not be saved. Please try again.',
+  disassociate: 'Disassociate GitLab group',
+  disassociateTitle: 'Disassociate',
+  disassociatePrompt: 'Disassociate',
+  disassociateFrom: 'from',
+  disassociateConsequence: 'Its repositories will no longer be protected by EasyCLA.',
+  disassociateBlocked: 'Unenforce CLA on all repositories in this group before disassociating it.',
+  disassociateOk: 'OK',
+  disassociated: 'GitLab group disassociated.',
+  disassociateFailed: 'The GitLab group could not be disassociated. Please try again.',
   noInstallUrl: "EasyCLA hasn't provided an authorization link for this group yet. Close this dialog and try again in a minute.",
   notOwner: 'Not an owner?',
   copyInstructions: 'Copy instructions for an owner',
@@ -1430,3 +1463,8 @@ export const PROJECT_GERRIT_INSTANCE_COPY = {
   unlinkFailed: 'The Gerrit instance could not be unlinked. Please try again.',
   cancel: 'Cancel',
 } as const;
+
+export const PROJECT_GITLAB_GROUP_REJECTIONS = [
+  { match: 'already taken by another project', copy: 'GitLab group already exists in another project' },
+  { match: 'repositories are still enabled under the gitlab group', copy: PROJECT_GITLAB_GROUP_COPY.disassociateBlocked },
+] as const;

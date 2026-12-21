@@ -148,6 +148,10 @@ export function linkedInCreateRefusal(input: LinkedInCreateRefusalInput): string
   // Text Ads chosen beside lead generation (campaign-service#664), which has no Text Ads: change the format, before the
   // Text Ads checks below ask for the manual bid lead generation refuses.
   if (input.textAdsWithLeadGen) return 'LinkedIn Ads: lead generation campaigns have no Text Ads. Choose single image or video ads as the ad format.';
+  // Likewise Text Ads beside Engagement (campaign-service#836), which takes automatic bidding only: change the objective or
+  // the format, before the Text Ads checks below ask for a manual bid Engagement refuses.
+  if (input.textAdsWithEngagement)
+    return 'LinkedIn Ads: Engagement campaigns have no Text Ads. Choose another campaign objective, or single image, video or carousel ads as the ad format.';
   // Likewise video ads (#5764 row 18): held rather than sent as single image ads.
   if (input.videoAdsUnavailable) return 'LinkedIn Ads: video ads are not available right now. Choose single image ads as the ad format.';
   // Likewise a carousel (campaign-service#665).
@@ -198,6 +202,10 @@ export function linkedInCreateRefusal(input: LinkedInCreateRefusalInput): string
   if (input.targetCostRefusal) return input.targetCostRefusal;
   // The delivery options (campaign-service#667): already a whole message (`linkedInDeliveryOptionsCreateRefusal`).
   if (input.deliveryOptionsRefusal) return input.deliveryOptionsRefusal;
+  // The location facet (campaign-service#837): already a whole message (`linkedInLocationFacetCreateRefusal`).
+  if (input.locationFacetRefusal) return input.locationFacetRefusal;
+  // The creative rotation (campaign-service#963): already a whole message (`linkedInCreativeSelectionCreateRefusal`).
+  if (input.creativeSelectionRefusal) return input.creativeSelectionRefusal;
   // The legacy account must be one the CATALOG confirms, not merely a non-empty string: before the catalog read
   // returns, and for good if it fails, the restored id is still on the form while the selector shows nothing.
   // Membership also covers the blank id. Skipped when the connection decides the account (#5809), since the create

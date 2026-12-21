@@ -1,11 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { signal, WritableSignal } from '@angular/core';
+import { Component, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { MEETINGS_HOME_DEFAULT_FILTERS } from '@lfx-one/shared/constants';
-import { Committee } from '@lfx-one/shared/interfaces';
+import { RecurrenceType } from '@lfx-one/shared/enums';
+import { Committee, Meeting } from '@lfx-one/shared/interfaces';
+import { isMeetingStillUpcoming } from '@lfx-one/shared/utils';
 import { CommitteeService } from '@services/committee.service';
 import { LensService } from '@services/lens.service';
 import { MeetingService } from '@services/meeting.service';
@@ -26,6 +28,10 @@ import { GroupMeetingsComponent } from './group-meetings.component';
 
 const COMMITTEE = { uid: 'c-1', project_uid: 'p-1', name: 'Steering' } as Committee;
 
+// Asserts state without compiling the tab's template; its providers come from the test module.
+@Component({ selector: 'lfx-test-group-meetings', template: '' })
+class TestGroupMeetingsComponent extends GroupMeetingsComponent {}
+
 describe('GroupMeetingsComponent', () => {
   let store: Record<string, WritableSignal<unknown> | ReturnType<typeof vi.fn>>;
   let getPastMeetingsByCommittee: ReturnType<typeof vi.fn>;
@@ -45,6 +51,20 @@ describe('GroupMeetingsComponent', () => {
     await fixture.whenStable();
     return fixture;
   };
+  const renderState = async (upcomingRows: unknown[], meetings: Meeting[] = []): Promise<TestGroupMeetingsComponent> => {
+    (store['upcomingRows'] as WritableSignal<unknown>).set(upcomingRows);
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: MeetingsHomeStore, useValue: store },
+        { provide: DialogService, useValue: { open: vi.fn() } },
+      ],
+    });
+    const fixture = TestBed.createComponent(TestGroupMeetingsComponent);
+    fixture.componentRef.setInput('committee', COMMITTEE);
+    fixture.componentRef.setInput('meetings', meetings);
+    await fixture.whenStable();
+    return fixture.componentInstance;
+  };
   const query = (fixture: ComponentFixture<GroupMeetingsComponent>, testId: string): HTMLElement | null =>
     fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
 
@@ -58,6 +78,9 @@ describe('GroupMeetingsComponent', () => {
       filters: signal(MEETINGS_HOME_DEFAULT_FILTERS),
       tabRows: signal([]),
       filteredRows: signal([]),
+      upcomingRows: signal([]),
+      upcomingLoading: signal(false),
+      upcomingFailed: signal(false),
       groups: signal([]),
       hasActiveQuery: signal(false),
       pastQueryPending: signal(false),
@@ -142,6 +165,59 @@ describe('GroupMeetingsComponent', () => {
     expect(query(fixture, 'group-meetings-calendar-loading')).toBeTruthy();
     expect(query(fixture, 'group-meetings-empty-upcoming')).toBeNull();
     expect(fixture.nativeElement.querySelector('input[type="search"]')).toBeNull();
+  });
+
+  it("draws the list rows' meetings on the calendar, a series with no saved dates included, not the page's v1 input", async () => {
+    const DAY_MS = 86_400_000;
+    const series = {
+      id: 'series',
+      title: 'Weekly sync',
+      start_time: new Date(Date.now() - 365 * DAY_MS).toISOString(),
+      duration: 30,
+      timezone: 'UTC',
+      recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1 },
+      occurrences: [],
+    } as unknown as Meeting;
+    const ended = { id: 'ended', title: 'Kickoff', start_time: new Date(Date.now() - 2 * DAY_MS).toISOString(), duration: 60 } as Meeting;
+    // v1's filter drops the series, which is the gap the list's rows close.
+    expect(isMeetingStillUpcoming(series)).toBe(false);
+
+    const rowDate = { occurrence_id: 'next', start_time: new Date(Date.now() + DAY_MS).toISOString(), duration: 30 };
+    const component = await renderState([{ meeting: series, occurrence: rowDate }, { meeting: series }], [ended]);
+
+    expect(component.upcomingMeetings().map((meeting) => meeting.id)).toEqual(['series']);
+    // No saved occurrences: the calendar expands the rule itself, as v1's does.
+    expect(component.upcomingMeetings()[0].occurrences).toEqual([]);
+    expect(component.calendarEvents().every((event) => event.extendedProps?.['meetingId'] === 'series')).toBe(true);
+    expect(component.calendarEvents().some((event) => Date.parse(event.start as string) > Date.now())).toBe(true);
+  });
+
+  it("adds the list rows' dates a series' saved occurrences lack, so a stale cache still shows upcoming dates", async () => {
+    const DAY_MS = 86_400_000;
+    const pastStart = new Date(Date.now() - 7 * DAY_MS).toISOString();
+    const nextStart = new Date(Date.now() + 7 * DAY_MS).toISOString();
+    const series = {
+      id: 'series',
+      title: 'Weekly sync',
+      start_time: pastStart,
+      duration: 30,
+      recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1 },
+      occurrences: [{ occurrence_id: 'past', start_time: pastStart, duration: 30 }],
+    } as unknown as Meeting;
+
+    const component = await renderState([{ meeting: series, occurrence: { occurrence_id: 'next', start_time: nextStart, duration: 30 } }]);
+    const starts = component.calendarEvents().map((event) => event.start);
+
+    expect(starts).toEqual(expect.arrayContaining([pastStart, nextStart]));
+  });
+
+  it("shows the calendar's retry when the upcoming meetings fail to load", async () => {
+    const fixture = await render({ upcomingFailed: true });
+    fixture.componentInstance.viewMode.set('calendar');
+    await fixture.whenStable();
+
+    query(fixture, 'group-meetings-calendar-retry')?.querySelector('button')?.click();
+    expect(store['retry']).toHaveBeenCalled();
   });
 
   it('opens a past link on the store Past list without loading the v1 past list', async () => {

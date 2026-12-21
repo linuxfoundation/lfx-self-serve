@@ -17,6 +17,7 @@ import type {
   BriefMetricsActionRule,
   CampaignBiddingPlatform,
   CampaignBiddingPlatformRule,
+  CampaignManualBidKind,
   CampaignBidType,
   CampaignBudgetType,
   CampaignBudgetTypeOption,
@@ -67,11 +68,17 @@ import type {
   LinkedInCallToActionOption,
   LinkedInGeoTarget,
   LinkedInGeoUrnCorrection,
+  LinkedInLocationFacet,
+  LinkedInTargetingEditorFacet,
   LinkedInTargetingEditorFacetOption,
   LinkedInTargetingEntity,
   LinkedInTargetingStaticFacet,
   LinkedInTargetingProfile,
   MetaAdOptionField,
+  MetaAttributionSettingChoice,
+  MetaBrandSafetyLevel,
+  MetaBrandSafetyTierView,
+  MetaCreateControlKey,
   MetaAdSchedule,
   MetaAdScheduleDayOption,
   MetaAudienceGender,
@@ -98,6 +105,11 @@ import type {
   RedditConversionEvent,
   RedditCustomAudienceListView,
   RedditDeliveryDraft,
+  RedditAttributionWindow,
+  RedditTrafficGoal,
+  RedditEventTrackerType,
+  RedditAdGroupBudgetsDraft,
+  RedditPostOptionsDraft,
   RedditDevicePlatform,
   RedditGender,
   RedditLanguage,
@@ -108,17 +120,24 @@ import type {
   RedditTargetingExclusionListView,
   RedditTargetingExclusionsDraft,
   RedditTargetingListView,
+  RedditBidStrategy,
+  RedditManualBidType,
   RedditObjective,
   RedditObjectiveParams,
   RedditVideoGoal,
   SelectableMetaObjective,
+  GoogleBusinessNameEventFoundation,
   GoogleHeadlineJob,
   GoogleCampaignChannel,
+  GoogleAdApprovalStatus,
   GoogleLegacyAdvice,
   GoogleLegacyAdviceRule,
+  GooglePrimaryStatus,
+  GoogleStatusTone,
 } from '../interfaces/campaign.interface';
 import { lfxColors } from './colors.constants';
 import { COUNTRIES } from './countries.constants';
+import { LF_FOUNDATION_ROOT_SLUG } from './persona.constants';
 
 /** Tab definitions for the Campaigns page tab navigation. */
 export const CAMPAIGN_TABS: readonly CampaignTabOption[] = [
@@ -444,7 +463,8 @@ export const CAMPAIGN_PACING_THRESHOLDS = {
  *                              the rule needs strictly more. Exists because a click-through rate
  *                              over a handful of impressions is noise.
  *
- * LinkedIn has no impression floor today and instead requires `ctr > 0`; the two are not
+ * LinkedIn's rule (the BFF's legacy monitor read, removed in #7528) had no impression floor and
+ * instead required `ctr > 0`; the entry is kept as the record of it. The two are not
  * equivalent, and the difference is visible on any campaign whose CTR is genuinely low on thin
  * volume. One click on 400 impressions is 0.25%: under LinkedIn's rule that clears `ctr > 0` and
  * sits below `lowCtrPct`, so it alerts on a sample of 400; under Meta's it never reaches the
@@ -1006,6 +1026,25 @@ export const LINKEDIN_CAROUSEL_LIMITS = {
 /** The keys one LinkedIn carousel card may carry, spelled exactly (`LinkedInCarouselCard`). */
 export const LINKEDIN_CAROUSEL_CARD_REQUEST_KEYS = ['imageAssetId', 'headline', 'destinationUrl'] as const;
 
+/**
+ * The serving hold reasons LinkedIn holds an ad for on its own account (lfx-v2-campaign-service#874: the creative
+ * state `held`), in campaign-service's lower case, with the words the Monitor's review badge names them by. A hold
+ * of the campaign, group or account (a budget, a date) is not listed: the pacing figures already tell that story.
+ */
+export const LINKEDIN_CREATIVE_HOLD_REASON_LABELS: Readonly<Record<string, string>> = {
+  form_hold: 'Lead form hold',
+  processing_failed: 'Media processing failed',
+  referred_content_quality_hold: 'Content quality hold',
+  job_posting_on_hold: 'Job posting on hold',
+  job_posting_invalid: 'Job posting invalid',
+};
+
+/** How many reasons the LinkedIn review badge names before it says how many more there are. */
+export const LINKEDIN_CREATIVE_REVIEW_MAX_REASONS = 5;
+
+/** How many reasons the Reddit ad review badge names before it says how many more there are (#862). */
+export const REDDIT_AD_REVIEW_MAX_REASONS = 5;
+
 /** The field a LinkedIn carousel card list refusal names (campaign-service#665). */
 export const LINKEDIN_CAROUSEL_CARDS_FIELD = 'linkedInConfig.carouselCards';
 
@@ -1154,6 +1193,46 @@ export const LINKEDIN_CONVERSIONS_OWNER_MESSAGE = 'Conversion rules were picked 
  * `LINKEDIN_OBJECTIVES`.
  */
 export const LINKEDIN_LEAD_GEN_OBJECTIVE = 'lead_generation';
+
+/**
+ * The `linkedInConfig.objective` of a LinkedIn Engagement campaign for image, video and carousel ads
+ * (linuxfoundation/lfx-v2-campaign-service#836): ENGAGEMENT, optimising for engagement clicks with automatic bidding only.
+ * campaign-service's `linkedinObjectiveEngagement`, spelled exactly. Apart from `LINKEDIN_OBJECTIVES`: it rides its own
+ * capability (`linkedInEngagementEnabled`), not the conversions one.
+ */
+export const LINKEDIN_ENGAGEMENT_OBJECTIVE = 'engagement';
+
+/**
+ * The Implement tab's format choices the Engagement objective goes with (campaign-service#836): image, video and
+ * carousel. A document ad is already an engagement ad with the objective omitted, and Text Ads and boosted posts take none.
+ */
+export const LINKEDIN_ENGAGEMENT_FORMAT_CHOICES = ['single_image', 'video', 'carousel'] as const;
+
+/**
+ * The facets `linkedInConfig.locationFacet` may name (linuxfoundation/lfx-v2-campaign-service#837), spelled exactly:
+ * `locations` (a member's recent or permanent location, LinkedIn's default and what an omitted facet sends) or
+ * `profileLocations` (permanent location only).
+ */
+export const LINKEDIN_LOCATION_FACETS = ['locations', 'profileLocations'] as const;
+
+/** The location facet that targets a member's permanent location only (campaign-service#837). */
+export const LINKEDIN_PERMANENT_LOCATION_FACET = 'profileLocations';
+
+/** The field a LinkedIn location facet refusal names (campaign-service#837). */
+export const LINKEDIN_LOCATION_FACET_FIELD = 'linkedInConfig.locationFacet';
+
+/**
+ * The creative rotations `linkedInConfig.creativeSelection` may name (linuxfoundation/lfx-v2-campaign-service#963), spelled
+ * exactly: `OPTIMIZED` (the best-performing creatives are shown more, LinkedIn's default and what an omitted field gets)
+ * or `ROUND_ROBIN` (the creatives are rotated evenly).
+ */
+export const LINKEDIN_CREATIVE_SELECTIONS = ['OPTIMIZED', 'ROUND_ROBIN'] as const;
+
+/** The creative rotation that rotates a campaign's creatives evenly (campaign-service#963). */
+export const LINKEDIN_EVEN_CREATIVE_ROTATION = 'ROUND_ROBIN';
+
+/** The field a LinkedIn creative rotation refusal names (campaign-service#963). */
+export const LINKEDIN_CREATIVE_SELECTION_FIELD = 'linkedInConfig.creativeSelection';
 
 /** The fields a LinkedIn lead gen refusal names (campaign-service#664). */
 export const LINKEDIN_LEAD_GEN_FORM_FIELD = 'linkedInConfig.leadGenForm';
@@ -1634,7 +1713,9 @@ export const DEFAULT_META_AUDIENCE_TARGETING: Readonly<MetaAudienceTargetingDraf
  * The Meta call to action, conversion event and optimization goal (#5934), as campaign-service v1.0.38
  * accepts them in `metaConfig` (`docs/api-catalog.md`, MetaConfig; linuxfoundation/lfx-v2-campaign-service#550).
  * Each list starts with campaign-service's default. With a lead form (`leadFormId`, #5940) only
- * `META_LEAD_FORM_CALL_TO_ACTIONS` may be sent.
+ * `META_LEAD_FORM_CALL_TO_ACTIONS` may be sent. GET_OFFER, GET_DETAILS and FIND_OUT_MORE joined the call-to-action
+ * list in campaign-service v1.0.69 (lfx-v2-campaign-service#844, #7418); campaign-service takes them on every
+ * objective except a lead form create.
  */
 export const META_CALL_TO_ACTIONS = [
   'LEARN_MORE',
@@ -1646,6 +1727,9 @@ export const META_CALL_TO_ACTIONS = [
   'DOWNLOAD',
   'WATCH_MORE',
   'CONTACT_US',
+  'GET_OFFER',
+  'GET_DETAILS',
+  'FIND_OUT_MORE',
 ] as const;
 export const META_CONVERSION_EVENTS = ['PURCHASE', 'COMPLETE_REGISTRATION', 'LEAD', 'SUBMIT_APPLICATION', 'SUBSCRIBE'] as const;
 
@@ -1656,9 +1740,38 @@ export const META_CONVERSION_EVENTS = ['PURCHASE', 'COMPLETE_REGISTRATION', 'LEA
 export const META_EVENT_CONVERSION_EVENT: (typeof META_CONVERSION_EVENTS)[number] = 'COMPLETE_REGISTRATION';
 /** LANDING_PAGE_VIEWS is refused with manual bidding, which campaign-service creates as a link-click bid cap. */
 export const META_OPTIMIZATION_GOALS = ['LINK_CLICKS', 'LANDING_PAGE_VIEWS'] as const;
+/**
+ * The attribution windows a `conversions` ad set may count conversions over (#7590; campaign-service #964,
+ * `metaConfig.attributionSetting`): click-through 1 or 7 days, then optionally 1-day view-through and 1-day engaged-view,
+ * the combinations Ads Manager offers. The tab offers each as one dropdown value; the create route sends its `setting`.
+ */
+export const META_ATTRIBUTION_SETTING_CHOICES: readonly MetaAttributionSettingChoice[] = [
+  { value: '1D_CLICK', label: '1-day click', setting: { clickThroughDays: 1 } },
+  { value: '7D_CLICK', label: '7-day click', setting: { clickThroughDays: 7 } },
+  { value: '1D_CLICK_1D_VIEW', label: '1-day click, 1-day view', setting: { clickThroughDays: 1, viewThroughDays: 1 } },
+  { value: '7D_CLICK_1D_VIEW', label: '7-day click, 1-day view', setting: { clickThroughDays: 7, viewThroughDays: 1 } },
+  {
+    value: '1D_CLICK_1D_VIEW_1D_ENGAGED_VIEW',
+    label: '1-day click, 1-day view, 1-day engaged-view',
+    setting: { clickThroughDays: 1, viewThroughDays: 1, engagedViewDays: 1 },
+  },
+  {
+    value: '7D_CLICK_1D_VIEW_1D_ENGAGED_VIEW',
+    label: '7-day click, 1-day view, 1-day engaged-view',
+    setting: { clickThroughDays: 7, viewThroughDays: 1, engagedViewDays: 1 },
+  },
+];
 export const META_AD_OPTION_FIELDS: readonly MetaAdOptionField[] = [
   { key: 'callToAction', label: 'Call to action', values: META_CALL_TO_ACTIONS, objectives: null },
   { key: 'conversionEvent', label: 'Conversion event', values: META_CONVERSION_EVENTS, objectives: ['conversions'] },
+  {
+    key: 'attributionSetting',
+    label: 'Attribution setting',
+    values: META_ATTRIBUTION_SETTING_CHOICES.map((choice) => choice.value),
+    objectives: ['conversions'],
+    optionLabels: Object.fromEntries(META_ATTRIBUTION_SETTING_CHOICES.map((choice) => [choice.value, choice.label])),
+    notSetLabel: "Not set (Meta's default)",
+  },
   { key: 'optimizationGoal', label: 'Optimization goal', values: META_OPTIMIZATION_GOALS, objectives: ['traffic'] },
 ];
 
@@ -1681,6 +1794,102 @@ export const META_LEAD_FORM_PICKER_LOADING = "Loading the Page's lead forms…";
 /** Why a held lead form (restored, or kept after its status changed) holds Create once the Page's forms show it is not ACTIVE (#6107). */
 export const META_LEAD_FORM_INACTIVE_REFUSAL = 'This lead form is no longer active on the Facebook Page. Choose another one.';
 export const META_LEAD_FORM_PICKER_EMPTY = 'This Facebook Page has no lead forms. Create one in Meta Ads Manager, then reload.';
+
+/**
+ * The Meta pixel picker (#7418, brief E6): campaign-service's `GET /projects/{project_id}/meta-ads/pixels`
+ * (lfx-v2-campaign-service#846), served as `GET /api/campaigns/meta/pixels`, fills `metaConfig.pixelId`. The ad account
+ * is shared by every foundation, so the read is answered only on `global_marketing_ops`; anyone else types the id.
+ */
+export const META_PIXEL_PICKER_LOADING = "Loading the Meta ad account's pixels…";
+export const META_PIXEL_PICKER_REASONS = {
+  restricted: "Only the LF marketing team can list the Meta ad account's pixels. Enter the Pixel ID from Meta Events Manager instead.",
+  failed: "Couldn't load the Meta ad account's pixels. Enter the Pixel ID from Meta Events Manager instead.",
+  empty: 'The Meta ad account has no pixels to pick from. Enter the Pixel ID from Meta Events Manager instead.',
+} as const;
+/** The typed Pixel ID box's hint, and the line shown under it while a Conversions create holds no numeric ID. */
+export const META_PIXEL_ID_HINT = 'Find it in Meta Events Manager under Data sources.';
+export const META_PIXEL_ID_REQUIRED = 'A numeric Meta Pixel ID is required for the Conversions objective.';
+export const META_PIXELS_RESTRICTED_CODE = 'META_PIXELS_RESTRICTED';
+export const META_PIXELS_RESTRICTED_MESSAGE =
+  "The Meta ad account's pixels can only be listed by the LF marketing team, because every foundation shares one ad account.";
+export const META_PIXELS_ACCESS_UNAVAILABLE_CODE = 'META_PIXELS_ACCESS_UNAVAILABLE';
+export const META_PIXELS_ACCESS_UNAVAILABLE_MESSAGE = 'Your access to the Meta pixel list could not be verified. Try again in a few minutes.';
+export const META_PIXELS_ACCESS_ERRORS = {
+  restricted: { code: META_PIXELS_RESTRICTED_CODE, message: META_PIXELS_RESTRICTED_MESSAGE },
+  unavailable: { code: META_PIXELS_ACCESS_UNAVAILABLE_CODE, message: META_PIXELS_ACCESS_UNAVAILABLE_MESSAGE },
+} as const;
+
+/**
+ * The Meta campaign spend cap (#7418, brief E7): `metaConfig.spendCap`, in whole units of the ad account's currency like
+ * the budget (lfx-v2-campaign-service#848). campaign-service sends it as Meta's `spend_cap` in minor units, refuses one
+ * finer than a cent, and refuses Meta's "remove the cap" value, 922337203685478 minor units, or more.
+ */
+export const META_SPEND_CAP_MAX_MINOR_UNITS = 922337203685478;
+/**
+ * Meta's published minimum spend cap on a USD account; campaign-service refuses less on one before anything is created.
+ * The tab applies it to every cap because its Meta form is in USD throughout (`budgetUsd`): the LF Meta ad account bills
+ * in USD.
+ */
+export const META_SPEND_CAP_MIN_USD = 100;
+
+/** The Meta ad set's brand-safety tiers (#7418, brief E7), one content filter level each, in the order the tab shows them. */
+export const META_BRAND_SAFETY_TIERS: readonly MetaBrandSafetyTierView[] = [
+  { tier: 'FEED', label: 'Feeds', hint: 'Facebook and Instagram feeds.' },
+  { tier: 'FACEBOOK', label: 'In-content', hint: 'Facebook in-stream video and Reels ads.' },
+  { tier: 'AN', label: 'Audience Network', hint: 'Apps and sites outside Meta.' },
+];
+/** The content filter levels Meta offers on every tier, from the widest inventory to the narrowest. */
+export const META_BRAND_SAFETY_LEVELS: readonly { level: MetaBrandSafetyLevel; label: string }[] = [
+  { level: 'RELAXED', label: 'Expanded' },
+  { level: 'STANDARD', label: 'Moderate' },
+  { level: 'STRICT', label: 'Limited' },
+];
+/** At most this many Publisher Block List ids: a business owns at most 200 block lists (campaign-service `MaxExcludedPublisherLists`). */
+export const META_MAX_EXCLUDED_PUBLISHER_LISTS = 200;
+/** The keys of `metaConfig.brandSafety`, spelled exactly; any other key is refused. */
+export const META_BRAND_SAFETY_KEYS = ['contentFilterLevels', 'excludedPublisherListIds'] as const;
+export const META_PUBLISHER_BLOCK_LISTS_LOADING = "Loading the Meta ad account's block lists…";
+export const META_PUBLISHER_BLOCK_LISTS_REASONS = {
+  restricted: 'Only the LF marketing team can choose block lists, because every foundation shares one Meta ad account.',
+  failed: "Couldn't load the Meta ad account's block lists. Reload the page to try again.",
+  empty: 'The Meta ad account has no block lists. Make one in Meta Business Settings, then reload.',
+} as const;
+export const META_PUBLISHER_BLOCK_LISTS_RESTRICTED_CODE = 'META_PUBLISHER_BLOCK_LISTS_RESTRICTED';
+export const META_PUBLISHER_BLOCK_LISTS_RESTRICTED_MESSAGE = META_PUBLISHER_BLOCK_LISTS_REASONS.restricted;
+export const META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_CODE = 'META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE';
+export const META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_MESSAGE = 'Your access to the Meta block lists could not be verified. Try again in a few minutes.';
+export const META_PUBLISHER_BLOCK_LISTS_ACCESS_ERRORS = {
+  restricted: { code: META_PUBLISHER_BLOCK_LISTS_RESTRICTED_CODE, message: META_PUBLISHER_BLOCK_LISTS_RESTRICTED_MESSAGE },
+  unavailable: { code: META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_CODE, message: META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_MESSAGE },
+} as const;
+
+/**
+ * What the create route says when a Meta create carries one of the #7418 controls this deployment does not send. The
+ * form never sends one in that state, so it comes from a tab opened while it was on: reload, then create again.
+ */
+export const META_CREATE_CONTROL_OFF_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
+  spendCap: 'A Meta spend cap is not available on this deployment. Clear it to create the campaign without one.',
+  brandSafety: 'Meta brand safety is not available on this deployment. Clear it to create the campaign without it.',
+  advantageCreative: 'Meta Advantage+ creative is not available on this deployment. Turn it off to create the campaign.',
+};
+/** Held while the page has not yet heard whether the deployment takes a control the draft holds (a re-read or a failed one). */
+export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
+  spendCap: 'Checking whether a Meta spend cap can be sent.',
+  brandSafety: 'Checking whether Meta brand safety can be sent.',
+  advantageCreative: 'Checking whether Meta Advantage+ creative can be sent.',
+};
+/** Held while the brief is unsaved, since the check reads the saved brief. */
+export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
+  spendCap: "A Meta spend cap can't be checked until this brief is saved. Save the brief, or clear it.",
+  brandSafety: "Meta brand safety can't be checked until this brief is saved. Save the brief, or clear it.",
+  advantageCreative: "Meta Advantage+ creative can't be checked until this brief is saved. Save the brief, or turn it off.",
+};
+/** Held when that check failed, or was cleared with none in flight: the tab offers Retry, so the values entered stay. */
+export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
+  spendCap: 'Could not confirm that a Meta spend cap can be sent. Retry the check, or clear it.',
+  brandSafety: 'Could not confirm that Meta brand safety can be sent. Retry the check, or clear it.',
+  advantageCreative: 'Could not confirm that Meta Advantage+ creative can be sent. Retry the check, or turn it off.',
+};
 
 /**
  * The countries for which Meta requires the EU Digital Services Act disclosures
@@ -3330,6 +3539,39 @@ export const GOOGLE_ADS_MAX_SEARCH_HEADLINES = 15;
 export const GOOGLE_ADS_MAX_SEARCH_DESCRIPTIONS = 4;
 
 /**
+ * The positions a responsive search ad line can be pinned to (G11, lfx-v2-campaign-service#872), as
+ * `AdTextAsset.pinnedField` takes them (`ad_pins.go`). Google's other served-field values are
+ * output-only and refused on a create, so they are not offered.
+ */
+export const GOOGLE_RSA_HEADLINE_PIN_FIELDS = ['HEADLINE_1', 'HEADLINE_2', 'HEADLINE_3'] as const;
+export const GOOGLE_RSA_DESCRIPTION_PIN_FIELDS = ['DESCRIPTION_1', 'DESCRIPTION_2'] as const;
+
+/** What the pin picker calls each position. */
+export const GOOGLE_RSA_PIN_FIELD_LABELS = {
+  HEADLINE_1: 'Position 1',
+  HEADLINE_2: 'Position 2',
+  HEADLINE_3: 'Position 3',
+  DESCRIPTION_1: 'Position 1',
+  DESCRIPTION_2: 'Position 2',
+} as const;
+
+/**
+ * The countdown-to-the-event headline (G12, lfx-v2-campaign-service#916; `ad_countdown.go`). The marker
+ * is where the countdown goes in the headline text; campaign-service replaces it with Google's
+ * `{COUNTDOWN(yyyy-MM-dd 00:00:00,N)}` ad customizer.
+ */
+export const GOOGLE_COUNTDOWN_MARKER = '{COUNTDOWN}';
+/** The headline when the operator writes none: "Starts in 3 days". */
+export const GOOGLE_COUNTDOWN_DEFAULT_TEXT = 'Starts in {COUNTDOWN}';
+/**
+ * What the countdown counts toward the 30-character headline limit. Google's help page: "The countdown
+ * customizer code could generate a string that's 8 characters long."
+ */
+export const GOOGLE_COUNTDOWN_RENDERED_WIDTH = 8;
+/** How many days before the event the countdown starts showing, Google's default. */
+export const GOOGLE_COUNTDOWN_DEFAULT_DAYS_BEFORE = 5;
+
+/**
  * Most display width each responsive search ad display path takes (`ad_copy.go`'s
  * `maxSearchAdPathWeight`), counted as Google counts it: CJK and full-width characters count double
  * (see `googleAdsTextWeight`).
@@ -3708,12 +3950,17 @@ const GO_URL_USERINFO_BYTE = /[A-Za-z0-9\-._:~!$&'()*+,;=%@]/;
  * - in the path and the fragment, a `%` must start a two-hex-digit escape;
  * - the query is not judged at all by `Parse`;
  * - the authority runs to the first `/` or `?`. Userinfo (before its last `@`) may hold only
- *   `validUserinfo`'s bytes, with valid escapes. The host may hold only the bytes in
- *   {@link GO_URL_HOST_BYTE} below 0x80, and a `%` there must escape a non-ASCII byte or be `%25`.
- *   After the host's last `:` (outside `[...]`) the port is digits only. A bracketed IPv6 host must
- *   close, and only a port may follow it.
+ *   `validUserinfo`'s bytes, with valid escapes; `validUserinfo` walks runes and takes only its ASCII
+ *   set, so a raw non-ASCII character there fails too. The host may hold only the bytes in
+ *   {@link GO_URL_HOST_BYTE} below 0x80, and a `%` there must escape a non-ASCII byte (high nibble 8
+ *   or more) or be `%25`. Outside `[...]` the port starts at the host's FIRST `:` and is digits
+ *   only, so a second `:` fails (Go 1.26+ `urlstrictcolons`), and a `[` anywhere but first fails.
+ *   A bracketed host must close, only a port may follow it, and what it holds must parse as an IPv6
+ *   address (`netip.ParseAddr`, never IPv4); from its first `%25` on, the zone identifier follows Go's
+ *   `encodeZone` rules instead (an escape must decode to `%`, a space or a byte a host may hold raw)
+ *   and must not be empty.
  *
- * Code units at or above 0x80 are allowed where Go allows any non-ASCII byte. A value with no
+ * Elsewhere, code units at or above 0x80 are allowed where Go allows any non-ASCII byte. A value with no
  * `scheme://` prefix is not judged here; the caller's scheme check refuses it.
  */
 export function googleAdsUrlParseFlaw(url: string): boolean {
@@ -3738,7 +3985,7 @@ export function googleAdsUrlParseFlaw(url: string): boolean {
   if (atAt !== -1) {
     const userinfo = authority.slice(0, atAt);
     for (const ch of userinfo) {
-      if (ch.charCodeAt(0) < 0x80 && !GO_URL_USERINFO_BYTE.test(ch)) return true;
+      if (!GO_URL_USERINFO_BYTE.test(ch)) return true;
     }
     if (badPercentEscape(userinfo)) return true;
   }
@@ -3750,35 +3997,84 @@ function badPercentEscape(text: string): boolean {
   return /%(?![0-9A-Fa-f]{2})/.test(text);
 }
 
-/** Go's `parseHost` plus `unescape(host, encodeHost)` for one authority's host (and port). */
+/** Go's `parseHost` plus `unescape` for one authority's host (and port): `encodeHost`, or `encodeZone` for an IPv6 zone. */
 function goHostFlaw(host: string): boolean {
-  let name = host;
-  let colonPort = '';
+  if (host.lastIndexOf('[') > 0) return true;
   if (host.startsWith('[')) {
     const close = host.lastIndexOf(']');
     if (close === -1) return true;
-    colonPort = host.slice(close + 1);
-    name = host.slice(1, close);
-  } else {
-    const colonAt = host.lastIndexOf(':');
-    if (colonAt !== -1) {
-      colonPort = host.slice(colonAt);
-      name = host.slice(0, colonAt);
+    if (!/^(:[0-9]*)?$/.test(host.slice(close + 1))) return true;
+    const inner = host.slice(1, close);
+    const zoneAt = inner.indexOf('%25');
+    const address = zoneAt === -1 ? inner : inner.slice(0, zoneAt);
+    if (goUnescapeFlaw(address, 'host')) return true;
+    if (zoneAt !== -1 && (goUnescapeFlaw(inner.slice(zoneAt), 'zone') || inner.length === zoneAt + 3)) return true;
+    // `netip.ParseAddr` on the unescaped text: it must read as IPv6 (its first `.`, `:` or `%` is a `:`).
+    // An escape left in the address part decodes to a non-ASCII byte, which no IPv6 address holds.
+    return !/^[^.:%]*:/.test(address) || address.includes('%') || !goIpv6Address(address);
+  }
+  const colonAt = host.indexOf(':');
+  if (colonAt !== -1 && !/^:[0-9]*$/.test(host.slice(colonAt))) return true;
+  return goUnescapeFlaw(colonAt === -1 ? host : host.slice(0, colonAt), 'host');
+}
+
+/** Go's `netip` `parseIPv6` on an address whose zone is already split off: hex groups of at most four digits, at most one `::` standing for at least one group, an optional dotted IPv4 tail. */
+function goIpv6Address(text: string): boolean {
+  let rest = text;
+  let ellipsis = -1;
+  if (rest.startsWith('::')) {
+    ellipsis = 0;
+    rest = rest.slice(2);
+    if (rest === '') return true;
+  }
+  let filled = 0;
+  while (filled < 16) {
+    const digits = /^[0-9A-Fa-f]*/.exec(rest)?.[0] ?? '';
+    if (digits.length === 0 || digits.length > 4) return false;
+    if (rest[digits.length] === '.') {
+      if ((ellipsis < 0 && filled !== 12) || filled + 4 > 16) return false;
+      if (!/^(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){3}$/.test(rest) || rest.split('.').some((octet) => Number(octet) > 255)) return false;
+      rest = '';
+      filled += 4;
+      break;
+    }
+    filled += 2;
+    rest = rest.slice(digits.length);
+    if (rest === '') break;
+    if (rest[0] !== ':' || rest.length === 1) return false;
+    rest = rest.slice(1);
+    if (rest[0] === ':') {
+      if (ellipsis >= 0) return false;
+      ellipsis = filled;
+      rest = rest.slice(1);
+      if (rest === '') break;
     }
   }
-  if (colonPort !== '' && !/^:[0-9]*$/.test(colonPort)) return true;
-  for (let i = 0; i < name.length; i++) {
-    const ch = name[i];
-    const code = name.charCodeAt(i);
+  if (rest !== '') return false;
+  return filled < 16 ? ellipsis >= 0 : ellipsis < 0;
+}
+
+/**
+ * Go's `unescape(s, encodeHost)` or `unescape(s, encodeZone)` failing. A raw byte below 0x80 must be one
+ * a host may hold ({@link GO_URL_HOST_BYTE}; Go's `shouldEscape` treats the two modes alike there). A `%`
+ * must start two hex digits; in a host it may escape only a non-ASCII byte (high nibble 8 or more) or be
+ * `%25`, and in a zone only `%25`, a space, or a byte a host may hold raw.
+ */
+function goUnescapeFlaw(text: string, mode: 'host' | 'zone'): boolean {
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
     if (ch === '%') {
-      const escape = name.slice(i, i + 3);
+      const escape = text.slice(i, i + 3);
       if (!/^%[0-9A-Fa-f]{2}$/.test(escape)) return true;
-      // Only a non-ASCII byte, or a literal `%` (`%25`), may be escaped in a host.
-      if (parseInt(escape.slice(1, 2), 16) < 8 && escape !== '%25') return true;
+      if (escape !== '%25') {
+        const value = parseInt(escape.slice(1), 16);
+        if (mode === 'host' && value < 0x80) return true;
+        if (mode === 'zone' && value !== 0x20 && (value >= 0x80 || !GO_URL_HOST_BYTE.test(String.fromCharCode(value)))) return true;
+      }
       i += 2;
       continue;
     }
-    if (code < 0x80 && !GO_URL_HOST_BYTE.test(ch)) return true;
+    if (text.charCodeAt(i) < 0x80 && !GO_URL_HOST_BYTE.test(ch)) return true;
   }
   return false;
 }
@@ -4653,6 +4949,96 @@ export const CAMPAIGN_BID_FAILURE_FALLBACK = 'The bid could not be changed.';
  */
 export const CAMPAIGN_BID_DEFINITE_FAILURE_MARKER = 'was not modified';
 
+// ---------------------------------------------------------------------------
+// LinkedIn targeting change on Optimize (#7404, campaign-service `update-campaign-targeting`, cs#666)
+// ---------------------------------------------------------------------------
+
+/** The platform whose targeting the Optimize tab can replace after launch. */
+export const LINKEDIN_TARGETING_UPDATE_PLATFORM = 'linkedin-ads';
+
+/**
+ * A location `update-campaign-targeting` takes: `urn:li:geo:<id>`, the id without a leading zero and at most 19 digits,
+ * campaign-service's own pattern for `geo_targets` (stricter than `LINKEDIN_GEO_URN_PATTERN`, which a create uses).
+ */
+export const LINKEDIN_TARGETING_UPDATE_GEO_URN_PATTERN = /^urn:li:geo:[1-9][0-9]{0,18}$/;
+
+/** How many distinct locations a targeting change may send: campaign-service's `geo_targets` takes 1 to 100. */
+export const LINKEDIN_TARGETING_UPDATE_MAX_GEO_TARGETS = 100;
+
+/** The facet campaign-service adds as its own include clause when no clause names one (the create's `en_US` locale). */
+export const LINKEDIN_TARGETING_UPDATE_LOCALE_FACET = 'interfaceLocales';
+
+/** What the Optimize panel says before anything is sent: the change replaces the whole targeting. */
+export const LINKEDIN_TARGETING_UPDATE_NOTE =
+  'This replaces the whole audience of the campaign on LinkedIn: every clause, exclusion and location below. Anything not listed here stops being targeted. Status, budget and bid are not changed.';
+
+/** Why a LinkedIn row cannot change its targeting: it does not exist on LinkedIn yet. */
+export const LINKEDIN_TARGETING_UPDATE_UNPROVISIONED_REASON = 'This campaign has not been created on LinkedIn, so its targeting cannot be changed.';
+
+/** Why a LinkedIn row cannot change its targeting: campaign-service adopted it, and refuses to change an adopted campaign's targeting. */
+export const LINKEDIN_TARGETING_UPDATE_ADOPTED_REASON = 'This campaign was adopted, so its targeting is changed in LinkedIn Campaign Manager.';
+
+/** What a targeting change refused with 412 tells the operator. Nothing was changed. */
+export const LINKEDIN_TARGETING_UPDATE_CONFLICT_MESSAGE =
+  'Someone else changed this campaign while you were viewing it, so the targeting was not changed. Refresh the campaign list, then make the change again.';
+
+/** Why the targeting panel cannot submit while a 412 has proved the row's validator stale. */
+export const LINKEDIN_TARGETING_UPDATE_BLOCKED_STALE_REASON =
+  'This campaign changed since the list was read. Refresh the campaign list before changing its targeting.';
+
+/** Why the targeting panel cannot submit while another change of the row is in flight. */
+export const LINKEDIN_TARGETING_UPDATE_BLOCKED_BUSY_REASON = 'Another change to this campaign is still in progress. Change the targeting once it finishes.';
+/** An open panel whose read of the live targeting is older than a write on the row seen since (#7505). */
+export const LINKEDIN_TARGETING_UPDATE_BLOCKED_PREFILL_STALE_REASON =
+  'This campaign changed since you opened the panel, so the targeting shown may be out of date. Close the panel and open it again to load the current targeting.';
+
+/** Why the panel holds Save when the live targeting read says it is not editable but gives no reason (#7505). */
+export const LINKEDIN_TARGETING_UPDATE_NOT_EDITABLE_FALLBACK = "This campaign's targeting can't be changed here. Change it in LinkedIn Campaign Manager.";
+
+/** What the panel says when the live targeting read failed without a message of its own (#7505). */
+export const LINKEDIN_TARGETING_READ_FAILURE_FALLBACK = "The campaign's current targeting could not be read from LinkedIn. Try again.";
+
+/** How the panel names the facet the live locations are matched by (#7505). */
+export const LINKEDIN_LOCATION_FACET_LABELS: Readonly<Record<LinkedInLocationFacet, string>> = {
+  locations: 'Recent or permanent location',
+  profileLocations: 'Permanent location only',
+};
+
+/** What the panel says when the read is refused for the role: reading and changing live targeting is marketing ops only (#7505). */
+export const LINKEDIN_TARGETING_READ_FORBIDDEN_MESSAGE = "Only global marketing ops can read and change a live campaign's targeting.";
+
+/**
+ * How a targeting value with no known name reads, per facet, as `<kind> #<id>` (#7505): the live targeting read returns
+ * URNs only, and only the fixed-list facets and the geo map carry names.
+ */
+export const LINKEDIN_TARGETING_VALUE_KINDS: Readonly<Record<LinkedInTargetingEditorFacet, string>> = {
+  skills: 'Skill',
+  titles: 'Job title',
+  seniorities: 'Seniority',
+  jobFunctions: 'Job function',
+  employers: 'Company',
+  industries: 'Industry',
+  staffCountRanges: 'Company size',
+  groups: 'Member group',
+  interests: 'Interest',
+  interfaceLocales: 'Interface language',
+  audienceMatchingSegments: 'Matched audience',
+  dynamicSegments: 'Retargeting audience',
+};
+
+/** The BFF's wording for a targeting change nobody answered: it may already be live on LinkedIn. */
+export const LINKEDIN_TARGETING_UPDATE_OUTCOME_UNCONFIRMED =
+  'The targeting change could not be confirmed and may already have been applied. Verify the targeting in LinkedIn Campaign Manager before retrying.';
+
+/** Shown for a targeting refusal whose response carried no readable message. */
+export const LINKEDIN_TARGETING_UPDATE_FAILURE_FALLBACK = 'The targeting could not be changed.';
+/**
+ * Why the Optimize panel offers no ad segments. campaign-service writes on the account the campaign was created on, and
+ * the campaign list does not say which one that is, so the project's default account's segments could be the wrong ones.
+ */
+export const LINKEDIN_TARGETING_UPDATE_SEGMENTS_WITHHELD =
+  'Ad segments are not offered here, because the campaign may be on another ad account. Add segments in LinkedIn Campaign Manager.';
+
 /** The platforms a negative keyword can be added on (`add-negative-keywords`). */
 export const NEGATIVE_KEYWORD_CAMPAIGN_PLATFORMS: ReadonlySet<string> = new Set<NegativeKeywordCampaignPlatform>([
   'google-ads',
@@ -4868,6 +5254,9 @@ export const REDDIT_OBJECTIVE_PARAMS: Readonly<Record<RedditObjective, RedditObj
   // `resolveRedditOptimizationGoal` rather than baked in here. Mirrors the same deliberate omission
   // in `redditObjectiveParams` upstream (`internal/platform/reddit/client.go`).
   video_views: { redditObjective: 'VIDEO_VIEWABLE_IMPRESSIONS', bidType: 'CPM', bidValue: 3_000_000 },
+  // An offsite lead campaign (cs#946): no lead form, since Reddit retired form create; it optimizes toward, and its
+  // metrics count, the pixel's LEAD event, bidding CPM like conversions. Created only through campaign-service.
+  lead_generation: { redditObjective: 'LEAD_GENERATION', bidType: 'CPM', bidValue: 3_000_000, optimizationGoal: 'LEAD' },
 } as const;
 
 export const REDDIT_OBJECTIVE_LABELS: Readonly<Record<RedditObjective, string>> = {
@@ -4875,6 +5264,7 @@ export const REDDIT_OBJECTIVE_LABELS: Readonly<Record<RedditObjective, string>> 
   traffic: 'Traffic',
   conversions: 'Conversions',
   video_views: 'Video Views',
+  lead_generation: 'Lead Generation',
 } as const;
 
 /**
@@ -4889,10 +5279,12 @@ export const REDDIT_OBJECTIVE_LABELS: Readonly<Record<RedditObjective, string>> 
 export const DEFAULT_REDDIT_OBJECTIVE: RedditObjective = 'conversions';
 
 /**
- * The objectives the picker offers, as distinct from the four `RedditObjective` admits.
+ * The objectives the picker always offers, as distinct from the five `RedditObjective` admits.
  *
- * Today that is all four. `video_views` was withheld until the form could collect the `videoGoal`
- * it requires — Reddit has no bare `VIDEO_VIEWS` optimization goal, so both creators refuse that
+ * Today that is the first four. `lead_generation` (#7563) is added by `redditObjectiveOptions` only while
+ * `CampaignListResult.redditLeadGenerationEnabled`, since campaign-service refuses it with its gate off.
+ *
+ * `video_views` was withheld until the form could collect the `videoGoal` it requires — Reddit has no bare `VIDEO_VIEWS` optimization goal, so both creators refuse that
  * objective without a goal from `REDDIT_VIDEO_GOALS`. The implementation tab now shows a goal picker
  * for it and blocks the create until one is chosen, so it is offered.
  *
@@ -4902,6 +5294,57 @@ export const DEFAULT_REDDIT_OBJECTIVE: RedditObjective = 'conversions';
  * the same reason, as `META_SELECTABLE_OBJECTIVES` and `META_OBJECTIVE_LABELS`.
  */
 export const REDDIT_SELECTABLE_OBJECTIVES = ['awareness', 'traffic', 'conversions', 'video_views'] as const;
+
+/**
+ * Reddit's campaign bid strategies (D11, linuxfoundation/lfx-v2-campaign-service#883), sent as `redditConfig.bidding.strategy`
+ * with `bidAmount`, spelled exactly as campaign-service takes them: `targetCost` is Reddit's TARGET_CPX, `costCap` its
+ * MAXIMIZE_VOLUME. Both sit on top of automatic bidding.
+ */
+export const REDDIT_BID_STRATEGIES = ['targetCost', 'costCap'] as const;
+
+/** The objectives a Reddit bid strategy may go with (`reddit.ResolveCampaignBidStrategy`): campaign-service refuses Video Views and Lead Generation. */
+export const REDDIT_BID_STRATEGY_OBJECTIVES: readonly RedditObjective[] = ['awareness', 'traffic', 'conversions'];
+
+/**
+ * The bid types a Reddit manual bid can be in (`reddit.ManualBidSupported`, lfx-v2-campaign-service#943): `CPC` on the
+ * Traffic objective, and, with per-ad-group budgets and `REDDIT_MANUAL_CPM_CPV_ENABLED`, `CPM` on Awareness and `CPV15`
+ * on Video Views with the 15-second goal.
+ */
+export const REDDIT_MANUAL_BID_TYPES = ['CPC', 'CPM', 'CPV15'] as const;
+
+/** Reddit's documented manual CPM bid range, inclusive, in the ad account's currency (`reddit.CheckManualBidRange`, cs#943). */
+export const REDDIT_MANUAL_CPM_MIN_BID = 3.5;
+export const REDDIT_MANUAL_CPM_MAX_BID = 100;
+
+/** How the Reddit Bidding control reads for a manual bid other than a max CPC (#7562). */
+export const REDDIT_MANUAL_BID_KINDS: Readonly<Record<Exclude<RedditManualBidType, 'CPC'>, CampaignManualBidKind>> = {
+  CPM: {
+    noun: 'CPM bid',
+    manualLabel: 'Manual CPM bid',
+    amountLabel: 'CPM bid per 1,000 impressions (ad account currency)',
+    manualDescription: 'Bids a manual cost per 1,000 impressions on each ad group.',
+    limitText: 'Between 3.50 and 100 per 1,000 impressions, as Reddit documents.',
+    range: { min: REDDIT_MANUAL_CPM_MIN_BID, max: REDDIT_MANUAL_CPM_MAX_BID, text: '3.50 and 100 per 1,000 impressions' },
+  },
+  CPV15: {
+    noun: 'CPV bid',
+    manualLabel: 'Manual CPV bid',
+    amountLabel: 'CPV bid per 15-second view (ad account currency)',
+    manualDescription: 'Bids a manual cost per 15-second video view on each ad group.',
+    limitText: 'Charged per 15-second view. Reddit checks its own minimum when the campaign is created.',
+    range: null,
+  },
+};
+
+/** The Reddit Bidding control's limits line while manual CPM and CPV bids are offered and the choices make a max CPC (#7562). */
+export const REDDIT_MANUAL_BID_LIMIT_TEXT =
+  'Needs the Traffic objective, or, with per-ad-group budgets, Awareness (per 1,000 impressions) or Video Views with the 15-second goal (per 15-second view).';
+
+/** The Reddit bid strategy choices, with what each does, in picker order. */
+export const REDDIT_BID_STRATEGY_OPTIONS: readonly { value: RedditBidStrategy; label: string; description: string }[] = [
+  { value: 'targetCost', label: 'Target cost', description: 'Reddit aims for this average cost per result.' },
+  { value: 'costCap', label: 'Cost cap', description: 'Reddit gets as many results as it can without paying more than this per result.' },
+];
 
 /**
  * The call-to-action button labels Reddit accepts on a promoted post.
@@ -5467,6 +5910,25 @@ export const REDDIT_TARGETING_EXCLUSION_LIMITS = { excludedSubreddits: 100, excl
 /** A subreddit name campaign-service accepts (`subredditNameRE`): 2 to 21 ASCII letters, digits or underscores. */
 export const REDDIT_SUBREDDIT_NAME_PATTERN = /^[A-Za-z0-9_]{2,21}$/;
 
+/** What the Reddit targeting search (D24, linuxfoundation/lfx-v2-campaign-service#875) looks up: geolocations in one country, or interests. */
+export const REDDIT_TARGETING_SEARCH_TYPES = ['location', 'interest'] as const;
+
+/** campaign-service's query bound for the Reddit targeting search, counted in code points after trimming (`NormalizeTargetingSearch`). */
+export const REDDIT_TARGETING_QUERY_MAX_LENGTH = 100;
+
+/** How many options the picker asks for; campaign-service's default, within its 1–100. */
+export const REDDIT_TARGETING_SEARCH_LIMIT = 25;
+
+/** Keystrokes settle this long before a search is sent: a location query is two Reddit calls on a shared rate limit. */
+export const REDDIT_TARGETING_SEARCH_DEBOUNCE_MS = 300;
+
+export const REDDIT_TARGETING_SEARCH_UNAVAILABLE_MESSAGE = 'Reddit targeting search is not available on this deployment.';
+export const REDDIT_TARGETING_SEARCH_BUSY_MESSAGE = "Reddit targeting search isn't available right now. Wait a few seconds, then search again.";
+export const REDDIT_TARGETING_SEARCH_FAILED_MESSAGE = "Reddit search didn't answer. Search again.";
+export const REDDIT_TARGETING_SEARCH_PENDING_MESSAGE = 'Searching…';
+export const REDDIT_TARGETING_SEARCH_NO_MATCH_MESSAGE = 'Nothing matches. Try another word.';
+export const REDDIT_TARGETING_SEARCH_TRUNCATED_MESSAGE = 'More matched than are shown. Type more to narrow the list.';
+
 /** The create field a Reddit sub-country location refusal names (#6108 row 7). */
 export const REDDIT_SUBCOUNTRY_GEO_FIELD = 'redditConfig.subCountryGeoTargets';
 
@@ -5475,6 +5937,15 @@ export const REDDIT_SUBCOUNTRY_GEO_FIELD = 'redditConfig.subCountryGeoTargets';
  * (`internal/platform/reddit/subcountry_geo.go`), counted on the raw list.
  */
 export const REDDIT_MAX_SUBCOUNTRY_GEO_TARGETS = 50;
+
+/** The create field a Reddit excluded region, city or DMA refusal names (D12). */
+export const REDDIT_EXCLUDED_SUBCOUNTRY_GEO_FIELD = 'redditConfig.excludedSubCountryGeoTargets';
+
+/**
+ * The most Reddit regions, cities and DMAs a create may exclude (D12), campaign-service's
+ * `MaxExcludedSubCountryGeoTargets` (`internal/platform/reddit/subcountry_exclusions.go`), counted on the raw list.
+ */
+export const REDDIT_MAX_EXCLUDED_SUBCOUNTRY_GEO_TARGETS = 50;
 
 /**
  * Reddit sub-country geolocation id shapes campaign-service accepts (`subCountryRegionRE`, `subCountryCityRE`,
@@ -5588,6 +6059,14 @@ export const REDDIT_PLACEMENT_KEYS = ['placements', 'platforms', 'expandTargetin
  * `MAX_REDDIT_HEADLINE_LENGTH`.
  */
 export const MAX_REDDIT_AD_VARIANTS = 5;
+
+/**
+ * A Reddit carousel's limits (#7481), as campaign-service checks them (`internal/platform/reddit/carousel.go`, #661):
+ * 2 to 6 cards, each headline at most 180 characters (counted as Go counts runes).
+ */
+export const REDDIT_CAROUSEL_MIN_CARDS = 2;
+export const REDDIT_CAROUSEL_MAX_CARDS = 6;
+export const REDDIT_CAROUSEL_HEADLINE_MAX = 180;
 
 /**
  * The `redditConfig.gender` values campaign-service accepts (#6108 row 9), its `genderValues`
@@ -5731,6 +6210,70 @@ export const REDDIT_BUDGET_COPY: Readonly<Record<RedditBudgetType, RedditBudgetC
     hint: 'Spent each day of the flight, like the Meta and LinkedIn daily budgets above. Reddit campaigns are created paused.',
   },
 };
+/**
+ * The Reddit attribution windows a conversions create may choose (#7477, linuxfoundation/lfx-v2-campaign-service#855), as
+ * campaign-service's `reddit.AttributionWindows` lists them: the first is Reddit's default.
+ */
+export const REDDIT_ATTRIBUTION_WINDOWS = ['SEVEN_DAY_CLICKS_ONE_DAY_VIEW', 'SEVEN_DAY_CLICKS'] as const;
+/** What the Implement tab calls each Reddit attribution window (#7477). */
+export const REDDIT_ATTRIBUTION_WINDOW_LABELS: Readonly<Record<RedditAttributionWindow, string>> = {
+  SEVEN_DAY_CLICKS_ONE_DAY_VIEW: '7 days after a click, 1 day after a view',
+  SEVEN_DAY_CLICKS: '7 days after a click only',
+};
+/**
+ * The optimization goals a Reddit traffic create may choose (#7560, linuxfoundation/lfx-v2-campaign-service#942), as
+ * campaign-service's `reddit.TrafficGoals` lists them: the first is the traffic objective's default.
+ */
+export const REDDIT_TRAFFIC_GOALS = ['CLICKS', 'LANDING_PAGE_VISIT'] as const;
+/** What the Implement tab calls each Reddit traffic goal (#7560). */
+export const REDDIT_TRAFFIC_GOAL_LABELS: Readonly<Record<RedditTrafficGoal, string>> = {
+  CLICKS: 'Clicks',
+  LANDING_PAGE_VISIT: 'Landing-page visits',
+};
+/** Campaign-service's longest Reddit display URL, in characters (`reddit.MaxDisplayURLRunes`, #7477). */
+export const REDDIT_DISPLAY_URL_MAX_LENGTH = 2048;
+/**
+ * The Reddit post options a fresh form starts from (#7477, #7560): comments off, no display URL, Reddit's default
+ * attribution window and the traffic objective's default goal, which is what campaign-service sends when a create carries
+ * none of them.
+ */
+export const DEFAULT_REDDIT_POST_OPTIONS: Readonly<RedditPostOptionsDraft> = {
+  allowComments: false,
+  displayUrl: '',
+  attributionWindow: 'SEVEN_DAY_CLICKS_ONE_DAY_VIEW',
+  trafficGoal: 'CLICKS',
+};
+/** When a Reddit third-party tracker is called (D14), campaign-service's `reddit.EventTrackerTypes`. */
+export const REDDIT_EVENT_TRACKER_TYPES = ['CLICK', 'VIEW'] as const;
+/** What the Implement tab calls each Reddit tracker type (D14). */
+export const REDDIT_EVENT_TRACKER_TYPE_LABELS: Readonly<Record<RedditEventTrackerType, string>> = {
+  CLICK: 'On click',
+  VIEW: 'On impression',
+};
+/** The create field a Reddit third-party tracker refusal names (D14). */
+export const REDDIT_EVENT_TRACKERS_FIELD = 'redditConfig.eventTrackers';
+/** Campaign-service's most Reddit third-party trackers (`reddit.MaxEventTrackers`, D14). */
+export const REDDIT_MAX_EVENT_TRACKERS = 10;
+/** Campaign-service's longest Reddit tracker URL, in characters (`reddit.MaxEventTrackerURLRunes`, D14). */
+export const REDDIT_EVENT_TRACKER_URL_MAX_LENGTH = 2048;
+/** The create field a Reddit negative keyword refusal names (cs#901). */
+export const REDDIT_NEGATIVE_KEYWORDS_FIELD = 'redditConfig.negativeKeywords';
+/** Campaign-service's most Reddit negative keywords on one create (`maxNegativeKeywordsPerRequest`, cs#901). */
+export const REDDIT_MAX_NEGATIVE_KEYWORDS = 60;
+/** The only match type a Reddit negative keyword takes (cs#901): Reddit's excluded keywords are a plain list. */
+export const REDDIT_NEGATIVE_KEYWORD_MATCH_TYPE = 'Broad';
+/** The create field a Reddit per-ad-group budget refusal names (cs#902). */
+export const REDDIT_ADGROUP_BUDGETS_FIELD = 'redditConfig.adGroupBudgets';
+/** The `adGroupBudgets` keys (cs#902): the split create's two ad groups, else the one ad group. Exact spelling. */
+export const REDDIT_ADGROUP_BUDGET_KEYS = ['communities', 'keywords', 'adGroup'] as const;
+/** The create field a Reddit spend cap refusal names (cs#902). */
+export const REDDIT_SPEND_CAP_FIELD = 'redditConfig.spendCap';
+/** Micro-units in one unit of the ad account's currency, as campaign-service encodes Reddit amounts (`toMicrodollars`). */
+export const REDDIT_MICROS_PER_UNIT = 1_000_000;
+/** How a draft keeps a spend cap box holding text that is not a number (cs#902): held, so only clearing the box means no cap. */
+export const REDDIT_SPEND_CAP_UNREADABLE = 'unreadable';
+/** A fresh Reddit section's per-ad-group budgets (cs#902): off, campaign budget optimization on. */
+export const DEFAULT_REDDIT_ADGROUP_BUDGETS: Readonly<RedditAdGroupBudgetsDraft> = { enabled: false, communitiesUsd: null };
 /** What the Reddit pixel picker says while it loads, lists only part, or falls back to a typed pixel id (#6108 row 5). */
 export const REDDIT_PIXEL_PICKER_LOADING = "Loading the Reddit ad account's pixels…";
 export const REDDIT_PIXEL_PICKER_TRUNCATED = 'The Reddit ad account has more pixels than this list shows.';
@@ -7034,6 +7577,7 @@ export const GOOGLE_CUTOVER_ONLY_CREATE_FIELDS = [
   { field: 'callExtensions', label: 'call extensions' },
   { field: 'promotions', label: 'promotions' },
   { field: 'prices', label: 'price extensions' },
+  { field: 'leadForms', label: 'lead forms' },
   // The Performance Max asset group's search themes (linuxfoundation/lfx-v2-campaign-service#461), judged after the extensions upstream.
   { field: 'performanceMaxSearchThemes', label: 'Performance Max search themes' },
   // The asset group's audience signal (#5262), judged after the themes by the same validator upstream.
@@ -7049,6 +7593,14 @@ export const GOOGLE_CUTOVER_ONLY_CREATE_FIELDS = [
   { field: 'sharedNegativeKeywordLists', label: 'shared negative keyword lists' },
   // `false` asks for nothing (Google Search only), like an empty list: see `unservedGoogleCriteriaField`.
   { field: 'searchPartners', label: 'Search partners' },
+  // The first ad's pinned headlines and descriptions (G11, linuxfoundation/lfx-v2-campaign-service#872).
+  { field: 'headlinePins', label: 'pinned headlines' },
+  { field: 'descriptionPins', label: 'pinned descriptions' },
+  // The countdown-to-the-event headline (G12, linuxfoundation/lfx-v2-campaign-service#916).
+  { field: 'headlineCountdown', label: 'countdown headline' },
+  // Display optimized targeting and Performance Max final URL expansion (#7421, cs#843): `false` asks for nothing.
+  { field: 'displayOptimizedTargeting', label: 'optimized targeting' },
+  { field: 'performanceMaxFinalUrlExpansion', label: 'final URL expansion' },
   // Display placement exclusions (#462), judged in `validateDisplayTargeting`.
   { field: 'excludedPlacements', label: 'placement exclusions' },
   // The bidding plan and the per-channel creative (#3568), judged by what the cutover's own
@@ -7079,6 +7631,9 @@ export const GOOGLE_CUTOVER_ONLY_CREATE_FIELDS = [
   { field: 'searchAssets', label: 'Search images, logo and business name', normalized: true },
   // The Display audiences outside the named groups (#5262), counted when `googleDisplayAudiences` would send a list.
   { field: 'displayAudiences', label: 'Display audiences', normalized: true },
+  // Each keyword's own bid (G8, #872). The legacy creator reads `keywords` but not `cpcBid` in them, so
+  // the list counts only when a keyword carries a bid the cutover would send (`googleBidAmount`).
+  { field: 'keywords', label: 'keyword bids', normalized: true },
 ] as const satisfies readonly { field: keyof CampaignCreateRequest; label: string; normalized?: true }[];
 
 /**
@@ -7299,6 +7854,58 @@ export const GOOGLE_LEGACY_ACTION_ADVICE: Readonly<Record<GoogleLegacyAdviceRule
     nonSearch: 'Switch to a Target CPA or Maximize Clicks bid strategy, or widen the audience so each click costs less',
   },
 };
+
+/** The tailwind classes of a Google status badge (#7398), by tone. */
+export const GOOGLE_STATUS_TONE_CLASSES: Readonly<Record<GoogleStatusTone, string>> = {
+  good: 'bg-green-50 text-green-700',
+  warn: 'bg-amber-50 text-amber-700',
+  bad: 'bg-red-50 text-red-700',
+  neutral: 'bg-gray-100 text-gray-600',
+};
+
+/**
+ * How Google's `campaign.primary_status` reads on a Monitor row (#7398). UNSPECIFIED and UNKNOWN are not a
+ * verdict on the campaign, so they get no badge, as an absent status does not.
+ */
+export const GOOGLE_PRIMARY_STATUS_BADGES: Readonly<Partial<Record<GooglePrimaryStatus, { label: string; tone: GoogleStatusTone }>>> = {
+  ELIGIBLE: { label: 'Eligible', tone: 'good' },
+  LIMITED: { label: 'Limited', tone: 'warn' },
+  LEARNING: { label: 'Learning', tone: 'neutral' },
+  PENDING: { label: 'Pending', tone: 'neutral' },
+  PAUSED: { label: 'Paused', tone: 'neutral' },
+  ENDED: { label: 'Ended', tone: 'neutral' },
+  REMOVED: { label: 'Removed', tone: 'neutral' },
+  MISCONFIGURED: { label: 'Misconfigured', tone: 'bad' },
+  NOT_ELIGIBLE: { label: 'Not eligible', tone: 'bad' },
+};
+
+/** How an ad's policy approval reads in the Ad Strength panel (#7398). UNSPECIFIED and UNKNOWN say nothing. */
+export const GOOGLE_AD_APPROVAL_LABELS: Readonly<Partial<Record<GoogleAdApprovalStatus, { label: string; tone: GoogleStatusTone }>>> = {
+  APPROVED: { label: 'Approved', tone: 'good' },
+  APPROVED_LIMITED: { label: 'Approved (limited)', tone: 'warn' },
+  AREA_OF_INTEREST_ONLY: { label: 'Approved (area of interest only)', tone: 'warn' },
+  DISAPPROVED: { label: 'Disapproved', tone: 'bad' },
+};
+
+/** The `CampaignPrimaryStatusReason` Google gives a campaign with at least one disapproved ad (#7398). */
+export const GOOGLE_DISAPPROVED_ADS_REASON = 'HAS_ADS_DISAPPROVED';
+
+/** Google's markers for a capped impression share (#7398): a won share under 10%, a lost share over 90%. */
+export const GOOGLE_IMPRESSION_SHARE_FLOOR = 0.0999;
+export const GOOGLE_LOST_IMPRESSION_SHARE_CEILING = 0.9001;
+
+/** Primary statuses of a Google campaign that is not serving anyway, so a disapproved ad on it is no action item (#7398). */
+export const GOOGLE_NOT_SERVING_PRIMARY_STATUSES: ReadonlySet<string> = new Set(['PAUSED', 'REMOVED', 'ENDED']);
+
+/** How campaign-service's Google "limited by Google" action item begins (lfx-v2-campaign-service rules/monitor_google.go). */
+export const GOOGLE_LIMITED_ITEM_ISSUE_PREFIX = 'Campaign limited by Google';
+
+/** The Optimize action item for a Google campaign with a disapproved ad (#7398). */
+export const GOOGLE_DISAPPROVED_ADS_ACTION_ITEM = {
+  issue: 'Google disapproved at least one ad in this campaign, so that ad does not serve',
+  action:
+    "Open the campaign's ads in Google Ads, read the policy reason on the disapproved ad, then fix and resubmit it or appeal. Check Ad Strength on Implement lists each ad's approval.",
+} as const;
 
 /**
  * The Targeting segment of a Google convention campaign name (#7193): the marketing naming doc's list,
@@ -8172,6 +8779,21 @@ export const GOOGLE_TYPED_IMAGE_PROBE_TIMEOUT_MS = 10_000;
 export const GOOGLE_CREATIVE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 
 /**
+ * The ratios an upload may be cropped to (#7459): Google's three photo shapes, 1.91:1, 1:1 and 4:5,
+ * as campaign-service states them (`demandGenImageSlots`, `performanceMaxImageSlots`,
+ * `displayImageSlots`). The 9:16 portrait and 4:1 logo slots take only an image made for them, so
+ * no crop is offered into those.
+ */
+export const GOOGLE_CROPPABLE_RATIOS: readonly (readonly [number, number])[] = [
+  [191, 100],
+  [1, 1],
+  [4, 5],
+];
+
+/** The longest side of a Google crop preview (#7459), in canvas pixels: enough to judge what the crop keeps. */
+export const GOOGLE_CREATIVE_CROP_PREVIEW_EDGE = 160;
+
+/**
  * The "at least one of" rules a channel's creative carries, which no per-field bound can state.
  *
  * Demand Gen requires a marketing image OR a square marketing image, refusing a creative that has
@@ -8492,6 +9114,31 @@ export const GOOGLE_COPY_PROJECT_EVENT_NAMES: readonly string[] = [
  * project's event ({@link GOOGLE_COPY_PROJECT_EVENT_NAMES}).
  */
 export const GOOGLE_COPY_LINUX_FOUNDATION_EVENT_NAMES: readonly string[] = ['Open Source Summit', 'LF Member Summit', 'Open Nexus'];
+
+/**
+ * The name a Google ad's business name falls back to when the brief's is too wide or missing, by the foundation's slug
+ * (#7401): the foundation's full name where it fits Google's 25 characters, otherwise its short name. A foundation
+ * missing here has no fallback, and a name too wide for the field is then left empty for the operator to fill in.
+ */
+export const GOOGLE_BUSINESS_NAME_BY_FOUNDATION: Readonly<Record<string, string>> = {
+  aaif: 'Agentic AI Foundation',
+  cncf: 'CNCF',
+  openssf: 'OpenSSF',
+  pytorch: 'PyTorch Foundation',
+  [LF_FOUNDATION_ROOT_SLUG]: 'Linux Foundation',
+};
+
+/**
+ * Words in an event's name that say which foundation presents it, by that foundation's slug in
+ * {@link GOOGLE_BUSINESS_NAME_BY_FOUNDATION} (#7401), whatever foundation the brief was planned under: a KubeCon
+ * planned under the Linux Foundation is still CNCF's.
+ */
+export const GOOGLE_BUSINESS_NAME_EVENT_FOUNDATIONS: readonly GoogleBusinessNameEventFoundation[] = [
+  { pattern: /\b(?:kubecon|cloudnativecon|cncf)\b/i, slug: 'cncf' },
+  { pattern: /\bpytorch\b/i, slug: 'pytorch' },
+  { pattern: /\bopenssf\b/i, slug: 'openssf' },
+  { pattern: /\b(?:agntcon|mcpcon|mcp dev summit)\b/i, slug: 'aaif' },
+];
 
 /**
  * The comparison shapes that mark a generated EVENT keyword as competitor intent (#5383): "KubeCon
@@ -9152,6 +9799,9 @@ export const GOOGLE_DESCRIPTION_PROMPT_CEILING_MARGIN = 2;
 /** The most tokens the one call that rewrites over-long Google descriptions may answer with (#7088). */
 export const GOOGLE_DESCRIPTION_REWRITE_MAX_TOKENS = 1024;
 
+/** The most tokens the one call that rewrites generated Reddit headlines with no whole sentence in the limit may answer with (#7476). */
+export const REDDIT_HEADLINE_REWRITE_MAX_TOKENS = 512;
+
 /** The most tokens the one call that writes the drafted sitelinks' description lines may answer with (#7093). */
 export const GOOGLE_SITELINK_DESCRIPTION_MAX_TOKENS = 1024;
 
@@ -9244,11 +9894,12 @@ export const GOOGLE_COPY_JOB_PROMISE_PATTERNS: readonly RegExp[] = [
 /**
  * The share of its limit a line of Google ad copy has to reach before it is no longer well under it (#7013), as the
  * reviewer set them: a headline 24 of 30, a description 80 of 90 (their "write to the limit" range starts there) and a
- * path 12 of 15.
+ * path 12 of 15. A display ad's long headline (#7399) is as wide as a description, so it is held to the description's share.
  */
-export const GOOGLE_COPY_NEAR_CAP_SHARE: Readonly<Record<'headline' | 'description' | 'path', number>> = {
+export const GOOGLE_COPY_NEAR_CAP_SHARE: Readonly<Record<'headline' | 'description' | 'longHeadline' | 'path', number>> = {
   headline: 0.8,
   description: 80 / 90,
+  longHeadline: 80 / 90,
   path: 0.8,
 };
 

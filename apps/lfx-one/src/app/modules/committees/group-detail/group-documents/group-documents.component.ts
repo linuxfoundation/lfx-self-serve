@@ -202,13 +202,14 @@ export class GroupDocumentsComponent extends CommitteeDocumentsComponent {
       return this.filteredDocuments().map((doc) => {
         const kind = doc.isFolder ? undefined : (doc.documentKind ?? DOCUMENT_KIND_BY_SOURCE[doc.source]);
         const source = MY_DOCUMENT_SOURCE_TAGS[doc.source];
+        const icon = doc.isFolder ? 'fa-solid fa-folder' : (this.kindTag.transform(doc)?.icon ?? source?.icon ?? 'fa-light fa-file');
         // Mailing list items follow the viewer's access to the list, not the group's.
         const manageable = !!doc.manageableType && (canEdit || doc.source === 'mailing_list');
         return {
           id: doc.id,
           doc,
-          icon: doc.isFolder ? 'fa-solid fa-folder' : (this.kindTag.transform(doc)?.icon ?? source?.icon ?? 'fa-light fa-file'),
-          iconClass: doc.isFolder ? 'text-amber-500' : ((kind && GROUP_DOCUMENT_ICON_CLASS[kind]) ?? 'text-gray-500'),
+          icon,
+          iconClass: GROUP_DOCUMENT_ICON_CLASS[icon] ?? 'text-ui-neutral-500',
           detail: this.detail(doc, kind === 'link'),
           sourceLink: getDocumentSourceLink(doc, groupUid),
           sourceLabel: doc.isFolder ? null : (source?.value ?? null),

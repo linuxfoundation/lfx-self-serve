@@ -17,7 +17,6 @@ import type {
   CdpCompanyAddressableRow,
   CdpCompanyCachedProfile,
   CdpCompanyErrorCode,
-  CdpCompanyEventsRow,
   CdpCompanyGroupsRow,
   CdpCompanyMeetingsRow,
   CdpCompanyPage,
@@ -30,7 +29,6 @@ import type {
   CdpDataSectionKey,
   CdpCompanyServiceResult,
   CdpOverviewCompany,
-  CdpCompanyTrainingRow,
   QueryServiceResponse,
 } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
@@ -198,25 +196,6 @@ export class CdpCompanyService {
           ...(profile.logoUrl ? { logoUrl: profile.logoUrl } : {}),
           ...(topProjectName ? { topProjectName } : {}),
           lastActiveMonth: profile.lastActiveMonth,
-        });
-      }
-      case 'events': {
-        const rows = await this.cachedRows<CdpCompanyEventsRow>(
-          cdpId,
-          'events',
-          'CDP_COMPANY_EVENTS',
-          'event_name, event_date, attendees',
-          'ORDER BY event_date DESC NULLS LAST, event_name'
-        );
-        return okSection({
-          rows: rows.map((row) => ({ eventName: row.EVENT_NAME?.trim() ?? '', eventDate: toIsoDate(row.EVENT_DATE), attendees: Number(row.ATTENDEES ?? 0) })),
-        });
-      }
-      case 'training': {
-        const [row] = await this.cachedRows<CdpCompanyTrainingRow>(cdpId, 'training', 'CDP_COMPANY_TRAINING', 'enrollments, certifications', 'LIMIT 1');
-        return okSection({
-          ...(row?.ENROLLMENTS != null ? { enrollments: Number(row.ENROLLMENTS) } : {}),
-          ...(row?.CERTIFICATIONS != null ? { certifications: Number(row.CERTIFICATIONS) } : {}),
         });
       }
       case 'meetings': {

@@ -359,7 +359,8 @@ export class SurveysTableComponent {
   // owning tier like the edit link; unenriched rows fall back to the flat path, which lensRedirectGuard prefixes.
   private buildGroupCommands(survey: Survey): string[] | null {
     const committeeUid = survey.committees?.[0]?.committee_uid?.trim();
-    if (!committeeUid) return null;
+    // A nameless group would render a link reading just "-", so it stays plain text.
+    if (!committeeUid || !survey.committees?.[0]?.committee_name?.trim()) return null;
     return getEntityCommands('groups', committeeUid, survey.is_foundation) ?? ['/groups', committeeUid];
   }
 }
