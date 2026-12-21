@@ -47,7 +47,7 @@ tags:
     utm,
     targeting,
   ]
-last_updated: '2026-12-19'
+last_updated: '2026-12-21'
 intercom_collection: Dashboards
 ---
 
@@ -289,6 +289,8 @@ The lists apply to the whole campaign, including any ad group added later, for e
 - Where your deployment allows it, a live Search campaign has **Add keywords** on **Optimize**. Type a keyword and press Enter, then pick its match type (**Phrase**, **Exact** or **Broad**) and, if you like, a **Max CPC** bid. Leave the bid empty to use the ad group's bid; a bid is used only when the campaign bids Manual CPC, and a campaign that bids another way refuses one. You can add up to 20 keywords at a time, each up to 80 characters of letters, digits, spaces and `& ' . -`. Under **Ad group**, choose the ad group to add to. The list names the ad groups with keywords in the keyword report, so an ad group can be missing from it. When you choose none, the keywords go to the campaign's only ad group; a campaign with more than one, such as an Event and a Topics ad group, refuses them and asks you to choose. Select **Add keywords** and confirm. Each keyword then shows **Added**, **Already in the ad group**, **Not added** or **Not confirmed**, with the ad group it was sent to. While the add runs, the campaign's keywords cannot be paused or removed, and the add waits for a pause or removal that is running. A keyword the ad group already holds paused with the same match type is **Not added**: resume it in Google Ads instead. **Not confirmed** means the keyword may or may not have been added, so check the campaign's keywords before you add it again.
 
 **Shared negative keyword lists** are lists of negative keywords kept once in the Google Ads account and attached to many campaigns. On a Search campaign, a **Shared negative keyword lists** picker below the negative keywords lets you attach lists the account already has. The lists themselves are built and edited in Google Ads.
+
+Where your deployment allows it, a live Search campaign also has **Negatives** on **Optimize**. It reads the campaign's negative keywords and attached shared negative keyword lists from Google Ads. Select **Remove** beside a negative keyword or **Detach** beside a list and confirm; ads can then show for the searches it blocked. To attach more lists, pick them in the **Shared negative keyword lists** picker and select **Attach lists**. Only marketing operations staff see the picker, and only they can attach or detach lists. One change runs at a time, and the panel reads the negatives again after each. A change that shows as unconfirmed may or may not have been made, so check the negatives before trying it again.
 
 - The picker appears only for the LF marketing team, because every foundation shares one Google Ads account. For everyone else, or when the lists cannot be read, nothing is shown and the campaign is created without them.
 - Each list shows its name and how many keywords it holds.
