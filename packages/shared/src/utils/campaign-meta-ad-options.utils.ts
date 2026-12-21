@@ -191,6 +191,14 @@ export function metaAdOptionsForCreate(options: MetaAdOptions, enabled: MetaAdOp
   return Object.fromEntries(Object.entries(compactMetaAdOptions(options)).filter(([key]) => enabled[key as MetaAdOptionKey] === true));
 }
 
+/**
+ * Whether choosing this Meta ad option is the operator's own answer to the objective (#6976, #7590): each of these is
+ * cleared when the objective moves off Conversions, so once the operator picks one the events objective seed stands down.
+ */
+export function metaAdOptionStandsDownObjectiveSeed(key: MetaAdOptionKey): boolean {
+  return key === 'conversionEvent' || key === 'optimizationGoal' || key === 'attributionSetting';
+}
+
 /** The choices after one dropdown change: an empty value ("Not set") removes the key. */
 export function metaAdOptionsWithChoice(options: MetaAdOptions, key: MetaAdOptionKey, value: string | null): MetaAdOptions {
   const next = { ...options };

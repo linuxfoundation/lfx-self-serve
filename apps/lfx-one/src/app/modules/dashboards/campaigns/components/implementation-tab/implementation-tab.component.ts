@@ -825,6 +825,7 @@ import {
   metaEventPixelOffered,
   metaAdOptionsRefusal,
   metaAdOptionsWithChoice,
+  metaAdOptionStandsDownObjectiveSeed,
   metaAdOptionsWithoutUnsupported,
   metaAdOptionViews,
   metaAudienceTargetingBlock,
@@ -8946,9 +8947,9 @@ export class ImplementationTabComponent implements OnInit {
   /** One Meta ad choice (#5934); the empty "Not set" option removes the key, so nothing is sent. */
   protected onMetaAdOptionChange(key: MetaAdOptionKey, value: string | null): void {
     this.pendingMetaDraft = null;
-    // A conversion event or optimization goal the operator chooses is their answer too (#6976): moving the objective
-    // would clear it, so the seed no longer does.
-    if (key === 'conversionEvent' || key === 'optimizationGoal') this.metaEventObjectiveSeedPending.set(false);
+    // A conversion event, optimization goal or attribution window the operator chooses is their answer too (#6976,
+    // #7590): moving the objective would clear it, so the seed no longer does.
+    if (metaAdOptionStandsDownObjectiveSeed(key)) this.metaEventObjectiveSeedPending.set(false);
     this.metaAdOptions.update((options) => metaAdOptionsWithChoice(options, key, value));
     this.emitDraft();
   }

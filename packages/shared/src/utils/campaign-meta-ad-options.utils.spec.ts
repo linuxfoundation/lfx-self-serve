@@ -15,6 +15,7 @@ import {
   metaAdOptionsToSend,
   metaAdOptionsWithChoice,
   metaAdOptionsWithoutUnsupported,
+  metaAdOptionStandsDownObjectiveSeed,
   metaConfigRecord,
   metaConfigKeyVariant,
 } from './campaign-meta-ad-options.utils';
@@ -223,5 +224,16 @@ describe('metaConfigKeyVariant', () => {
     [null, null],
   ])('finds the field %j sends under another spelling: %s', (raw, field) => {
     expect(metaConfigKeyVariant(raw)).toBe(field);
+  });
+});
+
+describe('metaAdOptionStandsDownObjectiveSeed', () => {
+  it.each([
+    ['conversionEvent', true],
+    ['optimizationGoal', true],
+    ['attributionSetting', true],
+    ['callToAction', false],
+  ] as const)('%s → %s', (key, expected) => {
+    expect(metaAdOptionStandsDownObjectiveSeed(key)).toBe(expected);
   });
 });
