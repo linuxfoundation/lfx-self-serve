@@ -14,7 +14,8 @@ export const GOOGLE_TRACKING_MAX_LENGTH = 2048;
 /** Google's limits on campaign custom parameters (`MaxCustomParameters`, `MaxCustomParameterKeyLen`, `MaxCustomParameterValueLen`). */
 export const GOOGLE_CUSTOM_PARAMETERS_MAX = 8;
 export const GOOGLE_CUSTOM_PARAMETER_KEY_MAX_LENGTH = 16;
-export const GOOGLE_CUSTOM_PARAMETER_VALUE_MAX_LENGTH = 250;
+/** In bytes of UTF-8, campaign-service's `MaxCustomParameterValueLen` and the Google Ads API's limit (#7593), so an accented letter counts as 2. */
+export const GOOGLE_CUSTOM_PARAMETER_VALUE_MAX_BYTES = 200;
 
 /** The ValueTrack tags that insert the final URL; a tracking template must contain one (`lpurlTags`). */
 export const GOOGLE_FINAL_URL_TAGS = [
