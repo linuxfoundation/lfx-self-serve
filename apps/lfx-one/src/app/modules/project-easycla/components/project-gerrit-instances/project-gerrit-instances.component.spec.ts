@@ -9,7 +9,7 @@ import type { ProjectClaAccess, ProjectClaPermissions, ProjectGerritInstance } f
 import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { UserService } from '@services/user.service';
 import { Confirmation, ConfirmationService, MessageService } from 'primeng/api';
-import { NEVER, of, throwError } from 'rxjs';
+import { NEVER, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ProjectGerritInstancesComponent } from './project-gerrit-instances.component';
@@ -167,6 +167,24 @@ describe('ProjectGerritInstancesComponent (#7435)', () => {
     expect(component['instances']()).toEqual([instance()]);
     TestBed.tick();
     expect(listGerritInstances).toHaveBeenCalledTimes(2);
+  });
+
+  it('still reports a confirmed unlink after the user leaves the Gerrit tab, without reloading', () => {
+    const result = new Subject<void>();
+    unlinkGerritInstance.mockReturnValue(result);
+    const fixture = TestBed.createComponent(GerritInstancesStateComponent);
+    fixture.componentRef.setInput('projectUid', PROJECT_UID);
+    fixture.componentRef.setInput('projectName', 'Synthetic Project');
+    fixture.componentRef.setInput('claGroupId', CLA_GROUP_ID);
+    fixture.detectChanges();
+
+    fixture.componentInstance['unlink'](instance());
+    fixture.destroy();
+    result.next();
+    result.complete();
+
+    expect(addMessage).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', detail: PROJECT_GERRIT_INSTANCE_COPY.unlinked }));
+    expect(listGerritInstances).toHaveBeenCalledTimes(1);
   });
 
   describe('render', () => {

@@ -627,7 +627,7 @@ export class ProjectClaService {
   public async setGitlabRepositoriesEnforced(req: Request, projectSfid: string, claGroupId: string, gitlabIds: string[], enforced: boolean): Promise<void> {
     const operation = enforced ? 'enforce_project_gitlab_repositories' : 'unenforce_project_gitlab_repositories';
     if (!(await this.projectClaAccessService.hasGitlabPermission(req, projectSfid, 'gitlabRepositoriesUpdate'))) {
-      throw gitlabForbidden(operation, 'Failed to update GitLab repositories: ACS does not allow updating GitLab repositories');
+      throw acsForbidden(operation, 'Failed to update GitLab repositories: ACS does not allow updating GitLab repositories');
     }
 
     // EasyCLA updates a repository by its GitLab id alone, so only repositories this project owns are sent.
@@ -671,7 +671,7 @@ export class ProjectClaService {
   ): Promise<void> {
     const operation = 'update_project_gitlab_group_config';
     if (!(await this.projectClaAccessService.hasGitlabPermission(req, projectSfid, 'gitlabOrganizationsConfigure'))) {
-      throw gitlabForbidden(operation, 'Failed to update GitLab group settings: ACS does not allow configuring GitLab groups');
+      throw acsForbidden(operation, 'Failed to update GitLab group settings: ACS does not allow configuring GitLab groups');
     }
     const group = await this.findOwnedGitlabGroup(req, projectSfid, groupId, operation);
     // Turning auto-enable on is what points it at this CLA Group. Saving other settings keeps the group it already has.
@@ -686,7 +686,7 @@ export class ProjectClaService {
   public async disassociateGitlabGroup(req: Request, projectSfid: string, fullPath: string): Promise<void> {
     const operation = 'disassociate_project_gitlab_group';
     if (!(await this.projectClaAccessService.hasGitlabPermission(req, projectSfid, 'gitlabOrganizationDelete'))) {
-      throw gitlabForbidden(operation, 'Failed to disassociate GitLab group: ACS does not allow removing GitLab groups');
+      throw acsForbidden(operation, 'Failed to disassociate GitLab group: ACS does not allow removing GitLab groups');
     }
     // Keyed by full path, as PCC is: a group that is not authorized yet has no GitLab id.
     const org = (await this.fetchGitlabOrganizations(req, projectSfid, operation)).find(

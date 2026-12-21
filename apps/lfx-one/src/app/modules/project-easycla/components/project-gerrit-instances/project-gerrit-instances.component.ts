@@ -3,7 +3,7 @@
 
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, Signal, signal } from '@angular/core';
-import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { PROJECT_GERRIT_INSTANCE_COPY, PROJECT_GERRIT_INSTANCES_LOADING_STATE as LOADING, PROJECT_GERRIT_REPOS_PAGE_SIZE } from '@lfx-one/shared/constants';
 import type { ProjectGerritInstance, ProjectGerritInstancesState } from '@lfx-one/shared/interfaces';
 import { ButtonComponent } from '@components/button/button.component';
@@ -13,7 +13,7 @@ import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { UserService } from '@services/user.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
-import { catchError, combineLatest, map, Observable, of, startWith, switchMap } from 'rxjs';
+import { catchError, combineLatest, map, Observable, of, startWith, switchMap, take } from 'rxjs';
 
 @Component({
   selector: 'lfx-project-gerrit-instances',
@@ -38,13 +38,19 @@ export class ProjectGerritInstancesComponent {
   protected readonly unlinkingId = signal<string | null>(null);
   private readonly unlinkedIds = signal<ReadonlySet<string>>(new Set());
   private readonly reload = signal(0);
+  private destroyed = false;
 
   protected readonly state: Signal<ProjectGerritInstancesState> = this.initState();
   protected readonly canCreate = computed((): boolean => this.readyAndNotImpersonating((state) => state.canCreate));
   protected readonly canRemove = computed((): boolean => this.readyAndNotImpersonating((state) => state.canRemove));
   protected readonly instances = computed((): ProjectGerritInstance[] => this.initInstances());
 
+  public constructor() {
+    this.destroyRef.onDestroy(() => (this.destroyed = true));
+  }
+
   protected retry(): void {
+    if (this.destroyed) return;
     this.reload.update((count) => count + 1);
   }
 
@@ -65,7 +71,8 @@ export class ProjectGerritInstancesComponent {
     this.unlinkingId.set(gerritId);
     this.projectEasycla
       .unlinkGerritInstance(this.projectUid(), this.claGroupId(), gerritId)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      // A confirmed unlink reports its result even if the user leaves the Gerrit tab.
+      .pipe(take(1))
       .subscribe({
         next: () => {
           this.unlinkedIds.update((ids) => new Set([...ids, gerritId]));
