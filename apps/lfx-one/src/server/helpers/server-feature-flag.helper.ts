@@ -1103,6 +1103,17 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaOptimizationGoal = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_OPTIMIZATION_GOAL',
 
   /**
+   * Offer the Meta attribution setting on the Implement tab (#7590), beside the conversion event of a `conversions` create,
+   * sent as `metaConfig.attributionSetting` (click-through 1 or 7 days, view-through none or 1 day, engaged-view none or 1 day).
+   *
+   * A CAPABILITY flag like `CampaignServiceMetaConversionEvent`: it REQUIRES campaign-service with
+   * `META_ATTRIBUTION_SETTING_ENABLED` on (lfx-v2-campaign-service#964), which refuses the field with a 400 otherwise, and is
+   * only meaningful while the create cutover is on (`cutoverOwnsCreate`). Off (the default), the dropdown is hidden and the
+   * create route refuses the field with a 400, never dropping it. A request field only, so flipping it back strands nothing.
+   */
+  CampaignServiceMetaAttributionSetting = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_ATTRIBUTION_SETTING',
+
+  /**
    * Open the Meta lead form read (`GET /api/campaigns/meta/lead-forms`) and accept `metaConfig.leadFormId` on
    * create (#5940). The Implement tab offers `leads` with a form picker once the UI change lands; until then
    * this flag opens the server half only. Only a caller holding

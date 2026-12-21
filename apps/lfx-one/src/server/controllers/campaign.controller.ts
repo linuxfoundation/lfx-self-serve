@@ -143,6 +143,7 @@ import {
   compactMetaAdOptions,
   metaAdOptionOffMessage,
   metaAdOptionsRefusal,
+  metaAdOptionsToSend,
   metaConfigKeyVariant,
   metaConfigRecord,
 } from '@lfx-one/shared/utils/campaign-meta-ad-options.utils';
@@ -633,6 +634,7 @@ import {
   canSetMetaCarousel,
   canSetMetaVideo,
   canSetMetaOptimizationGoal,
+  canSetMetaAttributionSetting,
   canSetRedditConversionEvent,
   canSetRedditCustomAudiences,
   canCreateRedditRetargetingAudience,
@@ -12478,7 +12480,7 @@ export class CampaignController {
       ...rest,
       budget: budgetUsd,
       ...(targeting ? { targeting } : {}),
-      ...adOptions,
+      ...metaAdOptionsToSend(adOptions),
       ...(leadFormId !== null ? { leadFormId } : {}),
       ...delivery,
       ...(format !== null ? { format } : {}),
@@ -12532,7 +12534,8 @@ export class CampaignController {
   }
 
   /**
-   * The `metaConfig.callToAction`, `conversionEvent` and `optimizationGoal` a create sends (#5934):
+   * The `metaConfig.callToAction`, `conversionEvent`, `optimizationGoal` (#5934) and `attributionSetting` (#7590) a create
+   * sends (`buildMetaConfig` sends the attribution setting as its windows object, `metaAdOptionsToSend`):
    *
    * - a field present (anything but absent or null) while its flag is off (`canSetMetaCallToAction`, ...):
    *   400, never a silent drop. The form never sends it in that state, so it comes from a tab opened while
@@ -12548,6 +12551,7 @@ export class CampaignController {
     const enabled: Record<MetaAdOptionKey, () => boolean> = {
       callToAction: canSetMetaCallToAction,
       conversionEvent: canSetMetaConversionEvent,
+      attributionSetting: canSetMetaAttributionSetting,
       optimizationGoal: canSetMetaOptimizationGoal,
     };
     for (const field of META_AD_OPTION_FIELDS) {

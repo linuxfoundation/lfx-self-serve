@@ -1388,6 +1388,10 @@ environment:
     value:
   LFX_CUTOVER_CAMPAIGN_SERVICE_META_OPTIMIZATION_GOAL:
     value:
+  # The Meta attribution setting of a `conversions` campaign (#7590), sent as `metaConfig.attributionSetting`, the same
+  # kind. It REQUIRES campaign-service with META_ATTRIBUTION_SETTING_ENABLED="true" (lfx-v2-campaign-service#964), not v1.0.38.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_META_ATTRIBUTION_SETTING:
+    value:
 
   # Opens the Meta lead form read (`GET /api/campaigns/meta/lead-forms`) and accepts `metaConfig.leadFormId`
   # on create (#5940), so campaign-service creates a lead ad (OUTCOME_LEADS) instead of a website-traffic
