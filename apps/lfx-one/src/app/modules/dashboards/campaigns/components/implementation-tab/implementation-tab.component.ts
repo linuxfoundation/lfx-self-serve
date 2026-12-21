@@ -1972,7 +1972,7 @@ export class ImplementationTabComponent implements OnInit {
 
   /**
    * Whether this deployment sends each Meta ad choice (#5934) — `CampaignListResult.metaCallToActionEnabled`,
-   * `metaConversionEventEnabled`, `metaOptimizationGoalEnabled`, one flag each. Only an explicit `true` shows
+   * `metaConversionEventEnabled`, `metaOptimizationGoalEnabled` and `metaAttributionSettingEnabled` (#7590), one flag each. Only an explicit `true` shows
    * the dropdown; `null` (unanswered) and `false` hide it and send nothing.
    */
   public readonly metaAdOptionsEnabled = input<Partial<Record<MetaAdOptionKey, boolean | null>>>({});

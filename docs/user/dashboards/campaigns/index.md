@@ -46,6 +46,8 @@ On **Implement**, if a saved draft holds a Meta Instagram account ID or EU DSA d
 
 In the Meta section, the **Call to action** list also offers **Get offer**, **Get details** and **Find out more**. A Meta lead ad keeps its shorter list: **Learn more**, **Sign up**, **Apply now**, **Subscribe** and **Download**. Where the Meta pixel list is turned on, the **Meta Pixel ID** box becomes a **Meta Pixel** list of the pixels on the Meta ad account. Each pixel is named with its ID, and a pixel that has never fired is marked **never fired**. Only the LF marketing team can see the list, because every foundation shares the ad account. For anyone else, or when the list can't be loaded or is empty, the box is shown instead, with a note saying why: enter the Pixel ID from Meta Events Manager there.
 
+Where it is turned on, a Meta **Conversions** campaign also has an **Attribution setting** list beside **Conversion event**: how long after someone clicks, views or watches an ad a conversion still counts toward it, and so what Meta optimizes for. Choose **1-day click** or **7-day click**, either alone, with **1-day view**, or with **1-day view, 1-day engaged-view**. **Not set** keeps Meta's default. It is applied when the campaign is created. Where it is not available, a draft that holds one keeps **Create Campaign** unavailable until you clear it.
+
 Where each is turned on, the Meta section also has three optional settings, applied when the campaign is created:
 
 - **Campaign spend cap**: the most the campaign may ever spend, in US dollars like the Meta budget, for example `1500` or `1500.50`. Meta's minimum is 100 USD. **Create Campaign** stays unavailable while the cap is not a positive amount, is finer than a cent, or is under the minimum.

@@ -31,6 +31,21 @@ describe('metaAdOptionViews', () => {
     expect(goal?.options.map((o) => o.label)).toEqual(['Link clicks', 'Landing page views']);
   });
 
+  it("offers the attribution setting beside the conversion event, with its own labels and Meta's default for Not set (#7590)", () => {
+    const views = metaAdOptionViews({ conversionEvent: true, attributionSetting: true }, 'conversions', false, false);
+    expect(views.map((v) => v.key)).toEqual(['conversionEvent', 'attributionSetting']);
+    expect(views[1].notSetLabel).toBe("Not set (Meta's default)");
+    expect(views[1].options.map((o) => o.label)).toEqual([
+      '1-day click',
+      '7-day click',
+      '1-day click, 1-day view',
+      '7-day click, 1-day view',
+      '1-day click, 1-day view, 1-day engaged-view',
+      '7-day click, 1-day view, 1-day engaged-view',
+    ]);
+    expect(metaAdOptionViews({ attributionSetting: true }, 'traffic', false, false)).toEqual([]);
+  });
+
   it('disables landing page views only under manual bidding', () => {
     expect(disabled('traffic', true, false, 'optimizationGoal')).toEqual(['LANDING_PAGE_VIEWS']);
     expect(disabled('traffic', false, false, 'optimizationGoal')).toEqual([]);

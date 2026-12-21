@@ -2789,6 +2789,11 @@ describe('CampaignController.createCampaign cutover', () => {
       [ServerFeatureFlag.CampaignServiceMetaCallToAction, { callToAction: 'SIGN_UP' }, 'metaConfig.callToAction'],
       [ServerFeatureFlag.CampaignServiceMetaConversionEvent, { objective: 'conversions', pixelId: '1', conversionEvent: 'LEAD' }, 'metaConfig.conversionEvent'],
       [ServerFeatureFlag.CampaignServiceMetaOptimizationGoal, { optimizationGoal: 'LINK_CLICKS' }, 'metaConfig.optimizationGoal'],
+      [
+        ServerFeatureFlag.CampaignServiceMetaAttributionSetting,
+        { objective: 'conversions', pixelId: '1', attributionSetting: '7D_CLICK' },
+        'metaConfig.attributionSetting',
+      ],
     ])('refuses a field with a 400 while %s is off, rather than creating without it', async (flag, extra, field) => {
       flagsWith([flag]);
 
@@ -2809,6 +2814,12 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(sent).not.toHaveProperty('optimizationGoal');
       createCampaigns.mockClear();
       expect(await sendWith({})).not.toHaveProperty('callToAction');
+    });
+
+    it("forwards the attribution setting as campaign-service's windows object (#7590)", async () => {
+      const sent = await sendWith({ objective: 'conversions', pixelId: '1', attributionSetting: '7d_click_1d_view' });
+
+      expect(sent?.['attributionSetting']).toEqual({ clickThroughDays: 7, viewThroughDays: 1 });
     });
 
     it.each([

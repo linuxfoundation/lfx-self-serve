@@ -4711,6 +4711,12 @@ export interface MetaCampaignCreateRequest {
   callToAction?: string;
   /** The pixel event a `conversions` create optimizes toward, one of `META_CONVERSION_EVENTS`; absent is PURCHASE. Same gate, on `metaConversionEventEnabled`. */
   conversionEvent?: string;
+  /**
+   * The attribution window of a `conversions` ad set (#7590), one of `META_ATTRIBUTION_SETTING_CHOICES`' values; absent is
+   * Meta's default. Same gate, on `metaAttributionSettingEnabled`. The create route sends campaign-service the choice's
+   * `setting` object (campaign-service #964).
+   */
+  attributionSetting?: string;
   /** The ad set optimization goal of a `traffic` create, one of `META_OPTIMIZATION_GOALS`; absent is LINK_CLICKS. Same gate, on `metaOptimizationGoalEnabled`. */
   optimizationGoal?: string;
   /**
@@ -4739,8 +4745,8 @@ export interface MetaCampaignCreateRequest {
   advantageCreative?: boolean;
 }
 
-/** The three optional Meta ad choices of #5934, each a `metaConfig` key of its own. */
-export type MetaAdOptionKey = 'callToAction' | 'conversionEvent' | 'optimizationGoal';
+/** The optional Meta ad choices of #5934, and the attribution setting of #7590, each a `metaConfig` key of its own. */
+export type MetaAdOptionKey = 'callToAction' | 'conversionEvent' | 'attributionSetting' | 'optimizationGoal';
 
 /** The Meta ad choices as edited or sent: an absent key is "Not set", which sends nothing and leaves campaign-service's default. */
 export type MetaAdOptions = Partial<Record<MetaAdOptionKey, string>>;
@@ -4749,10 +4755,28 @@ export type MetaAdOptions = Partial<Record<MetaAdOptionKey, string>>;
 export interface MetaAdOptionField {
   key: MetaAdOptionKey;
   label: string;
-  /** Every value campaign-service accepts, upper case; the first is its default. */
+  /** Every value campaign-service accepts, upper case; the first is its default unless `notSetLabel` names it. */
   values: readonly string[];
   /** The objectives it applies to, or `null` for every objective. */
   objectives: readonly MetaObjective[] | null;
+  /** How the dropdown names each value, where the value's own words do not read well; absent uses them. */
+  optionLabels?: Readonly<Record<string, string>>;
+  /** The "Not set" option's text, where campaign-service's default is none of `values`. */
+  notSetLabel?: string;
+}
+
+/** `metaConfig.attributionSetting` as campaign-service takes it (#964): windows in days, 0 or absent for none. */
+export interface MetaAttributionSetting {
+  clickThroughDays: number;
+  viewThroughDays?: number;
+  engagedViewDays?: number;
+}
+
+/** One attribution window the Implement tab offers (#7590): its dropdown value, its label and what it sends. */
+export interface MetaAttributionSettingChoice {
+  value: string;
+  label: string;
+  setting: MetaAttributionSetting;
 }
 
 /** One Meta ad choice's dropdown as the Implement tab renders it. */
@@ -12150,6 +12174,11 @@ export interface CampaignListResult {
   metaCallToActionEnabled?: boolean;
   metaConversionEventEnabled?: boolean;
   metaOptimizationGoalEnabled?: boolean;
+  /**
+   * Whether a Meta create may carry `metaConfig.attributionSetting` (#7590): `cutoverOwnsCreate()` AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_META_ATTRIBUTION_SETTING`. Optional, so a BFF that predates it reads as unanswered.
+   */
+  metaAttributionSettingEnabled?: boolean;
   /**
    * Whether a Meta create may carry `metaConfig.targeting.interests`, `behaviors` with `workPositions`, and
    * `locales` (#5904 row 4), one flag each: `cutoverOwnsCreate()` AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_INTEREST_TARGETING`,
