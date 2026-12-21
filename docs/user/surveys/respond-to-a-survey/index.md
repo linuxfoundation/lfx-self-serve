@@ -16,7 +16,7 @@ You can start from any of these places:
 
 - **From the email.** Select the **Take Survey** button in the invitation.
 - **From LFX Self Serve.** Sign in to [app.lfx.dev](https://app.lfx.dev), switch to your own view (**Me**), and select **Surveys** in the sidebar. Find the survey and select **Take Survey**.
-- **From the group.** Open the group and select its **Surveys** tab. An open survey you were invited to shows **Take Survey**, or **Update** once you have responded.
+- **From the group.** If you are a member of the group, open it and select its **Surveys** tab. An open survey you were invited to shows **Take Survey**, or **Update** once you have responded. Group managers and auditors see **Results** there instead. If a survey isn't listed or has no **Take Survey**, use the invitation email or your own **Surveys** page.
 
 The survey opens in a new browser tab on the survey provider's site. Answer it there. You don't need to come back to LFX Self Serve afterward.
 

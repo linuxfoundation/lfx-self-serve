@@ -378,6 +378,24 @@ describe('SurveyService.getSurveys — caller-scoped committee writer grants', (
   });
 });
 
+describe('SurveyService.getMySurveys — committee entry', () => {
+  const req = { path: '/api/surveys/my-surveys', bearerToken: 'caller-token' } as Request;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resolveUserIdentityMock.mockReset().mockResolvedValue({ username: 'caller' });
+    enrichWithProjectDataMock.mockReset().mockImplementation(async (_req: Request, surveys: Survey[]) => surveys);
+  });
+
+  it('keeps the committee when the index has its UID but not its name', async () => {
+    fetchAllQueryResourcesMock.mockReset().mockResolvedValue([{ uid: 'r-1', survey_uid: 's-1', committee_uid: 'c-1' }]);
+
+    const [row] = await new SurveyService().getMySurveys(req);
+
+    expect(row.committees).toEqual([expect.objectContaining({ committee_uid: 'c-1', committee_name: '' })]);
+  });
+});
+
 describe('SurveyService.getSurveyResponses — personal link gate', () => {
   let service: SurveyService;
   let checkAccessSpy: MockInstance<AccessCheckService['checkAccess']>;

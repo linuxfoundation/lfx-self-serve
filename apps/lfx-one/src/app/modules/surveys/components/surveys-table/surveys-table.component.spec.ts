@@ -156,6 +156,7 @@ describe('SurveysTableComponent — row-scoped draft edit access', () => {
     expect(action('delete', 'draft')).toBeNull();
     expect(action('take', 'open')?.querySelector('a')?.getAttribute('href')).toBe('https://example.test/take');
     expect(action('update', 'responded')?.querySelector('a')?.getAttribute('href')).toBe('https://example.test/update');
+    expect([action('take', 'open'), action('update', 'responded')].map((el) => el?.getAttribute('data-dd-privacy'))).toEqual(['mask', 'mask']);
     expect(action('take', 'responded')).toBeNull();
     expect(action('view', 'closed')?.querySelector('button')).not.toBeNull();
     expect(action('results', 'closed')).toBeNull();

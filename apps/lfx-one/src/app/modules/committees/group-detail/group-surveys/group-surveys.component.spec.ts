@@ -139,7 +139,8 @@ describe('GroupSurveysComponent', () => {
     expect(page.views().map((view) => view.value)).toEqual(['all', 'open', 'closed']);
     expect(q('group-surveys-status').map((cell) => cell.textContent?.trim())).toEqual(['Submitted', 'Open', 'Draft', 'Closed']);
     expect(q('group-surveys-update')[0].querySelector('a')?.getAttribute('href')).toBe('https://survey.example/open');
-    expect(q('group-surveys-take')).toHaveLength(1);
+    expect(q('group-surveys-take')[0].querySelector('a')?.getAttribute('href')).toBe('https://survey.example/new');
+    expect([...q('group-surveys-take'), ...q('group-surveys-update')].map((el) => el.getAttribute('data-dd-privacy'))).toEqual(['mask', 'mask']);
     expect(q('group-surveys-results')).toHaveLength(1);
     expect(q('group-surveys-create')).toHaveLength(0);
     expect(q('group-surveys-delete')).toHaveLength(0);
