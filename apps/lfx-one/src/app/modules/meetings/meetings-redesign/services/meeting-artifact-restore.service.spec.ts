@@ -32,7 +32,7 @@ describe('MeetingArtifactRestoreService', () => {
     service.restore('pm-1', 'recording', onRestored);
 
     expect(meetingService['restorePastMeetingArtifact']).toHaveBeenCalledWith({ kind: 'recording', pastMeetingUid: 'pm-1' });
-    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'dark', message: 'Recording restored' }));
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'dark', message: 'Recording restored', wide: true }));
     expect(onRestored).toHaveBeenCalledTimes(1);
   });
 

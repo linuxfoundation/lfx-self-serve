@@ -26,6 +26,7 @@ import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { NEVER, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { MeetingArtifactRestoreService } from '../../../services/meeting-artifact-restore.service';
 import { MeetingsHomeDialogsService } from '../../../services/meetings-home-dialogs.service';
 import { MeetingAttendeeGridComponent } from '../../meeting-attendee-grid/meeting-attendee-grid.component';
 import { MeetingsHomeEditService } from '../../../services/meetings-home-edit.service';
@@ -790,6 +791,50 @@ describe('MeetingDetailsToolsComponent', () => {
 
       expect(applySummaryChange).toHaveBeenCalledWith('synthetic-meeting-1762362000000', { ...SUMMARY, approved: true });
       expect(find('meeting-details-summary')?.querySelector('lfx-ui-badge')).toBeNull();
+    });
+
+    describe.each([
+      { kind: 'recording', getter: 'getPastMeetingRecording' },
+      { kind: 'transcript', getter: 'getPastMeetingTranscript' },
+    ])('with a deleted $kind', ({ kind, getter }) => {
+      const tooltip = `${kind === 'recording' ? 'Recording' : 'Transcript'} deleted by meeting organizer`;
+
+      beforeEach(() => meetingService[getter].mockReturnValue(of({ deleted_at: '2026-12-07T12:00:00Z', sessions: [], recording_files: [] })));
+
+      it('lets the organizer restore it from the menu of its disabled button', async () => {
+        const restore = vi.spyOn(TestBed.inject(MeetingArtifactRestoreService), 'restore').mockImplementation(() => undefined);
+        await render({ organizer: true }, 'ended');
+
+        const button = find(`meeting-details-${kind}-deleted`);
+        expect((button?.querySelector('[data-testid="ui-split-button-main"] button') as HTMLButtonElement).disabled).toBe(true);
+        expect(button?.querySelector('[data-testid="ui-split-button-main-reason"]')?.getAttribute('aria-label')).toBe(tooltip);
+        expect(button?.querySelector('.line-through')?.textContent).toBe(tooltip.split(' ')[0]);
+        expect(find(`meeting-details-${kind}-restore`)).toBeNull();
+        (button?.querySelector('[data-testid="ui-split-button-chevron"]') as HTMLButtonElement).click();
+        await settle();
+        (document.querySelector(`[data-testid="meeting-details-${kind}-restore"]`) as HTMLElement).click();
+
+        expect(restore).toHaveBeenCalledWith('synthetic-meeting-1762362000000', kind, expect.any(Function));
+      });
+
+      it('shows an invitee the disabled button without a menu', async () => {
+        await render({ organizer: false }, 'ended');
+
+        const button = find(`meeting-details-${kind}-deleted`);
+        expect(button?.getAttribute('aria-label')).toBe(tooltip);
+        expect(button?.querySelector('.line-through')?.textContent).toBe(tooltip.split(' ')[0]);
+        expect(button?.querySelector('[data-testid="ui-split-button-chevron"]')).toBeNull();
+      });
+    });
+
+    it('strikes a deleted AI summary through, with no menu since it cannot be restored', async () => {
+      meetingService['getPastMeetingSummary'].mockReturnValue(of({ ...SUMMARY, deleted_at: '2026-12-07T12:00:00Z' }));
+      await render({ organizer: true }, 'ended');
+
+      const button = find('meeting-details-summary-deleted');
+      expect(button?.getAttribute('aria-label')).toBe('AI summary deleted by meeting organizer');
+      expect(button?.querySelector('.line-through')?.textContent).toBe('AI Summary');
+      expect(button?.querySelector('[data-testid="ui-split-button-chevron"]')).toBeNull();
     });
 
     it('keeps a disabled Recording button while a restored recording waits for its link', async () => {

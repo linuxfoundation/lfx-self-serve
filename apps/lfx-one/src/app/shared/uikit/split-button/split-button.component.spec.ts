@@ -15,7 +15,8 @@ import { UiTooltipDirective } from '../tooltip/tooltip.directive';
 import { UiSplitButtonComponent } from './split-button.component';
 
 const HOST_TEMPLATE = `
-  <lfx-ui-split-button label="Deploy" icon="fa-light fa-rocket" [menu]="menu" [variant]="variant()" [size]="size()" [disabled]="disabled()" [menuLabel]="menuLabel()" (triggered)="log('deploy')" />
+  <lfx-ui-split-button label="Deploy" icon="fa-light fa-rocket" [menu]="menu" [variant]="variant()" [size]="size()" [disabled]="disabled()" [menuLabel]="menuLabel()"
+    [mainDisabled]="mainDisabled()" [mainDisabledReason]="mainDisabledReason()" [mainStruck]="mainStruck()" [menuLoading]="menuLoading()" (triggered)="log('deploy')" />
   <ng-template #menu>
     <lfx-ui-menu ariaLabel="Deploy options">
       <lfx-ui-menu-item id="first" (triggered)="log('first')">Deploy</lfx-ui-menu-item>
@@ -30,6 +31,10 @@ class TestHostComponent {
   public readonly size = signal<UiButtonSize>('large');
   public readonly disabled = signal(false);
   public readonly menuLabel = signal('');
+  public readonly mainDisabled = signal(false);
+  public readonly mainDisabledReason = signal('');
+  public readonly mainStruck = signal(false);
+  public readonly menuLoading = signal(false);
   public readonly events = signal<string[]>([]);
 
   public log(name: string): void {
@@ -188,6 +193,62 @@ describe('UiSplitButtonComponent', () => {
     await fixture.whenStable();
 
     expect(menu()).toBeNull();
+  });
+
+  it('disables only the main half, says why on a focusable wrapper and keeps the menu usable', async () => {
+    fixture.componentInstance.mainDisabled.set(true);
+    fixture.componentInstance.mainDisabledReason.set('Deploys are paused');
+    await fixture.whenStable();
+
+    const reason = fixture.nativeElement.querySelector('[data-testid="ui-split-button-main-reason"]') as HTMLElement;
+    expect(reason.contains(main())).toBe(true);
+    expect(reason.getAttribute('tabindex')).toBe('0');
+    expect(reason.getAttribute('aria-label')).toBe('Deploys are paused');
+    expect(main().disabled).toBe(true);
+    expect(chevron().disabled).toBe(false);
+
+    main().click();
+    chevron().click();
+    await fixture.whenStable();
+    (container.querySelector('#schedule') as HTMLElement).click();
+
+    expect(fixture.componentInstance.events()).toEqual(['schedule']);
+  });
+
+  it('strikes the main label through only on request', async () => {
+    expect(main().querySelector('.line-through')).toBeNull();
+
+    fixture.componentInstance.mainStruck.set(true);
+    await fixture.whenStable();
+
+    expect(main().querySelector('.line-through')?.textContent).toBe('Deploy');
+    expect(main().textContent?.trim()).toBe('Deploy');
+  });
+
+  it('adds no reason wrapper while the main half is enabled', async () => {
+    fixture.componentInstance.mainDisabledReason.set('Deploys are paused');
+    await fixture.whenStable();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="ui-split-button-main-reason"]')).toBeNull();
+    expect(main().disabled).toBe(false);
+  });
+
+  it('shows a busy menu half that does not open while menuLoading', async () => {
+    fixture.componentInstance.menuLoading.set(true);
+    await fixture.whenStable();
+
+    expect(chevron().getAttribute('aria-busy')).toBe('true');
+    expect(chevron().querySelector('[data-testid="ui-split-button-spinner"]')).not.toBeNull();
+    chevron().click();
+    await fixture.whenStable();
+    expect(menu()).toBeNull();
+
+    fixture.componentInstance.menuLoading.set(false);
+    await fixture.whenStable();
+    expect(chevron().hasAttribute('aria-busy')).toBe(false);
+    chevron().click();
+    await fixture.whenStable();
+    expect(menu()).not.toBeNull();
   });
 
   it('shows the 4px accent halo on keyboard focus of the chevron and no outline on mouse focus', () => {

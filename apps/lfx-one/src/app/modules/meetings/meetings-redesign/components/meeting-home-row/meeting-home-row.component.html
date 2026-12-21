@@ -226,6 +226,7 @@
       class="col-start-4 row-start-1 -my-[2px] ml-[14px] @[861px]:ml-0"
       [row]="row()"
       [view]="rowView()"
+      [restorableRecordingRow]="restorableRecordingRow()"
       data-testid="meetings-home-row-menu" />
     @if (attendance(); as attendance) {
       <!-- Under the actions on wide rows, clear of the menu; beside the body, then under it, as the row narrows; clear of Join at 480px or less. -->

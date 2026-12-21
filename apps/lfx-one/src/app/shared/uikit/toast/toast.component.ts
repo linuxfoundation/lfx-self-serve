@@ -2,7 +2,19 @@
 // SPDX-License-Identifier: MIT
 
 import { DOCUMENT } from '@angular/common';
-import { afterNextRender, ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, input, output, Signal } from '@angular/core';
+import {
+  afterNextRender,
+  booleanAttribute,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  ElementRef,
+  inject,
+  input,
+  output,
+  Signal,
+} from '@angular/core';
 import { UiToastAction, UiToastVariant } from '@lfx-one/shared/interfaces';
 
 /**
@@ -38,6 +50,8 @@ export class UiToastComponent {
   public readonly variant = input<UiToastVariant>('default');
   /** A second, quieter line under the message. */
   public readonly description = input<string>('');
+  /** Lets a short message keep to one line past the 420px maximum width; it still wraps in a window too narrow for it. */
+  public readonly wide = input<boolean, unknown>(false, { transform: booleanAttribute });
   /** Up to two action buttons; any more are ignored. Running one dismisses the toast. */
   public readonly actions = input<UiToastAction[]>([]);
   /** Milliseconds before it dismisses itself; `0` for never is for static previews, as only `error` can be closed. Leave unset for 5000, 3000 for `dark`, 8000 with actions, and never for `error`. */
@@ -134,8 +148,8 @@ export class UiToastComponent {
   private initHostClasses(): Signal<string> {
     return computed(() => {
       // Exact px, not rem; 14px root. 12px vertical padding and 420px maximum width are library values.
-      const base =
-        'flex w-fit max-w-[min(420px,calc(100vw-32px))] items-center rounded-ui-md py-[12px] shadow-modal copy-14 forced-colors:border forced-colors:border-[color:CanvasText]';
+      const base = 'flex w-fit items-center rounded-ui-md py-[12px] shadow-modal copy-14 forced-colors:border forced-colors:border-[color:CanvasText]';
+      const width = this.wide() ? 'max-w-[calc(100vw-32px)]' : 'max-w-[min(420px,calc(100vw-32px))]';
       // Library: 12px gap, 16px/12px sides, 56px min height; the dark feedback toast hugs its line with a 10px gap and 14px/16px sides.
       const box = this.variant() === 'dark' ? 'gap-[10px] pl-[14px] pr-[16px]' : 'min-h-[56px] gap-[12px] pl-[16px] pr-[12px]';
       const variants = {
@@ -146,7 +160,7 @@ export class UiToastComponent {
         // Background-100 ink is white here, and stays legible when the dark theme flips neutral-900 to a light surface.
         dark: 'bg-ui-neutral-900 text-ui-background-100',
       };
-      return `${base} ${box} ${variants[this.variant()]}`;
+      return `${base} ${width} ${box} ${variants[this.variant()]}`;
     });
   }
 

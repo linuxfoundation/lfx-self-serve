@@ -50,7 +50,7 @@ export class MeetingArtifactRestoreService {
       .subscribe({
         next: () => {
           const { title, detail } = getPastMeetingArtifactRestoredMessage(kind);
-          this.toast.show({ variant: 'dark', message: title, description: detail });
+          this.toast.show({ variant: 'dark', message: title, description: detail, wide: true });
           onRestored();
         },
         error: (error: unknown) => {
@@ -59,6 +59,7 @@ export class MeetingArtifactRestoreService {
             variant: 'error',
             position: 'bottom-center',
             message: 'Restore failed',
+            wide: true,
             description: getPastMeetingArtifactRestoreError(kind, status),
           });
         },

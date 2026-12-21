@@ -79,7 +79,7 @@ describe('MeetingArtifactActionsComponent', () => {
     expect(requested).toEqual([kind]);
   });
 
-  it('keeps a deleted artifact as a disabled button with a keyboard-reachable tooltip and no ellipsis', async () => {
+  it('keeps a deleted artifact as a disabled button with a keyboard-reachable tooltip and no ellipsis when it cannot be restored', async () => {
     const host = await mount({ canDelete: true, deleted: true });
 
     const wrapper = host.querySelector<HTMLElement>('[data-testid="meeting-artifact-actions-deleted-recording"]');
@@ -89,34 +89,38 @@ describe('MeetingArtifactActionsComponent', () => {
     expect(host.querySelector('[data-testid="meeting-artifact-actions-more-recording"]')).toBeNull();
   });
 
-  it.each([['recording'], ['transcript']] as const)('lets the organizer restore a deleted %s', async (kind) => {
+  it.each([['recording'], ['transcript']] as const)('lets the organizer restore a deleted %s from the ellipsis menu', async (kind) => {
     const host = await mount({ kind, canDelete: true, deleted: true, canRestore: true });
     const requested: PastMeetingArtifactKind[] = [];
     fixture.componentInstance.restoreRequested.subscribe((value) => requested.push(value));
 
-    const restore = host.querySelector<HTMLButtonElement>(`[data-testid="meeting-artifact-actions-restore-${kind}"] button`);
-    expect(restore?.getAttribute('aria-label')).toBe(`Restore ${kind}`);
-    restore!.click();
+    const split = host.querySelector(`[data-testid="meeting-artifact-actions-split-${kind}"]`);
+    expect(split?.querySelector(`[data-testid="meeting-artifact-actions-deleted-${kind}"]`)).not.toBeNull();
+    expect(split?.querySelector<HTMLButtonElement>('[data-testid="see-recording-button"] button')?.disabled).toBe(true);
+    expect(split?.querySelector<HTMLButtonElement>(`[data-testid="meeting-artifact-actions-more-${kind}"] button`)?.disabled).toBe(false);
+
+    const items = (fixture.componentInstance as unknown as { menuItems: () => MenuItem[] }).menuItems();
+    expect(items.map((item) => item.label)).toEqual([`Restore ${kind}`]);
+    items[0].command?.({ item: items[0] });
 
     expect(requested).toEqual([kind]);
   });
 
-  it('keeps a restored artifact as a disabled button, with no restore or ellipsis, until its link is back', async () => {
+  it('keeps a restored artifact as a disabled button, with no ellipsis, until its link is back', async () => {
     const host = await mount({ canDelete: true, canRestore: true, pending: true });
 
     expect(host.querySelector('[data-testid="meeting-artifact-actions-pending-recording"]')?.getAttribute('aria-label')).toBe(
       'Restored. The link can take a minute to appear. If it does not, refresh the page.'
     );
     expect(host.querySelector<HTMLButtonElement>('[data-testid="see-recording-button"] button')?.disabled).toBe(true);
-    expect(host.querySelector('[data-testid="meeting-artifact-actions-restore-recording"]')).toBeNull();
     expect(host.querySelector('[data-testid="meeting-artifact-actions-more-recording"]')).toBeNull();
   });
 
   it('offers no restore for an AI summary, nor to a viewer who cannot restore', async () => {
     const summary = await mount({ kind: 'summary', canDelete: true, deleted: true, canRestore: true });
-    expect(summary.querySelector('[data-testid="meeting-artifact-actions-restore-summary"]')).toBeNull();
+    expect(summary.querySelector('[data-testid="meeting-artifact-actions-more-summary"]')).toBeNull();
 
     const viewer = await mount({ kind: 'recording', deleted: true, canRestore: false });
-    expect(viewer.querySelector('[data-testid="meeting-artifact-actions-restore-recording"]')).toBeNull();
+    expect(viewer.querySelector('[data-testid="meeting-artifact-actions-more-recording"]')).toBeNull();
   });
 });

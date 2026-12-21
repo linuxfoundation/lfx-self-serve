@@ -145,7 +145,7 @@
       <lfx-meeting-home-attendance class="mb-[14px] mt-[4px]" [attendance]="attendance" data-testid="meetings-home-last-card-attendance" />
     }
 
-    @if (shownRecordingUrl() || recordingPending() || shownSummary() || deletedNote()) {
+    @if (shownRecordingUrl() || recordingDeleted() || recordingPending() || shownSummary() || summaryDeleted()) {
       <div class="spot-actions flex flex-col gap-[8px]">
         @if (shownRecordingUrl(); as recordingUrl) {
           <!-- Full width: the main half grows and the menu half stays square. -->
@@ -177,6 +177,43 @@
               }
             </lfx-ui-menu>
           </ng-template>
+        } @else if (recordingRestorable()) {
+          <lfx-ui-split-button
+            class="w-full"
+            label="Recording"
+            variant="secondary"
+            icon="fa-light fa-play"
+            menuIcon="fa-light fa-ellipsis"
+            menuLabel="More recording actions"
+            mainDisabled
+            mainStruck
+            [mainDisabledReason]="recordingDeletedTooltip"
+            [menuLoading]="restoringRecording()"
+            [menu]="deletedRecordingMenu"
+            (click)="$event.stopPropagation()"
+            data-testid="meetings-home-last-card-recording-deleted" />
+          <ng-template #deletedRecordingMenu>
+            <lfx-ui-menu ariaLabel="Recording actions">
+              <lfx-ui-menu-item icon="fa-light fa-rotate-left" (triggered)="restoreRecording()" data-testid="meetings-home-last-card-recording-restore"
+                >Restore recording</lfx-ui-menu-item
+              >
+            </lfx-ui-menu>
+          </ng-template>
+        } @else if (recordingDeleted()) {
+          <!-- A disabled button takes no pointer events, so the wrapper carries the tooltip. -->
+          <span
+            class="flex w-full"
+            tabindex="0"
+            role="group"
+            [attr.aria-label]="recordingDeletedTooltip"
+            [lfxUiTooltip]="recordingDeletedTooltip"
+            lfxUiTooltipNoWrap
+            (click)="$event.stopPropagation()"
+            data-testid="meetings-home-last-card-recording-deleted">
+            <lfx-ui-button class="w-full" variant="secondary" icon="fa-light fa-play" fullWidth disabled
+              ><span class="line-through">Recording</span></lfx-ui-button
+            >
+          </span>
         } @else if (recordingPending()) {
           <!-- A disabled button takes no pointer events, so the wrapper carries the tooltip. -->
           <span
@@ -190,7 +227,22 @@
             <lfx-ui-button class="w-full" variant="secondary" icon="fa-light fa-play" fullWidth disabled>Recording</lfx-ui-button>
           </span>
         }
-        @if (shownSummary()) {
+        @if (summaryDeleted()) {
+          <!-- A disabled button takes no pointer events, so the wrapper carries the tooltip. -->
+          <span
+            class="flex w-full"
+            tabindex="0"
+            role="group"
+            [attr.aria-label]="summaryDeletedTooltip"
+            [lfxUiTooltip]="summaryDeletedTooltip"
+            lfxUiTooltipNoWrap
+            (click)="$event.stopPropagation()"
+            data-testid="meetings-home-last-card-summary-deleted">
+            <lfx-ui-button class="w-full" variant="secondary" icon="fa-light fa-sparkles" fullWidth disabled
+              ><span class="line-through">AI Summary</span></lfx-ui-button
+            >
+          </span>
+        } @else if (shownSummary()) {
           <!-- A summary awaiting review keeps its accent "Review summary" button; its dialog offers the delete. -->
           @if (organizer() && !summaryAwaitingReview()) {
             <lfx-ui-split-button
@@ -225,20 +277,6 @@
               {{ summaryAwaitingReview() ? 'Review summary' : 'AI Summary' }}
             </lfx-ui-button>
           }
-        }
-        @if (deletedNote(); as note) {
-          <span class="text-[12px] italic leading-[16px] text-gray-500" data-testid="meetings-home-last-card-artifacts-deleted">{{ note }}</span>
-        }
-        @if (organizer() && recordingDeleted()) {
-          <lfx-ui-button
-            variant="tertiary"
-            size="small"
-            icon="fa-light fa-rotate-left"
-            [loading]="restoringRecording()"
-            (click)="$event.stopPropagation(); restoreRecording()"
-            data-testid="meetings-home-last-card-recording-restore">
-            Restore recording
-          </lfx-ui-button>
         }
       </div>
     }
