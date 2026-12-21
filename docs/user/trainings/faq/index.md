@@ -3,7 +3,7 @@ title: Trainings FAQ
 description: Frequently asked questions about training enrollments in LFX Self Serve.
 audience: [all]
 product_area: Trainings
-tags: [trainings, faq, thrive-one, subscription, rewards, points unavailable, certifications, enrollments, exams, vouchers, refunds, invoices, receipts, certificate, name, name change]
+tags: [trainings, faq, certifications, enrollments, exams, vouchers, refunds, invoices, receipts, thrive-one, certificate, name change]
 last_updated: 2026-12-21
 intercom_collection: Trainings
 ---
