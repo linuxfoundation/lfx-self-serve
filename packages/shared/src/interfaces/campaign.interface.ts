@@ -2749,6 +2749,11 @@ export interface CampaignImplementationDraft {
   /** The Display optimized targeting and Performance Max final URL expansion toggles (#7421), held on the same rule. */
   googleDisplayOptimizedTargeting?: boolean;
   /**
+   * Whether the Google budget is a total for the flight rather than a daily amount (#7574). Held while the deployment
+   * does not send it (`CampaignListResult.googleTotalBudgetEnabled`): Create waits rather than spend the total daily.
+   */
+  googleLifetimeBudget?: boolean;
+  /**
    * The Display frequency cap as the operator set it (#7531), `null` for none. Held while the deployment does not send
    * it (`CampaignListResult.googleFrequencyCapEnabled`), and restored only when `isGoogleFrequencyCap` accepts it.
    */
@@ -8425,6 +8430,13 @@ export interface CampaignCreateRequest {
    */
   geoTargetType?: GoogleAdsGeoTargetType;
   /**
+   * `budgetUsd` is the total for the whole flight, not a daily amount (`googleAdsConfig.lifetimeBudget`,
+   * lfx-v2-campaign-service#958). Search, Performance Max and Demand Gen only, with a start and end date. Only while
+   * `CampaignListResult.googleTotalBudgetEnabled`: the create route refuses it otherwise, never dropping it, and refuses
+   * a bad channel or flight by name (`googleTotalBudgetRefusal`).
+   */
+  googleLifetimeBudget?: boolean;
+  /**
    * The Display campaign's frequency cap (`googleAdsConfig.frequencyCap`, lfx-v2-campaign-service#920). Display only.
    * Only while `CampaignListResult.googleFrequencyCapEnabled`: the create route refuses it otherwise, never dropping it,
    * and refuses a bad range, unit or channel by name (`googleFrequencyCapRefusal`).
@@ -11953,6 +11965,13 @@ export interface CampaignListResult {
    * explicit yes. Optional, so a BFF that predates it reads as unanswered.
    */
   googleCountdownEnabled?: boolean;
+  /**
+   * Whether a Google create may set a total budget for the flight (#7574): the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TOTAL_BUDGET`, which says the deployed campaign-service accepts it with
+   * `GOOGLE_ADS_TOTAL_BUDGET_ENABLED` on (lfx-v2-campaign-service#958). The Implement tab offers the choice only on an
+   * explicit yes. Optional, so a BFF that predates it reads as unanswered.
+   */
+  googleTotalBudgetEnabled?: boolean;
   /**
    * Whether a Google Display create may carry a frequency cap (#7531): the campaign-service create path AND
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_FREQUENCY_CAP`, which says the deployed campaign-service accepts it with
