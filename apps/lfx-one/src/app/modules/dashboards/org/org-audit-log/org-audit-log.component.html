@@ -1,0 +1,72 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="container mx-auto flex flex-col gap-6 px-4 sm:px-6 lg:px-8" data-testid="org-audit-log-page">
+  <lfx-page-header
+    [title]="title()"
+    titleTestId="org-audit-log-title"
+    description="Every change to your company's LFX records, by employees, LF staff and automated syncs."
+    descriptionTestId="org-audit-log-subtitle" />
+
+  @switch (viewState()) {
+    @case ('loading') {
+      <div class="flex flex-col gap-6" data-testid="org-audit-log-loading" aria-busy="true">
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          @for (card of [1, 2, 3]; track card) {
+            <div class="flex items-center gap-3 rounded-lg border border-gray-200 bg-white p-4">
+              <p-skeleton width="2.5rem" height="2.5rem" borderRadius="9999px" />
+              <div class="flex flex-col gap-2">
+                <p-skeleton width="2rem" height="1.5rem" />
+                <p-skeleton width="8rem" height="0.875rem" />
+              </div>
+            </div>
+          }
+        </div>
+        <div class="flex flex-col gap-4 rounded-lg border border-gray-200 bg-white p-4">
+          <div class="flex flex-wrap gap-3">
+            <p-skeleton width="16rem" height="2.25rem" />
+            @for (control of [1, 2, 3]; track control) {
+              <p-skeleton width="9rem" height="2.25rem" />
+            }
+          </div>
+          @for (row of [1, 2, 3, 4, 5]; track row) {
+            <p-skeleton height="2.5rem" />
+          }
+        </div>
+      </div>
+    }
+    @case ('error') {
+      <section class="rounded-lg border border-gray-200 bg-white" data-testid="org-audit-log-error">
+        <lfx-empty-state
+          icon="fa-light fa-triangle-exclamation"
+          title="We couldn't load the audit log"
+          subtitle="Something went wrong on our side. Try again in a moment."
+          ctaLabel="Try again"
+          ctaIcon="fa-light fa-arrow-rotate-right"
+          [withCard]="false"
+          (ctaClick)="retry()" />
+      </section>
+    }
+    @default {
+      <!-- Summary cards: By company employees, By LF staff, High impact. -->
+      <section class="empty:hidden" data-testid="org-audit-log-summary-slot"></section>
+
+      <!-- One card: the toolbar on top, then the table (or the empty period). -->
+      <section class="flex min-w-0 flex-col gap-4 rounded-lg border border-gray-200 bg-white p-4" data-testid="org-audit-log-card">
+        <!-- Narrow screens: the toolbar controls wrap. -->
+        <div class="flex flex-wrap items-center gap-3 empty:hidden" data-testid="org-audit-log-toolbar-slot"></div>
+        @if (viewState() === 'empty') {
+          <lfx-empty-state
+            variant="compact"
+            icon="fa-light fa-clock-rotate-left"
+            title="No changes in this period"
+            subtitle="Changes to your company's LFX records will appear here."
+            data-testid="org-audit-log-empty" />
+        } @else {
+          <!-- Narrow screens: the table scrolls horizontally inside the card. -->
+          <div class="min-w-0 overflow-x-auto empty:hidden" data-testid="org-audit-log-table-slot"></div>
+        }
+      </section>
+    }
+  }
+</div>

@@ -20,6 +20,7 @@ import { Lens } from '@lfx-one/shared/interfaces';
 import { describe, expect, it, vi } from 'vitest';
 
 import { routes } from './app.routes';
+import { OrgAuditLogComponent } from './modules/dashboards/org/org-audit-log/org-audit-log.component';
 import { OrgRollUpUnavailableComponent } from './modules/dashboards/org/org-rollup-unavailable/org-rollup-unavailable.component';
 import { HealthMetricsTrainingComponent } from './modules/dashboards/health-metrics-training/health-metrics-training.component';
 import { MyNewsletterFoundationsComponent } from './modules/newsletters/my-newsletter-foundations/my-newsletter-foundations.component';
@@ -34,6 +35,8 @@ import { meetupsLensGuard } from './shared/guards/meetups-lens.guard';
 import { myEventsRequestLensGuard } from './shared/guards/my-events-request-lens.guard';
 import { openprofileMeLensGuard } from './shared/guards/openprofile-me-lens.guard';
 import { newsletterAccessGuard } from './shared/guards/newsletter-access.guard';
+import { orgAuditLogAccessGuard } from './shared/guards/org-audit-log-access.guard';
+import { orgAuditLogFlagGuard } from './shared/guards/org-lens-flag.guard';
 import { orgRollUpSingleOrgPageGuard } from './shared/guards/org-rollup-single-org-page.guard';
 import { orgRollUpUnavailablePageGuard } from './shared/guards/org-rollup-unavailable-page.guard';
 import { newsletterAnonymousSsrMatchGuard } from './shared/guards/newsletter-anonymous-ssr-match.guard';
@@ -490,6 +493,30 @@ describe('Org Lens Profile route in the all employee view', () => {
     expect(profile.canActivate).toHaveLength(2);
     expect(profile.canActivate![0]).toBe(orgRollUpSingleOrgPageGuard);
     expect(typeof profile.canActivate![1]).toBe('function');
+  });
+});
+
+// #7607 (epic #6960): the Audit Log is dark-launched, single-company, and open to LF staff and the company's Editors and Viewers.
+describe('Company Lens Audit Log route', () => {
+  const org = shellRoute.children!.find((route) => route.path === ORG_LENS_URL_ROOT)!;
+  const addressed = org.children!.find((route) => route.path === `:${ORG_SEGMENT_PARAM}`)!;
+
+  it.each([
+    ['legacy', org.children!],
+    ['addressed', addressed.children!],
+  ])('sits right after Profile behind the flag, the roll-up redirect and the access guard (%s mount)', (_mount, children) => {
+    const pages = children.filter((route) => route.path === 'audit-log');
+
+    expect(pages).toHaveLength(1);
+    expect(children.indexOf(pages[0])).toBe(children.findIndex((route) => route.path === 'profile') + 1);
+    expect(pages[0].canMatch).toEqual([orgAuditLogFlagGuard]);
+    expect(pages[0].canActivate).toEqual([orgRollUpSingleOrgPageGuard, orgAuditLogAccessGuard]);
+  });
+
+  it('lazy-loads the Audit Log page', async () => {
+    const page = addressed.children!.find((route) => route.path === 'audit-log')!;
+
+    expect(await page.loadComponent?.()).toBe(OrgAuditLogComponent);
   });
 });
 
