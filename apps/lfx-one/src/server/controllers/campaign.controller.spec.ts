@@ -16390,8 +16390,6 @@ describe('CampaignController.abandonCampaign', () => {
   });
 });
 
-// #7555: one Google Ads campaign's search terms. A campaign-service without the route answers its router's
-// bodiless 404, which becomes the not-served code the Optimize tab reads as "not available yet".
 // #7570: one Google Ads campaign's conversions per conversion action. A campaign-service without the route answers
 // its router's bodiless 404, which becomes the not-served code the Optimize tab reads as "not available yet".
 describe('CampaignController.getCampaignConversionsByAction', () => {
@@ -16464,6 +16462,8 @@ describe('CampaignController.getCampaignConversionsByAction', () => {
   });
 });
 
+// #7555: one Google Ads campaign's search terms. A campaign-service without the route answers its router's
+// bodiless 404, which becomes the not-served code the Optimize tab reads as "not available yet".
 describe('CampaignController.getCampaignSearchTerms', () => {
   const CAMPAIGN_ID = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
   const BRIEF_ID = '6f9619ff-8b86-d011-b42d-00c04fc964ff';
