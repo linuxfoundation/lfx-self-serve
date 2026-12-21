@@ -129,8 +129,8 @@ below (none when there are none), and a failed check counts as no access. Votes 
 whole-number `quorum_percentage` from 1 to 100 never appear; the redesigned row falls back to plain turnout. Index
 rows can lack the field before voting-service v0.4.0 or until they are reindexed.
 
-The redesigned list's next-step banner (#6223) reads four more fields, collected by the Node-safe
-`collectVoteSummaryAttention` from the same scan:
+The redesigned list's next-step banner (#6223) reads five more fields from the same scan. The Node-safe
+`collectVoteSummaryAttention` collects four of them; `closing_soon_unmanaged` comes from the writer check:
 
 - `closing_soon_awaiting_votes` lists open votes of **every** voting type whose `end_time` is after `as_of` and less
   than `VOTE_DEADLINE_SOON_DAYS` after it (a passed deadline is excluded, because reminders are rejected then),
