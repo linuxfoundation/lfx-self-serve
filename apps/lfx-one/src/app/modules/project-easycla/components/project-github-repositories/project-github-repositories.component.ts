@@ -3,7 +3,7 @@
 
 import { DOCUMENT } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, linkedSignal, output, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { GITHUB_REPOSITORY_ENFORCE_MAX, PROJECT_CLA_ERROR_CODES, PROJECT_GITHUB_REPO_COPY, PROJECT_GITHUB_REPOS_PAGE_SIZE } from '@lfx-one/shared/constants';
 import type {
@@ -49,6 +49,7 @@ export class ProjectGithubRepositoriesComponent {
   public readonly githubOrg = input.required<ProjectGithubOrganization>();
   /** Changes each time the parent receives a fresh organization list. */
   public readonly listRevision = input<number>(0);
+  public readonly listWriteRevision = input<number>(0);
   public readonly canEnforce = input<boolean>(false);
   public readonly canManage = input<boolean>(false);
   public readonly canDisassociate = input<boolean>(false);
@@ -63,10 +64,6 @@ export class ProjectGithubRepositoriesComponent {
   private settingsDialog: DynamicDialogRef | null = null;
   protected readonly switchVersion = this.revision.asReadonly();
   private readonly writeRevision = computed((): number => this.projectEasycla.githubWriteRevision(this.projectUid()));
-  private readonly writeRevisionAtList = linkedSignal<number, number>({
-    source: this.listRevision,
-    computation: () => untracked(this.writeRevision),
-  });
   // Rows from before the post-write reload can lack the repository ID EasyCLA just created.
   // A new reload cancels any older one in flight, so only the post-write list changes the revision.
   protected readonly locked = computed((): boolean => this.initLocked());
@@ -302,7 +299,7 @@ export class ProjectGithubRepositoriesComponent {
     return (
       this.busy() ||
       this.projectEasycla.githubWriteInFlight(this.projectUid()) ||
-      this.writeRevision() !== this.writeRevisionAtList() ||
+      this.writeRevision() !== this.listWriteRevision() ||
       this.staleOrgs().get(orgKey(this.githubOrg().organizationName)) === this.listRevision()
     );
   }

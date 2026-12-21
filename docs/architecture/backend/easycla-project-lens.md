@@ -87,7 +87,7 @@ The lens offers the list with `githubOrganizationsView` and Add and Install with
 
 A repository owned by another project, or enforced by another CLA Group of this project, is shown locked with the reason. Turning off the header switch unenforces this CLA Group's repositories one request at a time and stops at the first failure.
 
-A confirmed enforce, unenforce, settings save or disassociate runs to completion and reports its result even if the user leaves the GitHub tab. A reopened tab for the same project offers no switch or Disassociate until the write settles and the reloaded list arrives. Enforcing or unenforcing a whole organization counts as one write across all its requests. Writes are tracked per project, so a write in one project does not lock another.
+A confirmed enforce, unenforce, settings save or disassociate runs to completion and reports its result even if the user leaves the GitHub tab. A reopened tab for the same project offers no switch or Disassociate until the write settles and a list requested after it arrives; a list requested earlier does not unlock it, even if it lands later. Enforcing or unenforcing a whole organization counts as one write across all its requests. Writes are tracked per project, so a write in one project does not lock another.
 
 ## GitLab groups
 

@@ -462,7 +462,7 @@ describe('ProjectGithubRepositoriesComponent (#6711)', () => {
       expect(component['locked']()).toBe(false);
     });
 
-    it('stays locked after a write for this project settles, until the list that follows it arrives (#7604)', () => {
+    it('stays locked after a write for this project settles, until a list requested after it arrives (#7604)', () => {
       const { component, fixture } = mount(organization({ repositories: [FREE] }));
       expect(component['locked']()).toBe(false);
 
@@ -472,6 +472,27 @@ describe('ProjectGithubRepositoriesComponent (#6711)', () => {
       expect(confirm).not.toHaveBeenCalled();
 
       fixture.componentRef.setInput('listRevision', 1);
+      expect(component['locked']()).toBe(true);
+
+      fixture.componentRef.setInput('listRevision', 2);
+      fixture.componentRef.setInput('listWriteRevision', 1);
+      expect(component['locked']()).toBe(false);
+    });
+
+    it('stays locked when a tab opened during a write sees it settle before a list requested after it arrives (#7604)', () => {
+      writeInFlight.set(true);
+      const { component, fixture } = mount(organization({ repositories: [FREE] }));
+      expect(component['locked']()).toBe(true);
+
+      writeInFlight.set(false);
+      writeRevisions.set({ [PROJECT_UID]: 1 });
+      expect(component['locked']()).toBe(true);
+
+      fixture.componentRef.setInput('listRevision', 1);
+      expect(component['locked']()).toBe(true);
+
+      fixture.componentRef.setInput('listRevision', 2);
+      fixture.componentRef.setInput('listWriteRevision', 1);
       expect(component['locked']()).toBe(false);
     });
 

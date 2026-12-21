@@ -269,6 +269,24 @@ describe('ProjectGithubOrganizationsComponent (#6711)', () => {
       expect(component['state']().kind).toBe('ready');
     });
 
+    it('tags a list requested before a GitHub write settled with the earlier write revision, even when it arrives after (#7604)', () => {
+      const early = new Subject<{ projectUid: string; organizations: ProjectGithubOrganization[] }>();
+      listGithubOrganizations.mockReturnValueOnce(early).mockReturnValue(of({ projectUid: PROJECT_UID, organizations: [organization()] }));
+      const component = mount();
+      expect(listGithubOrganizations).toHaveBeenCalledTimes(1);
+
+      writeRevisions.set({ [PROJECT_UID]: 1 });
+      early.next({ projectUid: PROJECT_UID, organizations: [organization()] });
+
+      expect(component['state']().kind).toBe('ready');
+      expect(component['listWriteRevision']()).toBe(0);
+
+      TestBed.tick();
+
+      expect(listGithubOrganizations).toHaveBeenCalledTimes(2);
+      expect(component['listWriteRevision']()).toBe(1);
+    });
+
     it('does not reload the list when a GitHub write settles in another project (#7604)', () => {
       mount();
       expect(listGithubOrganizations).toHaveBeenCalledTimes(1);
