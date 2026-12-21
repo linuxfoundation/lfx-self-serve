@@ -7,12 +7,28 @@
 /** Only files at least this slow get a weight; every other spec costs the planner one unit. */
 export const MIN_WEIGHT_SECONDS = 3;
 /**
- * The refresh workflow asks for a new file when the weights moved by more than this. Weights are
+ * The refresh workflow asks for a new file when the weights moved by this much or more. Weights are
  * the median of 4 runs (#7638): run-to-run noise then peaks near 17%. Crossing 25% takes a
  * suite-wide slowdown of 25%, or about the 16 heaviest specs doubling; one spec doubling moves
  * the total only about 3%, which the per-file runtime budget catches instead.
  */
 export const DRIFT_THRESHOLD = 0.25;
+
+/** Whether weights that moved by `drift` call for a refresh: at the threshold counts. */
+export function hasDrifted(drift) {
+  return drift >= DRIFT_THRESHOLD;
+}
+
+/**
+ * Where the timings came from, for the files' notes: one run, or the median across several.
+ *
+ * @param {{ sha?: string, ref?: string }[]} sources - One per run, in the order given.
+ */
+export function describeSources(sources) {
+  const commits = sources.flatMap(({ sha, ref }) => (sha ? [`${ref} at ${sha.slice(0, 10)}`] : []));
+  const at = commits.length > 0 ? ` (${commits.join(', ')})` : '';
+  return sources.length === 1 ? `in the source run${at}` : `as the median of the ${sources.length} source runs${at}`;
+}
 
 /**
  * One timing per spec: the median of its time across runs, so one slow or fast runner does not

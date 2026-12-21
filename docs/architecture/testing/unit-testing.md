@@ -254,7 +254,7 @@ specs doubling or the whole suite running markedly slower. One spec getting slow
 total; the per-file runtime budget above catches that.
 
 The **Frontend Test Weights** workflow (`.github/workflows/frontend-test-weights.yml`) runs it every
-Monday and on demand. When the weights moved more than 25% it goes red, and its summary and
+Monday and on demand. When the weights moved 25% or more it goes red, and its summary and
 `frontend-test-durations` artifact hold the new file. It does not open the PR itself: a PR pushed
 with `GITHUB_TOKEN` does not trigger the required Quality Checks, and commits here must be signed by
 a person. `--run` downloads the job logs with `gh api --allow-escape-sequences`, so it needs gh

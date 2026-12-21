@@ -21,7 +21,16 @@ import { fileURLToPath } from 'node:url';
 
 import { discoverSpecs } from './lib/app-test-shards.mjs';
 import { buildSpecBudgetBaseline } from './lib/check-spec-budget.mjs';
-import { DRIFT_THRESHOLD, buildTestDurations, carryOver, latestAttempts, medianTimings, weightDrift } from './lib/refresh-test-durations.mjs';
+import {
+  DRIFT_THRESHOLD,
+  buildTestDurations,
+  carryOver,
+  describeSources,
+  hasDrifted,
+  latestAttempts,
+  medianTimings,
+  weightDrift,
+} from './lib/refresh-test-durations.mjs';
 import { attachSpecPaths, missingSpecs, parseVitestFileLines } from './lib/spec-timings.mjs';
 
 const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -67,11 +76,11 @@ try {
   if (missing.length > 0) console.log(`[durations] ${missing.length} spec(s) had no timing line; kept the saved weight for ${kept.length}: ${kept.join(', ') || 'none'}`);
   const files = carryOver(buildTestDurations(matched), current.files, missing);
   const drift = weightDrift(current.files, files);
-  const drifted = drift > DRIFT_THRESHOLD;
+  const drifted = hasDrifted(drift);
   const across = sources.length === 1 ? '' : `, median of ${sources.length} runs`;
   console.log(
     `[durations] ${matched.length} spec timings${across}, ${Object.keys(files).length} at 3s or more; weights moved ${(drift * 100).toFixed(1)}% ` +
-      `(${drifted ? 'over' : 'within'} the ${DRIFT_THRESHOLD * 100}% threshold).`
+      `(${drifted ? 'at or over' : 'under'} the ${DRIFT_THRESHOLD * 100}% threshold).`
   );
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `drift=${drift.toFixed(3)}\ndrifted=${drifted}\nthreshold=${DRIFT_THRESHOLD}\n`);
   const source = sources.length === 1 ? sources[0].source : sources.map((run) => run.source);
@@ -91,14 +100,6 @@ try {
 } catch (error) {
   console.error(`[durations] ${error.message}`);
   process.exitCode = 1;
-}
-
-/** Where the timings came from, for the file's note: one run, or the median across several. */
-function describeSources(sources) {
-  const at = ({ sha, ref }) => (sha ? `${ref} at ${sha.slice(0, 10)}` : undefined);
-  const commits = sources.map(at).filter(Boolean);
-  if (sources.length === 1) return `in the source run${commits.length ? ` (${commits[0]})` : ''}`;
-  return `as the median of the ${sources.length} source runs${commits.length ? ` (${commits.join(', ')})` : ''}`;
 }
 
 function gh(...args) {

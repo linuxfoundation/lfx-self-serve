@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { DRIFT_THRESHOLD, buildTestDurations, carryOver, latestAttempts, medianTimings, weightDrift } from './refresh-test-durations.mjs';
+import { buildTestDurations, carryOver, describeSources, hasDrifted, latestAttempts, medianTimings, weightDrift } from './refresh-test-durations.mjs';
 
 describe('medianTimings', () => {
   const run = (...timings) => timings.map(([file, ms, tests = 10]) => ({ file, tests, ms }));
@@ -62,10 +62,12 @@ describe('weightDrift', () => {
   it.each([
     ['every spec 15% slower, about the noise of median-of-4 weights', scale(suite, 20, 1.15), false],
     ['one spec doubling, which the per-file budget catches instead', scale(suite, 1, 2), false],
+    ['every spec 24% slower', scale(suite, 20, 1.24), false],
+    ['every spec exactly 25% slower, the threshold itself', scale(suite, 20, 1.25), true],
     ['every spec 30% slower', scale(suite, 20, 1.3), true],
     ['six of twenty specs doubling', scale(suite, 6, 2), true],
   ])('%s: over the threshold is %s', (_label, next, over) => {
-    expect(weightDrift(suite, next) > DRIFT_THRESHOLD).toBe(over);
+    expect(hasDrifted(weightDrift(suite, next))).toBe(over);
   });
 });
 
@@ -98,5 +100,23 @@ describe('carryOver', () => {
     ['a missing spec with no saved entry is not invented', { 'b.spec.ts': 5 }, {}, ['a.spec.ts'], { 'b.spec.ts': 5 }],
   ])('%s', (_label, rebuilt, previous, keep, expected) => {
     expect(carryOver(rebuilt, previous, keep)).toEqual(expected);
+  });
+});
+
+describe('describeSources', () => {
+  it.each([
+    ['one run with its commit', [{ sha: '931b65ad7942b8e6', ref: 'main' }], 'in the source run (main at 931b65ad79)'],
+    ['one local log directory', [{}], 'in the source run'],
+    [
+      'several runs, in the order given',
+      [
+        { sha: '1f8e9993b0f7eec2', ref: 'main' },
+        { sha: '931b65ad7942b8e6', ref: 'main' },
+      ],
+      'as the median of the 2 source runs (main at 1f8e9993b0, main at 931b65ad79)',
+    ],
+    ['several local log directories', [{}, {}], 'as the median of the 2 source runs'],
+  ])('%s', (_label, sources, expected) => {
+    expect(describeSources(sources)).toBe(expected);
   });
 });
