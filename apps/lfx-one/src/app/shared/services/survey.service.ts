@@ -14,7 +14,7 @@ import {
   SurveyResyncPreview,
   SurveyTemplate,
 } from '@lfx-one/shared/interfaces';
-import { catchError, EMPTY, expand, forkJoin, map, Observable, of, reduce, shareReplay, take, tap, throwError } from 'rxjs';
+import { catchError, combineLatest, EMPTY, expand, map, Observable, of, reduce, shareReplay, startWith, take, tap, throwError } from 'rxjs';
 
 @Injectable({
   providedIn: 'root',
@@ -38,18 +38,22 @@ export class SurveyService {
     return this.getSurveys(params);
   }
 
-  /** Committee surveys with the caller's own invitation (link and response state) joined in from my-surveys. */
+  /** Committee surveys first, then again with the caller's own invitation (link and response state) from my-surveys. */
   public getSurveysByCommitteeForMember(committeeUid: string, orderBy?: string): Observable<Survey[]> {
-    return forkJoin([this.getSurveysByCommittee(committeeUid, orderBy), this.getMySurveys()]).pipe(
+    return combineLatest([this.getSurveysByCommittee(committeeUid, orderBy), this.getMySurveys().pipe(startWith(null))]).pipe(
       map(([surveys, mine]) => {
+        if (!mine) return surveys;
         const invitations = new Map(mine.filter((s) => s.committees?.[0]?.committee_uid === committeeUid).map((s) => [s.uid, s]));
         return surveys.map((survey) => {
           const invitation = invitations.get(survey.uid);
           if (!invitation) return survey;
+          // The list stamps `responded` per survey, so a response through another group must not count here.
+          const { response_status: listStatus, ...rest } = survey;
+          const status = invitation.response_status ?? (listStatus?.toLowerCase() === 'responded' ? undefined : listStatus);
           return {
-            ...survey,
+            ...rest,
             ...(invitation.survey_link && { survey_link: invitation.survey_link }),
-            ...(invitation.response_status && { response_status: invitation.response_status }),
+            ...(status && { response_status: status }),
           };
         });
       })

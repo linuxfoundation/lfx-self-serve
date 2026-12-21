@@ -151,20 +151,30 @@ describe('SurveyService.getSurveysByCommitteeForMember', () => {
   const invitation = (uid: string, committeeUid: string, extra: Partial<Survey> = {}) =>
     ({ uid, committees: [{ committee_uid: committeeUid }], survey_link: `https://survey.example/${uid}`, ...extra }) as Survey;
 
-  it("adds the caller's own link and response state to the surveys they were invited to in this group", () => {
+  it("shows the committee list first, then adds the caller's own link and response state for this group", () => {
     let rows: Survey[] | undefined;
     service.getSurveysByCommitteeForMember('c-1').subscribe((r) => (rows = r));
 
     http
       .expectOne((req) => req.url === '/api/surveys' && req.params.get('tags') === 'committee_uid:c-1')
-      .flush([{ uid: 's-new' }, { uid: 's-done' }, { uid: 's-other' }]);
+      .flush([{ uid: 's-new' }, { uid: 's-done' }, { uid: 's-done-elsewhere', response_status: 'responded' }, { uid: 's-other' }]);
+    expect(rows?.map((r) => r.uid)).toEqual(['s-new', 's-done', 's-done-elsewhere', 's-other']);
+    expect(rows?.some((r) => r.survey_link)).toBe(false);
+
     http
       .expectOne('/api/surveys/my-surveys')
-      .flush([invitation('s-new', 'c-1'), invitation('s-done', 'c-1', { response_status: 'responded' }), invitation('s-other', 'c-2')]);
+      .flush([
+        invitation('s-new', 'c-1'),
+        invitation('s-done', 'c-1', { response_status: 'responded' }),
+        invitation('s-done-elsewhere', 'c-1'),
+        invitation('s-done-elsewhere', 'c-2', { response_status: 'responded' }),
+        invitation('s-other', 'c-2'),
+      ]);
 
     expect(rows).toEqual([
       { uid: 's-new', survey_link: 'https://survey.example/s-new' },
       { uid: 's-done', survey_link: 'https://survey.example/s-done', response_status: 'responded' },
+      { uid: 's-done-elsewhere', survey_link: 'https://survey.example/s-done-elsewhere' },
       { uid: 's-other' },
     ]);
   });

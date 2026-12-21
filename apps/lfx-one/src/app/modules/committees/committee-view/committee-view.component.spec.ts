@@ -327,6 +327,7 @@ describe('CommitteeViewComponent', () => {
       ['a member', {}, 'getSurveysByCommitteeForMember'],
       ['a manager', { writer: true }, 'getSurveysByCommittee'],
       ['an auditor', { auditors: [{ username: 'viewer' }] }, 'getSurveysByCommittee'],
+      ['an inherited auditor', { inherited_auditors: [{ username: 'viewer' }] }, 'getSurveysByCommittee'],
     ])("joins the caller's own invitation only for %s", (_who, overrides, method) => {
       currentCommittee = { ...committee, ...overrides } as unknown as Committee;
 

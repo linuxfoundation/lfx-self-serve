@@ -2013,11 +2013,13 @@ export class CommitteeViewComponent {
           }
           this.surveysLoading.set(true);
           // Members get their own survey link to take or update; managers and auditors keep Results.
-          const member = !committee.writer && !this.canReview();
+          const member = !committee.writer && !this.canReview() && !this.isCallerInAuditorList(committee.inherited_auditors);
           const surveys$ = member
             ? this.surveyService.getSurveysByCommitteeForMember(committee.uid, 'last_modified_at.desc')
             : this.surveyService.getSurveysByCommittee(committee.uid, 'last_modified_at.desc');
           return surveys$.pipe(
+            // The member list emits again once its invitations arrive; show the first emission right away.
+            tap(() => this.surveysLoading.set(false)),
             catchError(() => {
               this.messageService.add({ severity: 'error', summary: 'Error', detail: 'Failed to load surveys. Please try again.' });
               return of([]);
