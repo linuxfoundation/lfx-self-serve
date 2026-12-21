@@ -4,7 +4,7 @@
 import { isPlatformBrowser } from '@angular/common';
 import { inject, PLATFORM_ID } from '@angular/core';
 import { CanMatchFn, Router, UrlTree } from '@angular/router';
-import { CF_ORG_DONATIONS_FLAG } from '@lfx-one/shared/constants';
+import { CF_ORG_DONATIONS_FLAG, ORG_LENS_AUDIT_LOG_FLAG } from '@lfx-one/shared/constants';
 import { orgLensPagePath } from '@lfx-one/shared/utils';
 
 import { FeatureFlagService } from '../services/feature-flag.service';
@@ -70,3 +70,6 @@ export const cfOrgDonationsGuard = orgLensFlagGuard(CF_ORG_DONATIONS_FLAG, 'cfOr
  * redirect lands the address on Initiatives instead of sending a writer out of Crowdfunding to Overview.
  */
 export const cfOrgDonationsTabGuard = orgLensFlagGuard(CF_ORG_DONATIONS_FLAG, 'cfOrgDonationsTabGuard', 'no-match');
+
+/** The Audit Log page (epic #6960), dark-launched behind `org-lens-audit-log`: with the flag off the address lands on Overview. */
+export const orgAuditLogFlagGuard = orgLensFlagGuard(ORG_LENS_AUDIT_LOG_FLAG, 'orgAuditLogFlagGuard');

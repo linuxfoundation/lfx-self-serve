@@ -9,9 +9,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { OrgLensNavigationService } from '@shared/services/org-lens-navigation.service';
 
-import { CF_ORG_DONATIONS_FLAG } from '@lfx-one/shared/constants';
+import { CF_ORG_DONATIONS_FLAG, ORG_LENS_AUDIT_LOG_FLAG } from '@lfx-one/shared/constants';
 
-import { cfOrgDonationsGuard, cfOrgDonationsTabGuard } from './org-lens-flag.guard';
+import { cfOrgDonationsGuard, cfOrgDonationsTabGuard, orgAuditLogFlagGuard } from './org-lens-flag.guard';
 
 describe('cfOrgDonationsGuard', () => {
   let getFlagOverride: ReturnType<typeof vi.fn>;
@@ -187,6 +187,24 @@ describe('cfOrgDonationsGuard', () => {
       getBooleanFlag.mockReturnValue(signal(true));
 
       expect(await runTab()).toBe(true);
+    });
+  });
+
+  describe('orgAuditLogFlagGuard', () => {
+    const runAuditLog = (): ReturnType<typeof orgAuditLogFlagGuard> =>
+      TestBed.runInInjectionContext(() => orgAuditLogFlagGuard({ path: 'audit-log', data: { lens: 'org' } }, segments));
+
+    it('sends the address to the Overview of the company it names while the flag is off', async () => {
+      targetUrl = '/company/acme-inc/audit-log';
+
+      expect(await runAuditLog()).toEqual({ redirected: '/company/acme-inc/overview' });
+      expect(getBooleanFlag).toHaveBeenCalledWith(ORG_LENS_AUDIT_LOG_FLAG, false);
+    });
+
+    it('matches when the flag is on', async () => {
+      getBooleanFlag.mockReturnValue(signal(true));
+
+      expect(await runAuditLog()).toBe(true);
     });
   });
 });

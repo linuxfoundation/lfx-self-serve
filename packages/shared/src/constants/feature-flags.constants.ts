@@ -11,6 +11,12 @@ export const WG_ENGAGEMENT_METRICS_FLAG = 'wg-engagement-metrics';
  */
 export const CF_ORG_DONATIONS_FLAG = 'cf-org-donations';
 /**
+ * Dark-launch gate for the Company Lens Audit Log page (epic #6960): the route (`orgAuditLogFlagGuard`, fail closed) and its
+ * sidebar entry. Default false, so a missing LaunchDarkly flag keeps the page hidden. **UI-only**: it gates no endpoint. The
+ * page reads placeholder data until the read API lands (#7608), which carries its own server-side access check.
+ */
+export const ORG_LENS_AUDIT_LOG_FLAG = 'org-lens-audit-log';
+/**
  * Dark-launch gate for the Projects and Foundation lens **Mentorship Programs** sidebar entries (lfx-mentorship#398).
  * Default false. **Sidebar only**: the `/project/mentorship` and `/foundation/mentorship` routes stay reachable by URL, the
  * BFF stays open, and the gateway's `mentorship_program_creator` check on the project (its writers, or its mentorship
