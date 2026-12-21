@@ -87,6 +87,8 @@ The lens offers the list with `githubOrganizationsView` and Add and Install with
 
 A repository owned by another project, or enforced by another CLA Group of this project, is shown locked with the reason. Turning off the header switch unenforces this CLA Group's repositories one request at a time and stops at the first failure.
 
+A confirmed enforce, unenforce, settings save or disassociate runs to completion and reports its result even if the user leaves the GitHub tab. A reopened tab for the same project offers no switch or Disassociate until the write settles and the reloaded list arrives. Enforcing or unenforcing a whole organization counts as one write across all its requests. Writes are tracked per project, so a write in one project does not lock another.
+
 ## GitLab groups
 
 EasyCLA keeps GitLab groups per project, like GitHub organizations, and calls them organizations. The lens shows them on the GitLab sub-tab of a CLA Group's Repositories tab.
@@ -99,7 +101,7 @@ EasyCLA keeps GitLab groups per project, like GitHub organizations, and calls th
 - **Settings.** `PUT /cla-groups/:claGroupId/gitlab/groups/:groupId/config` takes `{ autoEnabled, branchProtectionEnabled }`. The BFF checks ACS `gitlab_organizations_configure:update`, re-reads the group (`404` if this project does not own it), and calls EasyCLA `PUT /v4/project/{projectSFID}/gitlab/group/{groupID}/config`. As for GitHub, the path's CLA Group becomes the auto-enable CLA Group only when auto-enable is being turned on.
 - **Disassociate.** `DELETE /gitlab/groups?fullPath=<path>` is keyed by the group's full path, as PCC is, because a group that is not authorized yet has no GitLab id. The BFF checks ACS `gitlab_organization_delete:remove`, then re-reads the list and answers `404` unless this project owns a group with exactly that path. While any of its repositories is enforced it answers **409 `EASYCLA_ORG_HAS_ENFORCED_REPOSITORIES`** without calling EasyCLA; EasyCLA's own refusal for the same case gets the same answer. Otherwise it calls EasyCLA `DELETE /v4/project/{projectSFID}/gitlab/organization?organization_full_path=<path>`.
 
-The lens offers the list with `gitlabOrganizationsView`, Connect and Install with `gitlabOrganizationsCreate`, Enforce switches with `gitlabRepositoriesUpdate`, Settings with `gitlabOrganizationsConfigure`, and Disassociate with `gitlabOrganizationDelete`, all from `GET /access`. The BFF checks the same permissions on its routes, answering `403 EASYCLA_FORBIDDEN` when one is refused and `502` when it cannot be read, and EasyCLA authorizes each call itself as well. A confirmed enforce, settings save or disassociate runs to completion and reports its result even if the user leaves the GitLab tab.
+The lens offers the list with `gitlabOrganizationsView`, Connect and Install with `gitlabOrganizationsCreate`, Enforce switches with `gitlabRepositoriesUpdate`, Settings with `gitlabOrganizationsConfigure`, and Disassociate with `gitlabOrganizationDelete`, all from `GET /access`. The BFF checks the same permissions on its routes, answering `403 EASYCLA_FORBIDDEN` when one is refused and `502` when it cannot be read, and EasyCLA authorizes each call itself as well. A confirmed enforce, settings save or disassociate runs to completion and reports its result even if the user leaves the GitLab tab. A reopened tab for the same project offers no switch or Disassociate until it settles, then reloads; a write in another project does not lock it.
 
 ## Gerrit instances
 

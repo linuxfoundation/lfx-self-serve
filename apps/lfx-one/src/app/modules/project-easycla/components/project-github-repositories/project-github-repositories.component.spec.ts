@@ -10,7 +10,8 @@ import type { ProjectGithubOrganization, ProjectGithubRepository } from '@lfx-on
 import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { Confirmation, ConfirmationService, MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
-import { Observable, of, Subject, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
+import type { Observable } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
 
@@ -61,6 +62,8 @@ function organization(overrides: Partial<ProjectGithubOrganization> = {}): Proje
 describe('ProjectGithubRepositoriesComponent (#6711)', () => {
   const writeInFlight = signal(false);
   const githubWriteInFlight = (projectUid: string): boolean => projectUid === PROJECT_UID && writeInFlight();
+  const writeRevisions = signal<Record<string, number>>({});
+  const githubWriteRevision = (projectUid: string): number => writeRevisions()[projectUid] ?? 0;
   let trackGithubWrites: ReturnType<typeof vi.fn>;
   let enforceGithubRepositories: ReturnType<typeof vi.fn>;
   let unenforceGithubRepository: ReturnType<typeof vi.fn>;
@@ -76,6 +79,7 @@ describe('ProjectGithubRepositoriesComponent (#6711)', () => {
 
   beforeEach(() => {
     writeInFlight.set(false);
+    writeRevisions.set({});
     trackGithubWrites = vi.fn((_projectUid: string, writes: Observable<void>) => writes);
     enforceGithubRepositories = vi.fn(() => of(undefined));
     unenforceGithubRepository = vi.fn(() => of(undefined));
@@ -98,6 +102,7 @@ describe('ProjectGithubRepositoriesComponent (#6711)', () => {
             updateGithubOrganizationConfig,
             disassociateGithubOrganization,
             githubWriteInFlight,
+            githubWriteRevision,
             trackGithubWrites,
           },
         },
@@ -454,6 +459,27 @@ describe('ProjectGithubRepositoriesComponent (#6711)', () => {
       expect(confirm).not.toHaveBeenCalled();
 
       writeInFlight.set(false);
+      expect(component['locked']()).toBe(false);
+    });
+
+    it('stays locked after a write for this project settles, until the list that follows it arrives (#7604)', () => {
+      const { component, fixture } = mount(organization({ repositories: [FREE] }));
+      expect(component['locked']()).toBe(false);
+
+      writeRevisions.set({ [PROJECT_UID]: 1 });
+      expect(component['locked']()).toBe(true);
+      component['onToggle'](component['rows']()[0], true);
+      expect(confirm).not.toHaveBeenCalled();
+
+      fixture.componentRef.setInput('listRevision', 1);
+      expect(component['locked']()).toBe(false);
+    });
+
+    it('stays unlocked when a write settles in another project (#7604)', () => {
+      const { component } = mount(organization({ repositories: [FREE] }));
+
+      writeRevisions.set({ 'another-project': 1 });
+
       expect(component['locked']()).toBe(false);
     });
 

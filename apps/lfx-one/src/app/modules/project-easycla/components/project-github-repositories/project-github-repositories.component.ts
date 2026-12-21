@@ -3,7 +3,7 @@
 
 import { DOCUMENT } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, linkedSignal, output, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { GITHUB_REPOSITORY_ENFORCE_MAX, PROJECT_CLA_ERROR_CODES, PROJECT_GITHUB_REPO_COPY, PROJECT_GITHUB_REPOS_PAGE_SIZE } from '@lfx-one/shared/constants';
 import type {
@@ -62,14 +62,14 @@ export class ProjectGithubRepositoriesComponent {
   private destroyed = false;
   private settingsDialog: DynamicDialogRef | null = null;
   protected readonly switchVersion = this.revision.asReadonly();
+  private readonly writeRevision = computed((): number => this.projectEasycla.githubWriteRevision(this.projectUid()));
+  private readonly writeRevisionAtList = linkedSignal<number, number>({
+    source: this.listRevision,
+    computation: () => untracked(this.writeRevision),
+  });
   // Rows from before the post-write reload can lack the repository ID EasyCLA just created.
   // A new reload cancels any older one in flight, so only the post-write list changes the revision.
-  protected readonly locked = computed(
-    (): boolean =>
-      this.busy() ||
-      this.projectEasycla.githubWriteInFlight(this.projectUid()) ||
-      this.staleOrgs().get(orgKey(this.githubOrg().organizationName)) === this.listRevision()
-  );
+  protected readonly locked = computed((): boolean => this.initLocked());
 
   protected readonly rows = computed((): ProjectGithubRepositoryRow[] => this.initRows());
   protected readonly enforceAll = computed((): ProjectGithubEnforceAllPlan => githubOrgEnforceAllPlan(this.rows(), this.claGroupId()));
@@ -296,6 +296,15 @@ export class ProjectGithubRepositoriesComponent {
 
   private resetSwitches(): void {
     this.revision.update((count) => count + 1);
+  }
+
+  private initLocked(): boolean {
+    return (
+      this.busy() ||
+      this.projectEasycla.githubWriteInFlight(this.projectUid()) ||
+      this.writeRevision() !== this.writeRevisionAtList() ||
+      this.staleOrgs().get(orgKey(this.githubOrg().organizationName)) === this.listRevision()
+    );
   }
 
   private initRows(): ProjectGithubRepositoryRow[] {

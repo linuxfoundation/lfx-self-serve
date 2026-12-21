@@ -49,8 +49,8 @@ const UNREADABLE = organization({ organizationName: 'unreadable-org', installed:
 
 describe('ProjectGithubOrganizationsComponent (#6711)', () => {
   const impersonating = signal(false);
-  const writeRevision = signal(0);
-  const githubWriteRevision = (projectUid: string): number => (projectUid === PROJECT_UID ? writeRevision() : 0);
+  const writeRevisions = signal<Record<string, number>>({});
+  const githubWriteRevision = (projectUid: string): number => writeRevisions()[projectUid] ?? 0;
   const githubWriteInFlight = (): boolean => false;
   let getAccess: ReturnType<typeof vi.fn>;
   let listGithubOrganizations: ReturnType<typeof vi.fn>;
@@ -61,7 +61,7 @@ describe('ProjectGithubOrganizationsComponent (#6711)', () => {
 
   beforeEach(() => {
     impersonating.set(false);
-    writeRevision.set(0);
+    writeRevisions.set({});
     dialogClosed = new Subject<unknown>();
     dialogDestroyed = new Subject<null>();
     getAccess = vi.fn(() => of(access({ githubOrganizationsView: true, githubOrganizationsCreate: true })));
@@ -257,16 +257,26 @@ describe('ProjectGithubOrganizationsComponent (#6711)', () => {
       expect(component['rows']().map((row) => row.organizationName)).toEqual(['synthetic-org', 'pending-org']);
     });
 
-    it('reloads the list, keeping the current rows, when a GitHub write for this project settles after the tab was left and reopened (#7604)', () => {
+    it('reloads the list, keeping the current rows, when a GitHub write for this project settles (#7604)', () => {
       const component = mount();
       expect(listGithubOrganizations).toHaveBeenCalledTimes(1);
       listGithubOrganizations.mockReturnValue(NEVER);
 
-      writeRevision.update((count) => count + 1);
+      writeRevisions.set({ [PROJECT_UID]: 1 });
       TestBed.tick();
 
       expect(listGithubOrganizations).toHaveBeenCalledTimes(2);
       expect(component['state']().kind).toBe('ready');
+    });
+
+    it('does not reload the list when a GitHub write settles in another project (#7604)', () => {
+      mount();
+      expect(listGithubOrganizations).toHaveBeenCalledTimes(1);
+
+      writeRevisions.set({ 'another-project': 1 });
+      TestBed.tick();
+
+      expect(listGithubOrganizations).toHaveBeenCalledTimes(1);
     });
   });
 

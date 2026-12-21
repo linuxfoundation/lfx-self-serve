@@ -251,7 +251,8 @@ export class ProjectGitlabGroupsComponent {
   }
 
   private initState(): Signal<ProjectGitlabGroupsState> {
-    const reload$ = toObservable(computed(() => [this.reload(), this.projectEasycla.gitlabWriteRevision(this.projectUid())]));
+    const writeRevision = computed(() => this.projectEasycla.gitlabWriteRevision(this.projectUid()));
+    const reload$ = toObservable(computed(() => [this.reload(), writeRevision()]));
     return toSignal(
       toObservable(this.projectUid).pipe(
         switchMap((projectUid) => reload$.pipe(map((_, index) => ({ projectUid, refresh: index > 0 })))),
