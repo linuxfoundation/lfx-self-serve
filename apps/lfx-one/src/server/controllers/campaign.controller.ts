@@ -1293,8 +1293,8 @@ export class CampaignController {
           return;
         }
       }
-      // Display audiences (#5262) on the same terms: a user list, custom audience or custom affinity
-      // segment targeted by the single ad group (`displayAudiences`) or a named one (`displayAdGroups`), or a
+      // Display audiences (#5262) on the same terms: a user list, custom audience, custom affinity segment or
+      // combined audience (#7603) targeted by the single ad group (`displayAudiences`) or a named one (`displayAdGroups`), or a
       // user list the campaign excludes, names a resource on the shared account, so campaign-service creates
       // with one only for `global_marketing_ops` on the path project (`GoogleAdsMarketingOpsInputs`,
       // linuxfoundation/lfx-v2-campaign-service#505). Counted as upstream counts it, whatever the channel; a
@@ -1324,7 +1324,7 @@ export class CampaignController {
       }
       // Then, for any caller, a raw Display audience list Go cannot decode, or a named group's own exclusions,
       // which this application does not send, is refused by name: the normalizer reads only lists of strings
-      // and the four targeting lists of a group, so nothing after it would see either, and the create would
+      // and the five targeting lists of a group, so nothing after it would see either, and the create would
       // go out without what was asked for. Asked of every caller because user interests need no access.
       if (googleImplied) {
         const malformedDisplayAudiences = googleDisplayAudiencesTypeRefusal(rawDisplayAudiences, rawDisplayAdGroups);
@@ -6851,8 +6851,9 @@ export class CampaignController {
    * `?type=` picks it (`GOOGLE_ADS_AUDIENCE_READ_TYPES`): `audience`, the default, for the Demand Gen
    * audience picker (#5244) and the Performance Max audience signal picker (#5262), the enabled,
    * account-scoped Audience resources `demandGenAudience`, a group's `audience` and
-   * `performanceMaxAudienceSignal` take; `custom_audience`, `custom_interest` or `user_interest` for the
-   * Display audience pickers (#5262), the kinds `customAudiences`, `customAffinities` and `userInterests` take.
+   * `performanceMaxAudienceSignal` take; `custom_audience`, `custom_interest`, `user_interest` or
+   * `combined_audience` for the Display audience pickers (#5262, #7603), the kinds `customAudiences`,
+   * `customAffinities`, `userInterests` and `combinedAudiences` take.
    * `?q=` is passed on trimmed, and left out when blank: campaign-service keeps entries whose name contains
    * it, which is how the user interest taxonomy, larger than its 500-entry cap, is searched. Any other
    * type, or a `q` over 100 characters, is a 400 before any upstream call.
@@ -10462,7 +10463,7 @@ export class CampaignController {
 
   /**
    * The Display audience lists of one raw object, normalized as {@link googleDisplayAudiences} says: the
-   * four targeting lists, and the campaign's `excludedAudienceSegments` when `withExclusions`.
+   * five targeting lists, and the campaign's `excludedAudienceSegments` when `withExclusions`.
    */
   private googleDisplayAudienceLists(raw: unknown, withExclusions: boolean): GoogleDisplayCampaignAudiences {
     if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return {};
@@ -11656,7 +11657,7 @@ export class CampaignController {
    * create without it is byte-identical to one made before it existed. Each group keeps its position; an
    * entry that is not an object, or a name that is not a string, becomes a blank name the refusal names.
    * The name is trimmed as Go trims; the ad is normalized as the campaign-level one is, and omitted when
-   * it empties out; the group's four audience lists (#5262) as {@link googleDisplayAudiences} normalizes them.
+   * it empties out; the group's five audience lists (#5262) as {@link googleDisplayAudiences} normalizes them.
    */
   private googleDisplayAdGroups(body: CampaignCreateRequest): Record<string, unknown> {
     const list: unknown = (body as unknown as Record<string, unknown>)[GOOGLE_DISPLAY_AD_GROUPS_REQUEST_KEY];

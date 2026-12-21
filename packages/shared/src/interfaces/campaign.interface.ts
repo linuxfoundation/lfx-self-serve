@@ -7502,7 +7502,7 @@ export type GoogleDisplayAudienceKind = keyof GoogleDisplayAudienceLists;
 
 /**
  * The Display audiences a create carries beside the ad groups (#5262), as `CampaignCreateRequest.displayAudiences`:
- * the single ad group's four lists, and the user lists the whole campaign excludes. The BFF sends each as the
+ * the single ad group's five lists, and the user lists the whole campaign excludes. The BFF sends each as the
  * top-level `googleAdsConfig` field of the same name, on Display alone.
  */
 export interface GoogleDisplayCampaignAudiences extends GoogleDisplayAudienceLists {
@@ -8491,7 +8491,7 @@ export interface CampaignCreateRequest {
    */
   searchAssets?: GoogleSearchAssets;
   /**
-   * The Display campaign's audiences outside the named groups (#5262): the single ad group's four lists,
+   * The Display campaign's audiences outside the named groups (#5262): the single ad group's five lists,
    * never beside {@link displayAdGroups} (campaign-service refuses them there), and the user lists excluded
    * from the whole campaign, which cover every group. DISPLAY ONLY: the BFF refuses it on any other channel.
    * Optional and OMITTED when every list is empty.

@@ -2700,8 +2700,8 @@ export const GOOGLE_DEMAND_GEN_AUDIENCE_ACCESS_UNAVAILABLE_MESSAGE =
 
 /**
  * The error `code` (HTTP 403) of a Google create refused because it names an account-owned Display audience
- * (#5262): a user list, custom audience or custom affinity segment targeted by the single ad group or a named
- * one, or a user list the campaign excludes, while the caller does not hold `global_marketing_ops` on the
+ * (#5262): a user list, custom audience, custom affinity segment or combined audience (#7603) targeted by the
+ * single ad group or a named one, or a user list the campaign excludes, while the caller does not hold `global_marketing_ops` on the
  * project. campaign-service refuses the same create on the same relation (`GoogleAdsMarketingOpsInputs`,
  * linuxfoundation/lfx-v2-campaign-service#505). User interests are Google's own categories and are not gated.
  */
@@ -8667,13 +8667,13 @@ export const GOOGLE_DISPLAY_AD_GROUPS_REQUEST_KEY = 'displayAdGroups' satisfies 
 
 /**
  * The `CampaignCreateRequest` key the Display audiences outside the named groups ride under (#5262): the
- * single ad group's four lists and the campaign's excluded user lists. The BFF sends each list as the
+ * single ad group's five lists and the campaign's excluded user lists. The BFF sends each list as the
  * top-level `googleAdsConfig` field of the same name, on Display alone.
  */
 export const GOOGLE_DISPLAY_AUDIENCES_REQUEST_KEY = 'displayAudiences' satisfies keyof CampaignCreateRequest;
 
 /**
- * The four Display audience kinds an ad group targets (#5262), in the order campaign-service judges them
+ * The five Display audience kinds an ad group targets (#5262; combined audiences #7603), in the order campaign-service judges them
  * (`validateDisplayTargeting`): the `googleAdsConfig` field, the resource collection its entries must name
  * (`displayAudienceCollections` in `display_targeting.go`), the audience read that lists them (`null` for
  * user lists, which `GET /api/campaigns/google/user-lists` lists), and the words the tab and refusals use

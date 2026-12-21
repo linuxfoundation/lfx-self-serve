@@ -18891,7 +18891,8 @@ export class ImplementationTabComponent implements OnInit {
       const noun = (entry?.label ?? kind).toLowerCase();
       const trigger = computed(() => ({
         projectSlug: this.activeFoundationSlug(),
-        shown: this.displayAudienceKindShown()[kind],
+        // Only combined audiences read the per-kind map, so its flag arriving does not re-read the other four kinds.
+        shown: kind === 'combinedAudiences' ? this.displayAudienceKindShown()[kind] : this.displayAudiencesAvailable(),
         q: kind === 'userInterests' ? this.displayInterestQuery() : '',
       }));
       return toSignal(
