@@ -105,7 +105,7 @@ export class ProjectGithubOrganizationsComponent {
   }
 
   private initState(): Signal<ProjectGithubOrganizationsState> {
-    const reload$ = toObservable(this.reload);
+    const reload$ = toObservable(computed(() => [this.reload(), this.projectEasycla.githubWriteRevision(this.projectUid())]));
     return toSignal(
       toObservable(this.projectUid).pipe(
         switchMap((projectUid) => reload$.pipe(map((_, index) => ({ projectUid, refresh: index > 0 })))),
