@@ -5,7 +5,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { SURVEY_RESPONSES_MAX_PAGES, SURVEY_RESPONSES_PAGE_SIZE } from '@lfx-one/shared/constants';
-import { SurveyResponseItem, SurveyTemplate } from '@lfx-one/shared/interfaces';
+import { Survey, SurveyResponseItem, SurveyTemplate } from '@lfx-one/shared/interfaces';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SurveyService } from './survey.service';
@@ -133,5 +133,49 @@ describe('SurveyService.getSurveyTemplates (#5124)', () => {
     expect(templates).toBeUndefined();
     expect(error).toBeDefined();
     expect(logError).toHaveBeenCalledExactlyOnceWith('Failed to load survey templates:', error);
+  });
+});
+
+describe('SurveyService.getSurveysByCommitteeForMember', () => {
+  let service: SurveyService;
+  let http: HttpTestingController;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({ providers: [SurveyService, provideHttpClient(), provideHttpClientTesting()] });
+    service = TestBed.inject(SurveyService);
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => http.verify());
+
+  const invitation = (uid: string, committeeUid: string, extra: Partial<Survey> = {}) =>
+    ({ uid, committees: [{ committee_uid: committeeUid }], survey_link: `https://survey.example/${uid}`, ...extra }) as Survey;
+
+  it("adds the caller's own link and response state to the surveys they were invited to in this group", () => {
+    let rows: Survey[] | undefined;
+    service.getSurveysByCommitteeForMember('c-1').subscribe((r) => (rows = r));
+
+    http
+      .expectOne((req) => req.url === '/api/surveys' && req.params.get('tags') === 'committee_uid:c-1')
+      .flush([{ uid: 's-new' }, { uid: 's-done' }, { uid: 's-other' }]);
+    http
+      .expectOne('/api/surveys/my-surveys')
+      .flush([invitation('s-new', 'c-1'), invitation('s-done', 'c-1', { response_status: 'responded' }), invitation('s-other', 'c-2')]);
+
+    expect(rows).toEqual([
+      { uid: 's-new', survey_link: 'https://survey.example/s-new' },
+      { uid: 's-done', survey_link: 'https://survey.example/s-done', response_status: 'responded' },
+      { uid: 's-other' },
+    ]);
+  });
+
+  it('keeps the committee list as it is when my-surveys fails', () => {
+    let rows: Survey[] | undefined;
+    service.getSurveysByCommitteeForMember('c-1').subscribe((r) => (rows = r));
+
+    http.expectOne((req) => req.url === '/api/surveys').flush([{ uid: 's-new' }]);
+    http.expectOne('/api/surveys/my-surveys').flush(null, { status: 500, statusText: 'Server Error' });
+
+    expect(rows).toEqual([{ uid: 's-new' }]);
   });
 });

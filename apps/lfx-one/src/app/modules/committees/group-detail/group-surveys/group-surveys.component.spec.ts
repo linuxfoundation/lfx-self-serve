@@ -145,6 +145,20 @@ describe('GroupSurveysComponent', () => {
     expect(q('group-surveys-delete')).toHaveLength(0);
   });
 
+  it('gives an invited member Take Survey or Update and a member who was not invited Results', async () => {
+    const page = await setup(false, STATE_ONLY, [
+      survey({ uid: 's-invited', survey_link: 'https://survey.example/invited' }),
+      survey({ uid: 's-responded', survey_link: 'https://survey.example/responded', response_status: 'responded' }),
+      survey({ uid: 's-not-invited' }),
+    ]);
+
+    expect(Object.fromEntries(page.rows().map((row) => [row.uid, row.action]))).toEqual({
+      's-invited': 'take',
+      's-responded': 'update',
+      's-not-invited': 'results',
+    });
+  });
+
   it('renders the manager table with the Create button, responses and draft actions', async () => {
     await setup(true);
 
