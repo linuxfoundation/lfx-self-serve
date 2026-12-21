@@ -4,7 +4,7 @@ description: Pick the company you are viewing in the Company lens, switch to ano
 audience: [all]
 product_area: Company
 tags: [company, org, org-lens, switcher, switch-company, roll-up, company-family, url, not-found, access]
-last_updated: 2026-12-10
+last_updated: 2026-12-21
 intercom_collection: Company
 ---
 

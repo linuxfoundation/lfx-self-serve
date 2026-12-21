@@ -10,6 +10,8 @@ intercom_collection: Company
 
 A non-member company is a company seen in open source activity (code contributions in the projects LFX Insights shows) that has no company account at the Linux Foundation. LF staff can find and open non-member companies in the Company lens. Nobody else sees them: for anyone outside LF staff, a non-member company address reads the same as an address that opens no company.
 
+In the company switcher, **Non-member** also labels a company that has a company account but is not an LF member. This guide covers the companies without a company account: the ones seen only in open source activity that LF staff can open here.
+
 ## How do I find a non-member company?
 
 You find one with the company switcher search, as LF staff.
