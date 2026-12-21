@@ -27,9 +27,9 @@ If **Schedule** still isn't active after 30 minutes, or you have a question abou
 
 ## How do I get a receipt, invoice, or refund for a training or certification purchase?
 
-Download receipts for your training and certification purchases from the LF Training Portal at [trainingportal.linuxfoundation.org](https://trainingportal.linuxfoundation.org).
+Download receipts and invoices for your training and certification purchases from the LF Training Portal at [trainingportal.linuxfoundation.org](https://trainingportal.linuxfoundation.org).
 
-For refunds and invoices for training courses, certification exams, bundles, and subscriptions, contact the LF Education team at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org) and include your order ID from the **Transactions** page in Account & Settings (`/account/transactions`).
+For refunds for training courses, certification exams, bundles, and subscriptions, contact the LF Education team at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org) and include your order ID from the **Transactions** page in Account & Settings (`/account/transactions`).
 
 ## Who do I ask about THRIVE, CARE, or Kubestronaut benefits?
 
