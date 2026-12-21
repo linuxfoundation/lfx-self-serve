@@ -74,6 +74,7 @@ import {
   MENTORSHIP_APPLICANT_TASK_DUE_PREREQUISITE_LABEL,
   MENTORSHIP_APPLICANT_TASK_STATUS_BADGE_CLASSES,
   MENTORSHIP_APPLICANT_TASK_STATUS_LABELS,
+  MENTORSHIP_DEADLINE_GRACE_MS,
   MENTORSHIP_FOUNDATION_PROGRAMS_PATH,
   MENTORSHIP_PROGRAM_AVATAR_PALETTE,
   MENTORSHIP_PROGRAM_DETAIL_TABS,
@@ -186,29 +187,31 @@ export function toMentorshipUtcInstant(value: string): string {
 }
 
 /**
- * A date-only value (`YYYY-MM-DD`) as the last millisecond of its UTC day, the instant a term's application window closes,
- * so applications stay open through the whole end date. Milliseconds are the finest precision `Date` reads. Any other
- * value comes back unchanged.
+ * A date-only value (`YYYY-MM-DD`) as the last millisecond of its UTC day, the instant the BFF stores a term's application
+ * end and term end at. Upstream reads only the UTC date of an application end: the window stays open until that date has
+ * ended in UTC−12 (see `mentorshipDeadlineCutoffMs`). Milliseconds are the finest precision `Date` reads. Any other value
+ * comes back unchanged.
  */
 export function toMentorshipUtcEndOfDayInstant(value: string): string {
   return MENTORSHIP_ISO_DATE.test(value) ? `${value}T23:59:59.999Z` : value;
 }
 
 /**
- * The instant (ms) a task closes: the end of its due date's UTC day, so a task due `2026-09-30` closes at
- * `2026-10-01T00:00:00Z`. Takes a date-only value or an ISO instant (only its UTC calendar day counts);
- * a missing or unparseable due date never closes, so it returns `null`.
+ * The instant (ms) a deadline date closes: the end of that date in UTC−12, the last timezone on Earth, so the date lasts
+ * through its whole day wherever the mentee is. A task due `2026-09-30`, or a term whose applications end that day, closes
+ * at `2026-10-01T12:00:00Z`, as upstream closes the application window. Takes a date-only value or an ISO instant (only
+ * its UTC calendar day counts); a missing or unparseable date never closes, so it returns `null`.
  */
-export function mentorshipTaskDueCutoffMs(dueDate: string | null | undefined): number | null {
-  if (!dueDate) return null;
-  const due = new Date(toMentorshipUtcInstant(dueDate));
-  if (Number.isNaN(due.getTime())) return null;
-  return Date.UTC(due.getUTCFullYear(), due.getUTCMonth(), due.getUTCDate() + 1);
+export function mentorshipDeadlineCutoffMs(date: string | null | undefined): number | null {
+  if (!date) return null;
+  const day = new Date(toMentorshipUtcInstant(date));
+  if (Number.isNaN(day.getTime())) return null;
+  return Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() + 1) + MENTORSHIP_DEADLINE_GRACE_MS;
 }
 
-/** Whether a task's due date has passed at `nowMs`, per `mentorshipTaskDueCutoffMs`; a task with no usable due date is never past due. */
+/** Whether a task's due date has passed at `nowMs`, per `mentorshipDeadlineCutoffMs`; a task with no usable due date is never past due. */
 export function isMentorshipTaskPastDue(dueDate: string | null | undefined, nowMs: number): boolean {
-  const cutoff = mentorshipTaskDueCutoffMs(dueDate);
+  const cutoff = mentorshipDeadlineCutoffMs(dueDate);
   return cutoff !== null && nowMs >= cutoff;
 }
 

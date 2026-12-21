@@ -17,10 +17,9 @@ import companiesRouter from './companies.route';
  * so they fail if a route loses the gate or a service is reached before it.
  */
 
-const { resolveCdpAudience, getPage, getSection, search } = vi.hoisted(() => ({
+const { resolveCdpAudience, getPage, search } = vi.hoisted(() => ({
   resolveCdpAudience: vi.fn(),
   getPage: vi.fn(),
-  getSection: vi.fn(),
   search: vi.fn(),
 }));
 
@@ -28,7 +27,6 @@ vi.mock('../helpers/cdp-audience.helper', () => ({ resolveCdpAudience: (...args:
 vi.mock('../services/cdp-company.service', () => ({
   CdpCompanyService: class {
     public getPage = getPage;
-    public getSection = getSection;
   },
 }));
 vi.mock('../services/cdp-company-search.service', () => ({
@@ -52,7 +50,6 @@ const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 const GATED_PATHS = [
   ['search', '/search?name=acme'],
   ['a CDP page', `/${CDP_ID}`],
-  ['a CDP section', `/${CDP_ID}/sections/profile`],
 ] as const;
 
 let server: Server;
@@ -90,7 +87,6 @@ describe('companies router — CDP audience gate', () => {
     expect(await res.json()).toEqual({ code: 'NOT_FOUND' });
     expect(search).not.toHaveBeenCalled();
     expect(getPage).not.toHaveBeenCalled();
-    expect(getSection).not.toHaveBeenCalled();
   });
 
   it.each(GATED_PATHS)('answers %s with 503 when the audience cannot be verified, reading nothing', async (_label, path) => {
@@ -101,7 +97,6 @@ describe('companies router — CDP audience gate', () => {
     expect(res.status).toBe(503);
     expect(search).not.toHaveBeenCalled();
     expect(getPage).not.toHaveBeenCalled();
-    expect(getSection).not.toHaveBeenCalled();
   });
 
   it('reaches the services only past the gate', async () => {

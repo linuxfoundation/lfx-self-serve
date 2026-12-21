@@ -125,9 +125,16 @@ export const ORG_LENS_EMPTY_STATE_COPY: Record<OrgLensEmptyStateName, OrgLensEmp
   },
   // A Company Lens section a CDP company cannot offer (greyed in the navigation).
   'off-by-design': {
-    headline: 'Not available for CDP companies',
-    reason: 'This section covers companies with a company account. CDP companies are seen only in open source activity, so it does not apply to them.',
+    headline: 'Not available for non-member companies',
+    reason: 'This section covers companies with a company account. Non-member companies are seen only in open source activity, so it does not apply to them.',
     icon: 'fa-light fa-ban',
+  },
+  // A Company Lens page a CDP company opens whose data exists only for a company account (EasyCLA, ROI Metrics).
+  // It never reads as "none": the company may hold some under an account it is not linked to.
+  'no-company-account': {
+    headline: 'Not available: no linked company account',
+    reason: '{noun} come from a company account, and this company has no linked company account, so this page cannot show any for it.',
+    icon: 'fa-light fa-link-slash',
   },
   // An addressable CDP company below the search rule. No counts, by design.
   'low-activity-none': {

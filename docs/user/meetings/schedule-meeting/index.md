@@ -4,7 +4,7 @@ description: How to create a project meeting in LFX Self Serve, from a quick sta
 audience: [all]
 product_area: Meetings
 tags: [meetings, schedule, create, recurring, zoom, recording, ai summary, agenda]
-last_updated: 2026-12-11
+last_updated: 2026-12-20
 intercom_collection: Meetings
 ---
 
@@ -49,13 +49,13 @@ Select **Create meeting** when you're done. If you need guests, recordings, or r
 - **Join restriction** (required):
   - **Anyone with the link**: anyone who has the meeting link can join.
   - **Invited guests only**: only invited guests can join. This makes the meeting **Restricted**.
-- **Organizer**: defaults to the meeting's creator. You can choose someone else, or enter a name and email.
+- **Organizer**: defaults to the meeting's creator. You can choose someone else by searching people in groups you can see, by name, LF username or email, or enter a name and email.
 
 A new meeting starts with nothing chosen for **Visibility** or **Join restriction**. You have to pick one option in each before you can move on with **Next** or save. Choosing the **Board** type picks **Private** and **Invited guests only** for you. Switching away from Board clears both again, so you choose them for the new type. You can still change either setting yourself any time.
 
 ### Date & schedule
 
-- **Start date** and **Start time** (required). The time must be in the future, in a format like 9:30 AM.
+- **Start date** and **Start time** (required). The time must be in the future, in a format like 9:30 AM, and no more than 360 days ahead. Zoom deletes meetings that are not started for 12 months, so a new meeting can't be scheduled further out than that.
 - **Duration** (required): 15 min, 30 min, 45 min, 1 hour, 90 min, 2 hours, or **Custom** from 5 to 600 minutes.
 - **Timezone** (required).
 - **Early join**: how long before the start time guests can join: 10 min (the default), 15 min, 30 min, or 1 hour. This is useful for informal networking before the official start.

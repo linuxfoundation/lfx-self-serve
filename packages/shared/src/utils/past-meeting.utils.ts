@@ -1,7 +1,15 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { EnrichedPastMeetingParticipant, Meeting, PastMeeting, PastMeetingParticipant, PastMeetingRecording, PastParticipantFilters } from '../interfaces';
+import {
+  EnrichedPastMeetingParticipant,
+  Meeting,
+  MeetingHostCandidate,
+  PastMeeting,
+  PastMeetingParticipant,
+  PastMeetingRecording,
+  PastParticipantFilters,
+} from '../interfaces';
 import { firstValidTimestampMs } from './iso-timestamp.utils';
 
 // scheduled_start_time can be absent or a Go zero-date depending on the row's source — fall back to
@@ -28,6 +36,20 @@ export function getLargestSessionShareUrl(recording: PastMeetingRecording | null
 // still expose a distinct id while Me-lens rows normalize id to the composite value.
 export function getPastMeetingResourceId(meeting: Pick<PastMeeting, 'id' | 'meeting_and_occurrence_id'>): string {
   return meeting.meeting_and_occurrence_id ?? meeting.id;
+}
+
+/** The host participants projected to the fields "Organized by" and the organizer chip read; every past `roster_hosts` is built here (#6979). */
+export function toPastMeetingHosts(participants: readonly PastMeetingParticipant[]): MeetingHostCandidate[] {
+  return participants
+    .filter((participant) => participant.host)
+    .map((participant) => ({
+      first_name: participant.first_name,
+      last_name: participant.last_name,
+      username: participant.username,
+      email: participant.email,
+      avatar_url: participant.avatar_url,
+      host: true,
+    }));
 }
 
 /** Past-meeting list rows carry scheduled_start_time and/or past-only identity fields. */

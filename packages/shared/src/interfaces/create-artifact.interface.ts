@@ -22,7 +22,10 @@ export interface CreatableArtifactConfig {
   icon: string;
   /** Absolute route to the existing creation flow, e.g. '/meetings/create'. */
   createRoute: string;
-  /** Font Awesome duotone icon of a featured type, shown as a card above the other types; absent on the types listed below the divider. */
+  /**
+   * Font Awesome icon name without a style, e.g. 'fa-calendar-days', of a featured type: its card draws it in light and in duotone.
+   * Absent on the types listed below the divider.
+   */
   featuredIcon?: string;
 }
 

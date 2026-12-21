@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { CDP_COMPANY_ERROR_CODES, CDP_VIEW_OUTCOME_LOCALS_KEY } from '@lfx-one/shared/constants';
-import type { CdpCompanyErrorBody, CdpCompanyServiceResult } from '@lfx-one/shared/interfaces';
+import type { CdpCompanyErrorBody, CdpCompanyServiceResult, CdpOverviewCompany } from '@lfx-one/shared/interfaces';
 import type { Request, Response } from 'express';
 
 import { ServiceValidationError } from '../errors';
@@ -39,4 +39,21 @@ export function sendCdpRead<T>(
     return;
   }
   res.status(result.status).json({ code: result.code } satisfies CdpCompanyErrorBody);
+}
+
+/**
+ * Runs one read of the Meetings or Groups page of a CDP company, but only when the company is one the credit layer can
+ * credit records to. For any other company the warehouse holds no figure, not even a zero, so the read never reaches it:
+ * the answer is the refusal `SECTION_NOT_MEASURED` (409), which the pages render as "Not available" rather than as an empty page.
+ */
+export async function loadedEngagementRead<T>(
+  req: Request,
+  operation: string,
+  company: CdpOverviewCompany,
+  read: () => Promise<T>
+): Promise<CdpCompanyServiceResult<T>> {
+  if (!company.creditEligible) {
+    return { ok: false, status: 409, code: CDP_COMPANY_ERROR_CODES.SECTION_NOT_MEASURED, outcome: 'not_measured' };
+  }
+  return loadedCdpRead(req, operation, read);
 }

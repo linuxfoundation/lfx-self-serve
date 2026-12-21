@@ -111,6 +111,15 @@ export interface UserSearchOption extends UserSearchResult {
 }
 
 /**
+ * A directory search row as a people picker renders it (#7346): the {@link UserSearchResult} plus
+ * whether its record is linked to an LF account, so the row can say so either way.
+ */
+export interface PeopleSearchRow extends UserSearchResult {
+  /** Linked to an LF account: the record has a non-blank username (see `hasLfAccount`). */
+  lfAccount: boolean;
+}
+
+/**
  * Parameters for user search queries
  * @description Query parameters for searching users across meeting registrants and committee members
  */

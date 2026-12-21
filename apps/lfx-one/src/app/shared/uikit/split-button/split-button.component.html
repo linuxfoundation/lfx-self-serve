@@ -2,16 +2,33 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <!-- Square off the main half's right corners and lift it above its neighbour on hover and focus, so its ring is not clipped. -->
-<lfx-ui-button
-  class="[&>button]:rounded-r-none [&>button:focus-visible]:z-10 [&>button:hover]:z-10"
-  [variant]="variant()"
-  [size]="size()"
-  [icon]="icon()"
-  [disabled]="disabled()"
-  (click)="triggered.emit()"
-  data-testid="ui-split-button-main"
-  >{{ label() }}</lfx-ui-button
->
+<ng-template #main>
+  <lfx-ui-button
+    class="[&>button]:rounded-r-none [&>button:focus-visible]:z-10 [&>button:hover]:z-10"
+    [variant]="variant()"
+    [size]="size()"
+    [icon]="icon()"
+    [disabled]="disabled() || mainDisabled()"
+    (click)="triggered.emit()"
+    data-testid="ui-split-button-main"
+    ><span [class.line-through]="mainStruck()">{{ label() }}</span></lfx-ui-button
+  >
+</ng-template>
+@if (mainDisabled() && mainDisabledReason()) {
+  <!-- A disabled button takes no pointer events or focus, so the wrapper carries the tooltip. It grows as the main half does. forced-colors drops shadows, so an outline marks focus there. -->
+  <span
+    class="flex min-w-0 flex-auto cursor-not-allowed rounded-l-ui-sm focus:outline-none focus-visible:z-10 focus-visible:shadow-focus forced-colors:focus-visible:outline forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-[color:Highlight] [&>lfx-ui-button>button]:w-full [&>lfx-ui-button]:flex-auto"
+    tabindex="0"
+    role="group"
+    [attr.aria-label]="mainDisabledReason()"
+    [lfxUiTooltip]="mainDisabledReason()"
+    lfxUiTooltipNoWrap
+    data-testid="ui-split-button-main-reason">
+    <ng-container [ngTemplateOutlet]="main" />
+  </span>
+} @else {
+  <ng-container [ngTemplateOutlet]="main" />
+}
 @if (menu(); as menuTemplate) {
   <button
     #chevron
@@ -19,14 +36,19 @@
     [class]="chevronClasses()"
     [disabled]="disabled()"
     [attr.aria-label]="chevronName()"
-    [cdkMenuTriggerFor]="menuTemplate"
+    [attr.aria-busy]="menuLoading() || null"
+    [cdkMenuTriggerFor]="menuLoading() ? null : menuTemplate"
     [cdkMenuPosition]="menuPositions()"
     data-testid="ui-split-button-chevron">
     @if (variant() === 'primary') {
       <!-- 1px divider: the page background at 30% (no alpha utility for it). -->
       <span class="absolute inset-y-0 left-0 w-px bg-ui-background-100 opacity-30" aria-hidden="true" data-testid="ui-split-button-divider"></span>
     }
-    <i [class]="'ui-icon ' + menuIcon()" aria-hidden="true"></i>
+    @if (menuLoading()) {
+      <lfx-ui-spinner tone="current" [size]="spinnerSize()" aria-hidden="true" data-testid="ui-split-button-spinner" />
+    } @else {
+      <i [class]="'ui-icon ' + menuIcon()" aria-hidden="true"></i>
+    }
   </button>
 } @else {
   <button

@@ -4,14 +4,15 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { MeetingHomeRow, PastMeeting, PastMeetingArtifactKind, PastMeetingSummary } from '@lfx-one/shared/interfaces';
 import { MeetingService } from '@services/meeting.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
+import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
 import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingArtifactDeleteService } from '../../services/meeting-artifact-delete.service';
-import { MeetingArtifactRestoreService } from '../../services/meeting-artifact-restore.service';
 import { MeetingsHomeDialogsService } from '../../services/meetings-home-dialogs.service';
 import { MeetingsHomeStore } from '../../services/meetings-home.store';
 import { MeetingHomeArtifactsComponent } from './meeting-home-artifacts.component';
@@ -41,8 +42,6 @@ describe('MeetingHomeArtifactsComponent', () => {
   let toastShow: ReturnType<typeof vi.fn>;
   let deleteArtifact: ReturnType<typeof vi.fn>;
   let applyArtifactDeleted: ReturnType<typeof vi.fn>;
-  let applyArtifactRestored: ReturnType<typeof vi.fn>;
-  let restoreArtifact: ReturnType<typeof vi.fn>;
   let restoredRecordingUrl: ReturnType<typeof vi.fn>;
   let isRecordingLinkPending: ReturnType<typeof vi.fn>;
   let lastMeeting: WritableSignal<MeetingHomeRow | null>;
@@ -70,8 +69,6 @@ describe('MeetingHomeArtifactsComponent', () => {
     toastShow = vi.fn();
     deleteArtifact = vi.fn((_id: string, _kind: PastMeetingArtifactKind, _uid: string | null, onDeleted: () => void) => onDeleted());
     applyArtifactDeleted = vi.fn();
-    applyArtifactRestored = vi.fn();
-    restoreArtifact = vi.fn((_id: string, _kind: string, onRestored: () => void) => onRestored());
     restoredRecordingUrl = vi.fn(() => null);
     isRecordingLinkPending = vi.fn(() => false);
     lastMeeting = signal(null);
@@ -89,7 +86,6 @@ describe('MeetingHomeArtifactsComponent', () => {
         { provide: MeetingsHomeDialogsService, useValue: { openRecording, copyRecordingLink, openSummary } },
         { provide: UiToastService, useValue: { show: toastShow } },
         { provide: MeetingArtifactDeleteService, useValue: { delete: deleteArtifact } },
-        { provide: MeetingArtifactRestoreService, useValue: { restore: restoreArtifact, isRestoring: () => false } },
         {
           provide: MeetingsHomeStore,
           useValue: {
@@ -99,7 +95,6 @@ describe('MeetingHomeArtifactsComponent', () => {
             applySummaryChange,
             deletedArtifacts,
             applyArtifactDeleted,
-            applyArtifactRestored,
             restoredRecordingUrl,
             isRecordingLinkPending,
             isArtifactDeleted: (value: MeetingHomeRow, kind: PastMeetingArtifactKind) => !!deletedArtifacts().get(value.key)?.has(kind),
@@ -135,6 +130,18 @@ describe('MeetingHomeArtifactsComponent', () => {
     expect(query('ui-split-button-main')?.querySelector('button')?.className).toContain('h-ui-xsmall');
     expect(query('meetings-home-row-summary')?.querySelector('button')?.className).toContain('h-ui-xsmall');
     expect(fixture.nativeElement.querySelector('[data-testid$="-icon"]')).toBeNull();
+  });
+
+  it.each<{ state: string; deleted: PastMeetingArtifactKind[]; testIds: string[] }>([
+    { state: 'both available', deleted: [], testIds: ['meetings-home-row-summary', 'meetings-home-row-recording'] },
+    { state: 'a deleted recording', deleted: ['recording'], testIds: ['meetings-home-row-summary', 'meetings-home-row-recording-deleted'] },
+    { state: 'a deleted summary', deleted: ['summary'], testIds: ['meetings-home-row-summary-deleted', 'meetings-home-row-recording'] },
+  ])('puts Recording last, with $state', async ({ deleted, testIds }) => {
+    deletedArtifacts.set(new Map([['synthetic-past-key', new Set<PastMeetingArtifactKind>(deleted)]]));
+    await render(row({ has_recording: true, recording_share_url: SHARE_URL, has_ai_summary: true }));
+
+    const buttons = Array.from(query('meetings-home-row-artifacts')?.children ?? []);
+    expect(buttons.map((button) => button.getAttribute('data-testid'))).toEqual(testIds);
   });
 
   it('opens the recording link from the Recording button without fetching it', async () => {
@@ -265,7 +272,7 @@ describe('MeetingHomeArtifactsComponent', () => {
   it('offers the organizer a delete for the recording and AI summary, and records the deletion', async () => {
     await render(row({ organizer: true, has_recording: true, recording_share_url: SHARE_URL, has_ai_summary: true, ai_summary_uid: 'synthetic-summary' }));
 
-    const [recordingMore, summaryMore] = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="ui-split-button-chevron"]')) as HTMLButtonElement[];
+    const [summaryMore, recordingMore] = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="ui-split-button-chevron"]')) as HTMLButtonElement[];
     recordingMore.click();
     await fixture.whenStable();
     (document.querySelector('[data-testid="meetings-home-row-recording-delete"]') as HTMLElement).click();
@@ -278,22 +285,19 @@ describe('MeetingHomeArtifactsComponent', () => {
     expect(deleteArtifact).toHaveBeenCalledWith('synthetic-past-key', 'summary', 'synthetic-summary', expect.any(Function));
   });
 
-  it('lets the organizer restore a deleted recording, and records the restore', async () => {
+  it.each([true, false])('keeps a deleted recording as a disabled, struck-through button with no menu, organizer: %s', async (organizer) => {
     deletedArtifacts.set(new Map([['synthetic-past-key', new Set<PastMeetingArtifactKind>(['recording'])]]));
-    await render(row({ organizer: true, recording_deleted: true }));
+    await render(row({ organizer, recording_deleted: true }));
 
-    expect(query('meetings-home-row-artifacts-deleted')?.textContent).toContain('Recording deleted');
-    await click('meetings-home-row-recording-restore');
-
-    expect(restoreArtifact).toHaveBeenCalledWith('synthetic-past-key', 'recording', expect.any(Function));
-    expect(applyArtifactRestored).toHaveBeenCalledWith('synthetic-past-key', 'recording');
-  });
-
-  it('offers an invitee no restore for a deleted recording', async () => {
-    deletedArtifacts.set(new Map([['synthetic-past-key', new Set<PastMeetingArtifactKind>(['recording'])]]));
-    await render(row({ organizer: false, recording_deleted: true }));
-
-    expect(query('meetings-home-row-recording-restore')).toBeNull();
+    const deleted = query('meetings-home-row-recording-deleted');
+    expect(deleted?.getAttribute('aria-label')).toBe('Recording deleted by meeting organizer');
+    expect(deleted?.getAttribute('tabindex')).toBe('0');
+    const tooltip = fixture.debugElement.query(By.css('[data-testid="meetings-home-row-recording-deleted"]')).injector.get(UiTooltipDirective);
+    expect(tooltip.noWrap()).toBe(true);
+    expect(deleted?.querySelector('button')?.disabled).toBe(true);
+    expect(deleted?.querySelector('.line-through')?.textContent).toBe('Recording');
+    // Restore lives in the row's options menu.
+    expect(query('ui-split-button-chevron')).toBeNull();
   });
 
   it("shows a restored recording's link from the store while the feed row has none", async () => {
@@ -310,7 +314,7 @@ describe('MeetingHomeArtifactsComponent', () => {
     const pending = query('meetings-home-row-recording-pending');
     expect(pending?.getAttribute('aria-label')).toContain('Restored');
     expect(query('meetings-home-row-recording')).toBeNull();
-    expect(query('meetings-home-row-recording-restore')).toBeNull();
+    expect(query('meetings-home-row-recording-deleted')).toBeNull();
   });
 
   it('gives an invitee no delete option', async () => {
@@ -324,13 +328,16 @@ describe('MeetingHomeArtifactsComponent', () => {
     expect(query('meetings-home-row-summary')?.tagName.toLowerCase()).toBe('lfx-ui-button');
   });
 
-  it('replaces deleted artifacts with one combined note', async () => {
+  it('keeps a deleted AI summary as a disabled, struck-through button beside the deleted recording', async () => {
     deletedArtifacts.set(new Map([['synthetic-past-key', new Set<PastMeetingArtifactKind>(['summary', 'recording'])]]));
-    await render(row({ organizer: true, has_recording: true, recording_share_url: SHARE_URL, has_ai_summary: true }));
+    await render(row({ organizer: true, has_recording: true, recording_share_url: SHARE_URL, has_ai_summary: true, ai_summary_uid: 'synthetic-summary' }));
 
     expect(query('meetings-home-row-recording')).toBeNull();
     expect(query('meetings-home-row-summary')).toBeNull();
-    expect(fixture.nativeElement.querySelectorAll('[data-testid="meetings-home-row-artifacts-deleted"]').length).toBe(1);
-    expect(query('meetings-home-row-artifacts-deleted')?.textContent?.trim()).toBe('Recording and AI summary deleted');
+    expect(query('meetings-home-row-recording-deleted')).not.toBeNull();
+    const deleted = query('meetings-home-row-summary-deleted');
+    expect(deleted?.getAttribute('aria-label')).toBe('AI summary deleted by meeting organizer');
+    expect(deleted?.querySelector('button')?.disabled).toBe(true);
+    expect(deleted?.querySelector('.line-through')?.textContent).toBe('AI Summary');
   });
 });

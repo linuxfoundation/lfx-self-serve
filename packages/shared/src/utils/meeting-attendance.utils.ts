@@ -7,6 +7,7 @@ import {
   MeetingHomeAttendanceCount,
   MeetingHomeRow,
   MeetingRsvpSummary,
+  MeetingRsvpSummaryPatch,
   PastMeeting,
   PastMeetingAttendanceSummary,
 } from '../interfaces';
@@ -41,6 +42,17 @@ export function getMeetingRsvpAttendance(summary: MeetingRsvpSummary | null | un
     answers,
     noResponse: summary.no_response,
     poor: false,
+  };
+}
+
+/** A copy of the meeting with its guest response counts set on the meeting and on each counted occurrence. */
+export function applyMeetingRsvpSummaryPatch(meeting: Meeting, patch: MeetingRsvpSummaryPatch): Meeting {
+  return {
+    ...meeting,
+    ...(patch.rsvp_summary && { rsvp_summary: patch.rsvp_summary }),
+    occurrences: (meeting.occurrences ?? []).map((occurrence) =>
+      patch.occurrences[occurrence.occurrence_id] ? { ...occurrence, rsvp_summary: patch.occurrences[occurrence.occurrence_id] } : occurrence
+    ),
   };
 }
 

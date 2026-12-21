@@ -743,6 +743,7 @@ export class OrgNavigationService {
       accountId: item.accountId ?? '',
       accountName: item.name,
       membershipTier: '',
+      isMember: item.isMember,
       logoUrl: item.logoUrl ?? null,
       uid: item.uid,
       slug: item.slug ?? null,

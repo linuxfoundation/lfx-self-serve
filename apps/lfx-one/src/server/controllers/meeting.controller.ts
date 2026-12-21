@@ -14,6 +14,8 @@ import {
   MIN_CUSTOM_DURATION,
   MEETING_ROLLUP_PROJECTS_PREFERENCE_APP_NAME,
   MEETING_ROLLUP_PROJECTS_PREFERENCE_NAME,
+  MEETING_ID_PATTERN,
+  MEETING_RSVP_SUMMARIES_MAX_IDS,
   MEETINGS_INCLUDE_VIEWER_RSVP,
   USER_MEETINGS_INCLUDE_ATTENDANCE,
 } from '@lfx-one/shared/constants';
@@ -32,6 +34,7 @@ import {
   Meeting,
   MeetingCommittee,
   MeetingRegistrant,
+  MeetingRsvpSummariesResponse,
   PresignAttachmentRequest,
   UpdateMeetingAttachmentRequest,
   UpdateMeetingOccurrenceRequest,
@@ -51,7 +54,7 @@ import {
 import { resolveCommitteeV2UidMappings, resolveCommitteeV2UidsToV1Ids } from '../helpers/committee-v1-mapping.helper';
 import { MicroserviceError, ServiceValidationError } from '../errors';
 import { addInvitedStatusToMeeting, applyOrganizerAndHostKeyResult, enrichMeetingsWithCreatedBy, stripHostKey } from '../helpers/meeting.helper';
-import { attachMeetingRsvpSummaries } from '../helpers/meeting-attendance.helper';
+import { attachMeetingRsvpSummaries, loadMeetingRsvpSummaryPatches } from '../helpers/meeting-attendance.helper';
 import { parseResendMeetingInvitesRequest, parseSendMeetingMessageRequest } from '../helpers/meeting-message.helper';
 import { parseRollupProjectsPreference, readRollupProjectsPreferenceRequest, setRollupProjectsPreference } from '../helpers/meeting-rollup-preference.helper';
 import { readRollupRootUid } from '../helpers/meeting-rollup.helper';
@@ -61,6 +64,7 @@ import { AiService } from '../services/ai.service';
 import { CommitteeService } from '../services/committee.service';
 import { logger } from '../services/logger.service';
 import { MeetingMessageService } from '../services/meeting-message.service';
+import { MailingListMaterialsService } from '../services/mailing-list-materials.service';
 import { MeetingService } from '../services/meeting.service';
 import { NatsService } from '../services/nats.service';
 import { UserPreferenceService } from '../services/user-preference.service';
@@ -78,6 +82,7 @@ export class MeetingController {
   private natsService: NatsService = new NatsService();
   private meetingMessageService: MeetingMessageService = new MeetingMessageService(this.meetingService, this.natsService);
   private userService: UserService = new UserService();
+  private mailingListMaterialsService: MailingListMaterialsService = new MailingListMaterialsService();
   private userPreferenceService: UserPreferenceService = new UserPreferenceService();
 
   /**
@@ -91,7 +96,8 @@ export class MeetingController {
    * per-meeting invite checks.
    *
    * `include` (comma-separated, opt-in) adds the meetings home fields: `viewer_rsvp` sets the viewer's `my_rsvp` /
-   * `my_rsvps` / `my_registrant_ids`, `attendance` sets `rsvp_summary` on the meetings the viewer organizes.
+   * `my_rsvps` / `my_registrant_ids`, `attendance` sets `rsvp_summary` on the meetings the viewer organizes. The meetings
+   * home reads `rsvp_summary` from `/meetings/rsvp-summaries` instead, for the rows on screen.
    */
   public async getMeetings(req: Request, res: Response, next: NextFunction): Promise<void> {
     const startTime = logger.startOperation(req, 'get_meetings', {
@@ -104,6 +110,8 @@ export class MeetingController {
       // Strip controller-only params: `skip_registrants` is a legacy client flag and `include` is read here, neither is valid upstream.
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { skip_registrants: _skipRegistrants, include: _include, ...meetingQuery } = req.query as Record<string, any>;
+      // The viewer's RSVP walk runs alongside the list; it resolves to null rather than rejecting.
+      const viewerRsvps = include.includes(MEETINGS_INCLUDE_VIEWER_RSVP) ? this.userService.loadViewerRsvps(req, 'get_meetings') : undefined;
       const [{ data: meetings, page_token }, registrations] = await Promise.all([
         this.meetingService.getMeetings(req, meetingQuery, 'v1_meeting', true),
         this.userService.getUserMeetingRegistrations(req, userEmail),
@@ -116,7 +124,7 @@ export class MeetingController {
         return meeting;
       });
       // shortcut: each page re-walks the viewer's registrations and RSVPs. revisit: when a client pages viewer_rsvp past one page.
-      if (include.includes(MEETINGS_INCLUDE_VIEWER_RSVP)) await this.userService.attachViewerRsvps(req, result, 'get_meetings');
+      if (viewerRsvps) await this.userService.attachViewerRsvps(req, result, 'get_meetings', viewerRsvps);
       if (include.includes(USER_MEETINGS_INCLUDE_ATTENDANCE)) result = await attachMeetingRsvpSummaries(req, result);
 
       logger.success(req, 'get_meetings', startTime, {
@@ -126,6 +134,44 @@ export class MeetingController {
       });
 
       res.json({ data: result, page_token });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * GET /meetings/rsvp-summaries?meeting_ids=
+   *
+   * Guest response counts of the listed upcoming meetings the viewer organizes, keyed by meeting id, for the rows a
+   * meetings home shows. The meetings are read again with the viewer's token, so the ids decide nothing on their own.
+   */
+  public async getMeetingRsvpSummaries(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'get_meeting_rsvp_summaries', {
+      query_params: logger.sanitize(req.query as Record<string, any>),
+    });
+
+    try {
+      const ids = [
+        ...new Set(
+          (getStringQueryParam(req, 'meeting_ids') ?? '')
+            .split(',')
+            .map((id) => id.trim())
+            .filter(Boolean)
+        ),
+      ];
+      if (ids.length === 0 || ids.length > MEETING_RSVP_SUMMARIES_MAX_IDS || !ids.every((id) => MEETING_ID_PATTERN.test(id))) {
+        throw ServiceValidationError.forField('meeting_ids', `meeting_ids must list 1 to ${MEETING_RSVP_SUMMARIES_MAX_IDS} meeting ids`, {
+          operation: 'get_meeting_rsvp_summaries',
+        });
+      }
+
+      const meetings = await this.meetingService.getMeetingsByIds(req, ids);
+      const patches = await loadMeetingRsvpSummaryPatches(req, meetings);
+
+      logger.success(req, 'get_meeting_rsvp_summaries', startTime, { requested: ids.length, found: meetings.length, counted: patches.size });
+
+      const response: MeetingRsvpSummariesResponse = { data: Object.fromEntries(patches) };
+      res.json(response);
     } catch (error) {
       next(error);
     }
@@ -1735,6 +1781,43 @@ export class MeetingController {
       });
 
       res.status(200).json(attachments);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * GET /meetings/:uid/mailing-list-materials?occurrence_id=
+   * Files emailed to a governing board's mailing lists that belong to one occurrence. Read-only; an empty list when
+   * the meeting has no governing board, nothing arrived for it, or the feature is off.
+   */
+  public async getMeetingMailingListMaterials(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { uid } = req.params;
+    const occurrenceId = getStringQueryParam(req, 'occurrence_id')?.trim() || undefined;
+
+    const startTime = logger.startOperation(req, 'get_meeting_mailing_list_materials', {
+      meeting_id: uid,
+      occurrence_id: occurrenceId,
+    });
+
+    try {
+      if (
+        !validateUidParameter(uid, req, next, {
+          operation: 'get_meeting_mailing_list_materials',
+          service: 'meeting_controller',
+        })
+      ) {
+        return;
+      }
+
+      const materials = await this.mailingListMaterialsService.getForMeeting(req, uid, occurrenceId);
+
+      logger.success(req, 'get_meeting_mailing_list_materials', startTime, {
+        meeting_id: uid,
+        material_count: materials.length,
+      });
+
+      res.status(200).json(materials);
     } catch (error) {
       next(error);
     }

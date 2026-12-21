@@ -50,13 +50,13 @@ describe('MeetingsHomeDetailsService', () => {
     });
   });
 
-  it('opens a 1080px drawer on the agenda with the page injector', () => {
+  it('opens a 1200px drawer on the agenda with the page injector', () => {
     const host = TestBed.createComponent(HostComponent).componentInstance;
     host.details.open(ROW, 'row');
 
     const [content, config] = open.mock.calls[0] as [unknown, { width: number; data: MeetingDetailsDrawerData }];
     expect(content).toBe(MeetingDetailsDrawerComponent);
-    expect(config.width).toBe(1080);
+    expect(config.width).toBe(1200);
     expect(config.data.row).toBe(ROW);
     expect(config.data.tab).toBe('agenda');
     expect(config.data.injector.get(MeetingsHomeDetailsService)).toBe(host.details);

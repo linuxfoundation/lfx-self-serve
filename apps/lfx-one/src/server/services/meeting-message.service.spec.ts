@@ -173,7 +173,8 @@ describe('MeetingMessageService', () => {
 
       const result = await service.sendMeetingMessage(req, 'meeting-1', message());
 
-      expect(meetingService.getMeetingRegistrants).toHaveBeenCalledWith(req, 'meeting-1', true, undefined, true);
+      // Recipient selection acts on the answers, so it needs the complete roster and a readable reset history.
+      expect(meetingService.getMeetingRegistrants).toHaveBeenCalledWith(req, 'meeting-1', true, undefined, true, undefined, undefined, false, true);
       expect(sendEmail.mock.calls.map((call) => call[1].to)).toEqual(['a@acme-motors.example', 'b@acme-motors.example']);
       const email = sendEmail.mock.calls[0][1];
       expect(email.html).toContain('<p>Hello <strong>all</strong></p>');

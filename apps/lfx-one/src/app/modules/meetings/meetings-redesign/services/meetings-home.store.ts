@@ -1,11 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { isPlatformBrowser } from '@angular/common';
+import { DOCUMENT, isPlatformBrowser } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { computed, DestroyRef, inject, Injectable, linkedSignal, PLATFORM_ID, signal, Signal, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import {
+  MEETING_RSVP_SUMMARIES_MAX_IDS,
   MEETING_SELF_INVITE_RECONCILIATION_DELAYS_MS,
   MEETINGS_HOME_DEFAULT_FILTERS,
   MEETINGS_HOME_NO_PAST_FILTERS,
@@ -20,6 +21,7 @@ import {
   MeetingHomeRow,
   MeetingRollupFilterOptions,
   MeetingRsvp,
+  MeetingRsvpSummaryPatch,
   MeetingsHomeFilters,
   MeetingsHomePastFilters,
   PastMeeting,
@@ -30,7 +32,9 @@ import {
   UiToastRef,
 } from '@lfx-one/shared/interfaces';
 import {
+  applyMeetingRsvpSummaryPatch,
   buildMeetingFilterChips,
+  chunkArray,
   countAppliedMeetingFilters,
   expandMeetingOccurrences,
   filterMeetingsHome,
@@ -40,15 +44,16 @@ import {
   getMeetingGroupType,
   getMeetingSeriesUid,
   getPastMeetingResourceId,
-  getPastMeetingStartTimeMs,
   getRsvpTimestampMs,
   groupMeetingsByDayBucket,
   hasMeetingHomeRowEnded,
+  isMeetingHomeOrganizer,
   isMeetingHomeRowPendingRsvp,
+  isMeetingInviteResponsesEnabled,
   isPastMeetingArtifactDeleted,
   isPastMeetingSummaryAwaitingApproval,
   mergeEndedMeetingHomeRows,
-  selectApplicableRsvp,
+  selectMeetingRsvp,
   sortPastMeetingsDescending,
   toPastMeetingHomeRow,
 } from '@lfx-one/shared/utils';
@@ -63,11 +68,14 @@ import {
   defer,
   distinctUntilChanged,
   EMPTY,
+  exhaustMap,
   filter,
   from,
+  fromEvent,
   interval,
   map,
   merge,
+  mergeMap,
   Observable,
   of,
   retry,
@@ -95,6 +103,7 @@ export class MeetingsHomeStore {
   private readonly userService = inject(UserService);
   private readonly meetingService = inject(MeetingService);
   private readonly platformId = inject(PLATFORM_ID);
+  private readonly document = inject(DOCUMENT);
   private readonly toast = inject(UiToastService);
   private readonly joinService = inject(MeetingsHomeJoinService);
   private readonly feed = inject(MeetingsHomeFeed);
@@ -114,13 +123,6 @@ export class MeetingsHomeStore {
   private readonly lastMeetingLoadingState: WritableSignal<boolean> = signal(true);
   private readonly lastMeetingFailedState: WritableSignal<boolean> = signal(false);
   private readonly retry$ = new Subject<void>();
-  // A poll for an ended date's artifacts is in flight: it shows no skeleton and its failure no toast.
-  private pastPolled = false;
-  private latestPastPolled = false;
-  // The last first-page load was a poll that refreshed page 1 in place, so the later pages stay.
-  private pastKeepsPages = false;
-  // Records the in-place refresh pushed off page 1, kept ahead of the later pages.
-  private pastDisplaced: PastMeeting[] = [];
   private refreshFailedToast: UiToastRef | null = null;
   private readonly selfInviteRetry$ = new Subject<void>();
   private selfInviteSyncToast: UiToastRef | null = null;
@@ -143,6 +145,11 @@ export class MeetingsHomeStore {
     }),
     computation: (source, previous): ReadonlyMap<string, readonly string[]> =>
       previous?.source.key === source.key ? this.withoutListedSelfInvites(previous.value, source.meetings) : new Map(),
+  });
+  /** Organizer counts loaded for the meetings on screen, by meeting id; a project feed's list loads without them. */
+  private readonly rsvpSummaries: WritableSignal<ReadonlyMap<string, MeetingRsvpSummaryPatch>> = linkedSignal({
+    source: this.feed.key,
+    computation: () => new Map<string, MeetingRsvpSummaryPatch>(),
   });
   /** Key of the concurrent date picked on the Next meeting card; the first one when it is not among them. */
   private readonly nextCardKey: WritableSignal<string | null> = linkedSignal({ source: this.feed.key, computation: () => null });
@@ -199,20 +206,14 @@ export class MeetingsHomeStore {
     this.pastFailedState,
     this.initPastReloads(),
     // A failed changed search leaves no list to keep, so no toast says one was kept.
-    () => {
-      const polled = this.pastPolled;
-      this.pastPolled = false;
-      return this.pastChangedSearchFailed || polled;
-    },
-    () => this.pastPolled
+    () => this.pastChangedSearchFailed
   );
   private readonly pastNextPages: WritableSignal<PastMeeting[]> = linkedSignal({
     source: () => ({ first: this.pastFirstPage(), key: this.feed.key() }),
-    computation: (source, previous): PastMeeting[] =>
-      this.pastKeepsPages && previous && previous.source.key === source.key ? [...this.pastDisplaced, ...previous.value] : [],
+    computation: (): PastMeeting[] => [],
   });
-  // A page 1 refreshed in place can repeat a record that moved to a later page.
-  private readonly pastMeetings: Signal<PastMeeting[]> = computed(() => {
+  // A later page can repeat a record that moved down while the list was open.
+  private readonly loadedPastMeetings: Signal<PastMeeting[]> = computed(() => {
     const seen = new Set<string>();
     return [...this.pastFirstPage(), ...this.pastNextPages()].filter((meeting) => {
       const id = getPastMeetingResourceId(meeting);
@@ -223,23 +224,33 @@ export class MeetingsHomeStore {
   });
   // The fast latest-past feed paints the Last meeting card before the full past list arrives.
   private readonly latestPastMeetings: Signal<PastMeeting[]> = this.initFeed(
-    () => this.feed.latestPast().pipe(tap(() => (this.latestPastPolled = false))),
+    () => this.feed.latestPast(),
     this.feed.pastRefresh$,
     this.lastMeetingLoadingState,
-    this.lastMeetingFailedState,
-    of(undefined),
-    () => {
-      const polled = this.latestPastPolled;
-      this.latestPastPolled = false;
-      return polled;
-    }
+    this.lastMeetingFailedState
+  );
+  /** Recent past records the ended-date poll read, by resource id, until the past feeds load again. */
+  private readonly polledPast: WritableSignal<ReadonlyMap<string, PastMeeting>> = linkedSignal({
+    source: () => ({ first: this.pastFirstPage(), latest: this.latestPastMeetings(), key: this.feed.key() }),
+    computation: (): ReadonlyMap<string, PastMeeting> => new Map(),
+  });
+  /** The loaded past meetings with the poll's fresher copies in place, plus the new ones while the list is not searched or filtered. */
+  private readonly pastMeetings: Signal<PastMeeting[]> = computed(() =>
+    this.withPolledPast(this.loadedPastMeetings(), !this.feed.pagedPast || (this.pastQuery() === '' && !this.isNarrowed(this.pastFilters())))
+  );
+  /** The latest past meetings with the poll's records over them, for a page that shows the Last meeting card. */
+  private readonly latestPast: Signal<PastMeeting[]> = computed(() =>
+    this.feed.lastMeetingCard ? sortPastMeetingsDescending(this.withPolledPast(this.latestPastMeetings(), true)) : this.latestPastMeetings()
   );
   // The latest-past feed has no attendance counts; the full past feed's record of the same meeting does.
   private readonly pastAttendanceById: Signal<Map<string, PastMeetingAttendanceSummary>> = computed(
     () => new Map(this.pastMeetings().flatMap((meeting) => (meeting.attendance_summary ? [[meeting.id, meeting.attendance_summary] as const] : [])))
   );
   // Past records may outlive their meeting, so past rows are hidden only until their feed answers again.
-  private readonly deletedPastIds: WritableSignal<ReadonlySet<string>> = linkedSignal({ source: this.pastMeetings, computation: () => new Set<string>() });
+  private readonly deletedPastIds: WritableSignal<ReadonlySet<string>> = linkedSignal({
+    source: this.loadedPastMeetings,
+    computation: () => new Set<string>(),
+  });
   private readonly deletedLatestPastIds: WritableSignal<ReadonlySet<string>> = linkedSignal({
     source: this.latestPastMeetings,
     computation: () => new Set<string>(),
@@ -353,7 +364,7 @@ export class MeetingsHomeStore {
   /** Most recent ended meeting of the feed: one the viewer has a direct grant on in the Me lens, the scope's in a project lens. */
   public readonly lastMeeting: Signal<MeetingHomeRow | null> = computed(
     () =>
-      this.latestPastMeetings()
+      this.latestPast()
         .map((meeting) => toPastMeetingHomeRow(this.withPastAttendance(meeting)))
         .find((row) => row !== null && !this.deletedLatestPastIds().has(getMeetingSeriesUid(row.meeting))) ?? null
   );
@@ -416,6 +427,7 @@ export class MeetingsHomeStore {
     this.initPastAutoLoad();
     this.initEndedPastPoll();
     this.initSelfInviteReconciliation();
+    this.initRsvpSummaries();
   }
 
   /** Switches tab and clears the filters; search is kept. */
@@ -609,21 +621,48 @@ export class MeetingsHomeStore {
     return toSignal(interval(60_000).pipe(map(() => new Date())), { initialValue: new Date() });
   }
 
-  /** Polls the first Past page while any date is between its end and the end of its join buffer, so its artifacts appear. */
+  /** Polls the few most recent past meetings while any date is between its end and the end of its join buffer, so its artifacts appear. */
   private initEndedPastPoll(): void {
     if (!isPlatformBrowser(this.platformId)) return;
-    toObservable(computed(() => this.endedRows().length > 0))
+    // A hidden tab skips its ticks and polls once when shown again, even if the buffer closed meanwhile.
+    let missed = false;
+    const shown$ = fromEvent(this.document, 'visibilitychange').pipe(filter(() => missed && !this.document.hidden));
+    const ticks$ = toObservable(computed(() => this.endedRows().length > 0)).pipe(
+      distinctUntilChanged(),
+      switchMap((ended) => (ended ? interval(MEETINGS_HOME_ENDED_PAST_POLL_MS) : EMPTY))
+    );
+    merge(ticks$, shown$)
       .pipe(
-        distinctUntilChanged(),
-        switchMap((ended) => (ended ? interval(MEETINGS_HOME_ENDED_PAST_POLL_MS) : EMPTY)),
+        filter(() => {
+          missed = this.document.hidden;
+          return !missed;
+        }),
+        exhaustMap(() => {
+          const key = this.feed.key();
+          const loaded = [this.loadedPastMeetings(), this.latestPastMeetings()];
+          // A failed poll stays quiet; one a scope change or a newer past load overtook is dropped.
+          return this.feed.recentPast().pipe(
+            take(1),
+            filter(() => this.feed.key() === key && loaded[0] === this.loadedPastMeetings() && loaded[1] === this.latestPastMeetings()),
+            catchError(() => EMPTY)
+          );
+        }),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe(() => {
-        this.pastPolled = true;
-        this.latestPastPolled = true;
-        // Re-fetches both past feeds; a paged one refreshes its first page in place.
-        this.userService.refreshUserPastMeetings();
+      .subscribe((meetings) => {
+        this.polledPast.update((polled) => new Map([...polled, ...meetings.map((meeting) => [getPastMeetingResourceId(meeting), meeting] as const)]));
+        // The shared past feeds still hold the older copies; the next page to read them fetches again.
+        this.userService.markUserPastMeetingsStale();
       });
+  }
+
+  /** Swaps in the poll's copy of each loaded record (it carries every field the feeds do), and adds the new ones when asked. */
+  private withPolledPast(meetings: PastMeeting[], addNew: boolean): PastMeeting[] {
+    const polled = this.polledPast();
+    if (polled.size === 0) return meetings;
+    const loaded = new Set(meetings.map((meeting) => getPastMeetingResourceId(meeting)));
+    const fresh = addNew ? [...polled.values()].filter((meeting) => !loaded.has(getPastMeetingResourceId(meeting))) : [];
+    return [...fresh, ...meetings.map((meeting) => polled.get(getPastMeetingResourceId(meeting)) ?? meeting)];
   }
 
   /** A stale initial refresh gets three delayed follow-ups, never an unbounded poll. */
@@ -689,8 +728,7 @@ export class MeetingsHomeStore {
     loading: WritableSignal<boolean>,
     failed: WritableSignal<boolean>,
     reload$: Observable<unknown> = of(undefined),
-    quietFailure: () => boolean = () => false,
-    quietReload: () => boolean = () => false
+    quietFailure: () => boolean = () => false
   ): Signal<T[]> {
     if (!isPlatformBrowser(this.platformId)) return signal<T[]>([]);
     let previousIdentity: string | null = null;
@@ -704,8 +742,7 @@ export class MeetingsHomeStore {
           if (identityChanged) loaded = false;
           // A reload from the error state (Retry) returns to it on failure, rather than a toast over an empty list.
           let fromError = failed();
-          // A background poll keeps the list on screen instead of the skeleton.
-          if (!quietReload()) loading.set(true);
+          loading.set(true);
           failed.set(false);
           const request$ = defer(load).pipe(
             tap({
@@ -800,34 +837,12 @@ export class MeetingsHomeStore {
   private loadFirstPastPage(): Observable<PastMeeting[]> {
     const query = this.search().trim();
     const filters = this.pastServerFilters();
-    // A poll of the loaded query refreshes page 1 and keeps the cursor, later pages and any page in flight.
-    const inPlace =
-      this.feed.pagedPast &&
-      this.pastPolled &&
-      this.pastMeetings().length > 0 &&
-      query === this.pastQuery() &&
-      this.samePastFilters(filters, this.pastFilters());
-    const version = inPlace ? this.pastQueryVersion : ++this.pastQueryVersion;
-    if (!inPlace) {
-      this.pastNextPage?.unsubscribe();
-      this.pastLoadingMore.set(false);
-    }
+    const version = ++this.pastQueryVersion;
+    this.pastNextPage?.unsubscribe();
+    this.pastLoadingMore.set(false);
     return this.feed.past(query, filters).pipe(
       tap((page) => {
-        this.pastPolled = false;
         if (version !== this.pastQueryVersion) return;
-        this.pastKeepsPages = inPlace;
-        if (inPlace) {
-          const ids = new Set(page.meetings.map((meeting) => getPastMeetingResourceId(meeting)));
-          const old = this.pastFirstPage();
-          const known = new Set([...old, ...this.pastNextPages()].map((meeting) => getPastMeetingResourceId(meeting)));
-          // Each new record pushes one off the end of page 1; a missing record above the new page's end was removed upstream.
-          const arrivals = page.meetings.filter((meeting) => !known.has(getPastMeetingResourceId(meeting))).length;
-          const end = Math.min(...page.meetings.map((meeting) => getPastMeetingStartTimeMs(meeting) ?? Infinity));
-          const pushed = old.filter((meeting) => !ids.has(getPastMeetingResourceId(meeting)) && (getPastMeetingStartTimeMs(meeting) ?? Infinity) <= end);
-          this.pastDisplaced = arrivals && page.pageToken ? pushed.slice(-arrivals) : [];
-          return;
-        }
         this.pastQuery.set(query);
         this.pastFilters.set(filters);
         this.pastFailedQuery.set(null);
@@ -966,9 +981,67 @@ export class MeetingsHomeStore {
         .map((meeting) => this.withLocalCancellations(meeting))
         .map((meeting) => (removed.has(meeting.id) ? { ...meeting, invited: false, my_registrant_ids: [], my_rsvp: null, my_rsvps: [] } : meeting))
         .map((meeting) => (removed.has(meeting.id) ? meeting : this.withSelfInvite(meeting)))
-        .map((meeting) => this.withCurrentRsvps(meeting));
+        .map((meeting) => this.withCurrentRsvps(meeting))
+        .map((meeting) => this.withRsvpSummary(meeting));
       return expandMeetingOccurrences(meetings, this.now()).map((row) => this.withConfirmedRowRsvp(row));
     });
+  }
+
+  /**
+   * Loads organizer counts in a project feed for the meetings the list and the Next card show, once per load of the list.
+   * @description A failed batch keeps the counts its rows last had; a response for an older load of the list is dropped.
+   */
+  private initRsvpSummaries(): void {
+    if (this.feed.scope !== 'project' || !isPlatformBrowser(this.platformId)) return;
+    const onScreen = computed(
+      () => {
+        // The Past tab shows dates still in their join buffer as upcoming rows, with RSVP counts.
+        const listed = this.groups()
+          .flatMap((group) => group.rows)
+          .filter((row) => this.tab() === 'upcoming' || row.inJoinBuffer === true);
+        const viewer = this.userService.viewerUsername();
+        const next = this.nextCardRow();
+        const ids = [...listed, ...(next ? [next] : [])]
+          .filter((row) => isMeetingInviteResponsesEnabled(row.meeting) && isMeetingHomeOrganizer(row.meeting, viewer))
+          .map((row) => row.meeting.id);
+        return { key: this.feed.key(), meetings: this.upcomingMeetings(), ids: [...new Set(ids)].sort() };
+      },
+      { equal: (a, b) => a.key === b.key && a.meetings === b.meetings && a.ids.join() === b.ids.join() }
+    );
+    let requestedFor: Meeting[] | null = null;
+    let requested = new Set<string>();
+    toObservable(onScreen)
+      .pipe(
+        map(({ key, meetings, ids }) => {
+          if (meetings !== requestedFor) {
+            requestedFor = meetings;
+            requested = new Set();
+          }
+          const fresh = ids.filter((id) => !requested.has(id));
+          fresh.forEach((id) => requested.add(id));
+          return { key, meetings, ids: fresh };
+        }),
+        filter(({ ids }) => ids.length > 0),
+        mergeMap(({ key, meetings, ids }) =>
+          from(chunkArray(ids, MEETING_RSVP_SUMMARIES_MAX_IDS)).pipe(
+            mergeMap((batch) =>
+              this.meetingService.getMeetingRsvpSummaries(batch).pipe(
+                map((patches) => ({ key, meetings, patches })),
+                catchError((error: unknown) => {
+                  console.error('Failed to load guest response counts:', error);
+                  return EMPTY;
+                })
+              )
+            )
+          )
+        ),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(({ key, meetings, patches }) => {
+        // A response for a viewer, scope or load of the list the page has left is dropped.
+        if (key !== this.feed.key() || meetings !== this.upcomingMeetings()) return;
+        this.rsvpSummaries.update((current) => new Map([...current, ...Object.entries(patches)]));
+      });
   }
 
   private initPendingRsvpRows(): Signal<MeetingHomeRow[]> {
@@ -1000,6 +1073,13 @@ export class MeetingsHomeStore {
   private withLocalCancellations(meeting: Meeting): Meeting {
     const ids = this.cancelledOccurrenceIds().get(meeting.id);
     return ids ? { ...meeting, cancelled_occurrences: [...(meeting.cancelled_occurrences ?? []), ...ids] } : meeting;
+  }
+
+  /** Applies the organizer counts loaded for the rows on screen while the meeting still qualifies; the Me lens feed brings its own. */
+  private withRsvpSummary(meeting: Meeting): Meeting {
+    const patch = this.rsvpSummaries().get(meeting.id);
+    if (!patch || !isMeetingInviteResponsesEnabled(meeting) || !isMeetingHomeOrganizer(meeting, this.userService.viewerUsername())) return meeting;
+    return applyMeetingRsvpSummaryPatch(meeting, patch);
   }
 
   /** Applies a self-invite made this session, which the feed can still miss while it indexes. */
@@ -1076,7 +1156,7 @@ export class MeetingsHomeStore {
     const confirmed = this.currentRsvps(row.meeting, this.userService.confirmedMeetingRsvps(row.meeting.id));
     if (confirmed.length === 0) return row;
     // Confirmations go first so they win timestamp ties.
-    const rsvp = selectApplicableRsvp(row.occurrenceId, row.myRsvp ? [...confirmed, row.myRsvp] : confirmed);
+    const rsvp = selectMeetingRsvp(row.meeting, row.occurrenceId, row.myRsvp ? [...confirmed, row.myRsvp] : confirmed);
     return rsvp ? { ...row, myRsvp: rsvp } : row;
   }
 

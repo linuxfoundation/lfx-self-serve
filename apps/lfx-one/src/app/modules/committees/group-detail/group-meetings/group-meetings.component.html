@@ -49,7 +49,22 @@
         }
         <li class="flex items-center gap-[6px]"><span class="size-[8px] rounded-full bg-gray-400" aria-hidden="true"></span>Cancelled</li>
       </ul>
-      @if (calendarLoading()) {
+      @if (store.upcomingFailed()) {
+        <lfx-ui-empty-state
+          icon="fa-light fa-triangle-exclamation"
+          heading="Couldn't load the meetings"
+          description="Something went wrong. Try again."
+          data-testid="group-meetings-calendar-error">
+          <lfx-ui-button
+            empty-state-action
+            variant="secondary"
+            icon="fa-light fa-arrow-rotate-right"
+            (click)="store.retry()"
+            data-testid="group-meetings-calendar-retry"
+            >Retry</lfx-ui-button
+          >
+        </lfx-ui-empty-state>
+      } @else if (calendarLoading() || store.upcomingLoading()) {
         <lfx-ui-skeleton height="560px" aria-busy="true" data-testid="group-meetings-calendar-loading" />
       } @else {
         <lfx-fullcalendar [events]="calendarEvents()" (eventClick)="onCalendarEventClick($event)" data-testid="group-meetings-calendar" />
@@ -110,10 +125,9 @@
     </lfx-ui-empty-state>
   } @else {
     <!-- 22px between day groups; names in rows are masked in Session Replay. -->
-    <!-- shortcut: day labels stick behind the page header, not below it. revisit: if the design pins them under the header. -->
-    <div class="relative flex flex-col gap-[22px]" data-dd-privacy="mask" data-testid="group-meetings-list">
+    <div #list class="relative flex flex-col gap-[22px]" data-dd-privacy="mask" data-testid="group-meetings-list">
       @for (group of store.groups(); track group.label) {
-        <lfx-meetings-day-group [group]="group" [view]="store.tab()" data-testid="group-meetings-day-group" />
+        <lfx-meetings-day-group [group]="group" [view]="store.tab()" [stickyTop]="stickyTop()" data-testid="group-meetings-day-group" />
       }
       @if (store.pastPageFailed()) {
         <div class="flex justify-center py-[16px]">

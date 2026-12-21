@@ -22,9 +22,14 @@ vi.mock('../services/cdp-company.service', () => ({
 
 import {
   cdpEventsByParam,
+  cdpGroupsByOrgUidParam,
+  cdpMeetingsInfluenceByOrgUidParam,
+  cdpMeetingsKpiByOrgUidParam,
+  cdpMeetingsSpendByOrgUidParam,
   cdpOverviewByAccountIdParam,
   cdpOverviewByOrgUidParam,
   cdpOverviewCompanyOf,
+  cdpProfileByUidParam,
   cdpProjectsByOrgUidParam,
   cdpTrainingByOrgUidParam,
   cdpTrainingStatsByOrgUidParam,
@@ -174,6 +179,61 @@ describe('the Overview key resolver', () => {
   });
 });
 
+describe('the Company Profile key resolver', () => {
+  async function runByUid(uid: string) {
+    const handler = vi.fn();
+    const res = buildRes();
+    const next = vi.fn();
+    await cdpProfileByUidParam(handler)({ params: { uid } } as unknown as Request, res, next as unknown as NextFunction);
+    return { handler, res, next };
+  }
+
+  beforeEach(() => {
+    resolveCdpAudience.mockReset();
+    getOverviewCompany.mockReset();
+    logView.mockReset();
+    resolveCdpAudience.mockResolvedValue({ status: 'in' });
+    getOverviewCompany.mockResolvedValue({ ok: true, value: { cdpId: CDP_ID, name: 'Acme' }, outcome: 'ok' });
+  });
+
+  it('hands a listed company to the CDP profile handler, logged as a Profile view', async () => {
+    const { handler, res, next } = await runByUid(CDP_ID);
+
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(next).not.toHaveBeenCalled();
+    expect(cdpOverviewCompanyOf(res)).toEqual({ cdpId: CDP_ID, name: 'Acme' });
+    expect(logView).toHaveBeenCalledWith(expect.anything(), res, CDP_ID, 'profile');
+  });
+
+  it('leaves an account id to the account profile read, untouched', async () => {
+    const { handler, next } = await runByUid(ACCOUNT_ID);
+
+    expect(next).toHaveBeenCalledWith();
+    expect(handler).not.toHaveBeenCalled();
+    expect(resolveCdpAudience).not.toHaveBeenCalled();
+  });
+
+  it('answers a CDP id outside the audience as no company, reading no profile', async () => {
+    resolveCdpAudience.mockResolvedValue({ status: 'out' });
+    const { handler, res } = await runByUid(CDP_ID);
+
+    expect(res.status).toHaveBeenCalledWith(404);
+    expect(res.json).toHaveBeenCalledWith({ code: 'NOT_FOUND' });
+    expect(handler).not.toHaveBeenCalled();
+    expect(getOverviewCompany).not.toHaveBeenCalled();
+  });
+
+  it('answers an unverifiable audience check with 503 and reads no profile', async () => {
+    resolveCdpAudience.mockResolvedValue({ status: 'unverifiable' });
+    const { handler, res } = await runByUid(CDP_ID);
+
+    expect(res.status).toHaveBeenCalledWith(503);
+    expect(res.json).toHaveBeenCalledWith({ code: 'ROLE_GRANTS_UNAVAILABLE' });
+    expect(handler).not.toHaveBeenCalled();
+    expect(getOverviewCompany).not.toHaveBeenCalled();
+  });
+});
+
 describe('the Projects key resolver', () => {
   async function runByOrgUid(orgUid: string) {
     const handler = vi.fn();
@@ -279,6 +339,25 @@ describe('the Events and Training page key resolvers', () => {
     expect(handler).toHaveBeenCalledTimes(1);
     expect(logView).toHaveBeenCalledWith(expect.anything(), res, CDP_ID, 'events');
   });
+
+  it.each([
+    ['kpi', cdpMeetingsKpiByOrgUidParam, 'meetings'],
+    ['spend', cdpMeetingsSpendByOrgUidParam, 'meetings'],
+    ['influence', cdpMeetingsInfluenceByOrgUidParam, 'meetings'],
+    ['groups', cdpGroupsByOrgUidParam, 'groups'],
+  ] as const)(
+    'answers a CDP id on the %s read, logged as a %s view, and passes the company on with its credit eligibility',
+    async (_read, resolver, section) => {
+      getOverviewCompany.mockResolvedValue({ ok: true, value: { cdpId: CDP_ID, name: 'Acme', creditEligible: false }, outcome: 'ok' });
+      const handler = vi.fn();
+      const res = buildRes();
+      await resolver(handler)({ params: { orgUid: CDP_ID }, query: {} } as unknown as Request, res, vi.fn() as unknown as NextFunction);
+
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(logView).toHaveBeenCalledWith(expect.anything(), res, CDP_ID, section);
+      expect(cdpOverviewCompanyOf(res)).toEqual({ cdpId: CDP_ID, name: 'Acme', creditEligible: false });
+    }
+  );
 
   it('leaves an account id to the account Events reads, untouched', async () => {
     const handler = vi.fn();

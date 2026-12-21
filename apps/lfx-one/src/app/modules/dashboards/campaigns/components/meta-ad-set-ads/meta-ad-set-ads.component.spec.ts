@@ -92,6 +92,30 @@ describe('MetaAdSetAdsComponent', () => {
     expect(q('meta-ad-no-action-998')).not.toBeNull();
   });
 
+  it("shows a disapproved ad's review badge, reasons and action, and each ad's rankings (#919)", () => {
+    listMetaAds.mockReturnValue(
+      of(
+        ads([
+          ad({
+            effective_status: 'DISAPPROVED',
+            review_reasons: [{ scope: 'global', key: 'Alcohol', description: 'Ads must not promote alcohol' }],
+            quality_ranking: 'BELOW_AVERAGE_10',
+          }),
+          ad({ id: '998' }),
+        ])
+      )
+    );
+    render();
+
+    expect(q('meta-ad-review-badge-999')!.textContent).toContain('Disapproved');
+    expect(q('meta-ad-review-reason-999')!.textContent).toContain('Alcohol: Ads must not promote alcohol');
+    expect(q('meta-ad-review-action-999')!.textContent).toContain("Meta's advertising standards");
+    expect(q('meta-ad-rankings-999')!.textContent).toContain('Below average (bottom 10%)');
+    // An ad with no review or rankings (or an older campaign-service) shows no badge, and "Not ranked".
+    expect(q('meta-ad-review-998')).toBeNull();
+    expect(q('meta-ad-rankings-998')!.textContent!.trim()).toBe('Not ranked');
+  });
+
   it('asks for a Pause of one ad when unlocked, and nothing while locked', () => {
     listMetaAds.mockReturnValue(of(ads([ad()])));
     render({ locked: false, adSetRecorded: true, eligibility: metaAdSetCampaignEligibility('active') });

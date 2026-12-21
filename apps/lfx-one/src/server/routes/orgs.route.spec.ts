@@ -563,6 +563,7 @@ describe('orgs router — the Projects list takes a CDP id; the rest of Projects
 describe('orgs router — the People reads take a CDP id; key contacts, access and addresses stay account-only', () => {
   const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
   const PEOPLE_PATHS = [
+    '/:orgUid/lens/governance-roles',
     '/:orgUid/lens/people/all',
     '/:orgUid/lens/people/former',
     '/:orgUid/lens/people/board-members',
@@ -637,6 +638,55 @@ describe('orgs router — the People reads take a CDP id; key contacts, access a
 
     expect(res.status).toBeGreaterThanOrEqual(400);
     expect(res.status).toBeLessThan(500);
+    expect(askedForLfStaff()).toBe(false);
+  });
+});
+
+describe('orgs router — the Meetings and Groups reads take a CDP id', () => {
+  const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+  const ENGAGEMENT_PATHS = ['/:orgUid/lens/meetings/kpi', '/:orgUid/lens/meetings/spend', '/:orgUid/lens/meetings/influence', '/:orgUid/lens/groups'];
+  interface RouteLayer {
+    route?: { path: string; methods: Record<string, boolean>; stack: { handle: { name: string } }[] };
+  }
+  const getRoutes = (orgsRouter.stack as RouteLayer[]).map((layer) => layer.route).filter((route) => !!route?.methods['get']);
+  const askedForLfStaff = () =>
+    checkAccessStrict.mock.calls.some(([, resources]) =>
+      (resources as { resource: string; id: string }[]).some((r) => r.resource === 'team' && r.id === 'lf-staff')
+    );
+
+  it.each(ENGAGEMENT_PATHS)('%s answers first through the resolver', (path) => {
+    const first = getRoutes.find((route) => route?.path === path);
+
+    expect(first?.stack[0]?.handle.name).toBe('cdpCompanyKeyResolver');
+  });
+
+  it.each(ENGAGEMENT_PATHS)('%s refuses a CDP id to a caller who is not LF staff, before the org gate', async (path) => {
+    const res = await fetch(`${baseUrl}/api/orgs${path.replace(':orgUid', CDP_ID)}`);
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ code: 'NOT_FOUND' });
+    expect(askedForLfStaff()).toBe(true);
+    expect(getAccessAwareOrgs).not.toHaveBeenCalled();
+  });
+
+  it.each(ENGAGEMENT_PATHS)('%s refuses a CDP id to an LF staff member in a "view as" session, without asking', async (path) => {
+    impersonatingStub = true;
+    checkAccessStrict.mockImplementation(
+      async (_req: unknown, resources: { id: string; access: string }[]) => new Map(resources.map((r) => [`${r.id}#${r.access}`, true]))
+    );
+
+    const res = await fetch(`${baseUrl}/api/orgs${path.replace(':orgUid', CDP_ID)}`);
+
+    expect(res.status).toBe(404);
+    expect(askedForLfStaff()).toBe(false);
+    expect(getAccessAwareOrgs).not.toHaveBeenCalled();
+  });
+
+  it.each(ENGAGEMENT_PATHS)('%s keeps the org gate for an account id, without the LF-staff check', async (path) => {
+    const res = await fetch(`${baseUrl}/api/orgs${path.replace(':orgUid', UNGRANTED)}`);
+
+    expect(res.status).toBe(403);
+    expect(getAccessAwareOrgs).toHaveBeenCalled();
     expect(askedForLfStaff()).toBe(false);
   });
 });

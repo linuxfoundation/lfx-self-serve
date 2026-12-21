@@ -8,13 +8,21 @@ import {
   MeetingRegistrant,
   MeetingRsvp,
   MeetingRsvpSummaries,
+  MeetingRsvpSummaryPatch,
   MeetingRsvpSummaryRow,
   PastMeeting,
   PastMeetingAttendanceSummary,
   PastMeetingParticipant,
   QueryServiceResponse,
 } from '@lfx-one/shared/interfaces';
-import { countMeetingRsvpSummary, expandMeetingOccurrences, isMeetingHomeOrganizer, isMeetingInviteResponsesEnabled } from '@lfx-one/shared/utils';
+import {
+  applyMeetingRsvpSummaryPatch,
+  countMeetingRsvpSummary,
+  expandMeetingOccurrences,
+  isMeetingHomeOrganizer,
+  isMeetingInviteResponsesEnabled,
+  resolveRsvpFreshnessOccurrenceId,
+} from '@lfx-one/shared/utils';
 import { Request } from 'express';
 
 import { logger } from '../services/logger.service';
@@ -31,10 +39,22 @@ const microserviceProxy = new MicroserviceProxyService();
 
 /**
  * Adds `rsvp_summary` to every home row date of the upcoming meetings the viewer organizes.
- * @description Rows come from the same expansion the meetings home uses, and each date resolves RSVP
- * scopes the way the meeting page does. Meetings whose lookup fails, and every other meeting, are returned unchanged.
+ * @description Meetings whose lookup fails, and every other meeting, are returned unchanged.
  */
 export async function attachMeetingRsvpSummaries(req: Request, meetings: Meeting[], now: Date = new Date()): Promise<Meeting[]> {
+  const patches = await loadMeetingRsvpSummaryPatches(req, meetings, now);
+  return meetings.map((meeting) => {
+    const patch = patches.get(meeting.id);
+    return patch ? applyMeetingRsvpSummaryPatch(meeting, patch) : meeting;
+  });
+}
+
+/**
+ * Counts guest responses for every home row date of the upcoming meetings the viewer organizes, keyed by meeting id.
+ * @description Rows come from the same expansion the meetings home uses, and each date resolves RSVP scopes the way
+ * the meeting page does. Meetings the viewer does not organize, and those whose lookup fails, are left out.
+ */
+export async function loadMeetingRsvpSummaryPatches(req: Request, meetings: Meeting[], now: Date = new Date()): Promise<Map<string, MeetingRsvpSummaryPatch>> {
   const viewer = getEffectiveUsername(req);
   const organized = meetings.filter((meeting) => isMeetingInviteResponsesEnabled(meeting) && isMeetingHomeOrganizer(meeting, viewer));
   const rowsByMeeting = new Map<string, MeetingRsvpSummaryRow[]>();
@@ -43,7 +63,8 @@ export async function attachMeetingRsvpSummaries(req: Request, meetings: Meeting
     rows.push({ key: row.occurrenceId ?? '', onOccurrence: !!row.occurrence });
     rowsByMeeting.set(row.meeting.id, rows);
   }
-  if (rowsByMeeting.size === 0) return meetings;
+  const patches = new Map<string, MeetingRsvpSummaryPatch>();
+  if (rowsByMeeting.size === 0) return patches;
 
   const meetingsById = new Map(organized.map((meeting) => [meeting.id, meeting]));
   const summaries = await loadSummaries<MeetingRsvpSummaries>(
@@ -55,18 +76,15 @@ export async function attachMeetingRsvpSummaries(req: Request, meetings: Meeting
     (ids) => fetchRsvpSummaries(req, ids, meetingsById, rowsByMeeting)
   );
 
-  return meetings.map((meeting) => {
-    const byKey = summaries.get(meeting.id);
-    if (!byKey) return meeting;
-    const fallbackRow = rowsByMeeting.get(meeting.id)?.find((row) => !row.onOccurrence);
-    return {
-      ...meeting,
-      ...(fallbackRow && byKey[fallbackRow.key] && { rsvp_summary: byKey[fallbackRow.key] }),
-      occurrences: (meeting.occurrences ?? []).map((occurrence) =>
-        byKey[occurrence.occurrence_id] ? { ...occurrence, rsvp_summary: byKey[occurrence.occurrence_id] } : occurrence
-      ),
-    };
-  });
+  for (const [id, byKey] of summaries) {
+    const fallbackRow = rowsByMeeting.get(id)?.find((row) => !row.onOccurrence);
+    const occurrences: MeetingRsvpSummaries = {};
+    for (const occurrence of meetingsById.get(id)?.occurrences ?? []) {
+      if (byKey[occurrence.occurrence_id]) occurrences[occurrence.occurrence_id] = byKey[occurrence.occurrence_id];
+    }
+    patches.set(id, { ...(fallbackRow && byKey[fallbackRow.key] && { rsvp_summary: byKey[fallbackRow.key] }), occurrences });
+  }
+  return patches;
 }
 
 /**
@@ -173,11 +191,17 @@ async function fetchRsvpSummaries(
     ids.map((id) => {
       const roster = registrantsByMeeting.get(id) ?? [];
       const active = filterRsvpsToActiveRegistrants(rsvpsByMeeting.get(id) ?? [], roster);
-      const recurring = !!meetingsById.get(id)?.recurrence;
+      const meeting = meetingsById.get(id);
+      const recurring = !!meeting?.recurrence;
+      // A one-off meeting is judged against its own start, since its rows name no occurrence.
+      const oneOffDate = meeting && !recurring ? resolveRsvpFreshnessOccurrenceId(meeting) : undefined;
       const byKey: MeetingRsvpSummaries = {};
       for (const { key } of rowsByMeeting.get(id) ?? []) {
         // A series row without an occurrence id counts only answers for all dates, as the meeting page does.
-        byKey[key] = countMeetingRsvpSummary(attachRsvpsToRegistrants(roster, active, key || undefined, !key && recurring));
+        // Answers a schedule change made stale for the date are left out, as on the meeting page.
+        byKey[key] = countMeetingRsvpSummary(
+          attachRsvpsToRegistrants(roster, active, key || undefined, !key && recurring, meeting?.response_resets ?? [], oneOffDate)
+        );
       }
       return [id, byKey];
     })

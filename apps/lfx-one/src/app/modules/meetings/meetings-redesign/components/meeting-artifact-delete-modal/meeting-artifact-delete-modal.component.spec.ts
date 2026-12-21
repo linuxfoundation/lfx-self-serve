@@ -46,7 +46,7 @@ describe('MeetingArtifactDeleteModalComponent', () => {
     const fixture = await render({ pastMeetingId: 'pm-1', kind: 'transcript', summaryUid: null, onDeleted });
 
     expect(fixture.nativeElement.querySelector('[data-testid="meeting-artifact-delete-message"]').textContent.trim()).toBe(
-      "This deletes the transcript of this meeting for everyone. It's also removed everywhere else it appears in LFX, such as Documents. You can restore it from the same button for 30 days."
+      "This deletes the transcript of this meeting for everyone. It's also removed everywhere else it appears in LFX, such as Documents. You can restore it for 30 days."
     );
   });
 

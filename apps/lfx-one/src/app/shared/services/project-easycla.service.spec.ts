@@ -8,6 +8,7 @@ import { TestBed } from '@angular/core/testing';
 import { PROJECT_CLA_PERMISSION_CHECKS, PROJECT_LENS_CLA_M4_ENABLED_FLAG } from '@lfx-one/shared/constants';
 import { ProjectStage } from '@lfx-one/shared/enums';
 import type { ProjectClaAccess, ProjectClaPermissions } from '@lfx-one/shared/interfaces';
+import { concat, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FeatureFlagService } from './feature-flag.service';
@@ -150,6 +151,27 @@ describe('ProjectEasyclaService', () => {
     expect(http.expectOne('/api/projects/project%2F1%20a/easycla/gitlab/groups').request.method).toBe('GET');
   });
 
+  it("lists a CLA Group's Gerrit instances (#7435)", () => {
+    const service = setUp();
+    service.listGerritInstances('project/1 a', 'group/1').subscribe();
+
+    expect(http.expectOne('/api/projects/project%2F1%20a/easycla/cla-groups/group%2F1/gerrit/instances').request.method).toBe('GET');
+  });
+
+  it('unlinks a Gerrit instance by its id, counting it as in flight until it settles (#7435)', () => {
+    const service = setUp();
+    service.unlinkGerritInstance('project/1 a', 'group/1', 'gerrit/1 a').subscribe();
+    expect(service.gerritWriteInFlight()).toBe(true);
+    expect(service.gerritWriteRevision()).toBe(0);
+
+    const request = http.expectOne('/api/projects/project%2F1%20a/easycla/cla-groups/group%2F1/gerrit/instances/gerrit%2F1%20a');
+    expect(request.request.method).toBe('DELETE');
+    request.flush(null);
+    expect(service.gerritWriteInFlight()).toBe(false);
+    expect(service.gerritWriteRevision()).toBe(1);
+    expect(service.gitlabWriteRevision('project/1 a')).toBe(0);
+  });
+
   it('connects a GitLab group by its URL (#6712)', () => {
     const service = setUp();
     service.addGitlabGroup('project/1 a', 'https://gitlab.com/synthetic-group').subscribe();
@@ -157,6 +179,102 @@ describe('ProjectEasyclaService', () => {
     const request = http.expectOne('/api/projects/project%2F1%20a/easycla/gitlab/groups').request;
     expect(request.method).toBe('POST');
     expect(request.body).toEqual({ groupUrl: 'https://gitlab.com/synthetic-group' });
+  });
+
+  it('counts a GitLab write as in flight until it settles, then moves the write revision on (#7436)', () => {
+    const service = setUp();
+    expect(service.gitlabWriteInFlight('project/1 a')).toBe(false);
+
+    service.setGitlabRepositoriesEnforced('project/1 a', 'group-1', { gitlabIds: ['7'], enforced: true }).subscribe();
+    expect(service.gitlabWriteInFlight('project/1 a')).toBe(true);
+    expect(service.gitlabWriteRevision('project/1 a')).toBe(0);
+
+    http.expectOne('/api/projects/project%2F1%20a/easycla/cla-groups/group-1/gitlab/repositories').flush(null);
+    expect(service.gitlabWriteInFlight('project/1 a')).toBe(false);
+    expect(service.gitlabWriteRevision('project/1 a')).toBe(1);
+  });
+
+  it('counts GitLab writes per project, so one still in flight does not lock another project (#7604)', () => {
+    const service = setUp();
+
+    service.setGitlabRepositoriesEnforced('project-a', 'group-1', { gitlabIds: ['7'], enforced: true }).subscribe();
+    expect(service.gitlabWriteInFlight('project-a')).toBe(true);
+    expect(service.gitlabWriteInFlight('project-b')).toBe(false);
+
+    http.expectOne('/api/projects/project-a/easycla/cla-groups/group-1/gitlab/repositories').flush(null);
+    expect(service.gitlabWriteRevision('project-a')).toBe(1);
+    expect(service.gitlabWriteRevision('project-b')).toBe(0);
+  });
+
+  it.each([
+    [
+      'enforce',
+      (service: ProjectEasyclaService) =>
+        service.enforceGithubRepositories('project/1 a', 'group-1', { organizationName: 'synthetic-org', githubIds: ['101'] }),
+      '/api/projects/project%2F1%20a/easycla/cla-groups/group-1/github/repositories',
+    ],
+    [
+      'unenforce',
+      (service: ProjectEasyclaService) => service.unenforceGithubRepository('project/1 a', 'r-1'),
+      '/api/projects/project%2F1%20a/easycla/github/repositories/r-1',
+    ],
+    [
+      'settings',
+      (service: ProjectEasyclaService) =>
+        service.updateGithubOrganizationConfig('project/1 a', 'group-1', 'synthetic-org', { autoEnabled: true, branchProtectionEnabled: false }),
+      '/api/projects/project%2F1%20a/easycla/cla-groups/group-1/github/organizations/synthetic-org/config',
+    ],
+    [
+      'disassociate',
+      (service: ProjectEasyclaService) => service.disassociateGithubOrganization('project/1 a', 'synthetic-org'),
+      '/api/projects/project%2F1%20a/easycla/github/organizations/synthetic-org',
+    ],
+  ])('counts a GitHub %s as in flight for its project until it settles (#7604)', (_name, write, url) => {
+    const service = setUp();
+
+    write(service).subscribe();
+    expect(service.githubWriteInFlight('project/1 a')).toBe(true);
+    expect(service.githubWriteInFlight('project-b')).toBe(false);
+    expect(service.githubWriteRevision('project/1 a')).toBe(0);
+
+    http.expectOne(url).flush(null);
+    expect(service.githubWriteInFlight('project/1 a')).toBe(false);
+    expect(service.githubWriteRevision('project/1 a')).toBe(1);
+    expect(service.gitlabWriteRevision('project/1 a')).toBe(0);
+  });
+
+  it('counts a sequence of GitHub writes as one, moving the revision on once after the last (#7604)', () => {
+    const service = setUp();
+    const first = new Subject<void>();
+    const second = new Subject<void>();
+
+    service.trackGithubWrites('project-a', concat(service.trackGithubWrites('project-a', first), service.trackGithubWrites('project-a', second))).subscribe();
+    first.complete();
+    expect(service.githubWriteInFlight('project-a')).toBe(true);
+    expect(service.githubWriteRevision('project-a')).toBe(0);
+
+    second.complete();
+    expect(service.githubWriteInFlight('project-a')).toBe(false);
+    expect(service.githubWriteRevision('project-a')).toBe(1);
+  });
+
+  it('settles a GitHub write that fails, so the tab unlocks and reloads (#7604)', () => {
+    const service = setUp();
+
+    service.disassociateGithubOrganization('project-a', 'synthetic-org').subscribe({ error: () => undefined });
+    http.expectOne('/api/projects/project-a/easycla/github/organizations/synthetic-org').flush(null, { status: 409, statusText: 'Conflict' });
+
+    expect(service.githubWriteInFlight('project-a')).toBe(false);
+    expect(service.githubWriteRevision('project-a')).toBe(1);
+  });
+
+  it('disassociates a GitLab group by its full path (#7436)', () => {
+    const service = setUp();
+    service.disassociateGitlabGroup('project/1 a', 'synthetic-group/sub').subscribe();
+
+    const request = http.expectOne((candidate) => candidate.url === '/api/projects/project%2F1%20a/easycla/gitlab/groups').request;
+    expect(request.method).toBe('DELETE');
+    expect(request.params.get('fullPath')).toBe('synthetic-group/sub');
   });
 
   it.each([

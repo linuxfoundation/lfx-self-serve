@@ -7,13 +7,24 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Request } from 'express';
 
-const { gatewayFetch, isImpersonating, getProjectSfidByUid, isLfStaff, canConnectGitlabGroups, gitlabGroupPermissions } = vi.hoisted(() => ({
+const {
+  gatewayFetch,
+  isImpersonating,
+  getProjectSfidByUid,
+  isLfStaff,
+  canConnectGitlabGroups,
+  gitlabGroupPermissions,
+  gerritInstancePermissions,
+  hasGitlabPermission,
+} = vi.hoisted(() => ({
   gatewayFetch: vi.fn(),
   isImpersonating: vi.fn(),
   getProjectSfidByUid: vi.fn(),
   isLfStaff: vi.fn(),
   canConnectGitlabGroups: vi.fn(),
   gitlabGroupPermissions: vi.fn(),
+  gerritInstancePermissions: vi.fn(),
+  hasGitlabPermission: vi.fn(),
 }));
 
 vi.mock('../helpers/gateway-fetch.helper', () => ({ gatewayFetch }));
@@ -29,13 +40,15 @@ vi.mock('./project-cla-access.service', () => ({
     public isLfStaff = isLfStaff;
     public canConnectGitlabGroups = canConnectGitlabGroups;
     public gitlabGroupPermissions = gitlabGroupPermissions;
+    public gerritInstancePermissions = gerritInstancePermissions;
+    public hasGitlabPermission = hasGitlabPermission;
   },
 }));
 vi.mock('./logger.service', () => ({
   logger: { info: vi.fn(), warning: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
-import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_ERROR_MESSAGES, PROJECT_GITLAB_GROUP_COPY } from '@lfx-one/shared/constants';
+import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_ERROR_MESSAGES, PROJECT_GERRIT_INSTANCE_COPY, PROJECT_GITLAB_GROUP_COPY } from '@lfx-one/shared/constants';
 
 import { MicroserviceError } from '../errors';
 import type { EasyClaGroupSummary } from '../types/cla.types';
@@ -85,6 +98,8 @@ describe('ProjectClaService', () => {
     isLfStaff.mockResolvedValue(false);
     canConnectGitlabGroups.mockResolvedValue(true);
     gitlabGroupPermissions.mockResolvedValue({ view: true, create: true });
+    gerritInstancePermissions.mockResolvedValue({ view: true, remove: true });
+    hasGitlabPermission.mockResolvedValue(true);
     service = new ProjectClaService();
   });
 
@@ -695,10 +710,16 @@ describe('ProjectClaService', () => {
             installed: true,
             connectionStatus: 'connected',
             autoEnabled: true,
+            autoEnabledClaGroupId: '',
+            autoEnabledClaGroupName: '',
             branchProtectionEnabled: true,
             repositoryCount: 2,
             ownedByProject: true,
             installUrl: INSTALL_URL,
+            repositories: [
+              { gitlabId: '', name: 'one', url: '', enforced: false, reachable: true, ownership: 'available', claGroupId: null },
+              { gitlabId: '', name: 'two', url: '', enforced: false, reachable: true, ownership: 'available', claGroupId: null },
+            ],
           },
           {
             groupId: 0,
@@ -707,10 +728,13 @@ describe('ProjectClaService', () => {
             installed: false,
             connectionStatus: 'no_connection',
             autoEnabled: false,
+            autoEnabledClaGroupId: '',
+            autoEnabledClaGroupName: '',
             branchProtectionEnabled: false,
             repositoryCount: 0,
             ownedByProject: false,
             installUrl: null,
+            repositories: [],
           },
         ]);
       });
@@ -831,6 +855,201 @@ describe('ProjectClaService', () => {
       });
     });
 
+    describe('setGitlabRepositoriesEnforced', () => {
+      const REPOSITORIES_URL = `https://gw.example.org/cla-service/v4/project/${PROJECT_SFID}/gitlab/repositories`;
+      const OTHER_PROJECT_SFID = 'a0900000000OtherAAA';
+      const OTHER_GROUP = '00000000-0000-4000-8000-0000000000c2';
+      const puts = (): unknown[][] => gatewayFetch.mock.calls.filter(([, , options]) => options.method === 'PUT');
+
+      function listWith(repositories: Record<string, unknown>[], projectSfid = PROJECT_SFID): void {
+        gatewayFetch.mockImplementation(async (_req: unknown, _url: string, options: { method?: string }) =>
+          options.method === 'PUT' ? null : { list: [{ project_sfid: projectSfid, organization_full_path: 'synthetic-group', repositories }] }
+        );
+      }
+
+      it('enrolls a free repository of this project into this CLA Group by its GitLab id', async () => {
+        listWith([{ repository_name: 'free', repository_gitlab_id: 7, enabled: false }]);
+
+        await service.setGitlabRepositoriesEnforced(req(), PROJECT_SFID, CLA_GROUP_ID, ['7'], true);
+
+        expect(puts()).toHaveLength(1);
+        const [, url, options] = puts()[0] as [unknown, string, { body: unknown }];
+        expect(url).toBe(REPOSITORIES_URL);
+        expect(options.body).toEqual({ cla_group_id: CLA_GROUP_ID, enroll: [7] });
+      });
+
+      it('unenrolls a repository this project enforces for this CLA Group', async () => {
+        listWith([{ repository_name: 'mine', repository_gitlab_id: 8, enabled: true, project_id: PROJECT_SFID, cla_group_id: CLA_GROUP_ID }]);
+
+        await service.setGitlabRepositoriesEnforced(req(), PROJECT_SFID, CLA_GROUP_ID, ['8'], false);
+
+        expect((puts()[0] as [unknown, string, { body: unknown }])[2].body).toEqual({ cla_group_id: CLA_GROUP_ID, unenroll: [8] });
+      });
+
+      it('refuses a repository owned by another project without writing to EasyCLA', async () => {
+        listWith([{ repository_name: 'theirs', repository_gitlab_id: 9, enabled: true, project_id: OTHER_PROJECT_SFID }]);
+
+        await expect(service.setGitlabRepositoriesEnforced(req(), PROJECT_SFID, CLA_GROUP_ID, ['9'], false)).rejects.toMatchObject({
+          statusCode: 409,
+          code: PROJECT_CLA_ERROR_CODES.rejected,
+        });
+        expect(puts()).toHaveLength(0);
+      });
+
+      it('refuses a repository enforced by another CLA Group of this project', async () => {
+        listWith([{ repository_name: 'grouped', repository_gitlab_id: 10, enabled: true, project_id: PROJECT_SFID, cla_group_id: OTHER_GROUP }]);
+
+        await expect(service.setGitlabRepositoriesEnforced(req(), PROJECT_SFID, CLA_GROUP_ID, ['10'], false)).rejects.toMatchObject({ statusCode: 409 });
+        expect(puts()).toHaveLength(0);
+      });
+
+      it('answers 404 for a repository that is only listed under a sibling project’s group', async () => {
+        listWith([{ repository_name: 'sibling', repository_gitlab_id: 11, enabled: false }], OTHER_PROJECT_SFID);
+
+        await expect(service.setGitlabRepositoriesEnforced(req(), PROJECT_SFID, CLA_GROUP_ID, ['11'], true)).rejects.toMatchObject({ statusCode: 404 });
+        expect(puts()).toHaveLength(0);
+      });
+
+      it('answers 403 without asking EasyCLA when ACS does not allow updating GitLab repositories', async () => {
+        hasGitlabPermission.mockResolvedValue(false);
+
+        await expect(service.setGitlabRepositoriesEnforced(req(), PROJECT_SFID, CLA_GROUP_ID, ['7'], true)).rejects.toMatchObject({
+          statusCode: 403,
+          code: PROJECT_CLA_ERROR_CODES.forbidden,
+        });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      });
+
+      it('skips the write when every repository is already in the requested state', async () => {
+        listWith([{ repository_name: 'mine', repository_gitlab_id: 8, enabled: true, project_id: PROJECT_SFID, cla_group_id: CLA_GROUP_ID }]);
+
+        await service.setGitlabRepositoriesEnforced(req(), PROJECT_SFID, CLA_GROUP_ID, ['8'], true);
+
+        expect(puts()).toHaveLength(0);
+      });
+    });
+
+    describe('updateGitlabGroupConfig and disassociateGitlabGroup', () => {
+      const GITLAB_URL = `https://gw.example.org/cla-service/v4/project/${PROJECT_SFID}/gitlab`;
+      const OTHER_GROUP = '00000000-0000-4000-8000-0000000000c2';
+      const writes = (): [unknown, string, { method: string; body?: unknown }][] =>
+        gatewayFetch.mock.calls.filter(([, , options]) => options.method === 'PUT' || options.method === 'DELETE') as [
+          unknown,
+          string,
+          { method: string; body?: unknown },
+        ][];
+
+      function listWith(org: Record<string, unknown>): void {
+        gatewayFetch.mockImplementation(async (_req: unknown, _url: string, options: { method?: string }) =>
+          options.method
+            ? null
+            : { list: [{ project_sfid: PROJECT_SFID, organization_full_path: 'synthetic-group/sub', organization_external_id: 101, ...org }] }
+        );
+      }
+
+      it('saves settings through the group config endpoint, pointing auto-enable at this CLA Group', async () => {
+        listWith({ auto_enabled: false });
+
+        await service.updateGitlabGroupConfig(req(), PROJECT_SFID, CLA_GROUP_ID, 101, { autoEnabled: true, branchProtectionEnabled: true });
+
+        expect(writes()).toHaveLength(1);
+        const [, url, options] = writes()[0];
+        expect(url).toBe(`${GITLAB_URL}/group/101/config`);
+        expect(options.method).toBe('PUT');
+        expect(options.body).toEqual({ auto_enabled: true, auto_enabled_cla_group_id: CLA_GROUP_ID, branch_protection_enabled: true });
+        expect(gatewayFetch.mock.calls.some(([, , opts]) => opts.method === 'POST')).toBe(false);
+      });
+
+      it('keeps the CLA Group auto-enable already points at when only branch protection changes', async () => {
+        listWith({ auto_enabled: true, auto_enable_cla_group_id: OTHER_GROUP });
+
+        await service.updateGitlabGroupConfig(req(), PROJECT_SFID, CLA_GROUP_ID, 101, { autoEnabled: true, branchProtectionEnabled: true });
+
+        expect(writes()[0][2].body).toEqual({ auto_enabled: true, auto_enabled_cla_group_id: OTHER_GROUP, branch_protection_enabled: true });
+      });
+
+      it('answers 404 without writing for a group owned by another project', async () => {
+        listWith({ project_sfid: 'a0900000000OtherAAA' });
+
+        await expect(
+          service.updateGitlabGroupConfig(req(), PROJECT_SFID, CLA_GROUP_ID, 101, { autoEnabled: false, branchProtectionEnabled: true })
+        ).rejects.toMatchObject({ statusCode: 404 });
+        await expect(service.disassociateGitlabGroup(req(), PROJECT_SFID, 'synthetic-group/sub')).rejects.toMatchObject({ statusCode: 404 });
+        expect(writes()).toHaveLength(0);
+      });
+
+      it('answers 403 without asking EasyCLA when ACS does not allow configuring or removing GitLab groups', async () => {
+        hasGitlabPermission.mockResolvedValue(false);
+
+        await expect(
+          service.updateGitlabGroupConfig(req(), PROJECT_SFID, CLA_GROUP_ID, 101, { autoEnabled: false, branchProtectionEnabled: false })
+        ).rejects.toMatchObject({ statusCode: 403, code: PROJECT_CLA_ERROR_CODES.forbidden });
+        await expect(service.disassociateGitlabGroup(req(), PROJECT_SFID, 'synthetic-group/sub')).rejects.toMatchObject({ statusCode: 403 });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      });
+
+      it('disassociates a group with no enforced repositories by its full path', async () => {
+        listWith({ repositories: [{ repository_name: 'free', repository_gitlab_id: 7, enabled: false }] });
+
+        await service.disassociateGitlabGroup(req(), PROJECT_SFID, 'synthetic-group/sub');
+
+        const [, url, options] = writes()[0];
+        expect(url).toBe(`${GITLAB_URL}/organization?organization_full_path=synthetic-group%2Fsub`);
+        expect(options.method).toBe('DELETE');
+      });
+
+      it('disassociates a group that is not authorized yet and has no GitLab id', async () => {
+        listWith({ organization_external_id: 0, connection_status: 'no_connection' });
+
+        await service.disassociateGitlabGroup(req(), PROJECT_SFID, 'synthetic-group/sub');
+
+        expect(writes()).toHaveLength(1);
+        expect(writes()[0][1]).toBe(`${GITLAB_URL}/organization?organization_full_path=synthetic-group%2Fsub`);
+      });
+
+      it.each([
+        ['another path', 'synthetic-group'],
+        ['a path that differs in case', 'Synthetic-Group/Sub'],
+      ])('answers 404 without writing for %s', async (_, fullPath) => {
+        listWith({});
+
+        await expect(service.disassociateGitlabGroup(req(), PROJECT_SFID, fullPath)).rejects.toMatchObject({ statusCode: 404 });
+        expect(writes()).toHaveLength(0);
+      });
+
+      it('asks to unenforce first when EasyCLA refuses because repositories under the path are still enabled', async () => {
+        gatewayFetch.mockImplementation(async (_req: unknown, _url: string, options: { method?: string }) => {
+          if (options.method === 'DELETE') {
+            throw upstreamError(
+              400,
+              JSON.stringify({
+                message:
+                  'EasyCLA - 400 Bad Request - problem deleting Gitlab Group - error: the following repositories are still enabled under the GitLab Group/Organization: synthetic-group/sub - synthetic-group/sub/repo',
+              })
+            );
+          }
+          return { list: [{ project_sfid: PROJECT_SFID, organization_full_path: 'synthetic-group/sub', organization_external_id: 101 }] };
+        });
+
+        await expect(service.disassociateGitlabGroup(req(), PROJECT_SFID, 'synthetic-group/sub')).rejects.toMatchObject({
+          statusCode: 409,
+          code: PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories,
+          clientMessage: PROJECT_GITLAB_GROUP_COPY.disassociateBlocked,
+        });
+      });
+
+      it('refuses to disassociate while any repository is enforced', async () => {
+        listWith({ repositories: [{ repository_name: 'mine', repository_gitlab_id: 8, enabled: true, project_id: PROJECT_SFID, cla_group_id: CLA_GROUP_ID }] });
+
+        await expect(service.disassociateGitlabGroup(req(), PROJECT_SFID, 'synthetic-group/sub')).rejects.toMatchObject({
+          statusCode: 409,
+          code: PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories,
+          clientMessage: PROJECT_GITLAB_GROUP_COPY.disassociateBlocked,
+        });
+        expect(writes()).toHaveLength(0);
+      });
+    });
+
     describe('addGitlabGroup', () => {
       const posts = (): unknown[][] => gatewayFetch.mock.calls.filter(([, , options]) => options.method === 'POST');
 
@@ -946,6 +1165,171 @@ describe('ProjectClaService', () => {
         await expect(service.addGitlabGroup(req(), PROJECT_SFID, 'synthetic-group')).rejects.toMatchObject({
           statusCode: 504,
           code: PROJECT_CLA_ERROR_CODES.unavailable,
+        });
+      });
+    });
+  });
+
+  describe('Gerrit instances (#7435)', () => {
+    const GERRIT_ID = '00000000-0000-4000-8000-0000000000e1';
+    const GERRITS_URL = `https://gw.example.org/cla-service/v4/cla-group/${CLA_GROUP_ID}/project/${PROJECT_SFID}/gerrits`;
+    const GERRIT = {
+      gerritId: GERRIT_ID,
+      gerritName: 'Synthetic Gerrit',
+      gerritUrl: 'https://gerrit.example.org',
+      projectSFID: PROJECT_SFID,
+      projectId: CLA_GROUP_ID,
+      'gerrit-repo-list': {
+        repos: [{ name: 'synthetic/core', claEnabled: true, connected: true }, { name: 'synthetic/docs', claEnabled: false }, { name: '' }],
+      },
+    };
+
+    describe('listGerritInstances', () => {
+      it("maps the CLA Group's instances and their repositories, reading with the user's own token", async () => {
+        gatewayFetch.mockResolvedValue({
+          list: [GERRIT, { gerritId: 'other-gerrit', gerritName: 'Other Gerrit', gerritUrl: 'http://gerrit.example.org', projectSFID: 'a0900000000OtherAA' }],
+        });
+
+        const instances = await service.listGerritInstances(req(), PROJECT_SFID, CLA_GROUP_ID);
+
+        expect(gerritInstancePermissions).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID);
+        expect(gatewayFetch).toHaveBeenCalledWith(
+          expect.anything(),
+          GERRITS_URL,
+          expect.objectContaining({ bypassCache: true, redactResponseBodyFromLogs: true, bearerToken: undefined })
+        );
+        expect(instances).toEqual([
+          {
+            gerritId: GERRIT_ID,
+            name: 'Synthetic Gerrit',
+            url: 'https://gerrit.example.org',
+            ownedByProject: true,
+            repositoriesReadable: true,
+            repositories: [
+              { name: 'synthetic/core', claEnabled: true },
+              { name: 'synthetic/docs', claEnabled: false },
+            ],
+          },
+          { gerritId: 'other-gerrit', name: 'Other Gerrit', url: '', ownedByProject: false, repositoriesReadable: false, repositories: [] },
+        ]);
+      });
+
+      it('reads a mistyped name or CLA flag as absent, and skips an instance with no name', async () => {
+        gatewayFetch.mockResolvedValue({
+          list: [
+            { ...GERRIT, 'gerrit-repo-list': { repos: [{ name: 'synthetic/core', claEnabled: 'true' }] } },
+            { gerritId: 'nameless-gerrit', gerritName: 42, projectSFID: PROJECT_SFID },
+            { gerritId: 'blank-gerrit', gerritName: '  ', projectSFID: PROJECT_SFID },
+          ],
+        });
+
+        const instances = await service.listGerritInstances(req(), PROJECT_SFID, CLA_GROUP_ID);
+
+        expect(instances.map((instance) => instance.gerritId)).toEqual([GERRIT_ID]);
+        expect(instances[0].repositories).toEqual([{ name: 'synthetic/core', claEnabled: false }]);
+      });
+
+      it('tells a host EasyCLA could not read apart from a host with no repositories', async () => {
+        gatewayFetch.mockResolvedValue({
+          list: [
+            { ...GERRIT, 'gerrit-repo-list': { repos: [] } },
+            { ...GERRIT, gerritId: 'unread-gerrit', 'gerrit-repo-list': undefined },
+          ],
+        });
+
+        const instances = await service.listGerritInstances(req(), PROJECT_SFID, CLA_GROUP_ID);
+
+        expect(instances.map((instance) => [instance.gerritId, instance.repositoriesReadable, instance.repositories.length])).toEqual([
+          [GERRIT_ID, true, 0],
+          ['unread-gerrit', false, 0],
+        ]);
+      });
+
+      it("reads with the impersonated user's token while impersonating", async () => {
+        isImpersonating.mockReturnValue(true);
+        gatewayFetch.mockResolvedValue({ list: [] });
+
+        await service.listGerritInstances(req(), PROJECT_SFID, CLA_GROUP_ID);
+
+        expect(gatewayFetch).toHaveBeenCalledWith(expect.anything(), GERRITS_URL, expect.objectContaining({ bearerToken: 'v2-token' }));
+      });
+
+      it('treats an omitted list as no instances', async () => {
+        gatewayFetch.mockResolvedValue({});
+
+        await expect(service.listGerritInstances(req(), PROJECT_SFID, CLA_GROUP_ID)).resolves.toEqual([]);
+      });
+
+      it('answers 403, without asking EasyCLA, when ACS does not let the caller view Gerrit instances', async () => {
+        gerritInstancePermissions.mockResolvedValue({ view: false, remove: true });
+
+        await expect(service.listGerritInstances(req(), PROJECT_SFID, CLA_GROUP_ID)).rejects.toMatchObject({
+          statusCode: 403,
+          code: PROJECT_CLA_ERROR_CODES.forbidden,
+        });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      });
+
+      it('answers unavailable, not forbidden, when ACS cannot be read', async () => {
+        gerritInstancePermissions.mockRejectedValue(
+          new MicroserviceError('down', 502, PROJECT_CLA_ERROR_CODES.unavailable, { clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable })
+        );
+
+        await expect(service.listGerritInstances(req(), PROJECT_SFID, CLA_GROUP_ID)).rejects.toMatchObject({
+          statusCode: 502,
+          code: PROJECT_CLA_ERROR_CODES.unavailable,
+        });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      });
+
+      it('answers 502 for a malformed upstream list', async () => {
+        gatewayFetch.mockResolvedValue({ list: [{ gerritName: 'No id' }] });
+
+        await expect(service.listGerritInstances(req(), PROJECT_SFID, CLA_GROUP_ID)).rejects.toMatchObject({
+          statusCode: 502,
+          code: PROJECT_CLA_ERROR_CODES.unavailable,
+        });
+      });
+
+      it("replaces EasyCLA's rejection text with fixed copy", async () => {
+        gatewayFetch.mockRejectedValue(upstreamError(400, JSON.stringify({ Message: 'provided CLA Group and project a0900000000OtherAA are not associated' })));
+
+        await expect(service.listGerritInstances(req(), PROJECT_SFID, CLA_GROUP_ID)).rejects.toMatchObject({
+          code: PROJECT_CLA_ERROR_CODES.rejected,
+          clientMessage: PROJECT_GERRIT_INSTANCE_COPY.loadFailed,
+        });
+      });
+    });
+
+    describe('unlinkGerritInstance', () => {
+      it('deletes the instance under the CLA Group and project', async () => {
+        gatewayFetch.mockResolvedValue(null);
+
+        await service.unlinkGerritInstance(req(), PROJECT_SFID, CLA_GROUP_ID, GERRIT_ID);
+
+        expect(gatewayFetch).toHaveBeenCalledWith(
+          expect.anything(),
+          `${GERRITS_URL}/${GERRIT_ID}`,
+          expect.objectContaining({ method: 'DELETE', acceptEmptyBody: true, redactResponseBodyFromLogs: true })
+        );
+      });
+
+      it('answers 403, without asking EasyCLA, when ACS does not let the caller remove Gerrit instances', async () => {
+        gerritInstancePermissions.mockResolvedValue({ view: true, remove: false });
+
+        await expect(service.unlinkGerritInstance(req(), PROJECT_SFID, CLA_GROUP_ID, GERRIT_ID)).rejects.toMatchObject({
+          statusCode: 403,
+          code: PROJECT_CLA_ERROR_CODES.forbidden,
+        });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      });
+
+      it("replaces EasyCLA's rejection text with fixed copy", async () => {
+        gatewayFetch.mockRejectedValue(upstreamError(400, JSON.stringify({ Message: 'projectSFID a0900000000OtherAA does not match' })));
+
+        await expect(service.unlinkGerritInstance(req(), PROJECT_SFID, CLA_GROUP_ID, GERRIT_ID)).rejects.toMatchObject({
+          code: PROJECT_CLA_ERROR_CODES.rejected,
+          clientMessage: PROJECT_GERRIT_INSTANCE_COPY.unlinkFailed,
         });
       });
     });

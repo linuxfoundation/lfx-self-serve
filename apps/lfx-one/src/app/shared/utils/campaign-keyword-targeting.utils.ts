@@ -3,6 +3,7 @@
 
 import { HttpErrorResponse } from '@angular/common/http';
 import {
+  IMPERSONATION_READ_ONLY_ERROR_CODE,
   KEYWORD_LEVER_DEFINITE_FAILURE_STATUSES,
   KEYWORD_TARGETING_READ_ERROR_MESSAGES,
   KEYWORD_TARGETING_REMOVAL_ERROR_DETAILS,
@@ -122,6 +123,8 @@ export function classifyKeywordTargetingRemovalFailure(error: unknown, platform:
     message = platform === 'reddit-ads' ? messages.refusedReddit : messages.refused;
   } else if (status === 404) {
     message = messages.notFound;
+  } else if ((body as { code: string }).code === IMPERSONATION_READ_ONLY_ERROR_CODE) {
+    message = messages.impersonating;
   }
   return { state: 'failed', message };
 }

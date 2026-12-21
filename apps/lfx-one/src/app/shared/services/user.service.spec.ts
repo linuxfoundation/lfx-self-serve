@@ -555,6 +555,82 @@ describe('UserService', () => {
     });
   });
 
+  describe('refresh of feeds nobody reads', () => {
+    const requests = (url: string): string[] =>
+      httpGet.mock.calls
+        .filter(([called]) => called === url)
+        .map(([, options]) => (options as { params?: Record<string, string> })?.params?.['include'] ?? 'plain');
+
+    beforeEach(() =>
+      httpGet.mockImplementation((url: string, options?: { params?: Record<string, string> }) =>
+        String(url).startsWith('/api/user/') ? of([{ id: options?.params?.['include'] ?? 'plain' }]) : of({ profile: {} })
+      )
+    );
+
+    it('sends one meetings request per refresh after a dashboard left its plain feed behind, and refetches that feed on its next read', () => {
+      service.getUserMeetings().subscribe().unsubscribe();
+      const meetingsHome = service.getUserMeetings({ includeAttendance: true }).subscribe();
+      httpGet.mockClear();
+
+      service.refreshUserMeetings();
+      expect(requests('/api/user/meetings')).toEqual(['attendance']);
+
+      let rows: Meeting[] = [];
+      service.getUserMeetings().subscribe((meetings) => (rows = meetings));
+      expect(requests('/api/user/meetings')).toEqual(['attendance', 'plain']);
+      expect(rows).toEqual([{ id: 'plain' }]);
+      meetingsHome.unsubscribe();
+    });
+
+    it('keeps refreshing a feed that is still read, and replays an unread one that no refresh touched', () => {
+      const dashboard = service.getUserMeetings().subscribe();
+      service.getUserMeetings({ includeAttendance: true }).subscribe().unsubscribe();
+      httpGet.mockClear();
+
+      service.refreshUserMeetings();
+      expect(requests('/api/user/meetings')).toEqual(['plain']);
+      dashboard.unsubscribe();
+
+      httpGet.mockClear();
+      service.getUserMeetings().subscribe().unsubscribe();
+      expect(requests('/api/user/meetings')).toEqual([]);
+    });
+
+    it('refreshes only the past feeds still read', () => {
+      service.getUserPastMeetings().subscribe().unsubscribe();
+      service.getUserLatestPastMeetings().subscribe().unsubscribe();
+      const meetingsHome = service.getUserPastMeetings({ includeArtifactsAndAttendance: true }).subscribe();
+      httpGet.mockClear();
+
+      service.refreshUserPastMeetings();
+      expect(requests('/api/user/past-meetings')).toEqual(['artifacts,attendance']);
+      expect(requests('/api/user/latest-past-meetings')).toEqual([]);
+      meetingsHome.unsubscribe();
+    });
+
+    it('fetches the unread past feeds again on their next read once marked stale, and leaves a read one alone', () => {
+      service.getUserPastMeetings().subscribe().unsubscribe();
+      service.getUserLatestPastMeetings().subscribe().unsubscribe();
+      const meetingsHome = service.getUserPastMeetings({ includeArtifactsAndAttendance: true }).subscribe();
+      httpGet.mockClear();
+
+      service.markUserPastMeetingsStale();
+      expect(httpGet).not.toHaveBeenCalled();
+      service.getUserLatestPastMeetings().subscribe().unsubscribe();
+      service.getUserPastMeetings().subscribe().unsubscribe();
+      service.getUserPastMeetings({ includeArtifactsAndAttendance: true }).subscribe().unsubscribe();
+      expect(requests('/api/user/latest-past-meetings')).toEqual(['plain']);
+      expect(requests('/api/user/past-meetings')).toEqual(['plain']);
+      meetingsHome.unsubscribe();
+    });
+
+    it('reads the latest past meetings with artifacts and attendance fresh on every call', () => {
+      service.getUserLatestPastMeetingsWithDetails().subscribe();
+      service.getUserLatestPastMeetingsWithDetails().subscribe();
+      expect(requests('/api/user/latest-past-meetings')).toEqual(['artifacts,attendance', 'artifacts,attendance']);
+    });
+  });
+
   it('refetches a primed personal feed on return after an inactive-lens response without fetching while inactive', () => {
     const pending = { id: 'synthetic-meeting', is_invite_responses_enabled: true, my_rsvp: null } as Meeting;
     const accepted = { ...pending, my_rsvp: { response_type: 'accepted', scope: 'all' } } as Meeting;
@@ -715,6 +791,53 @@ describe('UserService', () => {
       expect(rows[0].my_rsvp?.response_type).toBe('accepted');
       expect(indexed.my_rsvp).toBe(myRsvp);
       returning.unsubscribe();
+    });
+
+    describe('after a schedule change asked guests to answer again', () => {
+      const start = '2099-01-01T10:00:00Z';
+      const reset = { from_occurrence_id: String(Date.parse(start)), reset_at: '2026-10-13T00:00:00Z', ics_sequence: 5 };
+
+      it.each([
+        ['made before the change', 4, null],
+        ['made after the change', 5, 'accepted'],
+      ])('restores a retained answer %s only when it still applies', (_name, sequence, expected) => {
+        indexed = { ...indexed, start_time: start, response_resets: [reset] };
+        service.recordConfirmedMeetingRsvp(response({ ics_sequence: sequence }));
+        let rows: Meeting[] = [];
+        const subscription = service.getUserMeetings().subscribe((meetings) => (rows = meetings));
+
+        expect(rows[0].my_rsvp?.response_type ?? null).toBe(expected);
+        subscription.unsubscribe();
+      });
+
+      it('does not let an answer for another date stand in for a date that only has a stale answer', () => {
+        const nextDate = '2099-01-08T10:00:00Z';
+        indexed = {
+          ...indexed,
+          start_time: start,
+          recurrence: { type: 2, repeat_interval: 1 },
+          occurrences: [
+            { occurrence_id: String(Date.parse(start) / 1000), start_time: start, duration: 60 },
+            { occurrence_id: String(Date.parse(nextDate) / 1000), start_time: nextDate, duration: 60 },
+          ],
+          response_resets: [{ ...reset, single_occurrence: true }],
+        } as Meeting;
+        service.recordConfirmedMeetingRsvp(response({ id: 'synthetic-stale', response_type: 'declined', ics_sequence: 4 }));
+        service.recordConfirmedMeetingRsvp(
+          response({
+            id: 'synthetic-elsewhere',
+            response_type: 'accepted',
+            scope: 'single',
+            occurrence_id: String(Date.parse('2099-01-08T10:00:00Z')),
+            ics_sequence: 5,
+          })
+        );
+        let rows: Meeting[] = [];
+        const subscription = service.getUserMeetings().subscribe((meetings) => (rows = meetings));
+
+        expect(rows[0].my_rsvp).toBeNull();
+        subscription.unsubscribe();
+      });
     });
 
     it.each([{ registrantIds: [] }, { registrantIds: ['synthetic-new-registration'] }])(

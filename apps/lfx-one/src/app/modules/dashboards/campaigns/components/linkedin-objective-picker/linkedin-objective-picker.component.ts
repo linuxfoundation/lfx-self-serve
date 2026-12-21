@@ -15,6 +15,7 @@ import {
   linkedInConversionsFailure,
   linkedInConversionsMessage,
   linkedInConversionsOwnerRefusal,
+  linkedInEngagementChosen,
   linkedInObjectiveChoice,
   linkedInObjectiveDraftWithConversions,
   linkedInObjectiveDraftWithTargetCost,
@@ -67,6 +68,16 @@ export class LinkedInObjectivePickerComponent {
    * website visits or conversions objective, so those are not offered (a held one stays on screen so it can be changed).
    */
   public readonly documentChosen = input<boolean>(false);
+  /**
+   * `linkedInEngagementEnabled` is an explicit yes (campaign-service#836): offers the Engagement objective. Off, a held
+   * Engagement choice stays on screen so it can be set back.
+   */
+  public readonly engagementAvailable = input<boolean>(false);
+  /**
+   * Whether the ad format chosen takes Engagement (`linkedInEngagementOffered`): image, video and carousel, not a document
+   * (already an engagement ad), Text Ads or a boost. A held Engagement choice stays on screen so it can be changed.
+   */
+  public readonly engagementOffered = input<boolean>(false);
   /** `linkedInTargetCostOffered`: the capability is on and LinkedIn bidding is automatic. Off, the field is hidden and not sent. */
   public readonly targetCostOffered = input<boolean>(false);
   public readonly draft = model.required<LinkedInObjectiveDraft>();
@@ -94,7 +105,17 @@ export class LinkedInObjectivePickerComponent {
   /** Why the rules picked cannot go with this create: they were picked for another owner (the tab holds Create on it). */
   protected readonly ownerRefusal = computed(() => linkedInConversionsOwnerRefusal(this.draft(), this.owner()));
   /** The objective select, shown while offered and while a withdrawn choice is held. */
-  protected readonly objectiveShown = computed(() => linkedInObjectiveShown(this.draft(), this.available() || this.leadGenAvailable()));
+  protected readonly objectiveShown = computed(() =>
+    linkedInObjectiveShown(this.draft(), this.available() || this.leadGenAvailable() || (this.engagementAvailable() && this.engagementOffered()))
+  );
+  /** The objective select's hint: what the default is for this format, or what Engagement is while it is chosen. */
+  protected readonly objectiveHint = computed(() => {
+    if (linkedInEngagementChosen(this.draft()))
+      return 'Engagement campaigns optimize for clicks and social actions, with automatic bidding and no target cost.';
+    return this.documentChosen()
+      ? 'A document ad is an engagement ad by default, or a lead generation ad that opens a form.'
+      : 'By default, automatic bidding optimizes for website visits and manual bidding for website conversions.';
+  });
   /** Why the typed target cost cannot be sent (the tab holds Create on the same rule), or `null`. */
   protected readonly targetCostError = computed(() => linkedInTargetCostInputError(this.draft().targetCost, this.targetCostOffered()));
 

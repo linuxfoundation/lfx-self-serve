@@ -23,6 +23,8 @@ export interface Account {
   logoUrl?: string | null;
   /** Highest active corporate membership tier display name (e.g. "Platinum Membership"). NULL/empty → no badge. */
   membershipTier?: string | null;
+  /** Whether the company is an LF member, from the org item, the canonical record or the account-context row. Undefined until one of them answers. */
+  isMember?: boolean;
   /** Org account id (18-char SFID) from member-service — the primary org identifier (spec 002). Persisted in the `lfx-selected-account` cookie and sent to every `/api/orgs/:orgUid/lens/*` route. NULL only for not-yet-resolved persona seeds on a fresh load; the canonical fetch hydrates display fields once it is present. */
   uid?: string | null;
   /** Parent org account id (SFID); NULL for top-level orgs. Populated from canonical record fetch. */

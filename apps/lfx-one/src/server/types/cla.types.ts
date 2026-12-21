@@ -824,6 +824,8 @@ export interface EasyClaProjectGitlabOrganization {
   organization_name?: string;
   connection_status?: string;
   auto_enabled?: boolean;
+  auto_enable_cla_group_id?: string;
+  auto_enabled_cla_group_name?: string;
   branch_protection_enabled?: boolean;
   installation_url?: string | null;
   repositories?: EasyClaProjectGitlabRepository[] | null;
@@ -831,4 +833,22 @@ export interface EasyClaProjectGitlabOrganization {
 
 export interface EasyClaProjectGitlabOrganizationList {
   list?: EasyClaProjectGitlabOrganization[] | null;
+}
+
+export interface EasyClaGerritRepository {
+  name?: string;
+  claEnabled?: boolean;
+}
+
+export interface EasyClaGerrit {
+  gerritId?: string;
+  gerritName?: string;
+  gerritUrl?: string;
+  projectSFID?: string;
+  projectId?: string;
+  'gerrit-repo-list'?: { repos?: EasyClaGerritRepository[] | null } | null;
+}
+
+export interface EasyClaGerritList {
+  list?: EasyClaGerrit[] | null;
 }

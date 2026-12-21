@@ -3,7 +3,12 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { CAMPAIGN_ABANDON_CONFLICT_FALLBACK, CAMPAIGN_ABANDON_ERRORS, CAMPAIGN_ABANDON_FALLBACK } from '../constants/campaign-optimize.constants';
+import {
+  CAMPAIGN_ABANDON_CONFLICT_FALLBACK,
+  CAMPAIGN_ABANDON_ERRORS,
+  CAMPAIGN_ABANDON_FALLBACK,
+  CAMPAIGN_ABANDON_IMPERSONATING_MESSAGE,
+} from '../constants/campaign-optimize.constants';
 import { campaignAbandonErrorMessage, campaignAbandonEtag, campaignAbandonSaved } from './campaign-abandon.utils';
 
 describe('campaignAbandonEtag (#7148)', () => {
@@ -38,6 +43,11 @@ describe('campaignAbandonErrorMessage (#7148)', () => {
     [0, undefined, CAMPAIGN_ABANDON_FALLBACK],
   ])('%s (relayed %s) → %s', (status, relayed, expected) => {
     expect(campaignAbandonErrorMessage(status, relayed)).toBe(expected);
+  });
+
+  it("words the BFF's impersonation 403 as its own refusal, not the role one (#7508)", () => {
+    expect(campaignAbandonErrorMessage(403, undefined, 'IMPERSONATION_READ_ONLY')).toBe(CAMPAIGN_ABANDON_IMPERSONATING_MESSAGE);
+    expect(campaignAbandonErrorMessage(403, undefined, 'FORBIDDEN')).toBe(CAMPAIGN_ABANDON_ERRORS[403]);
   });
 });
 

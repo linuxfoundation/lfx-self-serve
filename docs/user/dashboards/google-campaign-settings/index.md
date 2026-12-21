@@ -1,6 +1,6 @@
 ---
 title: Google campaign settings
-description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display bidding, conversion actions, audience segments, Search partners, display paths, more ads, event and topic keyword ad groups, negative keywords, shared negative keyword lists, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes and audience signals, Search ad images, business logo and business name, ad extensions, a Search lead form and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, review the brief's Google targeting, and set the brief's registration URL and HubSpot UTM token.
+description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display optimized targeting, a Display frequency cap, excluded content on Display and Demand Gen, Display ad copy checks, Display bidding, conversion actions, audience segments, Search partners, display paths, keyword bids, pinned headlines and descriptions, a countdown to the event, a total budget for the flight, more ads, event and topic keyword ad groups, negative keywords, shared negative keyword lists, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes, audience signals and final URL expansion, Search ad images, business logo and business name, ad extensions, a Search lead form and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, review the brief's Google targeting, and set the brief's registration URL and HubSpot UTM token.
 audience: [executive-director]
 product_area: Dashboards
 tags:
@@ -15,7 +15,12 @@ tags:
     location targeting,
     excluded locations,
     placement exclusions,
+    frequency cap,
+    content suitability,
     display path,
+    keyword bids,
+    pinning,
+    countdown,
     responsive search ads,
     negative keywords,
     shared negative keyword lists,
@@ -43,7 +48,7 @@ tags:
     utm,
     targeting,
   ]
-last_updated: '2026-12-18'
+last_updated: '2026-12-21'
 intercom_collection: Dashboards
 ---
 
@@ -147,6 +152,62 @@ On a Display campaign, a **Placement exclusions** box appears below **More demog
 
 The exclusions cover the whole campaign. If you switch to another campaign type, the box disappears and a notice says the websites you entered will not be sent. They are kept, so switching back to Display restores them.
 
+## Optimized targeting (Display only)
+
+On a Display campaign, an **Optimized targeting** box appears below the placement exclusions. It is off by default, and the campaign is created as before: Google shows the ads only to the audiences you picked. Tick **Let Google widen the audience (optimized targeting)** to let Google also show them to other people it expects to convert. The setting applies to every Display ad group. If you switch to another campaign type, the box disappears and the setting is not sent.
+
+## Frequency cap (Display only)
+
+Once this option is turned on for your deployment, a **Frequency cap** box appears on a Display campaign, below **Optimized targeting**. It is off by default, and Google decides how often each person sees the ads.
+
+- Tick **Limit how often one person sees the ads**, then set **At most** (a whole number from 1 to 1,000) impressions **per day**, **per week** or **per month**. It starts at 3 per day.
+- The cap counts impressions of all the campaign's ads to the same person, across every Display ad group.
+- If you switch to another campaign type, the box disappears and the cap is not sent, as with optimized targeting. It is kept, so switching back to Display restores it. Demand Gen does not offer a cap yet.
+- If a saved draft holds a cap that cannot be sent, for example because the option has been turned off, a notice says so and **Create Campaign** waits. Select **Remove the frequency cap** to create the campaign without one.
+
+## Demand Gen channels (Demand Gen only)
+
+Once this option is turned on for your deployment, a **Demand Gen channels** box appears in the Google section of a Demand Gen campaign. It is off by default, and Google serves the ads on all Demand Gen channels.
+
+- Tick **Choose the channels the ads serve on**. Every channel starts ticked: **YouTube in-stream**, **YouTube in-feed**, **YouTube Shorts**, **Discover**, **Gmail** and **Display**. Untick the ones to leave out. At least one must stay ticked.
+- The choice applies to every Demand Gen ad group in the campaign.
+- Image ads cannot serve on YouTube in-stream, so an image ad with **YouTube in-stream** as the only channel is refused. Tick another channel too, or use a video ad.
+- If you switch to another campaign type, the box disappears and the choice is not sent. It is kept, so switching back to Demand Gen restores it.
+- If a saved draft holds a channel choice that cannot be sent, for example because the option has been turned off, a notice says so and **Create Campaign** waits. Select **Serve on all channels** to create the campaign without one.
+
+## Excluded content (Display and Demand Gen)
+
+Once this option is turned on for your deployment, an **Excluded content** box appears on a Display or Demand Gen campaign (on Display, below the frequency cap). Every box is empty by default, and the campaign follows the content settings of the Google Ads account.
+
+- Tick each kind of content the campaign's ads should not appear beside, for example **Sexually suggestive**, **Death and tragedy**, **Sensitive social issues**, **Profanity and rough language**, a content rating such as **Content rated MA (mature audiences)**, or **Live streaming videos**.
+- The exclusions apply to the whole campaign.
+- Performance Max and Search do not offer them: Google does not take content exclusions on those campaigns. If you switch to another campaign type, the box disappears and nothing is sent. Your ticks are kept, so switching back restores them.
+- Brand lists and placement lists for brand safety are not offered here.
+- If a saved draft holds exclusions that cannot be sent, for example because the option has been turned off, a notice says so and **Create Campaign** waits. Select **Remove the excluded content** to create the campaign without them.
+
+## Advanced tracking
+
+Once this option is turned on for your deployment, an **Advanced tracking** box appears in the Google section, on every campaign type. All three fields are optional, and leaving them empty changes nothing.
+
+- **Tracking template**: where Google sends each click before the landing page. It must start with `{lpurl}` or `https://` and contain `{lpurl}`, which Google replaces with the landing page URL, for example `{lpurl}?source={_src}`. It can't use `{unescapedlpurl}` (use `{lpurl}` or `{escapedlpurl}`), and an `https://` address must name the host it redirects through (`https://?url={lpurl}` or `https://:443/r?url={lpurl}` has none) and can't carry a user name or password before it.
+- **Final URL suffix**: `key=value` pairs joined by `&` that Google adds to the landing page URL, for example `ref=lfx`. It can't use `{lpurl}` or another tag that inserts the landing page URL, or `{ignore}`.
+- **Custom parameters**: one `name=value` per line, up to 8. Use one in the template as `{_name}`. A name is 1 to 16 letters or digits; a value is 1 to 200 bytes, where a plain letter or digit counts as 1 and an accented letter such as `é` as 2, with no spaces, `&`, `=`, `?` or `#`. `utmcampaign` can't be used as a name.
+- LFX still adds `utm_source`, `utm_medium`, `utm_campaign`, `utm_term` and `utm_content` to every link, so the template and suffix can't set any of them. A parameter name in the template or suffix must be plain text: it can't hold a `{tag}` such as `{_name}` (use tags in values instead), and a `%` in a name must be a valid escape such as `%5F`. The box says what to fix, and **Create Campaign** waits until it is fixed.
+- If a saved draft holds tracking that cannot be sent, for example because the option has been turned off, a notice says so and **Create Campaign** waits. Select **Clear advanced tracking** to create the campaign without it.
+
+## Display ad copy Google refuses
+
+Google refuses some Display ad text under its editorial policy, and LFX One checks the headlines, long headline, descriptions and business name before you create the campaign. If a line breaks a rule, a message under the creative names the field, such as "Display headline 2", and **Create Campaign** stays unavailable until you change it. With named Display ad groups, the message names the ad group too. The rules:
+
+- No emoji, in any field, including the business name.
+- No exclamation mark in a headline or the long headline. A description may have one.
+- No bullet points (•, ►) and no words wrapped in asterisks for emphasis, such as `*free*`. `5* hotel` and a trailing `*` are fine.
+- No punctuation or symbol repeated back to back, such as `!!`, `??` or `$$`, and no `..` or `....`. An ellipsis (`...`) is fine.
+- No letters separated by periods, such as `F.L.O.W.E.R.S.` Abbreviations such as `U.S.A.` are fine.
+- No words in capitals for emphasis: an all-capitals word of six letters or more, a longer line written entirely in capitals such as `JOIN US AT THE BIG EVENT`, or alternating case such as `FlOwErS`. Acronyms of five letters or fewer, such as CNCF or OSPO, and project names written in capitals, such as CHAOSS or SPIFFE, are fine.
+
+The business name is a brand name, so only the emoji rule applies to it.
+
 ## Display bidding
 
 A Display campaign can bid with **Maximize Clicks**, **Maximize Conversions** (the default), **Target CPA**, **Maximize Conversion Value** or **Target ROAS**. Target CPA needs a **Target CPA** in the account currency, and Maximize Conversions takes one optionally. Manual CPC is not offered on Display.
@@ -158,6 +219,10 @@ A Demand Gen campaign can bid with **Maximize Clicks**, the default, or with **M
 Under a conversion strategy, a Demand Gen campaign bids toward the [conversion actions](#conversion-actions) you pick, or toward the account's own conversion goals if you leave them blank.
 
 You can also pick the languages a Demand Gen campaign serves in, as on the other campaign types. Every Google campaign starts with **English**; remove it to serve in every language, or add others.
+
+## Change the bid strategy after launch
+
+Where your deployment allows it, a Google Ads campaign on **Optimize** has **Bid strategy**. It shows the campaign's current bid strategy and target, read from Google Ads. To change them, choose a **Strategy** from the ones the campaign type offers (the same ones as when you create it), enter its target if it has one, and select **Save**. **Target CPA** needs a target CPA in the account currency, and **Maximize Conversions** takes one optionally. **Target ROAS** needs a target ROAS as a ratio (4 means 400%), and **Maximize Conversion Value** takes one optionally. Maximize Conversions with a target CPA is shown as Target CPA, and Maximize Conversion Value with a target ROAS as Target ROAS, as Google Ads reports them. Leaving an optional target empty removes the campaign's target. Only the bidding changes; status, budget and targeting stay as they are. A campaign created outside LFX One, a removed campaign, or one governed by a portfolio bid strategy can't be changed here, and the card says so. If the change can't be confirmed, check the campaign's bidding in Google Ads before you save again.
 
 ## Sitelinks and other ad extensions
 
@@ -256,12 +321,46 @@ The lists apply to the whole campaign, including any ad group added later, for e
 - Enter one keyword per line, up to 60 keywords of up to 80 characters each. Use only letters, digits, spaces and & ' - .
 - **Match type** (Exact, Phrase or Broad) applies to every keyword in the box. Exact is the default.
 - You can add more negative keywords from **Optimize** once the campaign is live.
+- Where your deployment allows it, a live Search campaign has **Add keywords** on **Optimize**. Type a keyword and press Enter, then pick its match type (**Phrase**, **Exact** or **Broad**) and, if you like, a **Max CPC** bid. Leave the bid empty to use the ad group's bid; a bid is used only when the campaign bids Manual CPC, and a campaign that bids another way refuses one. You can add up to 20 keywords at a time, each up to 80 characters of letters, digits, spaces and `& ' . -`. Under **Ad group**, choose the ad group to add to. The list names the ad groups with keywords in the keyword report, so an ad group can be missing from it. When you choose none, the keywords go to the campaign's only ad group; a campaign with more than one, such as an Event and a Topics ad group, refuses them and asks you to choose. Select **Add keywords** and confirm. Each keyword then shows **Added**, **Already in the ad group**, **Not added** or **Not confirmed**, with the ad group it was sent to. While the add runs, the campaign's keywords cannot be paused or removed, and the add waits for a pause or removal that is running. A keyword the ad group already holds paused with the same match type is **Not added**: resume it in Google Ads instead. **Not confirmed** means the keyword may or may not have been added, so check the campaign's keywords before you add it again.
 
 **Shared negative keyword lists** are lists of negative keywords kept once in the Google Ads account and attached to many campaigns. On a Search campaign, a **Shared negative keyword lists** picker below the negative keywords lets you attach lists the account already has. The lists themselves are built and edited in Google Ads.
+
+Where your deployment allows it, a live Search campaign also has **Negatives** on **Optimize**. It reads the campaign's negative keywords and attached shared negative keyword lists from Google Ads. Select **Remove** beside a negative keyword or **Detach** beside a list and confirm; ads can then show for the searches it blocked. To attach more lists, pick them in the **Shared negative keyword lists** picker and select **Attach lists**. Only marketing operations staff see the picker, and only they can attach or detach lists: **Detach** is shown to everyone, but Google Ads changes are refused for anyone else. One change to a campaign's keywords runs at a time, and the panel reads the negatives again after each. A change that shows as unconfirmed may or may not have been made, so check the negatives before trying it again.
 
 - The picker appears only for the LF marketing team, because every foundation shares one Google Ads account. For everyone else, or when the lists cannot be read, nothing is shown and the campaign is created without them.
 - Each list shows its name and how many keywords it holds.
 - You can attach up to 20 lists. They are attached when the campaign is created, and only to a Search campaign.
+
+## Keyword bids and pinned lines (Search only)
+
+**Keyword bids.** When the bidding strategy is **Manual CPC**, a **Keyword bids** table appears below **Max CPC Bid**, with one row for each of the brief's Search keywords.
+
+- Type a max CPC bid beside a keyword to bid that amount on it, in the ad account's currency, from 0.01 to 100000. Leave it blank to bid the ad group's bid.
+- The table appears only under Manual CPC, because Google Ads ignores a keyword's own bid under every other strategy. Bids are not sent when you choose another strategy.
+- A keyword listed twice with the same match type, even in different capitals, has one row.
+- Bids stay when you leave the tab and come back. Each bid belongs to its keyword, so a bid on a keyword the brief no longer lists is not sent.
+
+**Pinned lines.** Beside each headline and description of ad 1, and of ads 2 and 3 under **More ads**, a picker pins the line to a position of its own ad. Headlines take **Position 1**, **Position 2** or **Position 3**; descriptions take **Position 1** or **Position 2**. **Any position**, the default, lets Google Ads show the line anywhere.
+
+- Several lines can share a position; Google Ads rotates them.
+- Every position must still be fillable: by a line pinned to it, or by a different line left at **Any position**. For example, pinning all three headlines to Position 1 leaves Positions 2 and 3 empty, so a message appears under the section and **Create Campaign** stays unavailable until you unpin a line or add another.
+- The same text pinned to two positions is refused; keep one pin.
+- Each ad's pins are checked against that ad's own lines. A message about ad 2 or ad 3 appears under **More ads** and starts with the ad's number.
+- A pin follows its line: removing a line removes its pin, and the lines below keep theirs.
+- Pins stay when you leave the tab and come back. Ad 1's pins are cleared when its copy is filled in again from a new brief.
+
+## Countdown to the event (Search only)
+
+Once this option is turned on for your deployment, **Count down to the event** appears below the headlines on a Search campaign. Tick it to add one headline that counts down to the event, such as "Starts in 3 days". It is off by default.
+
+- **The headline.** Write `{COUNTDOWN}` where the countdown goes; it starts as **Starts in {COUNTDOWN}**. Google Ads shows the countdown in days, hours or minutes. Keep `{COUNTDOWN}` exactly once, and don't use any other `{` or `}`, because Google Ads reads braces as its own codes.
+- **The counter** beside it counts the way Google Ads does: the countdown counts as 8 characters, whatever the date, and the rest of the text counts as usual, with CJK and full-width characters counting double. It must fit in 30.
+- **Event starts** is filled in from the brief's event dates. Change it if the brief has no dates or the wrong ones. It must be after today, by the date in UTC; a countdown to a date already passed never shows. The countdown runs to the start of that day.
+- **Start showing … days before** is when the countdown first appears. Leave it blank for Google Ads' default of 5, or enter another number of days, 1 or more.
+- The headline is added to every ad, ads 2 and 3 under **More ads** included, on top of the ad's own headlines. It is never pinned, so each ad keeps at least three headlines without a countdown and keeps serving after the date, when Google Ads stops showing the countdown headline. An ad that already has 15 headlines has no room for it, and an ad that pins a headline to each of Positions 1, 2 and 3 would never show it, because Google Ads shows only pinned lines in a pinned position. Either way a message appears and **Create Campaign** stays unavailable until you remove a headline, unpin a position or turn the countdown off.
+- If the campaign never runs while the countdown shows, because it ends before the countdown first shows or starts on or after the event, an amber note under the countdown says so. It does not stop you creating the campaign, but Google Ads may not show the countdown headline. The note says "may" because Google's documentation disagrees on which time zone the countdown uses.
+- If your deployment stops offering the countdown while it is ticked, it stays ticked with a message, and **Create Campaign** stays unavailable until you turn it off.
+- The countdown is not kept when you leave the tab.
 
 ## Images, logo and business name (Search only)
 
@@ -275,6 +374,8 @@ A Search campaign can show images, a business logo and a business name beside it
 Paste one `https://` image link per line, or pick or upload images from the brief's image library where it is offered. Each image can be up to 5 MB. If you add more ad images or logos than Google Ads takes, a message says so and **Create Campaign** stays unavailable until you remove some.
 
 An image you upload into a logo field, such as **Business logo** here or a logo field on a Performance Max, Demand Gen or Display ad, is kept in the brief's image library as a logo. An image you upload into any other image field is kept as an ad image. An image you upload in the **Upload images** box is kept as a logo when its file name contains "logo" (for example `cncf-logo.png`), and as an ad image otherwise, so name your logo files that way. An image keeps the first of these it was stored as: uploading the same image again into the other kind of field does not change it. **Use suggested images** suggests a logo only for logo fields, never for an ad image field on any platform, and never suggests an ad image as a logo. It fills a Google logo field only with an image kept as a logo: if the library has none, the field stays empty for you to add or upload a logo there yourself, and the image coverage list shows a logo slot that needs a logo as **Missing** rather than **Covered**, unless you have already filled it in the form. This is rolling out: until it reaches your LFX One, uploads are not yet kept as logos and a logo can still be suggested for an ad image field. Until then, and for an image added to the library some other way or uploaded before logos were kept apart, a message tells you when your logo went into an ad image field.
+
+When you upload an image into any Google image field, here or on a Performance Max, Demand Gen or Display ad, and it is not the shape that field takes, you are offered a crop instead of the upload. Google Ads has no 16:9 shape, for example, so a 1920 x 1080 image needs one. The crop keeps the centre of the image and shows a preview of each shape you can choose: 1.91:1, 1:1 or 4:5, for each image field of that ad that takes one of those shapes and still has room, with the size in pixels the cropped image will be. A logo is cropped only into a logo field, and an ad image only into an ad image field. Choose one and select **Crop and upload**, and the cropped image is uploaded to the brief's image library and added to the field you chose, which may be a different field of the same ad. Select **Cancel** to upload nothing. While a crop is open, **Create Campaign** waits for you to crop and upload the image or cancel it. If the image is too small for every shape on offer, a message gives the smallest size each one takes, and nothing is uploaded. No image is cropped to 9:16 or 4:1: for a 9:16 or 4:1 field, upload an image made for that shape.
 
 Each image's size and shape are checked before anything is created. The images, logo and business name are then added to the campaign after it is created, all together or not at all. They are added before the campaign's ads, so if Google Ads refuses them, the campaign has already been created without them and without its ads and keywords. Finish it in Google Ads, or create it again here with images, a logo and a business name Google Ads accepts. That is why the images and logo are never filled in from the brief: they are sent only when you add them. The business name is filled in from the brief, as on the other campaign types, when it fits in 25 characters (see [Copy, dates and budget filled in from the brief](#copy-dates-and-budget-filled-in-from-the-brief)).
 
@@ -303,6 +404,16 @@ Typing an address into **Registration URL** on the **Implement** tab does not ch
 ## HubSpot UTM token
 
 Every ad's link carries the brief's **HubSpot UTM token** as its `utm_campaign`, so HubSpot can report on the traffic. This applies to every platform the brief creates campaigns on, not only Google Ads. The **Plan** tab looks the token up in HubSpot from the event name. The lookup searches the event name without its year, so it can offer the campaigns of several editions, such as `KubeCon-EU-2026` and `KubeCon-EU-2027`. When exactly one of them names the year of the edition you picked or generated, it is selected for you and the status says **Matched this edition**. The others stay listed under **Other matches**, so you can pick another one. A page opened from a link or a reload takes the year from the saved brief it offers for the event. When the lookup does not find the campaign, or finds one without a token, type the token as HubSpot shows it into the box under **HubSpot UTM token**, then select **Use this token**. You can also paste a link that carries `utm_campaign`, and its value is used. A link without one, such as the registration page, is refused. A token can't contain spaces or `|`, and it can be up to 256 characters long. Changing the event URL starts a new lookup and clears the token you entered. Generating the brief uses the token selected here, and its log says **Using the HubSpot campaign you picked**. It looks the event up again only when no token is selected.
+
+## Total budget for the flight
+
+Once this option is turned on for your deployment, a **Spend this as a total for the whole flight** box appears under the Google Ads budget on a Search, Performance Max or Demand Gen campaign. It is off by default, and the budget is an average daily amount.
+
+- Tick it to make the budget the total Google may spend over the whole flight. The field is then called **Google Ads Total Budget**.
+- A total budget needs a start date and an end date, and a flight of 3 to 90 days, start and end days included. Demand Gen allows up to 365 days. Otherwise a message under the budget says why, and **Create Campaign** waits.
+- Google doesn't let a campaign switch between a daily and a total budget after it is created.
+- Ticking or clearing the box converts the amount for you once the dates are set: a daily budget becomes the total over the flight's days, and a total becomes the daily amount that spends it, rounded down to the cent. Check the amount after switching.
+- Display campaigns and creates with several campaign types take only a daily budget. If a total is ticked there, or the option is turned off for your deployment, a notice says so and **Create Campaign** waits. Select **Use a daily budget** to go on with a daily budget.
 
 ## Copy, dates and budget filled in from the brief
 
@@ -364,6 +475,8 @@ If a saved ad holds a call to action outside its list, a message under **Call to
 
 Each Google Ads campaign in the results has an **Open in Google Ads** link. It opens the campaign in the Google Ads account you are signed in to; if that is a different account, switch to the campaign's account in Google Ads.
 
+In **Already created for this event**, **Check Ad Strength** on a Google Ads campaign also shows Google's policy approval: a badge beside the rating gives the campaign's worst, such as **Disapproved** or **Approved (limited)**, and each ad lists its own. A disapproved ad doesn't serve, so open it in Google Ads, read the policy reason, then fix and resubmit it or appeal. Once the campaign runs, **Monitor** shows Google's status for it, such as **Eligible** or **Limited**, with its conversion value, ROAS and Search impression share, as [Campaigns](../campaigns/) describes.
+
 If a campaign already existed for this brief and campaign type, it is returned instead of a new one being created, and the result says **Existing campaign returned; nothing new was created.** Under that line it says when the campaign was first created, whether it is paused or running, and its budget, each when the brief's campaign list has it. The budget is shown in the ad account's currency. The existing campaign keeps the budget, copy and settings it was created with; nothing set on the **Implement** tab is applied to it. Open it in Google Ads to check it.
 
 Each edition of an event gets its own brief, saved under the event name and year, for example `kubecon-cloudnativecon-europe-2027`, even when the event page address is the same every year. So the brief of an edition that has already started, and its campaigns, is not offered or reused for the next one. A brief saved before briefs carried the year is still used for the same edition. If such a brief names no date or year at all, it is offered only when no brief is saved for a specific edition, so this year's brief is not hidden behind an old undated one.
@@ -388,6 +501,10 @@ Search themes tell Google which searches a Performance Max campaign is for, such
 If a search theme would be refused, a message appears under the box and **Create Campaign** stays unavailable until you fix it. If you switch to another campaign type, the box disappears and a notice says your search themes will not be sent. They are kept, so switching back to Performance Max restores them.
 
 If LFX can't confirm that search themes can be sent, for example while that check is still running or after it fails, the box is hidden and a notice says how many search themes will not be sent. When the check failed, select **Retry** to check again. This notice does not hold **Create Campaign**: a campaign created before the check succeeds is created without the search themes.
+
+## Performance Max final URL expansion
+
+A Performance Max campaign sends people to the campaign's landing page by default. A **Final URL expansion** box appears below the search themes when Performance Max is the campaign type. It is off by default, and the campaign is created as before. Tick **Let Google choose the landing page (final URL expansion)** to let Google send people to other pages of the same site when it expects a better result. If you switch to another campaign type, the box disappears and the setting is not sent.
 
 ## Performance Max audience signal
 
@@ -485,7 +602,8 @@ A Display campaign can be split into named ad groups, such as Retargeting and Pr
 For each ad group:
 
 - **Name**: required. Google Ads names the ad group by this name, such as "Retargeting". Together with the event name and " - Display Network | ", it can be up to 255 characters. Each ad group needs a different name, and names that differ only in capitals count as the same.
-- **The ad**: the same fields and rules as the campaign's single Display ad. Paste image links; the brief's image library is not offered for ad groups.
+- **The ad**: the same fields and rules as the campaign's single Display ad. Each image field takes pasted image links and, where the brief's image library is available, the same picker as the single ad: pick a stored image that fits the field, or upload one. Removing an ad group takes its images with it; the stored images stay in the brief's library.
+- **Copy the single ad into this group**: shown once the campaign's single Display ad holds text or an image. It replaces the ad group's ad with a copy of the single ad, its text and its images, so you can start each ad group from it, including images placed by **Use suggested images**. When the ad group's ad already has text or images, you're asked to confirm first; select **Replace** to copy or **Cancel** to keep it. An empty ad group is copied into straight away. The ad group's name and audiences stay as they were.
 
 Every ad group needs a complete ad. Until every ad group has a name and a complete ad, a message under the ad groups explains what to fix and **Create Campaign** stays unavailable. The same happens if you remove every ad group while the checkbox is ticked: add one, or untick the checkbox.
 
@@ -493,9 +611,10 @@ While the campaign is split, the single Display ad you entered is kept but not s
 
 ## Audiences (Display)
 
-A Display ad group can target existing audiences from the Google Ads account: user lists, custom audiences, custom affinity segments and interests (Google's affinity and in-market categories). The audiences picked for an ad group are its targeting. Google Ads may still show its ads to people beyond them: optimized targeting is left at Google's default, which can widen reach. The audiences themselves are built in Google Ads; here you pick ones the account already has. The campaign can also exclude user lists. Only the LF marketing team sees these pickers, because every foundation shares one Google Ads account.
+A Display ad group can target existing audiences from the Google Ads account: user lists, custom audiences, custom affinity segments and interests (Google's affinity and in-market categories). The audiences picked for an ad group are its targeting. Optimized targeting is off unless you tick it (see Optimized targeting above), so Google Ads shows the ads only to these audiences; ticked, Google may also reach people beyond them. The audiences themselves are built in Google Ads; here you pick ones the account already has. The campaign can also exclude user lists. Only the LF marketing team sees these pickers, because every foundation shares one Google Ads account.
 
 - In the **Display Creative** section, the campaign's single ad group has four pickers: **User lists**, **Custom audiences**, **Custom affinity segments** and **Interests**. When the campaign is split into named ad groups, each ad group has its own four pickers instead.
+- Where your deployment supports it, there is also a **Combined audiences** picker, for combined audiences already built in Google Ads, on the single ad group and on each named ad group. If a saved brief holds combined audiences but your deployment can't send them, Create waits until you remove them.
 - **Excluded user lists** keeps the campaign's ads away from people on those lists. It covers the whole campaign, every ad group included, whether or not the campaign is split. A user list cannot be both targeted and excluded.
 - Each picker lists the account's entries by name. Type part of a name to narrow the list, then choose one. Each pick is shown by name with a remove button. Google Ads takes up to 20 in each list; with more, a message says so and **Create Campaign** stays unavailable.
 - When the user lists still left to pick in a **User lists** or **Excluded user lists** picker fall into more than one group, a **List type** filter above it narrows that picker to **Customer lists (CRM, HubSpot)**, **Website and app visitors**, **Combined lists** or **Other**, the same groups as the Search audience segment picker. Each picker has its own filter. It starts on **All types**, only changes what that picker shows, and keeps the lists you have already added.

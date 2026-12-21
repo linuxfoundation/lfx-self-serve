@@ -156,6 +156,25 @@ describe('MeetingDetailsOccurrenceNavComponent', () => {
     expect(occurrence()?.start_time).toBe(new Date(Date.UTC(2026, 10, 5, 17)).toISOString());
   });
 
+  it('fades the dates under the tabs once scrolled, and at the bottom while more follow', async () => {
+    const fixture = await render();
+    await click(fixture, 'meeting-details-occurrence-menu-button');
+    const list = document.querySelector('[data-testid="meeting-details-occurrence-list"]') as HTMLElement;
+    Object.defineProperties(list, { clientHeight: { value: 300 }, scrollHeight: { value: 600 } });
+    const fadesAt = async (scrollTop: number): Promise<boolean[]> => {
+      list.scrollTop = scrollTop;
+      list.dispatchEvent(new Event('scroll'));
+      await fixture.whenStable();
+      return ['top', 'bottom'].map(
+        (edge) => !document.querySelector(`[data-testid="meeting-details-occurrence-fade-${edge}"]`)?.classList.contains('opacity-0')
+      );
+    };
+
+    expect(await fadesAt(0)).toEqual([false, true]);
+    expect(await fadesAt(100)).toEqual([true, true]);
+    expect(await fadesAt(300)).toEqual([true, false]);
+  });
+
   it.each([
     ['the drawer', true, 380],
     ['the meeting page', false, 340],

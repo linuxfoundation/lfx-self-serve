@@ -4,13 +4,10 @@
 // Company Lens — CDP companies (lfx-self-serve#2092): the wire shapes of `/api/companies/*`.
 // Counts and labels only: no person-level field.
 
-import { CDP_COMPANY_DATA_SECTION_KEYS, CDP_COMPANY_ERROR_CODES, CDP_COMPANY_SECTION_KEYS } from '../constants/cdp-company.constants';
+import { CDP_COMPANY_ERROR_CODES, CDP_COMPANY_SECTION_KEYS } from '../constants/cdp-company.constants';
 
 /** A CDP company page section. */
 export type CdpSectionKey = (typeof CDP_COMPANY_SECTION_KEYS)[number];
-
-/** A page whose data `GET /api/companies/:cdpId/sections/:section` serves: every CDP page but the Overview. */
-export type CdpDataSectionKey = (typeof CDP_COMPANY_DATA_SECTION_KEYS)[number];
 
 /** Whether the server serves a section for this company. */
 export type CdpSectionState = 'on' | 'off-by-design';
@@ -57,6 +54,11 @@ export interface CdpCompanySummary {
   topProjectName?: string;
   /** `YYYY-MM` of the latest counted activity; null when none is on record. */
   lastActiveMonth: string | null;
+  /**
+   * True when the company is one the engagement credit layer can credit records to. Only then is an empty Meetings or
+   * Groups page a measured zero; for any other company those two pages are "Not available", never an empty state.
+   */
+  creditEligible: boolean;
 }
 
 export interface CdpCompanySection {
@@ -89,42 +91,3 @@ export type CdpCompanyResponse = CdpCompanyPage | CdpCompanyRedirect;
 export interface CdpCompanyErrorBody {
   code: CdpCompanyErrorCode;
 }
-
-export interface CdpCompanyProfile {
-  name: string;
-  logoUrl?: string;
-  topProjectName?: string;
-  lastActiveMonth: string | null;
-}
-
-export interface CdpCompanyMeetingRow {
-  projectName: string;
-  meetingType: string;
-  attendance: number;
-}
-
-/** Meetings section (LF staff only, behind its flag): attendance per project and meeting type. */
-export interface CdpCompanyMeetings {
-  rows: CdpCompanyMeetingRow[];
-}
-
-export interface CdpCompanyGroupRow {
-  committeeName: string;
-  projectName: string;
-  activeSeats: number;
-}
-
-/** Groups section (LF staff only, behind its flag): active seats per committee or board. */
-export interface CdpCompanyGroups {
-  rows: CdpCompanyGroupRow[];
-}
-
-/** `GET /api/companies/:cdpId/sections/:section` payload per section. */
-export interface CdpCompanySectionPayloads {
-  profile: CdpCompanyProfile;
-  meetings: CdpCompanyMeetings;
-  groups: CdpCompanyGroups;
-}
-
-/** Any one section payload. */
-export type CdpCompanySectionPayload = CdpCompanySectionPayloads[CdpDataSectionKey];

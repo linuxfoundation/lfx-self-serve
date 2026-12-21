@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [faq, mentorship, mentee, mentor, program-admin, applications, tasks, contact]
 last_generated: 2026-10-26
-last_updated: 2026-12-17
+last_updated: 2026-12-21
 intercom_collection: Mentorship
 ---
 
@@ -35,7 +35,7 @@ A task cannot be submitted for one of four reasons:
 
 - **The task is still in To Do.** Move it to **In Progress** first.
 - **It needs a file you have not uploaded.** The row says "This task needs a file before it can be submitted. Upload one first." Upload it — that submits the task for you, so there is no separate step.
-- **The due date has passed.** "The due date has passed, so this task can no longer be submitted."
+- **The due date has passed.** "The due date has passed, so this task can no longer be submitted." A due date lasts until the end of that day wherever you are, so this appears only once the date is over on your clock.
 - **Your mentor already marked it complete.** "Completed tasks can only be changed by your mentor."
 
 ### What is the difference between Prerequisite Tasks and Tasks?

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, Signal, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, linkedSignal, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup } from '@angular/forms';
 import { environment } from '@environments/environment';
@@ -15,7 +15,7 @@ import { TagComponent } from '@components/tag/tag.component';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { UserService } from '@services/user.service';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { catchError, map, Observable, of, startWith, switchMap, take } from 'rxjs';
+import { catchError, map, Observable, of, startWith, switchMap, take, tap } from 'rxjs';
 
 import { githubOrgAddErrorCopy } from '../../project-easycla.utils';
 import {
@@ -47,8 +47,13 @@ export class ProjectGithubOrganizationsComponent {
   protected readonly adding = signal(false);
   private readonly reload = signal(0);
   private readonly selectedName = signal('');
+  protected readonly listWriteRevision = signal(0);
 
   protected readonly state: Signal<ProjectGithubOrganizationsState> = this.initState();
+  protected readonly listRevision = linkedSignal<ProjectGithubOrganizationsState, number>({
+    source: this.state,
+    computation: (_state, previous) => (previous?.value ?? 0) + 1,
+  });
   protected readonly rows = computed((): ProjectGithubOrganizationRow[] => this.initRows());
   protected readonly canAdd = computed((): boolean => this.initCanAdd());
   protected readonly selected = computed((): ProjectGithubOrganizationRow | null => this.initSelected());
@@ -101,11 +106,18 @@ export class ProjectGithubOrganizationsComponent {
   }
 
   private initState(): Signal<ProjectGithubOrganizationsState> {
-    const reload$ = toObservable(this.reload);
+    const writeRevision = computed(() => this.projectEasycla.githubWriteRevision(this.projectUid()));
+    const reload$ = toObservable(computed((): [number, number] => [this.reload(), writeRevision()]));
     return toSignal(
       toObservable(this.projectUid).pipe(
-        switchMap((projectUid) => reload$.pipe(map((_, index) => ({ projectUid, refresh: index > 0 })))),
-        switchMap(({ projectUid, refresh }) => this.load(projectUid, refresh && this.state().kind === 'ready'))
+        switchMap((projectUid) => reload$.pipe(map(([, writeRevision], index) => ({ projectUid, refresh: index > 0, writeRevision })))),
+        switchMap(({ projectUid, refresh, writeRevision }) =>
+          this.load(projectUid, refresh && this.state().kind === 'ready').pipe(
+            tap((state) => {
+              if (state.kind !== 'loading') this.listWriteRevision.set(writeRevision);
+            })
+          )
+        )
       ),
       { initialValue: LOADING }
     );

@@ -604,7 +604,9 @@
                  underneath, with the brief's planned total when there is one, so the operator sees both
                  numbers. Google-only, like every reader of the field: the dates beside it are shared. -->
             <div class="flex flex-col gap-1">
-              <label class="text-xs font-medium text-gray-700" for="implementation-budget">Google Ads Daily Budget</label>
+              <label class="text-xs font-medium text-gray-700" for="implementation-budget"
+                >Google Ads {{ googleLifetimeBudget() ? 'Total Budget' : 'Daily Budget' }}</label
+              >
               <input
                 id="implementation-budget"
                 type="number"
@@ -616,9 +618,13 @@
                 class="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 data-testid="implementation-budget" />
               <span id="implementation-budget-hint" class="text-xs text-gray-400" data-testid="implementation-budget-hint">
-                An average daily amount, in the ad account's currency.
-                @if (googleBudgetFlight(); as flight) {
-                  About {{ flight.total | number: '1.0-2' }} over {{ flight.days }} {{ flight.days === 1 ? 'day' : 'days' }}, start and end days included.
+                @if (googleLifetimeBudget()) {
+                  The total for the whole flight, in the ad account's currency.
+                } @else {
+                  An average daily amount, in the ad account's currency.
+                  @if (googleBudgetFlight(); as flight) {
+                    About {{ flight.total | number: '1.0-2' }} over {{ flight.days }} {{ flight.days === 1 ? 'day' : 'days' }}, start and end days included.
+                  }
                 }
                 @if (googleBriefTotalBudget(); as planned) {
                   The brief plans {{ planned | number: '1.0-2' }} for Google.
@@ -629,15 +635,45 @@
                 <span class="text-xs text-gray-500" data-testid="implementation-budget-seed-note">{{ seedNote }}</span>
               }
               @if (googleBudgetOverPlan()) {
-                <span class="text-xs text-amber-700" data-testid="implementation-budget-over-plan"
-                  >This flight spends more than the brief plans for Google. Lower the daily budget, which can't go below 1, or shorten the flight to stay within
-                  the plan.</span
-                >
+                <span class="text-xs text-amber-700" data-testid="implementation-budget-over-plan">
+                  @if (googleLifetimeBudget()) {
+                    This total is more than the brief plans for Google. Lower the total budget, which can't go below 1, to stay within the plan.
+                  } @else {
+                    This flight spends more than the brief plans for Google. Lower the daily budget, which can't go below 1, or shorten the flight to stay
+                    within the plan.
+                  }
+                </span>
               }
               @if (googleBudgetInvalid()) {
                 <span id="implementation-budget-error" class="text-xs text-red-600" data-testid="implementation-budget-error"
-                  >Enter a daily budget of at least 1.</span
+                  >Enter a {{ googleLifetimeBudget() ? 'total' : 'daily' }} budget of at least 1.</span
                 >
+              }
+              <!-- Total budget for the flight (#7574, campaign-service #958): shown only on the capability's explicit yes. -->
+              @if (googleTotalBudgetAvailable()) {
+                <lfx-ui-checkbox
+                  label="Spend this as a total for the whole flight"
+                  [checked]="googleLifetimeBudget()"
+                  (checkedChange)="onGoogleLifetimeBudgetChange($event)"
+                  data-testid="implementation-google-lifetime-budget" />
+              }
+              @if (googleTotalBudgetError(); as error) {
+                <span class="text-xs text-red-600" data-testid="implementation-google-lifetime-budget-error">{{ error }}</span>
+              }
+              <!-- A total budget chosen while the request cannot carry it (#7574): Create waits until it is switched back. -->
+              @if (googleTotalBudgetHeldWarning(); as warning) {
+                <div
+                  class="flex flex-col items-start gap-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800"
+                  data-testid="implementation-google-lifetime-budget-held">
+                  <p>{{ warning }}</p>
+                  <lfx-button
+                    label="Use a daily budget"
+                    size="small"
+                    severity="secondary"
+                    [outlined]="true"
+                    (onClick)="onGoogleLifetimeBudgetChange(false)"
+                    data-testid="implementation-google-lifetime-budget-remove" />
+                </div>
               }
             </div>
           }
@@ -1574,6 +1610,111 @@
               error
             }}</span>
           }
+        </div>
+      }
+      <!-- Display optimized targeting (#7421, campaign-service #843): off sends nothing, as before. -->
+      @if (googleDisplayOptimizedTargetingAvailable()) {
+        <fieldset
+          class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-5"
+          data-testid="implementation-google-display-optimized-targeting-section">
+          <legend class="float-left mb-1 text-xs font-medium text-gray-700">Optimized targeting</legend>
+          <p class="text-xs text-gray-500">
+            Off by default. On lets Google show the ads to people beyond the audiences you picked when it expects them to convert.
+          </p>
+          <lfx-ui-checkbox
+            label="Let Google widen the audience (optimized targeting)"
+            [checked]="googleDisplayOptimizedTargeting()"
+            (checkedChange)="onGoogleDisplayOptimizedTargetingChange($event)"
+            data-testid="implementation-google-display-optimized-targeting" />
+        </fieldset>
+      }
+      <!-- Demand Gen channels (#7591, campaign-service #967): off serves on all channels; shown only on the capability's explicit yes. -->
+      @if (googleDemandGenChannelsAvailable()) {
+        <div class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-5" data-testid="implementation-google-demand-gen-channels-section">
+          <p class="text-xs font-medium text-gray-700">Demand Gen channels</p>
+          <lfx-campaign-google-demand-gen-channels
+            [channels]="googleDemandGenChannels()"
+            [hasImageAd]="googleDemandGenImageAd()"
+            (channelsChange)="onGoogleDemandGenChannelsChange($event)" />
+        </div>
+      }
+      <!-- A Demand Gen channel choice held while the request cannot carry it (#7591): Create waits until it can be sent or is cleared. -->
+      @if (googleDemandGenChannelsHeldWarning(); as warning) {
+        <div
+          class="flex flex-col items-start gap-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800"
+          data-testid="implementation-google-demand-gen-channels-held">
+          <p>{{ warning }}</p>
+          <lfx-button
+            label="Serve on all channels"
+            size="small"
+            severity="secondary"
+            [outlined]="true"
+            (onClick)="onGoogleDemandGenChannelsChange(null)"
+            data-testid="implementation-google-demand-gen-channels-remove" />
+        </div>
+      }
+      <!-- Display frequency cap (#7531, campaign-service #920): off sends nothing; shown only on the capability's explicit yes. -->
+      @if (googleFrequencyCapAvailable()) {
+        <div class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-5" data-testid="implementation-google-frequency-cap-section">
+          <p class="text-xs font-medium text-gray-700">Frequency cap</p>
+          <lfx-campaign-google-frequency-cap [cap]="googleFrequencyCap()" (capChange)="onGoogleFrequencyCapChange($event)" />
+        </div>
+      }
+      <!-- A frequency cap held while the request cannot carry it (#7531): Create waits until it can be sent or is removed. -->
+      @if (googleFrequencyCapHeldWarning(); as warning) {
+        <div
+          class="flex flex-col items-start gap-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800"
+          data-testid="implementation-google-frequency-cap-held">
+          <p>{{ warning }}</p>
+          <lfx-button
+            label="Remove the frequency cap"
+            size="small"
+            severity="secondary"
+            [outlined]="true"
+            (onClick)="onGoogleFrequencyCapChange(null)"
+            data-testid="implementation-google-frequency-cap-remove" />
+        </div>
+      }
+      <!-- Content exclusions (#7592, campaign-service #970): none ticked sends nothing; shown only on the capability's explicit yes. -->
+      @if (googleContentSuitabilityAvailable()) {
+        <div class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-5" data-testid="implementation-google-content-suitability-section">
+          <p class="text-xs font-medium text-gray-700">Excluded content</p>
+          <lfx-campaign-google-content-suitability [labels]="googleExcludedContentLabels()" (labelsChange)="onGoogleExcludedContentLabelsChange($event)" />
+        </div>
+      }
+      <!-- Content exclusions held while the request cannot carry them (#7592): Create waits until they can be sent or are removed. -->
+      @if (googleContentLabelsHeldWarning(); as warning) {
+        <div
+          class="flex flex-col items-start gap-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800"
+          data-testid="implementation-google-content-suitability-held">
+          <p>{{ warning }}</p>
+          <lfx-button
+            label="Remove the excluded content"
+            size="small"
+            severity="secondary"
+            [outlined]="true"
+            (onClick)="onGoogleExcludedContentLabelsChange([])"
+            data-testid="implementation-google-content-suitability-remove" />
+        </div>
+      }
+      <!-- Advanced tracking (#7571, campaign-service #960): empty sends nothing; shown only on the capability's explicit yes. -->
+      @if (googleTrackingAvailable()) {
+        <div class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-5" data-testid="implementation-google-tracking-section">
+          <p class="text-xs font-medium text-gray-700">Advanced tracking</p>
+          <lfx-campaign-google-tracking [tracking]="googleTracking()" (trackingChange)="onGoogleTrackingChange($event)" />
+        </div>
+      }
+      <!-- Advanced tracking typed while the request cannot carry it (#7571): Create waits until it can be sent or is cleared. -->
+      @if (googleTrackingHeldWarning(); as warning) {
+        <div class="flex flex-col items-start gap-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800" data-testid="implementation-google-tracking-held">
+          <p>{{ warning }}</p>
+          <lfx-button
+            label="Clear advanced tracking"
+            size="small"
+            severity="secondary"
+            [outlined]="true"
+            (onClick)="onGoogleTrackingChange(emptyGoogleTracking)"
+            data-testid="implementation-google-tracking-clear" />
         </div>
       }
       @if (googleExcludedPlacementsHeldMessage(); as warning) {
@@ -3006,6 +3147,46 @@
             </div>
           }
 
+          <!-- Each Search keyword's own max CPC (G8), Manual CPC only: Google never bids it under another strategy. -->
+          @if (googleKeywordBidsAvailable()) {
+            <div class="flex flex-col gap-2" data-testid="implementation-google-keyword-bids">
+              <span class="block text-xs font-medium text-gray-700">Keyword bids (account currency)</span>
+              <table class="w-full text-left text-xs">
+                <thead>
+                  <tr class="text-gray-500">
+                    <th scope="col" class="py-1 font-medium">Keyword</th>
+                    <th scope="col" class="py-1 font-medium">Match type</th>
+                    <th scope="col" class="w-32 py-1 font-medium">Max CPC bid</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <!-- Raw controls like their neighbours in this card; the wrapper migration is the file-wide deferral in its header. -->
+                  @for (row of googleKeywordBidTableRows(); track row.key) {
+                    <tr class="border-t border-gray-100">
+                      <td class="py-1 pr-2 text-gray-900">{{ row.keyword.term }}</td>
+                      <td class="py-1 pr-2 text-gray-600">{{ row.keyword.matchType }}</td>
+                      <td class="py-1">
+                        <input
+                          type="text"
+                          inputmode="decimal"
+                          [value]="row.bid"
+                          (input)="onGoogleKeywordBidInput(row.key, $event)"
+                          placeholder="Ad group bid"
+                          [attr.aria-label]="'Max CPC bid for ' + row.keyword.term"
+                          class="w-full rounded-md border border-gray-300 px-2 py-1 text-xs"
+                          [attr.data-testid]="'implementation-google-keyword-bid-' + $index" />
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+              <span class="text-xs text-gray-400">Leave a keyword blank to bid its ad group's bid.</span>
+              @if (googleKeywordBidsError(); as error) {
+                <p role="alert" class="text-xs text-red-600" data-testid="implementation-google-keyword-bids-error">{{ error }}</p>
+              }
+            </div>
+          }
+
           @if (googleTakesTargetCpa()) {
             <div class="flex flex-col gap-2">
               <label class="block text-xs font-medium text-gray-700" for="google-target-cpa">Target CPA (account currency)</label>
@@ -3136,6 +3317,19 @@
                   class="flex-1 rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                   [attr.data-testid]="'implementation-headline-' + i" />
                 <span class="text-xs text-gray-400">{{ control.value?.length || 0 }}/{{ charLimits.searchHeadline }}</span>
+                <!-- Pin this line to one position of the ad (G11); Search on the campaign-service road only. -->
+                @if (googleSearchAdsAvailable()) {
+                  <select
+                    (change)="onGoogleHeadlinePinChange(i, $event)"
+                    [attr.aria-label]="'Pin headline ' + (i + 1)"
+                    class="rounded-md border border-gray-300 px-2 py-1 text-xs"
+                    [attr.data-testid]="'implementation-headline-pin-' + i">
+                    <option value="" [selected]="!googleHeadlinePins()[i]">Any position</option>
+                    @for (field of googleHeadlinePinFields; track field) {
+                      <option [value]="field" [selected]="googleHeadlinePins()[i] === field">{{ googlePinFieldLabels[field] }}</option>
+                    }
+                  </select>
+                }
                 @if (headlinesArray.length > 1) {
                   <button type="button" (click)="removeHeadline(i)" class="text-gray-400 hover:text-red-500" [attr.aria-label]="'Remove headline ' + (i + 1)">
                     <i class="fa-light fa-xmark" aria-hidden="true"></i>
@@ -3146,6 +3340,67 @@
           </div>
           @if (googleFirstAdHeadlinesError(); as message) {
             <p id="implementation-headlines-width-error" class="mt-2 text-xs text-red-600" data-testid="implementation-headlines-width-error">{{ message }}</p>
+          }
+          @if (googleHeadlinePinsError(); as message) {
+            <p role="alert" class="mt-2 text-xs text-red-600" data-testid="implementation-headline-pins-error">{{ message }}</p>
+          }
+          <!-- A headline counting down to the event (G12, #7529); Search on the campaign-service road, behind LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_COUNTDOWN.
+               Raw controls like their neighbours in this card; the wrapper migration is the file-wide deferral in its header. -->
+          @if (googleCountdownShown()) {
+            <div class="mt-3 flex flex-col gap-2 rounded-md border border-gray-200 p-3" data-testid="implementation-countdown">
+              <lfx-ui-checkbox
+                label="Count down to the event"
+                [checked]="googleCountdownOn()"
+                (checkedChange)="onGoogleCountdownToggle($event)"
+                data-testid="implementation-countdown-toggle" />
+              @if (googleCountdownOn()) {
+                <p class="text-xs text-gray-500">
+                  Adds one headline to every ad. Write {{ googleCountdownMarker }} where the countdown goes; Google Ads shows it as, for example, "3 days" or "5
+                  hours", and stops showing the headline after the date.
+                </p>
+                <div class="flex items-center gap-2">
+                  <input
+                    type="text"
+                    [value]="googleCountdownText()"
+                    (input)="onGoogleCountdownText($event)"
+                    aria-label="Countdown headline"
+                    class="flex-1 rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900"
+                    data-testid="implementation-countdown-text" />
+                  <span class="text-xs text-gray-500" data-testid="implementation-countdown-width"
+                    >{{ googleCountdownWidth() }}/{{ charLimits.searchHeadline }}</span
+                  >
+                </div>
+                <div class="flex flex-wrap items-center gap-3 text-xs text-gray-700">
+                  <label class="flex items-center gap-2" for="implementation-countdown-date">Event starts</label>
+                  <input
+                    id="implementation-countdown-date"
+                    type="date"
+                    [value]="googleCountdownDate()"
+                    (change)="onGoogleCountdownDate($event)"
+                    class="rounded-md border border-gray-300 px-2 py-1 text-xs"
+                    data-testid="implementation-countdown-date" />
+                  <label class="flex items-center gap-2" for="implementation-countdown-days">Start showing</label>
+                  <input
+                    #countdownDays
+                    id="implementation-countdown-days"
+                    aria-label="Start showing, days before the event"
+                    type="number"
+                    min="1"
+                    step="1"
+                    [value]="googleCountdownDaysText()"
+                    [placeholder]="googleCountdownDefaultDaysBefore"
+                    (input)="onGoogleCountdownDays($event)"
+                    class="w-16 rounded-md border border-gray-300 px-2 py-1 text-xs"
+                    data-testid="implementation-countdown-days" />
+                  <span>days before</span>
+                </div>
+                @if (googleCountdownError(); as message) {
+                  <p role="alert" class="text-xs text-red-600" data-testid="implementation-countdown-error">{{ message }}</p>
+                } @else if (googleCountdownWindowWarning(); as note) {
+                  <p class="text-xs text-amber-700" data-testid="implementation-countdown-window-warning">{{ note }}</p>
+                }
+              }
+            </div>
           }
         </div>
 
@@ -3176,6 +3431,18 @@
                   class="flex-1 resize-none rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                   [attr.data-testid]="'implementation-description-' + i"></textarea>
                 <span class="text-xs text-gray-400">{{ control.value?.length || 0 }}/{{ charLimits.searchDescription }}</span>
+                @if (googleSearchAdsAvailable()) {
+                  <select
+                    (change)="onGoogleDescriptionPinChange(i, $event)"
+                    [attr.aria-label]="'Pin description ' + (i + 1)"
+                    class="rounded-md border border-gray-300 px-2 py-1 text-xs"
+                    [attr.data-testid]="'implementation-description-pin-' + i">
+                    <option value="" [selected]="!googleDescriptionPins()[i]">Any position</option>
+                    @for (field of googleDescriptionPinFields; track field) {
+                      <option [value]="field" [selected]="googleDescriptionPins()[i] === field">{{ googlePinFieldLabels[field] }}</option>
+                    }
+                  </select>
+                }
                 @if (descriptionsArray.length > 1) {
                   <button
                     type="button"
@@ -3192,6 +3459,9 @@
             <p id="implementation-descriptions-width-error" class="mt-2 text-xs text-red-600" data-testid="implementation-descriptions-width-error">
               {{ message }}
             </p>
+          }
+          @if (googleDescriptionPinsError(); as message) {
+            <p role="alert" class="mt-2 text-xs text-red-600" data-testid="implementation-description-pins-error">{{ message }}</p>
           }
           @if (googleSearchCopyWarnings().length > 0) {
             <ng-container *ngTemplateOutlet="googleCopyWarningsTemplate; context: { $implicit: googleSearchCopyWarnings(), id: 'search' }" />
@@ -3489,6 +3759,19 @@
                       [inputId]="'display-ad-group-' + i + '-name'"
                       [attr.data-testid]="'implementation-display-ad-group-name-' + i" />
                   </div>
+                  <!-- Starts the group from the single Display ad (#7402): its text and stored images replace the group's ad. -->
+                  @if (displaySingleAdCopyable()) {
+                    <div>
+                      <lfx-button
+                        label="Copy the single ad into this group"
+                        [ariaLabel]="'Copy the single ad into this group (ad group ' + (i + 1) + ')'"
+                        size="small"
+                        severity="secondary"
+                        [text]="true"
+                        (onClick)="copyDisplaySingleAdIntoGroup(i)"
+                        [attr.data-testid]="'implementation-display-ad-group-copy-single-' + i" />
+                    </div>
+                  }
                   <div class="flex flex-col gap-4" formGroupName="creative">
                     @for (field of displayAdGroupFields; track field.control) {
                       @let fieldId = 'display-ad-group-' + i + '-' + field.control;
@@ -3527,6 +3810,22 @@
                         @if (fieldError) {
                           <span class="text-xs text-red-600" [id]="fieldId + '-error'">{{ fieldError }}</span>
                         }
+                        <!-- The group's stored images (#7402), the single ad's picker on the group's own slot. -->
+                        @if (googleImageSlots()[displayAdGroupSlotHeads()[i] + '.' + field.control]; as slot) {
+                          <!-- Remounted on each displayAdGroupCropEpoch: a crop holds its positional target key, so removing or copying
+                               into a group closes every open group crop rather than let one land in a shifted or replaced group. -->
+                          @for (epoch of [displayAdGroupCropEpoch()]; track epoch) {
+                            <lfx-google-creative-image-library
+                              [slot]="slot"
+                              [accept]="creativeAssetAccept"
+                              (pick)="onGoogleImagePick(slot.key, $event)"
+                              (remove)="onGoogleImageRemove(slot.key, $event)"
+                              (upload)="onGoogleImageUpload(slot.key, $event)"
+                              (cropUpload)="onGoogleImageUpload($event.slotKey, $event.file)"
+                              (cropPending)="onGoogleImageCropPending(slot.key, $event)"
+                              (cancelUpload)="onGoogleImageUploadCancel()" />
+                          }
+                        }
                       </div>
                     }
                   </div>
@@ -3556,6 +3855,8 @@
               @if (displayAdGroupsError(); as error) {
                 <p class="text-xs text-red-600" data-testid="implementation-display-ad-groups-error">{{ error }}</p>
               }
+              <!-- Asks before "Copy the single ad into this group" replaces a group's ad that holds text or images (#7402). -->
+              <p-confirmDialog key="display-ad-group-copy" />
             </div>
           }
           <!--
@@ -3667,6 +3968,8 @@
                       (pick)="onGoogleImagePick(slot.key, $event)"
                       (remove)="onGoogleImageRemove(slot.key, $event)"
                       (upload)="onGoogleImageUpload(slot.key, $event)"
+                      (cropUpload)="onGoogleImageUpload($event.slotKey, $event.file)"
+                      (cropPending)="onGoogleImageCropPending(slot.key, $event)"
                       (cancelUpload)="onGoogleImageUploadCancel()" />
                   }
                 </div>
@@ -3701,7 +4004,7 @@
             }
           }
           <!--
-            Display audiences (#5262): the single ad group's four lists while not split (each named group has its
+            Display audiences (#5262): the single ad group's five lists while not split (each named group has its
             own above), the user lists the whole campaign excludes, split or not, and the interest search the
             interest pickers share. Shown to a caller who may send them, and to anyone while the form holds some,
             so they can be removed.
@@ -3779,7 +4082,7 @@
         </div>
       </ng-template>
 
-      <!-- One Display audience target's four lists (#5262): the single ad group's for 'single', else named group i's. -->
+      <!-- One Display audience target's five lists (#5262, combined audiences #7603): the single ad group's for 'single', else named group i's. -->
       <ng-template #displayAudiencesTemplate lfxDisplayAudiencesContext let-target let-audiences="audiences">
         @for (entry of displayAudienceKinds; track entry.kind) {
           <ng-container
@@ -3796,7 +4099,7 @@
         entry can be picked again after a Remove.
       -->
       <ng-template #displayAudienceListTemplate lfxDisplayAudienceListContext let-id let-kind="kind" let-label="label" let-addLabel="addLabel" let-list="list">
-        @if (displayAudiencesAvailable() || list.value.length > 0) {
+        @if (displayAudienceKindShown()[kind] || list.value.length > 0) {
           <div class="flex flex-col gap-1" [attr.data-testid]="'implementation-display-audience-' + id">
             <span class="text-xs font-medium text-gray-700" [id]="'display-audience-' + id + '-label'" tabindex="-1">{{ label }}</span>
             @if (list.value.length > 0) {
@@ -3817,7 +4120,7 @@
                 }
               </div>
             }
-            @if (displayAudiencesAvailable()) {
+            @if (displayAudienceKindShown()[kind]) {
               @let picker = displayAudiencePickers()[kind];
               @if (picker.status === 'loaded' && picker.audiences.length > 0) {
                 @let typeView = displayAudienceTypeViews()[id];
@@ -4128,6 +4431,23 @@
       @if (googleSearchThemesWithheldWarning(); as warning) {
         <p class="text-xs text-amber-700" data-testid="implementation-google-search-themes-withheld">{{ warning }}</p>
       }
+      <!-- Performance Max final URL expansion (#7421, campaign-service #843): off keeps today's opt-out and sends nothing. -->
+      @if (googlePerformanceMaxFinalUrlExpansionAvailable()) {
+        <fieldset
+          class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-5"
+          data-testid="implementation-google-pmax-final-url-expansion-section">
+          <legend class="float-left mb-1 text-xs font-medium text-gray-700">Final URL expansion</legend>
+          <p class="text-xs text-gray-500">
+            Off by default, so the ads send people to the campaign's landing page. On lets Google send them to other pages of the same site when it expects a
+            better result.
+          </p>
+          <lfx-ui-checkbox
+            label="Let Google choose the landing page (final URL expansion)"
+            [checked]="googlePerformanceMaxFinalUrlExpansion()"
+            (checkedChange)="onGooglePerformanceMaxFinalUrlExpansionChange($event)"
+            data-testid="implementation-google-pmax-final-url-expansion" />
+        </fieldset>
+      }
 
       <!--
         Google Ads: the Performance Max audience signal (#5262).
@@ -4220,6 +4540,10 @@
       -->
       @if (googleCreativeError()) {
         <p role="alert" class="text-xs text-red-600" data-testid="implementation-google-creative-error">{{ googleCreativeError() }}</p>
+      }
+      <!-- Display copy Google's editorial policy refuses (#7421), held before Create as campaign-service refuses it (#842). -->
+      @if (googleDisplayCopyPolicyError(); as error) {
+        <p role="alert" class="text-xs text-red-600" data-testid="implementation-google-display-copy-policy-error">{{ error }}</p>
       }
       @if (googleCreativeEmptyWarning()) {
         <!--
@@ -4403,6 +4727,21 @@
                 <span class="text-xs text-gray-500" data-testid="implementation-linkedin-geo-search-empty">{{ linkedInGeoSearchEmptyMessage() }}</span>
               </ng-template>
             </lfx-autocomplete>
+            <!-- Which location the geos match (campaign-service#837): offered on an explicit yes, and kept on screen while
+                 permanent location only is held, so it can be set back. The default sends nothing. -->
+            @if (linkedInLocationFacetShown()) {
+              <lfx-ui-select
+                class="mt-3 block max-w-xs"
+                label="Location match"
+                size="small"
+                [value]="linkedInLocationFacet()"
+                (valueChange)="onLinkedInLocationFacetChange($event)"
+                hint="Permanent location only leaves out members who are only visiting or recently in these places."
+                data-testid="implementation-linkedin-location-facet">
+                <lfx-ui-option value="locations" label="Recent or permanent location (default)" />
+                <lfx-ui-option value="profileLocations" label="Permanent location only" />
+              </lfx-ui-select>
+            }
           </div>
 
           <!-- Targeting Profile -->
@@ -4636,6 +4975,8 @@
               [leadGenAvailable]="linkedInLeadGenAvailable()"
               [leadGenOffered]="!linkedInCarouselSelected() && !linkedInBoostSelected()"
               [documentChosen]="linkedInDocumentSelected()"
+              [engagementAvailable]="linkedInEngagementAvailable()"
+              [engagementOffered]="linkedInEngagementOffered()"
               [targetCostOffered]="linkedInTargetCostFieldShown()"
               [draft]="linkedInObjectiveDraft()"
               [readRules]="linkedInEventBrief()"
@@ -4681,6 +5022,22 @@
                 </div>
               </div>
             </fieldset>
+          }
+
+          <!-- Creative rotation (campaign-service#963): offered on an explicit yes, and kept on screen while the even
+               rotation is held, so it can be set back. Not chosen sends nothing (LinkedIn's default). -->
+          @if (linkedInCreativeSelectionShown()) {
+            <lfx-ui-select
+              class="mb-4 block max-w-xs"
+              label="Ad rotation"
+              size="small"
+              [value]="linkedInCreativeSelection() ?? 'OPTIMIZED'"
+              (valueChange)="onLinkedInCreativeSelectionChange($event)"
+              hint="How LinkedIn shares impressions between this campaign's ads."
+              data-testid="implementation-linkedin-creative-rotation">
+              <lfx-ui-option value="OPTIMIZED" label="Show the best performers more (default)" />
+              <lfx-ui-option value="ROUND_ROBIN" label="Rotate evenly" />
+            </lfx-ui-select>
           }
 
           <!-- The upload's status and any image notice, announced. Always mounted; only their text changes. -->
@@ -4752,7 +5109,7 @@
               [library]="googleCreativeLibrary()"
               [briefId]="briefPersistence().briefId ?? ''"
               [uploadAvailable]="linkedInAssetUploadAvailable() && !!briefPersistence().briefId"
-              (upload)="onLinkedInCarouselUpload($event)"
+              (upload)="onCarouselImageUpload($event)"
               data-testid="implementation-linkedin-carousel" />
           } @else if (linkedInDocumentSelected()) {
             <!-- A document (campaign-service#665) replaces the single image ad variants: one post of a PDF picked from the brief's library. -->
@@ -6336,6 +6693,26 @@
                 [budgetTypeEnabled]="redditDeliveryCapabilities().budgetType === true"
                 [delivery]="redditDelivery()"
                 (deliveryChange)="onRedditDeliveryChange($event)" />
+              <!-- Per-ad-group budgets and the spend cap (cs#902): each only on an explicit yes
+                   (LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ADGROUP_BUDGETS, _SPEND_CAP), or while a draft holds one it cannot send. -->
+              @if (
+                redditAdGroupBudgetsEnabled() === true || redditSpendCapEnabled() === true || redditAdGroupBudgets().enabled || redditSpendCapUsd() !== null
+              ) {
+                <lfx-reddit-budget-options
+                  class="mt-2"
+                  [adGroupBudgetsOffered]="redditAdGroupBudgetsEnabled() === true"
+                  [spendCapOffered]="redditSpendCapEnabled() === true"
+                  [split]="redditAdGroupBudgetsContext().split"
+                  [budgetUsd]="redditBudgetUsd()"
+                  [conflict]="redditAdGroupBudgetsConflict()"
+                  [adGroupBudgetsRefusal]="redditAdGroupBudgetsRefusal()"
+                  [spendCapRefusal]="redditSpendCapRefusal()"
+                  [adGroupBudgets]="redditAdGroupBudgets()"
+                  (adGroupBudgetsChange)="onRedditAdGroupBudgetsChange($event)"
+                  [spendCapUsd]="redditSpendCapUsd()"
+                  (spendCapUsdChange)="onRedditSpendCapChange($event)"
+                  data-testid="implementation-reddit-budget-options" />
+              }
             </div>
 
             <!-- Objective. Until now the field was declared on the request and never sent, so both
@@ -6349,7 +6726,7 @@
                 (change)="onRedditObjectiveChange($event)"
                 class="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 data-testid="implementation-reddit-objective">
-                @for (objective of redditObjectiveOptions; track objective) {
+                @for (objective of redditObjectiveOptions(); track objective) {
                   <option [value]="objective" [selected]="objective === redditObjective()">{{ redditObjectiveLabels[objective] }}</option>
                 }
                 <!--
@@ -6441,6 +6818,7 @@
             <lfx-reddit-custom-audiences
               [projectSlug]="activeFoundationSlug()"
               [enabled]="redditCustomAudiencesAvailable()"
+              [createEnabled]="redditRetargetingAudienceCreateEnabled() === true"
               [audiences]="redditCustomAudiences()"
               (audiencesChange)="onRedditCustomAudiencesChange($event)" />
             @if (redditCustomAudiencesBlock(); as block) {
@@ -6730,6 +7108,23 @@
               </div>
             }
 
+            <!-- Comments, display URL, attribution window (#7477) and traffic goal (#7560), each only where offered; every control starts on
+                 campaign-service's default, which the request leaves out. -->
+            <lfx-reddit-post-options
+              class="mt-2"
+              [offered]="redditPostOptionsOffered()"
+              [refusal]="redditPostOptionsRefusal()"
+              [postOptions]="redditPostOptions()"
+              (postOptionsChange)="onRedditPostOptionsChange($event)"
+              data-testid="implementation-reddit-post-options" />
+            <!-- Third-party trackers (D14): only on an explicit yes (LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_EVENT_TRACKERS). -->
+            @if (redditEventTrackersEnabled() === true) {
+              <lfx-reddit-event-trackers
+                class="mt-2"
+                [trackers]="redditEventTrackers()"
+                (trackersChange)="onRedditEventTrackersChange($event)"
+                data-testid="implementation-reddit-event-trackers" />
+            }
             <!-- A video post from stored assets (#6108 row 8): only while this deployment sends one
                  (LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_VIDEO); picked from, and uploaded into, the brief's library. -->
             @if (redditVideoAvailable()) {
@@ -6743,6 +7138,37 @@
                 [uploadAvailable]="!!briefPersistence().briefId"
                 (upload)="onRedditVideoUpload($event)"
                 data-testid="implementation-reddit-video-post" />
+            }
+
+            <!-- A carousel post from stored images (#7481): only while this deployment sends one
+                 (LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CAROUSEL); Create waits while a post URL, image or video above is also set. -->
+            @if (redditCarouselAvailable()) {
+              <lfx-reddit-carousel-editor
+                class="mt-3 block"
+                [cards]="redditCarouselCards()"
+                (cardsChange)="onRedditCarouselCardsChange($event)"
+                [library]="googleCreativeLibrary()"
+                [briefId]="briefPersistence().briefId ?? ''"
+                [destinationUrl]="campaignForm.controls.registrationUrl.value"
+                [uploadNames]="redditCarouselUploadNames()"
+                [blockedReason]="redditCarouselObjectiveProblem() ?? ''"
+                (start)="onRedditCarouselStart()"
+                (stopped)="focusRedditObjective()"
+                (upload)="onCarouselImageUpload($event)"
+                data-testid="implementation-reddit-carousel" />
+            } @else if (redditCarouselCards().length > 0) {
+              <!-- Cards kept from a draft while this deployment cannot send a carousel: Create waits until they are removed. -->
+              <div class="mt-3 flex flex-col gap-1" data-testid="implementation-reddit-carousel-unavailable">
+                <p class="text-xs text-gray-600">This draft holds a carousel, which this deployment cannot send now.</p>
+                <lfx-button
+                  class="self-start"
+                  label="Remove the carousel"
+                  severity="secondary"
+                  [outlined]="true"
+                  size="small"
+                  (onClick)="onRedditCarouselCardsChange([])"
+                  data-testid="implementation-reddit-carousel-remove" />
+              </div>
             }
           </div>
 
@@ -6766,7 +7192,23 @@
                 [excludedGeoTargets]="redditSentExcludedGeoTargets()"
                 [refusal]="redditSubCountryGeoRefusal()"
                 [locations]="redditSubCountryGeoTargets()"
+                [lookupEnabled]="redditTargetingLookupEnabled() === true"
+                [projectSlug]="activeFoundationSlug()"
+                [geoTargets]="redditEffectiveGeoTargets()"
+                [names]="redditTargetingSearchNames()"
+                (namesChange)="onRedditTargetingSearchNamesChange($event)"
                 (locationsChange)="onRedditSubCountryGeoChange($event)" />
+            </div>
+          }
+          <!-- Regions, cities and DMAs to exclude (D12): only on an explicit yes
+               (LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SUBCOUNTRY_EXCLUSIONS); each inside a country targeted as a whole. -->
+          @if (redditExcludedSubCountryGeoEnabled() === true) {
+            <div class="mb-4">
+              <lfx-reddit-subcountry-exclusions
+                [refusal]="redditExcludedSubCountryGeoRefusal()"
+                [locations]="redditExcludedSubCountryGeoTargets()"
+                (locationsChange)="onRedditExcludedSubCountryGeoChange($event)"
+                data-testid="implementation-reddit-subcountry-exclusions" />
             </div>
           }
 
@@ -6813,7 +7255,13 @@
                read-only. A brief seeds no interests (#6977, `redditBriefInterestSeed`): the operator adds them here. -->
           @if (redditTargetingListsAvailable()) {
             <div class="mb-4">
-              <lfx-reddit-targeting-lists [lists]="redditTargetingLists()" (listsChange)="onRedditTargetingListsChange($event)" />
+              <lfx-reddit-targeting-lists
+                [lists]="redditTargetingLists()"
+                [lookupEnabled]="redditTargetingLookupEnabled() === true"
+                [projectSlug]="activeFoundationSlug()"
+                [names]="redditTargetingSearchNames()"
+                (namesChange)="onRedditTargetingSearchNamesChange($event)"
+                (listsChange)="onRedditTargetingListsChange($event)" />
             </div>
           } @else {
             <!-- Gate on the EFFECTIVE list, matching the count and chips below. Gating on the raw
@@ -6836,11 +7284,33 @@
           <div class="mb-4">
             <lfx-reddit-keywords [keywords]="redditEffectiveKeywords()" (keywordsChange)="onRedditKeywordsChange($event)" />
           </div>
+          <!-- Negative keywords (cs#901): only on an explicit yes (LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_NEGATIVE_KEYWORDS_AT_CREATE),
+               or while a draft holds some it cannot send. Without keywords or beside communities it says why, and the box is
+               disabled while none are held; held negatives stay editable so they can be removed. -->
+          @if (redditNegativeKeywordsEnabled() === true || redditNegativeKeywords().length > 0) {
+            <div class="mb-4">
+              <lfx-reddit-negative-keywords
+                [negatives]="redditNegativeKeywords()"
+                (negativesChange)="onRedditNegativeKeywordsChange($event)"
+                [keywords]="redditEffectiveKeywords()"
+                [offered]="redditNegativeKeywordsEnabled() === true"
+                [unavailable]="redditNegativeKeywordsUnavailable()"
+                [refusal]="redditNegativeKeywordsRefusal()"
+                data-testid="implementation-reddit-negative-keywords" />
+            </div>
+          }
 
           <!-- Bidding (#3299): offered only when this deployment can honour it; see `biddingAvailable`. -->
           @if (biddingAvailable()) {
             <div class="mb-4">
               <lfx-campaign-bidding-control [view]="biddingViews()['reddit-ads']" (biddingChange)="onBiddingChange('reddit-ads', $event)" />
+            </div>
+          }
+
+          <!-- Target cost or cost cap (D11): offered with Automatic bidding while the deployment sends one, and kept shown while one is held. -->
+          @if (redditBidStrategyShown()) {
+            <div class="mb-4">
+              <lfx-reddit-bid-strategy [draft]="redditBidStrategy()" (draftChange)="onRedditBidStrategyChange($event)" [refusal]="redditBidStrategyRefusal()" />
             </div>
           }
 
@@ -6882,20 +7352,27 @@
                   <span class="text-xs text-gray-600" data-testid="implementation-reddit-preview-name-pending">Choose a funnel stage to see the name.</span>
                 }
               </div>
-              <div class="flex flex-col gap-1">
-                <span class="text-xs font-medium text-gray-500">{{ preview.finalUrls.length > 1 ? 'Final URL for each ad' : 'Final URL' }}</span>
-                @if (preview.finalUrls.length === 0) {
-                  <span class="text-xs text-gray-600" data-testid="implementation-reddit-preview-url-missing">The saved brief has no registration URL.</span>
-                }
-                @for (url of preview.finalUrls; track $index; let i = $index) {
-                  <span class="font-mono text-xs break-all text-gray-700" [attr.data-testid]="'implementation-reddit-preview-url-' + i">
-                    @if (preview.finalUrls.length > 1) {
-                      <span class="font-sans text-gray-500">Variant {{ i + 1 }}:</span>
-                    }
-                    {{ url }}
-                  </span>
-                }
-              </div>
+              <!-- A carousel's cards link to their own destinations, each tagged card-N (#7481), so the variant URLs do not apply. -->
+              @if (redditCarouselSelected()) {
+                <p class="text-xs text-gray-600" data-testid="implementation-reddit-preview-url-carousel">
+                  Each carousel card links to its own destination, tagged card-1, card-2 and so on.
+                </p>
+              } @else {
+                <div class="flex flex-col gap-1">
+                  <span class="text-xs font-medium text-gray-500">{{ preview.finalUrls.length > 1 ? 'Final URL for each ad' : 'Final URL' }}</span>
+                  @if (preview.finalUrls.length === 0) {
+                    <span class="text-xs text-gray-600" data-testid="implementation-reddit-preview-url-missing">The saved brief has no registration URL.</span>
+                  }
+                  @for (url of preview.finalUrls; track $index; let i = $index) {
+                    <span class="font-mono text-xs break-all text-gray-700" [attr.data-testid]="'implementation-reddit-preview-url-' + i">
+                      @if (preview.finalUrls.length > 1) {
+                        <span class="font-sans text-gray-500">Variant {{ i + 1 }}:</span>
+                      }
+                      {{ url }}
+                    </span>
+                  }
+                </div>
+              }
               <p class="text-xs text-gray-500">From the saved brief's event name and registration URL.</p>
             </div>
           }

@@ -38,6 +38,7 @@ import {
 import { getStrictStringQueryParam } from '../helpers/strict-query-param.helper';
 import { getStringQueryParam } from '../helpers/validation.helper';
 import { logger } from '../services/logger.service';
+import { OrgLensGovernanceRolesService } from '../services/org-lens-governance-roles.service';
 import { OrgLensPeopleService } from '../services/org-lens-people.service';
 import { OrgPeopleBoardMembersService } from '../services/org-people-board-members.service';
 import { OrgPeopleDirectoryService } from '../services/org-people-directory.service';
@@ -51,6 +52,7 @@ import { withCompanyEmailStatus } from '../services/org-people-wire.mapper';
 
 /** HTTP boundary for the OrgLensPeopleService — validation, lifecycle logging, error propagation. */
 export class OrgLensPeopleController {
+  private readonly governance = new OrgLensGovernanceRolesService();
   private readonly service: OrgLensPeopleService;
   private readonly directoryService: OrgPeopleDirectoryService;
   private readonly keyContactsService: OrgPeopleKeyContactsService;
@@ -516,6 +518,20 @@ export class OrgLensPeopleController {
 
       res.setHeader('Cache-Control', 'no-store');
       res.json(response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public async getGovernanceRoles(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_org_governance_roles';
+    const startTime = logger.startOperation(req, operation);
+    try {
+      const orgUid = req.params['orgUid'];
+      assertOrgUid(orgUid, operation);
+      const counts = await this.governance.getGovernanceRoles(req, orgUid);
+      logger.success(req, operation, startTime);
+      res.json(counts);
     } catch (error) {
       next(error);
     }

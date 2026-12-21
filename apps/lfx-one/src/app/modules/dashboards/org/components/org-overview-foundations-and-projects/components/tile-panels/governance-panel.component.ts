@@ -24,13 +24,7 @@ import { catchError, forkJoin, map, of, startWith, switchMap } from 'rxjs';
 import { countPeople, countSeatKind, matchesSearch, toGovernancePanelRows } from '../../helpers/tile-panels.helper';
 import { TilePanelShellComponent } from './tile-panel-shell.component';
 
-/**
- * The Governance Roles tile's panel. The warehouse figure behind the tile holds counts only, no names, so the panel reads the live
- * seat records the People › Board and Committee tabs read, and lists only the seats whose holder has a real name. The header, the
- * Board and Committee chips and the people count all come from that named list, so the panel agrees with itself. For every company
- * but a CDP company the tile counts the same named seats (the section reads them once and hands them to the panel); a CDP company's
- * tile keeps the reporting count, so its panel says so when the two differ.
- */
+/** Reads named seats from People only when the drawer opens. Its totals describe this list, not the tile's distinct people. */
 @Component({
   selector: 'lfx-governance-panel',
   imports: [DecimalPipe, TilePanelShellComponent, UiCheckboxComponent, UiEmptyStateComponent, UiSearchInputComponent, UiSkeletonComponent],
@@ -58,12 +52,6 @@ export class GovernancePanelComponent {
   /** The header number: the named seats, or `null` until they are loaded. */
   protected readonly total: Signal<number | null> = computed(() => (this.state().status === 'ready' ? this.seats().length : null));
   protected readonly people: Signal<number> = computed(() => countPeople(this.seats()));
-  /** Set when the tile shows the reporting count and this list counts named seats, and the two differ. */
-  protected readonly reportingCount: Signal<number | null> = computed(() => {
-    const total = this.total();
-    const reporting = this.data.strip.governanceRoles.total;
-    return !this.data.governance && total !== null && total !== reporting ? reporting : null;
-  });
   protected readonly chips: Signal<OrgLensTilePanelChip[]> = computed(() =>
     [
       { label: 'Board', count: countSeatKind(this.seats(), 'Board') },
@@ -74,10 +62,6 @@ export class GovernancePanelComponent {
   protected readonly groups: Signal<OrgLensGovernancePersonGroup[]> = computed(() => this.initGroups());
 
   protected retry(): void {
-    if (this.data.governance) {
-      this.data.governance.retry();
-      return;
-    }
     this.retryTick.update((n) => n + 1);
   }
 
@@ -99,15 +83,6 @@ export class GovernancePanelComponent {
   }
 
   private initState(): Signal<OrgLensGovernancePanelState> {
-    const shared = this.data.governance;
-    // The section already read the seats for its tile; the panel shows that read and retries it, so opening it does not read again.
-    if (shared) {
-      return computed((): OrgLensGovernancePanelState => {
-        const s = shared.state();
-        if (s.status === 'ready') return { status: 'ready', seats: s.seats };
-        return { status: s.status === 'error' ? 'error' : 'loading' };
-      });
-    }
     return toSignal(
       toObservable(this.retryTick).pipe(
         switchMap(() =>
@@ -119,8 +94,8 @@ export class GovernancePanelComponent {
               })
             ),
             startWith<OrgLensGovernancePanelState>({ status: 'loading' }),
-            catchError((error: unknown) => {
-              console.error('Failed to read the governance seats for the panel', error);
+            catchError(() => {
+              console.error('Failed to read the governance seats for the panel');
               return of<OrgLensGovernancePanelState>({ status: 'error' });
             })
           )

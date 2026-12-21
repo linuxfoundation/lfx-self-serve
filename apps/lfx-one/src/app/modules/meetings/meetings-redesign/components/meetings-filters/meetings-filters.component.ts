@@ -78,7 +78,10 @@ export class MeetingsFiltersComponent implements UiFocusable {
     () => !this.projectScope && this.personaService.hasProjectRole() && this.projectOptions().length > 0
   );
   protected readonly projectMatches: Signal<FilterOption<string>[]> = this.initProjectMatches();
-  protected readonly showScopeProject: Signal<boolean> = computed(() => this.projectScope && this.projectContext.isFoundationContext());
+  /** A foundation, or a project whose tree or rows span sub-projects. */
+  protected readonly showScopeProject: Signal<boolean> = computed(
+    () => this.projectScope && (this.projectContext.isFoundationContext() || this.scopeProjectOptions().length > 1)
+  );
   protected readonly scopeProjectOptions: Signal<FilterOption<string>[]> = this.initScopeProjectOptions();
   protected readonly groupOptions: Signal<FilterOption<string>[]> = this.initGroupOptions();
   protected readonly groupTypeOptions: Signal<FilterOption<string>[]> = this.initGroupTypeOptions();
@@ -158,7 +161,7 @@ export class MeetingsFiltersComponent implements UiFocusable {
     });
   }
 
-  /** A foundation's projects in scope, plus any project on the rows that the scope misses. */
+  /** The foundation's or project's tree in scope, plus any project on the rows that the scope misses. */
   private initScopeProjectOptions(): Signal<FilterOption<string>[]> {
     return computed(() => {
       if (!this.projectScope) return [];

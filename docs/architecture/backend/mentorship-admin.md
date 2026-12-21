@@ -199,7 +199,7 @@ Upstream works out `admin_status` from the program status and its terms (lfx-men
 | ----------------------- | -------------- | ------------------------------------------------------------------------------------------------------------ |
 | `pending_review`        | Pending Review | `pending`                                                                                                    |
 | `completed`             | Completed      | `published` with a closed term and no open one                                                               |
-| `accepting`             | Accepting      | `published` with an open term inside its application window (UTC calendar day, both days included)           |
+| `accepting`             | Accepting      | `published` with an open term inside its application window (until 12:00 UTC after its end date)             |
 | `in_progress`           | In Progress    | `published` with an open term inside its term window (`start_date_time` to `end_date_time`)                  |
 | `upcoming`              | Upcoming       | `published` with an open term whose application window has not opened, or with no terms                      |
 | `in_progress`           | In Progress    | `published` with any other open term (applications closed but not started, ended but not closed, or undated) |

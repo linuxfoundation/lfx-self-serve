@@ -387,6 +387,33 @@ describe('MonitoringTabComponent — keyword totals completeness', () => {
       expect(cells.slice(2)).toEqual(['$3,000.00', '$25.00', '1,000', '40', '4.0%', '$0.63', '12.5', '50%']);
     });
 
+    it('shows Google status, conversion value, ROAS and Search impression share only when reported, never 0 (#7398)', () => {
+      const testId = (id: string): string | undefined => fixture.nativeElement.querySelector(`[data-testid="${id}"]`)?.textContent?.trim();
+      const cells = renderRow(
+        { primaryStatus: 'LIMITED', primaryStatusReasons: ['BUDGET_CONSTRAINED'], conversionValue: 100, searchImpressionShare: 0.62 },
+        { conversionValue: 50 },
+        { accountWide: true }
+      );
+      expect(testId('monitoring-campaign-status')).toBe('Google status: Limited');
+      expect(testId('monitoring-campaign-status-reasons')).toBe('Google: Budget constrained');
+      expect(cells.slice(2)).toEqual(['$3,000.00', '$25.00', '1,000', '40', '4.0%', '$0.63', '12.5', '$100.00', '4.00x', '62%', '—', '—', '50%']);
+      expect([testId('monitoring-kpi-conversion-value'), testId('monitoring-kpi-roas')]).toEqual(['$50.00', '2.00x']);
+
+      renderRow({});
+      expect(testId('monitoring-campaign-status')).toBeUndefined();
+      expect(testId('monitoring-kpi-conversion-value')).toBeUndefined();
+      expect(fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-roas"]')).toBeNull();
+    });
+
+    it('names a Google row by event and full campaign name, under a Report window column (#7246)', () => {
+      const cells = renderRow({ name: 'T&C | Evergreen | EMEA | Conversions | Intent | Search | CNCF', eventName: 'Evergreen' });
+      const fullName = fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-full-name"]')?.textContent?.trim();
+      const headers = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="monitoring-campaign-table"] th') as NodeListOf<HTMLElement>);
+      expect(fullName).toBe('T&C | Evergreen | EMEA | Conversions | Intent | Search | CNCF');
+      expect(cells[1]).toBe('Aug 1, 2026Aug 30, 2026');
+      expect(headers.map((th) => th.textContent?.trim()).slice(0, 2)).toEqual(['Campaign', 'Report window']);
+    });
+
     it('tags an account-wide Google row with its recording project, and a project-scoped one not at all (#6209)', () => {
       renderRow({ recordedProjectId: 'cncf' });
       expect(fixture.nativeElement.querySelector('[data-testid="monitoring-campaign-provenance"]')?.textContent?.trim()).toBe('LFX: cncf');
@@ -689,7 +716,7 @@ describe.each(['linkedin', 'reddit', 'meta'] as const)('MonitoringTabComponent �
     };
   }
 
-  function render(campaigns: Record<string, unknown>[], totalsOver: Record<string, unknown> = {}): void {
+  function render(campaigns: Record<string, unknown>[], totalsOver: Record<string, unknown> = {}, dataOver: Record<string, unknown> = {}): void {
     fixture.detectChanges();
     const instance = fixture.componentInstance as unknown as {
       selectedPlatform: { set(v: string): void };
@@ -705,6 +732,7 @@ describe.each(['linkedin', 'reddit', 'meta'] as const)('MonitoringTabComponent �
       campaigns,
       accountTotals: { spend: 412.5, impressions: 52000, clicks: 610, conversions: 14, campaignCount: campaigns.length, ...totalsOver },
       actionItems: [],
+      ...dataOver,
     };
     const target = { linkedin: instance.linkedInData, reddit: instance.redditData, meta: instance.metaData }[platform];
     target.set(data);
@@ -730,9 +758,102 @@ describe.each(['linkedin', 'reddit', 'meta'] as const)('MonitoringTabComponent �
     expect(text(`${platform}-campaign-provenance`)).toBe('Created outside LFX');
   });
 
+  it.runIf(platform === 'linkedin')("shows LinkedIn's ad review badge with its reason, and nothing when the review is absent (#874)", () => {
+    const creativeReview = {
+      servingState: 'all_rejected',
+      serving: 0,
+      rejected: 2,
+      inReview: 0,
+      held: 0,
+      paused: 0,
+      campaignHold: 0,
+      rejectionReasons: ['MISLEADING_CLAIMS'],
+      holdReasons: [],
+      rejectionReasonsPartial: false,
+      holdReasonsPartial: false,
+    };
+    render([campaign({ creativeReview }), campaign({ campaignId: '2' })]);
+
+    expect(text('linkedin-campaign-review-badge')).toBe('Ads rejected');
+    expect(text('linkedin-campaign-review-detail')).toBe("All 2 ads rejected by LinkedIn's review: Misleading claims");
+    expect(fixture.nativeElement.querySelectorAll('[data-testid="linkedin-campaign-review-badge"]')).toHaveLength(1);
+  });
+
+  it.runIf(platform === 'reddit')("shows Reddit's ad review badge with its reason, and nothing when the review is absent (#862)", () => {
+    render([campaign({ adReview: { rejected: 1, pendingReview: 0, rejectionReasons: ['BROKEN_URL'] } }), campaign({ campaignId: '2' })]);
+
+    expect(text('reddit-campaign-review-badge')).toBe('Ads rejected');
+    expect(text('reddit-campaign-review-detail')).toBe("1 ad rejected by Reddit's review: Broken url");
+    expect(fixture.nativeElement.querySelectorAll('[data-testid="reddit-campaign-review-badge"]')).toHaveLength(1);
+  });
+
+  it.runIf(platform === 'meta')("shows Meta's ad review badge with its reason, and nothing when the review is absent (#919)", () => {
+    render([
+      campaign({
+        metaAdReview: { rejected: 1, pendingReview: 0, withIssues: 0, rejectionReasons: ['Alcohol'], issueSummaries: [] },
+        effectiveStatus: 'ACTIVE',
+      }),
+      campaign({ campaignId: '2' }),
+    ]);
+
+    expect(text('meta-campaign-review-badge')).toBe('Ads disapproved');
+    expect(text('meta-campaign-review-detail')).toBe("1 ad disapproved by Meta's review: Alcohol");
+    expect(fixture.nativeElement.querySelectorAll('[data-testid="meta-campaign-review-badge"]')).toHaveLength(1);
+  });
+
   it.runIf(platform === 'linkedin')('shows the creative count as "Not read" when campaign-service did not read creatives', () => {
     render([campaign({ creativesMeasured: false })]);
     expect(text('linkedin-campaign-creatives')).toBe('Not read');
+  });
+
+  it.runIf(platform === 'linkedin')('shows the creative count campaign-service read, and leads with cost per lead in the row and the tile (#7397)', () => {
+    render([
+      campaign({ creativesMeasured: true, creativeCount: 0, leads: 5, spend: 100 }),
+      campaign({ campaignId: '2', creativesMeasured: false, spend: 300 }),
+    ]);
+
+    expect(text('linkedin-campaign-creatives')).toBe('0');
+    const leads = [...fixture.nativeElement.querySelectorAll('[data-testid="linkedin-campaign-leads"]')].map((n: Element) => n.textContent?.trim());
+    expect(leads).toEqual(['5', 'Not measured']);
+    expect(text('linkedin-campaign-cost-per-lead')).toBe('$20');
+    expect(text('linkedin-kpi-leads')).toBe('5');
+    expect(text('linkedin-kpi-cost-per-lead')).toBe('$20 per lead');
+    expect(text('linkedin-kpi-leads-coverage')).toBe('1 of the 2 campaigns listed reported leads');
+  });
+
+  it.runIf(platform === 'linkedin')("prints a connected account's cost per lead in its named currency, cents kept (#7397)", () => {
+    (fixture.componentInstance as unknown as { linkedInAmountsInAccountCurrency: { set(v: boolean): void } }).linkedInAmountsInAccountCurrency.set(true);
+    render([campaign({ leads: 33 })], {}, { currency: 'EUR' });
+
+    expect(text('linkedin-campaign-cost-per-lead')).toBe('€12.50');
+    expect(text('linkedin-kpi-cost-per-lead')).toBe('€12.50 per lead');
+  });
+
+  it.runIf(platform === 'linkedin')('shows no Leads tile when no campaign is listed beside account totals (#7397)', () => {
+    render([], { spend: 500, impressions: 1000 });
+    expect(el('linkedin-kpi-spend')).not.toBeNull();
+    expect(el('linkedin-kpi-leads')).toBeNull();
+  });
+
+  it.runIf(platform === 'linkedin')('adds engagement columns by format, and none when campaign-service sent no engagement (#7549)', () => {
+    render([
+      campaign({ campaignName: 'P | Ev | NA | Aw | T | Motion', engagement: { videoViews: 1200, reach: 400, frequency: 2.25 } }),
+      campaign({ campaignId: '2', campaignName: 'P | Ev | NA | Aw | T | Static', engagement: { reach: 50 } }),
+    ]);
+    expect(el('linkedin-col-videoViews')).not.toBeNull();
+    expect(el('linkedin-col-documentReads')).toBeNull();
+    const cells = [...fixture.nativeElement.querySelectorAll('[data-testid="linkedin-campaign-engagement"]')].map((n: Element) => n.textContent?.trim());
+    expect(cells).toEqual(['1,200', 'Not measured', '400', '2.3', '—', '—', '50', 'Not measured']);
+
+    render([campaign({})]);
+    expect(el('linkedin-col-reach')).toBeNull();
+    expect(el('linkedin-campaign-engagement')).toBeNull();
+  });
+
+  it.runIf(platform !== 'linkedin')('has no Leads column or tile', () => {
+    render([campaign({ leads: 5 })]);
+    expect(el(`${platform}-campaign-leads`)).toBeNull();
+    expect(el(`${platform}-kpi-leads`)).toBeNull();
   });
 
   it.runIf(platform === 'linkedin')('keeps the legacy (flag-off) creative count', () => {
@@ -2928,7 +3049,7 @@ describe('MonitoringTabComponent — campaign-service audience by platform', () 
       fixture.detectChanges();
 
       expect(fixture.nativeElement.querySelector('[data-testid="monitoring-paid-audience"]')).not.toBeNull();
-      expect(getPlatformAudience).toHaveBeenCalledWith('tlf', 'meta-ads', 'last_30_days');
+      expect(getPlatformAudience).toHaveBeenCalledWith('tlf', 'meta-ads', 'last_30_days', []);
     }
   );
 });

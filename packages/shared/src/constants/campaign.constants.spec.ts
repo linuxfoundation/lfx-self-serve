@@ -1173,6 +1173,7 @@ describe('resolveRedditOptimizationGoal', () => {
     ['awareness', 'IMPRESSIONS'],
     ['traffic', 'CLICKS'],
     ['conversions', 'PURCHASE'],
+    ['lead_generation', 'LEAD'],
   ] as const)('sends the static goal upstream carries for %s', (objective, goal) => {
     expect(resolveRedditOptimizationGoal(objective)).toBe(goal);
   });

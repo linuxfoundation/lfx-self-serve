@@ -97,7 +97,7 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
           provide: ProjectContextService,
           useValue: { activeProject, activeContextUid, activeProjectStageResolved, activeProjectStage, refreshActiveProject },
         },
-        { provide: ProjectEasyclaService, useValue: { getAccess, getClaGroup, refreshAccess } },
+        { provide: ProjectEasyclaService, useValue: { getAccess, getClaGroup, refreshAccess, githubWriteRevision: () => 0 } },
         { provide: UserService, useValue: { impersonating: signal(false) } },
         { provide: DialogService, useValue: { open: vi.fn() } },
         { provide: PLATFORM_ID, useValue: 'browser' },

@@ -3,8 +3,8 @@ title: Training & Certification
 description: How to read the Company lens Training & Certification page — its ten cards, the Certifications and Trainings tabs, the time range, Group by and More filters, what Clear all resets, the people behind each number, and what a company family roll-up shows.
 audience: [all]
 product_area: Company
-tags: [company, org, org-lens, training, certification, certifications, trainings, courses, group-by, filters, time-range, roll-up, company-family, cdp]
-last_updated: 2026-12-18
+tags: [company, org, org-lens, training, certification, certifications, trainings, courses, group-by, filters, time-range, roll-up, company-family, non-member]
+last_updated: 2026-12-21
 intercom_collection: Company
 ---
 
@@ -123,9 +123,9 @@ For a company family, the table lists each company's rows separately, and a **Co
 
 If some of the family's companies are left out, a notice under the page heading says so. It reads **Some companies in this family are not included because you do not have access to them.** when you cannot open some of them, and **This family's companies could not all be loaded, so these figures may be incomplete.** when they could not all be loaded.
 
-## What does the Training & Certification page show for a CDP company?
+## What does the Training & Certification page show for a non-member company?
 
-LF staff can open the Training & Certification page of a [CDP company](../cdp-companies/), a company seen in open source activity that has no company account, at `/company/<CDP id>/training`. It is the same page, with the same cards, tabs, filters and **Group by**, with a few differences:
+LF staff can open the Training & Certification page of a [non-member company](../non-member-companies/), a company seen in open source activity that has no company account, at `/company/<company id>/training`. It is the same page, with the same cards, tabs, filters and **Group by**, with a few differences:
 
 - Learners are matched to the company by their work email address only.
 - **Training-program roster members** says that the company has no LF Education training program on record.

@@ -8,7 +8,6 @@ import {
   getPastMeetingArtifactDeletedTooltip,
   getPastMeetingArtifactRestoredMessage,
   getPastMeetingArtifactRestoreError,
-  getPastMeetingArtifactsDeletedNote,
   isPastMeetingArtifactDeleted,
   isPastMeetingArtifactRestorable,
 } from './past-meeting-artifact.utils';
@@ -25,25 +24,18 @@ describe('past-meeting-artifact utils', () => {
     expect(getPastMeetingArtifactDeletedTooltip('summary')).toBe('AI summary deleted by meeting organizer');
   });
 
-  it('combines every deleted artifact into one note, in a fixed order', () => {
-    expect(getPastMeetingArtifactsDeletedNote([])).toBeNull();
-    expect(getPastMeetingArtifactsDeletedNote(['transcript'])).toBe('Transcript deleted');
-    expect(getPastMeetingArtifactsDeletedNote(['summary', 'recording'])).toBe('Recording and AI summary deleted');
-    expect(getPastMeetingArtifactsDeletedNote(['summary', 'transcript', 'recording'])).toBe('Recording, transcript and AI summary deleted');
-  });
-
   it('builds the confirmation copy', () => {
     const copy = getPastMeetingArtifactDeleteConfirmation('transcript');
     expect(copy.header).toBe('Delete transcript?');
     expect(copy.message).toBe(
-      "This deletes the transcript of this meeting for everyone. It's also removed everywhere else it appears in LFX, such as Documents. You can restore it from the same button for 30 days."
+      "This deletes the transcript of this meeting for everyone. It's also removed everywhere else it appears in LFX, such as Documents. You can restore it for 30 days."
     );
     expect(copy.acceptLabel).toBe('Delete transcript');
   });
 
   it('says an AI summary delete cannot be undone, but a recording or transcript can be restored', () => {
     expect(getPastMeetingArtifactDeleteConfirmation('summary').message).toContain("This can't be undone.");
-    expect(getPastMeetingArtifactDeleteConfirmation('recording').message).toContain('You can restore it from the same button for 30 days.');
+    expect(getPastMeetingArtifactDeleteConfirmation('recording').message).toContain('You can restore it for 30 days.');
   });
 
   it('offers a restore for a recording and a transcript, never an AI summary', () => {

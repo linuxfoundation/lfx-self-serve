@@ -27,13 +27,21 @@
     }
   </div>
 
-  @if (activeTab() === 'gitlab') {
+  @if (activeTab() === 'gerrit') {
+    <div
+      id="project-repositories-panel-gerrit"
+      role="tabpanel"
+      aria-labelledby="project-repositories-tab-gerrit"
+      data-testid="project-repositories-panel-gerrit">
+      <lfx-project-gerrit-instances [projectUid]="projectUid()" [projectName]="projectName()" [claGroupId]="claGroupId()" />
+    </div>
+  } @else if (activeTab() === 'gitlab') {
     <div
       id="project-repositories-panel-gitlab"
       role="tabpanel"
       aria-labelledby="project-repositories-tab-gitlab"
       data-testid="project-repositories-panel-gitlab">
-      <lfx-project-gitlab-groups [projectUid]="projectUid()" [projectName]="projectName()" />
+      <lfx-project-gitlab-groups [projectUid]="projectUid()" [projectName]="projectName()" [claGroupId]="claGroupId()" />
     </div>
   } @else {
     <div

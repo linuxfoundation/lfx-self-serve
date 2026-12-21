@@ -21,18 +21,23 @@ export interface CdpAudienceAnswer {
 export interface CdpOverviewCompany {
   cdpId: string;
   name: string;
+  /** The engagement credit layer can credit records to this company; see `CdpCompanySummary.creditEligible`. */
+  creditEligible: boolean;
 }
 
 /** A CDP page served by an account endpoint the CDP key resolver answers for a CDP id; its view is logged as this section. */
-export type CdpAccountPageKey = Extract<CdpSectionKey, 'overview' | 'projects' | 'people' | 'contributions' | 'events' | 'training'>;
+export type CdpAccountPageKey = Extract<
+  CdpSectionKey,
+  'overview' | 'projects' | 'people' | 'contributions' | 'profile' | 'events' | 'training' | 'meetings' | 'groups'
+>;
 
 /** The `outcome` of one `cdp_company_view` log event. */
-export type CdpViewOutcome = 'ok' | 'redirect' | 'low_activity' | 'not_found' | 'could_not_verify' | 'could_not_load' | 'error';
+export type CdpViewOutcome = 'ok' | 'redirect' | 'low_activity' | 'not_found' | 'not_measured' | 'could_not_verify' | 'could_not_load' | 'error';
 
 /** What a CDP company service read answers: the value, or the refusal the controller sends as `{ code }`. */
 export type CdpCompanyServiceResult<T> =
   | { ok: true; value: T; outcome: CdpViewOutcome }
-  | { ok: false; status: 403 | 404 | 503; code: CdpCompanyErrorCode; outcome: CdpViewOutcome };
+  | { ok: false; status: 403 | 404 | 409 | 503; code: CdpCompanyErrorCode; outcome: CdpViewOutcome };
 
 /** One row of the CDP search read: the list's build metadata on every row, the matched company's columns when any (no counts, domains, people or project columns). */
 export interface CdpCompanySearchRow {
@@ -62,6 +67,11 @@ export interface CdpCompanyProfileRow {
   IS_ADDRESSABLE: boolean | null;
   /** Any counted activity in the last 730 days; tells the two low-activity states apart. */
   HAS_ACTIVITY_730D: boolean | null;
+  /**
+   * The engagement credit layer can credit records to this company. Read through the row's own object, so a warehouse
+   * build without the column answers null (not eligible), never an error and never a zero.
+   */
+  IS_CREDIT_ELIGIBLE: boolean | string | null;
 }
 
 /** One `CDP_COMPANY_REDIRECTS` row. */
@@ -89,18 +99,19 @@ export interface CdpContributionsProjectRow {
   IS_OUTSIDE_LF: boolean | null;
 }
 
-/** One `CDP_COMPANY_MEETINGS` row. */
-export interface CdpCompanyMeetingsRow {
-  PROJECT_NAME: string | null;
-  MEETING_TYPE: string | null;
-  ATTENDANCE: number | null;
-}
-
-/** One `CDP_COMPANY_GROUPS` row. */
-export interface CdpCompanyGroupsRow {
+/**
+ * One `CDP_GROUPS` row (lfx-self-serve#6615): a committee a CDP company holds current seats on. `HOLDERS` counts distinct
+ * seat holders, `CREDITED_SEATS` distinct seat records; the Groups page shows the first per row and sums the second.
+ * Counts and labels only: the table has no person column.
+ */
+export interface CdpGroupsRow {
+  COMMITTEE_SFID: string;
   COMMITTEE_NAME: string | null;
+  COMMITTEE_TYPE: string | null;
+  PROJECT_SLUG: string | null;
   PROJECT_NAME: string | null;
-  ACTIVE_SEATS: number | null;
+  HOLDERS: number | null;
+  CREDITED_SEATS: number | null;
 }
 
 /** One `CDP_COMPANY_PROFILE` row read by the Participating Companies links. */
@@ -125,6 +136,8 @@ export interface CdpCompanyCachedProfile {
   /** Exactly 1 contributor in the last 730 days, published by the warehouse: served like a searchable company. */
   isSmallGroup: boolean;
   hasActivity730d: boolean;
+  /** The engagement credit layer can credit records to the company; false when the warehouse build predates the column. */
+  creditEligible: boolean;
 }
 
 /** One `CDP_OVERVIEW_FOUNDATION_COVERAGE` row. */

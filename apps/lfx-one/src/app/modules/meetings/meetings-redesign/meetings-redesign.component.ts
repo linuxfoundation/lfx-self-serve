@@ -157,8 +157,8 @@ export class MeetingsRedesignComponent {
 
   protected readonly idPrefix = 'meetings-redesign';
   protected readonly skeletonRows = [0, 1, 2, 3, 4];
-  /** Widths of the skeleton row's buttons: Yes / No / Maybe upcoming, Recording and AI Summary past. */
-  protected readonly skeletonButtons: Record<MeetingDashboardView, string[]> = { upcoming: ['58px', '76px', '54px'], past: ['134px', '108px'] };
+  /** Widths of the skeleton row's buttons: Yes / No / Maybe upcoming, AI Summary and Recording past. */
+  protected readonly skeletonButtons: Record<MeetingDashboardView, string[]> = { upcoming: ['58px', '76px', '54px'], past: ['108px', '134px'] };
   protected readonly personaLoaded = this.personaService.personaLoaded;
   /** Below 640px, Create Meeting is an icon button. */
   protected readonly phone: Signal<boolean> = injectIsMobileViewport(PHONE_MEDIA_QUERY);

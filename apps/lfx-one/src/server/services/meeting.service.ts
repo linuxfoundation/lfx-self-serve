@@ -6,6 +6,7 @@ import {
   HTTP_HEADERS,
   IMPORT_REGISTRANTS_MAX,
   MEETING_ROLLUP_QUERY_MAX_PROJECTS,
+  NO_RESPONSE_RESETS,
   QUERY_SERVICE_FILTERS_OR_BATCH_SIZE,
   QUERY_SERVICE_MAX_PAGE_SIZE,
   QUERY_SERVICE_MAX_PAGES,
@@ -44,6 +45,7 @@ import {
   MeetingRollupFilterOptions,
   MeetingRollupFilters,
   MeetingRollupGroupOption,
+  MeetingResponseResets,
   MeetingRsvp,
   PaginatedResponse,
   PastMeeting,
@@ -74,8 +76,11 @@ import {
   mapITXResponseToMeetingRsvp,
   normalizeIndexedMeetingAiSummary,
   normalizeIndexedMeetingInviteResponses,
+  filterStaleRsvps,
+  resolveRsvpFreshnessOccurrenceId,
   selectApplicableRsvp,
   selectPrimaryPastMeetingSummary,
+  toPastMeetingHosts,
 } from '@lfx-one/shared/utils';
 import { Request } from 'express';
 
@@ -215,6 +220,24 @@ export class MeetingService {
     });
 
     return { data: meetings, page_token };
+  }
+
+  /**
+   * The listed `v1_meeting` records the viewer can read, with the `organizer` access field and no other enrichment.
+   * @description Ids missing from the index, or hidden from the viewer, are left out.
+   */
+  public async getMeetingsByIds(req: Request, ids: string[]): Promise<Meeting[]> {
+    const { resources } = await this.microserviceProxy.proxyRequest<QueryServiceResponse<Meeting>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+      type: 'v1_meeting',
+      tags: ids.map((id) => `meeting_id:${id}`),
+      page_size: QUERY_SERVICE_MAX_PAGE_SIZE,
+    });
+    const meetings = resources.map((resource) =>
+      normalizeIndexedMeetingInviteResponses(
+        normalizeIndexedMeetingAiSummary({ ...resource.data, id: resource.data.id || resource.id?.split(':').pop() || resource.id })
+      )
+    );
+    return this.accessCheckService.addAccessToResources(req, meetings, 'v1_meeting', 'organizer');
   }
 
   /**
@@ -898,6 +921,8 @@ export class MeetingService {
    *   (e.g. enforcing a size cap) rather than the true total. The returned array's length is a
    *   lower bound, not an exact count, once it exceeds `maxResults`.
    * @param allDatesOnly - Without a resolved occurrence, select only series-wide (`all`) RSVPs before choosing the newest
+   * @param strictResets - If true, throw when the meeting's response resets cannot be read, instead of treating every
+   *   answer as current. For callers that act on the answers (recipient selection), not ones that display them.
    */
   public async getMeetingRegistrants(
     req: Request,
@@ -907,7 +932,8 @@ export class MeetingService {
     failOnPartial: boolean = false,
     maxResults?: number,
     options?: ApiRequestOptions,
-    allDatesOnly: boolean = false
+    allDatesOnly: boolean = false,
+    strictResets: boolean = false
   ): Promise<MeetingRegistrant[]> {
     // Registrant records carry `parent_refs: ['meeting:<uid>']` but no indexed tags — use `parent`
     // to query parent_refs, matching the working pattern in getMeetingRsvps.
@@ -950,7 +976,7 @@ export class MeetingService {
     // `getMeetingRsvps`'s independent fetch: the two walks could otherwise diverge on
     // partial-page failures, attaching RSVPs for registrants that aren't even in the roster being
     // returned (LFXV2-2078).
-    const [registrants, rsvps] = await Promise.all([
+    const [registrants, rsvps, responseResets] = await Promise.all([
       registrantsPromise,
       this.getRawMeetingRsvps(req, meetingUid, options, failOnPartial).catch((error) => {
         // A strict caller asked for a complete result and cannot tell "registrants have no RSVPs"
@@ -965,6 +991,8 @@ export class MeetingService {
         });
         return null;
       }),
+      // A series view with no date is never judged; every other lookup is, including a one-off meeting's single date.
+      occurrenceId || !allDatesOnly ? this.getMeetingResponseResets(req, meetingUid, strictResets) : Promise.resolve(NO_RESPONSE_RESETS),
     ]);
 
     if (rsvps === null) {
@@ -972,7 +1000,7 @@ export class MeetingService {
     }
 
     const activeRsvps = filterRsvpsToActiveRegistrants(rsvps, registrants);
-    return attachRsvpsToRegistrants(registrants, activeRsvps, occurrenceId, allDatesOnly);
+    return attachRsvpsToRegistrants(registrants, activeRsvps, occurrenceId, allDatesOnly, responseResets.resets, responseResets.oneOffOccurrenceId);
   }
 
   /**
@@ -1597,9 +1625,11 @@ export class MeetingService {
       past_meeting_id: pastMeetingUid,
     });
 
+    // 1000 per page, so a meeting of up to 1,000 records takes one request instead of one per 50 (#6979).
     const params = {
       type: 'v1_past_meeting_participant',
       tags: `meeting_and_occurrence_id:${pastMeetingUid}`,
+      page_size: QUERY_SERVICE_MAX_PAGE_SIZE,
     };
 
     const raw = await fetchAllQueryResources<PastMeetingParticipant>(
@@ -1638,6 +1668,41 @@ export class MeetingService {
     );
 
     return this.dedupePastMeetingParticipants(resources.map((resource) => resource.data));
+  }
+
+  /**
+   * The host participants of one past meeting, merged per person, without reading the rest of the list (#6979).
+   * @description Strict like the count walk, so a partial read throws rather than dropping hosts. Runs under the M2M token:
+   * callers must first apply the past participants gate (organizer, or on the participant rows).
+   */
+  public async getPastMeetingHosts(req: Request, pastMeetingUid: string, m2mToken: string): Promise<MeetingHostCandidate[]> {
+    logger.debug(req, 'get_past_meeting_hosts', 'Fetching past meeting host participants', {
+      past_meeting_id: pastMeetingUid,
+    });
+
+    const raw = await fetchAllQueryResources<PastMeetingParticipant>(
+      req,
+      (pageToken) =>
+        this.microserviceProxy.proxyRequest<QueryServiceResponse<PastMeetingParticipant>>(
+          req,
+          'LFX_V2_SERVICE',
+          '/query/resources',
+          'GET',
+          {
+            type: 'v1_past_meeting_participant',
+            tags: `meeting_and_occurrence_id:${pastMeetingUid}`,
+            filters: ['host:true'],
+            page_size: QUERY_SERVICE_MAX_PAGE_SIZE,
+            ...(pageToken && { page_token: pageToken }),
+          },
+          undefined,
+          undefined,
+          { bearerToken: m2mToken }
+        ),
+      { failOnPartial: true }
+    );
+
+    return toPastMeetingHosts(this.dedupePastMeetingParticipants(raw));
   }
 
   /** Merges one past meeting's participant records into one row per person (see {@link getPastMeetingParticipants}). */
@@ -1701,11 +1766,19 @@ export class MeetingService {
     }
     // One page may not hold the caller, so a page read asks for them directly (#6978).
     if (!participants) {
-      const email = getEffectiveEmail(req);
-      const username = (await getUsernameFromAuth(req)) ?? undefined;
-      return email || username ? this.isUserPastMeetingParticipant(req, pastMeetingUid, email ?? '', username) : false;
+      return this.isCallerPastMeetingParticipant(req, pastMeetingUid);
     }
     return this.isPastMeetingParticipantViewer(req, participants);
+  }
+
+  /**
+   * Whether the caller is on a past meeting's participant rows, by one email-or-username lookup rather than reading the list (#6978, #6979).
+   * @description Looks up with `m2mToken` when given, otherwise with the request's own token.
+   */
+  public async isCallerPastMeetingParticipant(req: Request, pastMeetingUid: string, m2mToken?: string): Promise<boolean> {
+    const email = getEffectiveEmail(req);
+    const username = (await getUsernameFromAuth(req)) ?? undefined;
+    return email || username ? this.isUserPastMeetingParticipant(req, pastMeetingUid, email ?? '', username, m2mToken) : false;
   }
 
   /** Whether the caller is on these participant rows, by email or username: the non-organizer half of {@link canViewPastMeetingParticipants}. */
@@ -1728,7 +1801,7 @@ export class MeetingService {
    * match in a single query. `tags_all` can't be used here because `username` is not synthesized
    * into the participant record's indexed tags — username-only matches silently failed before.
    */
-  public async isUserPastMeetingParticipant(req: Request, pastMeetingUid: string, email: string, username?: string): Promise<boolean> {
+  public async isUserPastMeetingParticipant(req: Request, pastMeetingUid: string, email: string, username?: string, m2mToken?: string): Promise<boolean> {
     logger.debug(req, 'is_user_past_meeting_participant', 'Checking if user was a past meeting participant', {
       past_meeting_id: pastMeetingUid,
       email,
@@ -1752,7 +1825,10 @@ export class MeetingService {
         type: 'v1_past_meeting_participant',
         filters: [`meeting_and_occurrence_id:${pastMeetingUid}`],
         filters_or: filtersOr,
-      }
+      },
+      undefined,
+      undefined,
+      m2mToken ? { bearerToken: m2mToken } : undefined
     );
 
     const matched = resources.length > 0;
@@ -2152,11 +2228,14 @@ export class MeetingService {
       // responses are visible.
       // Reads only the RSVPs of these registrant rows (#6978) — they are the caller's active
       // registrations, so no full-roster filter is needed to drop stale answers.
-      const ownRsvps = await this.getMeetingRsvpsForRegistrants(
-        req,
-        meetingUid,
-        registrants.map((r) => r.uid)
-      );
+      const [ownRsvps, responseResets] = await Promise.all([
+        this.getMeetingRsvpsForRegistrants(
+          req,
+          meetingUid,
+          registrants.map((r) => r.uid)
+        ),
+        occurrenceId || !allDatesOnly ? this.getMeetingResponseResets(req, meetingUid) : Promise.resolve(NO_RESPONSE_RESETS),
+      ]);
       const requireAllDates = allDatesOnly && !occurrenceId;
       const userRsvps = ownRsvps.filter((rsvp) => !requireAllDates || rsvp.scope === 'all');
 
@@ -2167,7 +2246,7 @@ export class MeetingService {
       // resolver docs) — replacing the previous strict-equality match which
       // never fired for occurrence-scoped rows and the arbitrary
       // `userRsvps[0]` fallback which surfaced order-dependent wrong answers.
-      return selectApplicableRsvp(occurrenceId, userRsvps);
+      return selectApplicableRsvp(occurrenceId, filterStaleRsvps(userRsvps, occurrenceId ?? responseResets.oneOffOccurrenceId, responseResets.resets));
     } catch (error) {
       logger.warning(req, 'get_meeting_rsvp_for_current_user', 'Failed to fetch user RSVP, returning null', {
         meeting_id: meetingUid,
@@ -3588,5 +3667,24 @@ export class MeetingService {
       this.callerEtag(callerEtag) ||
       this.readEtag((await this.microserviceProxy.proxyRequestWithResponse<unknown>(req, 'LFX_V2_SERVICE', recordPath, 'GET')).headers);
     return etag === undefined ? undefined : { [HTTP_HEADERS.IF_MATCH]: etag };
+  }
+
+  /**
+   * Reads the meeting's `response_resets` (schedule changes that invalidate earlier RSVPs). A failed
+   * lookup yields none, so answers stay visible rather than disappearing on a transient error. A `strict` caller
+   * (one that must not act on a stale roster, such as recipient selection) gets the error instead.
+   */
+  private async getMeetingResponseResets(req: Request, meetingUid: string, strict: boolean = false): Promise<MeetingResponseResets> {
+    try {
+      const meeting = await this.getMeetingById(req, meetingUid, 'v1_meeting', { access: false });
+      return { resets: meeting.response_resets ?? [], oneOffOccurrenceId: meeting.recurrence ? undefined : resolveRsvpFreshnessOccurrenceId(meeting) };
+    } catch (error) {
+      if (strict) throw error;
+      logger.warning(req, 'get_meeting_response_resets', 'Failed to read response resets, treating RSVPs as current', {
+        meeting_id: meetingUid,
+        err: error,
+      });
+      return NO_RESPONSE_RESETS;
+    }
   }
 }

@@ -78,7 +78,8 @@ export interface OrgMeetingsSpendBreakdown {
  */
 export interface OrgInfluenceBreakdownSegment {
   label: string;
-  pct: number;
+  /** Share of the score; null when the measure is not measured for the company (a CDP company's Event Sponsorships): "Not available", never 0. */
+  pct: number | null;
 }
 
 /** An `OrgInfluenceBreakdownSegment` flagged as the Meeting Attendance measure, for highlighting. */
@@ -106,7 +107,8 @@ export interface OrgInfluenceRow {
   displayedInfluence: number;
   /** Qualitative ecosystem-influence band shown (with signal-bar icon) in place of the raw score. */
   band: OrgLensProjectBand;
-  rankLabel: string;
+  /** "#N of M"; empty when the warehouse holds no rank for an account company; null when rank is not measured for the company (a CDP company), rendered "Not available". */
+  rankLabel: string | null;
   /**
    * How many companies have any recorded influence on the project across the last 2 years — a fixed
    * reconciliation reference for the Organization Dashboard's published rank, not a count for the

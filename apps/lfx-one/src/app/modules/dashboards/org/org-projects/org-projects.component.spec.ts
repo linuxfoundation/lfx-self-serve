@@ -1210,7 +1210,7 @@ describe('OrgProjectsComponent — CDP company', () => {
     await router.navigateByUrl(url);
     const cdpContext = TestBed.inject(CdpCompanyContextService);
     cdpContext.enter(CDP_ID);
-    cdpContext.settle(CDP_ID, { state: 'ok', company: { cdpId: CDP_ID, name: 'Solo Co', lastActiveMonth: '2026-11' }, sections: [] });
+    cdpContext.settle(CDP_ID, { state: 'ok', company: { cdpId: CDP_ID, name: 'Solo Co', lastActiveMonth: '2026-11', creditEligible: true }, sections: [] });
     fixture = TestBed.createComponent(component);
     fixture.detectChanges();
     await fixture.whenStable();
@@ -1310,7 +1310,7 @@ describe('OrgProjectsComponent — CDP company', () => {
 
     const trigger = el().querySelector<HTMLButtonElement>('[data-testid="org-projects-workspace-disabled"]');
     expect(trigger?.getAttribute('aria-disabled')).toBe('true');
-    expect(trigger?.getAttribute('aria-label')).toBe('All Projects with Activities — Not available for CDP companies');
+    expect(trigger?.getAttribute('aria-label')).toBe('All Projects with Activities — Not available for non-member companies');
     expect(has('org-projects-workspace-trigger')).toBe(false);
     expect(has('org-projects-add-workspace')).toBe(false);
   });

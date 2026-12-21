@@ -189,19 +189,29 @@ describe('GroupSettingsDrawerComponent', () => {
     expect(updateCommittee).toHaveBeenCalledWith('g1', { category: 'Special Interest Group' });
   });
 
-  it('asks before Cancel discards unsaved edits', async () => {
+  it('asks before the close button discards unsaved edits', async () => {
     const { query, open, type, click } = await render();
     await open();
     await type('group-settings-description', 'New purpose');
-    await click('group-settings-cancel');
+    await click('ui-drawer-close');
 
     expect(query('group-settings-discard')?.textContent).toContain('Discard your changes?');
     expect(document.activeElement?.closest('[data-testid="group-settings-discard-cancel"]')).not.toBeNull();
     await click('group-settings-discard-cancel');
     expect(query('group-settings-drawer')).not.toBeNull();
 
-    await click('group-settings-cancel');
+    await click('ui-drawer-close');
     await click('group-settings-discard-confirm');
+    expect(query('group-settings-drawer')).toBeNull();
+  });
+
+  it('closes on Cancel without asking, even with unsaved edits', async () => {
+    const { query, open, type, click } = await render();
+    await open();
+    await type('group-settings-description', 'New purpose');
+    await click('group-settings-cancel');
+
+    expect(query('group-settings-discard')).toBeNull();
     expect(query('group-settings-drawer')).toBeNull();
   });
 

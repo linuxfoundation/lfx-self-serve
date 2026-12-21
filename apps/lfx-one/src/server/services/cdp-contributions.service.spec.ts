@@ -28,7 +28,7 @@ vi.mock('./logger.service', () => ({
 
 import { CdpContributionsService } from './cdp-contributions.service';
 
-const COMPANY = { cdpId: '3f2504e0-4f89-41d3-9a0c-0305e82c3301', name: 'Acme' };
+const COMPANY = { cdpId: '3f2504e0-4f89-41d3-9a0c-0305e82c3301', name: 'Acme', creditEligible: true };
 const QUERY = { dateRange: '365d' } as OrgContributionsQuery;
 const req = {} as Request;
 

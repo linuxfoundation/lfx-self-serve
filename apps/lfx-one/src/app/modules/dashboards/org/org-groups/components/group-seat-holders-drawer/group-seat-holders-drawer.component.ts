@@ -29,7 +29,17 @@ import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.direct
 import { catchError, EMPTY, map, of, shareReplay, switchMap, tap, throwError, type Observable } from 'rxjs';
 
 import { PersonAvatarComponent } from '@components/person-avatar/person-avatar.component';
+import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
 import { PersonDetailDrawerService } from '@services/person-detail-drawer.service';
+
+/**
+ * One seat holder's grouping key: their email when the seat carries one, else the warehouse person key a CDP company's
+ * seats carry (they have no email), else the seat's own member uid. A seat with neither is never bucketed with another
+ * person's: the shared bucket would merge unrelated people under one "Unknown member" row.
+ */
+function seatHolderKey(assignment: CommitteeMemberAssignment): string {
+  return (assignment.person.email ?? '').trim().toLowerCase() || assignment.person.personKey || assignment.memberUid;
+}
 
 /** Org Lens — Groups list drill-down (GH-1780). Shows the org's seat holders for one committee, without leaving the roster. */
 @Component({
@@ -40,6 +50,7 @@ import { PersonDetailDrawerService } from '@services/person-detail-drawer.servic
 export class GroupSeatHoldersDrawerComponent {
   private readonly committeeMembersService = inject(CommitteeMembersService);
   private readonly personDetailDrawer = inject(PersonDetailDrawerService);
+  private readonly lensCompany = inject(OrgOverviewCompanyService);
   private readonly platformId = inject(PLATFORM_ID);
   private readonly injector = inject(Injector);
 
@@ -47,6 +58,9 @@ export class GroupSeatHoldersDrawerComponent {
   public readonly orgUid = input<string>('');
   public readonly committeeUid = input<string>('');
   public readonly groupName = input<string>('');
+
+  /** A CDP company's group has no page of its own to open (the warehouse carries no v2 uid for it). */
+  protected readonly isCdp = this.lensCompany.isCdp;
 
   protected readonly loading = signal(false);
   protected readonly error = signal(false);
@@ -129,12 +143,9 @@ export class GroupSeatHoldersDrawerComponent {
   // person. fullOrgAssignments (not seatHolders/seatHolderVms, both committeeUid-filtered) is the
   // one place this component already holds that full list.
   protected onPersonClick(vm: CommitteeMemberSeatHolderVm): void {
-    const normalizedEmail = (vm.person.email ?? '').trim().toLowerCase();
-    // Mirrors initSeatHolderVms()'s own grouping key: match by email when there is one, otherwise
-    // fall back to this exact seat's memberUid — never bucket two blank-email people together.
-    const seats = this.fullOrgAssignments().filter((a) =>
-      normalizedEmail ? (a.person.email ?? '').trim().toLowerCase() === normalizedEmail : a.memberUid === vm.memberUid
-    );
+    // The same grouping key initSeatHolderVms() uses, so the person opened is the person listed — never two blank-email people bucketed together.
+    const holderKey = seatHolderKey(vm);
+    const seats = this.fullOrgAssignments().filter((a) => seatHolderKey(a) === holderKey);
     const username = agreedUsername(seats.map((a) => a.person.username));
     this.personDetailDrawer.open({
       name: vm.person.fullName,
@@ -144,6 +155,8 @@ export class GroupSeatHoldersDrawerComponent {
       defaultTab: 'governance',
       governanceSeats: toDrawerGovernanceSeats(seats),
       username,
+      // A CDP company's seats carry the person key (and no email), so the drawer reads that person's activity by it.
+      ...(vm.person.personKey ? { personKey: vm.person.personKey } : {}),
     });
   }
 
@@ -182,7 +195,7 @@ export class GroupSeatHoldersDrawerComponent {
         // ever sees it (committee-seat-assignment.mapper.ts) — this repeats that normalization
         // defensively, mirroring the server's own org_seat_count dedupe key, so a future mapper
         // change can't silently split one person's seats into separate rows here.
-        const key = (a.person.email ?? '').trim().toLowerCase() || a.memberUid;
+        const key = seatHolderKey(a);
         const existing = byPerson.get(key);
         if (!existing) {
           byPerson.set(key, { assignment: a, roles: a.role ? [a.role] : [] });
@@ -272,7 +285,8 @@ export class GroupSeatHoldersDrawerComponent {
           }
 
           return this.cache.assignments$.pipe(
-            map((assignments) => assignments.filter((a) => a.committeeUid === committeeUid)),
+            // A CDP company's groups are keyed by the committee's Salesforce id, which its seats carry beside the uid.
+            map((assignments) => assignments.filter((a) => a.committeeUid === committeeUid || a.committeeSfid === committeeUid)),
             catchError((err: unknown) => {
               console.error('Failed to load group seat holders:', err);
               this.error.set(true);

@@ -5,6 +5,8 @@ import {
   ALLOWED_ORG_LOGO_MIME_TYPES,
   HTTP_HEADERS,
   ORG_ACCOUNT_ID_PATTERN,
+  ORG_PROFILE_ACCOUNT_FIELD_STATES_MEASURED,
+  ORG_PROFILE_ADDRESS_FIELD_STATES_MEASURED,
   ORG_ROLE_GRANTS_CORRELATION_HEADER,
   ORG_ROLE_GRANTS_REFRESH_PARAM,
   ORG_ROLL_UP_SET_ANCHOR_PARAM,
@@ -427,7 +429,7 @@ export class OrgIdentityController {
    */
   public async getOrgAddresses(req: Request, res: Response, next: NextFunction): Promise<void> {
     const startTime = logger.startOperation(req, 'get_org_addresses');
-    const emptyResponse = { primaryAddress: null, billingAddress: null };
+    const emptyResponse = { primaryAddress: null, billingAddress: null, fieldStates: ORG_PROFILE_ADDRESS_FIELD_STATES_MEASURED };
 
     try {
       const uid = req.params['uid'];
@@ -547,6 +549,8 @@ export class OrgIdentityController {
       // Spec 050: URL-identity slug derived by member-service from the org name; the uid→slug
       // fallback for a selection that is not in the current org-items list.
       slug: raw.slug ?? null,
+      companyKind: 'account',
+      fieldStates: ORG_PROFILE_ACCOUNT_FIELD_STATES_MEASURED,
     };
   }
 }

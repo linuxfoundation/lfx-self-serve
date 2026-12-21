@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { signal, WritableSignal } from '@angular/core';
+import { Component, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { CDP_COMPANY_SEARCH_DEBOUNCE_MS, ORG_ROLLUP_SELECTED_EVENT, ROLLUP_ACCOUNT_NAME } from '@lfx-one/shared/constants';
@@ -134,6 +134,10 @@ describe('OrgSelectorComponent.selectItem', () => {
           provide: OrgRoleGrantsService,
           useValue: {
             isStaff: signal(false),
+            loaded: signal(true),
+            lookupOutcome: signal('ok'),
+            claManagerLookupFailed: signal(false),
+            employeeViewLookupFailed: signal(false),
             writerSet: empty,
             auditorSet: empty,
             inheritedWriterSet: empty,
@@ -191,12 +195,12 @@ describe('OrgSelectorComponent.selectItem', () => {
 
       context.settle(cdpId, {
         state: 'ok',
-        company: { cdpId, name: 'Example Labs', lastActiveMonth: '2026-10' },
+        company: { cdpId, name: 'Example Labs', lastActiveMonth: '2026-10', creditEligible: true },
         sections: [],
       });
       fixture.detectChanges();
       expect(text('org-selector-trigger-name')).toBe('Example Labs');
-      expect(text('org-selector-trigger-cdp-tag')).toBe('CDP');
+      expect(text('org-selector-trigger-cdp-tag')).toBe('Non-member');
       expect(el.querySelector('[data-testid="org-selector-trigger-role-badge"]')).toBeNull();
       expect(setAccount).not.toHaveBeenCalled();
 
@@ -207,6 +211,34 @@ describe('OrgSelectorComponent.selectItem', () => {
       expect(el.querySelector('[data-testid="org-selector-trigger-role-badge"]')).not.toBeNull();
     }
   );
+
+  it.each(['default', 'navbar'] as const)('shows the selected company membership when no role is held, and the held role when one is (%s)', (variant) => {
+    fixture.componentRef.setInput('variant', variant);
+    const el: HTMLElement = fixture.nativeElement;
+    const text = (testId: string) => el.querySelector(`[data-testid="${testId}"]`)?.textContent?.trim() ?? null;
+
+    selectedAccount.set({ ...acme, isMember: false });
+    fixture.detectChanges();
+    expect(text('org-selector-trigger-membership-label')).toBe('Non-member');
+    expect(el.querySelector('[data-testid="org-selector-trigger-role-badge"]')).toBeNull();
+    expect(el.querySelector('[data-testid="org-selector-trigger-lens-label"]')).toBeNull();
+
+    selectedAccount.set({ ...acme, isMember: true });
+    fixture.detectChanges();
+    expect(text('org-selector-trigger-membership-label')).toBe('Member');
+    expect(el.querySelector('[data-testid="org-selector-trigger-lens-label"]')).toBeNull();
+
+    selectedAccount.set({ ...acme, isMember: undefined });
+    fixture.detectChanges();
+    expect(el.querySelector('[data-testid="org-selector-trigger-membership-label"]')).toBeNull();
+    expect(text('org-selector-trigger-lens-label')).toBe('Company');
+
+    selectedAccount.set({ ...acme, isMember: false });
+    (TestBed.inject(OrgRoleGrantsService).writerSet as WritableSignal<Set<string>>).set(new Set([UID_A]));
+    fixture.detectChanges();
+    expect(el.querySelector('[data-testid="org-selector-trigger-membership-label"]')).toBeNull();
+    expect(el.querySelector('[data-testid="org-selector-trigger-role-badge"]')).not.toBeNull();
+  });
 
   it('selects another organization and re-addresses the page as a switch', () => {
     const selected = vi.fn();
@@ -439,6 +471,8 @@ describe('OrgSelectorComponent navbar card', () => {
           provide: OrgRoleGrantsService,
           useValue: {
             isStaff: signal(isStaff),
+            loaded: signal(true),
+            lookupOutcome: signal('ok'),
             writerSet: signal(new Set(writers)),
             auditorSet: signal(new Set<string>()),
             inheritedWriterSet: signal(new Set(inheritedWriters)),
@@ -706,6 +740,10 @@ describe('OrgSelectorComponent family roll-ups', () => {
           provide: OrgRoleGrantsService,
           useValue: {
             isStaff: signal(opts.staffSearch !== undefined),
+            loaded: signal(true),
+            lookupOutcome: signal('ok'),
+            claManagerLookupFailed: signal(false),
+            employeeViewLookupFailed: signal(false),
             writerSet: signal(new Set<string>(opts.writerUids ?? [])),
             auditorSet: signal(new Set<string>()),
             inheritedWriterSet: signal(new Set<string>()),
@@ -1212,6 +1250,10 @@ describe('OrgSelectorComponent CDP group follows the displayed B2B search', () =
           provide: OrgRoleGrantsService,
           useValue: {
             isStaff: signal(true),
+            loaded: signal(true),
+            lookupOutcome: signal('ok'),
+            claManagerLookupFailed: signal(false),
+            employeeViewLookupFailed: signal(false),
             writerSet: signal(new Set<string>()),
             auditorSet: signal(new Set<string>()),
             inheritedWriterSet: signal(new Set<string>()),
@@ -1253,5 +1295,133 @@ describe('OrgSelectorComponent CDP group follows the displayed B2B search', () =
     loading.set(true);
     items.set([rowB, rowB2]);
     expect(view.cdpGroup()).toMatchObject({ term: 'beta', status: 'settled' });
+  });
+});
+
+/**
+ * The selector with no DOM, for state-only tests (#5980): the same class, so every computed runs as on
+ * the page; only the template is gone.
+ */
+@Component({ selector: 'lfx-org-selector-state-only', template: '' })
+class StateOnlyOrgSelectorComponent extends OrgSelectorComponent {}
+
+/**
+ * State-only checks for the trigger membership label (#5980): its words come from the selected
+ * company's membership flag, and it stays empty until the role answer is authoritative.
+ */
+describe('OrgSelectorComponent selectedMembershipLabel', () => {
+  const UID = '0014100000MgaAAAAA';
+
+  interface LabelView {
+    selectedMembershipLabel(): string;
+  }
+
+  interface LabelState {
+    isMember?: boolean;
+    loaded?: boolean;
+    lookupOutcome?: 'ok' | 'partial' | 'failed';
+    claManagerLookupFailed?: boolean;
+    employeeViewLookupFailed?: boolean;
+  }
+
+  const create = async (state: LabelState): Promise<LabelView> => {
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [StateOnlyOrgSelectorComponent],
+      providers: [
+        provideNoopAnimations(),
+        { provide: CdpCompanyService, useValue: cdpCompanyServiceStub },
+        {
+          provide: AccountContextService,
+          useValue: {
+            selectedAccount: signal<Account>({ accountId: UID, accountName: 'Acme', membershipTier: '', isMember: state.isMember, uid: UID }),
+            setAccount: vi.fn(),
+            refreshCanonicalRecord: vi.fn(),
+            getStoredUid: () => null,
+            orgListPinUid: () => UID,
+            canSelectRollUp: signal(false),
+            rollUpFamiliesLoading: signal(false),
+            rollUpFamiliesIncomplete: signal(false),
+            eligibleRollUpFamilies: signal([]),
+            selectedRollUpRootUid: signal(null),
+            selectedRollUpFamily: signal(null),
+            isRollUp: signal(false),
+            rollUpOrganizationCount: signal(0),
+            relatedCompanies: signal([]),
+            selectRollUp: vi.fn(() => false),
+          },
+        },
+        {
+          provide: OrgNavigationService,
+          useValue: {
+            items: signal<OrgItem[]>([]),
+            loading: signal(false),
+            claOnlyPending: signal(false),
+            loaded: signal(true),
+            hasMore: signal(false),
+            upstreamFailed: signal(false),
+            searchTerm: () => signal(''),
+            setSearchTerm: vi.fn(),
+            resetAndReload: vi.fn(),
+            refreshList: vi.fn(),
+            loadNextPage: vi.fn(),
+          },
+        },
+        {
+          provide: OrgRoleGrantsService,
+          useValue: {
+            isStaff: signal(false),
+            loaded: signal(state.loaded ?? true),
+            lookupOutcome: signal(state.lookupOutcome ?? 'ok'),
+            claManagerLookupFailed: signal(state.claManagerLookupFailed ?? false),
+            employeeViewLookupFailed: signal(state.employeeViewLookupFailed ?? false),
+            writerSet: signal(new Set<string>()),
+            auditorSet: signal(new Set<string>()),
+            inheritedWriterSet: signal(new Set<string>()),
+            inheritedAuditorSet: signal(new Set<string>()),
+            parentNameByUid: signal(new Map<string, string>()),
+            employeeViewOrgUid: signal<string | null>(null),
+            employeeViewOrgUids: signal<ReadonlySet<string>>(new Set()),
+            fullAccessOrgUid: signal<string | null>(null),
+            fullAccessOrgUids: signal<ReadonlySet<string>>(new Set()),
+            noteEmployeeViewAddressed: vi.fn(),
+            noteFullAccessAddressed: vi.fn(),
+          },
+        },
+        { provide: OrgClaOnlyAccessService, useValue: { noteAddressed: vi.fn(), isClaOnly: () => false } },
+        {
+          provide: OrgLensViewModeService,
+          useValue: { noteAddressed: vi.fn(), noteFullAccessAddressed: vi.fn(), isEmployeeView: signal(false), isFullAccessReader: signal(false) },
+        },
+        {
+          provide: OrgLensNavigationService,
+          useValue: { navigateToSelectedOrg: vi.fn(), navigateToRollUpHome: vi.fn(), isOnNotFound: () => false, isOnCdpCompanyPage: () => false },
+        },
+        { provide: OrgLensEmptyStateService, useValue: { listIncomplete: signal(false), retrying: signal(false), retry: vi.fn() } },
+        { provide: LensService, useValue: { previewingMenuLens: signal(false) } },
+        { provide: PlausibleService, useValue: { trackEvent: vi.fn() } },
+        { provide: SegmentService, useValue: { trackEvent: vi.fn() } },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(StateOnlyOrgSelectorComponent);
+    fixture.componentRef.setInput('enabled', false);
+    fixture.detectChanges();
+    return fixture.componentInstance as unknown as LabelView;
+  };
+
+  const rows: [string, LabelState, string][] = [
+    ['a member company', { isMember: true }, 'Member'],
+    ['a non-member company', { isMember: false }, 'Non-member'],
+    ['a company whose membership is unknown', { isMember: undefined }, ''],
+    ['grants not loaded yet', { isMember: false, loaded: false }, ''],
+    ['a partial role lookup', { isMember: false, lookupOutcome: 'partial' }, ''],
+    ['a failed role lookup', { isMember: false, lookupOutcome: 'failed' }, ''],
+    ['a failed CLA-manager lookup', { isMember: false, claManagerLookupFailed: true }, ''],
+    ['a failed employee-view lookup', { isMember: false, employeeViewLookupFailed: true }, ''],
+  ];
+
+  it.each(rows)('returns %s', async (_name, state, expected) => {
+    const view = await create(state);
+    expect(view.selectedMembershipLabel()).toBe(expected);
   });
 });

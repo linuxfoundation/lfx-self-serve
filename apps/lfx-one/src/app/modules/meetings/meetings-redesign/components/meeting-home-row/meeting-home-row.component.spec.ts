@@ -132,7 +132,7 @@ describe('MeetingHomeRowComponent', () => {
           useValue: {
             lastMeeting: signal(null),
             approvedSummaries: signal(new Map()),
-            isArtifactDeleted: () => false,
+            isArtifactDeleted: (row: MeetingHomeRow) => (row.meeting as PastMeeting).recording_deleted === true,
             restoredRecordingUrl: () => null,
             isRecordingLinkPending: () => false,
             now: signal(new Date()),
@@ -154,6 +154,7 @@ describe('MeetingHomeRowComponent', () => {
             authenticated: signal(true),
             viewerUsername,
             meetingJoinIdentity: signal({ name: 'Real Viewer', email: 'real@example.test' }),
+            meetingFeedIdentity: signal('viewer'),
             user: signal({ name: 'Real Viewer', email: 'real@example.test' }),
             refreshUserMeetings,
           },
@@ -596,8 +597,8 @@ describe('MeetingHomeRowComponent', () => {
       const host = await render(buildRow(buildMeeting(), { startTime: soon() }));
       expect(query(host, 'meetings-home-row-host-key')).not.toBeNull();
 
-      getMeetingDetail.mockReturnValue(of({ id: '123', organizer: false, can_view_host_key: false }));
-      const guest = await render(buildRow(buildMeeting(), { startTime: soon() }));
+      getMeetingDetail.mockReturnValue(of({ id: '456', organizer: false, can_view_host_key: false }));
+      const guest = await render(buildRow(buildMeeting({ id: '456' }), { startTime: soon() }));
       expect(query(guest, 'meetings-home-row-host-key')).toBeNull();
     });
 
@@ -686,6 +687,28 @@ describe('MeetingHomeRowComponent', () => {
       expect(classes(past, 'meetings-home-row-artifacts-cell')).toEqual(
         expect.arrayContaining(['justify-self-start', '[&>*>div]:shrink', '[&>*>div]:flex-wrap', '@[481px]:[&>*>div]:flex-nowrap'])
       );
+    });
+
+    it('hands its options menu a deleted recording to restore, for the organizer only', async () => {
+      const deleted = buildRow(buildMeeting({ organizer: true, recording_deleted: true }));
+      // One render: only the row changes between the cases.
+      const fixture = await render(deleted, 'past');
+      const restorable = async (row: MeetingHomeRow): Promise<MeetingHomeRow | null> => {
+        fixture.componentRef.setInput('row', row);
+        await fixture.whenStable();
+        return fixture.debugElement.query(By.css('[data-testid="meetings-home-row-menu"]')).componentInstance.restorableRecordingRow();
+      };
+
+      expect(await restorable(deleted)).toBe(deleted);
+      expect(await restorable(buildRow(buildMeeting({ organizer: false, recording_deleted: true })))).toBeNull();
+      expect(await restorable(buildRow(buildMeeting({ organizer: true })))).toBeNull();
+      // A date still in its join buffer restores the past record merged into it, not itself.
+      const live = buildRow(buildMeeting({ organizer: true }), {
+        startTime: new Date(Date.now() - 70 * 60_000).toISOString(),
+        inJoinBuffer: true,
+        pastRow: deleted,
+      });
+      expect(await restorable(live)).toBe(deleted);
     });
 
     it('opens the details drawer on a click and links invitees to the meeting page in place', async () => {

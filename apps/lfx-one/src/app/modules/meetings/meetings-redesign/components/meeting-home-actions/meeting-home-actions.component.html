@@ -8,7 +8,7 @@
   iconOnly
   [menu]="actionsMenu"
   menuAlign="end"
-  [loading]="resending() || removing() || checkingEdit() || addingSelf()"
+  [loading]="resending() || removing() || checkingEdit() || addingSelf() || restoringRecording()"
   data-testid="meetings-home-row-actions-trigger" />
 
 <ng-template #actionsMenu>
@@ -21,6 +21,11 @@
     @if (canDuplicate()) {
       <lfx-ui-menu-item icon="fa-light fa-clone" (triggered)="duplicateMeeting()" data-testid="meetings-home-row-actions-duplicate"
         >Duplicate Meeting</lfx-ui-menu-item
+      >
+    }
+    @if (restorableRecordingRow()) {
+      <lfx-ui-menu-item icon="fa-light fa-rotate-left" (triggered)="restoreRecording()" data-testid="meetings-home-row-actions-restore-recording"
+        >Restore recording</lfx-ui-menu-item
       >
     }
     @if (canMessage()) {

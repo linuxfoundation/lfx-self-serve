@@ -252,6 +252,21 @@ export class OrgSelectorComponent {
     const parentName = this.orgRoleGrantsService.parentNameByUid().get(uid) ?? '';
     return this.personaToTooltip(persona, parentName);
   });
+  /**
+   * The line under the name when the viewer holds no role on the selected company: its membership, in the
+   * same words the switcher rows use, else the lens name. Shown only once the role answer is authoritative:
+   * before the grants load, or when a role or CLA/employee lookup failed or was partial, an empty role label
+   * does not mean "no role" and a membership label would misstate the viewer's access.
+   */
+  protected readonly selectedMembershipLabel: Signal<string> = computed(() => {
+    const grants = this.orgRoleGrantsService;
+    if (!grants.loaded() || grants.lookupOutcome() !== 'ok' || grants.claManagerLookupFailed() || grants.employeeViewLookupFailed()) {
+      return '';
+    }
+    const isMember = this.selectedAccount().isMember;
+    if (isMember === true) return 'Member';
+    return isMember === false ? 'Non-member' : '';
+  });
 
   /**
    * Whether the router sits on an address that names no selected company — the org-lens not-found dead end or a CDP
@@ -591,6 +606,7 @@ export class OrgSelectorComponent {
       // enrichment (refreshFromSnowflake) populates it when authoritative data arrives; the empty
       // default matches PLACEHOLDER_ACCOUNT semantics. `slug` below is the indexed row's, never Snowflake's.
       membershipTier: '',
+      isMember: item.isMember,
       logoUrl: item.logoUrl ?? null,
       uid: item.uid,
       // Spec 050: URL identity for `/org/{segment}/…` — from the indexed doc, never derived here.

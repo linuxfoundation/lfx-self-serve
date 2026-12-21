@@ -4,6 +4,7 @@
 import { DialogRef } from '@angular/cdk/dialog';
 import { DestroyRef, inject, Injectable } from '@angular/core';
 import { MeetingDeleteDialogData, MeetingDeleteDialogResult, MeetingDialogOrigin, MeetingHomeRow, MeetingOccurrence } from '@lfx-one/shared/interfaces';
+import { getMeetingSeriesUid } from '@lfx-one/shared/utils';
 import { UserService } from '@services/user.service';
 import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
@@ -14,7 +15,7 @@ import { MeetingsHomeStore } from './meetings-home.store';
 
 /**
  * Delete Meeting and Cancel Occurrence on the meetings home page; the menu item picks the scope.
- * @description Delete removes the whole series of a recurring meeting. The confirmation runs the request,
+ * @description Delete removes the whole series of a recurring meeting, also from a past row. The confirmation runs the request,
  * then the rows go from the list at once and the feeds reload. Provided by the page, next to the store it updates;
  * the standalone meeting page has no list, so there only the feeds reload.
  */
@@ -57,7 +58,7 @@ export class MeetingsHomeDeleteService {
         this.store?.removeOccurrence(row.meeting.id, occurrence.occurrence_id);
         this.toast.show({ variant: 'dark', message: 'Meeting occurrence cancelled' });
       } else {
-        this.store?.removeMeeting(row.meeting.id);
+        this.store?.removeMeeting(getMeetingSeriesUid(row.meeting));
         const description = done.withReason ? 'Your reason was included in the cancellation email to guests.' : undefined;
         this.toast.show({ variant: 'dark', message: 'Meeting deleted', description });
       }

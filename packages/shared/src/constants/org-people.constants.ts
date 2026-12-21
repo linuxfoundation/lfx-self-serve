@@ -231,7 +231,7 @@ export const ORG_TEAM_MEMBERS_LABEL = 'Team members';
 
 /** Tooltip on the team members filter. */
 export const ORG_TEAM_MEMBERS_TOOLTIP =
-  'People marked as team members in the Community Data Platform. LFX Insights leaves them out of code contributions and maintainer roles; Company Lens does too by default. Seats, events and training are not affected.';
+  'People marked as team members in the engagement data. LFX Insights leaves them out of code contributions and maintainer roles; Company Lens does too by default. Seats, events and training are not affected.';
 
 /** Tooltip on the Projects page's team members filter, where only the Contributors column follows the pick (lfx-self-serve-ops#1246). */
 export const ORG_TEAM_MEMBERS_PROJECTS_TOOLTIP = `${ORG_TEAM_MEMBERS_TOOLTIP} On this page it applies to the Contributors column only.`;
@@ -240,7 +240,7 @@ export const ORG_TEAM_MEMBERS_PROJECTS_TOOLTIP = `${ORG_TEAM_MEMBERS_TOOLTIP} On
 export const ORG_TEAM_MEMBERS_UNAVAILABLE_NOTE = 'Team-member data is unavailable; counts include team members.';
 
 /** Hint on the Contributors empty state at the default view, where team members are excluded and may be the only coders (lfx-self-serve#4685). */
-export const ORG_TEAM_MEMBERS_EMPTY_HINT = 'CDP team members are excluded. Choose Include team members to see them.';
+export const ORG_TEAM_MEMBERS_EMPTY_HINT = 'Team members are excluded. Choose Include team members to see them.';
 
 /** The person-level CDP team-member flag lf-dbt adds to the Org Lens People, code and maintainer-roles models (lfx-self-serve#4685). */
 export const ORG_CDP_TEAM_MEMBER_COLUMN = 'IS_CDP_TEAM_MEMBER';

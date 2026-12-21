@@ -535,6 +535,7 @@ const DRAFT_EVENT_KEYS: ReadonlySet<string> = new Set(['eventName', 'countryCode
  */
 const DRAFT_BUDGET_SPLIT_KEYS: ReadonlySet<string> = new Set([
   'budgetUsd',
+  'googleLifetimeBudget',
   'metaBudgetUsd',
   'metaLifetimeBudget',
   'linkedInBudgetUsd',

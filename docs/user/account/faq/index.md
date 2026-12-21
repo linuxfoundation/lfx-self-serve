@@ -5,7 +5,7 @@ audience: [all]
 product_area: Account
 tags:
   [account, faq, api, mcp, settings, sidebar, theme, affiliations, cla, easycla, transactions, billing, privacy, contributions, github, lfid, merge-accounts]
-last_updated: 2026-12-09
+last_updated: 2026-12-21
 intercom_collection: Account
 ---
 
@@ -135,7 +135,7 @@ Your transaction history includes all purchases made through the LFX platform un
 
 Not from LFX Self Serve. The [**Transactions**](https://app.lfx.dev/account/transactions) page lists your purchases but has no receipt or invoice download.
 
-- **Training courses, certification exams, bundles, and subscriptions** — contact the LF Education support team at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org) and include your order ID.
+- **Training courses, certification exams, bundles, and subscriptions** — download receipts and invoices from the LF Training Portal at [trainingportal.linuxfoundation.org](https://trainingportal.linuxfoundation.org). For a refund or a charge you don't recognize, contact the LF Education support team at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org) and include your order ID.
 - **Individual Supporter memberships** — Individual Supporter purchases are paid by credit card at checkout, so we don’t issue separate invoices for them. A receipt is emailed to you automatically when the payment goes through, and it serves as your proof of payment.
 - **Event registrations** — download the invoice receipt PDF from the **Payment Information** section of your registration confirmation email; turn off any pop-up blockers first. If you can't find the email, contact the event team using the contact information on the event's website. For a VAT-compliant invoice, see [My event invoice is missing a VAT number or has the wrong billing details](#my-event-invoice-is-missing-a-vat-number-or-has-the-wrong-billing-details).
 - **Anything else** — contact LFX support.

@@ -235,6 +235,14 @@ export const INSIGHTS_PUBLIC_API_TOKEN_ACCESS_FLAG = 'insights-public-api-token-
  */
 export const EVENT_SHARE_KIT_FLAG = 'event-share-kit';
 
+/**
+ * Server-side LaunchDarkly flag: when on, a governing board's meeting shows the files emailed to the board's mailing
+ * lists in its materials. Off, the endpoints answer an empty list. Evaluated per user by the BFF, so the flag must
+ * exist in LaunchDarkly before the feature can be turned on; until then the default keeps it off.
+ */
+export const BOARD_MAILING_LIST_MATERIALS_FLAG = 'board-mailing-list-materials';
+export const BOARD_MAILING_LIST_MATERIALS_DEFAULT = false;
+
 export const PROJECT_LENS_CLA_M4_ENABLED_FLAG = 'project-lens-cla-m4-enabled';
 export const PROJECT_LENS_CLA_M4_ENABLED_DEFAULT = false;
 

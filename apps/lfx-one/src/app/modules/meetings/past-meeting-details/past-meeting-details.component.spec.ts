@@ -8,6 +8,7 @@ import { PastMeeting } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
 import { MeetingService } from '@services/meeting.service';
 import { PastMeetingArtifactDeleteService } from '@services/past-meeting-artifact-delete.service';
+import { PastMeetingArtifactRestoreService } from '@services/past-meeting-artifact-restore.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { ProjectService } from '@services/project.service';
 import { MessageService, ConfirmationService } from 'primeng/api';
@@ -89,5 +90,33 @@ describe('PastMeetingDetailsComponent', () => {
     await TestBed.inject(ApplicationRef).whenStable();
 
     expect(component.recordingPending()).toBe(false);
+  });
+
+  describe('the recording tile menu', () => {
+    const openMenu = (component: PastMeetingDetailsComponent) => {
+      const menu = { toggle: vi.fn() };
+      const event = { stopPropagation: vi.fn(), target: null } as unknown as MouseEvent;
+      component.toggleArtifactMenu(event, 'recording', menu as unknown as Parameters<typeof component.toggleArtifactMenu>[2]);
+      expect(menu.toggle).toHaveBeenCalledWith(event);
+      return component.artifactMenuItems();
+    };
+
+    it('offers only the restore once the recording is deleted, and runs it', async () => {
+      getPastMeetingRecording.mockReturnValue(of({ sessions: [], deleted_at: '2026-01-01T00:00:00Z' }));
+      const component = await create();
+      const restore = vi.spyOn(TestBed.inject(PastMeetingArtifactRestoreService), 'restore').mockImplementation(() => undefined);
+
+      const items = openMenu(component);
+      expect(items.map((item) => item.label)).toEqual(['Restore recording']);
+
+      items[0].command?.({});
+      expect(restore).toHaveBeenCalledWith(expect.objectContaining({ kind: 'recording' }), expect.any(Function));
+    });
+
+    it('offers only the delete while the recording exists', async () => {
+      const component = await create();
+
+      expect(openMenu(component).map((item) => item.label)).toEqual(['Delete recording']);
+    });
   });
 });

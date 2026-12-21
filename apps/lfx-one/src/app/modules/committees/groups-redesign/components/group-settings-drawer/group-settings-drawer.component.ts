@@ -228,9 +228,9 @@ export class GroupSettingsDrawerComponent {
     this.drawerRef?.close();
   }
 
-  /** Cancel in the footer: the same as Escape or the close button, so unsaved edits ask first. */
-  protected async cancel(): Promise<void> {
-    if (await this.canClose()) this.drawerRef?.close();
+  /** Cancel is an explicit choice to leave, so it closes without the discard question; X and Escape still ask. */
+  protected cancel(): void {
+    if (!this.saving() && !this.listsBusy()) this.drawerRef?.close();
   }
 
   protected onTabChange(tab: string): void {

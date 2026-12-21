@@ -89,5 +89,5 @@ function abandonFailureMessage(error: unknown): string {
   const body: unknown = error instanceof HttpErrorResponse ? error.error : undefined;
   const code: unknown = isBffErrorEnvelope(body) ? (body as { code?: unknown }).code : undefined;
   const relayable = isBffErrorEnvelope(body) && code !== CAMPAIGN_ABANDON_NOT_SERVED_CODE;
-  return campaignAbandonErrorMessage(status, relayable ? readCampaignWriteErrorMessage(body) : undefined);
+  return campaignAbandonErrorMessage(status, relayable ? readCampaignWriteErrorMessage(body) : undefined, code);
 }

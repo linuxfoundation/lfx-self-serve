@@ -4,7 +4,7 @@ description: The sections and cards on the Home, Foundation and Projects dashboa
 audience: [all]
 product_area: Dashboards
 tags: [dashboard, home, me, foundation, project, recent progress, foundation health, quick links, staff, roles, pending actions, meetings]
-last_updated: 2026-12-15
+last_updated: 2026-12-17
 intercom_collection: Dashboards
 ---
 
@@ -120,7 +120,7 @@ You see only the links you are allowed to use. If you can use none of them, the 
 
 ## Foundation Staff and Project Staff
 
-The staff card lists the Linux Foundation staff who support the foundation or project, each with a role such as **Executive Director** or **Program Manager** and a **Send email** button. A role with nobody assigned shows **Not Set**. If you can edit the project, select a name or **Not Set** to change it. Some roles show **Managed in PCC/Salesforce** and can only be changed there.
+The staff card lists the Linux Foundation staff who support the foundation or project, each with a role such as **Executive Director** or **Program Manager** and a **Send email** button. A role with nobody assigned shows **Not Set**. If you can edit the project, select a name or **Not Set** to change it. The search covers people in groups you can see, by name, LF username or email; if the person isn't listed, select **Enter details manually** to enter their email. Some roles show **Managed in PCC/Salesforce** and can only be changed there.
 
 ## Related
 

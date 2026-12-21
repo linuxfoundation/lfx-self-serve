@@ -4,7 +4,7 @@ description: Where to get help with Linux Foundation training, certification exa
 audience: [all]
 product_area: Trainings
 tags: [trainings, certifications, exams, vouchers, refunds, invoices, support, lf education, certificate name]
-last_updated: 2026-12-05
+last_updated: 2026-12-21
 intercom_collection: Trainings
 ---
 
@@ -23,7 +23,7 @@ Contact the LF Education support team for any of these:
 
 - **Certification exams** — problems scheduling or rescheduling an exam (you schedule it yourself in the LF Training Portal), exam check-in or proctoring problems, a remote session that disconnected, and how many attempts or retakes you have left.
 - **Exam vouchers** — whether a voucher is still valid, when it expires, extending a voucher, and vouchers bought in a bundle or received through a program or partner.
-- **Refunds, invoices, and receipts** — for training courses, certification exams, bundles, and subscriptions, including a charge you don't recognize.
+- **Refunds** — for training courses, certification exams, bundles, and subscriptions, including a charge you don't recognize. Receipts and invoices you download yourself from the LF Training Portal at [trainingportal.linuxfoundation.org](https://trainingportal.linuxfoundation.org).
 - **Payment at checkout** — payment methods accepted on the Linux Foundation training checkout.
 - **Certifications** — renewals, expiry dates, and corrections to a certificate, including the name printed on it. Changing your name in LFX Self Serve does not update a certificate that has already been issued.
 - **LF Education programs and subscriptions** — for example THRIVE, CARE, and Kubestronaut benefits.

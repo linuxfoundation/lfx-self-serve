@@ -125,7 +125,8 @@ export class SurveyService {
     const enriched =
       respondedSurveyUids.size > 0
         ? surveysWithAccess.map((s) => {
-            if (s.uid && respondedSurveyUids.has(s.uid)) {
+            // Keep the API's closed sentinel: stamping over it would reopen the survey in the UI.
+            if (s.uid && respondedSurveyUids.has(s.uid) && s.response_status?.toLowerCase() !== 'closed') {
               respondedInResult++;
               return { ...s, response_status: 'responded' };
             }
@@ -501,25 +502,27 @@ export class SurveyService {
         survey_send_date: r.survey_send_date || null,
         is_nps_survey: r.is_nps_survey ?? false,
         is_project_survey: r.is_project_survey ?? false,
-        committees: r.committee_name
-          ? [
-              {
-                committee_id: r.committee_id || '',
-                committee_uid: r.committee_uid || '',
-                committee_name: r.committee_name,
-                project_id: r.project?.id || '',
-                project_uid: r.project?.project_uid || '',
-                project_name: r.project?.name || '',
-                // Committee-scoped totals from this response record, not survey-wide aggregates.
-                total_recipients: r.total_recipients ?? 0,
-                total_responses: r.total_responses ?? 0,
-                nps_value: 0,
-                num_detractors: 0,
-                num_passives: 0,
-                num_promoters: 0,
-              },
-            ]
-          : [],
+        // The indexer can publish the committee UID without its name, so keep the entry for either.
+        committees:
+          r.committee_uid || r.committee_name
+            ? [
+                {
+                  committee_id: r.committee_id || '',
+                  committee_uid: r.committee_uid || '',
+                  committee_name: r.committee_name || '',
+                  project_id: r.project?.id || '',
+                  project_uid: r.project?.project_uid || '',
+                  project_name: r.project?.name || '',
+                  // Committee-scoped totals from this response record, not survey-wide aggregates.
+                  total_recipients: r.total_recipients ?? 0,
+                  total_responses: r.total_responses ?? 0,
+                  nps_value: 0,
+                  num_detractors: 0,
+                  num_passives: 0,
+                  num_promoters: 0,
+                },
+              ]
+            : [],
         committee_category: r.committee_category || '',
         creator_name: r.creator_name || '',
         created_at: r.survey_created_at || '',

@@ -126,6 +126,23 @@ describe('ApiClientService — transport failures are always classified', () => 
     expect(err.toResponse()['transport'], 'a failed body read lost the transport marker').toBe(true);
   });
 
+  it('keeps a 404 whose body could not be read as a 404 that carries the read failure', async () => {
+    // A route-not-found 404 and a 404 whose body never arrived must stay distinguishable:
+    // campaign.controller's notServedOr reads `originalError` to keep the second retryable.
+    const readError = new TypeError('terminated');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve({ ok: false, status: 404, statusText: 'Not Found', headers: new Headers(), text: () => Promise.reject(readError) }))
+    );
+
+    const err = (await new ApiClientService({ retryAttempts: 1 }).request('GET', 'https://example.invalid/x').catch((e: unknown) => e)) as MicroserviceError;
+
+    expect(err).toBeInstanceOf(MicroserviceError);
+    expect(err.statusCode).toBe(404);
+    expect(err.originalError, 'the body-read failure was dropped').toBe(readError);
+    expect(err.toResponse()['error'], 'a cut-off 404 read like a verdict').toBe('The answer was cut off before it arrived. Please try again.');
+  });
+
   it('marks a failed non-2xx body read in streamRequest as transport too', async () => {
     // Swept, not reported: the same one-try-around-both gap existed in streamRequest, which
     // carries its own copy of this handling. Each path needs its own case because neither
@@ -428,5 +445,69 @@ describe('ApiClientService.request — shared operation deadline', () => {
     const result = expect(second).rejects.toMatchObject({ statusCode: 408, code: 'TIMEOUT' });
     await vi.advanceTimersByTimeAsync(20);
     await result;
+  });
+});
+
+describe('ApiClientService — a caller abort signal', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('aborts the upstream fetch when the caller aborts, the timeout still applying', async () => {
+    let fetchSignal: AbortSignal | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_url: string, init: RequestInit) => {
+        fetchSignal = init.signal ?? undefined;
+        return new Promise((_resolve, reject) =>
+          init.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })))
+        );
+      })
+    );
+    const caller = new AbortController();
+
+    const pending = new ApiClientService({ retryAttempts: 1 })
+      .request('GET', 'https://example.invalid/x', undefined, undefined, undefined, undefined, { signal: caller.signal })
+      .catch((e: unknown) => e);
+    caller.abort();
+
+    expect(await pending).toBeInstanceOf(MicroserviceError);
+    expect(fetchSignal?.aborted).toBe(true);
+  });
+
+  it('still times out with the caller signal attached and never aborted', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new DOMException('Timed out', 'TimeoutError')), ms);
+      return controller.signal;
+    });
+    let fetchSignal: AbortSignal | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_url: string, init: RequestInit) => {
+        fetchSignal = init.signal ?? undefined;
+        return new Promise((_resolve, reject) => init.signal?.addEventListener('abort', () => reject(init.signal!.reason), { once: true }));
+      })
+    );
+    const caller = new AbortController();
+
+    const pending = new ApiClientService({ retryAttempts: 1, timeout: 50 }).request(
+      'GET',
+      'https://example.invalid/x',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { signal: caller.signal }
+    );
+    const result = expect(pending).rejects.toMatchObject({ statusCode: 408, code: 'TIMEOUT' });
+    await vi.advanceTimersByTimeAsync(60);
+    await result;
+
+    expect(fetchSignal?.aborted).toBe(true);
+    expect(caller.signal.aborted).toBe(false);
+    vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 });

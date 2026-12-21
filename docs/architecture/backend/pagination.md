@@ -331,6 +331,10 @@ reordering do not invalidate already resolved coverage; actual selection changes
 a return to an earlier selection. Saved unchanged selections remain usable for unrelated edits
 without mounting the Guests picker.
 
+`MeetingService.getPastMeetingParticipants` and `getPastMeetingHosts` fix `page_size` at 1,000 too (#6979), so a past
+meeting's count walk, Participants list and Reconcile reads take one request for up to 1,000 records, and a
+strict read fails only above 100,000 raw records instead of 5,000.
+
 `CommitteeService.getCommitteeMembers` fixes `page_size` at the supported maximum of 1,000
 for its all-pages drains, rather than accepting a caller's page size or falling back to 50.
 Strict scans still fail at the shared 100-page bound. The meeting picker identifies pagination-limit

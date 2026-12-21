@@ -3,6 +3,7 @@
 
 import { CdkMenuTrigger } from '@angular/cdk/menu';
 import { ConnectedPosition } from '@angular/cdk/overlay';
+import { NgTemplateOutlet } from '@angular/common';
 import {
   afterNextRender,
   booleanAttribute,
@@ -24,6 +25,7 @@ import {
 import { UiButtonSize, UiSplitButtonVariant } from '@lfx-one/shared/interfaces';
 
 import { UiButtonComponent } from '../button/button.component';
+import { UiSpinnerComponent } from '../spinner/spinner.component';
 import { UiTooltipDirective } from '../tooltip/tooltip.directive';
 
 /**
@@ -39,6 +41,9 @@ import { UiTooltipDirective } from '../tooltip/tooltip.directive';
  * that emits `secondaryTriggered`, such as "Recording" joined to a "Copy recording link" button. Give it a `secondaryLabel`
  * and it becomes a labelled pair: two equal actions side by side, such as "Registration trend" and "Snapshot".
  *
+ * When only the main action is off, such as a deleted recording whose menu still offers "Restore recording", set `mainDisabled` with a
+ * `mainDisabledReason`, and `menuLoading` while the picked menu action runs.
+ *
  * ```html
  * <lfx-ui-split-button label="Deploy" [menu]="deployMenu" (triggered)="deploy()" />
  * <ng-template #deployMenu>
@@ -53,7 +58,7 @@ import { UiTooltipDirective } from '../tooltip/tooltip.directive';
  */
 @Component({
   selector: 'lfx-ui-split-button',
-  imports: [CdkMenuTrigger, UiButtonComponent, UiTooltipDirective],
+  imports: [CdkMenuTrigger, NgTemplateOutlet, UiButtonComponent, UiSpinnerComponent, UiTooltipDirective],
   templateUrl: './split-button.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
@@ -82,6 +87,14 @@ export class UiSplitButtonComponent {
   public readonly menuLabel = input<string>('');
   /** Disables both halves. They keep the variant's colours at 45% opacity. */
   public readonly disabled = input<boolean, unknown>(false, { transform: booleanAttribute });
+  /** Disables the main half only, so the menu stays usable. Pair it with `mainDisabledReason`. */
+  public readonly mainDisabled = input<boolean, unknown>(false, { transform: booleanAttribute });
+  /** Why the main half is off, such as "Recording deleted by meeting organizer". Shown as its tooltip on hover and keyboard focus while `mainDisabled`. */
+  public readonly mainDisabledReason = input<string>('');
+  /** Strikes the main half's label through, such as for a deleted file. */
+  public readonly mainStruck = input<boolean, unknown>(false, { transform: booleanAttribute });
+  /** Swaps the menu half's glyph for a spinner and sets `aria-busy` while an action from the menu runs. The menu does not open until it is cleared. */
+  public readonly menuLoading = input<boolean, unknown>(false, { transform: booleanAttribute });
   /** Font Awesome class string for the right half when there is no `menu`, e.g. `fa-light fa-link`. */
   public readonly secondaryIcon = input<string>('');
   /** Tooltip and accessible name of the right half when there is no `menu`, e.g. "Copy recording link". Optional once `secondaryLabel` names it; set both only when the tooltip adds to the label. */
@@ -99,6 +112,8 @@ export class UiSplitButtonComponent {
   protected readonly chevronName: Signal<string> = this.initChevronName();
   protected readonly chevronClasses: Signal<string> = this.initChevronClasses();
   protected readonly menuPositions: Signal<ConnectedPosition[]> = this.initMenuPositions();
+  /** Spinner size in px, matching the glyph it replaces. */
+  protected readonly spinnerSize: Signal<number> = computed(() => ({ tiny: 12, small: 13, default: 14, large: 18 })[this.size()]);
 
   public constructor() {
     effect(() => {

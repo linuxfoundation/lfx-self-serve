@@ -81,6 +81,14 @@ describe('gitlabGroupRejectionCopy', () => {
     ).toBe('GitLab group already exists in another project');
   });
 
+  it('asks to unenforce first when repositories under the group are still enabled', () => {
+    expect(
+      gitlabGroupRejectionCopy(
+        'EasyCLA - 400 Bad Request - problem deleting Gitlab Group - error: the following repositories are still enabled under the GitLab Group/Organization: synthetic-group - synthetic-group/repo'
+      )
+    ).toBe(PROJECT_GITLAB_GROUP_COPY.disassociateBlocked);
+  });
+
   it('keeps copy the server already mapped', () => {
     expect(gitlabGroupRejectionCopy('GitLab group already exists in another project')).toBe('GitLab group already exists in another project');
   });

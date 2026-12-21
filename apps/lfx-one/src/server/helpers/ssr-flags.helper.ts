@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { GROUPS_REDESIGN_FLAG, MEETINGS_REDESIGN_FLAG, PROFILE_REDESIGN_FLAG, VOTES_REDESIGN_FLAG } from '@lfx-one/shared/constants';
+import { DOCS_VARIANT_FLAGS, GROUPS_REDESIGN_FLAG, MEETINGS_REDESIGN_FLAG, PROFILE_REDESIGN_FLAG, VOTES_REDESIGN_FLAG } from '@lfx-one/shared/constants';
 import { ServerRequestFlags, User } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
 
@@ -15,7 +15,8 @@ const ANONYMOUS_FLAG_CONTEXT = { key: 'anonymous-meeting-visitor', anonymous: tr
  * @description `/meetings/:id` (and `/meetings/not-found`), the `/project/meetings` and `/foundation/meetings` lists and the
  * public `/projects/:slug/calendar` ask for the meetings redesign; the `/project/groups` and `/foundation/groups` lists and group pages ask for the
  * groups redesign and the `/project/votes` and `/foundation/votes` lists ask for the votes redesign (#6219), for signed-in viewers only; `/profile` and `/account` pages ask for the profile
- * redesign (#6067), for signed-in viewers only, since the flag needs a session. The public `/u/:username` page needs no
+ * redesign (#6067), for signed-in viewers only, since the flag needs a session. `/docs/<topic>/**` asks for the flag that gates that
+ * topic's article variants (`DOCS_VARIANT_FLAGS`), for signed-in readers only. The public `/u/:username` page needs no
  * flag (#6423). Every other render gets none. A signed-out meetings visitor is evaluated as an anonymous context. `user` must already carry the impersonation override, so the context matches the one
  * `FeatureFlagService` builds in the browser from the same user.
  */
@@ -28,6 +29,12 @@ export async function resolveSsrFlags(req: Request, user: User | null): Promise<
   const groupPage = isGroupPage(segments);
   const lensVotesList = segments.length === 2 && (segments[0] === 'project' || segments[0] === 'foundation') && segments[1] === 'votes';
   const publicCalendar = segments.length === 3 && segments[0] === 'projects' && segments[2] === 'calendar';
+  if (segments[0] === 'docs') {
+    // Signed-out readers, crawlers and Intercom always get an article's main text.
+    const topic = docsTopic(segments[1]);
+    const gate = DOCS_VARIANT_FLAGS.find((entry) => entry.topic === topic);
+    return gate && user ? { [gate.serverFlag]: await evaluateForUser(req, user, gate.flag) } : {};
+  }
   if (segments[0] === 'profile' || segments[0] === 'account') {
     return { profileRedesign: user ? await evaluateForUser(req, user, PROFILE_REDESIGN_FLAG) : false };
   }
@@ -44,6 +51,15 @@ export async function resolveSsrFlags(req: Request, user: User | null): Promise<
     return { meetingsRedesign: await LaunchDarklyServerService.getInstance().isFlagEnabled(req, MEETINGS_REDESIGN_FLAG, false, ANONYMOUS_FLAG_CONTEXT) };
   }
   return { meetingsRedesign: await evaluateForUser(req, user, MEETINGS_REDESIGN_FLAG) };
+}
+
+/** A docs URL's topic segment as the router reads it: decoded, without matrix params, lower-cased. */
+function docsTopic(segment: string | undefined): string {
+  try {
+    return decodeURIComponent((segment ?? '').split(';')[0]).toLowerCase();
+  } catch {
+    return '';
+  }
 }
 
 /** `/groups/:id`, `/project/groups/:id` or `/foundation/groups/:id`; not the create page. */

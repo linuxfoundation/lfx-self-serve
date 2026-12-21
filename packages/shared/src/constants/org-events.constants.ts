@@ -45,7 +45,7 @@ export const ORG_EVENTS_CDP_UNMEASURED_STATUS_VALUES: ReadonlySet<string> = new 
 
 /** Shown for an Events figure a CDP company is not measured on (submitted talks, sponsorship), never a 0 or a "No". */
 export const ORG_EVENTS_NOT_MEASURED_LABEL = 'Not available';
-export const ORG_EVENTS_NOT_MEASURED_TOOLTIP = 'Not available for CDP companies: no company account records this.';
+export const ORG_EVENTS_NOT_MEASURED_TOOLTIP = 'Not available for non-member companies: no company account records this.';
 
 export const ORG_EVENTS_PAGE_COPY: OrgEventsPageCopy = {
   description: "Your company's event footprint across LF events.",

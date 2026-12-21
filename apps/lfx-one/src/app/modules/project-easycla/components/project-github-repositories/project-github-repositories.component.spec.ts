@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { GITHUB_REPOSITORY_ENFORCE_MAX, PROJECT_CLA_ERROR_CODES, PROJECT_GITHUB_REPO_COPY } from '@lfx-one/shared/constants';
@@ -11,6 +11,7 @@ import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { Confirmation, ConfirmationService, MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
 import { of, Subject, throwError } from 'rxjs';
+import type { Observable } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
 
@@ -59,6 +60,11 @@ function organization(overrides: Partial<ProjectGithubOrganization> = {}): Proje
 }
 
 describe('ProjectGithubRepositoriesComponent (#6711)', () => {
+  const writeInFlight = signal(false);
+  const githubWriteInFlight = (projectUid: string): boolean => projectUid === PROJECT_UID && writeInFlight();
+  const writeRevisions = signal<Record<string, number>>({});
+  const githubWriteRevision = (projectUid: string): number => writeRevisions()[projectUid] ?? 0;
+  let trackGithubWrites: ReturnType<typeof vi.fn>;
   let enforceGithubRepositories: ReturnType<typeof vi.fn>;
   let unenforceGithubRepository: ReturnType<typeof vi.fn>;
   let updateGithubOrganizationConfig: ReturnType<typeof vi.fn>;
@@ -72,6 +78,9 @@ describe('ProjectGithubRepositoriesComponent (#6711)', () => {
   const lastConfirmation = (): Confirmation => confirm.mock.calls.at(-1)?.[0] as Confirmation;
 
   beforeEach(() => {
+    writeInFlight.set(false);
+    writeRevisions.set({});
+    trackGithubWrites = vi.fn((_projectUid: string, writes: Observable<void>) => writes);
     enforceGithubRepositories = vi.fn(() => of(undefined));
     unenforceGithubRepository = vi.fn(() => of(undefined));
     updateGithubOrganizationConfig = vi.fn(() => of(undefined));
@@ -87,7 +96,15 @@ describe('ProjectGithubRepositoriesComponent (#6711)', () => {
         provideNoopAnimations(),
         {
           provide: ProjectEasyclaService,
-          useValue: { enforceGithubRepositories, unenforceGithubRepository, updateGithubOrganizationConfig, disassociateGithubOrganization },
+          useValue: {
+            enforceGithubRepositories,
+            unenforceGithubRepository,
+            updateGithubOrganizationConfig,
+            disassociateGithubOrganization,
+            githubWriteInFlight,
+            githubWriteRevision,
+            trackGithubWrites,
+          },
         },
         { provide: ConfirmationService, useValue: confirmationService },
         { provide: MessageService, useValue: { add } },
@@ -149,6 +166,98 @@ describe('ProjectGithubRepositoriesComponent (#6711)', () => {
       lastConfirmation().accept?.();
 
       expect(unenforceGithubRepository).toHaveBeenCalledWith(PROJECT_UID, 'r-here');
+    });
+
+    it('keeps the switches locked after a write until the reloaded list arrives, then unenforces by the new id', () => {
+      const { component, fixture } = mount(organization({ repositories: [FREE] }));
+
+      component['onToggle'](component['rows']()[0], true);
+      lastConfirmation().accept?.();
+      confirm.mockClear();
+
+      expect(component['locked']()).toBe(true);
+      component['onToggle'](component['rows']()[0], false);
+      expect(confirm).not.toHaveBeenCalled();
+      expect(unenforceGithubRepository).not.toHaveBeenCalled();
+
+      const enforcedFree = { ...FREE, repositoryId: 'r-free', enforced: true, ownership: 'this-project' as const, claGroupId: CLA_GROUP_ID };
+      fixture.componentRef.setInput('githubOrg', organization({ repositories: [enforcedFree] }));
+      fixture.componentRef.setInput('listRevision', 1);
+
+      expect(component['locked']()).toBe(false);
+      component['onToggle'](component['rows']()[0], false);
+      lastConfirmation().accept?.();
+      expect(unenforceGithubRepository).toHaveBeenCalledWith(PROJECT_UID, 'r-free');
+    });
+
+    it('keeps the organization written to locked across a switch to another organization and back, until its own rows reload', () => {
+      const pending = new Subject<void>();
+      enforceGithubRepositories.mockReturnValueOnce(pending);
+      const orgA = organization({ repositories: [FREE] });
+      const orgB = organization({ organizationName: 'synthetic-other', repositories: [HERE] });
+      const { component, fixture } = mount(orgA);
+
+      component['onToggle'](component['rows']()[0], true);
+      lastConfirmation().accept?.();
+      fixture.componentRef.setInput('githubOrg', orgB);
+      pending.next();
+      pending.complete();
+
+      expect(component['locked']()).toBe(false);
+
+      fixture.componentRef.setInput('githubOrg', orgA);
+      confirm.mockClear();
+      expect(component['locked']()).toBe(true);
+      component['onToggle'](component['rows']()[0], false);
+      expect(confirm).not.toHaveBeenCalled();
+      expect(unenforceGithubRepository).not.toHaveBeenCalled();
+
+      fixture.componentRef.setInput('githubOrg', organization({ repositories: [{ ...FREE, repositoryId: 'r-free', enforced: true }] }));
+      fixture.componentRef.setInput('listRevision', 1);
+      expect(component['locked']()).toBe(false);
+    });
+
+    it('stays locked when a list that was already loading lands during the write, until the reload after the write', () => {
+      const pending = new Subject<void>();
+      enforceGithubRepositories.mockReturnValueOnce(pending);
+      const { component, fixture } = mount(organization({ repositories: [FREE] }));
+
+      component['onToggle'](component['rows']()[0], true);
+      lastConfirmation().accept?.();
+      fixture.componentRef.setInput('githubOrg', organization({ repositories: [FREE] }));
+      fixture.componentRef.setInput('listRevision', 1);
+      pending.next();
+      pending.complete();
+
+      expect(component['locked']()).toBe(true);
+
+      fixture.componentRef.setInput('githubOrg', organization({ repositories: [{ ...FREE, repositoryId: 'r-free', enforced: true }] }));
+      fixture.componentRef.setInput('listRevision', 2);
+      expect(component['locked']()).toBe(false);
+    });
+
+    it('never sends an unenforce without a repository id, and asks for a reload instead', () => {
+      const pending = repo({ enforced: true, ownership: 'this-project', claGroupId: CLA_GROUP_ID });
+      const { component, changed } = mount(organization({ repositories: [pending] }));
+
+      component['onToggle'](component['rows']()[0], false);
+      lastConfirmation().accept?.();
+
+      expect(unenforceGithubRepository).not.toHaveBeenCalled();
+      expect(changed).toHaveBeenCalledTimes(1);
+      expect(component['locked']()).toBe(true);
+    });
+
+    it('unenforces by the id in the latest list when it lands while the confirmation is open', () => {
+      const pending = repo({ enforced: true, ownership: 'this-project', claGroupId: CLA_GROUP_ID });
+      const { component, fixture } = mount(organization({ repositories: [pending] }));
+
+      component['onToggle'](component['rows']()[0], false);
+      fixture.componentRef.setInput('githubOrg', organization({ repositories: [{ ...pending, repositoryId: 'r-fresh' }] }));
+      lastConfirmation().accept?.();
+
+      expect(unenforceGithubRepository).toHaveBeenCalledTimes(1);
+      expect(unenforceGithubRepository).toHaveBeenCalledWith(PROJECT_UID, 'r-fresh');
     });
 
     it('sends nothing and rebuilds the rows when the confirmation is cancelled', () => {
@@ -339,6 +448,126 @@ describe('ProjectGithubRepositoriesComponent (#6711)', () => {
       expect(changed).toHaveBeenCalledTimes(1);
     });
 
+    it('locks every switch and Disassociate while a GitHub write for this project is still in flight from a tab that was left (#7604)', () => {
+      writeInFlight.set(true);
+      const { component } = mount(organization({ repositories: [FREE] }));
+
+      expect(component['locked']()).toBe(true);
+      component['onToggle'](component['rows']()[0], true);
+      component['onToggleAll'](true);
+      component['disassociate']();
+      expect(confirm).not.toHaveBeenCalled();
+
+      writeInFlight.set(false);
+      expect(component['locked']()).toBe(false);
+    });
+
+    it('stays locked after a write for this project settles, until a list requested after it arrives (#7604)', () => {
+      const { component, fixture } = mount(organization({ repositories: [FREE] }));
+      expect(component['locked']()).toBe(false);
+
+      writeRevisions.set({ [PROJECT_UID]: 1 });
+      expect(component['locked']()).toBe(true);
+      component['onToggle'](component['rows']()[0], true);
+      expect(confirm).not.toHaveBeenCalled();
+
+      fixture.componentRef.setInput('listRevision', 1);
+      expect(component['locked']()).toBe(true);
+
+      fixture.componentRef.setInput('listRevision', 2);
+      fixture.componentRef.setInput('listWriteRevision', 1);
+      expect(component['locked']()).toBe(false);
+    });
+
+    it('stays locked when a tab opened during a write sees it settle before a list requested after it arrives (#7604)', () => {
+      writeInFlight.set(true);
+      const { component, fixture } = mount(organization({ repositories: [FREE] }));
+      expect(component['locked']()).toBe(true);
+
+      writeInFlight.set(false);
+      writeRevisions.set({ [PROJECT_UID]: 1 });
+      expect(component['locked']()).toBe(true);
+
+      fixture.componentRef.setInput('listRevision', 1);
+      expect(component['locked']()).toBe(true);
+
+      fixture.componentRef.setInput('listRevision', 2);
+      fixture.componentRef.setInput('listWriteRevision', 1);
+      expect(component['locked']()).toBe(false);
+    });
+
+    it('stays unlocked when a write settles in another project (#7604)', () => {
+      const { component } = mount(organization({ repositories: [FREE] }));
+
+      writeRevisions.set({ 'another-project': 1 });
+
+      expect(component['locked']()).toBe(false);
+    });
+
+    it('counts every request of an Enforce all as one GitHub write for the project (#7604)', () => {
+      const many = Array.from({ length: GITHUB_REPOSITORY_ENFORCE_MAX + 1 }, (_, index) =>
+        repo({ githubId: String(1000 + index), name: `synthetic-org/repo-${index}` })
+      );
+      const { component } = mount(organization({ repositories: many }));
+
+      component['onToggleAll'](true);
+      lastConfirmation().accept?.();
+
+      expect(trackGithubWrites).toHaveBeenCalledTimes(1);
+      expect(trackGithubWrites.mock.calls[0][0]).toBe(PROJECT_UID);
+      expect(enforceGithubRepositories).toHaveBeenCalledTimes(2);
+    });
+
+    it('closes the settings dialog when the tab is left, so it cannot save from another page (#7604)', () => {
+      const close = vi.fn();
+      open.mockReturnValue({ onClose: new Subject<unknown>(), close });
+      const { component, fixture } = mount();
+
+      component['openSettings']();
+      fixture.destroy();
+
+      expect(close).toHaveBeenCalledTimes(1);
+    });
+
+    it('finishes a settings save after the tab is left, and reports it (#7604)', () => {
+      const pending = new Subject<void>();
+      updateGithubOrganizationConfig.mockReturnValue(pending);
+      open.mockReturnValue({ onClose: new Subject<unknown>(), close: vi.fn() });
+      const { component, fixture } = mount();
+
+      component['openSettings']();
+      open.mock.calls[0][1].data.save({ autoEnabled: true, branchProtectionEnabled: false }).subscribe();
+      fixture.destroy();
+      pending.next();
+      pending.complete();
+
+      expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', detail: PROJECT_GITHUB_REPO_COPY.saved }));
+    });
+
+    it('reports a settings save that fails after the tab is left (#7604)', () => {
+      const pending = new Subject<void>();
+      updateGithubOrganizationConfig.mockReturnValue(pending);
+      open.mockReturnValue({ onClose: new Subject<unknown>(), close: vi.fn() });
+      const { component, fixture } = mount();
+
+      component['openSettings']();
+      open.mock.calls[0][1].data.save({ autoEnabled: true, branchProtectionEnabled: false }).subscribe({ error: () => undefined });
+      fixture.destroy();
+      pending.error(new HttpErrorResponse({ status: 502 }));
+
+      expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: PROJECT_GITHUB_REPO_COPY.saveFailed }));
+    });
+
+    it('leaves the toast to the dialog flow while the tab is still open (#7604)', () => {
+      open.mockReturnValue({ onClose: new Subject<unknown>(), close: vi.fn() });
+      const { component } = mount();
+
+      component['openSettings']();
+      open.mock.calls[0][1].data.save({ autoEnabled: true, branchProtectionEnabled: false }).subscribe();
+
+      expect(add).not.toHaveBeenCalled();
+    });
+
     it.each([
       [false, '', '', `${PROJECT_GITHUB_REPO_COPY.autoEnableChip}: ${PROJECT_GITHUB_REPO_COPY.off}`],
       [true, CLA_GROUP_ID, 'Synthetic CLA Group', `${PROJECT_GITHUB_REPO_COPY.autoEnableChip}: ${PROJECT_GITHUB_REPO_COPY.on}`],
@@ -427,6 +656,30 @@ describe('ProjectGithubRepositoriesComponent (#6711)', () => {
       const { query } = await render(organization({ configureUrl: null }));
 
       expect(query('project-github-repos-configure')).toBeNull();
+    });
+
+    it('turns the header switch off as soon as the reloaded rows show the only repository unenforced', async () => {
+      const fixture = TestBed.createComponent(ProjectGithubRepositoriesComponent);
+      fixture.componentRef.setInput('projectUid', PROJECT_UID);
+      fixture.componentRef.setInput('projectName', 'Synthetic Project');
+      fixture.componentRef.setInput('claGroupId', CLA_GROUP_ID);
+      fixture.componentRef.setInput('githubOrg', organization({ repositories: [HERE] }));
+      fixture.componentRef.setInput('canEnforce', true);
+      const settle = async (): Promise<void> => {
+        fixture.detectChanges();
+        await fixture.whenStable();
+        fixture.detectChanges();
+      };
+      const header = (): HTMLInputElement | null =>
+        (fixture.nativeElement as HTMLElement).querySelector('[data-test="project-github-repos-enforce-all"] input');
+      await settle();
+      expect(header()?.checked).toBe(true);
+
+      const unenforced = { ...HERE, repositoryId: '', enforced: false, ownership: 'available' as const, claGroupId: null };
+      fixture.componentRef.setInput('githubOrg', organization({ repositories: [unenforced] }));
+      await settle();
+
+      expect(header()?.checked).toBe(false);
     });
 
     it('says the app is not installed, with no repository table', async () => {

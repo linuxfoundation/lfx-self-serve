@@ -10,7 +10,11 @@
           <span> · {{ responseScopeLabel() }}</span>
         }
       } @else {
-        <span>Will you attend?</span>
+        @if (previousHint()) {
+          <span class="font-semibold" data-testid="meeting-rsvp-previous">Needs reconfirmation · {{ previousHint() }}</span>
+        } @else {
+          <span>Will you attend?</span>
+        }
       }
     </div>
     @if (selectedResponse()) {
@@ -126,7 +130,11 @@
             <span>{{ responseScopeLabel() }}</span>
           }
         } @else {
-          <span class="font-semibold">Will you attend?</span>
+          @if (previousHint()) {
+            <span class="font-semibold" data-testid="meeting-rsvp-previous">Needs reconfirmation · {{ previousHint() }}</span>
+          } @else {
+            <span class="font-semibold">Will you attend?</span>
+          }
           @if (isRecurring() && occurrenceLabel()) {
             <span>{{ occurrenceLabel() }}</span>
           }

@@ -63,6 +63,8 @@ const {
     getPastMeetingById: vi.fn(),
     getPastMeetingParticipants: vi.fn(),
     isPastMeetingParticipantViewer: vi.fn(),
+    getPastMeetingHosts: vi.fn(),
+    isCallerPastMeetingParticipant: vi.fn(),
     getPastOccurrencesForMeeting: vi.fn(),
     getMeetingHostCandidates: vi.fn(),
     getMeetingRsvpsForRegistrants: vi.fn(),
@@ -102,6 +104,8 @@ vi.mock('@lfx-one/shared/utils', async () => ({
   // the barrel needs the Angular JIT compiler (loaded at the top of this spec) in plain Node.
   isWithinHostKeyWindow: (await import('@lfx-one/shared/utils/meeting-privacy.utils')).isWithinHostKeyWindow,
   getPastMeetingResourceId: (await import('@lfx-one/shared/utils/past-meeting.utils')).getPastMeetingResourceId,
+  // Real too: the full read and include=hosts both build roster_hosts with it, which the host assertions check (#6979).
+  toPastMeetingHosts: (await import('@lfx-one/shared/utils/past-meeting.utils')).toPastMeetingHosts,
   // Real too: the can_join tiered-access tests (#3999) assert on the actual join-window math,
   // including the occurrence-aware and end-buffer cases a stub would make meaningless.
   canJoinMeeting: (await import('../../../../../packages/shared/src/utils/meeting.utils')).canJoinMeeting,
@@ -130,6 +134,7 @@ vi.mock('@lfx-one/shared/constants', async () => ({
   MEETING_PASSWORD_HEADER: 'x-meeting-password',
   PUBLIC_MEETING_INCLUDE_JOIN_PAGE: 'join_page',
   PUBLIC_MEETING_INCLUDE_GUEST_FACTS: 'guest_facts',
+  PUBLIC_PAST_MEETING_INCLUDE_HOSTS: 'hosts',
   PUBLIC_REGISTRATION_FIELD_MAX_LENGTH: 255,
   PUBLIC_REGISTRATION_FIELD_LABELS: {
     meeting_id: 'Meeting ID',
@@ -1554,6 +1559,106 @@ describe('PublicMeetingController.getPublicPastMeetingById participant counts (#
     expect(next).not.toHaveBeenCalled();
     expect(res.json.mock.calls[0][0].full_access).toBe(true);
     expect(res.json.mock.calls[0][0].meeting.participant_count).toBeUndefined();
+  });
+});
+
+// The meetings-list drawer has the counts from its row and asks for the hosts alone, so no full participant walk runs (#6979).
+describe('PublicMeetingController.getPublicPastMeetingById include=hosts (#6979)', () => {
+  const host = { first_name: 'Host', last_name: 'One', username: 'host-one', email: 'host@acme.example', avatar_url: undefined, host: true };
+  let controller: PublicMeetingController;
+
+  const asOrganizer = (organizer: boolean) =>
+    addPastMeetingSummaryAccessMock.mockImplementation(async (_req: any, resources: any[]) =>
+      resources.map((resource) => ({ ...resource, organizer, can_review_summary: organizer }))
+    );
+
+  const requestHosts = async (include = 'hosts', authenticated = true) => {
+    const { req, res, next } = buildReqRes(authenticated);
+    req.query.include = include;
+    await controller.getPublicPastMeetingById(req, res, next);
+    expect(next).not.toHaveBeenCalled();
+    return { req, meeting: res.json.mock.calls[0][0].meeting };
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    controller = new PublicMeetingController();
+    generateM2MTokenMock.mockResolvedValue('m2m-token');
+    projectSvc.getProjectById.mockResolvedValue(buildProject({ parent_uid: '' }));
+    meetingSvc.getPastMeetingById.mockImplementation(async () => buildPastMeeting({ meeting_and_occurrence_id: 'occ-key' } as Partial<PastMeeting>));
+    asOrganizer(false);
+    checkPastMeetingAccessMock.mockResolvedValue(true);
+    meetingSvc.getPastMeetingHosts.mockResolvedValue([host]);
+    meetingSvc.isCallerPastMeetingParticipant.mockResolvedValue(false);
+    meetingSvc.getPastMeetingParticipants.mockResolvedValue([{ uid: 'p1', is_invited: true, is_attended: true, host: true, username: 'host-one' }]);
+  });
+
+  it('gives an organizer the hosts without a lookup, the full walk or the counts', async () => {
+    asOrganizer(true);
+
+    const { req, meeting } = await requestHosts();
+
+    expect(meetingSvc.getPastMeetingHosts).toHaveBeenCalledWith(req, 'occ-key', 'm2m-token');
+    expect(meetingSvc.isCallerPastMeetingParticipant).not.toHaveBeenCalled();
+    expect(meetingSvc.getPastMeetingParticipants).not.toHaveBeenCalled();
+    expect(meeting.roster_hosts).toEqual([host]);
+    expect(meeting).not.toHaveProperty('participant_count');
+    expect(meeting).not.toHaveProperty('attended_count');
+    expect(meeting).not.toHaveProperty('individual_registrants_count');
+  });
+
+  it('gives an invitee on the participant rows the hosts, found by one lookup', async () => {
+    meetingSvc.isCallerPastMeetingParticipant.mockResolvedValue(true);
+
+    const { req, meeting } = await requestHosts();
+
+    // Both reads carry the M2M token themselves rather than relying on req.bearerToken.
+    expect(meetingSvc.isCallerPastMeetingParticipant).toHaveBeenCalledWith(req, 'occ-key', 'm2m-token');
+    expect(meetingSvc.getPastMeetingHosts).toHaveBeenCalledWith(req, 'occ-key', 'm2m-token');
+    expect(meetingSvc.getPastMeetingParticipants).not.toHaveBeenCalled();
+    expect(meeting.roster_hosts).toEqual([host]);
+    expect(meeting).not.toHaveProperty('participant_count');
+  });
+
+  it('withholds the hosts from a full-access viewer who is not on the rows, without reading them', async () => {
+    const { meeting } = await requestHosts();
+
+    expect(meetingSvc.getPastMeetingHosts).not.toHaveBeenCalled();
+    expect(meetingSvc.getPastMeetingParticipants).not.toHaveBeenCalled();
+    expect(meeting.roster_hosts).toBeUndefined();
+  });
+
+  it('reads nothing for an anonymous caller', async () => {
+    const { meeting } = await requestHosts('hosts', false);
+
+    expect(meetingSvc.isCallerPastMeetingParticipant).not.toHaveBeenCalled();
+    expect(meetingSvc.getPastMeetingHosts).not.toHaveBeenCalled();
+    expect(meetingSvc.getPastMeetingParticipants).not.toHaveBeenCalled();
+    expect(meeting.roster_hosts).toBeUndefined();
+  });
+
+  it('still serves the past meeting, without hosts, when the host read fails', async () => {
+    asOrganizer(true);
+    meetingSvc.getPastMeetingHosts.mockRejectedValue(new Error('query-service down'));
+
+    const { meeting } = await requestHosts();
+
+    expect(meeting.roster_hosts).toBeUndefined();
+    expect(meetingSvc.getPastMeetingParticipants).not.toHaveBeenCalled();
+  });
+
+  it('ignores an unknown include value and keeps the full read, but honours hosts in a list', async () => {
+    asOrganizer(true);
+
+    const unknown = await requestHosts('everything');
+    expect(meetingSvc.getPastMeetingParticipants).toHaveBeenCalledTimes(1);
+    expect(meetingSvc.getPastMeetingHosts).not.toHaveBeenCalled();
+    expect(unknown.meeting.participant_count).toBe(1);
+
+    const listed = await requestHosts('everything,hosts');
+    expect(meetingSvc.getPastMeetingHosts).toHaveBeenCalledTimes(1);
+    expect(meetingSvc.getPastMeetingParticipants).toHaveBeenCalledTimes(1);
+    expect(listed.meeting).not.toHaveProperty('participant_count');
   });
 });
 

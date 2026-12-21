@@ -1560,6 +1560,8 @@ export interface GroupDetailChannel {
   icon: string;
   /** Mailing lists only: their visibility badge. */
   isPublic?: boolean;
+  /** Brand fill for the icon tile; a white tile when absent. */
+  tileClass?: string;
 }
 
 /** One metric row of the Engagement section in the redesigned group page's right column. */

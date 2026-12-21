@@ -7,6 +7,7 @@ import {
   MEETING_GROUP_TYPE_PATTERNS,
   MEETING_TYPE_CONFIGS,
   MEETING_VISIBILITY_INFO,
+  MEETINGS_HOME_DAY_HEADING_GAP_PX,
   MEETINGS_HOME_FILTER_CHIP_LABELS,
   MEETINGS_HOME_RSVP_CHOICES,
   MEETINGS_HOME_RSVP_FILTER_OPTIONS,
@@ -54,9 +55,10 @@ import {
   resolveOccurrenceRecurrence,
   resolveShownOccurrenceId,
   resolveUpcomingMeetingDurationMinutes,
+  selectMeetingRsvp,
 } from './meeting.utils';
 import { getPastMeetingResourceId, getPastMeetingStartTimeMs } from './past-meeting.utils';
-import { getRsvpTimestampMs, isSameOccurrenceId, occurrenceIdToSeconds, selectApplicableRsvp } from './rsvp-calculator.util';
+import { getRsvpTimestampMs, isSameOccurrenceId, occurrenceIdToSeconds } from './rsvp-calculator.util';
 import { toAppUrl } from './url.utils';
 
 const MINUTE_MS = 60_000;
@@ -634,14 +636,14 @@ function buildUpcomingRow(meeting: Meeting, occurrence: MeetingOccurrence | null
 function resolveRowRsvp(meeting: Meeting, occurrenceId: string | null, isNextDate: boolean): MeetingRsvp | null | undefined {
   if (meeting.my_rsvps === undefined) {
     if (!meeting.my_rsvp) return meeting.my_rsvp;
-    return selectApplicableRsvp(occurrenceId, [meeting.my_rsvp]) ?? (isNextDate ? null : undefined);
+    return selectMeetingRsvp(meeting, occurrenceId, [meeting.my_rsvp]) ?? (isNextDate ? null : undefined);
   }
 
   // A confirmed rewrite can keep its row id: keep the newer copy, the overlay on ties.
   const overlay = meeting.my_rsvp;
   const candidates = meeting.my_rsvps.filter((rsvp) => !overlay || rsvp.id !== overlay.id || getRsvpTimestampMs(rsvp) > getRsvpTimestampMs(overlay));
   if (overlay && !candidates.some((rsvp) => rsvp.id === overlay.id)) candidates.push(overlay);
-  return selectApplicableRsvp(occurrenceId, candidates);
+  return selectMeetingRsvp(meeting, occurrenceId, candidates);
 }
 
 function matchesMeetingSearch(row: MeetingHomeRow, query: string): boolean {
@@ -683,4 +685,9 @@ function getWeekdayIndex(start: string, timeZone: string | null | undefined): nu
   } catch {
     return date.getDay();
   }
+}
+
+/** True while a day list runs under the sticky edge at `headingTop`; the heading's padded box sticks the gap sooner. */
+export function isDayHeadingStuck(listTop: number, listBottom: number, headingTop: number): boolean {
+  return listTop - MEETINGS_HOME_DAY_HEADING_GAP_PX <= headingTop && listBottom > headingTop;
 }

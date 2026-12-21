@@ -26,31 +26,48 @@ import {
   parseCampaignName,
 } from '@lfx-one/shared/constants';
 import {
+  buildGoogleKeywordCsvRows,
+  buildGoogleMonitorCampaignCsvRows,
+  campaignMonitorCostRates,
   campaignMonitorEmptyListNote,
   campaignMonitorGoogleAccountNote,
   campaignMonitorManagedElsewhere,
   campaignMonitorProvenance,
-  campaignMonitorCostRates,
-  buildGoogleKeywordCsvRows,
-  buildGoogleMonitorCampaignCsvRows,
   campaignMonitorSystemAccountNote,
   downloadCsv,
   formatPercent,
+  googleImpressionShareText,
   googleInsightsWindowNote,
   googleMonitorCsvFilename,
   googleMonitorReadsOwnConnection,
   googleMonitorReadWindowDays,
+  googleMonitorRoas,
+  googleMonitorRoasText,
+  googleMonitorTotalsRoas,
+  googlePrimaryStatusBadge,
+  linkedInCreativeReviewBadge,
+  linkedInEngagementCells,
+  linkedInEngagementColumns,
+  linkedInLeadsTotals,
+  linkedInRowLeads,
   monitorAccountPickerOptions,
   monitorAccountPickerSelection,
+  redditAdReviewBadge,
 } from '@lfx-one/shared/utils';
+import { googleMonitorRowName } from '@lfx-one/shared/utils/campaign-google-monitor-row.utils';
+import { metaAdReviewBadge } from '@lfx-one/shared/utils/campaign-meta-ad-review.utils';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
 
 import type {
+  LinkedInEngagementRowSource,
   AccountMonitorCampaignRowView,
   AccountMonitorKpisView,
+  AccountMonitorLeadsKpiView,
   AccountMonitorPanelReadState,
   AccountMonitorPanelView,
+  CampaignAdReviewBadge,
+  CampaignAdReviewTone,
   CampaignActDialogData,
   CampaignActDialogResult,
   CampaignAdoptDialogData,
@@ -483,6 +500,16 @@ export class MonitoringTabComponent implements OnInit {
   protected readonly metaView: Signal<AccountMonitorPanelView | null> = this.initMetaView();
   protected readonly googleKpisView: Signal<GoogleMonitorKpisView | null> = this.initGoogleKpisView();
   protected readonly googleCampaignRows: Signal<GoogleMonitorCampaignRowView[]> = this.initGoogleCampaignRows();
+  /** #7398: the value/ROAS and Search impression share columns show only when some row carries them (never on the legacy read). */
+  protected readonly googleShowsConversionValue: Signal<boolean> = computed(() => this.campaigns().some((c) => typeof c.conversionValue === 'number'));
+  protected readonly googleShowsImpressionShare: Signal<boolean> = computed(() =>
+    this.campaigns().some(
+      (c) =>
+        typeof c.searchImpressionShare === 'number' ||
+        typeof c.searchBudgetLostImpressionShare === 'number' ||
+        typeof c.searchRankLostImpressionShare === 'number'
+    )
+  );
   protected readonly keywordTotalsView: Signal<KeywordTotalsView | null> = this.initKeywordTotalsView();
   protected readonly visibleKeywordRows: Signal<KeywordRowView[]> = this.initVisibleKeywordRows();
   protected readonly platformButtons: Signal<Record<MonitorTabPlatform, MonitorPlatformButtonView>> = this.initPlatformButtons();
@@ -1184,7 +1211,18 @@ export class MonitoringTabComponent implements OnInit {
       const unnamed = this.linkedInAmountsInAccountCurrency()
         ? (n: number): string => this.formatAccountAmount(n, 0)
         : (n: number): string => this.formatLinkedInCurrency(n);
-      return this.buildAccountPanelView(
+      // Cost per lead keeps its cents: a whole-unit $13 would hide a $12.50 lead.
+      const perLead = this.linkedInAmountsInAccountCurrency()
+        ? (this.namedCurrencyFormat(data.currency) ?? ((n: number): string => this.formatAccountAmount(n)))
+        : (n: number): string => this.formatLinkedInCurrency(n);
+      // Engagement (#7549): the columns by the listed campaigns' formats (the name's format segment, or a video or
+      // document count above 0); none at all when campaign-service sent no engagement.
+      const engagementSource = (camp: LinkedInCampaignMetrics): LinkedInEngagementRowSource => ({
+        engagement: camp.engagement,
+        adFormat: parseCampaignName(camp.campaignName).adFormat,
+      });
+      const engagementColumns = linkedInEngagementColumns(data.campaigns.map(engagementSource));
+      const view = this.buildAccountPanelView(
         data.campaigns,
         data.accountTotals,
         {
@@ -1197,13 +1235,60 @@ export class MonitoringTabComponent implements OnInit {
         (camp: LinkedInCampaignMetrics) => ({
           title: camp.eventName,
           subtitle: camp.campaignName,
+          reviewBadge: this.linkedInReviewBadge(camp),
           creatives:
             camp.creativesMeasured === false
               ? { text: 'Not read', className: 'text-gray-500' }
-              : { text: String(camp.creatives.length), className: 'text-gray-700' },
+              : { text: String(camp.creativeCount ?? camp.creatives.length), className: 'text-gray-700' },
+          ...this.linkedInLeadCells(camp, perLead),
+          // A row that could not be read is dashes, like its other metrics.
+          engagement: linkedInEngagementCells(engagementSource(camp), engagementColumns).map((text): MonitorCellView => {
+            if (camp.fetchFailed) {
+              return { text: '—', className: 'text-gray-500' };
+            }
+            return { text, className: /^[0-9]/.test(text) ? 'text-gray-700' : 'text-gray-500' };
+          }),
         })
       );
+      const withColumns = { ...view, engagementColumns };
+      return view.kpis ? { ...withColumns, kpis: { ...view.kpis, leads: this.linkedInLeadsKpi(data.campaigns, perLead) } } : withColumns;
     });
+  }
+
+  /**
+   * A LinkedIn row's Leads and cost-per-lead cells (#7397). Unreported leads read "Not measured",
+   * never 0; a row that could not be read is a dash like its other metrics; no leads to divide by is
+   * a dash for cost per lead.
+   */
+  private linkedInLeadCells(camp: LinkedInCampaignMetrics, perLead: (n: number) => string): Pick<AccountMonitorCampaignRowView, 'leads' | 'costPerLead'> {
+    const dash: MonitorCellView = { text: '—', className: 'text-gray-500' };
+    const { leads, costPerLead } = linkedInRowLeads(camp);
+    return {
+      leads: leads === null ? { text: 'Not measured', className: 'text-gray-500' } : { text: this.formatNumber(leads), className: 'text-gray-700' },
+      costPerLead: costPerLead === null ? dash : { text: perLead(costPerLead), className: 'text-gray-700' },
+    };
+  }
+
+  /**
+   * The LinkedIn Leads tile, summed from the LISTED rows that reported leads: campaign-service sends no
+   * account total, and an account-wide read lists only enabled campaigns while the tiles beside it cover
+   * every campaign that ran (#7189). So the tile always says which campaigns it covers, and is not shown
+   * at all when no campaign is listed rather than claiming "Not measured" beside real account spend.
+   */
+  private linkedInLeadsKpi(campaigns: readonly LinkedInCampaignMetrics[], perLead: (n: number) => string): AccountMonitorLeadsKpiView | null {
+    if (campaigns.length === 0) {
+      return null;
+    }
+    const totals = linkedInLeadsTotals(campaigns);
+    const listed = totals.rowCount === 1 ? 'the 1 campaign listed' : `the ${totals.rowCount} campaigns listed`;
+    if (totals.leads === null) {
+      return { leads: { text: 'Not measured', className: 'text-gray-500' }, costPerLead: null, coverage: `None of ${listed} reported leads` };
+    }
+    return {
+      leads: { text: this.formatNumber(totals.leads), className: 'text-gray-900' },
+      costPerLead: totals.costPerLead === null ? null : `${perLead(totals.costPerLead)} per lead`,
+      coverage: totals.reportedCount < totals.rowCount ? `${totals.reportedCount} of ${listed} reported leads` : `From ${listed}`,
+    };
   }
 
   private initRedditView(): Signal<AccountMonitorPanelView | null> {
@@ -1215,7 +1300,10 @@ export class MonitoringTabComponent implements OnInit {
       const currency = this.namedCurrencyFormat(data.currency) ?? this.standardFormats.currency;
       // A connection's amounts are in its billing currency: with none named, its CPC/CPM are dashes.
       const rate = this.redditAmountsInAccountCurrency() ? this.namedCurrencyFormat(data.currency) : currency;
-      return this.buildAccountPanelView(data.campaigns, data.accountTotals, { ...this.standardFormats, currency, statusBadges: true, rate });
+      // Reddit's ad review (#862) as a badge under the campaign name; nothing when campaign-service did not read it.
+      return this.buildAccountPanelView(data.campaigns, data.accountTotals, { ...this.standardFormats, currency, statusBadges: true, rate }, (camp) => ({
+        reviewBadge: this.withReviewBadgeClass(redditAdReviewBadge(camp.adReview)),
+      }));
     });
   }
 
@@ -1231,7 +1319,10 @@ export class MonitoringTabComponent implements OnInit {
       const currency = this.metaNamedCurrencyFormat() ?? unnamed;
       // A connection's unnamed currency is unknown, so its CPC/CPM are dashes.
       const rate = this.metaAmountsInAccountCurrency() ? this.metaNamedCurrencyFormat() : this.standardFormats.currency;
-      return this.buildAccountPanelView(data.campaigns, data.accountTotals, { ...this.standardFormats, currency, statusBadges: true, rate });
+      // Meta's ad review (#919) as a badge under the campaign name; nothing when campaign-service did not read it.
+      return this.buildAccountPanelView(data.campaigns, data.accountTotals, { ...this.standardFormats, currency, statusBadges: true, rate }, (camp) => ({
+        reviewBadge: this.withReviewBadgeClass(metaAdReviewBadge(camp.status, camp.metaAdReview, camp.effectiveStatus)),
+      }));
     });
   }
 
@@ -1240,6 +1331,7 @@ export class MonitoringTabComponent implements OnInit {
       const totals = this.accountTotals();
       if (!totals) return null;
       const ctr = this.totalCtr();
+      const roas = googleMonitorTotalsRoas(totals, this.campaigns(), this.monitorData()?.accountWide === true);
       return {
         impressions: this.formatNumber(totals.impressions),
         clicks: this.formatNumber(totals.clicks),
@@ -1247,6 +1339,9 @@ export class MonitoringTabComponent implements OnInit {
         spend: this.googleAmount()(totals.spend),
         // Only the campaign-service path sets the flag; the legacy read always measured conversions.
         conversions: totals.conversionsMeasured === false ? 'Not measured' : this.formatNumber(totals.conversions),
+        // #7398: shown only when campaign-service reported a value; absent is a hidden tile, never 0.
+        conversionValue: typeof totals.conversionValue === 'number' ? this.googleAmount()(totals.conversionValue) : null,
+        roas: roas === null ? null : googleMonitorRoasText(roas),
       };
     });
   }
@@ -1281,9 +1376,9 @@ export class MonitoringTabComponent implements OnInit {
         }
         return {
           campaignId: campaign.campaignId,
-          title: campaign.eventName || campaign.name,
+          // #7246: the full name under the event name, so campaigns sharing an event can be told apart.
+          ...googleMonitorRowName(campaign.name, campaign.eventName),
           name: campaign.name,
-          shortName: campaign.shortName,
           startDate: this.formatDate(campaign.startDate),
           endDate: this.formatDate(campaign.endDate),
           totalBudget: unread ? '—' : amount(campaign.totalBudget),
@@ -1293,6 +1388,13 @@ export class MonitoringTabComponent implements OnInit {
           ctr: unread ? '—' : this.formatPct(campaign.ctr),
           avgCpc: unread ? '—' : amount(campaign.avgCpc),
           conversions,
+          // #7398: what campaign-service did not report reads as an em dash, never 0.
+          statusBadge: unread ? null : googlePrimaryStatusBadge(campaign.primaryStatus, campaign.primaryStatusReasons),
+          conversionValue: unread || typeof campaign.conversionValue !== 'number' ? '—' : amount(campaign.conversionValue),
+          roas: googleMonitorRoasText(unread ? null : googleMonitorRoas(campaign.conversionValue, campaign.spend)),
+          impressionShare: unread ? '—' : googleImpressionShareText(campaign.searchImpressionShare),
+          budgetLostImpressionShare: unread ? '—' : googleImpressionShareText(campaign.searchBudgetLostImpressionShare, 'lost'),
+          rankLostImpressionShare: unread ? '—' : googleImpressionShareText(campaign.searchRankLostImpressionShare, 'lost'),
           pacingBarClass: pacingKnown ? this.pacingClass(campaign) : 'bg-gray-300',
           pacingBarWidth: pacingKnown ? Math.min(campaign.pacingPct, 100) : 0,
           pacingText,
@@ -1385,6 +1487,7 @@ export class MonitoringTabComponent implements OnInit {
             totals.conversionsMeasured === false
               ? { text: 'Not measured', className: 'text-gray-500' }
               : { text: this.formatNumber(totals.conversions), className: 'text-gray-900' },
+          leads: null,
         }
       : null;
     const unread: MonitorCellView = { text: '—', className: 'text-gray-500' };
@@ -1405,10 +1508,13 @@ export class MonitoringTabComponent implements OnInit {
         // A failed row's budget was not read either (it arrives as 0), so it is a dash, not 0.00.
         budget: camp.fetchFailed ? '—' : formats.currency(camp.totalBudget || camp.dailyBudget),
         creatives: null,
+        leads: null,
+        costPerLead: null,
         // Account-wide reads only (#6209): which project recorded it, or that it was created outside LFX.
         provenance: campaignMonitorProvenance(camp.recordedProjectId),
         // A row another project manages keeps no levers here: they would resolve it within this project.
         managedUnder: campaignMonitorManagedElsewhere(camp.recordedProjectId, this.activeFoundationSlug()),
+        reviewBadge: null,
       };
       // Metrics that could not be read are not zeros: every metric cell is a dash.
       const extension = extendRow?.(camp) ?? {};
@@ -2343,6 +2449,30 @@ export class MonitoringTabComponent implements OnInit {
       return (n: number): string => formatter.format(n);
     } catch {
       return null;
+    }
+  }
+
+  /** A LinkedIn row's ad review badge (#874), with its classes; null when the review is absent or flags nothing. */
+  private linkedInReviewBadge(camp: LinkedInCampaignMetrics): AccountMonitorCampaignRowView['reviewBadge'] {
+    return this.withReviewBadgeClass(linkedInCreativeReviewBadge(camp.creativeReview));
+  }
+
+  /** A LinkedIn (#874), Reddit (#862) or Meta (#919) review badge with its classes; null stays null. */
+  private withReviewBadgeClass(badge: CampaignAdReviewBadge | null): AccountMonitorCampaignRowView['reviewBadge'] {
+    return badge ? { ...badge, className: this.reviewBadgeClass(badge.tone) } : null;
+  }
+
+  private reviewBadgeClass(tone: CampaignAdReviewTone): string {
+    const base = 'inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium';
+    switch (tone) {
+      case 'danger':
+        return `${base} bg-red-50 text-red-700`;
+      case 'warning':
+        return `${base} bg-amber-50 text-amber-700`;
+      case 'info':
+        return `${base} bg-blue-50 text-blue-700`;
+      default:
+        return `${base} bg-gray-100 text-gray-600`;
     }
   }
 

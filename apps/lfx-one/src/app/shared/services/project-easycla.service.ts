@@ -3,7 +3,7 @@
 
 import { isPlatformBrowser } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { computed, inject, Injectable, PLATFORM_ID, Signal, signal } from '@angular/core';
+import { computed, inject, Injectable, PLATFORM_ID, Signal, signal, WritableSignal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { PROJECT_CLA_ACCESS_CACHE_MS, PROJECT_LENS_CLA_M4_ENABLED_DEFAULT, PROJECT_LENS_CLA_M4_ENABLED_FLAG } from '@lfx-one/shared/constants';
 import { ProjectStage } from '@lfx-one/shared/enums';
@@ -12,6 +12,7 @@ import type {
   ProjectClaCachedAccess,
   ProjectClaGroupDetail,
   ProjectClaGroupList,
+  ProjectGerritInstanceList,
   ProjectGithubOrganization,
   ProjectGithubOrganizationCreate,
   ProjectGithubOrganizationConfig,
@@ -20,8 +21,9 @@ import type {
   ProjectGitlabGroup,
   ProjectGitlabGroupCreate,
   ProjectGitlabGroupList,
+  ProjectGitlabRepositoriesEnforce,
 } from '@lfx-one/shared/interfaces';
-import { catchError, combineLatest, distinctUntilChanged, map, Observable, of, shareReplay, startWith, switchMap, throwError } from 'rxjs';
+import { catchError, combineLatest, defer, distinctUntilChanged, finalize, map, Observable, of, shareReplay, startWith, switchMap, throwError } from 'rxjs';
 
 import { FeatureFlagService } from './feature-flag.service';
 import { ProjectContextService } from './project-context.service';
@@ -31,6 +33,16 @@ export class ProjectEasyclaService {
   private readonly http = inject(HttpClient);
   private readonly featureFlagService = inject(FeatureFlagService);
   private readonly projectContextService = inject(ProjectContextService);
+
+  private readonly githubWritesPending = signal<ReadonlyMap<string, number>>(new Map());
+  private readonly githubWritesSettled = signal<ReadonlyMap<string, number>>(new Map());
+  // GitLab writes outlive the tab that started them, so a remounted tab reads these to wait for and reload after them.
+  private readonly gitlabWritesPending = signal<ReadonlyMap<string, number>>(new Map());
+  private readonly gitlabWritesSettled = signal<ReadonlyMap<string, number>>(new Map());
+  private readonly gerritWritesPending = signal(0);
+  private readonly gerritWritesSettled = signal(0);
+  public readonly gerritWriteInFlight = computed((): boolean => this.gerritWritesPending() > 0);
+  public readonly gerritWriteRevision = this.gerritWritesSettled.asReadonly();
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly accessByProject = new Map<string, ProjectClaCachedAccess>();
   private readonly accessVersion = signal(0);
@@ -66,6 +78,26 @@ export class ProjectEasyclaService {
     this.accessVersion.update((version) => version + 1);
   }
 
+  public githubWriteInFlight(projectUid: string): boolean {
+    return (this.githubWritesPending().get(projectUid) ?? 0) > 0;
+  }
+
+  public githubWriteRevision(projectUid: string): number {
+    return this.githubWritesSettled().get(projectUid) ?? 0;
+  }
+
+  public gitlabWriteInFlight(projectUid: string): boolean {
+    return (this.gitlabWritesPending().get(projectUid) ?? 0) > 0;
+  }
+
+  public gitlabWriteRevision(projectUid: string): number {
+    return this.gitlabWritesSettled().get(projectUid) ?? 0;
+  }
+
+  public trackGithubWrites<T>(projectUid: string, writes: Observable<T>): Observable<T> {
+    return this.trackProjectWrite(this.githubWritesPending, this.githubWritesSettled, projectUid, writes);
+  }
+
   public listClaGroups(projectUid: string): Observable<ProjectClaGroupList> {
     return this.http.get<ProjectClaGroupList>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups`);
   }
@@ -92,15 +124,48 @@ export class ProjectEasyclaService {
     return this.http.post<ProjectGitlabGroup>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/gitlab/groups`, body);
   }
 
+  public updateGitlabGroupConfig(projectUid: string, claGroupId: string, groupId: number, config: ProjectGithubOrganizationConfig): Observable<void> {
+    return this.trackProjectWrite(
+      this.gitlabWritesPending,
+      this.gitlabWritesSettled,
+      projectUid,
+      this.http.put<void>(
+        `/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}/gitlab/groups/${groupId}/config`,
+        config
+      )
+    );
+  }
+
+  public disassociateGitlabGroup(projectUid: string, fullPath: string): Observable<void> {
+    return this.trackProjectWrite(
+      this.gitlabWritesPending,
+      this.gitlabWritesSettled,
+      projectUid,
+      this.http.delete<void>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/gitlab/groups`, { params: { fullPath } })
+    );
+  }
+
+  public setGitlabRepositoriesEnforced(projectUid: string, claGroupId: string, body: ProjectGitlabRepositoriesEnforce): Observable<void> {
+    return this.trackProjectWrite(
+      this.gitlabWritesPending,
+      this.gitlabWritesSettled,
+      projectUid,
+      this.http.put<void>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}/gitlab/repositories`, body)
+    );
+  }
+
   public enforceGithubRepositories(projectUid: string, claGroupId: string, body: ProjectGithubRepositoriesEnforce): Observable<void> {
-    return this.http.post<void>(
-      `/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}/github/repositories`,
-      body
+    return this.trackGithubWrites(
+      projectUid,
+      this.http.post<void>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}/github/repositories`, body)
     );
   }
 
   public unenforceGithubRepository(projectUid: string, repositoryId: string): Observable<void> {
-    return this.http.delete<void>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/github/repositories/${encodeURIComponent(repositoryId)}`);
+    return this.trackGithubWrites(
+      projectUid,
+      this.http.delete<void>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/github/repositories/${encodeURIComponent(repositoryId)}`)
+    );
   }
 
   public updateGithubOrganizationConfig(
@@ -109,14 +174,36 @@ export class ProjectEasyclaService {
     organizationName: string,
     config: ProjectGithubOrganizationConfig
   ): Observable<void> {
-    return this.http.put<void>(
-      `/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}/github/organizations/${encodeURIComponent(organizationName)}/config`,
-      config
+    return this.trackGithubWrites(
+      projectUid,
+      this.http.put<void>(
+        `/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}/github/organizations/${encodeURIComponent(organizationName)}/config`,
+        config
+      )
     );
   }
 
   public disassociateGithubOrganization(projectUid: string, organizationName: string): Observable<void> {
-    return this.http.delete<void>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/github/organizations/${encodeURIComponent(organizationName)}`);
+    return this.trackGithubWrites(
+      projectUid,
+      this.http.delete<void>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/github/organizations/${encodeURIComponent(organizationName)}`)
+    );
+  }
+
+  public listGerritInstances(projectUid: string, claGroupId: string): Observable<ProjectGerritInstanceList> {
+    return this.http.get<ProjectGerritInstanceList>(
+      `/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}/gerrit/instances`
+    );
+  }
+
+  public unlinkGerritInstance(projectUid: string, claGroupId: string, gerritId: string): Observable<void> {
+    return this.trackWrite(
+      this.gerritWritesPending,
+      this.gerritWritesSettled,
+      this.http.delete<void>(
+        `/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}/gerrit/instances/${encodeURIComponent(gerritId)}`
+      )
+    );
   }
 
   private initMenuEntryVisible(): Signal<boolean> {
@@ -138,5 +225,42 @@ export class ProjectEasyclaService {
       ),
       { initialValue: false }
     );
+  }
+
+  private trackWrite<T>(pending: WritableSignal<number>, settled: WritableSignal<number>, request: Observable<T>): Observable<T> {
+    return defer(() => {
+      pending.update((count) => count + 1);
+      return request.pipe(
+        finalize(() => {
+          pending.update((count) => count - 1);
+          settled.update((count) => count + 1);
+        })
+      );
+    });
+  }
+
+  private trackProjectWrite<T>(
+    pending: WritableSignal<ReadonlyMap<string, number>>,
+    settled: WritableSignal<ReadonlyMap<string, number>>,
+    projectUid: string,
+    request: Observable<T>
+  ): Observable<T> {
+    return defer(() => {
+      pending.update((counts) => this.addToCount(counts, projectUid, 1));
+      return request.pipe(
+        finalize(() => {
+          pending.update((counts) => this.addToCount(counts, projectUid, -1));
+          if (!pending().has(projectUid)) settled.update((counts) => this.addToCount(counts, projectUid, 1));
+        })
+      );
+    });
+  }
+
+  private addToCount(counts: ReadonlyMap<string, number>, key: string, delta: number): ReadonlyMap<string, number> {
+    const next = new Map(counts);
+    const count = (counts.get(key) ?? 0) + delta;
+    if (count > 0) next.set(key, count);
+    else next.delete(key);
+    return next;
   }
 }
