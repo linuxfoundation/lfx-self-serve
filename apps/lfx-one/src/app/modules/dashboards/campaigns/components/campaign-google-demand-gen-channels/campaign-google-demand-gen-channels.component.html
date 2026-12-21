@@ -8,12 +8,12 @@
     [checked]="channels() !== null"
     (checkedChange)="onToggle($event)"
     data-testid="google-demand-gen-channels-toggle" />
-  @if (channels(); as picked) {
+  @if (options(); as rows) {
     <div class="flex flex-wrap gap-x-4 gap-y-2">
-      @for (option of options; track option.value) {
+      @for (option of rows; track option.value) {
         <lfx-ui-checkbox
           [label]="option.label"
-          [checked]="picked.includes(option.value)"
+          [checked]="option.checked"
           (checkedChange)="onChannelChange(option.value, $event)"
           [attr.data-testid]="'google-demand-gen-channel-' + option.value" />
       }

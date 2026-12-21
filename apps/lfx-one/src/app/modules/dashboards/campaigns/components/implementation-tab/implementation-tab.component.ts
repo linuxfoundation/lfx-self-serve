@@ -3997,14 +3997,16 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleDemandGenChannels = signal<GoogleDemandGenChannel[] | null>(null);
   protected readonly googleDemandGenChannelsAvailable = computed(() => this.googleDemandGenChannelsEnabled() === true && this.googleChannelIn(['demand-gen']));
   /**
-   * Whether the single Demand Gen ad is an image ad, which cannot serve on YouTube in-stream alone. Split into named ad
-   * groups, the single ad's format is not on screen or sent, so this is `false` and campaign-service refuses the
-   * combination for a named group's image ad before Google is called.
+   * Whether the single Demand Gen ad is an image ad the create sends, which cannot serve on YouTube in-stream alone. An
+   * empty image ad is not sent (`googleCreativePayload` omits it), so it is `false` there and in-stream alone is allowed.
+   * Split into named ad groups, the single ad's format is not on screen or sent, so this is `false` too and
+   * campaign-service refuses the combination for a named group's image ad before Google is called.
    */
   protected readonly googleDemandGenImageAd = computed(() => {
     this.campaignFormRevision();
     const form = this.campaignForm.controls;
-    return !form.demandGenAdGroupsSplit.value && form.demandGenAdFormat.value === 'image';
+    if (form.demandGenAdGroupsSplit.value || form.demandGenAdFormat.value !== 'image') return false;
+    return this.googleCreativePayload()[GOOGLE_CREATIVE_REQUEST_KEYS['demand-gen']] !== undefined;
   });
   /** Why the list as picked cannot be sent, or `null`; only while the input shows. */
   protected readonly googleDemandGenChannelsError = computed(() =>

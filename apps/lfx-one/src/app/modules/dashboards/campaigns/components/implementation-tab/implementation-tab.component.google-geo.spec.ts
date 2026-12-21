@@ -883,9 +883,18 @@ describe('ImplementationTabComponent google demand gen channels', () => {
     c['onGoogleDemandGenChannelsChange'](['YOUTUBE_SHORTS', 'DISCOVER']);
     expect(c['googleTargetingPayload']()).toMatchObject({ googleDemandGenChannels: ['YOUTUBE_SHORTS', 'DISCOVER'] });
 
-    // In-stream alone beside the image ad is refused with the rule's reason. (This seed's ad group has no audience, which
-    // holds Create first, so the reason is read from the error the block uses.)
+    // In-stream alone beside an image ad that is sent is refused with the rule's reason; an empty image ad is not sent,
+    // so it is not refused. (This seed's ad group has no audience, which holds Create first, so the reason is read from
+    // the error the block uses.)
     c['onGoogleDemandGenChannelsChange'](['YOUTUBE_IN_STREAM']);
+    c['campaignForm'].controls['demandGenCreative'].reset();
+    expect(c['googleDemandGenChannelsError']()).toBeNull();
+    c['campaignForm'].controls['demandGenCreative'].patchValue({
+      headlines: 'Join us',
+      descriptions: 'Register today',
+      businessName: 'LF',
+      callToActionText: 'Go',
+    });
     expect(c['googleDemandGenChannelsError']()).toContain('Image ads cannot serve on YouTube in-stream');
 
     // Turned off while a choice is held: nothing sent, the notice holds Create, and serving on all channels frees it.

@@ -23,7 +23,13 @@ export class CampaignGoogleDemandGenChannelsComponent {
   /** Whether the Demand Gen ad is an image ad, which cannot serve on YouTube in-stream alone. */
   public readonly hasImageAd = input<boolean>(false);
 
-  protected readonly options = GOOGLE_DEMAND_GEN_CHANNELS.map((value) => ({ value, label: GOOGLE_DEMAND_GEN_CHANNEL_LABELS[value] }));
+  /** Each channel's box with its ticked state, or `null` while all channels are served; derived here, not in the template. */
+  protected readonly options = computed(() => {
+    const picked = this.channels();
+    return picked === null
+      ? null
+      : GOOGLE_DEMAND_GEN_CHANNELS.map((value) => ({ value, label: GOOGLE_DEMAND_GEN_CHANNEL_LABELS[value], checked: picked.includes(value) }));
+  });
 
   /** Why the list as picked cannot be sent, or `null`. */
   protected readonly error = computed<string | null>(() => googleDemandGenChannelsInputError(this.channels(), this.hasImageAd()));
