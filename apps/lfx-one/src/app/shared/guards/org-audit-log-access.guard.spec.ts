@@ -20,6 +20,7 @@ describe('orgAuditLogAccessGuard', () => {
   let writerSet: WritableSignal<Set<string>>;
   let auditorSet: WritableSignal<Set<string>>;
   let inheritedAuditorSet: WritableSignal<Set<string>>;
+  let selectedUid: WritableSignal<string | undefined>;
   let router: Router;
 
   const configure = (platform: 'browser' | 'server' = 'browser'): void => {
@@ -31,7 +32,7 @@ describe('orgAuditLogAccessGuard', () => {
           provide: OrgRoleGrantsService,
           useValue: { loaded, isStaff, writerSet, auditorSet, inheritedWriterSet: signal(new Set<string>()), inheritedAuditorSet },
         },
-        { provide: AccountContextService, useValue: { selectedAccount: () => ({ accountId: '', accountName: 'Acme', uid: ORG }) } },
+        { provide: AccountContextService, useValue: { selectedAccount: () => ({ accountId: '', accountName: 'Acme', uid: selectedUid() }) } },
       ],
     });
     router = TestBed.inject(Router);
@@ -48,6 +49,7 @@ describe('orgAuditLogAccessGuard', () => {
     writerSet = signal(new Set());
     auditorSet = signal(new Set());
     inheritedAuditorSet = signal(new Set());
+    selectedUid = signal<string | undefined>(ORG);
   });
 
   it('opens the page to an Editor, a Viewer, an inherited Viewer and LF staff', async () => {
@@ -102,6 +104,37 @@ describe('orgAuditLogAccessGuard', () => {
       await vi.advanceTimersByTimeAsync(ORG_CLA_ONLY_GRANTS_WAIT_MS + 1);
 
       expect(await pending).toBe('/company/acme-inc/overview');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('waits for the default company when the role grants land first, then admits an Editor of it', async () => {
+    configure();
+    selectedUid.set(undefined);
+    writerSet.set(new Set([ORG]));
+    const pending = verdictFor('/company/audit-log');
+    let settled = false;
+    void pending.then(() => (settled = true));
+
+    await Promise.resolve();
+    expect(settled).toBe(false);
+
+    selectedUid.set(ORG);
+
+    expect(await pending).toBe(true);
+  });
+
+  it('redirects when no company is selected in time, even for LF staff with the role grants loaded', async () => {
+    configure();
+    vi.useFakeTimers();
+    try {
+      selectedUid.set(undefined);
+      isStaff.set(true);
+      const pending = verdictFor('/company/audit-log');
+      await vi.advanceTimersByTimeAsync(ORG_CLA_ONLY_GRANTS_WAIT_MS + 1);
+
+      expect(await pending).toBe('/company/overview');
     } finally {
       vi.useRealTimers();
     }

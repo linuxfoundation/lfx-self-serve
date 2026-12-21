@@ -4,9 +4,12 @@
 import type { OrgRoleGrantsService } from '../services/org-role-grants.service';
 
 export function canReadOrgAuditLog(grants: OrgRoleGrantsService, orgUid: string | null | undefined): boolean {
-  if (grants.isStaff()) return true;
   if (!orgUid) return false;
   return (
-    grants.writerSet().has(orgUid) || grants.auditorSet().has(orgUid) || grants.inheritedWriterSet().has(orgUid) || grants.inheritedAuditorSet().has(orgUid)
+    grants.isStaff() ||
+    grants.writerSet().has(orgUid) ||
+    grants.auditorSet().has(orgUid) ||
+    grants.inheritedWriterSet().has(orgUid) ||
+    grants.inheritedAuditorSet().has(orgUid)
   );
 }

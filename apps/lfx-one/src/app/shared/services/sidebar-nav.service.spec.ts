@@ -916,6 +916,13 @@ describe('SidebarNavService', () => {
       expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).not.toContain('Audit Log');
     });
 
+    it('stays hidden from LF staff while no company is selected', () => {
+      orgStaff.set(true);
+      selectedOrgUid.set(null);
+
+      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).not.toContain('Audit Log');
+    });
+
     it('stays hidden on a family roll-up, even for LF staff', () => {
       orgStaff.set(true);
       selectedOrgUid.set('family-0014100000RootAAAA');

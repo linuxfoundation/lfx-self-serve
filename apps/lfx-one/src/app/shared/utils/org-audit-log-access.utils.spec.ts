@@ -36,8 +36,8 @@ describe('canReadOrgAuditLog', () => {
     expect(canReadOrgAuditLog(given, org)).toBe(false);
   });
 
-  it('refuses a grant holder while no company is selected, and still admits LF staff', () => {
+  it('refuses everyone, LF staff included, while no company is selected', () => {
     expect(canReadOrgAuditLog(grants({ writer: [org] }), null)).toBe(false);
-    expect(canReadOrgAuditLog(grants({ staff: true }), undefined)).toBe(true);
+    expect(canReadOrgAuditLog(grants({ staff: true }), undefined)).toBe(false);
   });
 });

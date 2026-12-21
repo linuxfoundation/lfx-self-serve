@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { isPlatformBrowser } from '@angular/common';
-import { inject, Injector, PLATFORM_ID } from '@angular/core';
+import { computed, inject, Injector, PLATFORM_ID } from '@angular/core';
 import { toObservable } from '@angular/core/rxjs-interop';
 import { CanActivateFn, Router, UrlTree } from '@angular/router';
 import { ORG_CLA_ONLY_GRANTS_WAIT_MS } from '@lfx-one/shared/constants';
@@ -27,11 +27,12 @@ export const orgAuditLogAccessGuard: CanActivateFn = async (_route, state): Prom
     return router.parseUrl(orgLensPagePath(segments, 'overview'));
   };
 
-  if (!roleGrants.loaded()) {
-    const loaded = await firstValueFrom(
-      toObservable(roleGrants.loaded, { injector }).pipe(filter(Boolean), timeout({ first: ORG_CLA_ONLY_GRANTS_WAIT_MS, with: () => of(false) }))
+  const ready = computed(() => roleGrants.loaded() && !!accountContext.selectedAccount().uid);
+  if (!ready()) {
+    const settled = await firstValueFrom(
+      toObservable(ready, { injector }).pipe(filter(Boolean), timeout({ first: ORG_CLA_ONLY_GRANTS_WAIT_MS, with: () => of(false) }))
     );
-    if (!loaded) {
+    if (!settled) {
       return redirect();
     }
   }
