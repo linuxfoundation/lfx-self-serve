@@ -5,7 +5,12 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup } from '@angular/forms';
-import { PROJECT_CLA_ERROR_CODES, PROJECT_GITLAB_GROUP_COPY, PROJECT_GITLAB_GROUPS_LOADING_STATE as LOADING } from '@lfx-one/shared/constants';
+import {
+  PROJECT_CLA_ERROR_CODES,
+  PROJECT_GITLAB_GROUP_COPY,
+  PROJECT_GITLAB_GROUPS_LOADING_STATE as LOADING,
+  PROJECT_GITLAB_REPOS_PAGE_SIZE,
+} from '@lfx-one/shared/constants';
 import type {
   ProjectGithubOrganizationConfig,
   ProjectGitlabGroup,
@@ -24,6 +29,7 @@ import {
 } from '@lfx-one/shared/utils';
 import { ButtonComponent } from '@components/button/button.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
+import { TableComponent } from '@components/table/table.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { ToggleComponent } from '@components/toggle/toggle.component';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
@@ -45,7 +51,7 @@ import {
 
 @Component({
   selector: 'lfx-project-gitlab-groups',
-  imports: [ButtonComponent, ConfirmDialogModule, InputTextComponent, TagComponent, ToggleComponent],
+  imports: [ButtonComponent, ConfirmDialogModule, InputTextComponent, TableComponent, TagComponent, ToggleComponent],
   providers: [ConfirmationService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './project-gitlab-groups.component.html',
@@ -65,6 +71,7 @@ export class ProjectGitlabGroupsComponent {
   protected readonly addForm = new FormGroup({ groupUrl: new FormControl('', { nonNullable: true }) });
 
   protected readonly copy = PROJECT_GITLAB_GROUP_COPY;
+  protected readonly pageSize = PROJECT_GITLAB_REPOS_PAGE_SIZE;
   protected readonly addError = signal('');
   protected readonly adding = signal(false);
   protected readonly connectingPath = signal<string | null>(null);
