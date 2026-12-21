@@ -204,6 +204,8 @@ export function linkedInCreateRefusal(input: LinkedInCreateRefusalInput): string
   if (input.deliveryOptionsRefusal) return input.deliveryOptionsRefusal;
   // The location facet (campaign-service#837): already a whole message (`linkedInLocationFacetCreateRefusal`).
   if (input.locationFacetRefusal) return input.locationFacetRefusal;
+  // The creative rotation (campaign-service#963): already a whole message (`linkedInCreativeSelectionCreateRefusal`).
+  if (input.creativeSelectionRefusal) return input.creativeSelectionRefusal;
   // The legacy account must be one the CATALOG confirms, not merely a non-empty string: before the catalog read
   // returns, and for good if it fails, the restored id is still on the form while the selector shows nothing.
   // Membership also covers the blank id. Skipped when the connection decides the account (#5809), since the create

@@ -950,6 +950,18 @@ export enum ServerFeatureFlag {
   CampaignServiceLinkedInDeliveryOptions = 'LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_DELIVERY_OPTIONS',
 
   /**
+   * LinkedIn creative rotation (linuxfoundation/lfx-v2-campaign-service#963): accept `linkedInConfig.creativeSelection`,
+   * `OPTIMIZED` (the best performers shown more, LinkedIn's default) or `ROUND_ROBIN` (rotate evenly).
+   *
+   * A CAPABILITY flag of the Bidding kind: REQUIRES a campaign-service release carrying #963 DEPLOYED with
+   * `LINKEDIN_ADS_CREATIVE_ROTATION_ENABLED` on, since campaign-service refuses the field with a 400 otherwise, and is only
+   * meaningful on the campaign-service create path (`cutoverOwnsCreate`): the legacy creator ignores it. Off (the default),
+   * the create route refuses the field with a 400, never dropping it. Request fields only, so flipping it back strands
+   * nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceLinkedInCreativeRotation = 'LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_CREATIVE_ROTATION',
+
+  /**
    * LinkedIn Website visits with a manual CPC bid (linuxfoundation/lfx-v2-campaign-service#676): accept
    * `linkedInConfig.objective: "traffic"` with a manual `bidding`, which campaign-service creates as `WEBSITE_VISIT` with
    * `costType` CPC, `optimizationTargetType` NONE and the bid as `unitCost`.

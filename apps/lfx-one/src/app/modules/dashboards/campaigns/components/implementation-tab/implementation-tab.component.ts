@@ -457,6 +457,7 @@ import type {
   LinkedInConversionsState,
   LinkedInObjectiveDraft,
   LinkedInDeliveryOptionsDraft,
+  LinkedInCreativeSelection,
   LinkedInLocationFacet,
   LinkedInTargetCostOfferInput,
   LinkedInTextAdDraft,
@@ -1008,6 +1009,12 @@ import {
   googleFrequencyCapHeldMessage,
   googleFrequencyCapInputError,
 } from '@lfx-one/shared/utils/campaign-google-frequency-cap.utils';
+import {
+  linkedInCreativeSelectionChoice,
+  linkedInCreativeSelectionCreateRefusal,
+  linkedInCreativeSelectionForCreate,
+  linkedInCreativeSelectionShown,
+} from '@lfx-one/shared/utils/campaign-linkedin-creative-rotation.utils';
 import {
   googleBudgetForPeriod,
   googleChannelTakesTotalBudget,
@@ -1787,6 +1794,12 @@ export class ImplementationTabComponent implements OnInit {
    * (`CampaignListResult.linkedInLocationFacetEnabled`, linuxfoundation/lfx-v2-campaign-service#837).
    */
   public readonly linkedInLocationFacetEnabled = input<boolean | null>(null);
+
+  /**
+   * Whether a LinkedIn create may choose its creative rotation
+   * (`CampaignListResult.linkedInCreativeRotationEnabled`, linuxfoundation/lfx-v2-campaign-service#963).
+   */
+  public readonly linkedInCreativeRotationEnabled = input<boolean | null>(null);
 
   /** The calls to action the variant editor offers. */
   protected readonly linkedInCallToActionOptions = LINKEDIN_CALL_TO_ACTION_OPTIONS;
@@ -3116,6 +3129,12 @@ export class ImplementationTabComponent implements OnInit {
   /** The choice shows on an explicit yes, and while permanent location only is held, so it can be set back. */
   protected readonly linkedInLocationFacetShown = computed<boolean>(() =>
     linkedInLocationFacetShown(this.linkedInLocationFacet(), this.linkedInLocationFacetEnabled())
+  );
+  /** The creative rotation chosen (campaign-service#963), `null` for LinkedIn's default; carried in the draft. */
+  protected readonly linkedInCreativeSelection = signal<LinkedInCreativeSelection | null>(null);
+  /** The choice shows on an explicit yes, and while the even rotation is held, so it can be set back. */
+  protected readonly linkedInCreativeSelectionShown = computed<boolean>(() =>
+    linkedInCreativeSelectionShown(this.linkedInCreativeSelection(), this.linkedInCreativeRotationEnabled())
   );
   /** The Audience Expansion and Audience Network toggles as set (campaign-service#667), carried in the draft. */
   protected readonly linkedInDeliveryOptions = signal<LinkedInDeliveryOptionsDraft>(emptyLinkedInDeliveryOptionsDraft());
@@ -8285,6 +8304,12 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
+  /** The creative rotation chosen (campaign-service#963). */
+  protected onLinkedInCreativeSelectionChange(value: unknown): void {
+    this.linkedInCreativeSelection.set(linkedInCreativeSelectionChoice(value));
+    this.emitDraft();
+  }
+
   /** A delivery option toggled (campaign-service#667). */
   protected onLinkedInDeliveryOptionChange(option: keyof LinkedInDeliveryOptionsDraft, checked: boolean): void {
     this.linkedInDeliveryOptions.update((options) => ({ ...options, [option]: checked }));
@@ -10730,6 +10755,8 @@ export class ImplementationTabComponent implements OnInit {
               ...linkedInLocationFacetForCreate(this.linkedInLocationFacet(), this.linkedInLocationFacetEnabled()),
               // Audience Expansion and the Audience Network (campaign-service#667), only when on and offered.
               ...linkedInDeliveryOptionsForCreate(this.linkedInDeliveryOptions(), this.linkedInDeliveryOptionsEnabled(), this.linkedInAudienceNetworkOffered()),
+              // The creative rotation (campaign-service#963), only when chosen and on an explicit yes.
+              ...linkedInCreativeSelectionForCreate(this.linkedInCreativeSelection(), this.linkedInCreativeRotationEnabled()),
             },
           }
         : {}),
@@ -12552,6 +12579,8 @@ export class ImplementationTabComponent implements OnInit {
       ),
       // Permanent location only (campaign-service#837): held while it cannot be sent, never dropped.
       locationFacetRefusal: linkedInLocationFacetCreateRefusal(this.linkedInLocationFacet(), this.linkedInLocationFacetEnabled()),
+      // The creative rotation (campaign-service#963): the even rotation held while it cannot be sent, never dropped.
+      creativeSelectionRefusal: linkedInCreativeSelectionCreateRefusal(this.linkedInCreativeSelection(), this.linkedInCreativeRotationEnabled()),
       // Text Ads replace the variant checks while chosen (#5764 row 19); they need a manual bid.
       ...(this.linkedInTextAdsSelected()
         ? {
@@ -13089,6 +13118,7 @@ export class ImplementationTabComponent implements OnInit {
     if (linkedInLeadGenSeedPending !== null) this.linkedInLeadGenGoalSeedPending.set(linkedInLeadGenSeedPending);
     if (linkedInRestore.deliveryOptions) this.linkedInDeliveryOptions.set(linkedInRestore.deliveryOptions);
     if (linkedInRestore.locationFacet) this.linkedInLocationFacet.set(linkedInRestore.locationFacet);
+    if (linkedInRestore.creativeSelection !== undefined) this.linkedInCreativeSelection.set(linkedInRestore.creativeSelection);
     // The LinkedIn upload, on the Meta upload's terms above, for the variant it was chosen for.
     this.linkedInImageUploadVariantKey.set(linkedInRestore.uploadVariantKey);
     if (linkedInRestore.failedUpload) this.failLinkedInImageUpload(linkedInRestore.failedUpload.message, linkedInRestore.failedUpload.briefId);
@@ -13778,6 +13808,7 @@ export class ImplementationTabComponent implements OnInit {
         objectiveDraft: this.linkedInObjectiveDraft(),
         deliveryOptions: this.linkedInDeliveryOptions(),
         locationFacet: this.linkedInLocationFacet(),
+        creativeSelection: this.linkedInCreativeSelection(),
       }),
       // Snapshotted whatever `redditCreativeAvailable()` says — see the draft interface for why a
       // capability must not decide what the draft remembers. A failed upload is kept with its brief
@@ -14277,6 +14308,7 @@ export class ImplementationTabComponent implements OnInit {
     this.linkedInObjectiveDraft.set(emptyLinkedInObjectiveDraft());
     this.linkedInDeliveryOptions.set(emptyLinkedInDeliveryOptionsDraft());
     this.linkedInLocationFacet.set('locations');
+    this.linkedInCreativeSelection.set(null);
     this.campaignForm.patchValue({
       linkedInAccountId: untracked(() => this.linkedInAccounts())[0]?.accountId ?? '',
       linkedInGeoTargets: [],

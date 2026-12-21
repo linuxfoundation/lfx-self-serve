@@ -1468,6 +1468,16 @@ export function canSetLinkedInLocationFacet(): boolean {
 }
 
 /**
+ * Whether a LinkedIn create may carry `creativeSelection`, the campaign's creative rotation (campaign-service#963). Needs
+ * the campaign-service create path (`cutoverOwnsCreate`), since the legacy creator ignores the field, AND
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_CREATIVE_ROTATION`, which follows campaign-service's own
+ * `LINKEDIN_ADS_CREATIVE_ROTATION_ENABLED`: campaign-service refuses the field while that is off.
+ */
+export function canSetLinkedInCreativeRotation(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceLinkedInCreativeRotation);
+}
+
+/**
  * Whether a live LinkedIn campaign's end date may be changed from the Optimize tab (LinkedIn brief row L20, #7462):
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE`, which follows campaign-service's own
  * `LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED`. No create-path condition: the lever addresses a campaign-service row by UUID.
@@ -1942,6 +1952,7 @@ export class CampaignServiceClient {
         linkedInTrafficManualBidEnabled: canSetLinkedInTrafficManualBid(),
         linkedInEngagementEnabled: canSetLinkedInEngagement(),
         linkedInLocationFacetEnabled: canSetLinkedInLocationFacet(),
+        linkedInCreativeRotationEnabled: canSetLinkedInCreativeRotation(),
         linkedInScheduleUpdateEnabled: canUpdateLinkedInSchedule(),
         redditScheduleUpdateEnabled: canUpdateRedditSchedule(),
         googleScheduleUpdateEnabled: canUpdateGoogleSchedule(),
@@ -2091,6 +2102,7 @@ export class CampaignServiceClient {
       linkedInTrafficManualBidEnabled: canSetLinkedInTrafficManualBid(),
       linkedInEngagementEnabled: canSetLinkedInEngagement(),
       linkedInLocationFacetEnabled: canSetLinkedInLocationFacet(),
+      linkedInCreativeRotationEnabled: canSetLinkedInCreativeRotation(),
       linkedInScheduleUpdateEnabled: canUpdateLinkedInSchedule(),
       redditScheduleUpdateEnabled: canUpdateRedditSchedule(),
       googleScheduleUpdateEnabled: canUpdateGoogleSchedule(),

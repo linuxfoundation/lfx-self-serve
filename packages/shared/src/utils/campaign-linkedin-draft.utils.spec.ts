@@ -66,10 +66,15 @@ describe('linkedInDraftFields', () => {
     objectiveDraft: { objective: 'conversions', conversions: ['104012'], conversionsOwner: 'tlf|' },
     deliveryOptions: { audienceExpansion: true, audienceNetwork: false },
     locationFacet: 'profileLocations',
+    creativeSelection: 'ROUND_ROBIN',
   };
 
   it('carries the location facet as chosen', () => {
     expect(linkedInDraftFields(state).linkedInLocationFacet).toBe('profileLocations');
+  });
+
+  it('carries the creative rotation as chosen', () => {
+    expect(linkedInDraftFields(state).linkedInCreativeSelection).toBe('ROUND_ROBIN');
   });
 
   it('carries the boost post as typed', () => {
@@ -271,6 +276,17 @@ describe('linkedInDraftRestore', () => {
   ])('restores the location facet: %s', (_label, stored, expected) => {
     const restore = linkedInDraftRestore(draft({ linkedInLocationFacet: stored as LinkedInDraftSnapshot['linkedInLocationFacet'] }));
     expect(restore.locationFacet).toBe(expected);
+  });
+
+  // The creative rotation (campaign-service#963): present-only, and anything but a rotation campaign-service accepts reads as the default.
+  it.each([
+    ['the even rotation', 'ROUND_ROBIN', 'ROUND_ROBIN'],
+    ['the default, saved as none', null, null],
+    ['an unknown value, as the default', 'round_robin', null],
+    ['absent, from an older draft', undefined, undefined],
+  ])('restores the creative rotation: %s', (_label, stored, expected) => {
+    const restore = linkedInDraftRestore(draft({ linkedInCreativeSelection: stored as LinkedInDraftSnapshot['linkedInCreativeSelection'] }));
+    expect(restore.creativeSelection).toBe(expected);
   });
 
   it('restores a copy of each text ad', () => {

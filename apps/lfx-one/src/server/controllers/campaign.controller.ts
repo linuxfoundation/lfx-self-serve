@@ -73,6 +73,7 @@ import { linkedInConfigIsDocument, linkedInDocumentRefusal } from '@lfx-one/shar
 import { linkedInTargetCostRefusal } from '@lfx-one/shared/utils/campaign-linkedin-target-cost.utils';
 import { linkedInEngagementRefusal } from '@lfx-one/shared/utils/campaign-linkedin-engagement.utils';
 import { linkedInLocationFacetRefusal } from '@lfx-one/shared/utils/campaign-linkedin-location-facet.utils';
+import { linkedInCreativeSelectionRefusal } from '@lfx-one/shared/utils/campaign-linkedin-creative-rotation.utils';
 import { isCreativeAssetRole } from '@lfx-one/shared/utils/campaign-creative-asset-role.utils';
 import {
   googleAdScheduleRefusal,
@@ -591,6 +592,7 @@ import {
   canSetLinkedInTrafficManualBid,
   canSetLinkedInEngagement,
   canSetLinkedInLocationFacet,
+  canSetLinkedInCreativeRotation,
   canSetLinkedInDocument,
   canSetLinkedInConversions,
   canSetLinkedInLeadGen,
@@ -1834,6 +1836,15 @@ export class CampaignController {
       const linkedInLocationFacetRefused = linkedInLocationFacetRefusal(body?.linkedInConfig, canSetLinkedInLocationFacet());
       if (linkedInLocationFacetRefused !== null) {
         throw ServiceValidationError.forField(linkedInLocationFacetRefused.field, linkedInLocationFacetRefused.message, {
+          operation: 'campaign_create',
+          service: 'campaign_controller',
+        });
+      }
+      // The LinkedIn creative rotation (campaign-service#963): refused, never dropped, while this deployment cannot send
+      // it, and held to campaign-service's two values. See `linkedInCreativeSelectionRefusal`.
+      const linkedInCreativeSelectionRefused = linkedInCreativeSelectionRefusal(body?.linkedInConfig, canSetLinkedInCreativeRotation());
+      if (linkedInCreativeSelectionRefused !== null) {
+        throw ServiceValidationError.forField(linkedInCreativeSelectionRefused.field, linkedInCreativeSelectionRefused.message, {
           operation: 'campaign_create',
           service: 'campaign_controller',
         });
@@ -12343,6 +12354,9 @@ export class CampaignController {
    *
    * 13. The `engagement` objective (campaign-service #836) goes out as it came, once `linkedInEngagementRefusal` passed it,
    *    and `locationFacet` (campaign-service #837) once `linkedInLocationFacetRefusal` passed it.
+   *
+   * 14. `creativeSelection` (campaign-service #963) goes out as it came, once `linkedInCreativeSelectionRefusal` passed it:
+   *    campaign-service reads `null` and `""` as omitted.
    */
   private buildLinkedInConfig(body: CampaignCreateRequest, adAccountId: string | null = null): Record<string, unknown> | null {
     if (!body?.linkedInConfig) return null;

@@ -4977,6 +4977,22 @@
             </fieldset>
           }
 
+          <!-- Creative rotation (campaign-service#963): offered on an explicit yes, and kept on screen while the even
+               rotation is held, so it can be set back. Not chosen sends nothing (LinkedIn's default). -->
+          @if (linkedInCreativeSelectionShown()) {
+            <lfx-ui-select
+              class="mb-4 block max-w-xs"
+              label="Ad rotation"
+              size="small"
+              [value]="linkedInCreativeSelection() ?? 'OPTIMIZED'"
+              (valueChange)="onLinkedInCreativeSelectionChange($event)"
+              hint="How LinkedIn shares impressions between this campaign's ads."
+              data-testid="implementation-linkedin-creative-rotation">
+              <lfx-ui-option value="OPTIMIZED" label="Show the best performers more (default)" />
+              <lfx-ui-option value="ROUND_ROBIN" label="Rotate evenly" />
+            </lfx-ui-select>
+          }
+
           <!-- The upload's status and any image notice, announced. Always mounted; only their text changes. -->
           <div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-linkedin-image-status-live">
             {{ linkedInImageUploadLiveMessage() }}

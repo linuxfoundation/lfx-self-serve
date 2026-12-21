@@ -1215,6 +1215,17 @@ environment:
   LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_DELIVERY_OPTIONS:
     value:
 
+  # LinkedIn creative rotation (linuxfoundation/lfx-v2-campaign-service#963): accepts `linkedInConfig.creativeSelection`,
+  # `OPTIMIZED` (the best performers shown more, LinkedIn's default) or `ROUND_ROBIN` (rotate evenly). Omitted, a create
+  # sends what it always did and LinkedIn applies its default.
+  #
+  # A CAPABILITY flag of the Bidding kind: REQUIRES a campaign-service release carrying #963 DEPLOYED with
+  # `LINKEDIN_ADS_CREATIVE_ROTATION_ENABLED` on, and the create pipeline on. Off (the default), the create route refuses
+  # the field with a 400, never dropping it. Fields only, so turning it back off strands nothing. Order: set
+  # campaign-service's flag, THEN this. Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_CREATIVE_ROTATION:
+    value:
+
   # LinkedIn Website visits with a manual CPC bid (linuxfoundation/lfx-v2-campaign-service#676): accepts
   # `linkedInConfig.objective: "traffic"` with a manual `bidding`, created as WEBSITE_VISIT with costType CPC,
   # optimizationTargetType NONE and the bid as unitCost. An omitted objective with a manual bid is still Website
