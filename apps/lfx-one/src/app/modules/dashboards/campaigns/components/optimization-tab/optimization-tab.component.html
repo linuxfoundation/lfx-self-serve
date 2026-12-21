@@ -621,6 +621,19 @@
                       Negatives
                     </button>
                   }
+                  <!-- Google Ads rows only (G27): the campaign's bid strategy and target. -->
+                  @if (row.googleBidStrategyOffered) {
+                    <button
+                      type="button"
+                      (click)="toggleGoogleBidStrategy(row.campaign.id)"
+                      [attr.aria-expanded]="!!googleBidStrategyOpen()[row.campaign.id]"
+                      [attr.aria-controls]="googleBidStrategyOpen()[row.campaign.id] ? 'campaign-google-bid-strategy-' + row.campaign.id : null"
+                      [attr.aria-label]="'Bid strategy for ' + row.campaign.campaign_name"
+                      class="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                      [attr.data-testid]="'optimization-campaign-google-bid-strategy-' + row.campaign.id">
+                      Bid strategy
+                    </button>
+                  }
                   <!-- Meta rows only: the campaign's ad sets, each with its own pause/resume. -->
                   @if (row.adSetsOffered) {
                     <button
@@ -836,6 +849,15 @@
                   [campaignName]="row.campaign.campaign_name"
                   [keywordActionRunning]="!!googleKeywordActionRunning()[row.campaign.platform_campaign_id ?? '']"
                   (closePanel)="closeGoogleNegatives(row.campaign.id)" />
+              }
+              @if (googleBidStrategyOpen()[row.campaign.id]) {
+                <lfx-google-bid-strategy-card
+                  [id]="'campaign-google-bid-strategy-' + row.campaign.id"
+                  [projectSlug]="projectSlug()"
+                  [briefId]="briefId()"
+                  [campaignId]="row.campaign.id"
+                  [campaignName]="row.campaign.campaign_name"
+                  (closePanel)="closeGoogleBidStrategy(row.campaign.id)" />
               }
               @if (targetingPanelOpen()[row.campaign.id] && row.keywordTargetingPlatform; as targetingPlatform) {
                 <lfx-campaign-keyword-targeting-panel

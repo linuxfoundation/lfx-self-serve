@@ -1,6 +1,6 @@
 ---
 title: Google campaign settings
-description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display optimized targeting, a Display frequency cap, Display ad copy checks, Display bidding, conversion actions, audience segments, Search partners, display paths, keyword bids, pinned headlines and descriptions, a countdown to the event, a total budget for the flight, more ads, event and topic keyword ad groups, negative keywords, shared negative keyword lists, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes, audience signals and final URL expansion, Search ad images, business logo and business name, ad extensions, a Search lead form and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, review the brief's Google targeting, and set the brief's registration URL and HubSpot UTM token.
+description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display optimized targeting, a Display frequency cap, excluded content on Display and Demand Gen, Display ad copy checks, Display bidding, conversion actions, audience segments, Search partners, display paths, keyword bids, pinned headlines and descriptions, a countdown to the event, a total budget for the flight, more ads, event and topic keyword ad groups, negative keywords, shared negative keyword lists, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes, audience signals and final URL expansion, Search ad images, business logo and business name, ad extensions, a Search lead form and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, review the brief's Google targeting, and set the brief's registration URL and HubSpot UTM token.
 audience: [executive-director]
 product_area: Dashboards
 tags:
@@ -16,6 +16,7 @@ tags:
     excluded locations,
     placement exclusions,
     frequency cap,
+    content suitability,
     display path,
     keyword bids,
     pinning,
@@ -174,13 +175,23 @@ Once this option is turned on for your deployment, a **Demand Gen channels** box
 - If you switch to another campaign type, the box disappears and the choice is not sent. It is kept, so switching back to Demand Gen restores it.
 - If a saved draft holds a channel choice that cannot be sent, for example because the option has been turned off, a notice says so and **Create Campaign** waits. Select **Serve on all channels** to create the campaign without one.
 
+## Excluded content (Display and Demand Gen)
+
+Once this option is turned on for your deployment, an **Excluded content** box appears on a Display or Demand Gen campaign (on Display, below the frequency cap). Every box is empty by default, and the campaign follows the content settings of the Google Ads account.
+
+- Tick each kind of content the campaign's ads should not appear beside, for example **Sexually suggestive**, **Death and tragedy**, **Sensitive social issues**, **Profanity and rough language**, a content rating such as **Content rated MA (mature audiences)**, or **Live streaming videos**.
+- The exclusions apply to the whole campaign.
+- Performance Max and Search do not offer them: Google does not take content exclusions on those campaigns. If you switch to another campaign type, the box disappears and nothing is sent. Your ticks are kept, so switching back restores them.
+- Brand lists and placement lists for brand safety are not offered here.
+- If a saved draft holds exclusions that cannot be sent, for example because the option has been turned off, a notice says so and **Create Campaign** waits. Select **Remove the excluded content** to create the campaign without them.
+
 ## Advanced tracking
 
 Once this option is turned on for your deployment, an **Advanced tracking** box appears in the Google section, on every campaign type. All three fields are optional, and leaving them empty changes nothing.
 
-- **Tracking template**: where Google sends each click before the landing page. It must start with `{lpurl}` or `https://` and contain `{lpurl}`, which Google replaces with the landing page URL, for example `{lpurl}?source={_src}`. It can't use `{unescapedlpurl}` (use `{lpurl}` or `{escapedlpurl}`), and an `https://` address can't carry a user name or password before the host.
+- **Tracking template**: where Google sends each click before the landing page. It must start with `{lpurl}` or `https://` and contain `{lpurl}`, which Google replaces with the landing page URL, for example `{lpurl}?source={_src}`. It can't use `{unescapedlpurl}` (use `{lpurl}` or `{escapedlpurl}`), and an `https://` address must name the host it redirects through (`https://?url={lpurl}` or `https://:443/r?url={lpurl}` has none) and can't carry a user name or password before it.
 - **Final URL suffix**: `key=value` pairs joined by `&` that Google adds to the landing page URL, for example `ref=lfx`. It can't use `{lpurl}` or another tag that inserts the landing page URL, or `{ignore}`.
-- **Custom parameters**: one `name=value` per line, up to 8. Use one in the template as `{_name}`. A name is 1 to 16 letters or digits; a value is up to 250 characters with no spaces, `&`, `=`, `?` or `#`. `utmcampaign` can't be used as a name.
+- **Custom parameters**: one `name=value` per line, up to 8. Use one in the template as `{_name}`. A name is 1 to 16 letters or digits; a value is 1 to 200 bytes, where a plain letter or digit counts as 1 and an accented letter such as `é` as 2, with no spaces, `&`, `=`, `?` or `#`. `utmcampaign` can't be used as a name.
 - LFX still adds `utm_source`, `utm_medium`, `utm_campaign`, `utm_term` and `utm_content` to every link, so the template and suffix can't set any of them. A parameter name in the template or suffix must be plain text: it can't hold a `{tag}` such as `{_name}` (use tags in values instead), and a `%` in a name must be a valid escape such as `%5F`. The box says what to fix, and **Create Campaign** waits until it is fixed.
 - If a saved draft holds tracking that cannot be sent, for example because the option has been turned off, a notice says so and **Create Campaign** waits. Select **Clear advanced tracking** to create the campaign without it.
 
@@ -208,6 +219,10 @@ A Demand Gen campaign can bid with **Maximize Clicks**, the default, or with **M
 Under a conversion strategy, a Demand Gen campaign bids toward the [conversion actions](#conversion-actions) you pick, or toward the account's own conversion goals if you leave them blank.
 
 You can also pick the languages a Demand Gen campaign serves in, as on the other campaign types. Every Google campaign starts with **English**; remove it to serve in every language, or add others.
+
+## Change the bid strategy after launch
+
+Where your deployment allows it, a Google Ads campaign on **Optimize** has **Bid strategy**. It shows the campaign's current bid strategy and target, read from Google Ads. To change them, choose a **Strategy** from the ones the campaign type offers (the same ones as when you create it), enter its target if it has one, and select **Save**. **Target CPA** needs a target CPA in the account currency, and **Maximize Conversions** takes one optionally. **Target ROAS** needs a target ROAS as a ratio (4 means 400%), and **Maximize Conversion Value** takes one optionally. Maximize Conversions with a target CPA is shown as Target CPA, and Maximize Conversion Value with a target ROAS as Target ROAS, as Google Ads reports them. Leaving an optional target empty removes the campaign's target. Only the bidding changes; status, budget and targeting stay as they are. A campaign created outside LFX One, a removed campaign, or one governed by a portfolio bid strategy can't be changed here, and the card says so. If the change can't be confirmed, check the campaign's bidding in Google Ads before you save again.
 
 ## Sitelinks and other ad extensions
 

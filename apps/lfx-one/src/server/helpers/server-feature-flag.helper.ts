@@ -398,6 +398,21 @@ export enum ServerFeatureFlag {
   CampaignServiceGoogleFrequencyCap = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_FREQUENCY_CAP',
 
   /**
+   * Google content suitability (G15, #7592, linuxfoundation/lfx-v2-campaign-service#970): accept
+   * `googleExcludedContentLabels`, sent as `googleAdsConfig.excludedContentLabels` — Google content labels (sexually
+   * suggestive, death and tragedy, sensitive social issues, …) the campaign's ads stay away from, on Display and Demand
+   * Gen only.
+   *
+   * A CAPABILITY flag, like `CampaignServiceGoogleFrequencyCap`: it says the DEPLOYED campaign-service includes #970
+   * with `GOOGLE_ADS_CONTENT_SUITABILITY_ENABLED` on. Otherwise campaign-service refuses the field, so every create that
+   * carries it would fail. Only meaningful on the campaign-service create path (`cutoverOwnsCreate`). Off (the
+   * default), the Implement tab offers no content exclusions and the create route refuses the field with a 400, never
+   * dropping it, since dropping it would show the ads beside the excluded content. A request field only, so flipping it
+   * back strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceGoogleContentSuitability = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_CONTENT_SUITABILITY',
+
+  /**
    * Google campaign tracking (G34, #7571, linuxfoundation/lfx-v2-campaign-service#960): accept `googleTracking`, sent as
    * `googleAdsConfig.trackingUrlTemplate`, `finalUrlSuffix` and `urlCustomParameters`, on every Google channel.
    *
@@ -1050,6 +1065,17 @@ export enum ServerFeatureFlag {
   CampaignServiceGoogleKeywordAdd = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_KEYWORD_ADD',
 
   /**
+   * Google bid strategy change on Optimize (G27, #7572): `GET` and `PATCH /api/campaigns/:campaignId/google-bid-strategy`,
+   * proxied to campaign-service's `get-/update-google-bid-strategy` (linuxfoundation/lfx-v2-campaign-service#957), and the
+   * **Bid strategy** card on Google Ads rows of the Optimize tab.
+   *
+   * REQUIRES a campaign-service release carrying #957 DEPLOYED with `GOOGLE_ADS_BID_STRATEGY_UPDATE_ENABLED` on, since
+   * campaign-service answers every change with a 400 otherwise. Off (the default), both routes answer 404 and the card is
+   * hidden. A write lever only, so turning it off strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceGoogleBidStrategyUpdate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_BID_STRATEGY_UPDATE',
+
+  /**
    * Pausing or resuming ONE Reddit ad group or ad on Optimize (#7524): `GET /api/campaigns/:campaignId/reddit-entities`
    * and `POST /api/campaigns/:campaignId/reddit-{ad-groups|ads}/:entityId/status`, proxied to campaign-service's
    * `list-reddit-entities` (linuxfoundation/lfx-v2-campaign-service#911) and `toggle-reddit-ad-group-status` /
@@ -1104,6 +1130,17 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaCallToAction = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_CALL_TO_ACTION',
   CampaignServiceMetaConversionEvent = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_CONVERSION_EVENT',
   CampaignServiceMetaOptimizationGoal = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_OPTIMIZATION_GOAL',
+
+  /**
+   * Offer the Meta attribution setting on the Implement tab (#7590), beside the conversion event of a `conversions` create,
+   * sent as `metaConfig.attributionSetting` (click-through 1 or 7 days, view-through none or 1 day, engaged-view none or 1 day).
+   *
+   * A CAPABILITY flag like `CampaignServiceMetaConversionEvent`: it REQUIRES campaign-service with
+   * `META_ATTRIBUTION_SETTING_ENABLED` on (lfx-v2-campaign-service#964), which refuses the field with a 400 otherwise, and is
+   * only meaningful while the create cutover is on (`cutoverOwnsCreate`). Off (the default), the dropdown is hidden and the
+   * create route refuses the field with a 400, never dropping it. A request field only, so flipping it back strands nothing.
+   */
+  CampaignServiceMetaAttributionSetting = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_ATTRIBUTION_SETTING',
 
   /**
    * Open the Meta lead form read (`GET /api/campaigns/meta/lead-forms`) and accept `metaConfig.leadFormId` on

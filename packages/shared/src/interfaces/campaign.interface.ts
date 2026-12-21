@@ -65,6 +65,7 @@ import type {
 } from '../constants/campaign.constants';
 import type { GOOGLE_DEMAND_GEN_CHANNELS } from '../constants/campaign-google-demand-gen-channels.constants';
 import type { GOOGLE_FREQUENCY_CAP_TIME_UNITS } from '../constants/campaign-google-frequency-cap.constants';
+import type { GOOGLE_CONTENT_LABELS } from '../constants/campaign-google-content-suitability.constants';
 import type { KeywordTargetingPlatform, MetaAdSetCampaignEligibility } from './campaign-optimize.interface';
 import type { RedditEntityCampaignEligibility } from './campaign-reddit-entity-status.interface';
 import type { CampaignSchedulePlatform } from './campaign-schedule-update.interface';
@@ -2766,6 +2767,11 @@ export interface CampaignImplementationDraft {
    */
   googleFrequencyCap?: GoogleAdsFrequencyCap | null;
   /**
+   * The Google content labels picked for exclusion (#7592). Held while the deployment does not send them
+   * (`CampaignListResult.googleContentSuitabilityEnabled`), and restored through `googleContentLabelsFromDraft`.
+   */
+  googleExcludedContentLabels?: GoogleAdsContentLabel[];
+  /**
    * The campaign tracking fields as the operator typed them (#7571). Held while the deployment does not send them
    * (`CampaignListResult.googleTrackingEnabled`), and restored through `googleTrackingDraftFromStored`.
    */
@@ -4718,6 +4724,12 @@ export interface MetaCampaignCreateRequest {
   callToAction?: string;
   /** The pixel event a `conversions` create optimizes toward, one of `META_CONVERSION_EVENTS`; absent is PURCHASE. Same gate, on `metaConversionEventEnabled`. */
   conversionEvent?: string;
+  /**
+   * The attribution window of a `conversions` ad set (#7590), one of `META_ATTRIBUTION_SETTING_CHOICES`' values; absent is
+   * Meta's default. Same gate, on `metaAttributionSettingEnabled`. The create route sends campaign-service the choice's
+   * `setting` object (campaign-service #964).
+   */
+  attributionSetting?: string;
   /** The ad set optimization goal of a `traffic` create, one of `META_OPTIMIZATION_GOALS`; absent is LINK_CLICKS. Same gate, on `metaOptimizationGoalEnabled`. */
   optimizationGoal?: string;
   /**
@@ -4746,8 +4758,8 @@ export interface MetaCampaignCreateRequest {
   advantageCreative?: boolean;
 }
 
-/** The three optional Meta ad choices of #5934, each a `metaConfig` key of its own. */
-export type MetaAdOptionKey = 'callToAction' | 'conversionEvent' | 'optimizationGoal';
+/** The optional Meta ad choices of #5934, and the attribution setting of #7590, each a `metaConfig` key of its own. */
+export type MetaAdOptionKey = 'callToAction' | 'conversionEvent' | 'attributionSetting' | 'optimizationGoal';
 
 /** The Meta ad choices as edited or sent: an absent key is "Not set", which sends nothing and leaves campaign-service's default. */
 export type MetaAdOptions = Partial<Record<MetaAdOptionKey, string>>;
@@ -4756,10 +4768,31 @@ export type MetaAdOptions = Partial<Record<MetaAdOptionKey, string>>;
 export interface MetaAdOptionField {
   key: MetaAdOptionKey;
   label: string;
-  /** Every value campaign-service accepts, upper case; the first is its default. */
+  /**
+   * Every value the create route accepts, upper case; the first is campaign-service's default unless `notSetLabel` names
+   * it. Sent as is, except the attribution setting, which the route sends as its windows object (`metaAdOptionsToSend`).
+   */
   values: readonly string[];
   /** The objectives it applies to, or `null` for every objective. */
   objectives: readonly MetaObjective[] | null;
+  /** How the dropdown names each value, where the value's own words do not read well; absent uses them. */
+  optionLabels?: Readonly<Record<string, string>>;
+  /** The "Not set" option's text, where campaign-service's default is none of `values`. */
+  notSetLabel?: string;
+}
+
+/** `metaConfig.attributionSetting` as campaign-service takes it (#964): windows in days, 0 or absent for none. */
+export interface MetaAttributionSetting {
+  clickThroughDays: number;
+  viewThroughDays?: number;
+  engagedViewDays?: number;
+}
+
+/** One attribution window the Implement tab offers (#7590): its dropdown value, its label and what it sends. */
+export interface MetaAttributionSettingChoice {
+  value: string;
+  label: string;
+  setting: MetaAttributionSetting;
 }
 
 /** One Meta ad choice's dropdown as the Implement tab renders it. */
@@ -7945,6 +7978,9 @@ export interface GoogleAdsFrequencyCap {
 /** A frequency cap's time unit. Derived from {@link GOOGLE_FREQUENCY_CAP_TIME_UNITS}. */
 export type GoogleAdsFrequencyCapTimeUnit = (typeof GOOGLE_FREQUENCY_CAP_TIME_UNITS)[number];
 
+/** A Google content label a campaign can exclude (#7592). Derived from {@link GOOGLE_CONTENT_LABELS}. */
+export type GoogleAdsContentLabel = (typeof GOOGLE_CONTENT_LABELS)[number];
+
 /** One Google campaign custom parameter (#7571), used in a tracking template as `{_key}`. */
 export interface GoogleAdsCustomParameter {
   key: string;
@@ -8488,6 +8524,13 @@ export interface CampaignCreateRequest {
    * and refuses a bad range, unit or channel by name (`googleFrequencyCapRefusal`).
    */
   googleFrequencyCap?: GoogleAdsFrequencyCap;
+  /**
+   * Google content labels the campaign's ads stay away from (`googleAdsConfig.excludedContentLabels`,
+   * lfx-v2-campaign-service#970). Display and Demand Gen only. Only while
+   * `CampaignListResult.googleContentSuitabilityEnabled`: the create route refuses them otherwise, never dropping them,
+   * and refuses an unknown label or another channel by name (`googleContentLabelsRefusal`).
+   */
+  googleExcludedContentLabels?: GoogleAdsContentLabel[];
   /**
    * The Google campaign's tracking template, final URL suffix and custom parameters (#7571, lfx-v2-campaign-service
    * #960), on every Google channel. Only while `CampaignListResult.googleTrackingEnabled`: the create route refuses it
@@ -11216,6 +11259,8 @@ export interface CampaignRow {
   negativeKeywordsUnavailableReason: string;
   /** Whether the row shows **Add keywords** (G28): the flag on and a Google Ads Search or unrecorded-variant campaign. */
   googleKeywordAddOffered: boolean;
+  /** Whether the row shows **Bid strategy** (G27): the flag on and a Google Ads campaign. */
+  googleBidStrategyOffered: boolean;
   /** Google Search rows with the negatives editor on (G29, #7573): remove negative keywords, attach or detach shared lists. */
   googleNegativesOffered: boolean;
   /** Whether the row shows the ad-set control at all: Meta campaigns only. */
@@ -11880,6 +11925,12 @@ export interface CampaignListResult {
    */
   googleKeywordAddEnabled?: boolean;
   /**
+   * Whether a Google Ads row on the Optimize tab offers the **Bid strategy** card (G27, #7572):
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_BID_STRATEGY_UPDATE`, which follows campaign-service's own
+   * `GOOGLE_ADS_BID_STRATEGY_UPDATE_ENABLED` (cs#957). Optional, so a BFF that predates it reads as off.
+   */
+  googleBidStrategyUpdateEnabled?: boolean;
+  /**
    * Whether a Google Search row on the Optimize tab offers **Negatives** (G29, #7573): remove negative keywords, detach and
    * attach shared negative keyword lists. `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_NEGATIVE_KEYWORD_REMOVE`, which follows
    * campaign-service's own `GOOGLE_ADS_NEGATIVE_KEYWORD_REMOVE_ENABLED` (cs#961). Optional, so a BFF that predates it reads as off.
@@ -12047,6 +12098,13 @@ export interface CampaignListResult {
    */
   googleFrequencyCapEnabled?: boolean;
   /**
+   * Whether a Google Display or Demand Gen create may exclude content labels (#7592): the campaign-service create path
+   * AND `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_CONTENT_SUITABILITY`, which says the deployed campaign-service accepts them
+   * with `GOOGLE_ADS_CONTENT_SUITABILITY_ENABLED` on (lfx-v2-campaign-service#970). The Implement tab offers the picker
+   * only on an explicit yes. Optional, so a BFF that predates it reads as unanswered.
+   */
+  googleContentSuitabilityEnabled?: boolean;
+  /**
    * Whether a Google create may carry campaign tracking (#7571): the campaign-service create path AND
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TRACKING`, which says the deployed campaign-service accepts it with
    * `GOOGLE_ADS_TRACKING_ENABLED` on (lfx-v2-campaign-service#960). The Implement tab offers the inputs only on an
@@ -12166,6 +12224,11 @@ export interface CampaignListResult {
   metaCallToActionEnabled?: boolean;
   metaConversionEventEnabled?: boolean;
   metaOptimizationGoalEnabled?: boolean;
+  /**
+   * Whether a Meta create may carry `metaConfig.attributionSetting` (#7590): `cutoverOwnsCreate()` AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_META_ATTRIBUTION_SETTING`. Optional, so a BFF that predates it reads as unanswered.
+   */
+  metaAttributionSettingEnabled?: boolean;
   /**
    * Whether a Meta create may carry `metaConfig.targeting.interests`, `behaviors` with `workPositions`, and
    * `locales` (#5904 row 4), one flag each: `cutoverOwnsCreate()` AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_INTEREST_TARGETING`,

@@ -1675,6 +1675,28 @@
             data-testid="implementation-google-frequency-cap-remove" />
         </div>
       }
+      <!-- Content exclusions (#7592, campaign-service #970): none ticked sends nothing; shown only on the capability's explicit yes. -->
+      @if (googleContentSuitabilityAvailable()) {
+        <div class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-5" data-testid="implementation-google-content-suitability-section">
+          <p class="text-xs font-medium text-gray-700">Excluded content</p>
+          <lfx-campaign-google-content-suitability [labels]="googleExcludedContentLabels()" (labelsChange)="onGoogleExcludedContentLabelsChange($event)" />
+        </div>
+      }
+      <!-- Content exclusions held while the request cannot carry them (#7592): Create waits until they can be sent or are removed. -->
+      @if (googleContentLabelsHeldWarning(); as warning) {
+        <div
+          class="flex flex-col items-start gap-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800"
+          data-testid="implementation-google-content-suitability-held">
+          <p>{{ warning }}</p>
+          <lfx-button
+            label="Remove the excluded content"
+            size="small"
+            severity="secondary"
+            [outlined]="true"
+            (onClick)="onGoogleExcludedContentLabelsChange([])"
+            data-testid="implementation-google-content-suitability-remove" />
+        </div>
+      }
       <!-- Advanced tracking (#7571, campaign-service #960): empty sends nothing; shown only on the capability's explicit yes. -->
       @if (googleTrackingAvailable()) {
         <div class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-5" data-testid="implementation-google-tracking-section">

@@ -2462,6 +2462,7 @@
               [googleCountdownEnabled]="briefCampaignsGoogleCountdownEnabled()"
               [googleFrequencyCapEnabled]="briefCampaignsGoogleFrequencyCapEnabled()"
               [googleDemandGenChannelsEnabled]="briefCampaignsGoogleDemandGenChannelsEnabled()"
+              [googleContentSuitabilityEnabled]="briefCampaignsGoogleContentSuitabilityEnabled()"
               [googleTrackingEnabled]="briefCampaignsGoogleTrackingEnabled()"
               [googleTotalBudgetEnabled]="briefCampaignsGoogleTotalBudgetEnabled()"
               [redditDemographicsEnabled]="briefCampaignsRedditDemographicsEnabled()"
@@ -2531,6 +2532,7 @@
               [metaAdOptionsEnabled]="{
                 callToAction: briefCampaignsMetaCallToActionEnabled(),
                 conversionEvent: briefCampaignsMetaConversionEventEnabled(),
+                attributionSetting: briefCampaignsMetaAttributionSettingEnabled(),
                 optimizationGoal: briefCampaignsMetaOptimizationGoalEnabled(),
               }"
               [googleAudienceSegmentsEnabled]="briefCampaignsGoogleAudienceSegmentsEnabled()"
@@ -2583,6 +2585,7 @@
               [redditAssetUploadEnabled]="briefCampaignsRedditAssetUploadEnabled() === true"
               [redditKeywordAddEnabled]="briefCampaignsRedditKeywordAddEnabled() === true"
               [googleKeywordAddEnabled]="briefCampaignsGoogleKeywordAddEnabled() === true"
+              [googleBidStrategyUpdateEnabled]="briefCampaignsGoogleBidStrategyUpdateEnabled() === true"
               [googleNegativeKeywordRemoveEnabled]="briefCampaignsGoogleNegativeKeywordRemoveEnabled() === true"
               (retryCampaigns)="retryBriefCampaigns()"
               [projectSlug]="activeFoundationSlug()"

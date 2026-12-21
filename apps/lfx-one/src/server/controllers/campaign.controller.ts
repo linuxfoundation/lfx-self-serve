@@ -116,6 +116,7 @@ import { googleDisplayAdGroupsRefusal } from '@lfx-one/shared/utils/campaign-goo
 import { googleChannelSettingsFields, googleChannelSettingsRefusal } from '@lfx-one/shared/utils/campaign-google-channel-settings.utils';
 import { googleDemandGenChannelsField, googleDemandGenChannelsRefusal } from '@lfx-one/shared/utils/campaign-google-demand-gen-channels.utils';
 import { googleFrequencyCapField, googleFrequencyCapRefusal } from '@lfx-one/shared/utils/campaign-google-frequency-cap.utils';
+import { googleContentLabelsField, googleContentLabelsRefusal } from '@lfx-one/shared/utils/campaign-google-content-suitability.utils';
 import { googleTrackingFields, googleTrackingRefusal } from '@lfx-one/shared/utils/campaign-google-tracking.utils';
 import { googleTotalBudgetField, googleTotalBudgetRefusal } from '@lfx-one/shared/utils/campaign-google-total-budget.utils';
 import {
@@ -144,6 +145,7 @@ import {
   compactMetaAdOptions,
   metaAdOptionOffMessage,
   metaAdOptionsRefusal,
+  metaAdOptionsToSend,
   metaConfigKeyVariant,
   metaConfigRecord,
 } from '@lfx-one/shared/utils/campaign-meta-ad-options.utils';
@@ -610,6 +612,7 @@ import {
   canSetGoogleCountdown,
   canSetGoogleDemandGenChannels,
   canSetGoogleFrequencyCap,
+  canSetGoogleContentSuitability,
   canSetGoogleTracking,
   canSetGoogleTotalBudget,
   canSetMetaAudienceTargeting,
@@ -635,6 +638,7 @@ import {
   canSetMetaCarousel,
   canSetMetaVideo,
   canSetMetaOptimizationGoal,
+  canSetMetaAttributionSetting,
   canSetRedditConversionEvent,
   canSetRedditCustomAudiences,
   canCreateRedditRetargetingAudience,
@@ -2083,6 +2087,23 @@ export class CampaignController {
         const frequencyCapRefused = googleFrequencyCapRefusal(body?.googleFrequencyCap, canSetGoogleFrequencyCap(), googleChannel);
         if (frequencyCapRefused !== null) {
           next(ServiceValidationError.forField('googleFrequencyCap', frequencyCapRefused, { operation: 'campaign_create', service: 'campaign_controller' }));
+          return;
+        }
+      }
+
+      // Content exclusions (#7592), on the same terms: refused, never dropped, while this deployment cannot send them
+      // (dropping them would show the ads beside the excluded content), and an unknown label or another channel refused
+      // by name, as campaign-service's preflight refuses them. The rules are table rows in
+      // `campaign-google-content-suitability.utils.spec.ts`.
+      if (googleImplied) {
+        const contentLabelsRefused = googleContentLabelsRefusal(body?.googleExcludedContentLabels, canSetGoogleContentSuitability(), googleChannel);
+        if (contentLabelsRefused !== null) {
+          next(
+            ServiceValidationError.forField('googleExcludedContentLabels', contentLabelsRefused, {
+              operation: 'campaign_create',
+              service: 'campaign_controller',
+            })
+          );
           return;
         }
       }
@@ -10101,6 +10122,8 @@ export class CampaignController {
         ...googleDemandGenChannelsField(selectedChannels[0], body?.googleDemandGenChannels),
         // The Display frequency cap (#7531): only on Display; `createCampaign` names every refusal first.
         ...googleFrequencyCapField(selectedChannels[0], body?.googleFrequencyCap),
+        // Content exclusions (#7592): only on Display and Demand Gen; `createCampaign` names every refusal first.
+        ...googleContentLabelsField(selectedChannels[0], body?.googleExcludedContentLabels),
         // Advanced tracking (#7571): every channel; `createCampaign` names every refusal first.
         ...googleTrackingFields(body?.googleTracking),
         // The total budget (#7574): only on a channel that takes one; `createCampaign` names every refusal first.
@@ -12499,7 +12522,7 @@ export class CampaignController {
       ...rest,
       budget: budgetUsd,
       ...(targeting ? { targeting } : {}),
-      ...adOptions,
+      ...metaAdOptionsToSend(adOptions),
       ...(leadFormId !== null ? { leadFormId } : {}),
       ...delivery,
       ...(format !== null ? { format } : {}),
@@ -12553,7 +12576,8 @@ export class CampaignController {
   }
 
   /**
-   * The `metaConfig.callToAction`, `conversionEvent` and `optimizationGoal` a create sends (#5934):
+   * The `metaConfig.callToAction`, `conversionEvent`, `optimizationGoal` (#5934) and `attributionSetting` (#7590) a create
+   * sends (`buildMetaConfig` sends the attribution setting as its windows object, `metaAdOptionsToSend`):
    *
    * - a field present (anything but absent or null) while its flag is off (`canSetMetaCallToAction`, ...):
    *   400, never a silent drop. The form never sends it in that state, so it comes from a tab opened while
@@ -12569,6 +12593,7 @@ export class CampaignController {
     const enabled: Record<MetaAdOptionKey, () => boolean> = {
       callToAction: canSetMetaCallToAction,
       conversionEvent: canSetMetaConversionEvent,
+      attributionSetting: canSetMetaAttributionSetting,
       optimizationGoal: canSetMetaOptimizationGoal,
     };
     for (const field of META_AD_OPTION_FIELDS) {

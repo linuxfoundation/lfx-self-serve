@@ -376,6 +376,7 @@ import type {
   GoogleAdsGender,
   GoogleDemandGenChannel,
   GoogleAdsFrequencyCap,
+  GoogleAdsContentLabel,
   GoogleAdsTrackingDraft,
   GoogleAdsGeoTargetType,
   GoogleAdsIncomeRange,
@@ -826,6 +827,7 @@ import {
   metaEventPixelOffered,
   metaAdOptionsRefusal,
   metaAdOptionsWithChoice,
+  metaAdOptionStandsDownObjectiveSeed,
   metaAdOptionsWithoutUnsupported,
   metaAdOptionViews,
   metaAudienceTargetingBlock,
@@ -1014,6 +1016,12 @@ import {
   googleFrequencyCapHeldMessage,
   googleFrequencyCapInputError,
 } from '@lfx-one/shared/utils/campaign-google-frequency-cap.utils';
+import { GOOGLE_CHANNELS_WITH_CONTENT_SUITABILITY } from '@lfx-one/shared/constants/campaign-google-content-suitability.constants';
+import {
+  googleChannelTakesContentSuitability,
+  googleContentLabelsFromDraft,
+  googleContentLabelsHeldMessage,
+} from '@lfx-one/shared/utils/campaign-google-content-suitability.utils';
 import {
   googleBudgetForPeriod,
   googleChannelTakesTotalBudget,
@@ -1064,6 +1072,7 @@ import { CampaignGoogleDemographicsPanelComponent } from '../campaign-google-dem
 import { CampaignGoogleExclusionsPanelComponent } from '../campaign-google-exclusions-panel/campaign-google-exclusions-panel.component';
 import { CampaignGoogleDemandGenChannelsComponent } from '../campaign-google-demand-gen-channels/campaign-google-demand-gen-channels.component';
 import { CampaignGoogleFrequencyCapComponent } from '../campaign-google-frequency-cap/campaign-google-frequency-cap.component';
+import { CampaignGoogleContentSuitabilityComponent } from '../campaign-google-content-suitability/campaign-google-content-suitability.component';
 import { CampaignGoogleTrackingComponent } from '../campaign-google-tracking/campaign-google-tracking.component';
 import { CampaignGoogleGeoTargetTypeComponent } from '../campaign-google-geo-target-type/campaign-google-geo-target-type.component';
 import { CampaignGoogleLeadFormEditorComponent } from '../campaign-google-lead-form-editor/campaign-google-lead-form-editor.component';
@@ -1193,6 +1202,7 @@ let linkedInVariantKeySequence = 0;
     CampaignGoogleExclusionsPanelComponent,
     CampaignGoogleDemandGenChannelsComponent,
     CampaignGoogleFrequencyCapComponent,
+    CampaignGoogleContentSuitabilityComponent,
     CampaignGoogleTrackingComponent,
     CampaignGoogleGeoTargetTypeComponent,
     CampaignGoogleLeadFormEditorComponent,
@@ -1980,7 +1990,7 @@ export class ImplementationTabComponent implements OnInit {
 
   /**
    * Whether this deployment sends each Meta ad choice (#5934) — `CampaignListResult.metaCallToActionEnabled`,
-   * `metaConversionEventEnabled`, `metaOptimizationGoalEnabled`, one flag each. Only an explicit `true` shows
+   * `metaConversionEventEnabled`, `metaOptimizationGoalEnabled` and `metaAttributionSettingEnabled` (#7590), one flag each. Only an explicit `true` shows
    * the dropdown; `null` (unanswered) and `false` hide it and send nothing.
    */
   public readonly metaAdOptionsEnabled = input<Partial<Record<MetaAdOptionKey, boolean | null>>>({});
@@ -2107,6 +2117,13 @@ export class ImplementationTabComponent implements OnInit {
    * none, because the create route refuses the field while the flag is off.
    */
   public readonly googleFrequencyCapEnabled = input<boolean | null>(null);
+
+  /**
+   * Whether this deployment sends Google content exclusions (`CampaignListResult.googleContentSuitabilityEnabled`, behind
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_CONTENT_SUITABILITY`, #7592). `null` (unanswered) and `false` offer no
+   * exclusions and send none, because the create route refuses the field while the flag is off.
+   */
+  public readonly googleContentSuitabilityEnabled = input<boolean | null>(null);
 
   /**
    * Whether this deployment sends Google campaign tracking (`CampaignListResult.googleTrackingEnabled`, behind
@@ -4024,6 +4041,26 @@ export class ImplementationTabComponent implements OnInit {
       ? (googleFrequencyCapHeldMessage(this.googleFrequencyCap(), this.googleFrequencyCapEnabled(), this.googleFrequencyCapAvailable()) ?? '')
       : ''
   );
+  /**
+   * Google content exclusions (#7592), edited in `lfx-campaign-google-content-suitability`: the content labels the ads
+   * stay away from. Offered and sent only on Display and Demand Gen with the capability's explicit yes; held labels that
+   * cannot be sent hold Create (`googleContentLabelsHeldWarning`), since leaving them out would show the ads beside that
+   * content.
+   */
+  protected readonly googleExcludedContentLabels = signal<GoogleAdsContentLabel[]>([]);
+  protected readonly googleContentSuitabilityAvailable = computed(
+    () => this.googleContentSuitabilityEnabled() === true && this.googleChannelIn(GOOGLE_CHANNELS_WITH_CONTENT_SUITABILITY)
+  );
+  /**
+   * Why held labels cannot be sent, or `''`; quiet on a channel that takes none. Keyed on the channel the create resolves
+   * to (`resolveGoogleChannel`), as the frequency cap's notice is, so it also speaks on the legacy road.
+   */
+  protected readonly googleContentLabelsHeldWarning = computed(() => {
+    return googleChannelTakesContentSuitability(this.resolveGoogleChannel())
+      ? (googleContentLabelsHeldMessage(this.googleExcludedContentLabels(), this.googleContentSuitabilityEnabled(), this.googleContentSuitabilityAvailable()) ??
+          '')
+      : '';
+  });
   protected readonly googlePerformanceMaxFinalUrlExpansionAvailable = computed(() => this.googleChannelIn(['performance-max']));
   /**
    * Advanced tracking (#7571), edited in `lfx-campaign-google-tracking`: the tracking template, final URL suffix and
@@ -6223,6 +6260,8 @@ export class ImplementationTabComponent implements OnInit {
     if (googleSelected && this.googleFrequencyCapError() !== null) return 'Google Ads: fix the frequency cap.';
     // Typed Advanced tracking the request cannot carry, or that campaign-service would refuse (#7571).
     if (googleSelected && this.googleTrackingHeldWarning() !== '') return 'Google Ads: resolve the advanced tracking notice.';
+    // Held content exclusions the request cannot carry (#7592): leaving them out would show the ads beside that content.
+    if (googleSelected && this.googleContentLabelsHeldWarning() !== '') return 'Google Ads: resolve the excluded content notice.';
     if (googleSelected && this.googleTrackingError() !== null) return 'Google Ads: fix the advanced tracking.';
     // Countries and postal ids together over upstream's cap (`GOOGLE_ADS_MAX_GEO_TARGETS`) — see `googleGeoTargetsOverCap`.
     if (googleSelected && this.googleGeoTargetsOverCap()) return 'Google Ads: too many locations are targeted. Remove some.';
@@ -8995,9 +9034,9 @@ export class ImplementationTabComponent implements OnInit {
   /** One Meta ad choice (#5934); the empty "Not set" option removes the key, so nothing is sent. */
   protected onMetaAdOptionChange(key: MetaAdOptionKey, value: string | null): void {
     this.pendingMetaDraft = null;
-    // A conversion event or optimization goal the operator chooses is their answer too (#6976): moving the objective
-    // would clear it, so the seed no longer does.
-    if (key === 'conversionEvent' || key === 'optimizationGoal') this.metaEventObjectiveSeedPending.set(false);
+    // A conversion event, optimization goal or attribution window the operator chooses is their answer too (#6976,
+    // #7590): moving the objective would clear it, so the seed no longer does.
+    if (metaAdOptionStandsDownObjectiveSeed(key)) this.metaEventObjectiveSeedPending.set(false);
     this.metaAdOptions.update((options) => metaAdOptionsWithChoice(options, key, value));
     this.emitDraft();
   }
@@ -9557,6 +9596,11 @@ export class ImplementationTabComponent implements OnInit {
 
   protected onGoogleFrequencyCapChange(cap: GoogleAdsFrequencyCap | null): void {
     this.googleFrequencyCap.set(cap);
+    this.emitDraft();
+  }
+
+  protected onGoogleExcludedContentLabelsChange(labels: GoogleAdsContentLabel[]): void {
+    this.googleExcludedContentLabels.set(labels);
     this.emitDraft();
   }
 
@@ -12945,6 +12989,8 @@ export class ImplementationTabComponent implements OnInit {
     if (draft.googleDemandGenChannels !== undefined) this.googleDemandGenChannels.set(googleDemandGenChannelsFromDraft(draft.googleDemandGenChannels));
     // A stored draft is not trusted to hold a cap: anything not a cap's shape is none; a half-typed one is kept with its error (#7531).
     if (draft.googleFrequencyCap !== undefined) this.googleFrequencyCap.set(googleFrequencyCapFromDraft(draft.googleFrequencyCap));
+    // A stored draft is not trusted: only known labels come back (#7592).
+    if (draft.googleExcludedContentLabels !== undefined) this.googleExcludedContentLabels.set(googleContentLabelsFromDraft(draft.googleExcludedContentLabels));
     // A stored draft is not trusted: a non-text field reads as empty (#7571).
     if (draft.googleTracking !== undefined) this.googleTracking.set(googleTrackingDraftFromStored(draft.googleTracking) ?? { ...EMPTY_GOOGLE_TRACKING_DRAFT });
     if (draft.googlePerformanceMaxFinalUrlExpansion !== undefined) {
@@ -13701,6 +13747,7 @@ export class ImplementationTabComponent implements OnInit {
       googleDisplayOptimizedTargeting: this.googleDisplayOptimizedTargeting(),
       googleDemandGenChannels: this.googleDemandGenChannels(),
       googleFrequencyCap: this.googleFrequencyCap(),
+      googleExcludedContentLabels: [...this.googleExcludedContentLabels()],
       googleTracking: { ...this.googleTracking() },
       googlePerformanceMaxFinalUrlExpansion: this.googlePerformanceMaxFinalUrlExpansion(),
       googleNegativeKeywordsText: this.googleNegativeKeywordsText(),
@@ -14432,6 +14479,7 @@ export class ImplementationTabComponent implements OnInit {
     this.googleDisplayOptimizedTargeting.set(false);
     this.googleDemandGenChannels.set(null);
     this.googleFrequencyCap.set(null);
+    this.googleExcludedContentLabels.set([]);
     this.googleTracking.set({ ...EMPTY_GOOGLE_TRACKING_DRAFT });
     this.googlePerformanceMaxFinalUrlExpansion.set(false);
     this.googleNegativeKeywordsText.set('');
@@ -17142,6 +17190,9 @@ export class ImplementationTabComponent implements OnInit {
     // The Display frequency cap (#7531), only while the input shows; the BFF sends it as `googleAdsConfig.frequencyCap`.
     const frequencyCap = this.googleFrequencyCap();
     if (this.googleFrequencyCapAvailable() && frequencyCap !== null) payload.googleFrequencyCap = { ...frequencyCap };
+    // Content exclusions (#7592), only while the boxes show; the BFF sends them as `googleAdsConfig.excludedContentLabels`.
+    const contentLabels = this.googleExcludedContentLabels();
+    if (this.googleContentSuitabilityAvailable() && contentLabels.length > 0) payload.googleExcludedContentLabels = [...contentLabels];
     // Advanced tracking (#7571), only while the inputs show; the BFF sends it as googleAdsConfig's tracking fields.
     const tracking = googleTrackingFromDraft(this.googleTracking());
     if (this.googleTrackingAvailable() && tracking !== null) payload.googleTracking = tracking;

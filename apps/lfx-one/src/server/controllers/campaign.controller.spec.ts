@@ -2789,6 +2789,11 @@ describe('CampaignController.createCampaign cutover', () => {
       [ServerFeatureFlag.CampaignServiceMetaCallToAction, { callToAction: 'SIGN_UP' }, 'metaConfig.callToAction'],
       [ServerFeatureFlag.CampaignServiceMetaConversionEvent, { objective: 'conversions', pixelId: '1', conversionEvent: 'LEAD' }, 'metaConfig.conversionEvent'],
       [ServerFeatureFlag.CampaignServiceMetaOptimizationGoal, { optimizationGoal: 'LINK_CLICKS' }, 'metaConfig.optimizationGoal'],
+      [
+        ServerFeatureFlag.CampaignServiceMetaAttributionSetting,
+        { objective: 'conversions', pixelId: '1', attributionSetting: '7D_CLICK' },
+        'metaConfig.attributionSetting',
+      ],
     ])('refuses a field with a 400 while %s is off, rather than creating without it', async (flag, extra, field) => {
       flagsWith([flag]);
 
@@ -2809,6 +2814,12 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(sent).not.toHaveProperty('optimizationGoal');
       createCampaigns.mockClear();
       expect(await sendWith({})).not.toHaveProperty('callToAction');
+    });
+
+    it("forwards the attribution setting as campaign-service's windows object (#7590)", async () => {
+      const sent = await sendWith({ objective: 'conversions', pixelId: '1', attributionSetting: '7d_click_1d_view' });
+
+      expect(sent?.['attributionSetting']).toEqual({ clickThroughDays: 7, viewThroughDays: 1 });
     });
 
     it.each([
@@ -7047,6 +7058,35 @@ describe('CampaignController.createCampaign cutover', () => {
       );
       expect(createCampaigns).not.toHaveBeenCalled();
       expect(refusalFrom()).toMatchObject({ field: 'googleDemandGenChannels', message: expect.stringContaining('not enabled on this deployment') });
+    });
+
+    it('sends content exclusions as googleAdsConfig.excludedContentLabels, and refuses them off Display or while the flag is off (#7592)', async () => {
+      const googleExcludedContentLabels = ['TRAGEDY', 'SOCIAL_ISSUES'];
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000007592', error: null });
+      await controller.createCampaign(
+        buildReq(googleBody({ campaignTypes: ['display'], googleExcludedContentLabels }), { project: 'tlf', brief_id: 'b-1' }),
+        res,
+        next
+      );
+      const config = (createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>)['googleAdsConfig'];
+      expect(config['excludedContentLabels']).toEqual(googleExcludedContentLabels);
+
+      await controller.createCampaign(buildReq(googleBody({ googleExcludedContentLabels }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+      expect(refusalFrom()).toMatchObject({
+        field: 'googleExcludedContentLabels',
+        message: expect.stringContaining('only on Display and Demand Gen campaigns'),
+      });
+
+      vi.mocked(next).mockClear();
+      createCampaigns.mockClear();
+      isServerFeatureEnabled.mockImplementation((flag) => flag !== ServerFeatureFlag.CampaignServiceGoogleContentSuitability);
+      await controller.createCampaign(
+        buildReq(googleBody({ campaignTypes: ['display'], googleExcludedContentLabels }), { project: 'tlf', brief_id: 'b-1' }),
+        res,
+        next
+      );
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({ field: 'googleExcludedContentLabels', message: expect.stringContaining('not enabled on this deployment') });
     });
 
     it('sends Advanced tracking as googleAdsConfig fields, and refuses a utm_ key or the flag off (#7571)', async () => {
