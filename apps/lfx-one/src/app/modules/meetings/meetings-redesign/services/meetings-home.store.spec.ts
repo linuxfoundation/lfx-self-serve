@@ -179,6 +179,15 @@ describe('MeetingsHomeStore', () => {
     };
   });
 
+  it('asks for no organizer counts in the Me lens, whose feed brings them', () => {
+    meetingService['getMeetingRsvpSummaries'] = vi.fn();
+    create();
+    upcoming$.next([buildMeeting({ organizer: true })]);
+    TestBed.tick();
+
+    expect(meetingService['getMeetingRsvpSummaries']).not.toHaveBeenCalled();
+  });
+
   describe('self-invite reconciliation', () => {
     beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] }));
     afterEach(() => {
@@ -1384,6 +1393,65 @@ describe('MeetingsHomeStore', () => {
     const pastPage = (prefix: string, count: number, pageToken?: string): MeetingsHomePastPage => ({
       meetings: Array.from({ length: count }, (_, index) => buildPastMeeting(`${prefix}${index}`, inDays(-1 - index))),
       pageToken,
+    });
+
+    describe('organizer counts on screen', () => {
+      const SUMMARY = { invited: 4, yes: 1, maybe: 0, no: 0, no_response: 3 };
+      let summaries: ReturnType<typeof vi.fn>;
+      const organized = (count: number, extra: Partial<Meeting> = {}): Meeting[] =>
+        Array.from({ length: count }, (_, index) => buildMeeting({ id: `o-${index}`, organizer: true, start_time: inDays(index + 1).toISOString(), ...extra }));
+
+      beforeEach(() => {
+        summaries = vi.fn((ids: string[]) => of(Object.fromEntries(ids.map((id) => [id, { rsvp_summary: SUMMARY, occurrences: {} }]))));
+        meetingService['getMeetingRsvpSummaries'] = summaries;
+      });
+
+      it('asks only for the organized meetings the list shows, then for each page Show more adds', () => {
+        const store = createPaged();
+        const guests = Array.from({ length: 5 }, (_, index) => buildMeeting({ id: `g-${index}`, start_time: inDays(index + 1).toISOString() }));
+        upcoming$.next([...organized(30), ...guests]);
+        TestBed.tick();
+
+        expect(summaries).toHaveBeenCalledTimes(1);
+        const firstPage = summaries.mock.calls[0][0] as string[];
+        expect(firstPage.length).toBeLessThan(MEETINGS_HOME_PAGE_SIZE);
+        expect(firstPage.every((id) => id.startsWith('o-'))).toBe(true);
+        const shown = store.groups().flatMap((group) => group.rows);
+        expect(shown.filter((row) => row.meeting.id.startsWith('o-')).every((row) => row.meeting.rsvp_summary === SUMMARY)).toBe(true);
+
+        store.loadMore();
+        TestBed.tick();
+        expect(summaries).toHaveBeenCalledTimes(2);
+        expect((summaries.mock.calls[1][0] as string[]).some((id) => firstPage.includes(id))).toBe(false);
+      });
+
+      it('asks nothing for meetings without RSVPs, and again for the rows on screen after the list reloads', () => {
+        createPaged();
+        upcoming$.next(organized(3, { is_invite_responses_enabled: false }));
+        TestBed.tick();
+        expect(summaries).not.toHaveBeenCalled();
+
+        upcoming$.next(organized(3));
+        TestBed.tick();
+        upcoming$.next(organized(3));
+        TestBed.tick();
+        expect(summaries).toHaveBeenCalledTimes(2);
+        expect(summaries).toHaveBeenLastCalledWith(['o-0', 'o-1', 'o-2']);
+      });
+
+      it('leaves the rows without counts when the request fails, without asking again until the list reloads', () => {
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        summaries.mockReturnValue(throwError(() => new Error('down')));
+        const store = createPaged();
+        upcoming$.next(organized(2));
+        TestBed.tick();
+        store.setSearch('o');
+        TestBed.tick();
+
+        expect(summaries).toHaveBeenCalledTimes(1);
+        expect(store.upcomingRows().every((row) => row.meeting.rsvp_summary === undefined)).toBe(true);
+        consoleError.mockRestore();
+      });
     });
 
     it('loads the next server page once the loaded rows are shown, and stops when the cursor ends', () => {
