@@ -384,6 +384,21 @@ export enum ServerFeatureFlag {
   CampaignServiceGoogleFrequencyCap = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_FREQUENCY_CAP',
 
   /**
+   * Google content suitability (G15, #7592, linuxfoundation/lfx-v2-campaign-service#966): accept
+   * `googleExcludedContentLabels`, sent as `googleAdsConfig.excludedContentLabels` — Google content labels (sexually
+   * suggestive, death and tragedy, sensitive social issues, …) the campaign's ads stay away from, on Display and Demand
+   * Gen only.
+   *
+   * A CAPABILITY flag, like `CampaignServiceGoogleFrequencyCap`: it says the DEPLOYED campaign-service includes #966
+   * with `GOOGLE_ADS_CONTENT_SUITABILITY_ENABLED` on. Otherwise campaign-service refuses the field, so every create that
+   * carries it would fail. Only meaningful on the campaign-service create path (`cutoverOwnsCreate`). Off (the
+   * default), the Implement tab offers no content exclusions and the create route refuses the field with a 400, never
+   * dropping it, since dropping it would show the ads beside the excluded content. A request field only, so flipping it
+   * back strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceGoogleContentSuitability = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_CONTENT_SUITABILITY',
+
+  /**
    * Google campaign tracking (G34, #7571, linuxfoundation/lfx-v2-campaign-service#960): accept `googleTracking`, sent as
    * `googleAdsConfig.trackingUrlTemplate`, `finalUrlSuffix` and `urlCustomParameters`, on every Google channel.
    *

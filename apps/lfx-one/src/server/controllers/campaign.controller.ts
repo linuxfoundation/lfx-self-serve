@@ -115,6 +115,7 @@ import { googleDemandGenAdGroupsRefusal, googleDemandGenAdsRefusal } from '@lfx-
 import { googleDisplayAdGroupsRefusal } from '@lfx-one/shared/utils/campaign-google-display-ad-groups.utils';
 import { googleChannelSettingsFields, googleChannelSettingsRefusal } from '@lfx-one/shared/utils/campaign-google-channel-settings.utils';
 import { googleFrequencyCapField, googleFrequencyCapRefusal } from '@lfx-one/shared/utils/campaign-google-frequency-cap.utils';
+import { googleContentLabelsField, googleContentLabelsRefusal } from '@lfx-one/shared/utils/campaign-google-content-suitability.utils';
 import { googleTrackingFields, googleTrackingRefusal } from '@lfx-one/shared/utils/campaign-google-tracking.utils';
 import { googleTotalBudgetField, googleTotalBudgetRefusal } from '@lfx-one/shared/utils/campaign-google-total-budget.utils';
 import {
@@ -608,6 +609,7 @@ import {
   canSetGoogleGeoTargetType,
   canSetGoogleCountdown,
   canSetGoogleFrequencyCap,
+  canSetGoogleContentSuitability,
   canSetGoogleTracking,
   canSetGoogleTotalBudget,
   canSetMetaAudienceTargeting,
@@ -2064,6 +2066,23 @@ export class CampaignController {
         const frequencyCapRefused = googleFrequencyCapRefusal(body?.googleFrequencyCap, canSetGoogleFrequencyCap(), googleChannel);
         if (frequencyCapRefused !== null) {
           next(ServiceValidationError.forField('googleFrequencyCap', frequencyCapRefused, { operation: 'campaign_create', service: 'campaign_controller' }));
+          return;
+        }
+      }
+
+      // Content exclusions (#7592), on the same terms: refused, never dropped, while this deployment cannot send them
+      // (dropping them would show the ads beside the excluded content), and an unknown label or another channel refused
+      // by name, as campaign-service's preflight refuses them. The rules are table rows in
+      // `campaign-google-content-suitability.utils.spec.ts`.
+      if (googleImplied) {
+        const contentLabelsRefused = googleContentLabelsRefusal(body?.googleExcludedContentLabels, canSetGoogleContentSuitability(), googleChannel);
+        if (contentLabelsRefused !== null) {
+          next(
+            ServiceValidationError.forField('googleExcludedContentLabels', contentLabelsRefused, {
+              operation: 'campaign_create',
+              service: 'campaign_controller',
+            })
+          );
           return;
         }
       }
@@ -10080,6 +10099,8 @@ export class CampaignController {
         ...googleChannelSettingsFields(selectedChannels[0], body),
         // The Display frequency cap (#7531): only on Display; `createCampaign` names every refusal first.
         ...googleFrequencyCapField(selectedChannels[0], body?.googleFrequencyCap),
+        // Content exclusions (#7592): only on Display and Demand Gen; `createCampaign` names every refusal first.
+        ...googleContentLabelsField(selectedChannels[0], body?.googleExcludedContentLabels),
         // Advanced tracking (#7571): every channel; `createCampaign` names every refusal first.
         ...googleTrackingFields(body?.googleTracking),
         // The total budget (#7574): only on a channel that takes one; `createCampaign` names every refusal first.

@@ -807,6 +807,16 @@ export function canSetGoogleFrequencyCap(): boolean {
 }
 
 /**
+ * Whether a Google Display or Demand Gen create may carry `googleExcludedContentLabels` (#7592). Needs the
+ * campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_CONTENT_SUITABILITY`, which says the deployed
+ * campaign-service includes linuxfoundation/lfx-v2-campaign-service#966 with `GOOGLE_ADS_CONTENT_SUITABILITY_ENABLED`
+ * on: otherwise it refuses the field, and the legacy creator ignores it.
+ */
+export function canSetGoogleContentSuitability(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleContentSuitability);
+}
+
+/**
  * Whether a Google create may carry `googleTracking` (#7571). Needs the campaign-service create path AND
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TRACKING`, which says the deployed campaign-service includes
  * linuxfoundation/lfx-v2-campaign-service#960 with `GOOGLE_ADS_TRACKING_ENABLED` on: otherwise it refuses the fields,
@@ -1889,6 +1899,7 @@ export class CampaignServiceClient {
         googleGeoTargetTypeEnabled: canSetGoogleGeoTargetType(),
         googleCountdownEnabled: canSetGoogleCountdown(),
         googleFrequencyCapEnabled: canSetGoogleFrequencyCap(),
+        googleContentSuitabilityEnabled: canSetGoogleContentSuitability(),
         googleTrackingEnabled: canSetGoogleTracking(),
         googleTotalBudgetEnabled: canSetGoogleTotalBudget(),
         redditTargetingResolutionEnabled: canResolveRedditTargeting(),
@@ -2037,6 +2048,7 @@ export class CampaignServiceClient {
       googleGeoTargetTypeEnabled: canSetGoogleGeoTargetType(),
       googleCountdownEnabled: canSetGoogleCountdown(),
       googleFrequencyCapEnabled: canSetGoogleFrequencyCap(),
+      googleContentSuitabilityEnabled: canSetGoogleContentSuitability(),
       googleTrackingEnabled: canSetGoogleTracking(),
       googleTotalBudgetEnabled: canSetGoogleTotalBudget(),
       redditTargetingResolutionEnabled: canResolveRedditTargeting(),
