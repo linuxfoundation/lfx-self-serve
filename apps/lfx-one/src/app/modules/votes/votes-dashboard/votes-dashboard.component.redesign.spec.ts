@@ -23,7 +23,7 @@ import { UserService } from '@services/user.service';
 import { VoteService } from '@services/vote.service';
 import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
-import { NEVER, of, throwError } from 'rxjs';
+import { NEVER, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { VoteCastDrawerComponent } from '../components/vote-cast-drawer/vote-cast-drawer.component';
@@ -666,6 +666,32 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       await settle();
       expect(summaryCalls.mock.calls.length).toBe(before + 1);
       expect(nextClose()).toBe(vote('far', 10).end_time);
+    });
+
+    it('waits for a foreground summary load before the settle re-read (#6223)', async () => {
+      canWrite.set(true);
+      await management();
+      call('onVoteExtended', vote('far', 10));
+      await settle();
+
+      // A Group change starts a foreground load that is still running when the settle window ends.
+      const foreground = new Subject<VoteSummary>();
+      const summaryCalls = vi.mocked(voteService['getVotesSummaryByProject'] as ReturnType<typeof vi.fn>);
+      summaryCalls.mockImplementation(() => foreground);
+      call('onRedesignFiltersChange', { groups: ['Alpha Group'] });
+      await settle();
+      const before = summaryCalls.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(VOTE_NEXT_STEP_EXTEND_SETTLE_MS);
+      await settle();
+      expect(summaryCalls.mock.calls.length).toBe(before);
+      expect(read<boolean>('managementSummaryLoading')).toBe(true);
+
+      // Its failure still offers a retry; only then does the settle re-read run, and a silent failure leaves the retry up.
+      summaryCalls.mockImplementation(() => throwError(() => new Error('settle read failed')));
+      foreground.error(new Error('summary failed'));
+      await settle();
+      expect(summaryCalls.mock.calls.length).toBe(before + 1);
+      expect(read<VoteNextStep | null>('nextStep')).toEqual({ kind: VOTE_NEXT_STEP_KIND.SUMMARY_ERROR });
     });
 
     it('leaves the legacy summary request unchanged for every viewer (#6223)', async () => {

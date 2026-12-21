@@ -974,11 +974,16 @@ export class VotesDashboardComponent {
       });
   }
 
-  /** After an extend here (#6223), silently re-reads the votes summary once VOTE_NEXT_STEP_EXTEND_SETTLE_MS later; a later extend restarts the wait. */
+  /**
+   * After an extend here (#6223), silently re-reads the votes summary once VOTE_NEXT_STEP_EXTEND_SETTLE_MS later; a later extend restarts the
+   * wait. A foreground summary load still running then (a project or Group change) finishes first: a silent read would replace it and hide
+   * its failure.
+   */
   private initExtendSettleRefresh(): void {
+    const summaryIdle$ = toObservable(this.managementSummaryLoading).pipe(filter((loading) => !loading));
     this.extendSettle$
       .pipe(
-        switchMap(() => timer(VOTE_NEXT_STEP_EXTEND_SETTLE_MS)),
+        switchMap(() => timer(VOTE_NEXT_STEP_EXTEND_SETTLE_MS).pipe(switchMap(() => summaryIdle$.pipe(take(1))))),
         takeUntilDestroyed()
       )
       .subscribe(() => {
