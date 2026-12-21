@@ -59,9 +59,7 @@ export class ProjectGithubRepositoriesComponent {
   protected readonly busy = signal(false);
   private readonly revision = signal(0);
   private readonly staleOrgs = signal<ReadonlyMap<string, number>>(new Map());
-  // Confirmed writes outlive the tab so a tab switch cannot abort them; only the reload is skipped once it is gone.
   private destroyed = false;
-  // The dialog is attached to the document body, so it outlives this tab unless closed here.
   private settingsDialog: DynamicDialogRef | null = null;
   protected readonly switchVersion = this.revision.asReadonly();
   // Rows from before the post-write reload can lack the repository ID EasyCLA just created.
@@ -269,23 +267,19 @@ export class ProjectGithubRepositoriesComponent {
     });
   }
 
-  // The settings dialog closes with this tab, so the save runs on its own subscription and reports here if the tab has gone.
   private saveSettings(organizationName: string, config: ProjectGithubOrganizationConfig): Observable<void> {
     const result = new ReplaySubject<void>(1);
-    this.projectEasycla
-      .updateGithubOrganizationConfig(this.projectUid(), this.claGroupId(), organizationName, config)
-      .pipe(take(1))
-      .subscribe({
-        next: () => {
-          if (this.destroyed) this.messageService.add({ severity: 'success', summary: this.copy.settingsTitle, detail: this.copy.saved });
-          result.next();
-          result.complete();
-        },
-        error: (failure: unknown) => {
-          if (this.destroyed) this.messageService.add({ severity: 'error', summary: this.copy.settingsTitle, detail: this.copy.saveFailed });
-          result.error(failure);
-        },
-      });
+    this.projectEasycla.updateGithubOrganizationConfig(this.projectUid(), this.claGroupId(), organizationName, config).subscribe({
+      next: () => {
+        if (this.destroyed) this.messageService.add({ severity: 'success', summary: this.copy.settingsTitle, detail: this.copy.saved });
+        result.next();
+        result.complete();
+      },
+      error: (failure: unknown) => {
+        if (this.destroyed) this.messageService.add({ severity: 'error', summary: this.copy.settingsTitle, detail: this.copy.saveFailed });
+        result.error(failure);
+      },
+    });
     return result.asObservable();
   }
 

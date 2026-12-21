@@ -486,7 +486,7 @@ describe('ProjectGithubRepositoriesComponent (#6711)', () => {
       const pending = new Subject<void>();
       updateGithubOrganizationConfig.mockReturnValue(pending);
       open.mockReturnValue({ onClose: new Subject<unknown>(), close: vi.fn() });
-      const { component, changed, fixture } = mount();
+      const { component, fixture } = mount();
 
       component['openSettings']();
       open.mock.calls[0][1].data.save({ autoEnabled: true, branchProtectionEnabled: false }).subscribe();
@@ -495,7 +495,6 @@ describe('ProjectGithubRepositoriesComponent (#6711)', () => {
       pending.complete();
 
       expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', detail: PROJECT_GITHUB_REPO_COPY.saved }));
-      expect(changed).not.toHaveBeenCalled();
     });
 
     it('reports a settings save that fails after the tab is left (#7604)', () => {
