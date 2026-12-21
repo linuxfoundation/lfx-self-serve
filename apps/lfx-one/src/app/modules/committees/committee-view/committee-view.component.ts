@@ -961,7 +961,7 @@ export class CommitteeViewComponent {
     });
   }
 
-  public openEditCharter(): void {
+  public openEditCharter(): DynamicDialogRef | null {
     const ref = this.dialogService.open(CharterDialogComponent, {
       header: this.committee()?.charter?.url ? 'Edit Charter' : 'Add Charter',
       width: '560px',
@@ -975,6 +975,7 @@ export class CommitteeViewComponent {
         this.saveCharter(newUrl);
       }
     });
+    return ref;
   }
 
   public saveCharter(url: string): void {
