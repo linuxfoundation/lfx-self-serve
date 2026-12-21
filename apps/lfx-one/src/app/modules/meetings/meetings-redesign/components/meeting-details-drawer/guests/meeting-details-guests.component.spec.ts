@@ -466,6 +466,27 @@ describe('MeetingDetailsGuestsComponent', () => {
     expect(query('meeting-details-guests-toolbar-fade')).toBeNull();
   });
 
+  it("counts the header and the page's tabs padding in the toolbar's stuck position", async () => {
+    const margins: (string | undefined)[] = [];
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        public observe = vi.fn();
+        public disconnect = vi.fn();
+        public constructor(_callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+          margins.push(options?.rootMargin);
+        }
+      }
+    );
+    fixture = TestBed.createComponent(MeetingDetailsGuestsComponent);
+    fixture.nativeElement.style.setProperty('--md-head', '72px');
+    fixture.nativeElement.style.setProperty('--md-tabs-pad', '12px');
+    await fixture.whenStable();
+
+    // 72px header, 12px padding, 42px tabs and an 8px gap.
+    expect(margins).toContain('-134px 0px 0px 0px');
+  });
+
   it('drops an RSVP filter once the meeting ends', async () => {
     state.set('live');
     await render();

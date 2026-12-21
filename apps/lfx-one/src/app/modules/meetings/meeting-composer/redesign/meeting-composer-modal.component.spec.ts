@@ -726,5 +726,9 @@ describe('MeetingComposerModalComponent (through the host, meetings-redesign on)
     formService.form().get('meeting_type')?.setValue('Board');
     await flush();
     expect(query('feature-note-show_meeting_attendees')).not.toBeNull();
+    // Locked: a click on the row, which is the switch's label, leaves it off.
+    query('toggle-show_meeting_attendees')?.querySelector<HTMLElement>('label')?.click();
+    await flush();
+    expect(formService.form().get('show_meeting_attendees')?.value).toBe(false);
   });
 });
