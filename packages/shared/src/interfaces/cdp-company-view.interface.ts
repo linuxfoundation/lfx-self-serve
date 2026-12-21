@@ -21,9 +21,9 @@ export interface CdpCompanyShellView {
 }
 
 /** What one CDP section page renders. */
-export type CdpCompanySectionViewState = 'loading' | 'ready' | 'empty' | 'off-by-design' | 'could-not-verify' | 'could-not-load';
+export type CdpCompanySectionViewState = 'loading' | 'ready' | 'off-by-design' | 'could-not-verify' | 'could-not-load';
 
-/** One CDP section read as a page renders it: the payload only when `ready` or `empty`. */
+/** One CDP section read as a page renders it: the payload only when `ready`. */
 export interface CdpCompanySectionResult<K extends CdpDataSectionKey> {
   state: CdpCompanySectionViewState;
   data: CdpCompanySectionPayloads[K] | null;

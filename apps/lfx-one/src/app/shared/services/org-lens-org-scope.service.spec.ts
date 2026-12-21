@@ -166,7 +166,7 @@ describe('OrgLensOrgScopeService', () => {
 
     const cdp = TestBed.inject(CdpCompanyContextService);
     cdp.enter(cdpId);
-    cdp.settle(cdpId, { state: 'ok', company: { cdpId, name: 'Acme Motors', lastActiveMonth: '2026-11' }, sections: [] });
+    cdp.settle(cdpId, { state: 'ok', company: { cdpId, name: 'Acme Motors', lastActiveMonth: '2026-11', creditEligible: true }, sections: [] });
     await flush();
 
     http.expectNone(() => true);

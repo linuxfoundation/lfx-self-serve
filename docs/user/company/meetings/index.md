@@ -4,7 +4,7 @@ description: How to read the Company lens Meetings page — how many of the comp
 audience: [all]
 product_area: Company
 tags: [company, org, org-lens, meetings, attendance, influence, ecosystem-influence, time-range]
-last_updated: 2026-12-08
+last_updated: 2026-12-18
 intercom_collection: Company
 ---
 
@@ -106,6 +106,18 @@ Each section loads on its own, so one section can be empty or fail while the oth
 | **Access could not be verified**                                                    | Your access to the company could not be checked. Your permissions did not change | Select **Retry**                                                                     |
 
 **Reset filters** shows only when the time range is not the default.
+
+## What does Meetings show for a CDP company?
+
+LF staff can open the Meetings page of a [CDP company](../cdp-companies/), a company seen in open source activity that has no company account, at `/company/<CDP id>/meetings`. It is the same page, with a few differences:
+
+- The page says its figures are estimates: meeting attendance is credited to the company from its people's affiliations, not from company-verified data. The cards say **People Active** instead of **Employees Active**.
+- **Rank among companies** reads **Not available** on every row, because no group of comparable companies is measured for a company like this.
+- In an expanded row, **Event Sponsorships** reads **Not available**, because sponsorships come from company accounts. The other shares cover the measures that are measured, and the page says so.
+- A project's name is plain text: there is no **Projects** link, because a company like this has no project pages.
+- The page names no person.
+
+A company that is listed only because of its recent activity has no meeting attendance credited to it at all. Its **Meetings** page says **Not available**, with the reason, instead of **No meetings in this period**, because there is nothing to count, not even zero.
 
 ## Related sections
 

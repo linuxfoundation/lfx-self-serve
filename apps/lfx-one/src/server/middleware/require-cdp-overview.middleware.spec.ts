@@ -22,6 +22,10 @@ vi.mock('../services/cdp-company.service', () => ({
 
 import {
   cdpEventsByParam,
+  cdpGroupsByOrgUidParam,
+  cdpMeetingsInfluenceByOrgUidParam,
+  cdpMeetingsKpiByOrgUidParam,
+  cdpMeetingsSpendByOrgUidParam,
   cdpOverviewByAccountIdParam,
   cdpOverviewByOrgUidParam,
   cdpOverviewCompanyOf,
@@ -279,6 +283,25 @@ describe('the Events and Training page key resolvers', () => {
     expect(handler).toHaveBeenCalledTimes(1);
     expect(logView).toHaveBeenCalledWith(expect.anything(), res, CDP_ID, 'events');
   });
+
+  it.each([
+    ['kpi', cdpMeetingsKpiByOrgUidParam, 'meetings'],
+    ['spend', cdpMeetingsSpendByOrgUidParam, 'meetings'],
+    ['influence', cdpMeetingsInfluenceByOrgUidParam, 'meetings'],
+    ['groups', cdpGroupsByOrgUidParam, 'groups'],
+  ] as const)(
+    'answers a CDP id on the %s read, logged as a %s view, and passes the company on with its credit eligibility',
+    async (_read, resolver, section) => {
+      getOverviewCompany.mockResolvedValue({ ok: true, value: { cdpId: CDP_ID, name: 'Acme', creditEligible: false }, outcome: 'ok' });
+      const handler = vi.fn();
+      const res = buildRes();
+      await resolver(handler)({ params: { orgUid: CDP_ID }, query: {} } as unknown as Request, res, vi.fn() as unknown as NextFunction);
+
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(logView).toHaveBeenCalledWith(expect.anything(), res, CDP_ID, section);
+      expect(cdpOverviewCompanyOf(res)).toEqual({ cdpId: CDP_ID, name: 'Acme', creditEligible: false });
+    }
+  );
 
   it('leaves an account id to the account Events reads, untouched', async () => {
     const handler = vi.fn();

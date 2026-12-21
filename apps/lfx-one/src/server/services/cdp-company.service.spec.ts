@@ -73,6 +73,7 @@ describe('CdpCompanyService small groups (1 contributor) open like any listed co
       isSearchable: false,
       isSmallGroup: true,
       hasActivity730d: true,
+      creditEligible: true,
     },
   };
 
@@ -91,7 +92,7 @@ describe('CdpCompanyService small groups (1 contributor) open like any listed co
   it('admits a published small group to the Overview', async () => {
     const result = await service.getOverviewCompany(req, CDP_ID);
 
-    expect(result).toEqual({ ok: true, value: { cdpId: CDP_ID, name: 'Solo Co' }, outcome: 'ok' });
+    expect(result).toEqual({ ok: true, value: { cdpId: CDP_ID, name: 'Solo Co', creditEligible: true }, outcome: 'ok' });
   });
 
   it('links a small group while the warehouse publishes it', async () => {
@@ -135,11 +136,70 @@ describe('CdpCompanyService small groups (1 contributor) open like any listed co
     await service.getPage(req, CDP_ID);
 
     const accept = withCache.mock.calls[0][3] as (value: unknown) => boolean;
-    const current = { kind: 'profile', profile: { name: 'Solo Co', isSearchable: false, isSmallGroup: true } };
+    const current = { kind: 'profile', profile: { name: 'Solo Co', isSearchable: false, isSmallGroup: true, creditEligible: false } };
     const oldShape = { kind: 'profile', profile: { name: 'Solo Co', isSearchable: false } };
+    const beforeCreditEligibility = { kind: 'profile', profile: { name: 'Solo Co', isSearchable: false, isSmallGroup: true } };
 
     expect(accept(current)).toBe(true);
     expect(accept(oldShape)).toBe(false);
+    // Served as "not eligible", an entry cached before the flag existed would hide Meetings and Groups from an eligible company.
+    expect(accept(beforeCreditEligibility)).toBe(false);
+  });
+
+  it('reads the profile under a cache key that no entry cached before the credit flag can answer', async () => {
+    await service.getPage(req, CDP_ID);
+
+    expect(withCache.mock.calls[0][0]).toBe(`${CDP_ID}:profile:v2`);
+  });
+});
+
+describe('CdpCompanyService credit eligibility', () => {
+  const service = new CdpCompanyService();
+  const profileRow = {
+    NAME: 'Acme',
+    LOGO_URL: null,
+    TOP_PROJECT_SLUG: null,
+    TOP_PROJECT_NAME: null,
+    LAST_ACTIVE_MONTH: '2026-11-01',
+    IS_SEARCHABLE: true,
+    IS_SMALL_GROUP: false,
+    IS_ADDRESSABLE: true,
+    HAS_ACTIVITY_730D: true,
+  };
+
+  beforeEach(() => {
+    withCache.mockReset();
+    execute.mockReset();
+    // Run the cache fetcher, so the real profile read and mapping are exercised.
+    withCache.mockImplementation(async (_key: string, _ttl: number, fetcher: () => Promise<unknown>) => fetcher());
+  });
+
+  it.each([
+    ['a company the credit layer can credit', true, true],
+    ['a company admitted only by the activity lane', false, false],
+    ['a build without the column, which answers NULL', null, false],
+  ])('answers %s with creditEligible %s', async (_label, flag, expected) => {
+    execute.mockResolvedValue({ rows: [{ ...profileRow, IS_CREDIT_ELIGIBLE: flag }] });
+
+    const result = await service.getOverviewCompany(req, CDP_ID);
+
+    expect(result).toMatchObject({ ok: true, value: { creditEligible: expected } });
+  });
+
+  it('reads the flag out of the row itself, so a build without the column still loads the profile', async () => {
+    execute.mockResolvedValue({ rows: [{ ...profileRow, IS_CREDIT_ELIGIBLE: null }] });
+
+    await service.getOverviewCompany(req, CDP_ID);
+
+    expect(execute.mock.calls[0][0]).toContain("GET(OBJECT_CONSTRUCT_KEEP_NULL(*), 'IS_CREDIT_ELIGIBLE')");
+  });
+
+  it('carries the flag to the page the browser decides Meetings and Groups from', async () => {
+    execute.mockResolvedValue({ rows: [{ ...profileRow, IS_CREDIT_ELIGIBLE: false }] });
+
+    const result = await service.getPage(req, CDP_ID);
+
+    expect(result.ok && 'company' in result.value ? result.value.company.creditEligible : null).toBe(false);
   });
 });
 
@@ -171,7 +231,7 @@ describe('CdpCompanyService.getOverviewCompany', () => {
   });
 });
 
-describe('CdpCompanyService Meetings and Groups', () => {
+describe('CdpCompanyService page sections', () => {
   const service = new CdpCompanyService();
   const searchable = {
     kind: 'profile',
@@ -184,25 +244,13 @@ describe('CdpCompanyService Meetings and Groups', () => {
       isSearchable: true,
       isSmallGroup: false,
       hasActivity730d: true,
+      creditEligible: true,
     },
-  };
-  const rowsByKey: Record<string, unknown> = {
-    [`${CDP_ID}:profile`]: searchable,
-    [`${CDP_ID}:meetings`]: [{ PROJECT_NAME: 'Proj', MEETING_TYPE: 'TSC', ATTENDANCE: 12 }],
-    [`${CDP_ID}:groups`]: [{ COMMITTEE_NAME: 'TSC', PROJECT_NAME: 'Proj', ACTIVE_SEATS: 5 }],
   };
 
   beforeEach(() => {
     withCache.mockReset();
-    withCache.mockImplementation(async (key: string) => rowsByKey[key]);
-  });
-
-  it('serves the rows', async () => {
-    const meetings = await service.getSection(req, CDP_ID, 'meetings');
-    const groups = await service.getSection(req, CDP_ID, 'groups');
-
-    expect(meetings).toMatchObject({ ok: true, value: { rows: [{ projectName: 'Proj', meetingType: 'TSC', attendance: 12 }] } });
-    expect(groups).toMatchObject({ ok: true, value: { rows: [{ committeeName: 'TSC', projectName: 'Proj', activeSeats: 5 }] } });
+    withCache.mockResolvedValue(searchable);
   });
 
   it('lists every CDP section on, with no environment setting', async () => {

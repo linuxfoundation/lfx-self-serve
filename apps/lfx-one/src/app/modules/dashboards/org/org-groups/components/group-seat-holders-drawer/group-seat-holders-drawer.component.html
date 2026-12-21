@@ -42,14 +42,16 @@
             {{ displayedCount() }} {{ displayedCount() === 1 ? 'seat holder' : 'seat holders' }}
           }
         </p>
-        <a
-          [routerLink]="['/groups', committeeUid()]"
-          class="w-fit text-xs font-medium text-blue-600 transition-colors hover:text-blue-700 hover:underline"
-          [attr.aria-label]="'View group page for ' + groupName()"
-          data-testid="group-seat-holders-drawer-view-group-link">
-          View group page
-          <i class="fa-light fa-arrow-up-right-from-square ml-0.5 text-[10px]" aria-hidden="true"></i>
-        </a>
+        @if (!isCdp()) {
+          <a
+            [routerLink]="['/groups', committeeUid()]"
+            class="w-fit text-xs font-medium text-blue-600 transition-colors hover:text-blue-700 hover:underline"
+            [attr.aria-label]="'View group page for ' + groupName()"
+            data-testid="group-seat-holders-drawer-view-group-link">
+            View group page
+            <i class="fa-light fa-arrow-up-right-from-square ml-0.5 text-[10px]" aria-hidden="true"></i>
+          </a>
+        }
       </div>
     </div>
   </ng-template>
@@ -81,9 +83,19 @@
     } @else if (seatHolderVms().length === 0) {
       <div class="flex flex-col items-center justify-center py-16 text-center" data-testid="group-seat-holders-drawer-empty">
         <i class="fa-light fa-users text-3xl text-gray-300 mb-3" aria-hidden="true"></i>
-        <p class="text-sm text-gray-500">No seat holders found for this group.</p>
+        @if (isCdp()) {
+          <!-- The group's seat count comes from the warehouse's credited seats, which can include holders this list cannot name: not a zero. -->
+          <p class="text-sm text-gray-500">No seat holders can be listed for this group.</p>
+        } @else {
+          <p class="text-sm text-gray-500">No seat holders found for this group.</p>
+        }
       </div>
     } @else {
+      @if (isCdp()) {
+        <p class="text-xs text-gray-500" data-testid="group-seat-holders-drawer-cdp-note">
+          This list can show fewer people than the group's seat count: seats whose holder is not identified are not listed.
+        </p>
+      }
       <ul class="flex flex-col divide-y divide-gray-100" data-testid="group-seat-holders-list">
         @for (assignment of seatHolderVms(); track assignment.seatId) {
           <li class="flex items-center gap-3 py-3" [attr.data-testid]="'group-seat-holder-' + assignment.seatId">

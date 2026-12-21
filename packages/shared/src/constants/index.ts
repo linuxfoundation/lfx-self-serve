@@ -116,6 +116,7 @@ export * from './org-people-committee-members.constants';
 export * from './org-events.constants';
 export * from './org-events-filters.constants';
 export * from './org-events-ui.constants';
+export * from './org-groups.constants';
 export * from './individual-enrollment-catalog';
 export * from './newsletter.constants';
 export * from './newsletter-member-benefit.constants';

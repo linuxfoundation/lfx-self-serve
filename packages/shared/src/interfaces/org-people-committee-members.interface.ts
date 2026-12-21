@@ -37,6 +37,11 @@ export interface CommitteeMemberAssignment {
   memberUid: string;
   /** The seat's committee — required for the reassign body. */
   committeeUid: string;
+  /**
+   * The committee's warehouse id (a Salesforce id), set only on a CDP company's seats (lfx-self-serve#2092). The Groups
+   * page keys a CDP company's groups by it, because `committeeUid` there is the v2 uid when the warehouse has one.
+   */
+  committeeSfid?: string;
   committeeName: string;
   /** Guaranteed NOT to equal "Board" (case-insensitive) — the BFF excludes Board seats from this tab. */
   committeeCategory: string;

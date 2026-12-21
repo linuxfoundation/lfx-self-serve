@@ -6,7 +6,15 @@ import { Component, computed, inject, PLATFORM_ID, signal, Signal } from '@angul
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup } from '@angular/forms';
-import { BEHAVIORAL_CLASS_CONFIG, COMMITTEE_LABEL } from '@lfx-one/shared/constants';
+import {
+  BEHAVIORAL_CLASS_CONFIG,
+  CDP_COMPANY_ENGAGEMENT_ESTIMATE_NOTE,
+  CDP_COMPANY_ENGAGEMENT_NOT_MEASURED_REASON,
+  COMMITTEE_LABEL,
+  ORG_ENGAGEMENT_NOT_AVAILABLE_LABEL,
+  ORG_GROUPS_CDP_PAGE_DESCRIPTION,
+  ORG_GROUPS_PAGE_DESCRIPTION,
+} from '@lfx-one/shared/constants';
 import type {
   BehavioralClassDisplayConfig,
   GroupBehavioralClass,
@@ -33,13 +41,17 @@ import { AccountContextService } from '@services/account-context.service';
 import { OrgLensEmptyStateService } from '@services/org-lens-empty-state.service';
 import { OrgLensGroupsService } from '@services/org-lens-groups.service';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
+import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
 import { PersonDetailDrawerService } from '@services/person-detail-drawer.service';
 
 import { GroupSeatHoldersDrawerComponent } from './components/group-seat-holders-drawer/group-seat-holders-drawer.component';
 
-/** Group view-model plus its foundation membership-page router commands (`null` when the group carries no project_slug). */
-type OrgLensGroupRow = OrgLensGroupVm & { membershipLink: string[] | null };
+/**
+ * Group view-model plus its router commands: the group's own page and its foundation's membership page (`null` when the
+ * group carries no project_slug). A CDP company's groups have neither page to open, so its rows carry no link.
+ */
+type OrgLensGroupRow = OrgLensGroupVm & { membershipLink: string[] | null; groupLink: string[] | null };
 
 @Component({
   selector: 'lfx-org-groups',
@@ -62,6 +74,8 @@ type OrgLensGroupRow = OrgLensGroupVm & { membershipLink: string[] | null };
 })
 export class OrgGroupsComponent {
   private readonly accountContext = inject(AccountContextService);
+  // The company on screen: the selected account, or a CDP company (`/company/{CDP id}/groups`, lfx-self-serve#6615).
+  private readonly lensCompany = inject(OrgOverviewCompanyService);
   private readonly orgLens = inject(OrgLensNavigationService);
   private readonly orgRoleGrantsService = inject(OrgRoleGrantsService);
   private readonly groupsService = inject(OrgLensGroupsService);
@@ -72,6 +86,9 @@ export class OrgGroupsComponent {
   protected readonly emptyState = inject(OrgLensEmptyStateService);
 
   protected readonly committeeLabel = COMMITTEE_LABEL;
+  protected readonly notAvailableLabel = ORG_ENGAGEMENT_NOT_AVAILABLE_LABEL;
+  protected readonly notMeasuredReason = CDP_COMPANY_ENGAGEMENT_NOT_MEASURED_REASON;
+  protected readonly estimateNote = CDP_COMPANY_ENGAGEMENT_ESTIMATE_NOTE;
   protected readonly behavioralClassConfig = BEHAVIORAL_CLASS_CONFIG;
   // Hoisted so the template never calls .toLowerCase() on every change-detection pass (frontend-checklist §4).
   protected readonly committeeLabelPluralLower = COMMITTEE_LABEL.plural.toLowerCase();
@@ -84,8 +101,21 @@ export class OrgGroupsComponent {
     type: new FormControl<GroupBehavioralClass | ''>(this.initTypeFromUrl(), { nonNullable: true }),
   });
 
-  protected readonly companyName = computed(() => this.accountContext.selectedAccount().accountName);
-  protected readonly orgUid = computed(() => this.accountContext.selectedAccount().uid ?? '');
+  protected readonly companyName = computed(() => this.lensCompany.company().name);
+  protected readonly orgUid = computed(() => this.lensCompany.company().lensKey);
+  /**
+   * A CDP company: LF staff only, one company with no role grants, so no account page state applies to it; the CDP shell
+   * decides its page. Its groups are estimates credited from its people's affiliations.
+   */
+  protected readonly isCdp = this.lensCompany.isCdp;
+  /** False only for a CDP company the credit layer never credits records to: its group figures do not exist, not even as zero. */
+  protected readonly engagementMeasured = computed(() => this.lensCompany.company().engagementMeasured);
+  protected readonly description = computed(() => (this.isCdp() ? ORG_GROUPS_CDP_PAGE_DESCRIPTION : ORG_GROUPS_PAGE_DESCRIPTION));
+  protected readonly emptySubtitle = computed(() =>
+    this.isCdp()
+      ? `No ${this.committeeLabelPluralLower} with a seat held by this company's people were found.`
+      : `Your company's employees are not listed as members of any ${this.committeeLabelPluralLower}.`
+  );
 
   // Total Groups + Total Seats — the two fixed tiles in the template that visibleClassTiles()
   // doesn't cover. Keep in sync with the stat-strip markup.
@@ -118,17 +148,17 @@ export class OrgGroupsComponent {
 
   // ── Auth / access guards (mirrors org-meetings pattern) ───────────────────
   // Spec 053 — the page-level state replacing the page, or null when the page renders (FR-016).
-  protected readonly pageState = this.emptyState.pageState;
-  protected readonly hasPageState = this.emptyState.hasPageState;
+  protected readonly pageState = computed(() => (this.isCdp() ? null : this.emptyState.pageState()));
+  protected readonly hasPageState = computed(() => this.pageState() !== null);
   protected readonly correlationId = this.orgRoleGrantsService.correlationId;
 
-  protected readonly loaded: Signal<boolean> = computed(() => this.hasPageState() || this.emptyState.pageReady());
+  protected readonly loaded: Signal<boolean> = computed(() => this.isCdp() || this.hasPageState() || this.emptyState.pageReady());
   // The header names the organization only once the content renders, never beside a page-level state (#2961).
-  protected readonly contentVisible = computed(() => this.emptyState.pageReady() && !this.hasPageState());
+  protected readonly contentVisible = computed(() => (this.isCdp() || this.emptyState.pageReady()) && !this.hasPageState());
 
   // Committee-service B2B endpoints are scoped by org uid, not the Snowflake accountId — mirrors
   // org-people/committee-members. Gate and fetch key both use uid.
-  protected readonly hasCompany: Signal<boolean> = computed(() => !!this.accountContext.selectedAccount().uid);
+  protected readonly hasCompany: Signal<boolean> = computed(() => !!this.orgUid());
 
   // ── Data ──────────────────────────────────────────────────────────────────
   protected readonly fetchError = signal(false);
@@ -145,7 +175,7 @@ export class OrgGroupsComponent {
   protected readonly showRoster: Signal<boolean> = computed(() => !this.groupsLoading() && this.groups().length > 0);
 
   // Shared with the constructor's org-switch filter reset below — mirrors committee-members' orgUid$.
-  private readonly orgUid$ = toObservable(computed(() => this.accountContext.selectedAccount().uid)).pipe(
+  private readonly orgUid$ = toObservable(this.orgUid).pipe(
     filter((id): id is string => !!id),
     distinctUntilChanged()
   );
@@ -223,12 +253,13 @@ export class OrgGroupsComponent {
     if (!rows.length) {
       return;
     }
-    const header = [this.committeeLabel.singular, 'Foundation', 'Type', 'Our Seats', `${this.committeeLabel.singular} UID`];
+    // A CDP company's group is identified by its Salesforce committee id, not by a v2 uid.
+    const header = [this.committeeLabel.singular, 'Foundation', 'Type', 'Our Seats', `${this.committeeLabel.singular} ${this.isCdp() ? 'ID' : 'UID'}`];
     const body = rows.map((g) => [g.name, g.projectLabel, BEHAVIORAL_CLASS_CONFIG[g.cls].label, g.org_seat_count, g.uid]);
     // The same `/org/{segment}/…` segment the page's own address uses (slug, else SFID). Null when the
     // selection carries neither a usable slug nor an SFID (placeholder, or a uid that isn't SFID-shaped);
     // it then falls back rather than producing "org-lens-groups--<date>.csv".
-    const segment = this.accountContext.selectedUrlSegment() ?? 'org';
+    const segment = (this.isCdp() ? this.lensCompany.company().key : this.accountContext.selectedUrlSegment()) || 'org';
     downloadCsv(`org-lens-groups-${segment}-${localDateStamp()}.csv`, [header, ...body]);
   }
 
@@ -246,6 +277,8 @@ export class OrgGroupsComponent {
 
     return toSignal(
       this.orgUid$.pipe(
+        // A company with no group figures at all is never read: the warehouse holds none to answer with.
+        filter(() => this.engagementMeasured()),
         tap(() => {
           this.groupsLoadingState.set(true);
           this.fetchError.set(false);
@@ -276,9 +309,10 @@ export class OrgGroupsComponent {
         // See org-groups.component.html for why this links to /org/memberships, not /org/projects.
         const projectAriaLabel = projectLabel ? `View ${projectLabel} membership details` : '';
         // Hoisted from the template: a method call there allocates a new command array per row on every change-detection pass (frontend-checklist §4).
-        const membershipLink = g.project_slug ? this.orgLens.orgLensLink('memberships', g.project_slug) : null;
+        const membershipLink = g.project_slug && !this.isCdp() ? this.orgLens.orgLensLink('memberships', g.project_slug) : null;
+        const groupLink = this.isCdp() ? null : ['/groups', g.uid];
         const seatHoldersTriggerAriaLabel = `View ${g.org_seat_count} seat holder${g.org_seat_count === 1 ? '' : 's'} for ${g.name}`;
-        return { ...g, cls, projectLabel, ariaLabel, projectAriaLabel, membershipLink, seatHoldersTriggerAriaLabel };
+        return { ...g, cls, projectLabel, ariaLabel, projectAriaLabel, membershipLink, groupLink, seatHoldersTriggerAriaLabel };
       })
     );
   }

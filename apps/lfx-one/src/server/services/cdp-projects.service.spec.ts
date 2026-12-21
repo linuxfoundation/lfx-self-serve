@@ -35,7 +35,7 @@ import type { Request } from 'express';
 
 const req = {} as Request;
 const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
-const COMPANY = { cdpId: CDP_ID, name: 'Acme' };
+const COMPANY = { cdpId: CDP_ID, name: 'Acme', creditEligible: true };
 
 /** Every key the CDP Projects response may carry on the wire: exactly the account `OrgLensProjectsResponse` fields. */
 const ALLOWED = {

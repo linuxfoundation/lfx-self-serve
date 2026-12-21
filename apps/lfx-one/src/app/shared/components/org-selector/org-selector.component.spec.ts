@@ -191,7 +191,7 @@ describe('OrgSelectorComponent.selectItem', () => {
 
       context.settle(cdpId, {
         state: 'ok',
-        company: { cdpId, name: 'Example Labs', lastActiveMonth: '2026-10' },
+        company: { cdpId, name: 'Example Labs', lastActiveMonth: '2026-10', creditEligible: true },
         sections: [],
       });
       fixture.detectChanges();

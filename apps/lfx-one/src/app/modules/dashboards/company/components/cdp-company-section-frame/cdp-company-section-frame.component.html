@@ -9,7 +9,7 @@
     [descriptionTestId]="testIdPrefix() + '-subtitle'" />
 
   @if (emptyState(); as stateName) {
-    <lfx-org-lens-empty-state [state]="stateName" [testId]="testIdPrefix()" [values]="emptyStateValues()" (retry)="retry.emit()" />
+    <lfx-org-lens-empty-state [state]="stateName" [testId]="testIdPrefix()" (retry)="retry.emit()" />
   } @else if (state() === 'loading') {
     <div class="flex flex-col gap-4" [attr.data-testid]="testIdPrefix() + '-loading'">
       <p-skeleton height="5rem" />

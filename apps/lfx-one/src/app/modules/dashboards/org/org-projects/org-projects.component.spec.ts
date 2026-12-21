@@ -1210,7 +1210,7 @@ describe('OrgProjectsComponent — CDP company', () => {
     await router.navigateByUrl(url);
     const cdpContext = TestBed.inject(CdpCompanyContextService);
     cdpContext.enter(CDP_ID);
-    cdpContext.settle(CDP_ID, { state: 'ok', company: { cdpId: CDP_ID, name: 'Solo Co', lastActiveMonth: '2026-11' }, sections: [] });
+    cdpContext.settle(CDP_ID, { state: 'ok', company: { cdpId: CDP_ID, name: 'Solo Co', lastActiveMonth: '2026-11', creditEligible: true }, sections: [] });
     fixture = TestBed.createComponent(component);
     fixture.detectChanges();
     await fixture.whenStable();
