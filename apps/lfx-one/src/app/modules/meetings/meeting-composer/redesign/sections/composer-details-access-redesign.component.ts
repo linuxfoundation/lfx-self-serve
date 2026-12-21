@@ -13,6 +13,7 @@ import {
   PEOPLE_SEARCH_EMPTY_PREFIX,
   PEOPLE_SEARCH_GROUPS_HELP,
   PEOPLE_SEARCH_LF_ACCOUNT_LABEL,
+  PEOPLE_SEARCH_MIN_QUERY_HINT,
   PEOPLE_SEARCH_UNLINKED_MARKER,
 } from '@lfx-one/shared/constants';
 import type { PeopleSearchRow } from '@lfx-one/shared/interfaces';
@@ -69,12 +70,20 @@ export class ComposerDetailsAccessRedesignComponent extends ComposerDetailsAcces
   protected readonly organizerLoading = signal(false);
   protected readonly organizerResults: Signal<PeopleSearchRow[]> = this.initOrganizerResults();
   /**
-   * Shared people-search copy (#7346). The combobox has no add-by-email path, so its empty state is the title and the
-   * no-account note only, and an unlinked row carries the marker without the add-by-email remedy; the placeholder
-   * comes from the parent section.
+   * True while the typed organizer query is under the search pipeline's two-character floor, which the combobox
+   * cannot see: it derives emptiness from the option list alone, so without this the panel would claim no one
+   * matches — and that this says nothing about an LF account — for a search that never left the browser (#7346).
    */
-  protected readonly organizerEmptyText = PEOPLE_SEARCH_EMPTY_PREFIX;
-  protected readonly organizerEmptyHint = PEOPLE_SEARCH_EMPTY_NO_ACCOUNT_NOTE;
+  protected readonly organizerTooShort: Signal<boolean> = computed(() => this.organizerQuery().trim().length < 2);
+  /**
+   * Shared people-search copy (#7346). Below the floor the panel asks for more characters instead. Above it, the
+   * combobox has no add-by-email path, so its empty state is the title and the no-account note only, and an
+   * unlinked row carries the marker without the add-by-email remedy; the placeholder comes from the parent section.
+   */
+  protected readonly organizerEmptyText: Signal<string> = computed(() =>
+    this.organizerTooShort() ? PEOPLE_SEARCH_MIN_QUERY_HINT : PEOPLE_SEARCH_EMPTY_PREFIX
+  );
+  protected readonly organizerEmptyHint: Signal<string> = computed(() => (this.organizerTooShort() ? '' : PEOPLE_SEARCH_EMPTY_NO_ACCOUNT_NOTE));
   protected readonly lfAccountLabel = PEOPLE_SEARCH_LF_ACCOUNT_LABEL;
   protected readonly unlinkedNote = PEOPLE_SEARCH_UNLINKED_MARKER;
 

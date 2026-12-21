@@ -24,6 +24,7 @@ import {
   PEOPLE_SEARCH_EMPTY_INVITE_BY_EMAIL,
   PEOPLE_SEARCH_EMPTY_NO_ACCOUNT_NOTE,
   PEOPLE_SEARCH_GROUPS_HELP,
+  PEOPLE_SEARCH_LF_ACCOUNT_LABEL,
   PEOPLE_SEARCH_UNLINKED_INVITE_NOTE,
   PEOPLE_SEARCH_UNLINKED_NOTE,
 } from '@lfx-one/shared/constants';
@@ -280,6 +281,7 @@ export class AddMemberDialogComponent {
   );
   /** Shared people-search copy for the helper, the unlinked-row note and the no-results state (#7346). */
   protected readonly groupsHelp = PEOPLE_SEARCH_GROUPS_HELP;
+  protected readonly lfAccountLabel = PEOPLE_SEARCH_LF_ACCOUNT_LABEL;
   protected readonly lookupHelp = ADD_MEMBER_SEARCH_LOOKUP_HELP;
   /** The unlinked-row remedy names the path this dialog offers, like the no-results line below. */
   protected readonly unlinkedNote: Signal<string> = computed(() => (this.isDirectAdd() ? PEOPLE_SEARCH_UNLINKED_NOTE : PEOPLE_SEARCH_UNLINKED_INVITE_NOTE));

@@ -6,9 +6,10 @@
     <lfx-ui-combobox
       label="Project"
       placeholder="Search projects"
-      emptyText="No projects match"
+      [emptyText]="emptyText()"
       [emptyHint]="emptyHint()"
       [maskEmpty]="maskEmpty()"
+      [echoQueryInEmpty]="echoQueryInEmpty()"
       [ariaLabel]="ariaLabel()"
       [hint]="hint()"
       [error]="error()"

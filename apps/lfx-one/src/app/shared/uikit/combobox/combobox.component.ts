@@ -31,6 +31,9 @@ import { UiOptionHost } from '../select/option-host';
 import { UiOptionComponent } from '../select/option.component';
 import { revealRowInList } from '../select/reveal-row';
 
+/** Sentence-ending punctuation, optionally followed by a closing quote, at the end of the empty message. */
+const SENTENCE_END = /[.!?…]["”’']?$/;
+
 /**
  * A text field that narrows a list of suggestions as you type, with an optional label, hint and error. The suggestions are the same projected
  * `lfx-ui-option` rows the select uses, optionally grouped with `lfx-ui-option-group` and divided with `lfx-ui-option-separator`:
@@ -91,6 +94,12 @@ export class UiComboboxComponent extends UiOptionHost implements ControlValueAcc
   /** Optional second line under the empty message, such as what to do next. Omitted when blank. */
   public readonly emptyHint = input<string>('');
   /**
+   * Opt out of the quoted echo when `emptyText` is a complete sentence rather than a prefix — for instance a server-backed
+   * picker telling the user to type more characters, where no search ran and quoting the partial term would read as a
+   * result for it (#7346).
+   */
+  public readonly echoQueryInEmpty = input<boolean, unknown>(true, { transform: booleanAttribute });
+  /**
    * Masks the empty message, its hint and the live region from Session Replay. Opt in when the message echoes typed text
    * that can be personal data, such as a person's email in a people search.
    */
@@ -148,9 +157,17 @@ export class UiComboboxComponent extends UiOptionHost implements ControlValueAcc
   protected readonly statusText: Signal<string> = computed(() => {
     if (!this.expanded()) return '';
     if (this.loading()) return 'Searching…';
-    return this.isEmpty() ? [this.emptyMessage(), this.emptyHint()].filter(Boolean).join(' ') : '';
+    if (!this.isEmpty()) return '';
+    const message = this.emptyMessage();
+    const hint = this.emptyHint();
+    if (!message || !hint) return message || hint;
+    // Speech runs two clauses together without a full stop, and a prefix-style `emptyText` ends on the quoted
+    // query instead — so supply the stop here, and never double it on a message that already carries one (#7613).
+    return `${SENTENCE_END.test(message) ? message : `${message}.`} ${hint}`;
   });
-  protected readonly emptyMessage: Signal<string> = computed(() => (this.queryText() ? `${this.emptyText()} “${this.queryText()}”` : this.emptyText()));
+  protected readonly emptyMessage: Signal<string> = computed(() =>
+    this.queryText() && this.echoQueryInEmpty() ? `${this.emptyText()} “${this.queryText()}”` : this.emptyText()
+  );
   protected readonly activeOption: Signal<UiOption | null> = this.initActiveOption();
   protected readonly typedActive: Signal<boolean> = computed(() => {
     const typed = this.typedOption();

@@ -45,6 +45,7 @@ describe('UserSearchComponent', () => {
       readonly?: boolean;
       requireLfAccount?: boolean;
       showManualEntry?: boolean;
+      emptyByEmail?: string;
       showClear?: boolean;
       form?: FormGroup;
       candidates?: readonly UserSearchOption[] | null;
@@ -75,6 +76,9 @@ describe('UserSearchComponent', () => {
     fixture.componentRef.setInput('readonly', overrides.readonly ?? false);
     fixture.componentRef.setInput('requireLfAccount', overrides.requireLfAccount ?? false);
     fixture.componentRef.setInput('showManualEntry', overrides.showManualEntry ?? true);
+    if (overrides.emptyByEmail !== undefined) {
+      fixture.componentRef.setInput('emptyByEmail', overrides.emptyByEmail);
+    }
     fixture.componentRef.setInput('showClear', overrides.showClear ?? false);
     fixture.componentRef.setInput('candidates', overrides.candidates ?? null);
     fixture.componentRef.setInput('dataTestId', 'user-search-test');
@@ -556,6 +560,15 @@ describe('UserSearchComponent', () => {
       const empty = renderRoots(queryAutocomplete().emptyTemplate);
 
       expect(empty.querySelector('[data-testid="user-search-test-empty"]')?.textContent?.trim()).toBe('No one you can see matches “a”');
+    });
+
+    it('takes the invite wording for the by-email line when the consumer overrides it', async () => {
+      await render({ emptyByEmail: 'You can still invite them by their email.' });
+      await typeAndSettle('zed');
+
+      const empty = renderRoots(queryAutocomplete().emptyTemplate);
+
+      expect(empty.querySelector('[data-testid="user-search-test-empty-add"]')?.textContent?.trim()).toBe('You can still invite them by their email.');
     });
 
     it('drops the add-by-email line when manual entry is off', async () => {

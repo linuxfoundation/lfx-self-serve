@@ -81,7 +81,7 @@
         <p class="text-sm text-gray-600" [attr.data-testid]="dataTestId() + '-empty'">{{ emptyTitle() }}</p>
         <p class="text-xs text-gray-500" [attr.data-testid]="dataTestId() + '-empty-note'">{{ emptyNoAccountNote }}</p>
         @if (showManualEntry()) {
-          <p class="text-xs text-gray-500" [attr.data-testid]="dataTestId() + '-empty-add'">{{ emptyAddByEmail }}</p>
+          <p class="text-xs text-gray-500" [attr.data-testid]="dataTestId() + '-empty-add'">{{ emptyByEmail() }}</p>
         }
       }
       <!-- Manual entry offered only once the search has come back empty (manualEntryPlacement="empty") -->

@@ -108,6 +108,12 @@ export class UserSearchComponent {
    */
   public unlinkedNote = input<string>(PEOPLE_SEARCH_UNLINKED_NOTE);
   /**
+   * The no-results line offering the typed address instead. Defaults to the add-by-email wording; a picker whose
+   * only action is an invitation (e.g. the formation invite dialog) passes the invite wording, so the empty state
+   * never names an action the dialog does not have (#7346). Rendered only when `showManualEntry` is set.
+   */
+  public emptyByEmail = input<string>(PEOPLE_SEARCH_EMPTY_ADD_BY_EMAIL);
+  /**
    * Opt-in: keep the dropdown closed until a directory search can actually run.
    * @description Directory search never queries under two characters (see the pipeline below), so without
    * this a one-letter panel can only show the no-results state — and offer manual entry — for a search that never
@@ -161,7 +167,6 @@ export class UserSearchComponent {
   /** Shared people-search copy the item and empty templates render (#7346). */
   protected readonly lfAccountLabel = PEOPLE_SEARCH_LF_ACCOUNT_LABEL;
   protected readonly emptyNoAccountNote = PEOPLE_SEARCH_EMPTY_NO_ACCOUNT_NOTE;
-  protected readonly emptyAddByEmail = PEOPLE_SEARCH_EMPTY_ADD_BY_EMAIL;
   protected readonly minQueryHint = PEOPLE_SEARCH_MIN_QUERY_HINT;
 
   /** The trimmed query the last search ran for, echoed by the shared empty state. */

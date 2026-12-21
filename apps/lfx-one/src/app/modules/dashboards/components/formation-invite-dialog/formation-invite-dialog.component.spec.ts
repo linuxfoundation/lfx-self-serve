@@ -178,6 +178,14 @@ describe('FormationInviteDialogComponent', () => {
     expect((component as unknown as { submitting(): boolean }).submitting()).toBe(false);
   });
 
+  // #7346: this dialog's only action is sending an invitation, so neither by-email line may say "add".
+  it('gives the picker the invite wording for both by-email lines', () => {
+    const picker = fixture.debugElement.query(By.directive(UserSearchComponent)).componentInstance as UserSearchComponent;
+
+    expect(picker.unlinkedNote()).toBe('Not linked to an LF account. Invite them by their account email to link it.');
+    expect(picker.emptyByEmail()).toBe('You can still invite them by their email.');
+  });
+
   // GH-2694: the click on "Enter details manually" blurs the search box first, which discards the
   // typed text — the switch carries it into the field it belongs in instead of making the user retype it.
   it('carries typed search text into the manual fields — an address into Email, anything else into Name', async () => {

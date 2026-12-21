@@ -22,8 +22,10 @@ import {
   FORMATION_INVITE_ROLE_OPTIONS,
   FORMATION_INVITE_SEARCH_HINT,
   FORMATION_INVITE_SEARCH_REQUIRED_MESSAGE,
+  PEOPLE_SEARCH_EMPTY_INVITE_BY_EMAIL,
   PEOPLE_SEARCH_GROUPS_HELP,
   PEOPLE_SEARCH_PLACEHOLDER,
+  PEOPLE_SEARCH_UNLINKED_INVITE_NOTE,
 } from '@lfx-one/shared/constants';
 import type {
   FormationInviteDialogData,
@@ -92,6 +94,11 @@ export class FormationInviteDialogComponent {
   protected readonly searchPlaceholder = PEOPLE_SEARCH_PLACEHOLDER;
   /** Names the index the search covers (#7346): people in groups the user can see. */
   protected readonly groupsHelp = PEOPLE_SEARCH_GROUPS_HELP;
+  /**
+   * This dialog's only action is sending an invitation, so both by-email lines say "invite", not "add" (#7346).
+   */
+  protected readonly unlinkedNote = PEOPLE_SEARCH_UNLINKED_INVITE_NOTE;
+  protected readonly emptyByEmail = PEOPLE_SEARCH_EMPTY_INVITE_BY_EMAIL;
   protected readonly searchHint = FORMATION_INVITE_SEARCH_HINT;
   protected readonly manualEntryLabel = FORMATION_INVITE_MANUAL_ENTRY_LABEL;
   protected readonly backToSearchLabel = FORMATION_INVITE_BACK_TO_SEARCH_LABEL;

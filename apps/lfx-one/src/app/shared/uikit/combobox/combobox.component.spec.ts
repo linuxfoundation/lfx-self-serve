@@ -46,8 +46,10 @@ class ComboboxHostComponent {
   public readonly freeText = input<boolean>(false);
   public readonly serverSearch = input<boolean>(false);
   public readonly loading = input<boolean>(false);
+  public readonly emptyText = input<string>('No projects match');
   public readonly emptyHint = input<string>('');
   public readonly maskEmpty = input<boolean>(false);
+  public readonly echoQueryInEmpty = input<boolean>(true);
   public readonly queries: string[] = [];
   public readonly control = new FormControl<string | null>('envoy');
 }
@@ -332,13 +334,33 @@ describe('UiComboboxComponent', () => {
     expect(activeId()).toBeNull();
   });
 
+  it('leaves the empty message whole when the consumer opts out of the quoted echo', async () => {
+    await set('emptyText', 'Type at least 2 characters to search.');
+    await set('echoQueryInEmpty', false);
+    await type('z');
+
+    expect(empty()?.textContent?.trim()).toBe('Type at least 2 characters to search.');
+  });
+
   it('adds the empty hint under the empty message, and announces both', async () => {
     const hint = (): HTMLElement | null => document.querySelector('[data-testid="ui-combobox-empty-hint"]');
     await set('emptyHint', 'Try a different name.');
     await type('zzz');
 
     expect(hint()?.textContent?.trim()).toBe('Try a different name.');
-    expect((fixture.nativeElement as HTMLElement).querySelector('[role="status"]')?.textContent?.trim()).toBe('No projects match “zzz” Try a different name.');
+    // The message ends on the quoted query, so the announcement supplies the full stop between the two clauses.
+    expect((fixture.nativeElement as HTMLElement).querySelector('[role="status"]')?.textContent?.trim()).toBe('No projects match “zzz”. Try a different name.');
+  });
+
+  it('does not double the full stop when the empty message already ends in one', async () => {
+    await set('emptyText', 'Type at least 2 characters to search.');
+    await set('echoQueryInEmpty', false);
+    await set('emptyHint', 'Try a different name.');
+    await type('z');
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('[role="status"]')?.textContent?.trim()).toBe(
+      'Type at least 2 characters to search. Try a different name.'
+    );
   });
 
   it('masks the empty message, hint and live region from Session Replay when asked', async () => {

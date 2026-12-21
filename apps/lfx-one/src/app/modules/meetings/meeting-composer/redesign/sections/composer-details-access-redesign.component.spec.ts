@@ -190,8 +190,11 @@ describe('ComposerDetailsAccessRedesignComponent', () => {
       const combobox = fixture.debugElement.query(By.directive(UiComboboxComponent)).componentInstance as UiComboboxComponent;
       const search = query('composer-organizer-search')!.querySelector('input') as HTMLInputElement;
       expect(search.placeholder).toBe('Search by name, LF username or email…');
-      expect(combobox.emptyText()).toBe('No one you can see matches');
-      expect(combobox.emptyHint()).toBe("That doesn't mean they have no LF account.");
+      // Under the pipeline's two-character floor no search runs, so the panel asks for more characters
+      // instead of claiming nobody matches.
+      expect(combobox.emptyText()).toBe('Type at least 2 characters to search.');
+      expect(combobox.emptyHint()).toBe('');
+      expect(combobox.echoQueryInEmpty()).toBe(false);
       // The empty message echoes the typed query, which can be an email.
       expect(combobox.maskEmpty()).toBe(true);
       expect(query('composer-organizer-hint')?.textContent?.trim()).toBe(
@@ -204,6 +207,11 @@ describe('ComposerDetailsAccessRedesignComponent', () => {
       vi.advanceTimersByTime(250);
       fixture.detectChanges();
 
+      // At the floor a search does run, so the panel may speak for the directory again.
+      expect(combobox.emptyText()).toBe('No one you can see matches');
+      expect(combobox.emptyHint()).toBe("That doesn't mean they have no LF account.");
+      expect(combobox.echoQueryInEmpty()).toBe(true);
+
       const option = (uid: string, marker: string): string | undefined =>
         document.querySelector(`[data-testid="composer-organizer-option-${marker}-${uid}"]`)?.textContent?.trim();
       expect(option('u-1', 'lf-account')).toBe('LF Account');
@@ -211,6 +219,24 @@ describe('ComposerDetailsAccessRedesignComponent', () => {
       // No add-by-email path here, so the row carries the marker without the remedy.
       expect(option('u-2', 'unlinked')).toBe('Not linked to an LF account.');
       expect(option('u-2', 'lf-account')).toBeUndefined();
+    });
+
+    it('asks for more characters rather than claiming no match for a one-letter query', async () => {
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+      await render();
+      searchUsers.mockReturnValue(of([]));
+
+      const search = query('composer-organizer-search')!.querySelector('input') as HTMLInputElement;
+      search.value = 'j';
+      search.dispatchEvent(new Event('input'));
+      TestBed.tick();
+      vi.advanceTimersByTime(250);
+      fixture.detectChanges();
+
+      expect(searchUsers).not.toHaveBeenCalled();
+      // The whole hint, not a prefix completed with “j”: no search ran for that letter.
+      expect(document.querySelector('[data-testid="ui-combobox-empty"]')?.textContent?.trim()).toBe('Type at least 2 characters to search.');
+      expect(document.querySelector('[data-testid="ui-combobox-empty-hint"]')).toBeNull();
     });
 
     it('stays in the searching state when a new search replaces a pending one', async () => {
