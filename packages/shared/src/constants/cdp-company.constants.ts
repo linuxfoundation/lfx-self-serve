@@ -107,13 +107,13 @@ export const CDP_COMPANY_ENGAGEMENT_NOT_MEASURED_REASON =
   'Meetings and groups are not measured for this company: no records are credited to it, so there is no count to show, not even zero.';
 
 /** The reason every Company Lens section a CDP company cannot offer shows, greyed, in the navigation. */
-export const CDP_COMPANY_OFF_BY_DESIGN_REASON = 'Not available for CDP companies';
+export const CDP_COMPANY_OFF_BY_DESIGN_REASON = 'Not available for non-member companies';
 
 /** Tag on a CDP row in the org selector. */
-export const CDP_COMPANY_SEARCH_TAG = 'CDP';
+export const CDP_COMPANY_SEARCH_TAG = 'Non-member';
 
 /** Note in place of the org selector's CDP group when the CDP search missed its deadline, failed, or its list is too old. */
-export const CDP_COMPANY_SEARCH_UNAVAILABLE_MESSAGE = 'CDP search unavailable';
+export const CDP_COMPANY_SEARCH_UNAVAILABLE_MESSAGE = 'Non-member search unavailable';
 
 /** The org selector's empty B2B list while a CDP group shows below it, scoped so it never contradicts CDP rows. */
 export const CDP_COMPANY_SEARCH_NO_ACCOUNT_MATCH_MESSAGE = 'No companies with a company account found';

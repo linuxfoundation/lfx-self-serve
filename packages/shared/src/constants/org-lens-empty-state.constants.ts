@@ -125,8 +125,8 @@ export const ORG_LENS_EMPTY_STATE_COPY: Record<OrgLensEmptyStateName, OrgLensEmp
   },
   // A Company Lens section a CDP company cannot offer (greyed in the navigation).
   'off-by-design': {
-    headline: 'Not available for CDP companies',
-    reason: 'This section covers companies with a company account. CDP companies are seen only in open source activity, so it does not apply to them.',
+    headline: 'Not available for non-member companies',
+    reason: 'This section covers companies with a company account. Non-member companies are seen only in open source activity, so it does not apply to them.',
     icon: 'fa-light fa-ban',
   },
   // A Company Lens page a CDP company opens whose data exists only for a company account (EasyCLA, ROI Metrics).

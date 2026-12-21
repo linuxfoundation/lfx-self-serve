@@ -19,9 +19,9 @@ tags:
     speakers,
     roll-up,
     company-family,
-    cdp,
+    non-member,
   ]
-last_updated: 2026-12-18
+last_updated: 2026-12-21
 intercom_collection: Company
 ---
 
@@ -72,9 +72,9 @@ When a panel has no one to show, it says **No attendees found for this event.** 
 
 The filters are kept in the page address (`?range=`, `?foundation=`, `?participation=`, `?eventScope=`, `?status=`), left out while they are at their defaults, and carried when you switch between the Upcoming and Past tabs. **Clear filters** returns all of them, and the search and status, to their defaults.
 
-### What does the Events page show for a CDP company?
+### What does the Events page show for a non-member company?
 
-LF staff can open the Events page of a [CDP company](../cdp-companies/), a company seen in open source activity that has no company account, at `/company/<CDP id>/events`. It is the same page, with a few differences:
+LF staff can open the Events page of a [non-member company](../non-member-companies/), a company seen in open source activity that has no company account, at `/company/<company id>/events`. It is the same page, with a few differences:
 
 - It lists the events of the Linux Foundation foundations shown on the company's **Overview**, upcoming ones included, and every event the company's people registered for, attended or spoke at.
 - People are matched to the company by their work email address only, so a count of 0 can still miss someone who registered with another address.
