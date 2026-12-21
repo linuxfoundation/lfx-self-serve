@@ -13,7 +13,7 @@ export const CREATABLE_ARTIFACTS: CreatableArtifactConfig[] = [
     label: 'Meeting',
     description: 'Schedule a one-time or recurring call.',
     icon: 'fa-light fa-calendar',
-    featuredIcon: 'fa-duotone fa-calendar-days',
+    featuredIcon: 'fa-calendar-days',
     createRoute: '/meetings/create',
   },
   {
@@ -21,7 +21,7 @@ export const CREATABLE_ARTIFACTS: CreatableArtifactConfig[] = [
     label: 'Vote',
     description: 'Reach a community decision.',
     icon: 'fa-light fa-check-to-slot',
-    featuredIcon: 'fa-duotone fa-check-to-slot',
+    featuredIcon: 'fa-check-to-slot',
     createRoute: '/votes/create',
   },
   {
@@ -29,7 +29,7 @@ export const CREATABLE_ARTIFACTS: CreatableArtifactConfig[] = [
     label: 'Survey',
     description: 'Gather structured feedback.',
     icon: 'fa-light fa-clipboard-list',
-    featuredIcon: 'fa-duotone fa-clipboard-list-check',
+    featuredIcon: 'fa-clipboard-list-check',
     createRoute: '/surveys/create',
   },
   {
