@@ -6993,6 +6993,28 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(refusalFrom()).toMatchObject({ field: 'googleFrequencyCap', message: expect.stringContaining('not enabled on this deployment') });
     });
 
+    it('sends Advanced tracking as googleAdsConfig fields, and refuses a utm_ key or the flag off (#7571)', async () => {
+      const googleTracking = { trackingUrlTemplate: '{lpurl}?s={_src}', finalUrlSuffix: 'ref=lfx', urlCustomParameters: [{ key: 'src', value: 'kubecon' }] };
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000007571', error: null });
+      await controller.createCampaign(buildReq(googleBody({ googleTracking }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+      const config = (createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>)['googleAdsConfig'];
+      expect(config).toMatchObject(googleTracking);
+
+      await controller.createCampaign(
+        buildReq(googleBody({ googleTracking: { finalUrlSuffix: 'utm_source=x' } }), { project: 'tlf', brief_id: 'b-1' }),
+        res,
+        next
+      );
+      expect(refusalFrom()).toMatchObject({ field: 'googleTracking', message: expect.stringContaining('must not set utm_source') });
+
+      vi.mocked(next).mockClear();
+      createCampaigns.mockClear();
+      isServerFeatureEnabled.mockImplementation((flag) => flag !== ServerFeatureFlag.CampaignServiceGoogleTracking);
+      await controller.createCampaign(buildReq(googleBody({ googleTracking }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({ field: 'googleTracking', message: expect.stringContaining('not enabled on this deployment') });
+    });
+
     it.each([
       ['an over-wide headline among the first 15 kept', [...Array.from({ length: 14 }, (_, i) => `H${i}`), '日'.repeat(16)], true],
       ['an over-wide headline after 15 are kept', [...Array.from({ length: 15 }, (_, i) => `H${i}`), '日'.repeat(16)], false],

@@ -750,6 +750,18 @@ environment:
   LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_FREQUENCY_CAP:
     value:
 
+  # Google campaign tracking (G34, #7571, linuxfoundation/lfx-v2-campaign-service#953): offers "Advanced tracking" on a
+  # Google create, a tracking template, final URL suffix and custom parameters, sent as `googleAdsConfig`'s
+  # `trackingUrlTemplate`, `finalUrlSuffix` and `urlCustomParameters`.
+  #
+  # A CAPABILITY flag, like GOOGLE_FREQUENCY_CAP: REQUIRES a campaign-service release with #953 DEPLOYED with
+  # GOOGLE_ADS_TRACKING_ENABLED on (otherwise it refuses the fields) and the create pipeline on. Off (the default), the
+  # tab offers no Advanced tracking and the create route refuses `googleTracking` with a 400, never dropping it. A field
+  # only, so turning it back off strands nothing. Order: deploy that campaign-service release with its flag on, THEN set
+  # this. Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TRACKING:
+    value:
+
   # Offers an image UPLOAD in the Reddit section of the create flow (decision D3): the operator
   # picks a PNG/JPEG (up to 10 MB), it is stored by campaign-service against the brief, and the
   # create sends its id as `redditConfig.imageAssetId` instead of a pasted `imageUrl`. The pasted

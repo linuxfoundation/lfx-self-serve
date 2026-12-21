@@ -1,0 +1,187 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import {
+  GOOGLE_CUSTOM_PARAMETER_KEY_MAX_LENGTH,
+  GOOGLE_CUSTOM_PARAMETER_VALUE_MAX_LENGTH,
+  GOOGLE_CUSTOM_PARAMETERS_MAX,
+  GOOGLE_FINAL_URL_TAGS,
+  GOOGLE_LFX_UTM_KEYS,
+  GOOGLE_RESERVED_CUSTOM_PARAMETER_KEYS,
+  GOOGLE_TRACKING_MAX_LENGTH,
+} from '../constants/campaign-google-tracking.constants';
+import type { GoogleAdsCustomParameter, GoogleAdsTracking, GoogleAdsTrackingDraft } from '../interfaces/campaign.interface';
+
+const WHITESPACE = /\s/;
+const CUSTOM_PARAMETER_KEY = new RegExp(`^[A-Za-z0-9]{1,${GOOGLE_CUSTOM_PARAMETER_KEY_MAX_LENGTH}}$`);
+/** Characters a custom parameter value may not hold: whitespace, and `& = ? #`, which would add query keys on substitution. */
+const CUSTOM_PARAMETER_VALUE_FORBIDDEN = /[\s&=?#]/;
+
+/** Length in characters, as campaign-service counts it (runes, not UTF-16 units). */
+function charCount(value: string): number {
+  return [...value].length;
+}
+
+/** The first of {@link GOOGLE_LFX_UTM_KEYS} named as a query key anywhere in `text` (split on `?` and `&`), or `null`. */
+function lfxUtmKeyIn(text: string): string | null {
+  for (const part of text.split(/[?&]/)) {
+    const key = part.split('=')[0].toLowerCase();
+    const hit = GOOGLE_LFX_UTM_KEYS.find((k) => k === key);
+    if (hit !== undefined) return hit;
+  }
+  return null;
+}
+
+/** Why a template or suffix is too long or holds whitespace, or `null`. */
+function textProblem(label: string, value: string): string | null {
+  if (charCount(value) > GOOGLE_TRACKING_MAX_LENGTH)
+    return `Google Ads ${label} must be at most ${GOOGLE_TRACKING_MAX_LENGTH.toLocaleString('en-US')} characters.`;
+  if (WHITESPACE.test(value)) return `Google Ads ${label} must not contain spaces.`;
+  return null;
+}
+
+function templateProblem(template: string): string | null {
+  const text = textProblem('tracking template', template);
+  if (text !== null) return text;
+  const lower = template.toLowerCase();
+  if (!GOOGLE_FINAL_URL_TAGS.some((tag) => lower.startsWith(tag)) && !lower.startsWith('https://')) {
+    return 'Google Ads tracking template must start with {lpurl} or https://.';
+  }
+  if (!GOOGLE_FINAL_URL_TAGS.some((tag) => lower.includes(tag))) return 'Google Ads tracking template must contain {lpurl}, which inserts the final URL.';
+  const utm = lfxUtmKeyIn(template);
+  if (utm !== null) return `Google Ads tracking template must not set ${utm}; LFX already sets it on every final URL.`;
+  return null;
+}
+
+function suffixProblem(suffix: string): string | null {
+  const text = textProblem('final URL suffix', suffix);
+  if (text !== null) return text;
+  if (suffix.startsWith('?') || suffix.startsWith('&') || suffix.includes('#')) {
+    return 'Google Ads final URL suffix must be key=value pairs joined by &, with no leading ? or & and no #.';
+  }
+  if (suffix.split('&').some((pair) => !pair.includes('=') || pair.startsWith('='))) return 'Google Ads final URL suffix must be key=value pairs joined by &.';
+  const utm = lfxUtmKeyIn(suffix);
+  if (utm !== null) return `Google Ads final URL suffix must not set ${utm}; LFX already sets it on every final URL.`;
+  return null;
+}
+
+function customParametersProblem(params: readonly unknown[]): string | null {
+  if (params.length > GOOGLE_CUSTOM_PARAMETERS_MAX) return `Google Ads takes at most ${GOOGLE_CUSTOM_PARAMETERS_MAX} custom parameters.`;
+  const seen = new Set<string>();
+  for (const raw of params) {
+    const p = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+    const key = p['key'];
+    const value = p['value'];
+    if (typeof key !== 'string' || !CUSTOM_PARAMETER_KEY.test(key)) {
+      return `Google Ads custom parameter names must be 1 to ${GOOGLE_CUSTOM_PARAMETER_KEY_MAX_LENGTH} letters or digits.`;
+    }
+    if (GOOGLE_RESERVED_CUSTOM_PARAMETER_KEYS.some((k) => k === key.toLowerCase())) {
+      return `Google Ads custom parameter "${key}" is reserved: it would give each click a second utm_campaign.`;
+    }
+    if (seen.has(key)) return `Google Ads custom parameter "${key}" is named twice.`;
+    seen.add(key);
+    if (
+      typeof value !== 'string' ||
+      value === '' ||
+      charCount(value) > GOOGLE_CUSTOM_PARAMETER_VALUE_MAX_LENGTH ||
+      CUSTOM_PARAMETER_VALUE_FORBIDDEN.test(value)
+    ) {
+      return `Google Ads custom parameter "${key}" needs a value of 1 to ${GOOGLE_CUSTOM_PARAMETER_VALUE_MAX_LENGTH} characters with no spaces, &, =, ? or #.`;
+    }
+  }
+  return null;
+}
+
+/**
+ * Why a create's `googleTracking` cannot be sent, or `null` (#7571). Absent (`undefined` or `null`) is always fine.
+ * Tracking is refused, never dropped, while this deployment cannot send it, because dropping it would create a
+ * campaign without the tracking the operator asked for. Otherwise each field is checked as campaign-service's
+ * preflight checks it (`validateURLTracking`), so a refusal is named before anything is created.
+ */
+export function googleTrackingRefusal(value: unknown, enabled: boolean): string | null {
+  if (value === undefined || value === null) return null;
+  if (!enabled) return 'Google Ads campaign tracking is not enabled on this deployment; clear the advanced tracking fields and create again.';
+  if (typeof value !== 'object' || Array.isArray(value)) return 'Google Ads tracking must be an object.';
+  const t = value as Record<string, unknown>;
+  const template = t['trackingUrlTemplate'];
+  const suffix = t['finalUrlSuffix'];
+  const params = t['urlCustomParameters'];
+  if (template !== undefined && typeof template !== 'string') return 'Google Ads tracking template must be text.';
+  if (suffix !== undefined && typeof suffix !== 'string') return 'Google Ads final URL suffix must be text.';
+  if (params !== undefined && !Array.isArray(params)) return 'Google Ads custom parameters must be a list.';
+  return (template ? templateProblem(template) : null) ?? (suffix ? suffixProblem(suffix) : null) ?? (params ? customParametersProblem(params) : null);
+}
+
+/**
+ * The tracking fields a Google create sends in `googleAdsConfig`, spread-ready: only the non-empty ones, `{}` for none.
+ * {@link googleTrackingRefusal} names a bad value before this runs.
+ */
+export function googleTrackingFields(value: unknown): GoogleAdsTracking {
+  if (typeof value !== 'object' || value === null) return {};
+  const t = value as GoogleAdsTracking;
+  return {
+    ...(typeof t.trackingUrlTemplate === 'string' && t.trackingUrlTemplate !== '' ? { trackingUrlTemplate: t.trackingUrlTemplate } : {}),
+    ...(typeof t.finalUrlSuffix === 'string' && t.finalUrlSuffix !== '' ? { finalUrlSuffix: t.finalUrlSuffix } : {}),
+    ...(Array.isArray(t.urlCustomParameters) && t.urlCustomParameters.length > 0
+      ? { urlCustomParameters: t.urlCustomParameters.map((p) => ({ key: p.key, value: p.value })) }
+      : {}),
+  };
+}
+
+/** Whether nothing is typed in any tracking input. */
+export function isGoogleTrackingDraftEmpty(draft: GoogleAdsTrackingDraft): boolean {
+  return draft.trackingUrlTemplate.trim() === '' && draft.finalUrlSuffix.trim() === '' && draft.customParameters.trim() === '';
+}
+
+/**
+ * Parses the custom parameters box, one `key=value` per line, blank lines ignored. A line without `=` becomes a
+ * parameter with an empty value, so the check names it rather than it being dropped.
+ */
+export function parseGoogleCustomParameters(text: string): GoogleAdsCustomParameter[] {
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
+    .map((line) => {
+      const at = line.indexOf('=');
+      return at < 0 ? { key: line, value: '' } : { key: line.slice(0, at).trim(), value: line.slice(at + 1).trim() };
+    });
+}
+
+/** The request's `googleTracking` for the inputs as typed, or `null` when every input is empty. */
+export function googleTrackingFromDraft(draft: GoogleAdsTrackingDraft): GoogleAdsTracking | null {
+  if (isGoogleTrackingDraftEmpty(draft)) return null;
+  const params = parseGoogleCustomParameters(draft.customParameters);
+  return {
+    ...(draft.trackingUrlTemplate.trim() !== '' ? { trackingUrlTemplate: draft.trackingUrlTemplate.trim() } : {}),
+    ...(draft.finalUrlSuffix.trim() !== '' ? { finalUrlSuffix: draft.finalUrlSuffix.trim() } : {}),
+    ...(params.length > 0 ? { urlCustomParameters: params } : {}),
+  };
+}
+
+/** Why the inputs as typed cannot be sent, or `null`: the checks of {@link googleTrackingRefusal} alone. */
+export function googleTrackingInputError(draft: GoogleAdsTrackingDraft): string | null {
+  return googleTrackingRefusal(googleTrackingFromDraft(draft), true);
+}
+
+/**
+ * Why typed tracking cannot be sent, or `null` (#7571): the operator typed some (or a draft restored it) but the request
+ * cannot carry it right now (`sendable` false). Leaving it out would create a campaign without the tracking asked for,
+ * so the Implement tab shows this and holds Google's create until the capability is confirmed or the fields are
+ * cleared. `enabled` is the capability as read: `false` is a firm no, `null` an answer still missing.
+ */
+export function googleTrackingHeldMessage(draft: GoogleAdsTrackingDraft, enabled: boolean | null, sendable: boolean): string | null {
+  if (sendable || isGoogleTrackingDraftEmpty(draft)) return null;
+  if (enabled === false) {
+    return 'Advanced tracking is not available on this deployment, so this campaign cannot carry its tracking template, final URL suffix or custom parameters. Clear them to create it.';
+  }
+  return 'Could not confirm that advanced tracking can be sent. Create waits for it; clear the advanced tracking fields to create the campaign without it.';
+}
+
+/** The tracking inputs a stored draft holds, or `null` for none. A stored draft is not trusted: a non-text field reads as empty. */
+export function googleTrackingDraftFromStored(value: unknown): GoogleAdsTrackingDraft | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const d = value as Record<string, unknown>;
+  const text = (v: unknown): string => (typeof v === 'string' ? v : '');
+  return { trackingUrlTemplate: text(d['trackingUrlTemplate']), finalUrlSuffix: text(d['finalUrlSuffix']), customParameters: text(d['customParameters']) };
+}

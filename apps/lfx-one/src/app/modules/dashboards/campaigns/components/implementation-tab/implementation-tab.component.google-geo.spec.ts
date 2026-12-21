@@ -755,4 +755,26 @@ describe('ImplementationTabComponent google display frequency cap', () => {
     expect(c['googleTargetingPayload']()).not.toHaveProperty('googleFrequencyCap');
     expect(c['createBlockedReason']() ?? '').not.toContain('frequency cap');
   });
+
+  // Advanced tracking (#7571): wiring only; the rules are table rows in `campaign-google-tracking.utils.spec.ts`.
+  it('offers, sends and holds Advanced tracking (#7571)', () => {
+    const c = seedChannel(fixture, { includeSearch: true });
+    expect(query('implementation-google-tracking-section')).toBeNull();
+    fixture.componentRef.setInput('googleTrackingEnabled', true);
+    fixture.detectChanges();
+    expect(query('implementation-google-tracking-section')).not.toBeNull();
+    c['onGoogleTrackingChange']({ trackingUrlTemplate: '', finalUrlSuffix: 'ref=lfx', customParameters: 'src=kubecon' });
+    expect(c['googleTargetingPayload']()).toMatchObject({
+      googleTracking: { finalUrlSuffix: 'ref=lfx', urlCustomParameters: [{ key: 'src', value: 'kubecon' }] },
+    });
+
+    // Turned off while tracking is typed: nothing sent, the notice holds Create, and Clear frees it.
+    fixture.componentRef.setInput('googleTrackingEnabled', false);
+    fixture.detectChanges();
+    expect(c['googleTargetingPayload']()).not.toHaveProperty('googleTracking');
+    expect(query('implementation-google-tracking-held')?.textContent).toContain('not available on this deployment');
+    expect(c['createBlockedReason']()).toBe('Google Ads: resolve the advanced tracking notice.');
+    c['onGoogleTrackingChange'](c['emptyGoogleTracking']);
+    expect(c['createBlockedReason']() ?? '').not.toContain('advanced tracking');
+  });
 });
