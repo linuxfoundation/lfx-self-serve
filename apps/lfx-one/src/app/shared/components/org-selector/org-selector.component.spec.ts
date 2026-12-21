@@ -134,6 +134,10 @@ describe('OrgSelectorComponent.selectItem', () => {
           provide: OrgRoleGrantsService,
           useValue: {
             isStaff: signal(false),
+            loaded: signal(true),
+            lookupOutcome: signal('ok'),
+            claManagerLookupFailed: signal(false),
+            employeeViewLookupFailed: signal(false),
             writerSet: empty,
             auditorSet: empty,
             inheritedWriterSet: empty,
@@ -439,6 +443,8 @@ describe('OrgSelectorComponent navbar card', () => {
           provide: OrgRoleGrantsService,
           useValue: {
             isStaff: signal(isStaff),
+            loaded: signal(true),
+            lookupOutcome: signal('ok'),
             writerSet: signal(new Set(writers)),
             auditorSet: signal(new Set<string>()),
             inheritedWriterSet: signal(new Set(inheritedWriters)),
@@ -706,6 +712,10 @@ describe('OrgSelectorComponent family roll-ups', () => {
           provide: OrgRoleGrantsService,
           useValue: {
             isStaff: signal(opts.staffSearch !== undefined),
+            loaded: signal(true),
+            lookupOutcome: signal('ok'),
+            claManagerLookupFailed: signal(false),
+            employeeViewLookupFailed: signal(false),
             writerSet: signal(new Set<string>(opts.writerUids ?? [])),
             auditorSet: signal(new Set<string>()),
             inheritedWriterSet: signal(new Set<string>()),
@@ -1212,6 +1222,10 @@ describe('OrgSelectorComponent CDP group follows the displayed B2B search', () =
           provide: OrgRoleGrantsService,
           useValue: {
             isStaff: signal(true),
+            loaded: signal(true),
+            lookupOutcome: signal('ok'),
+            claManagerLookupFailed: signal(false),
+            employeeViewLookupFailed: signal(false),
             writerSet: signal(new Set<string>()),
             auditorSet: signal(new Set<string>()),
             inheritedWriterSet: signal(new Set<string>()),

@@ -252,8 +252,17 @@ export class OrgSelectorComponent {
     const parentName = this.orgRoleGrantsService.parentNameByUid().get(uid) ?? '';
     return this.personaToTooltip(persona, parentName);
   });
-  /** The line under the name when the viewer holds no role on the selected company: its membership, in the same words the switcher rows use, else the lens name. */
+  /**
+   * The line under the name when the viewer holds no role on the selected company: its membership, in the
+   * same words the switcher rows use, else the lens name. Shown only once the role answer is authoritative:
+   * before the grants load, or when a role or CLA/employee lookup failed or was partial, an empty role label
+   * does not mean "no role" and a membership label would misstate the viewer's access.
+   */
   protected readonly selectedMembershipLabel: Signal<string> = computed(() => {
+    const grants = this.orgRoleGrantsService;
+    if (!grants.loaded() || grants.lookupOutcome() !== 'ok' || grants.claManagerLookupFailed() || grants.employeeViewLookupFailed()) {
+      return '';
+    }
     const isMember = this.selectedAccount().isMember;
     if (isMember === true) return 'Member';
     return isMember === false ? 'Non-member' : '';
