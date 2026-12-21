@@ -12,6 +12,7 @@ import {
 } from '../constants/campaign-google-tracking.constants';
 import { googleAdsTrimSpace } from '../constants/campaign.constants';
 import type { GoogleAdsCustomParameter, GoogleAdsTracking, GoogleAdsTrackingDraft } from '../interfaces/campaign.interface';
+import { utf8ByteLength } from './string.utils';
 
 /** Whitespace as campaign-service's `unicode.IsSpace` sees it: JS `\s` plus NEL (U+0085). */
 const WHITESPACE = /[\s\u0085]/;
@@ -22,13 +23,6 @@ const CUSTOM_PARAMETER_VALUE_FORBIDDEN = /[\s\u0085&=?#]/;
 /** Length in characters, as campaign-service counts it (runes, not UTF-16 units). */
 function charCount(value: string): number {
   return [...value].length;
-}
-
-const UTF8 = new TextEncoder();
-
-/** Length in bytes of UTF-8, as Google counts a custom parameter value (an accented letter is 2). */
-function byteCount(value: string): number {
-  return UTF8.encode(value).length;
 }
 
 /** A `%` not followed by two hex digits: campaign-service's `url.QueryUnescape` refuses such a key. */
@@ -141,7 +135,7 @@ function customParametersProblem(params: readonly unknown[]): string | null {
     if (
       typeof value !== 'string' ||
       value === '' ||
-      byteCount(value) > GOOGLE_CUSTOM_PARAMETER_VALUE_MAX_BYTES ||
+      utf8ByteLength(value) > GOOGLE_CUSTOM_PARAMETER_VALUE_MAX_BYTES ||
       CUSTOM_PARAMETER_VALUE_FORBIDDEN.test(value)
     ) {
       return `Google Ads custom parameter "${key}" needs a value of 1 to ${GOOGLE_CUSTOM_PARAMETER_VALUE_MAX_BYTES} bytes (an accented letter counts as 2) with no spaces, &, =, ? or #.`;
