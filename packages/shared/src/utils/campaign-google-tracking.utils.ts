@@ -10,6 +10,7 @@ import {
   GOOGLE_RESERVED_CUSTOM_PARAMETER_KEYS,
   GOOGLE_TRACKING_MAX_LENGTH,
 } from '../constants/campaign-google-tracking.constants';
+import { googleAdsTrimSpace } from '../constants/campaign.constants';
 import type { GoogleAdsCustomParameter, GoogleAdsTracking, GoogleAdsTrackingDraft } from '../interfaces/campaign.interface';
 
 /** Whitespace as campaign-service's `unicode.IsSpace` sees it: JS `\s` plus NEL (U+0085). */
@@ -23,10 +24,23 @@ function charCount(value: string): number {
   return [...value].length;
 }
 
-/** The first of {@link GOOGLE_LFX_UTM_KEYS} named as a query key anywhere in `text` (split on `?` and `&`), or `null`. */
+/** `key` percent-decoded, as a query parser reads it, or as written when it is not valid percent-encoding. */
+function decodedKey(key: string): string {
+  try {
+    return decodeURIComponent(key);
+  } catch {
+    return key;
+  }
+}
+
+/**
+ * The first of {@link GOOGLE_LFX_UTM_KEYS} named as a query key anywhere in `text` (split on `?` and `&`), or `null`.
+ * A key is compared percent-decoded too, so `utm%5Fsource` is caught as well as `utm_source`.
+ */
 function lfxUtmKeyIn(text: string): string | null {
   for (const part of text.split(/[?&]/)) {
-    const key = part.split('=')[0].toLowerCase();
+    const raw = part.split('=')[0];
+    const key = decodedKey(raw).toLowerCase();
     const hit = GOOGLE_LFX_UTM_KEYS.find((k) => k === key);
     if (hit !== undefined) return hit;
   }
@@ -124,14 +138,16 @@ export function googleTrackingFields(value: unknown): GoogleAdsTracking {
     ...(typeof t.trackingUrlTemplate === 'string' && t.trackingUrlTemplate !== '' ? { trackingUrlTemplate: t.trackingUrlTemplate } : {}),
     ...(typeof t.finalUrlSuffix === 'string' && t.finalUrlSuffix !== '' ? { finalUrlSuffix: t.finalUrlSuffix } : {}),
     ...(Array.isArray(t.urlCustomParameters) && t.urlCustomParameters.length > 0
-      ? { urlCustomParameters: t.urlCustomParameters.map((p) => ({ key: p.key, value: p.value })) }
+      ? { urlCustomParameters: t.urlCustomParameters.map((p) => ({ key: p?.key, value: p?.value })) }
       : {}),
   };
 }
 
-/** Whether nothing is typed in any tracking input. */
+/** Whether nothing is typed in any tracking input (blank as campaign-service trims it, {@link googleAdsTrimSpace}). */
 export function isGoogleTrackingDraftEmpty(draft: GoogleAdsTrackingDraft): boolean {
-  return draft.trackingUrlTemplate.trim() === '' && draft.finalUrlSuffix.trim() === '' && draft.customParameters.trim() === '';
+  return (
+    googleAdsTrimSpace(draft.trackingUrlTemplate) === '' && googleAdsTrimSpace(draft.finalUrlSuffix) === '' && googleAdsTrimSpace(draft.customParameters) === ''
+  );
 }
 
 /**
@@ -141,11 +157,11 @@ export function isGoogleTrackingDraftEmpty(draft: GoogleAdsTrackingDraft): boole
 export function parseGoogleCustomParameters(text: string): GoogleAdsCustomParameter[] {
   return text
     .split('\n')
-    .map((line) => line.trim())
+    .map((line) => googleAdsTrimSpace(line))
     .filter((line) => line !== '')
     .map((line) => {
       const at = line.indexOf('=');
-      return at < 0 ? { key: line, value: '' } : { key: line.slice(0, at).trim(), value: line.slice(at + 1).trim() };
+      return at < 0 ? { key: line, value: '' } : { key: googleAdsTrimSpace(line.slice(0, at)), value: googleAdsTrimSpace(line.slice(at + 1)) };
     });
 }
 
@@ -153,9 +169,11 @@ export function parseGoogleCustomParameters(text: string): GoogleAdsCustomParame
 export function googleTrackingFromDraft(draft: GoogleAdsTrackingDraft): GoogleAdsTracking | null {
   if (isGoogleTrackingDraftEmpty(draft)) return null;
   const params = parseGoogleCustomParameters(draft.customParameters);
+  const template = googleAdsTrimSpace(draft.trackingUrlTemplate);
+  const suffix = googleAdsTrimSpace(draft.finalUrlSuffix);
   return {
-    ...(draft.trackingUrlTemplate.trim() !== '' ? { trackingUrlTemplate: draft.trackingUrlTemplate.trim() } : {}),
-    ...(draft.finalUrlSuffix.trim() !== '' ? { finalUrlSuffix: draft.finalUrlSuffix.trim() } : {}),
+    ...(template !== '' ? { trackingUrlTemplate: template } : {}),
+    ...(suffix !== '' ? { finalUrlSuffix: suffix } : {}),
     ...(params.length > 0 ? { urlCustomParameters: params } : {}),
   };
 }

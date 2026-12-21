@@ -39,6 +39,9 @@ describe('googleTrackingRefusal', () => {
     ['a suffix with a #', { finalUrlSuffix: 'a=b#c' }, true, 'no #'],
     ['a suffix pair without a value', { finalUrlSuffix: 'a=b&c' }, true, 'key=value pairs'],
     ['a suffix setting utm_term', { finalUrlSuffix: 'a=b&utm_term=x' }, true, 'must not set utm_term'],
+    ['a suffix setting an encoded utm_source', { finalUrlSuffix: 'utm%5Fsource=other' }, true, 'must not set utm_source'],
+    ['a template setting an encoded utm_medium', { trackingUrlTemplate: '{lpurl}?utm%5fmedium=x' }, true, 'must not set utm_medium'],
+    ['a suffix key that is not valid encoding', { finalUrlSuffix: 'a%=b' }, true, null],
     ['nine parameters', { urlCustomParameters: nine }, true, 'at most 8'],
     ['a key with an underscore', { urlCustomParameters: [{ key: 'my_key', value: 'v' }] }, true, 'letters or digits'],
     ['a key too long', { urlCustomParameters: [{ key: 'k'.repeat(17), value: 'v' }] }, true, 'letters or digits'],
@@ -76,12 +79,18 @@ describe('the Implement tab inputs', () => {
     const draft = { trackingUrlTemplate: ' {lpurl}?s={_src} ', finalUrlSuffix: '', customParameters: 'src=kubecon' };
     expect(googleTrackingFromDraft(draft)).toEqual({ trackingUrlTemplate: '{lpurl}?s={_src}', urlCustomParameters: [{ key: 'src', value: 'kubecon' }] });
     expect(googleTrackingFromDraft({ trackingUrlTemplate: ' ', finalUrlSuffix: '', customParameters: '\n' })).toBeNull();
+    // Trimmed as campaign-service trims (Go): U+0085 is space, U+FEFF is not.
+    expect(googleTrackingFromDraft({ trackingUrlTemplate: '', finalUrlSuffix: '\u0085ref=lfx\u0085', customParameters: '' })).toEqual({
+      finalUrlSuffix: 'ref=lfx',
+    });
+    expect(googleTrackingFromDraft({ trackingUrlTemplate: '', finalUrlSuffix: '\ufeff', customParameters: '' })).toEqual({ finalUrlSuffix: '\ufeff' });
     expect(googleTrackingInputError({ ...draft, customParameters: 'bad' })).toContain('needs a value');
   });
 
   it('sends only the non-empty fields', () => {
     expect(googleTrackingFields({ trackingUrlTemplate: '', finalUrlSuffix: 'ref=lfx', urlCustomParameters: [] })).toEqual({ finalUrlSuffix: 'ref=lfx' });
     expect(googleTrackingFields(undefined)).toEqual({});
+    expect(() => googleTrackingFields({ urlCustomParameters: [null] })).not.toThrow();
   });
 
   it('holds typed tracking the request cannot carry, and says why', () => {

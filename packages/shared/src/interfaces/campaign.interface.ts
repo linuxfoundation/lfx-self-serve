@@ -8473,7 +8473,7 @@ export interface CampaignCreateRequest {
   googleFrequencyCap?: GoogleAdsFrequencyCap;
   /**
    * The Google campaign's tracking template, final URL suffix and custom parameters (#7571, lfx-v2-campaign-service
-   * #953), on every Google channel. Only while `CampaignListResult.googleTrackingEnabled`: the create route refuses it
+   * #960), on every Google channel. Only while `CampaignListResult.googleTrackingEnabled`: the create route refuses it
    * otherwise, never dropping it, and refuses a malformed value by name (`googleTrackingRefusal`).
    */
   googleTracking?: GoogleAdsTracking;
@@ -12025,7 +12025,7 @@ export interface CampaignListResult {
   /**
    * Whether a Google create may carry campaign tracking (#7571): the campaign-service create path AND
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TRACKING`, which says the deployed campaign-service accepts it with
-   * `GOOGLE_ADS_TRACKING_ENABLED` on (lfx-v2-campaign-service#953). The Implement tab offers the inputs only on an
+   * `GOOGLE_ADS_TRACKING_ENABLED` on (lfx-v2-campaign-service#960). The Implement tab offers the inputs only on an
    * explicit yes. Optional, so a BFF that predates it reads as unanswered.
    */
   googleTrackingEnabled?: boolean;

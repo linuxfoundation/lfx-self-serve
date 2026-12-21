@@ -3,7 +3,7 @@
 
 // ---------------------------------------------------------------------------
 // Google campaign tracking at create (G34, #7571): campaign-service's `googleAdsConfig.trackingUrlTemplate`,
-// `finalUrlSuffix` and `urlCustomParameters` (linuxfoundation/lfx-v2-campaign-service#953), behind its own
+// `finalUrlSuffix` and `urlCustomParameters` (linuxfoundation/lfx-v2-campaign-service#960), behind its own
 // `GOOGLE_ADS_TRACKING_ENABLED` and this app's `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TRACKING`. The limits are
 // campaign-service's (`validateURLTracking`).
 // ---------------------------------------------------------------------------
