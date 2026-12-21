@@ -619,6 +619,11 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
 
       // The status counts confirm the close at once, while the summary reload never answers.
       voteService['getVotesSummaryByProject'] = vi.fn(() => NEVER);
+      // A close in another project (finishing after a project switch) cannot stale this summary, even at the same instant.
+      call('onVoteClosed', vote('elsewhere', 2, { status: PollStatus.ENDED, project_uid: 'project-b' }));
+      await settle();
+      expect(nextClose()).toBe(vote('shared', 2).end_time);
+
       voteService['getVoteStatusCountsByProject'] = vi.fn(() =>
         of({ all: 9, active: 4, disabled: 2, ended: 3, indexed_statuses: { shared: PollStatus.ENDED } })
       );

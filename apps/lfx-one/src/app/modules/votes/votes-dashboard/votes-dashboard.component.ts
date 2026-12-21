@@ -499,7 +499,16 @@ export class VotesDashboardComponent {
    *  (which fetch$ does not drive in the project and foundation lenses) are re-read. Keeps the current page. */
   protected onVoteClosed(vote?: Vote): void {
     if (vote?.uid) this.closedVoteUids.update((uids) => new Set(uids).add(vote.uid));
-    if (vote?.end_time) this.closedDeadlinesSinceSummary.update((deadlines) => [...deadlines, vote.end_time]);
+    const summaryScope = this.managementSummaryScope();
+    // Only a close in the summary's own project and Group can stale it; unknown membership is not proof of exclusion.
+    if (
+      vote?.end_time &&
+      summaryScope &&
+      (!vote.project_uid || vote.project_uid === summaryScope.uid) &&
+      (!vote.committee_name || matchesVoteGroupFilter(vote, summaryScope.groups.length ? summaryScope.groups : summaryScope.group))
+    ) {
+      this.closedDeadlinesSinceSummary.update((deadlines) => [...deadlines, vote.end_time]);
+    }
     const scope = this.managementStatusCountsScope();
     // Keyed by the closed vote's own project, not the current selection: a close that finishes after an in-place
     // project switch belongs to the project it started in, whose count drain is the only one that can confirm it.
