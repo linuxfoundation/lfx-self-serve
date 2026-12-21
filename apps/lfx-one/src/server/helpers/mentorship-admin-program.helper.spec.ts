@@ -181,6 +181,15 @@ describe('mentorshipPublishedProgramStatus', () => {
     expect(mentorshipPublishedProgramStatus(terms, NOW)).toBe(expected);
   });
 
+  // The application window stays open until its end date has ended in UTC−12, at 12:00 UTC the next day, as upstream's.
+  it.each([
+    ['accepting', 'a second before', '2026-11-09T11:59:59Z'],
+    ['in-progress', 'at', '2026-11-09T12:00:00Z'],
+  ])('reads an application window that ended yesterday as %s %s 12:00 UTC today', (expected, _when, now) => {
+    const ended = [term('open', { application_start_date: at('2026-11-01'), application_end_date: '2026-11-08T23:59:59.999Z' })];
+    expect(mentorshipPublishedProgramStatus(ended, new Date(now))).toBe(expected);
+  });
+
   // Beside a term whose application window is still ahead, a running term reads In Progress and one that is not
   // running reads Upcoming, so these cases fail if the running check is dropped or compares by day.
   describe('compares the term window to the time, not the day, ahead of Upcoming', () => {

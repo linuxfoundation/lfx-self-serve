@@ -98,7 +98,7 @@ import {
   isMentorshipMenteeUpdatableTaskStatus,
   isMentorshipMentorTaskReviewDecision,
   mentorshipMenteeTaskStatusFields,
-  mentorshipTaskDueCutoffMs,
+  mentorshipDeadlineCutoffMs,
   formatMentorshipShortMonthYear,
   filterMentorshipApplicantTasks,
   formFromMentorshipEnrollEdit,
@@ -2318,17 +2318,17 @@ describe('isMentorshipTaskPastDue', () => {
   });
 });
 
-describe('mentorshipTaskDueCutoffMs', () => {
+describe('mentorshipDeadlineCutoffMs', () => {
   it('is 12:00 UTC the day after the due date, the end of that date in UTC−12', () => {
-    expect(mentorshipTaskDueCutoffMs('2026-09-30')).toBe(Date.parse('2026-10-01T12:00:00Z'));
-    expect(mentorshipTaskDueCutoffMs('2026-09-30T18:00:00Z')).toBe(Date.parse('2026-10-01T12:00:00Z'));
+    expect(mentorshipDeadlineCutoffMs('2026-09-30')).toBe(Date.parse('2026-10-01T12:00:00Z'));
+    expect(mentorshipDeadlineCutoffMs('2026-09-30T18:00:00Z')).toBe(Date.parse('2026-10-01T12:00:00Z'));
   });
 
   it('is null without a usable due date', () => {
-    expect(mentorshipTaskDueCutoffMs(undefined)).toBeNull();
-    expect(mentorshipTaskDueCutoffMs(null)).toBeNull();
-    expect(mentorshipTaskDueCutoffMs('')).toBeNull();
-    expect(mentorshipTaskDueCutoffMs('not-a-date')).toBeNull();
+    expect(mentorshipDeadlineCutoffMs(undefined)).toBeNull();
+    expect(mentorshipDeadlineCutoffMs(null)).toBeNull();
+    expect(mentorshipDeadlineCutoffMs('')).toBeNull();
+    expect(mentorshipDeadlineCutoffMs('not-a-date')).toBeNull();
   });
 });
 

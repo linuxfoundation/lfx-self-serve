@@ -453,7 +453,7 @@ export class MentorshipMenteeService {
 
   /**
    * Reads the task and refuses the change with a 400 (`TASK_PAST_DUE`) once its due date has ended in UTC−12
-   * (`mentorshipTaskDueCutoffMs`). The due date resolves as it does on the page; a failed read propagates rather than skip the check.
+   * (`mentorshipDeadlineCutoffMs`). The due date resolves as it does on the page; a failed read propagates rather than skip the check.
    * `applies` limits the check to the tasks it holds for; any other task passes once read.
    */
   private async assertTaskNotPastDue(

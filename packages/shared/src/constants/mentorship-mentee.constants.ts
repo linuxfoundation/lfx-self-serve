@@ -453,13 +453,6 @@ export const MENTORSHIP_MENTEE_TASK_STATUS_ERROR_MESSAGES: Readonly<Record<numbe
 };
 
 /**
- * How long after the end of a due date's UTC day a task stays open: 12 hours, until the date has ended in UTC−12, the last
- * timezone on Earth, so a mentee anywhere can work through their whole due date (linuxfoundation/lfx-mentorship#536).
- * Upstream closes a term's application window at the same instant after its end date.
- */
-export const MENTORSHIP_MENTEE_TASK_DUE_GRACE_MS = 12 * 60 * 60 * 1000;
-
-/**
  * Error code on the BFF's 400 when a mentee submits a task after its due date. Upstream enforces no
  * deadline, so the BFF checks the task's own `due_date` (the end of that date in UTC−12) before forwarding.
  */

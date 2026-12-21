@@ -203,7 +203,7 @@ export interface MentorshipMenteeTaskView {
   /** ISO 8601 UTC date string, or `null`. Rendered via `DatePipe` with `'UTC'`. */
   dueDate: string | null;
   /**
-   * True once the due date has ended in UTC−12 (`mentorshipTaskDueCutoffMs`), when the task was built. A past-due task can no longer be
+   * True once the due date has ended in UTC−12 (`mentorshipDeadlineCutoffMs`), when the task was built. A past-due task can no longer be
    * submitted, and its file can no longer be uploaded, replaced or removed; `false` when there is no due date.
    */
   pastDue: boolean;

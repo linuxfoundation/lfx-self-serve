@@ -15,7 +15,7 @@ import {
   MentorshipUpstreamProgramManagementSummary,
   MentorshipUpstreamTermManagementRow,
 } from '@lfx-one/shared/interfaces';
-import { isUuid } from '@lfx-one/shared/utils';
+import { isUuid, mentorshipDeadlineCutoffMs } from '@lfx-one/shared/utils';
 
 import { MENTORSHIP_ADMIN_MENTOR_STATUS_MAP, MENTORSHIP_ADMIN_PROGRAM_STATUS_BY_UPSTREAM, MENTORSHIP_ADMIN_UNPUBLISHED_PROGRAM_STATUS } from '../constants';
 import { ServiceValidationError } from '../errors';
@@ -66,7 +66,8 @@ const toTime = (value: string | undefined): number | undefined => {
  * A published program's status from its terms, by the rule upstream's `admin_status` uses (lfx-mentorship
  * `sqlPublishedProgramTermStatus`). Deleted terms are ignored and the first match wins:
  * - `completed`: a closed term and no open one
- * - `accepting`: an open term whose application window holds today, by UTC calendar day with both days included
+ * - `accepting`: an open term whose application window holds now: from its start date's UTC day until its end date has
+ *   ended in UTC−12 (`mentorshipDeadlineCutoffMs`)
  * - `in-progress`: an open term whose start and end hold now
  * - `upcoming`: an open term with an application end whose application start is after today, or no open term at all
  * - `in-progress`: any other open term
@@ -81,8 +82,8 @@ export const mentorshipPublishedProgramStatus = (terms: readonly MentorshipProgr
   const nowMs = now.getTime();
   const accepting = open.some((term) => {
     const start = toUtcDay(term.application_start_date);
-    const end = toUtcDay(term.application_end_date);
-    return start !== undefined && end !== undefined && start <= today && today <= end;
+    const cutoff = mentorshipDeadlineCutoffMs(term.application_end_date);
+    return start !== undefined && cutoff !== null && start <= today && nowMs < cutoff;
   });
   if (accepting) return 'accepting';
 

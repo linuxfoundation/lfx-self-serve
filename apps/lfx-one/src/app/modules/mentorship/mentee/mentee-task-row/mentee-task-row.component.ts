@@ -19,7 +19,7 @@ import {
   isMentorshipMenteeUpdatableTaskStatus,
   isMentorshipTaskPastDue,
   mentorshipMenteeTaskStatusFields,
-  mentorshipTaskDueCutoffMs,
+  mentorshipDeadlineCutoffMs,
   normalizeMentorshipMenteeTaskStatus,
 } from '@lfx-one/shared/utils';
 import { MenteeTaskStatusService } from '@modules/mentorship/services/mentee-task-status.service';
@@ -197,7 +197,7 @@ export class MenteeTaskRowComponent {
     if (!isPlatformBrowser(this.platformId)) {
       return signal(Date.now()).asReadonly();
     }
-    const cutoff = computed(() => mentorshipTaskDueCutoffMs(this.task().dueDate));
+    const cutoff = computed(() => mentorshipDeadlineCutoffMs(this.task().dueDate));
     // A new cutoff re-reads the clock and re-arms the timer from it, never from the time the row was built.
     return toSignal(toObservable(cutoff).pipe(switchMap((ms) => this.clockUntil(ms))), { initialValue: Date.now() });
   }
