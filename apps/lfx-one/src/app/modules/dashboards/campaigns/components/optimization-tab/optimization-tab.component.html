@@ -711,6 +711,12 @@
                   [campaignId]="row.campaign.id"
                   [campaignName]="row.campaign.campaign_name"
                   [negativesAvailable]="row.negativeKeywordsAvailable" />
+                <!-- Google Ads only (#7570): conversions by conversion action, beside the search terms and read the same way. -->
+                <lfx-campaign-google-conversions-by-action-panel
+                  [projectSlug]="projectSlug()"
+                  [briefId]="briefId()"
+                  [campaignId]="row.campaign.id"
+                  [campaignName]="row.campaign.campaign_name" />
               }
               @if (budgetEditorOpen()[row.campaign.id]) {
                 <lfx-campaign-budget-form

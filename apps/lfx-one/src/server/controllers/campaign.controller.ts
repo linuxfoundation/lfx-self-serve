@@ -294,6 +294,7 @@ import type {
 } from '@lfx-one/shared/interfaces';
 import {
   CAMPAIGN_CONVERSION_PERFORMANCE_NOT_SERVED_CODE,
+  CAMPAIGN_GOOGLE_CONVERSIONS_BY_ACTION_NOT_SERVED_CODE,
   EMAIL_SECONDARY_LINK_LIMIT,
   ACCOUNT_MONITOR_DEFAULT_DAYS,
   ACCOUNT_MONITOR_MAX_DAYS,
@@ -4631,6 +4632,87 @@ export class CampaignController {
       res.json(result);
     } catch (error) {
       next(notServedOr(error, operation, req, CAMPAIGN_CONVERSION_PERFORMANCE_NOT_SERVED_CODE));
+    }
+  }
+
+  /**
+   * Read ONE Google Ads campaign's conversions per conversion action on a brief (#7570, lfx-v2-campaign-service#952):
+   * the Optimize tab's conversions-by-action table asks for it per row, on demand, because every read reaches Google.
+   *
+   * Gated and validated exactly as `getCampaignSearchTerms`: behind `LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS`
+   * (404 while off), the campaign and `briefId` checked as UUIDs, `project` required, and an optional
+   * `?days=` a whole number from 7 to 90. A campaign-service that predates the route answers its router's
+   * plain 404, which becomes this route's not-served 404: the tab reads it as "not available yet".
+   */
+  public async getCampaignConversionsByAction(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_conversions_by_action_read';
+    if (!isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceBriefs)) {
+      next(
+        new ResourceNotFoundError('Route', undefined, {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+          code: CAMPAIGN_GOOGLE_CONVERSIONS_BY_ACTION_NOT_SERVED_CODE,
+        })
+      );
+      return;
+    }
+
+    const campaignId = req.params['campaignId'];
+    if (typeof campaignId !== 'string' || !isCampaignServiceJobId(campaignId)) {
+      next(ServiceValidationError.forField('campaignId', 'campaignId must be a campaign UUID', { operation, service: 'campaign_controller', path: req.path }));
+      return;
+    }
+
+    const briefId = typeof req.query['briefId'] === 'string' ? req.query['briefId'].trim() : '';
+    if (!isCampaignServiceJobId(briefId)) {
+      next(
+        ServiceValidationError.forField('briefId', "the brief UUID is required to read a campaign's conversions by action", {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+
+    const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
+    if (projectSlug.length === 0) {
+      next(
+        ServiceValidationError.forField('project', 'no foundation is selected; reload the campaigns page from the sidebar', {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+
+    // As on the search terms read: absent selects campaign-service's default, and anything PRESENT must be one
+    // whole number from 7 to 90; a repeated or bracketed `days` is refused, never read as absent.
+    const daysParam: unknown = req.query['days'];
+    const rawDays = typeof daysParam === 'string' ? daysParam.trim() : '';
+    if (daysParam !== undefined && (!/^\d{1,2}$/.test(rawDays) || Number(rawDays) < 7 || Number(rawDays) > 90)) {
+      next(ServiceValidationError.forField('days', 'days must be a whole number from 7 to 90', { operation, service: 'campaign_controller', path: req.path }));
+      return;
+    }
+    const days = rawDays === '' ? undefined : Number(rawDays);
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, projectSlug, days });
+    try {
+      const result = await this.campaignServiceClient.getCampaignConversionsByAction(req, projectSlug, briefId, campaignId, days);
+      // `actions` is required upstream; an empty body or one without the list is an unreadable answer, never
+      // "no conversions", which only a real empty list may say.
+      if (!Array.isArray(result?.actions)) {
+        throw new MicroserviceError('campaign-service returned an unreadable conversions-by-action read.', 502, 'BAD_GATEWAY', {
+          operation,
+          service: 'campaign_controller',
+        });
+      }
+      logger.success(req, operation, startTime, { campaignId, briefId, projectSlug, actions: result.actions.length });
+      res.json(result);
+    } catch (error) {
+      next(notServedOr(error, operation, req, CAMPAIGN_GOOGLE_CONVERSIONS_BY_ACTION_NOT_SERVED_CODE));
     }
   }
 

@@ -8839,6 +8839,28 @@ describe('CampaignServiceClient.saveBrief merge (#7313)', () => {
   });
 });
 
+describe('CampaignServiceClient.getCampaignConversionsByAction (#7570)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('GETs the encoded per-campaign path with days as a query argument', async () => {
+    proxyRequest.mockResolvedValue({ campaign_id: 'c?1', actions: [], view_through_conversions: 0, truncated: false });
+
+    await new CampaignServiceClient().getCampaignConversionsByAction(req, 'a b', 'b/1', 'c?1', 14);
+
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/a%20b/briefs/b%2F1/campaigns/c%3F1/conversions-by-action', 'GET', {
+      days: 14,
+    });
+  });
+
+  it('refuses a request with an empty segment without calling the proxy', async () => {
+    await expect(new CampaignServiceClient().getCampaignConversionsByAction(req, 'cncf', '', 'c-1')).rejects.toBeInstanceOf(ServiceValidationError);
+
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});
+
 describe('CampaignServiceClient.getCampaignSearchTerms (#7555)', () => {
   beforeEach(() => {
     vi.clearAllMocks();

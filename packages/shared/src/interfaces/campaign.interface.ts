@@ -13578,10 +13578,10 @@ export interface ConversionPerformanceTable {
 }
 
 /**
- * The sentences one LinkedIn per-campaign performance read (the creative and conversions-by-rule tables)
- * shows when it fails: its own not-served code and copy.
+ * The sentences one per-campaign performance read (LinkedIn's creative and conversions-by-rule tables,
+ * Google's conversions-by-action table) shows when it fails: its own not-served code and copy.
  */
-export interface LinkedInPerformanceReadCopy {
+export interface PerCampaignPerformanceReadCopy {
   notServedCode: string;
   unavailable: string;
   errors: Readonly<Record<number, string>>;
@@ -13596,6 +13596,76 @@ export interface LinkedInPerformanceReadCopy {
 export interface CampaignConversionPerformancePanelState {
   status: 'idle' | 'loading' | 'ready' | 'error' | 'unavailable';
   table: ConversionPerformanceTable | null;
+  message: string;
+}
+
+/**
+ * One conversion action's results for a Google Ads campaign over the window (lfx-v2-campaign-service#952).
+ * `conversion_action_name` is absent when Google returned none.
+ */
+export interface CampaignServiceConversionActionRow {
+  /** Google's numeric conversion action id. */
+  conversion_action_id: string;
+  conversion_action_name?: string;
+  /** The conversions Google counts toward bidding; fractional under data-driven attribution. */
+  conversions: number;
+  /** Every conversion, including ones not counted in `conversions`. */
+  all_conversions: number;
+  /** In the Google Ads customer's own currency, named by the read's `currency`. */
+  conversions_value: number;
+}
+
+/**
+ * campaign-service's `get-campaign-conversions-by-action` (lfx-v2-campaign-service#952): one Google Ads
+ * campaign's conversions per conversion action over the trailing `days`, plus its view-through conversions,
+ * which Google reports for the campaign only. An action with nothing to report is absent.
+ */
+export interface CampaignServiceConversionsByAction {
+  campaign_id: string;
+  platform_campaign_id: string;
+  platform: string;
+  days: number;
+  window_start: string;
+  window_end: string;
+  /** ISO 4217 code of `conversions_value`; absent when Google did not name one consistently. */
+  currency?: string;
+  read_at: string;
+  view_through_conversions: number;
+  actions: CampaignServiceConversionActionRow[];
+  /** True when the campaign had more than 100 actions; `actions` holds the first 100 by conversions. */
+  truncated: boolean;
+}
+
+/** One row of the Google conversions-by-action table, every figure already as display text. */
+export interface GoogleConversionsByActionTableRow {
+  actionId: string;
+  /** The action's name, or "Conversion action <id>" when Google returned none. */
+  action: string;
+  conversions: string;
+  allConversions: string;
+  /** "Not reported" when the figure was not a usable number. */
+  value: string;
+}
+
+/** The Google conversions-by-action table for one campaign: its rows plus what they cover. */
+export interface GoogleConversionsByActionTable {
+  rows: GoogleConversionsByActionTableRow[];
+  /** "Value (USD)", or "Value (currency not reported)". */
+  valueLabel: string;
+  /** "1 Dec – 30 Dec 2026 (UTC)" style caption of the window read. */
+  windowLabel: string;
+  /** The campaign's view-through conversions as display text: Google does not split them by action. */
+  viewThrough: string;
+  truncated: boolean;
+}
+
+/**
+ * The conversions-by-action table's state on one Optimize-tab Google row. `unavailable` is a deployment
+ * whose campaign-service does not serve the read yet: the panel says so quietly and offers no button.
+ */
+export interface CampaignGoogleConversionsByActionPanelState {
+  status: 'idle' | 'loading' | 'ready' | 'error' | 'unavailable';
+  table: GoogleConversionsByActionTable | null;
   message: string;
 }
 
