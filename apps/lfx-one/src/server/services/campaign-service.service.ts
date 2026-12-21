@@ -1542,6 +1542,15 @@ export function canAddGoogleKeywords(): boolean {
 }
 
 /**
+ * Whether a live Google Ads row on Optimize offers the **Bid strategy** card (G27, #7572):
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_BID_STRATEGY_UPDATE`, which follows campaign-service's own
+ * `GOOGLE_ADS_BID_STRATEGY_UPDATE_ENABLED` (cs#957).
+ */
+export function canChangeGoogleBidStrategy(): boolean {
+  return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleBidStrategyUpdate);
+}
+
+/**
  * Whether a live Google Search row on Optimize offers **Negatives** (G29, #7573):
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_NEGATIVE_KEYWORD_REMOVE`, which follows campaign-service's own
  * `GOOGLE_ADS_NEGATIVE_KEYWORD_REMOVE_ENABLED` (cs#961).
@@ -1941,6 +1950,7 @@ export class CampaignServiceClient {
         redditAdCreativeUpdateEnabled: canChangeRedditAdCreative(),
         redditKeywordAddEnabled: canAddRedditKeywords(),
         googleKeywordAddEnabled: canAddGoogleKeywords(),
+        googleBidStrategyUpdateEnabled: canChangeGoogleBidStrategy(),
         googleNegativeKeywordRemoveEnabled: canEditGoogleNegatives(),
         microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
         biddingEnabled: canCreateWithBidding(),
@@ -2089,6 +2099,7 @@ export class CampaignServiceClient {
       redditAdCreativeUpdateEnabled: canChangeRedditAdCreative(),
       redditKeywordAddEnabled: canAddRedditKeywords(),
       googleKeywordAddEnabled: canAddGoogleKeywords(),
+      googleBidStrategyUpdateEnabled: canChangeGoogleBidStrategy(),
       googleNegativeKeywordRemoveEnabled: canEditGoogleNegatives(),
       microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
       biddingEnabled: canCreateWithBidding(),

@@ -1386,3 +1386,54 @@ export interface GoogleKeywordAddAdGroupOption {
   id: string;
   name: string;
 }
+
+/**
+ * A Google Ads bidding strategy, in campaign-service's create-path vocabulary (`googleAdsConfig.biddingStrategy`), as the
+ * Optimize bid strategy card reads and changes it (G27, #7572).
+ */
+export type GoogleBidStrategyName = 'manual-cpc' | 'maximize-clicks' | 'maximize-conversions' | 'target-cpa' | 'maximize-conversion-value' | 'target-roas';
+
+/** campaign-service's `google-bid-strategy` (cs#957): a Google Ads campaign's bidding as Google reports it. */
+export interface CampaignServiceGoogleBidStrategy {
+  campaign_id: string;
+  platform_campaign_id: string;
+  channel_type: string;
+  google_type?: string;
+  /** Absent for a strategy the create path does not offer, or a portfolio strategy. */
+  strategy?: GoogleBidStrategyName;
+  portfolio: boolean;
+  target_cpa?: number;
+  target_roas?: number;
+  /** The strategies a change may set on this campaign's channel; empty when it cannot be changed here. */
+  allowed_strategies: string[];
+}
+
+/** The BFF's reading of a bid strategy change body (G27). A target is sent only with the strategy that carries it. */
+export interface GoogleBidStrategyUpdateRequest {
+  briefId: string;
+  strategy: GoogleBidStrategyName;
+  targetCpa?: number;
+  targetRoas?: number;
+}
+
+/** A field a Google bid strategy change names wrongly, and what to say about it (G27). */
+export interface GoogleBidStrategyFieldError {
+  field: 'strategy' | 'targetCpa' | 'targetRoas' | 'briefId';
+  message: string;
+}
+
+/** A Google bid strategy change as the card holds it: the strategy and the two targets, `undefined` when blank (G27). */
+export interface GoogleBidStrategyChange {
+  strategy: string;
+  targetCpa?: number;
+  targetRoas?: number;
+}
+
+/**
+ * How a campaign's last bid strategy change settled (G27), kept per campaign on the Optimize tab's write state so a
+ * reopened card still shows it: applied, refused (`failed`), or possibly applied (`unconfirmed`), with what to say.
+ */
+export interface GoogleBidStrategySaveOutcome {
+  state: 'saved' | 'failed' | 'unconfirmed';
+  message: string;
+}

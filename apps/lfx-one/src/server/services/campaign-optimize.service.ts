@@ -34,6 +34,7 @@ import {
   META_AD_STATUS_UNCONFIRMED_OUTCOME,
   REDDIT_AD_CREATIVE_UNCONFIRMED_OUTCOME,
 } from '@lfx-one/shared/constants';
+import { GOOGLE_BID_STRATEGY_UNCONFIRMED_OUTCOME } from '@lfx-one/shared/constants/campaign-google-bid-strategy.constants';
 import {
   GOOGLE_KEYWORD_ADD_OUTCOME_UNCONFIRMED,
   GOOGLE_KEYWORD_ADD_UNCONFIRMED_CODE,
@@ -69,6 +70,8 @@ import type {
   CampaignServiceKeywordTargeting,
   CampaignServiceKeywordTargetingRemovalResult,
   CampaignServiceKeywordTargetingAdditions,
+  CampaignServiceGoogleBidStrategy,
+  GoogleBidStrategyUpdateRequest,
   GoogleKeywordAddEntry,
   CampaignServiceKeywordTargetingRemovals,
   CampaignServiceMetaAds,
@@ -100,6 +103,7 @@ import {
   googleKeywordAddConflictFor,
   googleKeywordAdditionInput,
 } from '@lfx-one/shared/utils/campaign-google-keyword-add.utils';
+import { googleBidStrategyRequestBody } from '@lfx-one/shared/utils/campaign-google-bid-strategy.utils';
 import { googleNegativeRemovalAnswerReadable, googleSharedListChangeAnswerReadable } from '@lfx-one/shared/utils/campaign-google-negatives.utils';
 import { redditKeywordAddAnswerReadable, redditKeywordAddConflictFor } from '@lfx-one/shared/utils/campaign-reddit-keyword-add.utils';
 import type { Request } from 'express';
@@ -713,6 +717,58 @@ export class CampaignOptimizeService {
       throw unreadableGoogleNegativeEdit(req, operation, path, params.campaignId, params.attach.length + params.detach.length, response);
     }
     return response;
+  }
+
+  /**
+   * A live Google Ads campaign's bidding (G27, #7572; campaign-service `get-google-bid-strategy`, cs#957): the strategy,
+   * its target, whether a portfolio strategy governs it, and the strategies a change may set on its channel.
+   */
+  public async getGoogleBidStrategy(req: Request, ref: CampaignServiceCampaignTarget): Promise<CampaignServiceGoogleBidStrategy> {
+    logger.debug(req, 'get_google_bid_strategy', 'Reading the Google bid strategy from campaign-service', { campaign_id: ref.campaignId });
+    return this.microserviceProxy.proxyRequest<CampaignServiceGoogleBidStrategy>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `${campaignPath(ref)}/google-bid-strategy`,
+      'GET'
+    );
+  }
+
+  /**
+   * Change a live Google Ads campaign's bid strategy and target (G27, #7572; campaign-service `update-google-bid-strategy`,
+   * cs#957). The change arrives already checked by the card's rules (`readGoogleBidStrategyBody`); campaign-service applies
+   * the channel's strategy set. The campaign row is read first and a campaign on any other platform is refused (400), so
+   * this Google flag opens nothing elsewhere.
+   *
+   * No `If-Match`: upstream persists nothing for this lever. A failure nobody answered, or an answered 503 that says the
+   * change is unconfirmed, becomes `GOOGLE_BID_STRATEGY_UNCONFIRMED_CODE`.
+   */
+  public async updateGoogleBidStrategy(
+    req: Request,
+    params: CampaignServiceCampaignTarget & Omit<GoogleBidStrategyUpdateRequest, 'briefId'>
+  ): Promise<CampaignServiceGoogleBidStrategy> {
+    const operation = 'update_google_bid_strategy';
+    const path = `${campaignPath(params)}/google-bid-strategy`;
+    const campaign = await this.getCampaign(req, params);
+    if (campaign.platform !== 'google-ads') {
+      throw ServiceValidationError.forField('campaignId', 'The bid strategy can be changed here only on a Google Ads campaign.', {
+        operation,
+        service: 'campaign_optimize_service',
+        path,
+      });
+    }
+    logger.debug(req, operation, 'Sending a Google bid strategy change to campaign-service', { campaign_id: params.campaignId, strategy: params.strategy });
+    try {
+      return await this.microserviceProxy.proxyRequest<CampaignServiceGoogleBidStrategy>(
+        req,
+        'LFX_V2_CAMPAIGN_SERVICE',
+        path,
+        'PATCH',
+        undefined,
+        googleBidStrategyRequestBody(params)
+      );
+    } catch (error) {
+      throw asLeverFailure(error, operation, GOOGLE_BID_STRATEGY_UNCONFIRMED_OUTCOME);
+    }
   }
 
   /**

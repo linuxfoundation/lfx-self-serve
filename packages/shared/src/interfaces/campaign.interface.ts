@@ -11199,6 +11199,8 @@ export interface CampaignRow {
   negativeKeywordsUnavailableReason: string;
   /** Whether the row shows **Add keywords** (G28): the flag on and a Google Ads Search or unrecorded-variant campaign. */
   googleKeywordAddOffered: boolean;
+  /** Whether the row shows **Bid strategy** (G27): the flag on and a Google Ads campaign. */
+  googleBidStrategyOffered: boolean;
   /** Google Search rows with the negatives editor on (G29, #7573): remove negative keywords, attach or detach shared lists. */
   googleNegativesOffered: boolean;
   /** Whether the row shows the ad-set control at all: Meta campaigns only. */
@@ -11862,6 +11864,12 @@ export interface CampaignListResult {
    * (cs#926). Optional, so a BFF that predates it reads as off.
    */
   googleKeywordAddEnabled?: boolean;
+  /**
+   * Whether a Google Ads row on the Optimize tab offers the **Bid strategy** card (G27, #7572):
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_BID_STRATEGY_UPDATE`, which follows campaign-service's own
+   * `GOOGLE_ADS_BID_STRATEGY_UPDATE_ENABLED` (cs#957). Optional, so a BFF that predates it reads as off.
+   */
+  googleBidStrategyUpdateEnabled?: boolean;
   /**
    * Whether a Google Search row on the Optimize tab offers **Negatives** (G29, #7573): remove negative keywords, detach and
    * attach shared negative keyword lists. `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_NEGATIVE_KEYWORD_REMOVE`, which follows

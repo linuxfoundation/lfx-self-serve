@@ -41,6 +41,7 @@ import type {
   RedditKeywordsWindow,
 } from '@lfx-one/shared/interfaces';
 import { redditAudienceDimensionsFromQuery, redditAudienceReadsAdResults } from '@lfx-one/shared/utils/campaign-reddit-audience.utils';
+import { readGoogleBidStrategyBody } from '@lfx-one/shared/utils/campaign-google-bid-strategy.utils';
 import { readGoogleKeywordAddBody } from '@lfx-one/shared/utils/campaign-google-keyword-add.utils';
 import { readGoogleNegativeRemovalBody, readGoogleSharedListChangeBody } from '@lfx-one/shared/utils/campaign-google-negatives.utils';
 import { readRedditKeywordAddBody } from '@lfx-one/shared/utils/campaign-reddit-keyword-add.utils';
@@ -881,6 +882,81 @@ export class CampaignOptimizeController {
         detach: body.detach,
       });
       logger.success(req, operation, startTime, { campaignId, attach: body.attach.length, detach: body.detach.length, appliedCount: result.applied_count });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * `GET /api/campaigns/:campaignId/google-bid-strategy?project=&briefId=` (G27, #7572): a live Google Ads campaign's
+   * bidding through campaign-service's `get-google-bid-strategy` (cs#957). Behind
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_BID_STRATEGY_UPDATE` (404 while off), since only the change card reads it.
+   */
+  public async getGoogleBidStrategy(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_google_bid_strategy_read';
+    if (!isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleBidStrategyUpdate)) {
+      next(new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_optimize_controller', path: req.path }));
+      return;
+    }
+    const target = readTargetFromQuery(req, operation, next);
+    if (!target) {
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { campaignId: target.campaignId });
+    try {
+      const data = await this.optimizeService.getGoogleBidStrategy(req, target);
+      logger.success(req, operation, startTime, { campaignId: target.campaignId, strategy: data.strategy, portfolio: data.portfolio });
+      res.json(data);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * `PATCH /api/campaigns/:campaignId/google-bid-strategy?project=` with `{ briefId, strategy, targetCpa?, targetRoas? }`
+   * (G27, #7572): changes a live Google Ads campaign's bid strategy and target through campaign-service's
+   * `update-google-bid-strategy` (cs#957), which applies the create path's strategy set for the channel. Behind
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_BID_STRATEGY_UPDATE` (404 while off). The body is read by the card's own rules
+   * (`readGoogleBidStrategyBody`); the service refuses any platform but Google Ads.
+   */
+  public async updateGoogleBidStrategy(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_google_bid_strategy_update';
+    if (!isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleBidStrategyUpdate)) {
+      next(new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_optimize_controller', path: req.path }));
+      return;
+    }
+    const campaignId = readCampaignId(req, operation, next);
+    if (!campaignId) {
+      return;
+    }
+    const projectSlug = readProject(req);
+    if (!projectSlug) {
+      next(fieldError('project', 'project is required', operation, req));
+      return;
+    }
+    const body = readGoogleBidStrategyBody(req.body);
+    if ('field' in body) {
+      next(fieldError(body.field, body.message, operation, req));
+      return;
+    }
+    const briefId = readBriefId(body.briefId, operation, req, next);
+    if (!briefId) {
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, strategy: body.strategy });
+    try {
+      const result = await this.optimizeService.updateGoogleBidStrategy(req, {
+        projectSlug,
+        briefId,
+        campaignId,
+        strategy: body.strategy,
+        targetCpa: body.targetCpa,
+        targetRoas: body.targetRoas,
+      });
+      logger.success(req, operation, startTime, { campaignId, strategy: result.strategy });
       res.json(result);
     } catch (error) {
       next(error);
