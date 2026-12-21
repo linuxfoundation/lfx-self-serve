@@ -167,7 +167,7 @@ Once this option is turned on for your deployment, a **Frequency cap** box appea
 
 ## Excluded content (Display and Demand Gen)
 
-Once this option is turned on for your deployment, an **Excluded content** box appears on a Display or Demand Gen campaign, below the frequency cap. Every box is empty by default, and the campaign follows the content settings of the Google Ads account.
+Once this option is turned on for your deployment, an **Excluded content** box appears on a Display or Demand Gen campaign (on Display, below the frequency cap). Every box is empty by default, and the campaign follows the content settings of the Google Ads account.
 
 - Tick each kind of content the campaign's ads should not appear beside, for example **Sexually suggestive**, **Death and tragedy**, **Sensitive social issues**, **Profanity and rough language**, a content rating such as **Content rated MA (mature audiences)**, or **Live streaming videos**.
 - The exclusions apply to the whole campaign.

@@ -3,7 +3,7 @@
 
 // ---------------------------------------------------------------------------
 // Google content suitability at create (G15, #7592): campaign-service's `googleAdsConfig.excludedContentLabels`
-// (linuxfoundation/lfx-v2-campaign-service#966), behind its own `GOOGLE_ADS_CONTENT_SUITABILITY_ENABLED` and this app's
+// (linuxfoundation/lfx-v2-campaign-service#970), behind its own `GOOGLE_ADS_CONTENT_SUITABILITY_ENABLED` and this app's
 // `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_CONTENT_SUITABILITY`. Each label picked keeps the campaign's ads away from that
 // kind of content, sent as a negative content label criterion on the campaign.
 // ---------------------------------------------------------------------------
@@ -11,7 +11,7 @@
 /**
  * The Google channels that take content label exclusions. campaign-service refuses them on every other channel:
  * Google's Performance Max criteria do not include content labels, and new Video campaigns take them at the account
- * level only (lfx-v2-campaign-service#966).
+ * level only (lfx-v2-campaign-service#970).
  */
 export const GOOGLE_CHANNELS_WITH_CONTENT_SUITABILITY = ['display', 'demand-gen'] as const;
 

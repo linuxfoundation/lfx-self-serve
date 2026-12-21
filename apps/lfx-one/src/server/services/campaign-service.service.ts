@@ -809,7 +809,7 @@ export function canSetGoogleFrequencyCap(): boolean {
 /**
  * Whether a Google Display or Demand Gen create may carry `googleExcludedContentLabels` (#7592). Needs the
  * campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_CONTENT_SUITABILITY`, which says the deployed
- * campaign-service includes linuxfoundation/lfx-v2-campaign-service#966 with `GOOGLE_ADS_CONTENT_SUITABILITY_ENABLED`
+ * campaign-service includes linuxfoundation/lfx-v2-campaign-service#970 with `GOOGLE_ADS_CONTENT_SUITABILITY_ENABLED`
  * on: otherwise it refuses the field, and the legacy creator ignores it.
  */
 export function canSetGoogleContentSuitability(): boolean {

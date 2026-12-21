@@ -1009,7 +1009,12 @@ import {
   googleFrequencyCapHeldMessage,
   googleFrequencyCapInputError,
 } from '@lfx-one/shared/utils/campaign-google-frequency-cap.utils';
-import { googleContentLabelsFromDraft, googleContentLabelsHeldMessage } from '@lfx-one/shared/utils/campaign-google-content-suitability.utils';
+import { GOOGLE_CHANNELS_WITH_CONTENT_SUITABILITY } from '@lfx-one/shared/constants/campaign-google-content-suitability.constants';
+import {
+  googleChannelTakesContentSuitability,
+  googleContentLabelsFromDraft,
+  googleContentLabelsHeldMessage,
+} from '@lfx-one/shared/utils/campaign-google-content-suitability.utils';
 import {
   googleBudgetForPeriod,
   googleChannelTakesTotalBudget,
@@ -3997,15 +4002,14 @@ export class ImplementationTabComponent implements OnInit {
    */
   protected readonly googleExcludedContentLabels = signal<GoogleAdsContentLabel[]>([]);
   protected readonly googleContentSuitabilityAvailable = computed(
-    () => this.googleContentSuitabilityEnabled() === true && this.googleChannelIn(['display', 'demand-gen'])
+    () => this.googleContentSuitabilityEnabled() === true && this.googleChannelIn(GOOGLE_CHANNELS_WITH_CONTENT_SUITABILITY)
   );
   /**
    * Why held labels cannot be sent, or `''`; quiet on a channel that takes none. Keyed on the channel the create resolves
    * to (`resolveGoogleChannel`), as the frequency cap's notice is, so it also speaks on the legacy road.
    */
   protected readonly googleContentLabelsHeldWarning = computed(() => {
-    const channel = this.resolveGoogleChannel();
-    return channel === 'display' || channel === 'demand-gen'
+    return googleChannelTakesContentSuitability(this.resolveGoogleChannel())
       ? (googleContentLabelsHeldMessage(this.googleExcludedContentLabels(), this.googleContentSuitabilityEnabled(), this.googleContentSuitabilityAvailable()) ??
           '')
       : '';

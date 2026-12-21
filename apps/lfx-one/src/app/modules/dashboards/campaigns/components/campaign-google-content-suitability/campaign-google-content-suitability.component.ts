@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, model } from '@angular/core';
+import { Component, computed, model } from '@angular/core';
 import { GOOGLE_CONTENT_LABEL_LABELS, GOOGLE_CONTENT_LABELS } from '@lfx-one/shared/constants/campaign-google-content-suitability.constants';
 import type { GoogleAdsContentLabel } from '@lfx-one/shared/interfaces';
 import { UiCheckboxComponent } from '@shared/uikit/checkbox/checkbox.component';
@@ -20,11 +20,11 @@ export class CampaignGoogleContentSuitabilityComponent {
   /** The labels picked for exclusion, in {@link GOOGLE_CONTENT_LABELS} order. */
   public readonly labels = model<GoogleAdsContentLabel[]>([]);
 
-  protected readonly options = GOOGLE_CONTENT_LABELS.map((value) => ({ value, label: GOOGLE_CONTENT_LABEL_LABELS[value] }));
-
-  protected isExcluded(value: GoogleAdsContentLabel): boolean {
-    return this.labels().includes(value);
-  }
+  /** One row per box, with whether its label is picked, so the template reads values instead of calling a method. */
+  protected readonly rows = computed(() => {
+    const picked = new Set(this.labels());
+    return GOOGLE_CONTENT_LABELS.map((value) => ({ value, label: GOOGLE_CONTENT_LABEL_LABELS[value], checked: picked.has(value) }));
+  });
 
   /** Ticks or unticks one label, keeping the list in the order the boxes show. */
   protected onToggle(value: GoogleAdsContentLabel, on: boolean): void {

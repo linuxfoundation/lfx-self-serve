@@ -8482,7 +8482,7 @@ export interface CampaignCreateRequest {
   googleFrequencyCap?: GoogleAdsFrequencyCap;
   /**
    * Google content labels the campaign's ads stay away from (`googleAdsConfig.excludedContentLabels`,
-   * lfx-v2-campaign-service#966). Display and Demand Gen only. Only while
+   * lfx-v2-campaign-service#970). Display and Demand Gen only. Only while
    * `CampaignListResult.googleContentSuitabilityEnabled`: the create route refuses them otherwise, never dropping them,
    * and refuses an unknown label or another channel by name (`googleContentLabelsRefusal`).
    */
@@ -12041,7 +12041,7 @@ export interface CampaignListResult {
   /**
    * Whether a Google Display or Demand Gen create may exclude content labels (#7592): the campaign-service create path
    * AND `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_CONTENT_SUITABILITY`, which says the deployed campaign-service accepts them
-   * with `GOOGLE_ADS_CONTENT_SUITABILITY_ENABLED` on (lfx-v2-campaign-service#966). The Implement tab offers the picker
+   * with `GOOGLE_ADS_CONTENT_SUITABILITY_ENABLED` on (lfx-v2-campaign-service#970). The Implement tab offers the picker
    * only on an explicit yes. Optional, so a BFF that predates it reads as unanswered.
    */
   googleContentSuitabilityEnabled?: boolean;

@@ -7,12 +7,12 @@
     Tick the content this campaign's ads should not appear beside. Leave every box empty to use the account's content settings.
   </p>
   <div class="grid grid-cols-1 gap-1 sm:grid-cols-2">
-    @for (option of options; track option.value) {
+    @for (row of rows(); track row.value) {
       <lfx-ui-checkbox
-        [label]="option.label"
-        [checked]="isExcluded(option.value)"
-        (checkedChange)="onToggle(option.value, $event)"
-        [attr.data-testid]="'google-content-suitability-' + option.value" />
+        [label]="row.label"
+        [checked]="row.checked"
+        (checkedChange)="onToggle(row.value, $event)"
+        [attr.data-testid]="'google-content-suitability-' + row.value" />
     }
   </div>
 </fieldset>
