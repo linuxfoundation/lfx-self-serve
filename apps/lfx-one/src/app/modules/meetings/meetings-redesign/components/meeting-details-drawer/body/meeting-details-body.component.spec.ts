@@ -85,6 +85,7 @@ const configure = (
           getPublicMeeting: () => publicDetail$,
           getPublicPastMeeting: () => pastDetail$,
           removedRegistrationMeetingIds: signal(new Set<string>()),
+          changedPastMeetingIds: signal(new Set<string>()),
         },
       },
       { provide: UserService, useValue: { authenticated: signal(true), viewerUsername: signal('synthetic-viewer'), confirmedMeetingRsvps: () => [] } },

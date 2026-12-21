@@ -1148,7 +1148,9 @@
               @if (isPastMeeting()) {
                 <div class="flex flex-col">
                   <h1>Meeting Participants</h1>
-                  <span class="text-base text-gray-500">{{ attendedCount() }} attended / {{ invitedCount() }} invited</span>
+                  @if (pastHeaderCountsKnown()) {
+                    <span class="text-base text-gray-500">{{ attendedCount() }} attended / {{ invitedCount() }} invited</span>
+                  }
                 </div>
               } @else if (meeting().committees && meeting().committees.length) {
                 <div class="flex flex-col">

@@ -83,7 +83,9 @@ describe('MeetingDetailsToolsComponent', () => {
   let applySummaryChange: ReturnType<typeof vi.fn>;
   let modalOpen: ReturnType<typeof vi.fn>;
   let participantsVersion: WritableSignal<number>;
+  let changedIds: WritableSignal<ReadonlySet<string>>;
   let refreshParticipants: ReturnType<typeof vi.fn>;
+  let refreshList: ReturnType<typeof vi.fn>;
   let startTime: WritableSignal<string>;
   let now: WritableSignal<Date>;
   const pastGuestFacts = signal<Partial<Meeting> | null | undefined>({ participant_count: 0, attended_count: 0 });
@@ -127,6 +129,7 @@ describe('MeetingDetailsToolsComponent', () => {
       getPastMeetingRecording: vi.fn().mockReturnValue(of({ sessions: [{ total_size: 1, share_url: 'https://zoom.example/rec' }] })),
       getPastMeetingTranscript: vi.fn().mockReturnValue(of({ recording_files: [{ file_type: 'TRANSCRIPT', download_url: 'https://zoom.example/vtt' }] })),
       getPastMeetingSummary: vi.fn().mockReturnValue(of(SUMMARY)),
+      markPastMeetingParticipantsChanged: vi.fn(),
     };
     toastShow = vi.fn();
     copy = vi.fn().mockReturnValue(true);
@@ -140,7 +143,9 @@ describe('MeetingDetailsToolsComponent', () => {
     applySummaryChange = vi.fn();
     modalOpen = vi.fn(() => ({ closed: new Subject<void>(), close: vi.fn() }));
     participantsVersion = signal(0);
+    changedIds = signal<ReadonlySet<string>>(new Set());
     refreshParticipants = vi.fn();
+    refreshList = vi.fn();
     startTime = signal('2026-11-05T18:00:00Z');
     now = signal(new Date());
     const row = computed<MeetingHomeRow>(() => ({
@@ -171,6 +176,7 @@ describe('MeetingDetailsToolsComponent', () => {
       canViewGuests,
       participantsVersion,
       refreshParticipants,
+      refreshList,
       removedRegistrantUids: removedUids,
       savedRsvps: confirmed,
     };
@@ -179,7 +185,7 @@ describe('MeetingDetailsToolsComponent', () => {
       providers: [
         MeetingDetailsArtifactsService,
         { provide: MeetingDetailsContext, useValue: context },
-        { provide: MeetingService, useValue: { ...meetingService, removedRegistrationMeetingIds: removedIds } },
+        { provide: MeetingService, useValue: { ...meetingService, removedRegistrationMeetingIds: removedIds, changedPastMeetingIds: changedIds } },
         {
           provide: UserService,
           useValue: {
@@ -465,7 +471,12 @@ describe('MeetingDetailsToolsComponent', () => {
       TestBed.overrideProvider(MeetingDetailsContext, { useFactory: () => new MeetingDetailsContext() });
       TestBed.overrideProvider(MeetingDetailsSource, { useValue: { row, tab: 'agenda', now: signal(new Date('2026-12-01T00:00:00Z')), hostRef: null } });
       TestBed.overrideProvider(MeetingService, {
-        useValue: { ...meetingService, getPublicPastMeeting: publicDetail, removedRegistrationMeetingIds: removedIds },
+        useValue: {
+          ...meetingService,
+          getPublicPastMeeting: publicDetail,
+          removedRegistrationMeetingIds: removedIds,
+          changedPastMeetingIds: signal(new Set<string>()),
+        },
       });
       fixture = TestBed.createComponent(MeetingDetailsToolsComponent);
       await settle();
@@ -532,6 +543,32 @@ describe('MeetingDetailsToolsComponent', () => {
       expect(find('meeting-details-attendance-loading')).toBeNull();
     });
 
+    // A reopened row may still carry the counts from before a reconcile, so a failed recount shows nothing rather than them (#6979).
+    it.each([
+      { changed: false, label: '2 of 8 attended · 25%' },
+      { changed: true, label: null },
+    ])('lets the row counts stand in for a failed read only while unchanged this session: %o', async ({ changed, label }) => {
+      pastGuestFacts.set(null);
+      if (changed) changedIds.set(new Set(['synthetic-meeting-1762362000000']));
+      await render({ participant_count: 8, attended_count: 2 }, 'ended');
+
+      if (label) expect(text('meetings-home-attendance-label')).toBe(label);
+      else expect(find('meeting-details-attendance')).toBeNull();
+    });
+
+    // A page's row is the past detail it just read, so a change earlier in the session does not make its counts stale (#6979).
+    it('keeps a page-supplied row’s counts for a failed read after a change earlier this session', async () => {
+      pastGuestFacts.set(null);
+      changedIds.set(new Set(['synthetic-meeting-1762362000000']));
+      TestBed.overrideProvider(MeetingDetailsSource, {
+        useValue: { applySummaryChange, restoredArtifactsOf: () => restoredKinds, hostRef: { closed, close: closeDialog }, pastDetailSupplied: true },
+      });
+      await render({ participant_count: 8, attended_count: 2 }, 'ended');
+
+      expect(text('meetings-home-attendance-label')).toBe('2 of 8 attended · 25%');
+      expect(meetingService['getPastMeetingById']).not.toHaveBeenCalled();
+    });
+
     it('reloads the counts and avatars in place when the participants change', async () => {
       pastGuestFacts.set({ participant_count: 2, attended_count: 0 });
       await render({}, 'ended');
@@ -545,19 +582,76 @@ describe('MeetingDetailsToolsComponent', () => {
       expect(text('meetings-home-attendance-label')).toBe('1 of 2 attended · 50%');
     });
 
-    it('offers Reconcile Attendance to an organizer only, and refreshes the participants on a change', async () => {
-      await render({}, 'ended');
-      expect(find('meeting-details-reconcile')).toBeNull();
-      fixture.destroy();
+    describe('Reconcile Attendance', () => {
+      let dialogClosed: Subject<void>;
 
-      await render({ organizer: true }, 'ended');
-      await click('meeting-details-reconcile');
-      expect(modalOpen).toHaveBeenCalledWith(MeetingDetailsReconcileDialogComponent, {
-        data: { row: expect.objectContaining({ key: 'synthetic-meeting' }), pastMeetingId: 'synthetic-meeting-1762362000000', onChange: expect.any(Function) },
-        describedBy: true,
+      /** Opens the dialog as an organizer; its `close` emits `closed`, as the modal service's does. */
+      const openReconcile = async (): Promise<() => void> => {
+        dialogClosed = new Subject<void>();
+        modalOpen.mockReturnValueOnce({ closed: dialogClosed, close: vi.fn(() => dialogClosed.next()) });
+        await render({ organizer: true }, 'ended');
+        await click('meeting-details-reconcile');
+        return modalOpen.mock.calls[0][1].data.onChange;
+      };
+
+      it('is offered to an organizer only', async () => {
+        await render({}, 'ended');
+        expect(find('meeting-details-reconcile')).toBeNull();
+        fixture.destroy();
+
+        await openReconcile();
+        expect(modalOpen).toHaveBeenCalledWith(MeetingDetailsReconcileDialogComponent, {
+          data: {
+            row: expect.objectContaining({ key: 'synthetic-meeting' }),
+            pastMeetingId: 'synthetic-meeting-1762362000000',
+            onChange: expect.any(Function),
+          },
+          describedBy: true,
+        });
       });
-      modalOpen.mock.calls[0][1].data.onChange();
-      expect(refreshParticipants).toHaveBeenCalled();
+
+      // Each refresh re-reads the detail, the avatar page, the list and the home feed twice, so one per session, not per action (#6979).
+      it('refreshes the participants once when the dialog closes after changes, and at once for a change after close', async () => {
+        const onChange = await openReconcile();
+
+        onChange();
+        onChange();
+        expect(refreshParticipants).not.toHaveBeenCalled();
+        // Recorded at once, so a drawer reopened on this date counts again rather than trusting its row (#6979).
+        expect(meetingService['markPastMeetingParticipantsChanged']).toHaveBeenCalledWith('synthetic-meeting-1762362000000');
+
+        dialogClosed.next();
+        expect(refreshParticipants).toHaveBeenCalledTimes(1);
+
+        // The run is not cut on close, so a late change still refreshes, without waiting for another close.
+        onChange();
+        expect(refreshParticipants).toHaveBeenCalledTimes(2);
+        expect(refreshList).not.toHaveBeenCalled();
+      });
+
+      it('does not refresh when the dialog closes without changes', async () => {
+        await openReconcile();
+
+        dialogClosed.next();
+
+        expect(refreshParticipants).not.toHaveBeenCalled();
+        expect(refreshList).not.toHaveBeenCalled();
+      });
+
+      it('reloads only the list behind the drawer when the drawer closes the dialog after changes', async () => {
+        const onChange = await openReconcile();
+        onChange();
+
+        fixture.destroy();
+
+        expect(refreshParticipants).not.toHaveBeenCalled();
+        expect(refreshList).toHaveBeenCalledTimes(1);
+        meetingService['markPastMeetingParticipantsChanged'].mockClear();
+        onChange();
+        expect(refreshList).toHaveBeenCalledTimes(2);
+        // A late change after the drawer is gone is still recorded for the next open.
+        expect(meetingService['markPastMeetingParticipantsChanged']).toHaveBeenCalledWith('synthetic-meeting-1762362000000');
+      });
     });
 
     it('falls back to the past feed’s counts on a past row', async () => {

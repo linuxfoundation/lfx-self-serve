@@ -42,7 +42,7 @@ vi.mock('@lfx-one/shared/utils', async () => ({
 vi.mock('@lfx-one/shared/enums', () => ({ MeetingVisibility: { PUBLIC: 'public', PRIVATE: 'private' } }));
 // The deep-imported shared meeting-privacy module reads HOST_KEY_* from this barrel; stub it so
 // the full constants module graph (which imports shared/enums for ArtifactVisibility etc.) doesn't load.
-vi.mock('@lfx-one/shared/constants', () => ({ HOST_KEY_EARLY_MINUTES: 70, HOST_KEY_LATE_MINUTES: 40 }));
+vi.mock('@lfx-one/shared/constants', () => ({ HOST_KEY_EARLY_MINUTES: 70, HOST_KEY_LATE_MINUTES: 40, PUBLIC_PAST_MEETING_INCLUDE_HOSTS: 'hosts' }));
 
 // Stub the services constructed at module load so importing the helper doesn't pull in the
 // microservice proxy / access-check / committee stack. enrichMeetingsWithCreatedBy exercises
@@ -65,6 +65,7 @@ import {
   addInvitedStatusToMeeting,
   applyOrganizerAndHostKeyResult,
   enrichMeetingsWithCreatedBy,
+  getPublicPastMeetingInclude,
   resolveInvitedStatusForMeeting,
   resolveOrganizerAndHostKey,
   stripHostKey,
@@ -78,6 +79,18 @@ const zeroValuedOwner = { user_id: '', name: '', username: '', email: '', profil
 function pastMeeting(overrides: Partial<PastMeeting>): PastMeeting {
   return { id: 'pm-1', meeting_id: 'live-1', ...overrides } as PastMeeting;
 }
+
+describe('getPublicPastMeetingInclude (#6979)', () => {
+  it.each([
+    ['hosts', 'hosts'],
+    ['guest_facts,hosts', 'hosts'],
+    ['host', null],
+    ['', null],
+    [undefined, null],
+  ])('reads %j as %j', (value, expected) => {
+    expect(getPublicPastMeetingInclude(value)).toBe(expected);
+  });
+});
 
 describe('enrichMeetingsWithCreatedBy', () => {
   beforeEach(() => {
