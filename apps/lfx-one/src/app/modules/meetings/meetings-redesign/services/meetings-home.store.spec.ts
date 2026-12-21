@@ -1439,6 +1439,17 @@ describe('MeetingsHomeStore', () => {
         expect(summaries).toHaveBeenLastCalledWith(['o-0', 'o-1', 'o-2']);
       });
 
+      it('drops the counts of a meeting a later load no longer counts', () => {
+        const store = createPaged();
+        upcoming$.next(organized(2));
+        TestBed.tick();
+        summaries.mockImplementation(() => of({ 'o-1': { rsvp_summary: SUMMARY, occurrences: {} } }));
+        upcoming$.next(organized(2));
+        TestBed.tick();
+
+        expect(store.upcomingRows().map((row) => row.meeting.rsvp_summary)).toEqual([undefined, SUMMARY]);
+      });
+
       it('leaves the rows without counts when the request fails, without asking again until the list reloads', () => {
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
         summaries.mockReturnValue(throwError(() => new Error('down')));

@@ -989,7 +989,7 @@ export class MeetingsHomeStore {
 
   /**
    * Loads organizer counts in a project feed for the meetings the list and the Next card show, once per load of the list.
-   * @description A failed batch leaves its rows without counts until the list loads again.
+   * @description A failed batch keeps the counts its rows last had until the list loads again; a meeting a batch no longer counts loses them.
    */
   private initRsvpSummaries(): void {
     if (this.feed.scope !== 'project' || !isPlatformBrowser(this.platformId)) return;
@@ -1022,7 +1022,7 @@ export class MeetingsHomeStore {
           from(chunkArray(ids, MEETING_RSVP_SUMMARIES_MAX_IDS)).pipe(
             mergeMap((batch) =>
               this.meetingService.getMeetingRsvpSummaries(batch).pipe(
-                map((patches) => ({ key, patches })),
+                map((patches) => ({ key, batch, patches })),
                 catchError((error: unknown) => {
                   console.error('Failed to load guest response counts:', error);
                   return EMPTY;
@@ -1033,10 +1033,17 @@ export class MeetingsHomeStore {
         ),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe(({ key, patches }) => {
+      .subscribe(({ key, batch, patches }) => {
         // A response for a viewer or scope the page has left is dropped.
         if (key !== this.feed.key()) return;
-        this.rsvpSummaries.update((current) => new Map([...current, ...Object.entries(patches)]));
+        this.rsvpSummaries.update((current) => {
+          const next = new Map(current);
+          for (const id of batch) {
+            if (patches[id]) next.set(id, patches[id]);
+            else next.delete(id);
+          }
+          return next;
+        });
       });
   }
 
