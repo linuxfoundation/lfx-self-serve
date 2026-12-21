@@ -3,8 +3,8 @@ title: Trainings FAQ
 description: Frequently asked questions about training enrollments in LFX Self Serve.
 audience: [all]
 product_area: Trainings
-tags: [trainings, faq, certifications, enrollments, exams, vouchers, refunds, invoices, certificate, name, name change]
-last_updated: 2026-12-07
+tags: [trainings, faq, certifications, enrollments, exams, vouchers, refunds, invoices, receipts, certificate, name, name change]
+last_updated: 2026-12-21
 intercom_collection: Trainings
 ---
 
@@ -25,9 +25,11 @@ You schedule and reschedule your own exam in the LF Training Portal at [training
 
 If **Schedule** still isn't active after 30 minutes, or you have a question about attempts or retakes, contact the LF Education support team at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org).
 
-## How do I get a refund or invoice for a training or certification purchase?
+## How do I get a receipt, invoice, or refund for a training or certification purchase?
 
-Refunds, invoices, and receipts for training courses, certification exams, bundles, and subscriptions are handled by the LF Education team. Contact them at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org) and include your order ID from the **Transactions** page in Account & Settings (`/account/transactions`).
+Download receipts for your training and certification purchases from the LF Training Portal at [trainingportal.linuxfoundation.org](https://trainingportal.linuxfoundation.org).
+
+For refunds and invoices for training courses, certification exams, bundles, and subscriptions, contact the LF Education team at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org) and include your order ID from the **Transactions** page in Account & Settings (`/account/transactions`).
 
 ## Who do I ask about THRIVE, CARE, or Kubestronaut benefits?
 
@@ -45,7 +47,7 @@ A certification exam you are enrolled in appears on the **Enrolled Trainings** t
 
 ## How do I see my training completion certificates?
 
-Certificates of completion for Linux Foundation training courses appear under **Certificates of Completion** on the **Enrolled Trainings** tab in LFX Self Serve. Certifications you earn by passing an exam appear on the **Certifications** tab. You can also access both directly from the LF Training Portal. See [Manage Trainings](../manage-trainings/).
+Certificates of completion for Linux Foundation training courses appear under **Certificates of Completion** on the **Enrolled Trainings** tab in LFX Self Serve. Certifications you earn by passing an exam appear on the **Certifications** tab. You can also access both directly from the LF Training Portal at [trainingportal.linuxfoundation.org](https://trainingportal.linuxfoundation.org). See [Manage Trainings](../manage-trainings/).
 
 ## The name on my certificate is wrong. How do I change it?
 
