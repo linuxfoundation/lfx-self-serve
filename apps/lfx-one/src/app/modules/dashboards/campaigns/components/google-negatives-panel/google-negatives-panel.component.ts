@@ -4,6 +4,7 @@
 import { Component, computed, DestroyRef, inject, input, OnInit, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ButtonComponent } from '@components/button/button.component';
+import { GOOGLE_NEGATIVE_EDIT_OUTCOME_UNCONFIRMED } from '@lfx-one/shared/constants/campaign-google-negatives.constants';
 import type {
   CampaignServiceGoogleCampaignNegatives,
   CampaignServiceGoogleNegativeKeyword,
@@ -17,7 +18,7 @@ import { CampaignKeywordTargetingService } from '@services/campaign-keyword-targ
 import { CampaignNegativeKeywordsService } from '@services/campaign-negative-keywords.service';
 import { serverAuthoredMessage } from '@shared/utils/http-error.utils';
 import { campaignKeywordWriteKey } from '@shared/utils/campaign-negative-keywords.utils';
-import { ConfirmationService } from 'primeng/api';
+import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { Observable } from 'rxjs';
 
@@ -44,12 +45,15 @@ export class GoogleNegativesPanelComponent implements OnInit {
   private readonly targetingService = inject(CampaignKeywordTargetingService);
   private readonly negativeKeywordsService = inject(CampaignNegativeKeywordsService);
   private readonly confirmationService = inject(ConfirmationService);
+  private readonly messageService = inject(MessageService);
   private readonly destroyRef = inject(DestroyRef);
 
   public readonly projectSlug = input.required<string>();
   public readonly briefId = input.required<string>();
   public readonly campaignId = input.required<string>();
   public readonly campaignName = input.required<string>();
+  /** A Google keyword pause or removal of this campaign is running on Optimize (counted by Google id, not held here). */
+  public readonly keywordActionRunning = input(false);
   public readonly closePanel = output<void>();
 
   protected readonly negatives = signal<CampaignServiceGoogleCampaignNegatives | null>(null);
@@ -67,6 +71,7 @@ export class GoogleNegativesPanelComponent implements OnInit {
     if (this.writing()) return '';
     const writeKey = campaignKeywordWriteKey(this.projectSlug(), this.campaignId());
     const busy =
+      this.keywordActionRunning() ||
       !!this.targetingService.pendingWrites()[writeKey] ||
       !!this.negativeKeywordsService.pendingWrites()[writeKey] ||
       !!this.negativeKeywordsService.reservations()[writeKey];
@@ -149,8 +154,9 @@ export class GoogleNegativesPanelComponent implements OnInit {
         this.campaignService.changeGoogleSharedNegativeLists(this.projectSlug(), this.campaignId(), { briefId: this.briefId(), attach, detach: [] }),
         'list change',
         (done) => {
-          // Kept picked after a refusal or an unconfirmed answer, so a retry does not mean picking again.
-          if (done) this.toAttach.set([]);
+          // Kept picked after a refusal or an unconfirmed answer, so a retry does not mean picking again. Only what was
+          // sent is cleared: a list picked while the request ran stays picked.
+          if (done) this.toAttach.update((picked) => picked.filter((name) => !attach.includes(name)));
         }
       )
     );
@@ -171,7 +177,9 @@ export class GoogleNegativesPanelComponent implements OnInit {
 
   /**
    * Sends one write (not cancelled on destroy: it is already on its way to a live campaign), then reads the negatives
-   * again. The campaign is reserved for the write and released when it settles, whether or not the panel is still open.
+   * again. The campaign is reserved for the write and released when it settles, whether or not the panel is still open;
+   * a panel closed by then reports the outcome as a toast instead. An error without a server-authored message (a
+   * dropped connection, a timeout) is reported as unconfirmed: the change may already have reached Google Ads.
    * `onAnswered` learns whether every item was done.
    */
   private write<T extends { results: { outcome: GoogleNegativeEditOutcome; error_code?: string }[] }>(
@@ -190,18 +198,29 @@ export class GoogleNegativesPanelComponent implements OnInit {
         this.negativeKeywordsService.release(projectSlug, campaignId);
         this.writing.set(false);
         const failed = result.results.some((r) => r.outcome !== 'APPLIED' && r.outcome !== 'ALREADY_PRESENT');
-        this.outcome.set(summarizeGoogleNegativeEdit(result.results, noun));
-        this.outcomeFailed.set(failed);
+        this.settle(summarizeGoogleNegativeEdit(result.results, noun), failed);
         onAnswered?.(!failed);
         this.load();
       },
       error: (err: unknown) => {
         this.negativeKeywordsService.release(projectSlug, campaignId);
         this.writing.set(false);
-        this.outcome.set(serverAuthoredMessage(err, 'The change could not be made. Reload the negatives before trying again.'));
-        this.outcomeFailed.set(true);
+        this.settle(serverAuthoredMessage(err, GOOGLE_NEGATIVE_EDIT_OUTCOME_UNCONFIRMED), true);
         this.load();
       },
+    });
+  }
+
+  /** Shows a write's outcome in the panel, or, once the panel is gone, as a toast (`MessageService` is app-wide). */
+  private settle(message: string, failed: boolean): void {
+    this.outcome.set(message);
+    this.outcomeFailed.set(failed);
+    if (!this.destroyed) return;
+    this.messageService.add({
+      severity: failed ? 'warn' : 'success',
+      summary: `Negatives of ${this.campaignName()}`,
+      detail: message,
+      ...(failed ? { sticky: true } : { life: 5000 }),
     });
   }
 }

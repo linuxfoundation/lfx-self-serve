@@ -828,6 +828,7 @@
                   [briefId]="briefId()"
                   [campaignId]="row.campaign.id"
                   [campaignName]="row.campaign.campaign_name"
+                  [keywordActionRunning]="!!googleKeywordActionRunning()[row.campaign.platform_campaign_id ?? '']"
                   (closePanel)="closeGoogleNegatives(row.campaign.id)" />
               }
               @if (targetingPanelOpen()[row.campaign.id] && row.keywordTargetingPlatform; as targetingPlatform) {

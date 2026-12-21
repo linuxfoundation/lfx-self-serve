@@ -7,18 +7,22 @@ import type { CampaignServiceGoogleCampaignNegatives } from '@lfx-one/shared/int
 import { CampaignService } from '@services/campaign.service';
 import { CampaignKeywordTargetingService } from '@services/campaign-keyword-targeting.service';
 import { CampaignNegativeKeywordsService } from '@services/campaign-negative-keywords.service';
-import { ConfirmationService } from 'primeng/api';
-import { of } from 'rxjs';
+import { ConfirmationService, MessageService } from 'primeng/api';
+import { of, Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GoogleNegativesPanelComponent } from './google-negatives-panel.component';
 
-// State only (no DOM): the wiring from a confirmed Remove / Detach to the request, and from its answer to a fresh read.
+// State only (no DOM): the wiring from a confirmed Remove / Detach / Attach to the request, and from its answer to a fresh read.
 // The rules themselves are `campaign-google-negatives.utils.spec.ts`'s.
 @Component({ selector: 'lfx-google-negatives-panel-state', template: '', providers: [ConfirmationService] })
 class StateOnlyGoogleNegativesPanel extends GoogleNegativesPanelComponent {
   public readonly exposedOutcome = this.outcome;
   public readonly exposedNegatives = this.negatives;
+  public readonly exposedToAttach = this.toAttach;
+  public attach(): void {
+    this.confirmAttach();
+  }
   public remove(): void {
     this.confirmRemove(this.negatives()!.negative_keywords[0]);
   }
@@ -48,6 +52,7 @@ describe('GoogleNegativesPanelComponent', () => {
         { provide: CampaignService, useValue: campaignService },
         { provide: CampaignKeywordTargetingService, useValue: { pendingWrites: signal({}) } },
         { provide: CampaignNegativeKeywordsService, useValue: negativeKeywordsService },
+        { provide: MessageService, useValue: { add: vi.fn() } },
       ],
     });
     const fixture = TestBed.createComponent(StateOnlyGoogleNegativesPanel);
@@ -99,5 +104,29 @@ describe('GoogleNegativesPanelComponent', () => {
       attach: [],
       detach: ['customers/123/sharedSets/55'],
     });
+  });
+
+  it('attaches the picked lists, keeps them after a refusal, and clears only what was sent once all are done', () => {
+    const listA = 'customers/123/sharedSets/61';
+    const listB = 'customers/123/sharedSets/62';
+    campaignService.changeGoogleSharedNegativeLists.mockReturnValueOnce(
+      of({ campaign_id: 'c-1', results: [{ resource_name: listA, action: 'attach', outcome: 'FAILED' }], applied_count: 0 })
+    );
+    const panel = create();
+    panel.exposedToAttach.set([listA]);
+
+    panel.attach();
+
+    expect(campaignService.changeGoogleSharedNegativeLists).toHaveBeenCalledWith('tlf', 'c-1', { briefId: 'b-1', attach: [listA], detach: [] });
+    expect(panel.exposedToAttach()).toEqual([listA]);
+
+    const answer = new Subject<{ campaign_id: string; results: { resource_name: string; action: string; outcome: string }[]; applied_count: number }>();
+    campaignService.changeGoogleSharedNegativeLists.mockReturnValueOnce(answer);
+    panel.attach();
+    // Picked while the request runs: never sent, so it stays picked.
+    panel.exposedToAttach.set([listA, listB]);
+    answer.next({ campaign_id: 'c-1', results: [{ resource_name: listA, action: 'attach', outcome: 'APPLIED' }], applied_count: 1 });
+
+    expect(panel.exposedToAttach()).toEqual([listB]);
   });
 });
