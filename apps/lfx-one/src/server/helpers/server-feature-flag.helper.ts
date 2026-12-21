@@ -357,7 +357,7 @@ export enum ServerFeatureFlag {
   CampaignServiceGoogleCountdown = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_COUNTDOWN',
 
   /**
-   * Google campaign total budget (G16, #7574, linuxfoundation/lfx-v2-campaign-service#956): accept
+   * Google campaign total budget (G16, #7574, linuxfoundation/lfx-v2-campaign-service#958): accept
    * `googleLifetimeBudget`, sent as `googleAdsConfig.lifetimeBudget` — the budget is the total for the flight, not a
    * daily amount, on Search, Performance Max and Demand Gen.
    *

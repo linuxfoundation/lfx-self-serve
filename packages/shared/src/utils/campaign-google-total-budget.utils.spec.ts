@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  googleBudgetForPeriod,
   googleTotalBudgetField,
   googleTotalBudgetFlightError,
   googleTotalBudgetHeldMessage,
@@ -64,5 +65,20 @@ describe('googleTotalBudgetHeldMessage', () => {
     expect(googleTotalBudgetHeldMessage(true, false, false)).toContain('not available on this deployment');
     expect(googleTotalBudgetHeldMessage(true, null, false)).toContain('Could not confirm');
     expect(googleTotalBudgetHeldMessage(true, true, false)).toContain('takes only a daily budget');
+  });
+});
+
+describe('googleBudgetForPeriod', () => {
+  it.each([
+    ['daily to total over 10 days', 50, true, '2027-01-01', '2027-01-10', 500],
+    ['total to daily over 10 days', 3000, false, '2027-01-01', '2027-01-10', 300],
+    ['total to daily rounds down to the cent', 100, false, '2027-01-01', '2027-01-03', 33.33],
+    ['a typed string amount', '20', true, '2027-01-01', '2027-01-03', 60],
+    ['no amount', null, true, '2027-01-01', '2027-01-03', null],
+    ['zero', 0, false, '2027-01-01', '2027-01-03', null],
+    ['no end date', 50, true, '2027-01-01', '', null],
+    ['a reversed flight', 50, true, '2027-01-03', '2027-01-01', null],
+  ])('%s', (_label, amount, toTotal, start, end, expected) => {
+    expect(googleBudgetForPeriod(amount, toTotal, start, end)).toBe(expected);
   });
 });

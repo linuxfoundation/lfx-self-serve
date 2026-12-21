@@ -8431,7 +8431,7 @@ export interface CampaignCreateRequest {
   geoTargetType?: GoogleAdsGeoTargetType;
   /**
    * `budgetUsd` is the total for the whole flight, not a daily amount (`googleAdsConfig.lifetimeBudget`,
-   * lfx-v2-campaign-service#956). Search, Performance Max and Demand Gen only, with a start and end date. Only while
+   * lfx-v2-campaign-service#958). Search, Performance Max and Demand Gen only, with a start and end date. Only while
    * `CampaignListResult.googleTotalBudgetEnabled`: the create route refuses it otherwise, never dropping it, and refuses
    * a bad channel or flight by name (`googleTotalBudgetRefusal`).
    */
@@ -11968,7 +11968,7 @@ export interface CampaignListResult {
   /**
    * Whether a Google create may set a total budget for the flight (#7574): the campaign-service create path AND
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TOTAL_BUDGET`, which says the deployed campaign-service accepts it with
-   * `GOOGLE_ADS_TOTAL_BUDGET_ENABLED` on (lfx-v2-campaign-service#956). The Implement tab offers the choice only on an
+   * `GOOGLE_ADS_TOTAL_BUDGET_ENABLED` on (lfx-v2-campaign-service#958). The Implement tab offers the choice only on an
    * explicit yes. Optional, so a BFF that predates it reads as unanswered.
    */
   googleTotalBudgetEnabled?: boolean;

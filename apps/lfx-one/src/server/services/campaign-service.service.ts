@@ -788,7 +788,7 @@ export function canSetGoogleCountdown(): boolean {
 /**
  * Whether a Google create may carry `googleLifetimeBudget` (#7574). Needs the campaign-service create path AND
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TOTAL_BUDGET`, which says the deployed campaign-service includes
- * linuxfoundation/lfx-v2-campaign-service#956 with `GOOGLE_ADS_TOTAL_BUDGET_ENABLED` on: otherwise it refuses the
+ * linuxfoundation/lfx-v2-campaign-service#958 with `GOOGLE_ADS_TOTAL_BUDGET_ENABLED` on: otherwise it refuses the
  * field, and the legacy creator ignores it.
  */
 export function canSetGoogleTotalBudget(): boolean {

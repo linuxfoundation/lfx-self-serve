@@ -1003,6 +1003,7 @@ import {
   googleFrequencyCapInputError,
 } from '@lfx-one/shared/utils/campaign-google-frequency-cap.utils';
 import {
+  googleBudgetForPeriod,
   googleChannelTakesTotalBudget,
   googleTotalBudgetFlightError,
   googleTotalBudgetHeldMessage,
@@ -4072,7 +4073,7 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleLifetimeBudget = signal(false);
   protected readonly googleTotalBudgetAvailable = computed(() => {
     void this.campaignFormRevision();
-    return this.googleTotalBudgetEnabled() === true && googleChannelTakesTotalBudget(this.googleBiddingChannel());
+    return this.googleTotalBudgetEnabled() === true && !this.googleMultiChannelCreate() && googleChannelTakesTotalBudget(this.googleBiddingChannel());
   });
   /** Whether a total budget is chosen and will be sent, so the budget field reads as a total. */
   protected readonly googleTotalBudgetInEffect = computed(() => this.googleLifetimeBudget() && this.googleTotalBudgetAvailable());
@@ -9382,6 +9383,10 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   protected onGoogleLifetimeBudgetChange(on: boolean): void {
+    if (on === this.googleLifetimeBudget()) return;
+    const { budgetUsd, startDate, endDate } = this.campaignForm.controls;
+    const converted = googleBudgetForPeriod(budgetUsd.value, on, startDate.value, endDate.value);
+    if (converted !== null) budgetUsd.setValue(converted);
     this.googleLifetimeBudget.set(on);
     this.emitDraft();
   }

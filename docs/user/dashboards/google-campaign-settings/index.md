@@ -375,6 +375,7 @@ Once this option is turned on for your deployment, a **Spend this as a total for
 - Tick it to make the budget the total Google may spend over the whole flight. The field is then called **Google Ads Total Budget**.
 - A total budget needs a start date and an end date, and a flight of 3 to 90 days, start and end days included. Demand Gen allows up to 365 days. Otherwise a message under the budget says why, and **Create Campaign** waits.
 - Google doesn't let a campaign switch between a daily and a total budget after it is created.
+- Ticking or clearing the box converts the amount for you once the dates are set: a daily budget becomes the total over the flight's days, and a total becomes the daily amount that spends it, rounded down to the cent. Check the amount after switching.
 - Display campaigns and creates with several campaign types take only a daily budget. If a total is ticked there, or the option is turned off for your deployment, a notice says so and **Create Campaign** waits. Select **Use a daily budget** to go on with a daily budget.
 
 ## Copy, dates and budget filled in from the brief

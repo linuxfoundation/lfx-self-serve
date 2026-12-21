@@ -750,7 +750,7 @@ environment:
   LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_FREQUENCY_CAP:
     value:
 
-  # Google campaign total budget (G16, #7574, linuxfoundation/lfx-v2-campaign-service#956): offers "Spend this as a
+  # Google campaign total budget (G16, #7574, linuxfoundation/lfx-v2-campaign-service#958): offers "Spend this as a
   # total for the whole flight" under the Google budget on a Search, Performance Max or Demand Gen create, sent as
   # `googleAdsConfig.lifetimeBudget`.
   #

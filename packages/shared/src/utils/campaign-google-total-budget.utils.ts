@@ -7,7 +7,7 @@ import { campaignFlightDays } from './campaign.utils';
 
 // ---------------------------------------------------------------------------
 // Google campaign total budget at create (G16, #7574): campaign-service's `googleAdsConfig.lifetimeBudget`
-// (linuxfoundation/lfx-v2-campaign-service#956), behind its own `GOOGLE_ADS_TOTAL_BUDGET_ENABLED` and this app's
+// (linuxfoundation/lfx-v2-campaign-service#958), behind its own `GOOGLE_ADS_TOTAL_BUDGET_ENABLED` and this app's
 // `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TOTAL_BUDGET`. The budget is the total for the whole flight rather than an
 // average daily amount. campaign-service's preflight (`validateTotalBudget`) refuses it on any other channel, without
 // both dates, or for a flight outside its day range; these rules mirror it so a refusal is named before a create.
@@ -78,5 +78,21 @@ export function googleTotalBudgetHeldMessage(lifetime: boolean, enabled: boolean
   if (!lifetime || sendable) return null;
   if (enabled === false) return 'Total budgets are not available on this deployment. Switch to a daily budget to create this campaign.';
   if (enabled === null) return 'Could not confirm that a total budget can be sent. Create waits for it; switch to a daily budget to create the campaign now.';
-  return 'This campaign type takes only a daily budget. Switch to a daily budget to create it.';
+  return 'This campaign type, or a create with several types, takes only a daily budget. Switch to a daily budget to create it.';
+}
+
+/**
+ * The Google budget amount after switching between a daily budget and a total for the flight (#7574), so a switch
+ * never sends the same figure under the other period: a total of 3000 kept as a daily budget would spend 3000 every
+ * day. Daily to total multiplies by the flight's days (both ends counted, as campaign-service counts them); total to
+ * daily divides and rounds down to the cent, so the daily budget never spends more than the total. `null` when the
+ * amount is not a positive number or the flight is not a valid date range: the caller then leaves the amount as typed.
+ */
+export function googleBudgetForPeriod(amount: unknown, toTotal: boolean, startDate: unknown, endDate: unknown): number | null {
+  const value = typeof amount === 'string' && amount.trim() !== '' ? Number(amount) : amount;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return null;
+  if (typeof startDate !== 'string' || typeof endDate !== 'string') return null;
+  const days = campaignFlightDays(startDate.trim(), endDate.trim());
+  if (days === null) return null;
+  return toTotal ? Math.round(value * days * 100) / 100 : Math.floor((value / days) * 100 + 1e-9) / 100;
 }
