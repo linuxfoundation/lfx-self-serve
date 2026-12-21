@@ -24,7 +24,14 @@ function charCount(value: string): number {
   return [...value].length;
 }
 
-/** `key` percent-decoded, as a query parser reads it, or as written when it is not valid percent-encoding. */
+/** A `%` not followed by two hex digits: campaign-service's `url.QueryUnescape` refuses such a key. */
+const MALFORMED_PERCENT_ESCAPE = /%(?![0-9A-Fa-f]{2})/;
+/** `{unescapedlpurl}`, which campaign-service refuses anywhere in a template. */
+const UNESCAPED_LPURL_TAG = '{unescapedlpurl}';
+/** Tags a final URL suffix may not hold: those that insert the final URL, and `{ignore}`. */
+const SUFFIX_FORBIDDEN_TAGS: readonly string[] = [...GOOGLE_FINAL_URL_TAGS, '{ignore}'];
+
+/** `key` percent-decoded, as a query parser reads it, or as written when it does not decode to text. */
 function decodedKey(key: string): string {
   try {
     return decodeURIComponent(key);
@@ -34,17 +41,30 @@ function decodedKey(key: string): string {
 }
 
 /**
- * The first of {@link GOOGLE_LFX_UTM_KEYS} named as a query key anywhere in `text` (split on `?` and `&`), or `null`.
- * A key is compared percent-decoded too, so `utm%5Fsource` is caught as well as `utm_source`.
+ * Why a parameter name in `text` (split on `?` and `&`) cannot be sent, or `null`, as campaign-service's
+ * `checkTrackingKeys` sees it. `hasBase` skips the first part, a template's leading `{lpurl}` or https:// URL.
+ * A name may not hold a `{tag}` (Google substitutes it before the click, so it could become a utm_ key no check sees),
+ * must percent-decode, and may not be one of {@link GOOGLE_LFX_UTM_KEYS} once decoded (`utm%5Fsource` is utm_source).
  */
-function lfxUtmKeyIn(text: string): string | null {
-  for (const part of text.split(/[?&]/)) {
+function parameterNameProblem(label: string, text: string, hasBase: boolean): string | null {
+  const parts = text.split(/[?&]/).filter((part) => part !== '');
+  for (const [i, part] of parts.entries()) {
+    if (i === 0 && hasBase) continue;
     const raw = part.split('=')[0];
+    if (raw.includes('{') || raw.includes('}')) return `Google Ads ${label} must not use a {tag} in a parameter name.`;
+    if (MALFORMED_PERCENT_ESCAPE.test(raw)) return `Google Ads ${label} has a malformed percent-escape (%) in a parameter name.`;
     const key = decodedKey(raw).toLowerCase();
-    const hit = GOOGLE_LFX_UTM_KEYS.find((k) => k === key);
-    if (hit !== undefined) return hit;
+    const utm = GOOGLE_LFX_UTM_KEYS.find((k) => k === key);
+    if (utm !== undefined) return `Google Ads ${label} must not set ${utm}; LFX already sets it on every final URL.`;
   }
   return null;
+}
+
+/** Whether an https:// template names a user or password before its host (`https://user:pass@host`). */
+function hasUserinfo(lowerTemplate: string): boolean {
+  if (!lowerTemplate.startsWith('https://')) return false;
+  const authority = lowerTemplate.slice('https://'.length).split(/[/?#]/)[0];
+  return authority.includes('@');
 }
 
 /** Why a template or suffix is too long or holds whitespace, or `null`. */
@@ -63,9 +83,9 @@ function templateProblem(template: string): string | null {
     return 'Google Ads tracking template must start with {lpurl} or https://.';
   }
   if (!GOOGLE_FINAL_URL_TAGS.some((tag) => lower.includes(tag))) return 'Google Ads tracking template must contain {lpurl}, which inserts the final URL.';
-  const utm = lfxUtmKeyIn(template);
-  if (utm !== null) return `Google Ads tracking template must not set ${utm}; LFX already sets it on every final URL.`;
-  return null;
+  if (lower.includes(UNESCAPED_LPURL_TAG)) return 'Google Ads tracking template must not use {unescapedlpurl}; use {lpurl} or {escapedlpurl}.';
+  if (hasUserinfo(lower)) return 'Google Ads tracking template must not put a user name or password before the host (user@host).';
+  return parameterNameProblem('tracking template', template, true);
 }
 
 function suffixProblem(suffix: string): string | null {
@@ -75,9 +95,10 @@ function suffixProblem(suffix: string): string | null {
     return 'Google Ads final URL suffix must be key=value pairs joined by &, with no leading ? or & and no #.';
   }
   if (suffix.split('&').some((pair) => !pair.includes('=') || pair.startsWith('='))) return 'Google Ads final URL suffix must be key=value pairs joined by &.';
-  const utm = lfxUtmKeyIn(suffix);
-  if (utm !== null) return `Google Ads final URL suffix must not set ${utm}; LFX already sets it on every final URL.`;
-  return null;
+  const lower = suffix.toLowerCase();
+  if (SUFFIX_FORBIDDEN_TAGS.some((tag) => lower.includes(tag)))
+    return 'Google Ads final URL suffix must not use {lpurl}, another tag that inserts the final URL, or {ignore}.';
+  return parameterNameProblem('final URL suffix', suffix, false);
 }
 
 function customParametersProblem(params: readonly unknown[]): string | null {
@@ -103,6 +124,8 @@ function customParametersProblem(params: readonly unknown[]): string | null {
     ) {
       return `Google Ads custom parameter "${key}" needs a value of 1 to ${GOOGLE_CUSTOM_PARAMETER_VALUE_MAX_LENGTH} characters with no spaces, &, =, ? or #.`;
     }
+    if (value.toLowerCase().includes(UNESCAPED_LPURL_TAG))
+      return `Google Ads custom parameter "${key}" must not use {unescapedlpurl}; use {lpurl} or {escapedlpurl}.`;
   }
   return null;
 }
