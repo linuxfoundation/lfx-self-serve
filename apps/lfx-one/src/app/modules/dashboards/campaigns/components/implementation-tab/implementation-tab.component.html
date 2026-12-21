@@ -4795,6 +4795,7 @@
                 [projectSlug]="activeFoundationSlug()"
                 [accountId]="linkedInAudienceAccountId()"
                 [segmentsOwner]="linkedInSegmentsOwner()"
+                [extraFacets]="linkedInExtraTargetingFacetsEnabled() === true"
                 [draft]="linkedInTargetingDraft()"
                 (draftChange)="onLinkedInTargetingDraftChange($event)"
                 data-testid="implementation-linkedin-custom-targeting" />

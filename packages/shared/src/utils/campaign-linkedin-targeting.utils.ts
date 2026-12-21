@@ -1,7 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { LINKEDIN_STAFF_COUNT_RANGES, LINKEDIN_TARGETING_FACETS, LINKEDIN_TARGETING_FIELD, LINKEDIN_TARGETING_LIMITS } from '../constants/campaign.constants';
+import {
+  LINKEDIN_STAFF_COUNT_RANGES,
+  LINKEDIN_TARGETING_EXTRA_FACETS,
+  LINKEDIN_TARGETING_FACETS,
+  LINKEDIN_TARGETING_FIELD,
+  LINKEDIN_TARGETING_LIMITS,
+} from '../constants/campaign.constants';
 import type { LinkedInConfigKeyRefusal } from '../interfaces/campaign.interface';
 import { foldKey } from './campaign-linkedin-config.utils';
 
@@ -48,27 +54,47 @@ function facetLabel(facet: string, where: string): string {
 }
 
 /**
- * Why one facet list cannot be sent, or `null`, campaign-service's `cleanFacet`. `distinct` collects its distinct values
- * (employers by id, keeping the first URN), so the cap counts audiences, not spellings.
+ * One facet's rule: its value check, whether it is include-only, and its cap. The create-only facets
+ * (campaign-service#975) have one only when `extraFacets` is set; without it they are unknown, as campaign-service
+ * treats them while its flag is off.
  */
-function facetRefusal(facet: string, values: string[], where: string, distinct: string[]): LinkedInConfigKeyRefusal | null {
+function facetRule(facet: string, extraFacets: boolean): { valid: (value: string) => boolean; includeOnly: boolean; max: number } | null {
+  if (extraFacets && Object.hasOwn(LINKEDIN_TARGETING_EXTRA_FACETS, facet)) {
+    const extra = LINKEDIN_TARGETING_EXTRA_FACETS[facet as keyof typeof LINKEDIN_TARGETING_EXTRA_FACETS];
+    return { valid: (value) => extra.values.includes(value), includeOnly: extra.includeOnly, max: extra.max };
+  }
+  if (!Object.hasOwn(LINKEDIN_TARGETING_FACETS, facet)) return null;
+  const rule = LINKEDIN_TARGETING_FACETS[facet];
+  return {
+    valid: (value) => (rule.pattern ? rule.pattern.test(value) : (LINKEDIN_STAFF_COUNT_RANGES as readonly string[]).includes(value)),
+    includeOnly: rule.includeOnly,
+    max: facet === 'employers' ? LINKEDIN_TARGETING_LIMITS.employerValues : LINKEDIN_TARGETING_LIMITS.facetValues,
+  };
+}
+
+/**
+ * Why one facet list cannot be sent, or `null`, campaign-service's `cleanFacet`. `distinct` collects its distinct values
+ * (employers by id, keeping the first URN), so the cap counts audiences, not spellings. `extraFacets` accepts the
+ * create-only facets (campaign-service#975).
+ */
+function facetRefusal(facet: string, values: string[], where: string, distinct: string[], extraFacets = false): LinkedInConfigKeyRefusal | null {
   const path = `${LINKEDIN_TARGETING_FIELD}.${where}`;
-  const rule = Object.hasOwn(LINKEDIN_TARGETING_FACETS, facet) ? LINKEDIN_TARGETING_FACETS[facet] : undefined;
+  const rule = facetRule(facet, extraFacets);
   if (!rule) {
-    const accepted = Object.keys(LINKEDIN_TARGETING_FACETS).filter((key) => where !== 'exclude' || !LINKEDIN_TARGETING_FACETS[key].includeOnly);
+    const keys = [...Object.keys(LINKEDIN_TARGETING_FACETS), ...(extraFacets ? Object.keys(LINKEDIN_TARGETING_EXTRA_FACETS) : [])];
+    const accepted = keys.filter((key) => where !== 'exclude' || !facetRule(key, extraFacets)?.includeOnly);
     return { field: path, message: `Targeting names a facet LinkedIn does not take here. Use one of ${accepted.join(', ')}.` };
   }
   const field = `${path}.${facet}`;
   if (where === 'exclude' && rule.includeOnly) return { field, message: `LinkedIn takes ${facet} only as included targeting.` };
   if (values.length === 0) return { field, message: `${facetLabel(facet, where)} is empty. Add a value or remove the facet.` };
   const employers = facet === 'employers';
-  const max = employers ? LINKEDIN_TARGETING_LIMITS.employerValues : LINKEDIN_TARGETING_LIMITS.facetValues;
+  const max = rule.max;
   const seen = new Set<string>();
   for (const value of values) {
     if (value.trim() === '') return { field, message: `${facetLabel(facet, where)} holds a blank value.` };
     if (value !== value.trim()) return { field, message: `${facetLabel(facet, where)} holds a value with spaces around it.` };
-    const valid = rule.pattern ? rule.pattern.test(value) : (LINKEDIN_STAFF_COUNT_RANGES as readonly string[]).includes(value);
-    if (!valid) return { field, message: `${facetLabel(facet, where)} holds a value that is not a LinkedIn ${facet} value.` };
+    if (!rule.valid(value)) return { field, message: `${facetLabel(facet, where)} holds a value that is not a LinkedIn ${facet} value.` };
     const key = employers ? employerKey(value) : value;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -109,9 +135,18 @@ function configuredExclusions(employerExclusions: readonly string[]): string[] |
  * - an included employer in the deployment's `employerExclusions`, or more employers than LinkedIn takes once those are
  *   merged into `exclude.employers`; a malformed configured exclusion refuses every targeted create.
  *
+ * `extraFacets` (campaign-service#975) also accepts ageRanges and genders (include-only) and at most two
+ * yearsOfExperienceRanges values, each from LinkedIn's fixed list; without it they are unknown facets, as
+ * campaign-service refuses them while its own flag is off. The live targeting update never passes it.
+ *
  * Facets are walked in sorted key order, as campaign-service walks them. Messages never echo a caller value.
  */
-export function linkedInTargetingRefusal(raw: unknown, enabled: boolean, employerExclusions: readonly string[]): LinkedInConfigKeyRefusal | null {
+export function linkedInTargetingRefusal(
+  raw: unknown,
+  enabled: boolean,
+  employerExclusions: readonly string[],
+  extraFacets = false
+): LinkedInConfigKeyRefusal | null {
   const config = plainRecord(raw);
   if (!config || !('targeting' in config)) return null;
   const targeting = plainRecord(config['targeting']);
@@ -151,7 +186,7 @@ export function linkedInTargetingRefusal(raw: unknown, enabled: boolean, employe
       return { field: `${LINKEDIN_TARGETING_FIELD}.${where}`, message: `Included clause ${index + 1} is empty. Add a facet or remove the clause.` };
     for (const facet of keys) {
       const distinct: string[] = [];
-      const refusal = facetRefusal(facet, clause[facet], where, distinct);
+      const refusal = facetRefusal(facet, clause[facet], where, distinct, extraFacets);
       if (refusal !== null) return refusal;
       included.set(overlapKey(facet), [...(included.get(overlapKey(facet)) ?? []), ...distinct]);
     }
@@ -159,7 +194,7 @@ export function linkedInTargetingRefusal(raw: unknown, enabled: boolean, employe
   const excluded = new Map<string, string[]>();
   for (const facet of Object.keys(exclude).sort()) {
     const distinct: string[] = [];
-    const refusal = facetRefusal(facet, exclude[facet], 'exclude', distinct);
+    const refusal = facetRefusal(facet, exclude[facet], 'exclude', distinct, extraFacets);
     if (refusal !== null) return refusal;
     excluded.set(facet, distinct);
   }

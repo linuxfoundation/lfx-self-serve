@@ -216,6 +216,12 @@ Your removals are kept when you switch to another tab and back on the same event
 
 If targeting changes aren't available, the lists are shown without remove buttons. **Create** stays disabled while removals you made earlier can't be sent: "LinkedIn Ads: targeting changes are not available right now. Reset the targeting profile." If the profile's details didn't load, the section says so, and **Create** stays disabled while you hold removals until you reload the page or select **Reset to profile**.
 
+### Age, gender and years of experience
+
+Where your deployment supports it, **Custom targeting** also offers **Age ranges** (18–24, 25–34, 35–54, 55+), **Genders** (Female, Male) and **Years of experience** (1 to 12+ years). Pick them in a clause like any other fixed list. Age ranges and genders can only be included, not excluded. For years of experience, pick one value as a minimum, or two to set a minimum and a maximum.
+
+LinkedIn tools may not be used to discriminate based on personal characteristics like gender, age, race or ethnicity. These choices are available only when you create a campaign, not under **Change targeting** after launch: change a live campaign that uses them in LinkedIn Campaign Manager. Where your deployment doesn't support them, they aren't offered, and a draft that already holds one keeps **Create** disabled until you remove it.
+
 ## Change targeting after launch
 
 Once a LinkedIn campaign is live, you can change who it targets from the **Optimize** tab, where your deployment sends custom LinkedIn targeting.

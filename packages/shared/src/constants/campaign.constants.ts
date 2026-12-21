@@ -71,6 +71,7 @@ import type {
   LinkedInLocationFacet,
   LinkedInTargetingEditorFacet,
   LinkedInTargetingEditorFacetOption,
+  LinkedInTargetingExtraFacet,
   LinkedInTargetingEntity,
   LinkedInTargetingStaticFacet,
   LinkedInTargetingProfile,
@@ -1128,6 +1129,25 @@ export const LINKEDIN_TARGETING_FACETS: Readonly<Record<string, { pattern: RegEx
 };
 
 /**
+ * The create-only facets (campaign-service#975, its `createOnly` `targetingFacets`): LinkedIn's fixed values, whether
+ * LinkedIn takes the facet only under `include` (its "Special Note" names ageRanges and genders), and how many distinct
+ * values one list takes. yearsOfExperienceRanges takes at most two: a lower limit and an optional upper one.
+ */
+export const LINKEDIN_TARGETING_EXTRA_FACETS: Readonly<Record<LinkedInTargetingExtraFacet, { values: readonly string[]; includeOnly: boolean; max: number }>> = {
+  ageRanges: {
+    values: ['urn:li:ageRange:(18,24)', 'urn:li:ageRange:(25,34)', 'urn:li:ageRange:(35,54)', 'urn:li:ageRange:(55,2147483647)'],
+    includeOnly: true,
+    max: 4,
+  },
+  genders: { values: ['urn:li:gender:FEMALE', 'urn:li:gender:MALE'], includeOnly: true, max: 2 },
+  yearsOfExperienceRanges: {
+    values: Array.from({ length: 12 }, (_, index) => `urn:li:yearsOfExperience:${index + 1}`),
+    includeOnly: false,
+    max: 2,
+  },
+};
+
+/**
  * The error `code` (HTTP 403) of a LinkedIn audience read, or a create whose `targeting` names an ad segment, refused
  * because the caller does not hold `global_marketing_ops` on the project: the ad account is shared by every foundation,
  * so campaign-service answers both on that relation.
@@ -1350,6 +1370,17 @@ export const LINKEDIN_TARGETING_EDITOR_FACETS: readonly LinkedInTargetingEditorF
   { key: 'dynamicSegments', label: 'Retargeting audiences', kind: 'segment' },
 ];
 
+/**
+ * The create-only facets the editor adds after `LINKEDIN_TARGETING_EDITOR_FACETS` while
+ * `linkedInExtraTargetingFacetsEnabled` (campaign-service#975). Not in that list, so the live targeting update never
+ * offers or carries them.
+ */
+export const LINKEDIN_TARGETING_EXTRA_EDITOR_FACETS: readonly LinkedInTargetingEditorFacetOption[] = [
+  { key: 'ageRanges', label: 'Age ranges', kind: 'static' },
+  { key: 'genders', label: 'Genders', kind: 'static' },
+  { key: 'yearsOfExperienceRanges', label: 'Years of experience (a minimum, and optionally a maximum)', kind: 'static' },
+];
+
 /** What the editor's segment area says while the ad account's segments load (#5764 rows 8–11). */
 export const LINKEDIN_AUDIENCES_LOADING_MESSAGE = 'Loading LinkedIn audiences…';
 
@@ -1429,6 +1460,16 @@ export const LINKEDIN_TARGETING_STATIC_VALUES: Readonly<Record<LinkedInTargeting
       ['tr_TR', 'Turkish'],
     ] as const
   ).map(([locale, name]) => ({ urn: `urn:li:locale:${locale}`, name })),
+  // The create-only facets (campaign-service#975), named as Campaign Manager names them.
+  ageRanges: LINKEDIN_TARGETING_EXTRA_FACETS.ageRanges.values.map((urn, index) => ({ urn, name: ['18–24', '25–34', '35–54', '55+'][index] })),
+  genders: [
+    { urn: 'urn:li:gender:FEMALE', name: 'Female' },
+    { urn: 'urn:li:gender:MALE', name: 'Male' },
+  ],
+  yearsOfExperienceRanges: LINKEDIN_TARGETING_EXTRA_FACETS.yearsOfExperienceRanges.values.map((urn, index) => ({
+    urn,
+    name: index === 11 ? '12+ years' : `${index + 1} ${index === 0 ? 'year' : 'years'}`,
+  })),
 };
 
 /** An Images-API image URN as campaign-service accepts it (`imageURNRE`, `internal/platform/linkedin/targeting.go`). */
@@ -5022,6 +5063,9 @@ export const LINKEDIN_TARGETING_VALUE_KINDS: Readonly<Record<LinkedInTargetingEd
   groups: 'Member group',
   interests: 'Interest',
   interfaceLocales: 'Interface language',
+  ageRanges: 'Age range',
+  genders: 'Gender',
+  yearsOfExperienceRanges: 'Years of experience',
   audienceMatchingSegments: 'Matched audience',
   dynamicSegments: 'Retargeting audience',
 };

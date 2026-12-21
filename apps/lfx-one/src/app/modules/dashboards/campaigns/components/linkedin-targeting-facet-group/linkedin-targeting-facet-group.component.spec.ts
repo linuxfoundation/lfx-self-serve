@@ -43,4 +43,14 @@ describe('LinkedInTargetingFacetGroupComponent', () => {
     expect(fixture.nativeElement.querySelector('[data-testid="group-search-error"]')?.textContent).toContain(LINKEDIN_TARGETING_SEARCH_BUSY_MESSAGE);
     expect(console.error).toHaveBeenCalledWith(expect.any(String), 503);
   });
+
+  it('offers age ranges, genders and years of experience only with extraFacets (campaign-service#975)', () => {
+    const offered = (): string[] => (fixture.componentInstance as unknown as { facetsToAdd: () => { key: string }[] }).facetsToAdd().map((facet) => facet.key);
+    expect(offered()).not.toContain('ageRanges');
+
+    fixture.componentRef.setInput('extraFacets', true);
+    fixture.detectChanges();
+
+    expect(offered()).toEqual(expect.arrayContaining(['ageRanges', 'genders', 'yearsOfExperienceRanges']));
+  });
 });
