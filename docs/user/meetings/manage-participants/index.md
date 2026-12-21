@@ -25,8 +25,10 @@ You can invite people one at a time, or invite a whole group.
 
 ### Add a person
 
-1. In **Search and add guests**, start typing a name or email address.
+1. In **Search and add guests**, start typing a name, LF username or email address. The search covers people in meetings you can see.
 2. Select the person from the results to add them to the **Invited** list.
+
+Each result shows **LF Account** when the person is linked to an LF account. Otherwise it says **Not linked to an LF account**; to link one, invite them by their account email instead. When nothing matches, the search says that no one you can see matches, that this doesn't mean the person has no LF account, and that you can still add them by their email.
 
 If you can't find the person, select **Add manually** and fill in the guest's details: name and email, and optionally a job title and company. Select **Add guest** to add them.
 

@@ -9,7 +9,7 @@ import { ButtonComponent } from '@components/button/button.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
 import { ToggleComponent } from '@components/toggle/toggle.component';
 import { UserSearchComponent } from '@components/user-search/user-search.component';
-import { COMPOSER_ATTENDEE_LOCK, SHOW_MEETING_ATTENDEES_FEATURE } from '@lfx-one/shared/constants';
+import { COMPOSER_ATTENDEE_LOCK, PEOPLE_SEARCH_MEETINGS_HELP, PEOPLE_SEARCH_PLACEHOLDER, SHOW_MEETING_ATTENDEES_FEATURE } from '@lfx-one/shared/constants';
 import type {
   ComposerGuestRemovalBatch,
   ComposerGuestRow,
@@ -82,6 +82,9 @@ export class ComposerGuestsComponent {
   protected readonly truncatedGroupChips = signal<ReadonlySet<string>>(new Set());
 
   protected readonly showMeetingAttendeesFeature = SHOW_MEETING_ATTENDEES_FEATURE;
+  /** The guest search's shared copy (#7346): it searches the `v1_meeting_registrant` index. */
+  protected readonly guestSearchPlaceholder = PEOPLE_SEARCH_PLACEHOLDER;
+  protected readonly guestSearchHelp = PEOPLE_SEARCH_MEETINGS_HELP;
 
   private readonly meetingTypeValue: Signal<string | null> = controlValueSignal<string>(this.form, 'meeting_type');
   private readonly restrictedValue: Signal<boolean | null> = controlValueSignal<boolean>(this.form, 'restricted');

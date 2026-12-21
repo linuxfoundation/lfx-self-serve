@@ -8,7 +8,7 @@ import { ControlEvent, FormControl, FormGroup, ReactiveFormsModule, Validators }
 import { ButtonComponent } from '@components/button/button.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
 import { UserSearchComponent } from '@components/user-search/user-search.component';
-import { ERROR_CODES } from '@lfx-one/shared/constants';
+import { ERROR_CODES, PEOPLE_SEARCH_GROUPS_HELP, PEOPLE_SEARCH_PLACEHOLDER } from '@lfx-one/shared/constants';
 import { StaffEditDialogData, UpdateProjectStaffRequest, UserSearchResult } from '@lfx-one/shared/interfaces';
 import { composeFullName, formatUserLabel } from '@lfx-one/shared/utils';
 import { trimmedRequired } from '@lfx-one/shared/validators';
@@ -38,6 +38,10 @@ export class StaffEditDialogComponent {
 
   // Loading state for form submissions
   public submitting = signal<boolean>(false);
+
+  /** The assignee search's shared copy (#7346): it searches the `committee_member` index. */
+  protected readonly searchPlaceholder = PEOPLE_SEARCH_PLACEHOLDER;
+  protected readonly groupsHelp = PEOPLE_SEARCH_GROUPS_HELP;
 
   // Track if the writer confirmed manual entry after the directory lookup found no match
   public showManualFields = signal<boolean>(false);

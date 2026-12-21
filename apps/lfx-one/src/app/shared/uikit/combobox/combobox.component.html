@@ -45,7 +45,7 @@
     <span [class]="chevronClasses()" data-testid="ui-combobox-chevron"><i class="ui-icon fa-light fa-chevron-down" aria-hidden="true"></i></span>
   </div>
   <!-- One live region that outlives the panel, so the empty message is announced when it appears. -->
-  <span role="status" class="sr-only" data-testid="ui-combobox-status">{{ statusText() }}</span>
+  <span role="status" class="sr-only" [attr.data-dd-privacy]="maskEmpty() ? 'mask' : null" data-testid="ui-combobox-status">{{ statusText() }}</span>
   @if (error()) {
     <lfx-ui-error size="field" [announce]="false" [id]="errorId" data-testid="ui-combobox-error">{{ error() }}</lfx-ui-error>
   } @else if (hint()) {
@@ -96,9 +96,17 @@
     @if (loading()) {
       <p class="copy-14 px-[16px] py-[12px] text-ui-neutral-600" data-testid="ui-combobox-loading">Searching…</p>
     } @else if (isEmpty()) {
-      <p class="copy-14 px-[16px] py-[12px] text-ui-neutral-600" data-testid="ui-combobox-empty">
+      <p class="copy-14 px-[16px] py-[12px] text-ui-neutral-600" [attr.data-dd-privacy]="maskEmpty() ? 'mask' : null" data-testid="ui-combobox-empty">
         {{ emptyMessage() }}
       </p>
+      @if (emptyHint()) {
+        <p
+          class="copy-14 -mt-[8px] px-[16px] pb-[12px] text-ui-neutral-600"
+          [attr.data-dd-privacy]="maskEmpty() ? 'mask' : null"
+          data-testid="ui-combobox-empty-hint">
+          {{ emptyHint() }}
+        </p>
+      }
     }
   </div>
 </ng-template>

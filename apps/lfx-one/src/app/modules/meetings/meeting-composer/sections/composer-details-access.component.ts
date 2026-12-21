@@ -12,6 +12,8 @@ import {
   lfxColors,
   MEETING_JOIN_RESTRICTION_OPTIONS,
   MEETING_VISIBILITY_OPTIONS,
+  PEOPLE_SEARCH_GROUPS_HELP,
+  PEOPLE_SEARCH_PLACEHOLDER,
   YOUTUBE_MAX_MEETING_TITLE_LENGTH,
   YOUTUBE_MEETING_TITLE_WARNING_LENGTH,
 } from '@lfx-one/shared/constants';
@@ -68,6 +70,9 @@ export class ComposerDetailsAccessComponent {
 
   protected readonly visibilityOptions = MEETING_VISIBILITY_OPTIONS;
   protected readonly joinRestrictionOptions = MEETING_JOIN_RESTRICTION_OPTIONS;
+  /** The organizer search's shared copy (#7346): it searches the `committee_member` index. Also used by the redesign. */
+  protected readonly organizerPlaceholder = PEOPLE_SEARCH_PLACEHOLDER;
+  protected readonly organizerGroupsHelp = PEOPLE_SEARCH_GROUPS_HELP;
   protected readonly youtubeTitleLimit = YOUTUBE_MAX_MEETING_TITLE_LENGTH;
   protected readonly youtubeAmberThreshold = YOUTUBE_MEETING_TITLE_WARNING_LENGTH;
 

@@ -1,12 +1,25 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { afterEveryRender, Component, computed, DestroyRef, ElementRef, inject, input, output, Signal } from '@angular/core';
+import { afterEveryRender, Component, computed, DestroyRef, ElementRef, inject, input, output, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
-import { USER_SEARCH_EMPTY_MESSAGE } from '@lfx-one/shared/constants';
+import {
+  PEOPLE_SEARCH_EMPTY_ADD_BY_EMAIL,
+  PEOPLE_SEARCH_EMPTY_NO_ACCOUNT_NOTE,
+  PEOPLE_SEARCH_LF_ACCOUNT_LABEL,
+  PEOPLE_SEARCH_MIN_QUERY_HINT,
+  PEOPLE_SEARCH_UNLINKED_NOTE,
+} from '@lfx-one/shared/constants';
 import { UserSearchManualEntryPlacement, UserSearchOption, UserSearchResult, UserSearchType } from '@lfx-one/shared/interfaces';
-import { composeFullName, filterUserSearchCandidates, formatUserLabel, hasLfAccount, rankUserSearchResults } from '@lfx-one/shared/utils';
+import {
+  composeFullName,
+  filterUserSearchCandidates,
+  formatPeopleSearchEmptyTitle,
+  formatUserLabel,
+  hasLfAccount,
+  rankUserSearchResults,
+} from '@lfx-one/shared/utils';
 import { SearchService } from '@services/search.service';
 import { AutoCompleteCompleteEvent, AutoCompleteSelectEvent } from 'primeng/autocomplete';
 import { catchError, combineLatest, map, Observable, of, startWith, Subject, switchMap } from 'rxjs';
@@ -90,9 +103,20 @@ export class UserSearchComponent {
   /** Shows an "Add" cue on the hovered / focused option, for pickers where choosing a person adds them to a list. */
   public showAddHint = input<boolean>(false);
   /**
+   * The note on a directory row with no LF account. Defaults to the marker plus the add-by-email remedy; a picker
+   * whose pick links no account (e.g. the project application's legal contact) passes the marker alone (#7346).
+   */
+  public unlinkedNote = input<string>(PEOPLE_SEARCH_UNLINKED_NOTE);
+  /**
+   * The no-results line offering the typed address instead. Defaults to the add-by-email wording; a picker whose
+   * only action is an invitation (e.g. the formation invite dialog) passes the invite wording, so the empty state
+   * never names an action the dialog does not have (#7346). Rendered only when `showManualEntry` is set.
+   */
+  public emptyByEmail = input<string>(PEOPLE_SEARCH_EMPTY_ADD_BY_EMAIL);
+  /**
    * Opt-in: keep the dropdown closed until a directory search can actually run.
    * @description Directory search never queries under two characters (see the pipeline below), so without
-   * this a one-letter panel can only say "No users found" — and offer manual entry — for a search that never
+   * this a one-letter panel can only show the no-results state — and offer manual entry — for a search that never
    * ran. Off by default so existing pickers keep their behaviour; a local candidate list ignores it, since a
    * single letter already narrows a short list.
    */
@@ -106,8 +130,12 @@ export class UserSearchComponent {
    * directory search, which then needs `searchType`.
    */
   public candidates = input<readonly UserSearchOption[] | null>(null);
-  // The dropdown's no-results copy — local-mode consumers name the remedy (e.g. invite first).
-  public emptyMessage = input<string>(USER_SEARCH_EMPTY_MESSAGE);
+  /**
+   * The dropdown's no-results copy — local-mode consumers name the remedy (e.g. invite first).
+   * `null` (the default) renders the shared people-search empty state (#7346): the echoed query, a
+   * note that no match doesn't mean no LF account, and the add-by-email line when manual entry is on.
+   */
+  public emptyMessage = input<string | null>(null);
 
   // Outputs
   public readonly onUserSelect = output<UserSearchOption>();
@@ -136,6 +164,23 @@ export class UserSearchComponent {
    */
   private discardedSearchText: string | null = null;
 
+  /** Shared people-search copy the item and empty templates render (#7346). */
+  protected readonly lfAccountLabel = PEOPLE_SEARCH_LF_ACCOUNT_LABEL;
+  protected readonly emptyNoAccountNote = PEOPLE_SEARCH_EMPTY_NO_ACCOUNT_NOTE;
+  protected readonly minQueryHint = PEOPLE_SEARCH_MIN_QUERY_HINT;
+
+  /** The trimmed query the last search ran for, echoed by the shared empty state. */
+  protected readonly lastQuery = signal('');
+
+  /** The shared empty state's title, e.g. No one you can see matches “jane”. */
+  protected readonly emptyTitle: Signal<string> = computed(() => formatPeopleSearchEmptyTitle(this.lastQuery()));
+
+  /**
+   * True while a directory query is under the pipeline's two-character floor: no search ran, so the empty
+   * state asks for more characters rather than claiming no one matches. A local candidate list has no floor.
+   */
+  protected readonly queryTooShort: Signal<boolean> = computed(() => this.candidates() === null && this.lastQuery().length < 2);
+
   /** Characters typed before the dropdown opens. */
   protected readonly searchMinLength: Signal<number> = computed(() => (this.waitForSearchableQuery() && this.candidates() === null ? 2 : 1));
 
@@ -160,7 +205,8 @@ export class UserSearchComponent {
   // Initialize suggestions as a signal based on search query changes. `fullName` is precomposed
   // here (never in the template) so a local candidate carrying the whole name in `first_name`
   // renders without a stray trailing space.
-  protected suggestions: Signal<(UserSearchOption & { displayName: string; fullName: string })[]>;
+  // `lfAccount` drives the directory rows' LF Account / not-linked marker (#7346).
+  protected suggestions: Signal<(UserSearchOption & { displayName: string; fullName: string; lfAccount: boolean })[]>;
 
   public constructor() {
     afterEveryRender(() => {
@@ -211,6 +257,7 @@ export class UserSearchComponent {
           ...user,
           displayName: this.formatUserDisplay(user),
           fullName: composeFullName(user.first_name, user.last_name),
+          lfAccount: hasLfAccount(user),
         }));
       }),
       catchError((error) => {
@@ -268,6 +315,7 @@ export class UserSearchComponent {
   public onSearchComplete(event: AutoCompleteCompleteEvent): void {
     // Fresh typing supersedes any earlier discarded text as the user's latest intent (GH-2694).
     this.discardedSearchText = null;
+    this.lastQuery.set((event.query ?? '').trim());
     // The value accessor has already written the text into the search control; this only runs the search.
     this.searchQuery$.next(event.query);
   }
@@ -403,6 +451,7 @@ export class UserSearchComponent {
     // warn about later (GH-2694).
     this.discardedSearchText = null;
     this.userSearchForm.get('userSearch')?.setValue('');
+    this.lastQuery.set('');
     this.searchQuery$.next('');
 
     // Clear all form controls if they are specified

@@ -181,6 +181,10 @@ describe('StaffEditDialogComponent', () => {
 
   it('opens on the typeahead, pre-filled with the current assignee', () => {
     expect(searchInput().value).toBe('Current ED (ed@example.com)');
+    expect(searchInput().placeholder).toBe('Search by name, LF username or email…');
+    expect(fixture.nativeElement.querySelector('[data-testid="staff-edit-dialog-search-help"]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      'Searches people in groups you can see, by name, LF username or email. Not listed? Use “Enter details manually” to enter their email.'
+    );
     // The plain email input and the manual-entry fields both stay out until they're asked for.
     expect(emailInput()).toBeNull();
     expect(nameInput()).toBeNull();

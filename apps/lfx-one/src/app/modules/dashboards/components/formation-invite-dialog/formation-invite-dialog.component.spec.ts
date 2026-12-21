@@ -116,6 +116,19 @@ describe('FormationInviteDialogComponent', () => {
     expect(handlers().mode()).toBe('search');
   });
 
+  it('says the search covers people in groups the user can see (#7346)', async () => {
+    fixture.detectChanges();
+    await settle();
+    const root: HTMLElement = fixture.nativeElement;
+
+    expect(root.querySelector<HTMLInputElement>('[data-testid="formation-people-invite-search"] input')?.placeholder).toBe(
+      'Search by name, LF username or email…'
+    );
+    expect(root.querySelector('[data-testid="formation-people-invite-search-hint"]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      'Searches people in groups you can see, by name, LF username or email. Not finding them? Enter details manually'
+    );
+  });
+
   // #2772: the search path needs a pick (which supplies the name); only the manual path requires a typed name.
   it('in search mode, an empty submission asks for a pick and requires no name', async () => {
     await submit();
@@ -163,6 +176,14 @@ describe('FormationInviteDialogComponent', () => {
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ severity: 'info', summary: FORMATION_INVITE_NAME_NEEDED_SUMMARY }));
     expect(close).not.toHaveBeenCalled();
     expect((component as unknown as { submitting(): boolean }).submitting()).toBe(false);
+  });
+
+  // #7346: this dialog's only action is sending an invitation, so neither by-email line may say "add".
+  it('gives the picker the invite wording for both by-email lines', () => {
+    const picker = fixture.debugElement.query(By.directive(UserSearchComponent)).componentInstance as UserSearchComponent;
+
+    expect(picker.unlinkedNote()).toBe('Not linked to an LF account. Invite them by their account email to link it.');
+    expect(picker.emptyByEmail()).toBe('You can still invite them by their email.');
   });
 
   // GH-2694: the click on "Enter details manually" blurs the search box first, which discards the

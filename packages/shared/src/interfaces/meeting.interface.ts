@@ -1085,6 +1085,8 @@ export interface ComposerGuestOption {
   invited: boolean;
   /** In the field as a chip. */
   selected: boolean;
+  /** Linked to an LF account: has a username. */
+  lfAccount: boolean;
   chip: ComposerGuestChip;
 }
 

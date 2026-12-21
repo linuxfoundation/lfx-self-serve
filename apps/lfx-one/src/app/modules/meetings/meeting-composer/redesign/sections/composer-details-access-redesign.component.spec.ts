@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { MEETING_TITLE_MAX_LENGTH, YOUTUBE_MAX_MEETING_TITLE_LENGTH } from '@lfx-one/shared/constants';
 import { MeetingType, MeetingVisibility } from '@lfx-one/shared/enums';
 import { Meeting, UserSearchResult } from '@lfx-one/shared/interfaces';
@@ -10,6 +11,7 @@ import { MeetingService } from '@services/meeting.service';
 import { PersonaService } from '@services/persona.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { SearchService } from '@services/search.service';
+import { UiComboboxComponent } from '@shared/uikit/combobox/combobox.component';
 import { MessageService } from 'primeng/api';
 import { of, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -180,6 +182,88 @@ describe('ComposerDetailsAccessRedesignComponent', () => {
       expect(query('composer-organizer-hint')?.textContent).toContain('Defaults to the meeting creator.');
     });
 
+    it('uses the shared people-search copy and marks each row as linked to an LF account or not', async () => {
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+      await render();
+      searchUsers.mockReturnValue(of([JANE, { ...JANE, uid: 'u-2', first_name: 'Jan', email: 'jan@acme-motors.example', username: null }]));
+
+      const combobox = fixture.debugElement.query(By.directive(UiComboboxComponent)).componentInstance as UiComboboxComponent;
+      const search = query('composer-organizer-search')!.querySelector('input') as HTMLInputElement;
+      expect(search.placeholder).toBe('Search by name, LF username or email…');
+      // Under the pipeline's two-character floor no search runs, so the panel asks for more characters
+      // instead of claiming nobody matches.
+      expect(combobox.emptyText()).toBe('Type at least 2 characters to search.');
+      expect(combobox.emptyHint()).toBe('');
+      expect(combobox.echoQueryInEmpty()).toBe(false);
+      // The empty message echoes the typed query, which can be an email.
+      expect(combobox.maskEmpty()).toBe(true);
+      // The search help sits on the search box, so it goes with it when a picked organizer shows as a chip.
+      expect(combobox.hint()).toBe('Searches people in groups you can see, by name, LF username or email.');
+      expect(query('composer-organizer-hint')?.textContent?.trim()).toBe('Defaults to the meeting creator.');
+
+      search.value = 'ja';
+      search.dispatchEvent(new Event('input'));
+      TestBed.tick();
+      vi.advanceTimersByTime(250);
+      fixture.detectChanges();
+
+      // At the floor a search does run, so the panel may speak for the directory again.
+      expect(combobox.emptyText()).toBe('No one you can see matches');
+      expect(combobox.emptyHint()).toBe("That doesn't mean they have no LF account.");
+      expect(combobox.echoQueryInEmpty()).toBe(true);
+
+      const option = (uid: string, marker: string): string | undefined =>
+        document.querySelector(`[data-testid="composer-organizer-option-${marker}-${uid}"]`)?.textContent?.trim();
+      expect(option('u-1', 'lf-account')).toBe('LF Account');
+      expect(option('u-1', 'unlinked')).toBeUndefined();
+      // No add-by-email path here, so the row carries the marker without the remedy.
+      expect(option('u-2', 'unlinked')).toBe('Not linked to an LF account.');
+      expect(option('u-2', 'lf-account')).toBeUndefined();
+    });
+
+    it('asks for more characters rather than claiming no match for a one-letter query', async () => {
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+      await render();
+      searchUsers.mockReturnValue(of([]));
+
+      const search = query('composer-organizer-search')!.querySelector('input') as HTMLInputElement;
+      search.value = 'j';
+      search.dispatchEvent(new Event('input'));
+      TestBed.tick();
+      vi.advanceTimersByTime(250);
+      fixture.detectChanges();
+
+      expect(searchUsers).not.toHaveBeenCalled();
+      // The whole hint, not a prefix completed with “j”: no search ran for that letter.
+      expect(document.querySelector('[data-testid="ui-combobox-empty"]')?.textContent?.trim()).toBe('Type at least 2 characters to search.');
+      expect(document.querySelector('[data-testid="ui-combobox-empty-hint"]')).toBeNull();
+    });
+
+    it('asks for more characters again when the panel reopens after leaving a query that matched no one', async () => {
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+      await render();
+      searchUsers.mockReturnValue(of([]));
+
+      const search = query('composer-organizer-search')!.querySelector('input') as HTMLInputElement;
+      search.value = 'zz';
+      search.dispatchEvent(new Event('input'));
+      TestBed.tick();
+      vi.advanceTimersByTime(250);
+      fixture.detectChanges();
+      expect(document.querySelector('[data-testid="ui-combobox-empty"]')?.textContent?.trim()).toBe('No one you can see matches “zz”');
+
+      // Leaving drops the unpicked text, so the reopened panel must not keep a no-match claim with nothing to quote.
+      search.dispatchEvent(new FocusEvent('blur'));
+      TestBed.tick();
+      vi.advanceTimersByTime(250);
+      fixture.detectChanges();
+      search.click();
+      fixture.detectChanges();
+
+      expect(search.value).toBe('');
+      expect(document.querySelector('[data-testid="ui-combobox-empty"]')?.textContent?.trim()).toBe('Type at least 2 characters to search.');
+    });
+
     it('stays in the searching state when a new search replaces a pending one', async () => {
       vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
       await render();
@@ -209,7 +293,7 @@ describe('ComposerDetailsAccessRedesignComponent', () => {
     it('keeps the stored organizer when edit clears the chip', async () => {
       await render('edit', { owner: { username: 'kept', name: 'Kept Owner', email: 'kept@acme-motors.example' } } as Partial<Meeting>);
 
-      expect(query('composer-organizer-hint')?.textContent).toContain('Leave empty to keep the current organizer.');
+      expect(query('composer-organizer-hint')?.textContent?.trim()).toBe('Leave empty to keep the current organizer.');
       expect(query('composer-organizer-chip')?.textContent).toContain('Kept Owner');
 
       (query('composer-organizer-remove')!.querySelector('button') as HTMLButtonElement).click();
