@@ -655,8 +655,10 @@ export class MeetingDetailsGuestsComponent {
     afterRenderEffect((onCleanup) => {
       const sentinel = this.stickSentinel()?.nativeElement;
       if (!sentinel || !this.isBrowser || typeof IntersectionObserver === 'undefined') return;
-      // The toolbar sticks 50px under the drawer header (8px gap plus the 42px tabs bar).
-      const offset = (parseFloat(getComputedStyle(this.host.nativeElement).getPropertyValue('--md-head')) || 0) + 50;
+      // The toolbar sticks 50px under the header (8px gap plus the 42px tabs bar), plus the tabs' top padding on a page.
+      const styles = getComputedStyle(this.host.nativeElement);
+      const px = (name: string): number => parseFloat(styles.getPropertyValue(name)) || 0;
+      const offset = px('--md-head') + px('--md-tabs-pad') + 50;
       const observer = new IntersectionObserver(
         // A hidden tab reports an empty rect, which must not count as stuck.
         ([entry]) =>

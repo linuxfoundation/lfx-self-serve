@@ -717,6 +717,12 @@ describe('MeetingComposerModalComponent (through the host, meetings-redesign on)
     await flush();
     expect(formService.form().get('show_meeting_attendees')?.value).toBe(!before);
 
+    // The switch comes first, and its label covers the bar, so a click anywhere flips it.
+    const bar = query('feature-show_meeting_attendees');
+    expect(bar?.firstElementChild).toBe(query('toggle-show_meeting_attendees'));
+    expect(bar?.classList).toContain('relative');
+    expect(query('toggle-show_meeting_attendees')?.classList).toContain('[&_label]:after:inset-0');
+
     formService.form().get('meeting_type')?.setValue('Board');
     await flush();
     expect(query('feature-note-show_meeting_attendees')).not.toBeNull();

@@ -138,11 +138,11 @@ export const MEETING_VISIBILITY_INFO: Record<MeetingVisibilityKind, MeetingVisib
   },
 };
 
-/** Badge icon of each visibility in the meeting details drawer; light, unlike the small solid row pips. */
+/** Badge icon of each visibility in the meeting details drawer; Private and Restricted are solid, like the list's badges. */
 export const MEETING_DETAILS_VISIBILITY_ICONS: Record<MeetingVisibilityKind, string> = {
   [MeetingVisibilityKind.PUBLIC]: 'fa-light fa-globe',
-  [MeetingVisibilityKind.PRIVATE]: 'fa-light fa-lock',
-  [MeetingVisibilityKind.RESTRICTED]: 'fa-light fa-shield-halved',
+  [MeetingVisibilityKind.PRIVATE]: 'fa-solid fa-lock',
+  [MeetingVisibilityKind.RESTRICTED]: 'fa-solid fa-shield-halved',
 };
 
 /** Badge tone of each visibility in the meeting details drawer. */
@@ -150,6 +150,11 @@ export const MEETING_DETAILS_VISIBILITY_TONES: Record<MeetingVisibilityKind, UiB
   [MeetingVisibilityKind.PUBLIC]: 'success',
   [MeetingVisibilityKind.PRIVATE]: 'neutral',
   [MeetingVisibilityKind.RESTRICTED]: 'danger',
+};
+
+/** Fill override of a visibility badge in the meeting details drawer: Private matches the list's badge, darker than the solid neutral tone. */
+export const MEETING_DETAILS_VISIBILITY_FILL_CLASSES: Partial<Record<MeetingVisibilityKind, string>> = {
+  [MeetingVisibilityKind.PRIVATE]: '!bg-gray-900',
 };
 
 /** Feature badges of the meeting details drawer, in order. */

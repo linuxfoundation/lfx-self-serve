@@ -66,7 +66,7 @@ export class MeetingsHomeDetailsService {
       injector: this.injector,
       open: (next) => this.show(next),
     };
-    const ref = this.drawer.open<unknown, MeetingDetailsDrawerData, MeetingDetailsDrawerComponent>(MeetingDetailsDrawerComponent, { width: 1080, data });
+    const ref = this.drawer.open<unknown, MeetingDetailsDrawerData, MeetingDetailsDrawerComponent>(MeetingDetailsDrawerComponent, { width: 1200, data });
     this.ref = ref;
     ref.closed.pipe(take(1)).subscribe(() => {
       // A replaced drawer closes after its successor opened; only the last one hands the page back.

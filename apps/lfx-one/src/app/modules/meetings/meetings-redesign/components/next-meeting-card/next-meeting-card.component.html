@@ -17,8 +17,9 @@
     <lfx-ui-skeleton height="32px" />
   </div>
 } @else if (row(); as row) {
+  <!-- Hover, as designed: a deeper shadow plus a slight tint over the gradient. The tint is an inset shadow, kept last so it fades with the rest. -->
   <div
-    class="spot-card flex min-w-0 cursor-pointer flex-col gap-[20px] rounded-ui-md bg-gradient-to-b from-blue-100 to-white to-75% p-[20px] shadow-small transition-shadow duration-150 hover:shadow-medium motion-reduce:transition-none"
+    class="spot-card flex min-w-0 cursor-pointer flex-col gap-[20px] rounded-ui-md bg-gradient-to-b from-blue-100 to-white to-75% p-[20px] shadow-small transition-shadow duration-150 hover:shadow-[0_0_0_1px_theme(colors.gray.900/8%),0_2px_4px_theme(colors.gray.900/4%),0_12px_24px_-10px_theme(colors.gray.900/16%),inset_0_0_0_999px_theme(colors.blue.500/2%)] motion-reduce:transition-none"
     (click)="open()"
     data-testid="meetings-home-next-card">
     <div class="spot-head flex min-w-0 items-start justify-between gap-[12px]">
@@ -64,7 +65,7 @@
       @if (project(); as project) {
         @if (project.url; as url) {
           <a
-            class="group/eyebrow mb-[2px] inline-flex max-w-full items-center gap-[6px] self-start text-label-12 text-gray-500 transition-colors duration-150 hover:text-gray-900 focus-visible:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 motion-reduce:transition-none"
+            class="group/eyebrow mb-[2px] inline-flex max-w-full items-center gap-[6px] self-start text-label-12 text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             [href]="url"
             [attr.aria-label]="project.label"
             (click)="onLinkClick($event, url, false)"
@@ -80,7 +81,7 @@
           </a>
         } @else {
           <span
-            class="mb-[2px] inline-flex max-w-full items-center gap-[6px] self-start text-label-12 text-gray-500"
+            class="mb-[2px] inline-flex max-w-full items-center gap-[6px] self-start text-label-12 text-gray-900"
             data-testid="meetings-home-next-card-project">
             <lfx-meeting-project-logo [src]="project.logo" />
             <span class="min-w-0">{{ project.name }}</span>
