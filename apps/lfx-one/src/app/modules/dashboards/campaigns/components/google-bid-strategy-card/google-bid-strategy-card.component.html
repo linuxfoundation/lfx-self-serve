@@ -72,12 +72,14 @@
           <p class="text-xs text-amber-700" [attr.data-testid]="'google-bid-strategy-invalid-' + campaignId()">{{ problem.message }}</p>
         }
       }
-      @if (saveError(); as message) {
-        <p class="text-xs text-red-600" role="alert" [attr.data-testid]="'google-bid-strategy-save-error-' + campaignId()">{{ message }}</p>
-      }
-      @if (saved()) {
-        <p class="text-xs text-green-700" role="status" [attr.data-testid]="'google-bid-strategy-saved-' + campaignId()">Bid strategy changed in Google Ads.</p>
-      }
     }
+  }
+
+  <!-- The kept outcome of the last change stays visible while the bidding is read again, and if that read fails. -->
+  @if (saveError(); as message) {
+    <p class="text-xs text-red-600" role="alert" [attr.data-testid]="'google-bid-strategy-save-error-' + campaignId()">{{ message }}</p>
+  }
+  @if (saved()) {
+    <p class="text-xs text-green-700" role="status" [attr.data-testid]="'google-bid-strategy-saved-' + campaignId()">Bid strategy changed in Google Ads.</p>
   }
 </div>

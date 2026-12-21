@@ -110,6 +110,8 @@ describe('googleBidStrategyTargetText', () => {
 describe('googleBidStrategySaveUnconfirmed', () => {
   it.each<[number, unknown, string]>([
     [0, null, 'no answer'],
+    [408, undefined, 'a timeout without the code'],
+    [429, { message: 'Too many requests' }, 'a rate limit without the code'],
     [503, { code: 'GOOGLE_BID_STRATEGY_UNCONFIRMED', message: 'unconfirmed' }, 'the unconfirmed code'],
     [502, undefined, 'a 5xx with no body'],
     [500, { code: 'INTERNAL_ERROR', message: 'Internal server error' }, 'a 5xx with a body'],

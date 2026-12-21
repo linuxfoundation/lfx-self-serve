@@ -12,6 +12,7 @@ import { CampaignService } from '@services/campaign.service';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { OptimizationWriteStateService } from '../optimization-tab/optimization-write-state.service';
 import { GoogleBidStrategyCardComponent } from './google-bid-strategy-card.component';
 
 // State only (no DOM): the wiring from the read to the form and from the form to the change request. The rules themselves
@@ -46,10 +47,13 @@ describe('GoogleBidStrategyCardComponent', () => {
   const getGoogleBidStrategy = vi.fn();
   const updateGoogleBidStrategy = vi.fn();
 
-  function create(): StateOnlyGoogleBidStrategyCard {
+  function create(writeState = new OptimizationWriteStateService()): StateOnlyGoogleBidStrategyCard {
     TestBed.configureTestingModule({
       imports: [StateOnlyGoogleBidStrategyCard],
-      providers: [{ provide: CampaignService, useValue: { getGoogleBidStrategy, updateGoogleBidStrategy } }],
+      providers: [
+        { provide: CampaignService, useValue: { getGoogleBidStrategy, updateGoogleBidStrategy } },
+        { provide: OptimizationWriteStateService, useValue: writeState },
+      ],
     });
     const fixture = TestBed.createComponent(StateOnlyGoogleBidStrategyCard);
     fixture.componentRef.setInput('projectSlug', 'tlf');
@@ -95,6 +99,25 @@ describe('GoogleBidStrategyCardComponent', () => {
     expect(card.exposedSaveError()).toBe(GOOGLE_BID_STRATEGY_OUTCOME_UNCONFIRMED);
     expect(card.exposedSaved()).toBe(false);
     expect(getGoogleBidStrategy).toHaveBeenCalledTimes(2);
+  });
+
+  it('reopened while an earlier change is in flight: blocks Save and reads the bidding once that change settles', () => {
+    getGoogleBidStrategy.mockReturnValue(of(READ));
+    const writeState = new OptimizationWriteStateService();
+    writeState.googleBidStrategyPending.set({ 'c-1': true });
+    const card = create(writeState);
+
+    card.choose('maximize-clicks', '');
+    card.submit();
+    expect(card.exposedCanSave()).toBe(false);
+    expect(updateGoogleBidStrategy).not.toHaveBeenCalled();
+    expect(getGoogleBidStrategy, 'no read before the change settles').not.toHaveBeenCalled();
+
+    writeState.googleBidStrategyPending.set({ 'c-1': false });
+    TestBed.tick();
+
+    expect(getGoogleBidStrategy).toHaveBeenCalledTimes(1);
+    expect(card.exposedSummary()).toBe('Manual CPC');
   });
 
   it("shows the BFF's message when the read fails", () => {

@@ -165,10 +165,11 @@ export function googleBidStrategyTargetText(state: CampaignServiceGoogleBidStrat
 
 /**
  * Whether a failed change may still have reached Google Ads, so the card must call it unconfirmed, never refused: no
- * answer at all (status 0, e.g. a lost connection), any 5xx (the BFF's `GOOGLE_BID_STRATEGY_UNCONFIRMED_CODE` 503, or a
- * server failure nobody explained), or that code on any status. Only a 4xx without the code is a definite refusal.
+ * answer at all (status 0, e.g. a lost connection), a 408 or 429 (a timeout or rate limit on the way, which may come
+ * after the write was sent), any 5xx (the BFF's `GOOGLE_BID_STRATEGY_UNCONFIRMED_CODE` 503, or a server failure nobody
+ * explained), or that code on any status. Only another 4xx without the code is a definite refusal.
  */
 export function googleBidStrategySaveUnconfirmed(status: number, body: unknown): boolean {
   const code = body !== null && typeof body === 'object' ? (body as { code?: unknown }).code : undefined;
-  return status === 0 || status >= 500 || code === GOOGLE_BID_STRATEGY_UNCONFIRMED_CODE;
+  return status === 0 || status === 408 || status === 429 || status >= 500 || code === GOOGLE_BID_STRATEGY_UNCONFIRMED_CODE;
 }

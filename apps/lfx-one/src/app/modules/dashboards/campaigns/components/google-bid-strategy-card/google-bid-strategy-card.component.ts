@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, DestroyRef, effect, inject, input, OnInit, output, signal, untracked } from '@angular/core';
-import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { Component, computed, DestroyRef, inject, input, OnInit, output, signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup } from '@angular/forms';
 import { ButtonComponent } from '@components/button/button.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
@@ -21,7 +21,7 @@ import {
 } from '@lfx-one/shared/utils/campaign-google-bid-strategy.utils';
 import { CampaignService } from '@services/campaign.service';
 import { extractFieldOrEnvelopeMessage } from '@shared/utils/http-error.utils';
-import { startWith } from 'rxjs';
+import { filter, startWith } from 'rxjs';
 
 import { OptimizationWriteStateService } from '../optimization-tab/optimization-write-state.service';
 
@@ -68,8 +68,13 @@ export class GoogleBidStrategyCardComponent implements OnInit {
   protected readonly saved = computed(() => this.outcome()?.state === 'saved');
 
   private destroyed = false;
-  /** Opened while an earlier card's change was in flight: read the bidding again once it settles. */
+  /** Opened while an earlier card's change was in flight: the first read waits until that change settles. */
   private reloadWhenSettled = false;
+  /**
+   * Bumped by every read and by a confirmed save: only the latest one may apply its answer, so a slower earlier read
+   * never overwrites the bidding a later read or the save returned.
+   */
+  private readGeneration = 0;
 
   private readonly formValue = toSignal(this.form.valueChanges.pipe(startWith(this.form.getRawValue())), { initialValue: this.form.getRawValue() });
 
@@ -110,30 +115,38 @@ export class GoogleBidStrategyCardComponent implements OnInit {
       this.form.controls.target.setValue(googleBidStrategyTargetText(this.current(), strategy));
     });
     this.destroyRef.onDestroy(() => (this.destroyed = true));
-    effect(() => {
-      if (!this.saving() && this.reloadWhenSettled) {
+    // A card opened while an earlier card's change was in flight reads the bidding once that change settles, not before:
+    // a read sent before then could return the bidding from before the change.
+    toObservable(this.saving)
+      .pipe(
+        filter((saving) => !saving && this.reloadWhenSettled),
+        takeUntilDestroyed()
+      )
+      .subscribe(() => {
         this.reloadWhenSettled = false;
-        untracked(() => this.load());
-      }
-    });
+        this.load();
+      });
   }
 
   public ngOnInit(): void {
-    this.reloadWhenSettled = this.saving();
-    this.load();
+    if (this.saving()) this.reloadWhenSettled = true;
+    else this.load();
   }
 
   protected load(): void {
+    const generation = ++this.readGeneration;
     this.loadState.set('loading');
     this.campaignService
       .getGoogleBidStrategy(this.projectSlug(), this.briefId(), this.campaignId())
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (state) => {
+          if (generation !== this.readGeneration) return;
           this.applyState(state);
           this.loadState.set('ready');
         },
         error: (error: unknown) => {
+          if (generation !== this.readGeneration) return;
           this.loadError.set(extractFieldOrEnvelopeMessage(error, 'The bid strategy could not be read from Google Ads. Try again.'));
           this.loadState.set('error');
         },
@@ -162,7 +175,10 @@ export class GoogleBidStrategyCardComponent implements OnInit {
         next: (state) => {
           if (dispatchedIn !== this.writeState.contextGeneration) return;
           this.settle(campaignId, false, { state: 'saved', message: '' });
-          if (!this.destroyed) this.applyState(state);
+          if (this.destroyed) return;
+          this.readGeneration++;
+          this.applyState(state);
+          this.loadState.set('ready');
         },
         error: (error: unknown) => {
           if (dispatchedIn !== this.writeState.contextGeneration) return;
