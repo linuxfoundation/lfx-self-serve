@@ -608,6 +608,32 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       expect(nextClose()).toBe(vote('shared', 2).end_time);
     });
 
+    it("keeps a closed vote's deadline out of a held summary after the index confirms the close, until the summary reloads (#6223)", async () => {
+      canWrite.set(true);
+      await management();
+      const nextClose = (): string | null | false => {
+        const step = read<VoteNextStep | null>('nextStep');
+        return step?.kind === VOTE_NEXT_STEP_KIND.ALL_QUIET && step.nextCloseTime;
+      };
+      expect(nextClose()).toBe(vote('shared', 2).end_time);
+
+      // The status counts confirm the close at once, while the summary reload never answers.
+      voteService['getVotesSummaryByProject'] = vi.fn(() => NEVER);
+      voteService['getVoteStatusCountsByProject'] = vi.fn(() =>
+        of({ all: 9, active: 4, disabled: 2, ended: 3, indexed_statuses: { shared: PollStatus.ENDED } })
+      );
+      call('onVoteClosed', vote('shared', 2, { status: PollStatus.ENDED }));
+      await settle();
+      expect(read<boolean>('managementSummaryLoading')).toBe(true);
+      expect(nextClose()).toBeNull();
+
+      // A summary read after the close is trusted again.
+      voteService['getVotesSummaryByProject'] = vi.fn(() => of(managerSummary()));
+      (dashboard as unknown as { refresh$: { next(): void } }).refresh$.next();
+      await settle();
+      expect(nextClose()).toBe(vote('shared', 2).end_time);
+    });
+
     it('leaves the legacy summary request unchanged for every viewer (#6223)', async () => {
       fixture.componentRef.setInput('redesign', false);
       await management();

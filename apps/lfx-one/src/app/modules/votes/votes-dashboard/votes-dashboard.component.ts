@@ -198,6 +198,11 @@ export class VotesDashboardComponent {
   /** Votes closed here (#6223), dropped from the next-step banner even while the votes summary still lists them as open; a close is final. */
   private readonly closedVoteUids = signal<ReadonlySet<string>>(new Set());
   /**
+   * Deadlines of votes closed here since the last votes summary landed (#6223). The status counts can confirm a close before the
+   * summary reload does, so a held summary must not show a closed vote's old deadline as the next close until it is replaced.
+   */
+  private readonly closedDeadlinesSinceSummary = signal<readonly string[]>([]);
+  /**
    * The last votes summary read and the scope it was read for (#6223). A reload of the same scope (after an extend or close) keeps the
    * manager banner on it instead of hiding the banner the manager just acted from; a scope change never reuses it.
    */
@@ -494,6 +499,7 @@ export class VotesDashboardComponent {
    *  (which fetch$ does not drive in the project and foundation lenses) are re-read. Keeps the current page. */
   protected onVoteClosed(vote?: Vote): void {
     if (vote?.uid) this.closedVoteUids.update((uids) => new Set(uids).add(vote.uid));
+    if (vote?.end_time) this.closedDeadlinesSinceSummary.update((deadlines) => [...deadlines, vote.end_time]);
     const scope = this.managementStatusCountsScope();
     // Keyed by the closed vote's own project, not the current selection: a close that finishes after an in-place
     // project switch belongs to the project it started in, whose count drain is the only one that can confirm it.
@@ -667,6 +673,8 @@ export class VotesDashboardComponent {
             tap((summary) => {
               if (this.managementSummaryScope() === scope) this.managementSummaryError.set(false);
               this.lastManagementSummary.set({ scope, summary });
+              // switchMap drops earlier reads, so this summary was requested after every close recorded so far.
+              this.closedDeadlinesSinceSummary.set([]);
               this.pruneExtendedEndTimes(summary);
             }),
             catchError(() => {
@@ -1398,7 +1406,7 @@ export class VotesDashboardComponent {
             nowMs: this.listNowMs(),
             extendedEndTimes: this.extendedEndTimes(),
             closedVoteUids: this.closedVoteUids(),
-            unconfirmedClosedDeadlines: this.unconfirmedClosedDeadlines(),
+            unconfirmedClosedDeadlines: [...this.unconfirmedClosedDeadlines(), ...this.closedDeadlinesSinceSummary()],
           })
         : null;
     });
