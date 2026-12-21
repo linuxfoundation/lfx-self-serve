@@ -6,8 +6,60 @@
 
 /** Only files at least this slow get a weight; every other spec costs the planner one unit. */
 export const MIN_WEIGHT_SECONDS = 3;
-/** The refresh workflow asks for a new file when the weights moved by more than this. */
-export const DRIFT_THRESHOLD = 0.2;
+/**
+ * The refresh workflow asks for a new file when the weights moved by this much or more. Weights are
+ * the median of 4 runs (#7638): run-to-run noise then peaks near 17%. Crossing 25% takes a
+ * suite-wide slowdown of 25%, or about the 16 heaviest specs doubling; one spec doubling moves
+ * the total only about 3%, which the per-file runtime budget catches instead.
+ */
+export const DRIFT_THRESHOLD = 0.25;
+
+/** Whether weights that moved by `drift` call for a refresh: at the threshold counts. */
+export function hasDrifted(drift) {
+  return drift >= DRIFT_THRESHOLD;
+}
+
+/**
+ * Where the timings came from, for the files' notes: one run, or the median across several.
+ *
+ * @param {{ sha?: string, ref?: string }[]} sources - One per run, in the order given.
+ */
+export function describeSources(sources) {
+  const commits = sources.flatMap(({ sha, ref }) => (sha ? [`${ref} at ${sha.slice(0, 10)}`] : []));
+  const at = commits.length > 0 ? ` (${commits.join(', ')})` : '';
+  return sources.length === 1 ? `in the source run${at}` : `as the median of the ${sources.length} source runs${at}`;
+}
+
+/**
+ * One timing per spec: the median of its time across runs, so one slow or fast runner does not
+ * move the weights (#7638). A spec missing from some runs (added or split since) takes the
+ * median of the runs that have it. Within a run, a duplicate keeps the slower timing, as
+ * buildTestDurations does. `tests` comes from the first run that has the spec, so pass the
+ * newest run first.
+ *
+ * @param {{ file: string, tests: number, ms: number }[][]} runs - Matched timings per run.
+ * @returns {{ file: string, tests: number, ms: number }[]}
+ */
+export function medianTimings(runs) {
+  const byFile = new Map();
+  for (const timings of runs) {
+    const slowest = new Map();
+    for (const timing of timings) if (timing.ms > (slowest.get(timing.file)?.ms ?? -1)) slowest.set(timing.file, timing);
+    for (const [file, { tests, ms }] of slowest) {
+      const entry = byFile.get(file) ?? { tests, times: [] };
+      entry.times.push(ms);
+      byFile.set(file, entry);
+    }
+  }
+  return [...byFile].map(([file, { tests, times }]) => ({ file, tests, ms: median(times) }));
+}
+
+/** @param {number[]} values - At least one. */
+function median(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
 
 /**
  * Seconds per spec file for every file that ran for 3 s or longer, rounded to 0.1 s and

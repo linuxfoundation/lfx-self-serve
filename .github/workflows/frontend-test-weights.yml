@@ -1,8 +1,10 @@
 # Copyright The Linux Foundation and each contributor to LFX.
 # SPDX-License-Identifier: MIT
 
-# Rebuilds apps/lfx-one/scripts/frontend-test-durations.json from the latest green main run's
-# Frontend Tests shard logs and goes red when the weights have drifted more than 20% (#5980).
+# Rebuilds apps/lfx-one/scripts/frontend-test-durations.json from the Frontend Tests shard logs of
+# the last 4 green pushes to main, taking each spec's median time so one slow or fast runner does
+# not count as drift (#7638), and goes red when the weights have drifted past the threshold in
+# scripts/lib/refresh-test-durations.mjs (#5980).
 # It does not open the PR itself: a PR pushed with GITHUB_TOKEN does not trigger the required
 # Quality Checks, and commits here must be GPG-signed and DCO-signed by a person. The regenerated
 # file is uploaded as an artifact; docs/architecture/testing/unit-testing.md has the steps.
@@ -13,8 +15,8 @@ on:
     - cron: "17 6 * * 1" # Mondays 06:17 UTC
   workflow_dispatch:
     inputs:
-      run-id:
-        description: Quality Checks run id to read (default, the latest successful push to main)
+      run-ids:
+        description: Quality Checks run ids to read, newest first, separated by spaces or commas (default, the last 4 successful pushes to main)
         required: false
         type: string
 
@@ -45,28 +47,44 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Pick the source run
+      - name: Pick the source runs
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
-          INPUT_RUN_ID: ${{ inputs.run-id }}
+          INPUT_RUN_IDS: ${{ inputs.run-ids }}
         run: |
           set -euo pipefail
-          run_id="${INPUT_RUN_ID}"
-          if [ -z "${run_id}" ]; then
-            run_id="$(gh run list -R "${GITHUB_REPOSITORY}" --workflow quality-check.yml --branch main --event push \
-              --status success --limit 1 --json databaseId --jq '.[0].databaseId')"
+          run_ids="$(tr ',' ' ' <<< "${INPUT_RUN_IDS}" | xargs)"
+          if [ -z "${run_ids}" ]; then
+            run_ids="$(gh run list -R "${GITHUB_REPOSITORY}" --workflow quality-check.yml --branch main --event push \
+              --status success --limit 4 --json databaseId --jq '[.[].databaseId] | join(" ")')"
           fi
-          echo "run-id=${run_id}" >> "$GITHUB_OUTPUT"
+          read -ra ids <<< "${run_ids}"
+          if [ "${#ids[@]}" -eq 0 ]; then
+            echo "::error title=No source runs::Found no successful Quality Checks push to main."
+            exit 1
+          fi
+          for run_id in "${ids[@]}"; do
+            if ! [[ "${run_id}" =~ ^[0-9]+$ ]]; then
+              echo "::error title=Bad run id::${run_id} is not a numeric workflow run id."
+              exit 1
+            fi
+          done
+          echo "run-ids=${run_ids}" >> "$GITHUB_OUTPUT"
 
-      # The script validates the run id and requires every Frontend Tests job of that run to be green.
+      # The script requires every Frontend Tests job of each run to be green.
       - name: Rebuild frontend-test-durations.json
         id: refresh
         working-directory: apps/lfx-one
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ steps.source.outputs.run-id }}
-        run: node scripts/refresh-test-durations.mjs --run "${RUN_ID}" --write
+          RUN_IDS: ${{ steps.source.outputs.run-ids }}
+        run: |
+          set -euo pipefail
+          read -ra ids <<< "${RUN_IDS}"
+          args=()
+          for run_id in "${ids[@]}"; do args+=(--run "${run_id}"); done
+          node scripts/refresh-test-durations.mjs "${args[@]}" --write
 
       - name: Upload the regenerated weights
         if: steps.refresh.outputs.drifted == 'true'
@@ -80,22 +98,30 @@ jobs:
         env:
           DRIFT: ${{ steps.refresh.outputs.drift }}
           DRIFTED: ${{ steps.refresh.outputs.drifted }}
-          RUN_ID: ${{ steps.source.outputs.run-id }}
+          THRESHOLD: ${{ steps.refresh.outputs.threshold }}
+          RUN_IDS: ${{ steps.source.outputs.run-ids }}
         run: |
           set -euo pipefail
-          percent="$(node -e 'console.log((Number(process.argv[1]) * 100).toFixed(1))' "${DRIFT}")"
+          percent() { node -e 'console.log((Number(process.argv[1]) * 100).toFixed(1))' "$1"; }
+          read -ra ids <<< "${RUN_IDS}"
+          links=()
+          refresh="node scripts/refresh-test-durations.mjs"
+          for run_id in "${ids[@]}"; do
+            links+=("[${run_id}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${run_id})")
+            refresh+=" --run ${run_id}"
+          done
           {
             echo "### Frontend shard weights"
             echo
-            echo "Source: run [${RUN_ID}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}). Weights moved **${percent}%** (threshold 20%)."
+            echo "Median of runs ${links[*]}. Weights moved **$(percent "${DRIFT}")%** (threshold $(percent "${THRESHOLD}")%)."
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "${DRIFTED}" = "true" ]; then
             {
               echo
               echo "Open a PR with the refreshed file: from \`apps/lfx-one\`, run"
-              echo "\`node scripts/refresh-test-durations.mjs --run ${RUN_ID} --write\` (or take the \`frontend-test-durations\` artifact),"
+              echo "\`${refresh} --write\` (or take the \`frontend-test-durations\` artifact),"
               echo "then commit it with \`git commit -S --signoff\`. See docs/architecture/testing/unit-testing.md."
             } >> "$GITHUB_STEP_SUMMARY"
-            echo "::error title=Frontend shard weights drifted::Weights moved ${percent}% since the checked-in file; refresh apps/lfx-one/scripts/frontend-test-durations.json (see the run summary)."
+            echo "::error title=Frontend shard weights drifted::Weights moved $(percent "${DRIFT}")% since the checked-in file; refresh apps/lfx-one/scripts/frontend-test-durations.json (see the run summary)."
             exit 1
           fi
