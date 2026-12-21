@@ -1,0 +1,111 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-4" [attr.data-testid]="'google-negatives-panel-' + campaignId()">
+  <div class="flex items-center justify-between gap-2">
+    <h6 class="text-sm font-semibold text-gray-900">Negatives of {{ campaignName() }}</h6>
+    <button
+      type="button"
+      (click)="closePanel.emit()"
+      class="text-gray-500 hover:text-gray-700"
+      aria-label="Close negatives"
+      [attr.data-testid]="'google-negatives-close-' + campaignId()">
+      <i class="fa-light fa-xmark text-sm" aria-hidden="true"></i>
+    </button>
+  </div>
+  <p class="text-xs text-gray-600">Read live from Google Ads. Removing a negative keyword or detaching a list lets ads show for the searches it blocked.</p>
+
+  @if (loading() && !negatives()) {
+    <p class="text-xs text-gray-500" [attr.data-testid]="'google-negatives-loading-' + campaignId()">Loading negatives…</p>
+  }
+  @if (loadError(); as error) {
+    <div class="flex items-center gap-2 text-xs text-red-600" role="alert" [attr.data-testid]="'google-negatives-load-error-' + campaignId()">
+      <span>{{ error }}</span>
+      <button type="button" (click)="load()" class="font-medium text-blue-600 hover:text-blue-800">Retry</button>
+    </div>
+  }
+
+  @if (negatives(); as current) {
+    <div class="flex flex-col gap-1">
+      <span class="text-xs font-medium text-gray-700">Negative keywords ({{ current.negative_keywords.length }})</span>
+      @if (current.negative_keywords.length === 0) {
+        <span class="text-xs text-gray-500">None on this campaign.</span>
+      }
+      <ul class="flex flex-col gap-1" [attr.data-testid]="'google-negatives-keywords-' + campaignId()">
+        @for (keyword of current.negative_keywords; track keyword.criterion_id) {
+          <li class="flex items-center gap-2 text-xs">
+            <span class="flex-1 truncate"
+              >{{ keyword.text }} <span class="text-gray-500">{{ keyword.match_type }}</span></span
+            >
+            <button
+              type="button"
+              (click)="confirmRemove(keyword)"
+              [disabled]="!canWrite()"
+              class="font-medium text-red-600 hover:text-red-800 disabled:opacity-50"
+              [attr.aria-label]="'Remove negative keyword ' + keyword.text"
+              [attr.data-testid]="'google-negatives-remove-' + keyword.criterion_id">
+              Remove
+            </button>
+          </li>
+        }
+      </ul>
+    </div>
+
+    <div class="flex flex-col gap-1">
+      <span class="text-xs font-medium text-gray-700">Shared negative keyword lists ({{ current.shared_negative_lists.length }})</span>
+      @if (current.shared_negative_lists.length === 0) {
+        <span class="text-xs text-gray-500">None attached.</span>
+      }
+      <ul class="flex flex-col gap-1" [attr.data-testid]="'google-negatives-lists-' + campaignId()">
+        @for (list of current.shared_negative_lists; track list.resource_name) {
+          <li class="flex items-center gap-2 text-xs">
+            <span class="flex-1 truncate">{{ list.name }}</span>
+            <button
+              type="button"
+              (click)="confirmDetach(list)"
+              [disabled]="!canWrite()"
+              class="font-medium text-red-600 hover:text-red-800 disabled:opacity-50"
+              [attr.aria-label]="'Detach shared list ' + list.name"
+              [attr.data-testid]="'google-negatives-detach-' + list.id">
+              Detach
+            </button>
+          </li>
+        }
+      </ul>
+    </div>
+
+    <!-- The account's lists; shown only to global_marketing_ops, which campaign-service also requires to attach or detach. -->
+    <lfx-google-shared-negative-lists-picker [projectSlug]="projectSlug()" [(selected)]="toAttach" />
+    @if (toAttach().length > 0) {
+      <div>
+        <lfx-button
+          label="Attach lists"
+          size="small"
+          severity="secondary"
+          [ariaLabel]="'Attach the picked shared negative keyword lists to ' + campaignName()"
+          [disabled]="!canWrite()"
+          [loading]="writing()"
+          (onClick)="confirmAttach()"
+          [attr.data-testid]="'google-negatives-attach-' + campaignId()" />
+      </div>
+    }
+  }
+
+  @if (heldReason(); as reason) {
+    <p class="text-xs text-amber-700" [attr.data-testid]="'google-negatives-held-' + campaignId()">{{ reason }}</p>
+  }
+  @if (writing()) {
+    <p class="text-xs text-gray-500" [attr.data-testid]="'google-negatives-writing-' + campaignId()">Sending the change to Google Ads…</p>
+  }
+  @if (outcome(); as message) {
+    <p
+      class="text-xs"
+      role="status"
+      [class.text-emerald-700]="!outcomeFailed()"
+      [class.text-amber-800]="outcomeFailed()"
+      [attr.data-testid]="'google-negatives-outcome-' + campaignId()">
+      {{ message }}
+    </p>
+  }
+  <p-confirmDialog [key]="'google-negatives-' + campaignId()" />
+</div>
