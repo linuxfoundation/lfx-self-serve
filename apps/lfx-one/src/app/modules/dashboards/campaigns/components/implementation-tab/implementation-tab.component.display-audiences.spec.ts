@@ -157,6 +157,37 @@ describe('ImplementationTabComponent display audiences', () => {
     });
   });
 
+  it('offers combined audiences only while the deployment sends them, sends the picks, and holds Create otherwise (#7603)', async () => {
+    const COMBINED = `customers/${ACCOUNT}/combinedAudiences/9`;
+    await setup((type) =>
+      of(
+        type === 'combined_audience'
+          ? { accountId: ACCOUNT, audiences: [{ resourceName: COMBINED, id: '9', name: 'Engineers or visitors', description: null }], truncated: false }
+          : ENTRIES[type]
+      )
+    );
+    const c = seedDisplay();
+    expect(readAudiences).not.toHaveBeenCalledWith('tlf', 'combined_audience', '');
+    expect(query('implementation-display-audience-single-combinedAudiences')).toBeNull();
+
+    fixture.componentRef.setInput('googleCombinedAudiencesEnabled', true);
+    fixture.detectChanges();
+    expect(readAudiences).toHaveBeenCalledWith('tlf', 'combined_audience', '');
+    expect(query('implementation-display-audience-picker-single-combinedAudiences')).not.toBeNull();
+    pick(c, null, 'combinedAudiences', COMBINED);
+
+    // Turned off, the pick stays listed so it can be removed, and Create waits rather than dropping it.
+    fixture.componentRef.setInput('googleCombinedAudiencesEnabled', false);
+    fixture.detectChanges();
+    expect(query('implementation-display-audience-picker-single-combinedAudiences')).toBeNull();
+    expect(query('implementation-display-audience-remove-single-combinedAudiences-0')).not.toBeNull();
+    expect(c['displayAudiencesError']()).toContain('Combined audiences are not enabled on this deployment');
+    expect(c['canSubmit']()).toBe(false);
+
+    fixture.componentRef.setInput('googleCombinedAudiencesEnabled', true);
+    expect((await requestOf(c))['displayAudiences']).toEqual({ combinedAudiences: [COMBINED] });
+  });
+
   it('narrows one user list picker to the list type picked in its filter, leaving the others and the request alone (#6591)', async () => {
     await setup();
     const c = seedDisplay();
@@ -326,6 +357,7 @@ describe('ImplementationTabComponent display audiences', () => {
       customAudiences: [],
       customAffinities: [],
       userInterests: [INTEREST],
+      combinedAudiences: [],
       excludedAudienceSegments: [LIST_B],
     });
     expect(draft['displayAdGroups'][0].audiences.audienceSegments).toEqual([LIST]);

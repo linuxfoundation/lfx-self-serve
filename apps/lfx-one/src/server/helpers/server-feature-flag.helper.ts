@@ -385,6 +385,21 @@ export enum ServerFeatureFlag {
   CampaignServiceGoogleDemandGenChannels = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_DEMAND_GEN_CHANNELS',
 
   /**
+   * Google combined audiences on Display (#7603, linuxfoundation/lfx-v2-campaign-service#972): accept
+   * `displayAudiences.combinedAudiences` and each `displayAdGroups` entry's `combinedAudiences`, sent as
+   * `googleAdsConfig.combinedAudiences` — existing combined audiences of the shared Google Ads account, targeted on the
+   * Display ad group. Display only, and, like the other account-owned Display audiences, LF marketing only.
+   *
+   * A CAPABILITY flag, like `CampaignServiceGoogleKeywordAdd`: it says the DEPLOYED campaign-service includes #972 with
+   * `GOOGLE_ADS_COMBINED_AUDIENCES_ENABLED` on. Otherwise campaign-service refuses the field, so every create that
+   * carries it would fail. Only meaningful on the campaign-service create path (`cutoverOwnsCreate`). Off (the default),
+   * the Implement tab offers no combined audience picker and the create route refuses the field with a 400, never
+   * dropping it, since dropping it would target a wider audience than was picked. A request field only, so flipping it
+   * back strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceGoogleCombinedAudiences = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_COMBINED_AUDIENCES',
+
+  /**
    * Google Display frequency cap (G13, #7531, linuxfoundation/lfx-v2-campaign-service#920): accept `googleFrequencyCap`,
    * sent as `googleAdsConfig.frequencyCap` — at most N impressions per person per day, week or month, Display only.
    *
