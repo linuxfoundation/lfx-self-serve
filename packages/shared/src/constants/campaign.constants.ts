@@ -1480,10 +1480,10 @@ export const LINKEDIN_TARGETING_STATIC_VALUES: Readonly<Record<LinkedInTargeting
     { urn: 'urn:li:gender:FEMALE', name: 'Female' },
     { urn: 'urn:li:gender:MALE', name: 'Male' },
   ],
-  yearsOfExperienceRanges: LINKEDIN_TARGETING_EXTRA_FACETS.yearsOfExperienceRanges.values.map((urn, index) => ({
-    urn,
-    name: index === 11 ? '12+ years' : `${index + 1} ${index === 0 ? 'year' : 'years'}`,
-  })),
+  yearsOfExperienceRanges: LINKEDIN_TARGETING_EXTRA_FACETS.yearsOfExperienceRanges.values.map((urn, index) => {
+    if (index === 11) return { urn, name: '12+ years' };
+    return { urn, name: index === 0 ? '1 year' : `${index + 1} years` };
+  }),
 };
 
 /** An Images-API image URN as campaign-service accepts it (`imageURNRE`, `internal/platform/linkedin/targeting.go`). */
