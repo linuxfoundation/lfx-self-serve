@@ -3,8 +3,8 @@ title: Code Contributions
 description: How to read the Code Contributions page for the selected company — its repositories and commits, what All code contributions, All commits and Only main branch commits count, how to filter it, how the time range carries to People, and what a company family roll-up shows.
 audience: [all]
 product_area: Company
-tags: [company, org, org-lens, code-contributions, contributions, commits, repositories, time-range, team-members, company-scope, roll-up, company-family, cdp]
-last_updated: 2026-12-17
+tags: [company, org, org-lens, code-contributions, contributions, commits, repositories, time-range, team-members, company-scope, roll-up, company-family, non-member]
+last_updated: 2026-12-21
 intercom_collection: Company
 ---
 
@@ -127,9 +127,9 @@ A **Company** filter, next to the search, narrows the cards, both tabs and the s
 
 If some of the family's companies are left out, a notice under the page heading says so. It reads **Some companies in this family are not included because you do not have access to them.** when you cannot open some of them, and **This family's companies could not all be loaded, so these figures may be incomplete.** when they could not all be loaded.
 
-## What does the Code Contributions page show for a CDP company?
+## What does the Code Contributions page show for a non-member company?
 
-LF staff can open the Code Contributions page of a [CDP company](../cdp-companies/), a company seen in open source activity that has no company account, at `/company/<CDP id>/contributions`. It is the same page, with a few differences:
+LF staff can open the Code Contributions page of a [non-member company](../non-member-companies/), a company seen in open source activity that has no company account, at `/company/<company id>/contributions`. It is the same page, with a few differences:
 
 - The cards, the **Repositories** tab and the **Commits** tab work as described above, with the same time range, project type, code count, foundation, project and search filters.
 - The **Commits** tab names each committer as the company's **People** page does, with no photo. An email address in a commit message, such as a `Signed-off-by` line, shows as `[email hidden]`. A commit by a person who asked to be left out, alone or with others, is not listed and not counted in the commit totals.
@@ -158,4 +158,4 @@ When the filters match nothing, the table says so. When the page fails to load, 
 - [Choose and switch a company](../choose-a-company/) — pick the company this page shows
 - [Company Overview dashboard](../company-overview/) — the **Dashboard**, with the company's **Active Contributors**
 - [Company FAQ](../faq/) — short answers about the Company lens
-- [CDP companies](../cdp-companies/) — companies with no company account, and the pages LF staff can open for them
+- [Non-member companies](../non-member-companies/) — companies with no company account, and the pages LF staff can open for them

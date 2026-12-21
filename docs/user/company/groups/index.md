@@ -4,7 +4,7 @@ description: How to read the Company lens Groups page — the working groups, co
 audience: [all]
 product_area: Company
 tags: [company, org, org-lens, groups, committees, working-groups, seats, seat-holders, export, csv]
-last_updated: 2026-12-18
+last_updated: 2026-12-21
 intercom_collection: Company
 ---
 
@@ -90,9 +90,9 @@ An empty list says why, and a failed load says so. An empty list is not the same
 | **Unable to load group participation**                                                                    | The list did not load                                             | Refresh the page                   |
 | **Select a company to view group participation.**                                                         | No company is selected                                            | Select a company in the switcher   |
 
-## What does Groups show for a CDP company?
+## What does Groups show for a non-member company?
 
-LF staff can open the Groups page of a [CDP company](../cdp-companies/), a company seen in open source activity that has no company account, at `/company/<CDP id>/groups`. It is the same page, with a few differences:
+LF staff can open the Groups page of a [non-member company](../non-member-companies/), a company seen in open source activity that has no company account, at `/company/<company id>/groups`. It is the same page, with a few differences:
 
 - The page says its figures are estimates: seats are credited to the company from its people's affiliations, not from company-verified data.
 - A row's number is how many different people hold a seat in the group. **Total Seats** counts seat records, so a person who holds two seats on one group counts once in the row and twice in the total.

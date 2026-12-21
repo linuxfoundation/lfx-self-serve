@@ -76,11 +76,11 @@
           <!-- A CDP company has the default workspace only and cannot create workspaces: the selector keeps the account page's layout, disabled.
                aria-disabled (not disabled) keeps it focusable, and the reason is in its accessible name as well as the hover tooltip. -->
           @if (isCdp()) {
-            <div class="w-full sm:w-64" pTooltip="Not available for CDP companies" tooltipPosition="top" data-testid="org-projects-workspace-wrapper">
+            <div class="w-full sm:w-64" pTooltip="Not available for non-member companies" tooltipPosition="top" data-testid="org-projects-workspace-wrapper">
               <button
                 type="button"
                 aria-disabled="true"
-                [attr.aria-label]="cdpWorkspaceName + ' — Not available for CDP companies'"
+                [attr.aria-label]="cdpWorkspaceName + ' — Not available for non-member companies'"
                 class="flex h-9 w-full cursor-not-allowed items-center justify-between gap-2 rounded-md border border-gray-300 bg-gray-100 px-3 text-sm font-medium text-gray-500"
                 data-testid="org-projects-workspace-disabled">
                 <span class="truncate">{{ cdpWorkspaceName }}</span>
@@ -117,7 +117,7 @@
           @if (!isEmployeeView()) {
             <div
               class="w-full sm:w-56"
-              [pTooltip]="isCdp() ? 'Not available for CDP companies' : ''"
+              [pTooltip]="isCdp() ? 'Not available for non-member companies' : ''"
               tooltipPosition="top"
               data-testid="org-projects-employee-filter-wrapper">
               <lfx-multi-select

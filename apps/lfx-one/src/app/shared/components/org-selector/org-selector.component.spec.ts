@@ -196,7 +196,7 @@ describe('OrgSelectorComponent.selectItem', () => {
       });
       fixture.detectChanges();
       expect(text('org-selector-trigger-name')).toBe('Example Labs');
-      expect(text('org-selector-trigger-cdp-tag')).toBe('CDP');
+      expect(text('org-selector-trigger-cdp-tag')).toBe('Non-member');
       expect(el.querySelector('[data-testid="org-selector-trigger-role-badge"]')).toBeNull();
       expect(setAccount).not.toHaveBeenCalled();
 
