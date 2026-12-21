@@ -44,6 +44,8 @@ function instance(overrides: Partial<ProjectGerritInstance> = {}): ProjectGerrit
 
 describe('ProjectGerritInstancesComponent (#7435)', () => {
   const impersonating = signal(false);
+  const gerritWriteInFlight = signal(false);
+  const gerritWriteRevision = signal(0);
   let getAccess: ReturnType<typeof vi.fn>;
   let listGerritInstances: ReturnType<typeof vi.fn>;
   let unlinkGerritInstance: ReturnType<typeof vi.fn>;
@@ -52,6 +54,8 @@ describe('ProjectGerritInstancesComponent (#7435)', () => {
 
   beforeEach(() => {
     impersonating.set(false);
+    gerritWriteInFlight.set(false);
+    gerritWriteRevision.set(0);
     getAccess = vi.fn(() => of(access({ gerritsView: true, gerritsCreate: true, gerritRemove: true })));
     listGerritInstances = vi.fn(() => of({ projectUid: PROJECT_UID, claGroupId: CLA_GROUP_ID, instances: [instance()] }));
     unlinkGerritInstance = vi.fn(() => of(undefined));
@@ -60,7 +64,7 @@ describe('ProjectGerritInstancesComponent (#7435)', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        { provide: ProjectEasyclaService, useValue: { getAccess, listGerritInstances, unlinkGerritInstance } },
+        { provide: ProjectEasyclaService, useValue: { getAccess, listGerritInstances, unlinkGerritInstance, gerritWriteInFlight, gerritWriteRevision } },
         { provide: UserService, useValue: { impersonating } },
         { provide: ConfirmationService, useValue: { confirm } },
         { provide: MessageService, useValue: { add: addMessage } },
@@ -185,6 +189,28 @@ describe('ProjectGerritInstancesComponent (#7435)', () => {
 
     expect(addMessage).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', detail: PROJECT_GERRIT_INSTANCE_COPY.unlinked }));
     expect(listGerritInstances).toHaveBeenCalledTimes(1);
+  });
+
+  it('reloads when an unlink started by an earlier Gerrit tab settles', () => {
+    const component = mount();
+    expect(listGerritInstances).toHaveBeenCalledTimes(1);
+
+    gerritWriteRevision.update((count) => count + 1);
+    TestBed.tick();
+
+    expect(listGerritInstances).toHaveBeenCalledTimes(2);
+    expect(component['state']().kind).toBe('ready');
+  });
+
+  it('offers no second unlink while an earlier Gerrit tab is still unlinking', () => {
+    gerritWriteInFlight.set(true);
+    const component = mount();
+
+    expect(component['unlinkBusy']()).toBe(true);
+    component['unlink'](instance());
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(unlinkGerritInstance).not.toHaveBeenCalled();
   });
 
   describe('render', () => {

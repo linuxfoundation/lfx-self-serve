@@ -44,6 +44,7 @@ export class ProjectGerritInstancesComponent {
   protected readonly canCreate = computed((): boolean => this.readyAndNotImpersonating((state) => state.canCreate));
   protected readonly canRemove = computed((): boolean => this.readyAndNotImpersonating((state) => state.canRemove));
   protected readonly instances = computed((): ProjectGerritInstance[] => this.initInstances());
+  protected readonly unlinkBusy = computed((): boolean => this.unlinkingId() !== null || this.projectEasycla.gerritWriteInFlight());
 
   public constructor() {
     this.destroyRef.onDestroy(() => (this.destroyed = true));
@@ -55,7 +56,7 @@ export class ProjectGerritInstancesComponent {
   }
 
   protected unlink(instance: ProjectGerritInstance): void {
-    if (!this.canRemove() || !instance.ownedByProject || this.unlinkingId()) return;
+    if (!this.canRemove() || !instance.ownedByProject || this.unlinkBusy()) return;
     this.confirmationService.confirm({
       header: this.copy.unlinkTitle,
       message: `${this.copy.unlinkPrompt} ${instance.name} ${this.copy.unlinkFrom} ${this.projectName()}? ${this.copy.unlinkConsequence}`,
@@ -101,7 +102,8 @@ export class ProjectGerritInstancesComponent {
   }
 
   private initState(): Signal<ProjectGerritInstancesState> {
-    const reload$ = toObservable(this.reload);
+    // A remounted tab also reloads when an unlink started by an earlier instance of it settles.
+    const reload$ = toObservable(computed(() => [this.reload(), this.projectEasycla.gerritWriteRevision()]));
     return toSignal(
       combineLatest([toObservable(this.projectUid), toObservable(this.claGroupId)]).pipe(
         switchMap(([projectUid, claGroupId]) => reload$.pipe(map((_, index) => ({ projectUid, claGroupId, refresh: index > 0 })))),

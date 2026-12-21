@@ -66,7 +66,7 @@
                     severity="danger"
                     [text]="true"
                     [loading]="unlinkingId() === instance.gerritId"
-                    [disabled]="unlinkingId() !== null"
+                    [disabled]="unlinkBusy()"
                     [ariaLabel]="copy.unlink + ' ' + instance.name"
                     (onClick)="unlink(instance)"
                     [attr.data-testid]="'project-gerrit-instance-unlink-' + instance.gerritId" />
