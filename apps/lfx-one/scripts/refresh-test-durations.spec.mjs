@@ -13,7 +13,12 @@ import { vitestNameForSpec } from './lib/spec-timings.mjs';
 
 const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DURATIONS = join(APP_ROOT, 'scripts/frontend-test-durations.json');
-const SPEC = discoverSpecs(join(APP_ROOT, 'src/app'), APP_ROOT)[0];
+// A spec with no saved weight weighs one unit, so its drift moves by exactly |new time - 1 s|
+// whatever the checked-in file holds. Sorted, so the choice does not follow filesystem order.
+const SAVED = JSON.parse(readFileSync(DURATIONS, 'utf8')).files;
+const SPEC = discoverSpecs(join(APP_ROOT, 'src/app'), APP_ROOT)
+  .filter((file) => !(file in SAVED))
+  .sort()[0];
 
 // The refresh CLI end to end (#7638). Every case is read-only: none passes --write, and the
 // rejected inputs fail before any gh call, so nothing reaches the network or the checked-in files.
@@ -77,11 +82,12 @@ describe('refresh-test-durations CLI', () => {
     expect(readFileSync(DURATIONS, 'utf8')).toBe(before);
   });
 
-  it('weighs a spec at its median: 4 s and 8 s drift exactly like one 6 s run', () => {
+  // The two single runs differ by 18 s of weight, far above drift's 0.001 rounding.
+  it('weighs a spec at its median: 4 s and 40 s drift exactly like one 22 s run', () => {
     const spec = vitestNameForSpec(SPEC);
-    expect(run('--logs', logDir('a', [[spec, 4_000]]), '--logs', logDir('b', [[spec, 8_000]])).status).toBe(0);
+    expect(run('--logs', logDir('a', [[spec, 4_000]]), '--logs', logDir('b', [[spec, 40_000]])).status).toBe(0);
     const median = lastDrift();
-    expect(run('--logs', logDir('c', [[spec, 6_000]])).status).toBe(0);
+    expect(run('--logs', logDir('c', [[spec, 22_000]])).status).toBe(0);
     expect(lastDrift()).toBe(median);
     expect(run('--logs', logDir('d', [[spec, 4_000]])).status).toBe(0);
     expect(lastDrift()).not.toBe(median);
