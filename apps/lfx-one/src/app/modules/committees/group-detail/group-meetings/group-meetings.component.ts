@@ -5,7 +5,7 @@ import { isPlatformBrowser } from '@angular/common';
 import { Component, computed, ElementRef, inject, Injector, input, PLATFORM_ID, Signal, signal, viewChild, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { GROUP_MEETING_TIME_OPTIONS, GROUP_MEETING_VIEWS, MEETING_TYPE_OPTIONS } from '@lfx-one/shared/constants';
-import { Committee, GroupListFilterChip, TimeFilter } from '@lfx-one/shared/interfaces';
+import { Committee, GroupListFilterChip, Meeting, TimeFilter } from '@lfx-one/shared/interfaces';
 import { FullCalendarComponent } from '@app/shared/components/fullcalendar/fullcalendar.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.component';
@@ -74,6 +74,8 @@ export class GroupMeetingsComponent extends CommitteeMeetingsComponent {
   protected readonly store = inject(MeetingsHomeStore);
   // The list reads the store, so v1's own past list never loads.
   public override readonly timeFilter: WritableSignal<TimeFilter> = signal<TimeFilter>('upcoming');
+  // The calendar draws the list's upcoming meetings and dates, so a series with no saved dates shows on both.
+  public override readonly upcomingMeetings: Signal<Meeting[]> = this.initListMeetings();
 
   protected readonly views = GROUP_MEETING_VIEWS;
   protected readonly timeOptions = GROUP_MEETING_TIME_OPTIONS;
@@ -143,6 +145,24 @@ export class GroupMeetingsComponent extends CommitteeMeetingsComponent {
     const { meetingType } = this.store.filters();
     this.store.setTab(time);
     if (meetingType) this.store.setFilters({ ...this.store.filters(), meetingType });
+  }
+
+  /** The list rows' meetings, one per id; a series with saved occurrences also gets the row dates they lack. */
+  private initListMeetings(): Signal<Meeting[]> {
+    return computed(() => {
+      const meetings = new Map<string, Meeting>();
+      for (const row of this.store.upcomingRows()) {
+        const meeting = meetings.get(row.meeting.id) ?? row.meeting;
+        const occurrence = row.occurrence;
+        // A series with no saved occurrences is left to expand its own rule, as on v1's calendar.
+        const saved =
+          !occurrence ||
+          !row.meeting.occurrences?.length ||
+          (meeting.occurrences ?? []).some((o) => Date.parse(o.start_time) === Date.parse(occurrence.start_time));
+        meetings.set(meeting.id, saved ? meeting : { ...meeting, occurrences: [...(meeting.occurrences ?? []), occurrence] });
+      }
+      return [...meetings.values()];
+    });
   }
 
   private initChips(): Signal<GroupListFilterChip[]> {

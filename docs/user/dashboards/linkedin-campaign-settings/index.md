@@ -1,6 +1,6 @@
 ---
 title: LinkedIn budget, targeting and ad variants
-description: Set a LinkedIn budget and an optional daily cap beside a lifetime budget, search for the locations a LinkedIn campaign targets and choose recent or permanent location, choose the Engagement objective for image, video and carousel ads, see and narrow what a LinkedIn targeting profile targets, edit each ad variant's intro text, headline, name and description, add or remove variants, give each variant its own image on the Campaigns page's Implement tab, and change a live campaign's targeting and end date on the Optimize tab.
+description: Set a LinkedIn budget and an optional daily cap beside a lifetime budget, search for the locations a LinkedIn campaign targets and choose recent or permanent location, choose the Engagement objective for image, video and carousel ads, choose how LinkedIn rotates the ads, see and narrow what a LinkedIn targeting profile targets, edit each ad variant's intro text, headline, name and description, add or remove variants, give each variant its own image on the Campaigns page's Implement tab, and change a live campaign's targeting and end date on the Optimize tab.
 audience: [executive-director]
 product_area: Dashboards
 tags:
@@ -18,6 +18,7 @@ tags:
     website conversions,
     engagement,
     permanent location,
+    ad rotation,
     event campaigns,
     lifetime budget,
     targeting,
@@ -34,7 +35,7 @@ tags:
     implement,
     optimize,
   ]
-last_updated: 2026-12-18
+last_updated: 2026-12-21
 intercom_collection: Dashboards
 ---
 
@@ -110,6 +111,15 @@ Where your deployment supports them, **Delivery options** has two checkboxes und
 - **LinkedIn Audience Network** also shows the ads on partner apps and sites outside LinkedIn. You can't use it with text ads or with the lead generation objective, so the checkbox is greyed out and not sent while either is chosen.
 
 A campaign that reuses an existing LinkedIn campaign keeps that campaign's own settings. When LinkedIn already has a campaign of the same name for this event, the results say "Existing campaign returned; nothing new was created." with when LinkedIn first created it, whether it is running, paused, a draft or ended, and its budget, rather than reporting a new campaign. Its bid, budget and other settings stay as they were. If you turned an option on and the campaign settings are still loading, **Create** waits until they load. If they can't be loaded, turn the options off to continue.
+
+## Ad rotation
+
+Where your deployment supports it, **Ad rotation** below the delivery options chooses how LinkedIn shares impressions between the campaign's ads:
+
+- **Show the best performers more (default)**: LinkedIn shows the ads it expects to do best more often. This is how every LinkedIn campaign was created before.
+- **Rotate evenly**: LinkedIn rotates the ads as evenly as it can. Use it to compare ads fairly, for example while testing new copy.
+
+The choice is saved with your draft. If you chose **Rotate evenly** and the campaign settings are still loading, **Create** waits until they load, so the campaign never goes out favoring the best performers instead. Where your deployment doesn't support it, **Create** stays disabled with "the even creative rotation is not available right now"; choose **Show the best performers more** to continue. A campaign that reuses an existing LinkedIn campaign keeps that campaign's own rotation.
 
 ## Locations
 

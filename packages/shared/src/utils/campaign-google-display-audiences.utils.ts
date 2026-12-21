@@ -3,6 +3,7 @@
 
 import {
   GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS,
+  GOOGLE_COMBINED_AUDIENCES_DISABLED_MESSAGE,
   GOOGLE_DISPLAY_AUDIENCE_KINDS,
   googleAdsTrimSpace,
   isCanonicalGoogleAdsResourceId,
@@ -20,7 +21,7 @@ import type { GoogleDisplayAudienceKind, GoogleDisplayAudienceLists, GoogleDispl
  * with the same sentence. A refusal names an entry by its list and position, never by its text.
  */
 
-/** A Display audience list's `googleAdsConfig` field: one of the four targeting kinds, or the campaign's exclusions. */
+/** A Display audience list's `googleAdsConfig` field: one of the five targeting kinds, or the campaign's exclusions. */
 type DisplayAudienceListField = GoogleDisplayAudienceKind | 'excludedAudienceSegments';
 
 /** Each collection campaign-service takes on Display, with the words for the list it belongs in (`displayAudienceCollections`). */
@@ -110,7 +111,7 @@ export function googleDisplayAudienceListOwner(group: number | null, kind: Googl
 /** The owner {@link googleDisplayAudiencesRefusal} names the campaign's exclusions by. */
 const EXCLUDED_OWNER = "The campaign's excluded user lists";
 
-/** Whether an object carries any of the four targeting lists with an entry. */
+/** Whether an object carries any of the five targeting lists with an entry. */
 function targets(lists: GoogleDisplayAudienceLists | undefined): boolean {
   return GOOGLE_DISPLAY_AUDIENCE_KINDS.some(({ kind }) => (lists?.[kind]?.length ?? 0) > 0);
 }
@@ -120,9 +121,9 @@ function targets(lists: GoogleDisplayAudienceLists | undefined): boolean {
  * `campaign` is the request's `displayAudiences`; `groups` the named ad groups as sent, `undefined` when
  * the create is not split. `accountId` as {@link googleDisplayAudienceListRefusal} takes it.
  *
- * First `validateDisplayTargeting`: the single ad group's four lists, then the campaign's exclusions, then
+ * First `validateDisplayTargeting`: the single ad group's five lists, then the campaign's exclusions, then
  * a user list the single ad group both targets and the campaign excludes. Then `validateDisplayAdGroups`:
- * the single ad group's lists beside named groups, then each group's four lists and a user list it targets
+ * the single ad group's lists beside named groups, then each group's five lists and a user list it targets
  * that the campaign excludes. Upstream judges each group's name before its lists; the BFF judges the names
  * first through `googleDisplayAdGroupsRefusal`.
  */
@@ -172,7 +173,7 @@ function record(value: unknown): Record<string, unknown> | null {
 /**
  * Whether a create body names an account-owned Display audience, on the terms campaign-service's create
  * gate counts one (`GoogleAdsMarketingOpsInputs`, #505): `audienceSegments`, `customAudiences`,
- * `customAffinities` or `excludedAudienceSegments`, in `displayAudiences` or on any `displayAdGroups`
+ * `customAffinities`, `combinedAudiences` (#7603) or `excludedAudienceSegments`, in `displayAudiences` or on any `displayAdGroups`
  * entry, holding anything but absent, `null` or an empty list, whatever the channel. A malformed value
  * counts too, and so does a `displayAudiences` that is not an object, so neither can slip past the access
  * check to a shape refusal an unauthorised caller could probe with. `userInterests` are not counted.
@@ -187,7 +188,7 @@ export function googleDisplayAudiencesCarried(campaign: unknown, groups: unknown
 
 /**
  * Why a create body's RAW Display audiences are refused for their shape, or `null`: `displayAudiences`
- * that is not an object, then any of its five lists, then each `displayAdGroups` entry's four, that is not
+ * that is not an object, then any of its six lists, then each `displayAdGroups` entry's five, that is not
  * a list of strings (campaign-service's decode into `[]string` refuses it). Then a group's own
  * `excludedAudienceSegments`, which this application does not send: refused by name rather than dropped,
  * since the campaign-level exclusions cover every group. Absent, `null` and an empty list ask for nothing, as
@@ -214,5 +215,20 @@ export function googleDisplayAudiencesTypeRefusal(campaign: unknown, groups: unk
       return `Display ad group ${index + 1} excludes user lists of its own, which this application does not send. Exclude them for the whole campaign instead, which covers every ad group.`;
     }
   }
+  return null;
+}
+
+/**
+ * Why a create's combined audiences (#7603, lfx-v2-campaign-service#972) are refused before anything else is judged,
+ * or `null`: refused, never dropped, while this deployment cannot send them (`enabled` false), since dropping them
+ * would target a wider audience than was picked. `campaign` is the raw `displayAudiences`, `groups` the raw
+ * `displayAdGroups`; a `combinedAudiences` holding anything but absent, `null` or an empty list counts, on any channel
+ * and at either level, as campaign-service's own gate (`GOOGLE_ADS_COMBINED_AUDIENCES_ENABLED`) counts it. Every
+ * other rule of the list is {@link googleDisplayAudiencesRefusal}'s.
+ */
+export function googleCombinedAudiencesRefusal(campaign: unknown, groups: unknown, enabled: boolean): string | null {
+  if (enabled) return null;
+  const holds = (lists: unknown): boolean => carried(record(lists)?.['combinedAudiences']);
+  if (holds(campaign) || (Array.isArray(groups) && groups.some((group: unknown) => holds(group)))) return GOOGLE_COMBINED_AUDIENCES_DISABLED_MESSAGE;
   return null;
 }

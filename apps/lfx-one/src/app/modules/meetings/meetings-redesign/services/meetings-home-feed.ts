@@ -31,6 +31,8 @@ export abstract class MeetingsHomeFeed {
   public abstract readonly showsProject: Signal<boolean>;
   /** Past meetings come a page at a time and are searched on the server. */
   public abstract readonly pagedPast: boolean;
+  /** The page shows a Last meeting card, so the ended-date poll's records update it too. */
+  public readonly lastMeetingCard: boolean = true;
   public abstract readonly upcomingRefresh$: Observable<void>;
   public abstract readonly pastRefresh$: Observable<void>;
   public abstract upcoming(): Observable<Meeting[]>;
@@ -38,6 +40,8 @@ export abstract class MeetingsHomeFeed {
   public abstract past(search: string, filters: MeetingsHomePastFilters, pageToken?: string): Observable<MeetingsHomePastPage>;
   /** The few most recent past meetings, for the Last meeting card. */
   public abstract latestPast(): Observable<PastMeeting[]>;
+  /** The few most recent past meetings with artifacts and attendance, read fresh on every call, for the ended-date poll. */
+  public abstract recentPast(): Observable<PastMeeting[]>;
   /** The projects and groups in scope (groups with their categories), for the project filters; none in the Me lens. */
   public abstract filterOptions(): Observable<MeetingRollupFilterOptions>;
 }
@@ -64,6 +68,10 @@ export class UserMeetingsHomeFeed extends MeetingsHomeFeed {
 
   public latestPast(): Observable<PastMeeting[]> {
     return this.userService.getUserLatestPastMeetings();
+  }
+
+  public recentPast(): Observable<PastMeeting[]> {
+    return this.userService.getUserLatestPastMeetingsWithDetails();
   }
 
   public filterOptions(): Observable<MeetingRollupFilterOptions> {
@@ -95,6 +103,7 @@ export class ProjectMeetingsHomeFeed extends MeetingsHomeFeed {
     return this.projectContext.isFoundationContext() || this.treeSize() > 1 || (seen.key === this.key() && seen.uids.size > 1);
   });
   public readonly pagedPast = true;
+  public override readonly lastMeetingCard = false;
   public readonly upcomingRefresh$: Observable<void> = this.userService.meetingsRefresh$;
   public readonly pastRefresh$: Observable<void> = this.userService.pastMeetingsRefresh$;
 
@@ -117,6 +126,15 @@ export class ProjectMeetingsHomeFeed extends MeetingsHomeFeed {
   // shortcut: the project lens has no Last meeting card, so nothing loads. revisit: when its right column shows one.
   public latestPast(): Observable<PastMeeting[]> {
     return of([]);
+  }
+
+  /** A full first page, since the past index also lists meetings still running, which can push an ended one down. */
+  public recentPast(): Observable<PastMeeting[]> {
+    const projectUid = this.projectContext.activeContextUid();
+    if (!projectUid) return of([]);
+    return this.meetingService
+      .getProjectPastMeetingsForHome(projectUid, '', undefined, undefined, this.scopeOptions())
+      .pipe(map((page) => endedPastMeetings(page.meetings)));
   }
 
   /** Errors yield no options (the service logs them), so the filters fall back to the rows. */

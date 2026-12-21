@@ -5,12 +5,13 @@ import { ChangeDetectionStrategy, Component, ElementRef, inject, input, signal }
 import { PROJECT_REPOSITORIES_COPY, PROJECT_REPOSITORIES_TABS } from '@lfx-one/shared/constants';
 import type { ProjectRepositoriesTab } from '@lfx-one/shared/interfaces';
 
+import { ProjectGerritInstancesComponent } from '../project-gerrit-instances/project-gerrit-instances.component';
 import { ProjectGithubOrganizationsComponent } from '../project-github-organizations/project-github-organizations.component';
 import { ProjectGitlabGroupsComponent } from '../project-gitlab-groups/project-gitlab-groups.component';
 
 @Component({
   selector: 'lfx-project-repositories',
-  imports: [ProjectGithubOrganizationsComponent, ProjectGitlabGroupsComponent],
+  imports: [ProjectGerritInstancesComponent, ProjectGithubOrganizationsComponent, ProjectGitlabGroupsComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './project-repositories.component.html',
 })

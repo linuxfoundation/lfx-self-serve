@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpParams } from '@angular/common/http';
-import { signal } from '@angular/core';
+import { Injector, PLATFORM_ID, runInInjectionContext, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
@@ -45,6 +45,7 @@ describe('CommitteeViewComponent', () => {
   let routeParams: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
   let queryParams: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
   let cancellationCompleted: Subject<void>;
+  let surveyApi: { getSurveysByCommittee: ReturnType<typeof vi.fn>; getSurveysByCommitteeForMember: ReturnType<typeof vi.fn> };
 
   const committee = { uid: 'committee-1', name: 'Technical Steering', my_role: 'member' } as unknown as Committee;
   const meeting = { uid: 'meeting-1', title: 'Weekly sync' } as unknown as Meeting;
@@ -63,6 +64,7 @@ describe('CommitteeViewComponent', () => {
     routeParams = new BehaviorSubject(convertToParamMap({ id: committee.uid }));
     queryParams = new BehaviorSubject(convertToParamMap({}));
     cancellationCompleted = new Subject<void>();
+    surveyApi = { getSurveysByCommittee: vi.fn(() => of([])), getSurveysByCommitteeForMember: vi.fn(() => of([])) };
 
     TestBed.configureTestingModule({
       providers: [
@@ -110,7 +112,7 @@ describe('CommitteeViewComponent', () => {
             hasVotesAwaitingInvitationCount: vi.fn(() => false),
           },
         },
-        { provide: SurveyService, useValue: { getSurveysByCommittee: vi.fn(() => of([])) } },
+        { provide: SurveyService, useValue: surveyApi },
         { provide: DocumentService, useValue: { getCommitteeDocumentCount: vi.fn(() => of(null)) } },
         { provide: MessageService, useValue: { add: vi.fn(), clear: vi.fn() } },
         { provide: DialogService, useValue: { open: vi.fn() } },
@@ -318,6 +320,33 @@ describe('CommitteeViewComponent', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe('Surveys fetch', () => {
+    it.each([
+      ['a member', {}, 'getSurveysByCommitteeForMember'],
+      ['a manager', { writer: true }, 'getSurveysByCommittee'],
+      ['an auditor', { auditors: [{ username: 'viewer' }] }, 'getSurveysByCommittee'],
+      ['an inherited auditor', { inherited_auditors: [{ username: 'viewer' }] }, 'getSurveysByCommittee'],
+    ])("joins the caller's own invitation only for %s", (_who, overrides, method) => {
+      currentCommittee = { ...committee, ...overrides } as unknown as Committee;
+
+      createComponent();
+      flush();
+
+      expect(surveyApi[method as keyof typeof surveyApi]).toHaveBeenCalledWith('committee-1', 'last_modified_at.desc');
+      const other = method === 'getSurveysByCommittee' ? 'getSurveysByCommitteeForMember' : 'getSurveysByCommittee';
+      expect(surveyApi[other]).not.toHaveBeenCalled();
+    });
+  });
+
+  it('keeps the plain survey fetch during SSR so the page does not wait on my-surveys', () => {
+    const server = Injector.create({ providers: [{ provide: PLATFORM_ID, useValue: 'server' }], parent: TestBed.inject(Injector) });
+    runInInjectionContext(server, () => new CommitteeViewComponent());
+    flush();
+
+    expect(surveyApi.getSurveysByCommittee).toHaveBeenCalledWith('committee-1', 'last_modified_at.desc');
+    expect(surveyApi.getSurveysByCommitteeForMember).not.toHaveBeenCalled();
   });
 
   describe('Members tab badge', () => {

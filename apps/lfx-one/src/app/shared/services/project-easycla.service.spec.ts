@@ -150,6 +150,27 @@ describe('ProjectEasyclaService', () => {
     expect(http.expectOne('/api/projects/project%2F1%20a/easycla/gitlab/groups').request.method).toBe('GET');
   });
 
+  it("lists a CLA Group's Gerrit instances (#7435)", () => {
+    const service = setUp();
+    service.listGerritInstances('project/1 a', 'group/1').subscribe();
+
+    expect(http.expectOne('/api/projects/project%2F1%20a/easycla/cla-groups/group%2F1/gerrit/instances').request.method).toBe('GET');
+  });
+
+  it('unlinks a Gerrit instance by its id, counting it as in flight until it settles (#7435)', () => {
+    const service = setUp();
+    service.unlinkGerritInstance('project/1 a', 'group/1', 'gerrit/1 a').subscribe();
+    expect(service.gerritWriteInFlight()).toBe(true);
+    expect(service.gerritWriteRevision()).toBe(0);
+
+    const request = http.expectOne('/api/projects/project%2F1%20a/easycla/cla-groups/group%2F1/gerrit/instances/gerrit%2F1%20a');
+    expect(request.request.method).toBe('DELETE');
+    request.flush(null);
+    expect(service.gerritWriteInFlight()).toBe(false);
+    expect(service.gerritWriteRevision()).toBe(1);
+    expect(service.gitlabWriteRevision()).toBe(0);
+  });
+
   it('connects a GitLab group by its URL (#6712)', () => {
     const service = setUp();
     service.addGitlabGroup('project/1 a', 'https://gitlab.com/synthetic-group').subscribe();
@@ -157,6 +178,28 @@ describe('ProjectEasyclaService', () => {
     const request = http.expectOne('/api/projects/project%2F1%20a/easycla/gitlab/groups').request;
     expect(request.method).toBe('POST');
     expect(request.body).toEqual({ groupUrl: 'https://gitlab.com/synthetic-group' });
+  });
+
+  it('counts a GitLab write as in flight until it settles, then moves the write revision on (#7436)', () => {
+    const service = setUp();
+    expect(service.gitlabWriteInFlight()).toBe(false);
+
+    service.setGitlabRepositoriesEnforced('project/1 a', 'group-1', { gitlabIds: ['7'], enforced: true }).subscribe();
+    expect(service.gitlabWriteInFlight()).toBe(true);
+    expect(service.gitlabWriteRevision()).toBe(0);
+
+    http.expectOne('/api/projects/project%2F1%20a/easycla/cla-groups/group-1/gitlab/repositories').flush(null);
+    expect(service.gitlabWriteInFlight()).toBe(false);
+    expect(service.gitlabWriteRevision()).toBe(1);
+  });
+
+  it('disassociates a GitLab group by its full path (#7436)', () => {
+    const service = setUp();
+    service.disassociateGitlabGroup('project/1 a', 'synthetic-group/sub').subscribe();
+
+    const request = http.expectOne((candidate) => candidate.url === '/api/projects/project%2F1%20a/easycla/gitlab/groups').request;
+    expect(request.method).toBe('DELETE');
+    expect(request.params.get('fullPath')).toBe('synthetic-group/sub');
   });
 
   it.each([

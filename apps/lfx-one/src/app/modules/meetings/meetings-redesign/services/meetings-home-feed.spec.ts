@@ -79,6 +79,7 @@ describe('MeetingsHomeFeed', () => {
       getUserMeetings: vi.fn(() => of([{ id: 'mine' }])),
       getUserPastMeetings: vi.fn(() => of([{ id: 'mine:1' }])),
       getUserLatestPastMeetings: vi.fn(() => of([])),
+      getUserLatestPastMeetingsWithDetails: vi.fn(() => of([{ id: 'latest-detailed' }])),
     };
   });
 
@@ -247,6 +248,24 @@ describe('MeetingsHomeFeed', () => {
     upcomingRefresh$.next();
 
     expect(upcoming).toHaveBeenCalledTimes(2);
+  });
+
+  it("polls a full first page of the project's ended past meetings, with no Last meeting card", async () => {
+    const feed = inject();
+
+    await expect(firstValueFrom(feed.recentPast())).resolves.toEqual([ended('m-1:1')]);
+    expect(meetingService.getProjectPastMeetingsForHome).toHaveBeenCalledWith('project-1', '', undefined, undefined, {
+      includeSubProjects: true,
+    });
+    expect(feed.lastMeetingCard).toBe(false);
+  });
+
+  it('polls the viewer latest past meetings with their details in the Me lens', async () => {
+    lens.set('me');
+    const feed = inject();
+
+    await expect(firstValueFrom(feed.recentPast())).resolves.toEqual([{ id: 'latest-detailed' }]);
+    expect(feed.lastMeetingCard).toBe(true);
   });
 
   it('loads no latest past meetings, which the project lens does not show', async () => {

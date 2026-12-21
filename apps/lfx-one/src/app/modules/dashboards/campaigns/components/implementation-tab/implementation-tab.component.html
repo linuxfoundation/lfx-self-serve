@@ -604,7 +604,9 @@
                  underneath, with the brief's planned total when there is one, so the operator sees both
                  numbers. Google-only, like every reader of the field: the dates beside it are shared. -->
             <div class="flex flex-col gap-1">
-              <label class="text-xs font-medium text-gray-700" for="implementation-budget">Google Ads Daily Budget</label>
+              <label class="text-xs font-medium text-gray-700" for="implementation-budget"
+                >Google Ads {{ googleLifetimeBudget() ? 'Total Budget' : 'Daily Budget' }}</label
+              >
               <input
                 id="implementation-budget"
                 type="number"
@@ -616,9 +618,13 @@
                 class="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 data-testid="implementation-budget" />
               <span id="implementation-budget-hint" class="text-xs text-gray-400" data-testid="implementation-budget-hint">
-                An average daily amount, in the ad account's currency.
-                @if (googleBudgetFlight(); as flight) {
-                  About {{ flight.total | number: '1.0-2' }} over {{ flight.days }} {{ flight.days === 1 ? 'day' : 'days' }}, start and end days included.
+                @if (googleLifetimeBudget()) {
+                  The total for the whole flight, in the ad account's currency.
+                } @else {
+                  An average daily amount, in the ad account's currency.
+                  @if (googleBudgetFlight(); as flight) {
+                    About {{ flight.total | number: '1.0-2' }} over {{ flight.days }} {{ flight.days === 1 ? 'day' : 'days' }}, start and end days included.
+                  }
                 }
                 @if (googleBriefTotalBudget(); as planned) {
                   The brief plans {{ planned | number: '1.0-2' }} for Google.
@@ -629,15 +635,45 @@
                 <span class="text-xs text-gray-500" data-testid="implementation-budget-seed-note">{{ seedNote }}</span>
               }
               @if (googleBudgetOverPlan()) {
-                <span class="text-xs text-amber-700" data-testid="implementation-budget-over-plan"
-                  >This flight spends more than the brief plans for Google. Lower the daily budget, which can't go below 1, or shorten the flight to stay within
-                  the plan.</span
-                >
+                <span class="text-xs text-amber-700" data-testid="implementation-budget-over-plan">
+                  @if (googleLifetimeBudget()) {
+                    This total is more than the brief plans for Google. Lower the total budget, which can't go below 1, to stay within the plan.
+                  } @else {
+                    This flight spends more than the brief plans for Google. Lower the daily budget, which can't go below 1, or shorten the flight to stay
+                    within the plan.
+                  }
+                </span>
               }
               @if (googleBudgetInvalid()) {
                 <span id="implementation-budget-error" class="text-xs text-red-600" data-testid="implementation-budget-error"
-                  >Enter a daily budget of at least 1.</span
+                  >Enter a {{ googleLifetimeBudget() ? 'total' : 'daily' }} budget of at least 1.</span
                 >
+              }
+              <!-- Total budget for the flight (#7574, campaign-service #958): shown only on the capability's explicit yes. -->
+              @if (googleTotalBudgetAvailable()) {
+                <lfx-ui-checkbox
+                  label="Spend this as a total for the whole flight"
+                  [checked]="googleLifetimeBudget()"
+                  (checkedChange)="onGoogleLifetimeBudgetChange($event)"
+                  data-testid="implementation-google-lifetime-budget" />
+              }
+              @if (googleTotalBudgetError(); as error) {
+                <span class="text-xs text-red-600" data-testid="implementation-google-lifetime-budget-error">{{ error }}</span>
+              }
+              <!-- A total budget chosen while the request cannot carry it (#7574): Create waits until it is switched back. -->
+              @if (googleTotalBudgetHeldWarning(); as warning) {
+                <div
+                  class="flex flex-col items-start gap-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800"
+                  data-testid="implementation-google-lifetime-budget-held">
+                  <p>{{ warning }}</p>
+                  <lfx-button
+                    label="Use a daily budget"
+                    size="small"
+                    severity="secondary"
+                    [outlined]="true"
+                    (onClick)="onGoogleLifetimeBudgetChange(false)"
+                    data-testid="implementation-google-lifetime-budget-remove" />
+                </div>
               }
             </div>
           }
@@ -1592,6 +1628,31 @@
             data-testid="implementation-google-display-optimized-targeting" />
         </fieldset>
       }
+      <!-- Demand Gen channels (#7591, campaign-service #967): off serves on all channels; shown only on the capability's explicit yes. -->
+      @if (googleDemandGenChannelsAvailable()) {
+        <div class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-5" data-testid="implementation-google-demand-gen-channels-section">
+          <p class="text-xs font-medium text-gray-700">Demand Gen channels</p>
+          <lfx-campaign-google-demand-gen-channels
+            [channels]="googleDemandGenChannels()"
+            [hasImageAd]="googleDemandGenImageAd()"
+            (channelsChange)="onGoogleDemandGenChannelsChange($event)" />
+        </div>
+      }
+      <!-- A Demand Gen channel choice held while the request cannot carry it (#7591): Create waits until it can be sent or is cleared. -->
+      @if (googleDemandGenChannelsHeldWarning(); as warning) {
+        <div
+          class="flex flex-col items-start gap-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800"
+          data-testid="implementation-google-demand-gen-channels-held">
+          <p>{{ warning }}</p>
+          <lfx-button
+            label="Serve on all channels"
+            size="small"
+            severity="secondary"
+            [outlined]="true"
+            (onClick)="onGoogleDemandGenChannelsChange(null)"
+            data-testid="implementation-google-demand-gen-channels-remove" />
+        </div>
+      }
       <!-- Display frequency cap (#7531, campaign-service #920): off sends nothing; shown only on the capability's explicit yes. -->
       @if (googleFrequencyCapAvailable()) {
         <div class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-5" data-testid="implementation-google-frequency-cap-section">
@@ -1612,6 +1673,48 @@
             [outlined]="true"
             (onClick)="onGoogleFrequencyCapChange(null)"
             data-testid="implementation-google-frequency-cap-remove" />
+        </div>
+      }
+      <!-- Content exclusions (#7592, campaign-service #970): none ticked sends nothing; shown only on the capability's explicit yes. -->
+      @if (googleContentSuitabilityAvailable()) {
+        <div class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-5" data-testid="implementation-google-content-suitability-section">
+          <p class="text-xs font-medium text-gray-700">Excluded content</p>
+          <lfx-campaign-google-content-suitability [labels]="googleExcludedContentLabels()" (labelsChange)="onGoogleExcludedContentLabelsChange($event)" />
+        </div>
+      }
+      <!-- Content exclusions held while the request cannot carry them (#7592): Create waits until they can be sent or are removed. -->
+      @if (googleContentLabelsHeldWarning(); as warning) {
+        <div
+          class="flex flex-col items-start gap-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800"
+          data-testid="implementation-google-content-suitability-held">
+          <p>{{ warning }}</p>
+          <lfx-button
+            label="Remove the excluded content"
+            size="small"
+            severity="secondary"
+            [outlined]="true"
+            (onClick)="onGoogleExcludedContentLabelsChange([])"
+            data-testid="implementation-google-content-suitability-remove" />
+        </div>
+      }
+      <!-- Advanced tracking (#7571, campaign-service #960): empty sends nothing; shown only on the capability's explicit yes. -->
+      @if (googleTrackingAvailable()) {
+        <div class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-5" data-testid="implementation-google-tracking-section">
+          <p class="text-xs font-medium text-gray-700">Advanced tracking</p>
+          <lfx-campaign-google-tracking [tracking]="googleTracking()" (trackingChange)="onGoogleTrackingChange($event)" />
+        </div>
+      }
+      <!-- Advanced tracking typed while the request cannot carry it (#7571): Create waits until it can be sent or is cleared. -->
+      @if (googleTrackingHeldWarning(); as warning) {
+        <div class="flex flex-col items-start gap-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800" data-testid="implementation-google-tracking-held">
+          <p>{{ warning }}</p>
+          <lfx-button
+            label="Clear advanced tracking"
+            size="small"
+            severity="secondary"
+            [outlined]="true"
+            (onClick)="onGoogleTrackingChange(emptyGoogleTracking)"
+            data-testid="implementation-google-tracking-clear" />
         </div>
       }
       @if (googleExcludedPlacementsHeldMessage(); as warning) {
@@ -3901,7 +4004,7 @@
             }
           }
           <!--
-            Display audiences (#5262): the single ad group's four lists while not split (each named group has its
+            Display audiences (#5262): the single ad group's five lists while not split (each named group has its
             own above), the user lists the whole campaign excludes, split or not, and the interest search the
             interest pickers share. Shown to a caller who may send them, and to anyone while the form holds some,
             so they can be removed.
@@ -3979,7 +4082,7 @@
         </div>
       </ng-template>
 
-      <!-- One Display audience target's four lists (#5262): the single ad group's for 'single', else named group i's. -->
+      <!-- One Display audience target's five lists (#5262, combined audiences #7603): the single ad group's for 'single', else named group i's. -->
       <ng-template #displayAudiencesTemplate lfxDisplayAudiencesContext let-target let-audiences="audiences">
         @for (entry of displayAudienceKinds; track entry.kind) {
           <ng-container
@@ -3996,7 +4099,7 @@
         entry can be picked again after a Remove.
       -->
       <ng-template #displayAudienceListTemplate lfxDisplayAudienceListContext let-id let-kind="kind" let-label="label" let-addLabel="addLabel" let-list="list">
-        @if (displayAudiencesAvailable() || list.value.length > 0) {
+        @if (displayAudienceKindShown()[kind] || list.value.length > 0) {
           <div class="flex flex-col gap-1" [attr.data-testid]="'implementation-display-audience-' + id">
             <span class="text-xs font-medium text-gray-700" [id]="'display-audience-' + id + '-label'" tabindex="-1">{{ label }}</span>
             @if (list.value.length > 0) {
@@ -4017,7 +4120,7 @@
                 }
               </div>
             }
-            @if (displayAudiencesAvailable()) {
+            @if (displayAudienceKindShown()[kind]) {
               @let picker = displayAudiencePickers()[kind];
               @if (picker.status === 'loaded' && picker.audiences.length > 0) {
                 @let typeView = displayAudienceTypeViews()[id];
@@ -4919,6 +5022,22 @@
                 </div>
               </div>
             </fieldset>
+          }
+
+          <!-- Creative rotation (campaign-service#963): offered on an explicit yes, and kept on screen while the even
+               rotation is held, so it can be set back. Not chosen sends nothing (LinkedIn's default). -->
+          @if (linkedInCreativeSelectionShown()) {
+            <lfx-ui-select
+              class="mb-4 block max-w-xs"
+              label="Ad rotation"
+              size="small"
+              [value]="linkedInCreativeSelection() ?? 'OPTIMIZED'"
+              (valueChange)="onLinkedInCreativeSelectionChange($event)"
+              hint="How LinkedIn shares impressions between this campaign's ads."
+              data-testid="implementation-linkedin-creative-rotation">
+              <lfx-ui-option value="OPTIMIZED" label="Show the best performers more (default)" />
+              <lfx-ui-option value="ROUND_ROBIN" label="Rotate evenly" />
+            </lfx-ui-select>
           }
 
           <!-- The upload's status and any image notice, announced. Always mounted; only their text changes. -->

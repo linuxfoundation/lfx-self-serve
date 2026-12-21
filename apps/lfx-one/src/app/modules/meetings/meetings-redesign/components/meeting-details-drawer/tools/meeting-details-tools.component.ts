@@ -172,11 +172,30 @@ export class MeetingDetailsToolsComponent {
   protected openReconcile(): void {
     const pastMeetingId = this.context.pastMeetingId();
     if (!pastMeetingId) return;
-    const data: MeetingReconcileDialogData = { row: this.context.shownRow(), pastMeetingId, onChange: () => this.context.refreshParticipants() };
+    // Changes made in the dialog re-read the drawer behind it once, on close, rather than twice per row action (#6979).
+    // A run the dialog lets finish after close refreshes at once; once the drawer is gone, only the list behind it reloads.
+    let open = true;
+    let changed = false;
+    let drawerGone = false;
+    const refresh = (): void => (drawerGone || this.destroyRef.destroyed ? this.context.refreshList() : this.context.refreshParticipants());
+    const onChange = (): void => {
+      // Recorded at once, so a drawer reopened on this date counts again even if this one is gone before it refreshes.
+      this.meetingService.markPastMeetingParticipantsChanged(pastMeetingId);
+      if (open) changed = true;
+      else refresh();
+    };
+    const data: MeetingReconcileDialogData = { row: this.context.shownRow(), pastMeetingId, onChange };
     const ref = this.modal.open<void, MeetingReconcileDialogData>(MeetingDetailsReconcileDialogComponent, { data, describedBy: true });
     // The dialog belongs to the drawer, so it closes with it.
-    const stopClosingOnDestroy = this.destroyRef.onDestroy(() => ref.close());
-    ref.closed.pipe(take(1)).subscribe(() => stopClosingOnDestroy());
+    const stopClosingOnDestroy = this.destroyRef.onDestroy(() => {
+      drawerGone = true;
+      ref.close();
+    });
+    ref.closed.pipe(take(1)).subscribe(() => {
+      stopClosingOnDestroy();
+      open = false;
+      if (changed) refresh();
+    });
   }
 
   protected openTranscript(): void {
@@ -206,7 +225,7 @@ export class MeetingDetailsToolsComponent {
             map(([past, version]) => {
               if (past && hasPastMeetingCounts(past)) return { invited: past.participant_count, attended: past.attended_count };
               // The row's own counts stand in while that detail loads, or when it fails or omits them, until a change made here makes them stale.
-              const known = version === 0 && pastMeetingId === this.context.rowPastMeetingId ? this.knownAttendance() : undefined;
+              const known = this.rowCountsFresh(pastMeetingId, version) ? this.knownAttendance() : undefined;
               if (known) return known;
               return past === undefined ? undefined : null;
             })
@@ -216,7 +235,7 @@ export class MeetingDetailsToolsComponent {
         return version$.pipe(
           switchMap((version) => {
             // The feed's or the meeting's counts stand in for the row's own date until a change made here makes them stale.
-            const known = version === 0 && pastMeetingId === this.context.rowPastMeetingId ? this.knownAttendance() : undefined;
+            const known = this.rowCountsFresh(pastMeetingId, version) ? this.knownAttendance() : undefined;
             if (known) return of(known);
             // The server counts the participants, so the browser never loads the list for them (#6978).
             return this.meetingService.getPastMeetingById(pastMeetingId).pipe(
@@ -258,6 +277,16 @@ export class MeetingDetailsToolsComponent {
       })
     );
     return toSignal(participants$, { initialValue: undefined });
+  }
+
+  /**
+   * Whether the row's cached counts may stand in for this date: only the row's own date, before any change made in this drawer
+   * or earlier in this session, since a reopened list row may still hold the counts from before a reconcile (#6979). A page's row
+   * is the past detail it just read, so an earlier change in the session does not make it stale.
+   */
+  private rowCountsFresh(pastMeetingId: string, version: number): boolean {
+    if (version !== 0 || pastMeetingId !== this.context.rowPastMeetingId) return false;
+    return !!this.source.pastDetailSupplied || !this.meetingService.changedPastMeetingIds().has(pastMeetingId);
   }
 
   /** Counts the row already carries: the past feed's summary, or the ended meeting's own counts. */

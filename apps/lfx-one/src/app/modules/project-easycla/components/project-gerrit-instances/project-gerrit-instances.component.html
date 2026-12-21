@@ -1,0 +1,122 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section class="flex flex-col gap-4" aria-labelledby="project-gerrit-instances-heading" data-testid="project-gerrit-instances">
+  <div class="flex flex-col gap-1">
+    <h2 id="project-gerrit-instances-heading" class="flex items-center gap-2 text-base font-semibold text-gray-900">
+      <i class="fa-light fa-code-branch" aria-hidden="true"></i>
+      {{ copy.heading }}
+    </h2>
+    <p class="text-sm text-gray-500">{{ copy.hint }}</p>
+  </div>
+
+  @switch (state().kind) {
+    @case ('loading') {
+      <div class="flex justify-center py-8" role="status" aria-live="polite" data-testid="project-gerrit-instances-loading">
+        <div class="h-7 w-7 shrink-0 rounded-full border-2 border-blue-200 border-t-blue-500 animate-spin" aria-hidden="true"></div>
+        <span class="sr-only">{{ copy.loading }}</span>
+      </div>
+    }
+    @case ('no-access') {
+      <p class="text-sm text-gray-500" data-testid="project-gerrit-instances-no-access">{{ copy.noViewAccess }}</p>
+    }
+    @case ('unavailable') {
+      <div class="flex flex-wrap items-center gap-3" role="alert" data-testid="project-gerrit-instances-unavailable">
+        <p class="text-sm text-gray-700">{{ copy.loadFailed }}</p>
+        <lfx-button
+          [label]="copy.retry"
+          icon="fa-light fa-arrow-rotate-right"
+          size="small"
+          [outlined]="true"
+          (onClick)="retry()"
+          data-testid="project-gerrit-instances-retry" />
+      </div>
+    }
+    @case ('ready') {
+      @if (canCreate()) {
+        <div class="flex flex-col gap-1 rounded-xl border border-gray-200 bg-white p-4" data-testid="project-gerrit-instances-add">
+          <h3 class="text-sm font-semibold text-gray-900">{{ copy.addTitle }}</h3>
+          <p class="text-sm text-gray-600" data-testid="project-gerrit-instances-contact-support">{{ copy.contactSupport }}</p>
+        </div>
+      }
+
+      @let visibleInstances = instances();
+      @if (visibleInstances.length > 0) {
+        <ul class="flex flex-col gap-3" [attr.aria-label]="copy.listTitle" data-testid="project-gerrit-instances-list">
+          @for (instance of visibleInstances; track instance.gerritId) {
+            <li class="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-4" [attr.data-testid]="'project-gerrit-instance-' + instance.gerritId">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex flex-col gap-0.5">
+                  <span class="text-sm font-semibold text-gray-900" [attr.data-testid]="'project-gerrit-instance-name-' + instance.gerritId">{{
+                    instance.name
+                  }}</span>
+                  @if (instance.url) {
+                    <span class="text-xs text-gray-500" [attr.data-testid]="'project-gerrit-instance-url-' + instance.gerritId">{{ instance.url }}</span>
+                  }
+                </div>
+                @if (!instance.ownedByProject) {
+                  <span class="text-xs text-gray-500" [attr.data-testid]="'project-gerrit-instance-other-project-' + instance.gerritId">{{
+                    copy.otherProject
+                  }}</span>
+                } @else if (canRemove()) {
+                  <lfx-button
+                    [label]="copy.unlink"
+                    icon="fa-light fa-link-slash"
+                    size="small"
+                    severity="danger"
+                    [text]="true"
+                    [loading]="unlinkingId() === instance.gerritId"
+                    [disabled]="unlinkBusy()"
+                    [ariaLabel]="copy.unlink + ' ' + instance.name"
+                    (onClick)="unlink(instance)"
+                    [attr.data-testid]="'project-gerrit-instance-unlink-' + instance.gerritId" />
+                }
+              </div>
+
+              @if (instance.repositories.length > 0) {
+                <lfx-table
+                  [value]="instance.repositories"
+                  [paginator]="instance.repositories.length > pageSize"
+                  [rows]="pageSize"
+                  [attr.data-testid]="'project-gerrit-instance-repositories-' + instance.gerritId">
+                  <ng-template #header>
+                    <tr>
+                      <th scope="col">{{ copy.repositoryColumn }}</th>
+                      <th scope="col">{{ copy.claEnabledColumn }}</th>
+                    </tr>
+                  </ng-template>
+                  <ng-template #body let-repository>
+                    <tr>
+                      <td>{{ repository.name }}</td>
+                      <td>
+                        <lfx-tag
+                          [value]="repository.claEnabled ? copy.enabled : copy.disabled"
+                          [severity]="repository.claEnabled ? 'success' : 'secondary'"
+                          [rounded]="true" />
+                      </td>
+                    </tr>
+                  </ng-template>
+                </lfx-table>
+              } @else if (instance.repositoriesReadable) {
+                <p class="text-xs text-gray-500" [attr.data-testid]="'project-gerrit-instance-empty-repositories-' + instance.gerritId">
+                  {{ copy.emptyRepositories }}
+                </p>
+              } @else {
+                <p class="text-xs text-gray-500" [attr.data-testid]="'project-gerrit-instance-no-repositories-' + instance.gerritId">
+                  {{ copy.noRepositories }}
+                </p>
+              }
+            </li>
+          }
+        </ul>
+      } @else {
+        <div class="flex flex-col gap-1 rounded-xl border border-gray-200 bg-white p-6 text-center" data-testid="project-gerrit-instances-empty">
+          <p class="text-sm font-medium text-gray-900">{{ copy.empty }}</p>
+          <p class="text-sm text-gray-500">{{ copy.emptyDetail }}</p>
+        </div>
+      }
+    }
+  }
+</section>
+
+<p-confirmDialog />

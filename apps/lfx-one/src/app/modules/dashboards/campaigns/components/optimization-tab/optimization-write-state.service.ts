@@ -10,6 +10,7 @@ import type {
   CampaignConfirmedBid,
   CampaignToggleAction,
   CampaignValidatorHold,
+  GoogleBidStrategySaveOutcome,
   LinkedInScheduleUpdateOutcome,
   LinkedInTargetingUpdateOutcome,
   MetaAdSetPendingChange,
@@ -53,6 +54,8 @@ export class OptimizationWriteStateService {
   public readonly redditTargetingPending = signal<Record<string, boolean>>({});
   public readonly redditEntityPending = signal<Partial<Record<string, RedditEntityPanelRequest>>>({});
   public readonly adSetPending = signal<Partial<Record<string, MetaAdSetPendingChange>>>({});
+  /** Google Ads rows with a bid strategy change in flight (G27): the card blocks another until it settles, even reopened. */
+  public readonly googleBidStrategyPending = signal<Record<string, boolean>>({});
 
   // Kept outcomes.
   public readonly toggleError = signal<Record<string, string>>({});
@@ -67,6 +70,8 @@ export class OptimizationWriteStateService {
   public readonly redditTargetingSaves = signal<Partial<Record<string, number>>>({});
   public readonly redditEntityOutcome = signal<Partial<Record<string, RedditEntityRowOutcome>>>({});
   public readonly adSetOutcome = signal<Partial<Record<string, MetaAdSetToggleOutcome>>>({});
+  /** How each Google Ads row's last bid strategy change settled (G27), shown by the card even after it was reopened. */
+  public readonly googleBidStrategyOutcome = signal<Partial<Record<string, GoogleBidStrategySaveOutcome>>>({});
 
   // Reload tokens of the Reddit entity and Meta ad-set panels: a write that settles after a tab switch must still make
   // the panel the rebuilt tab shows re-read, so the token is shared rather than the sending tab's.

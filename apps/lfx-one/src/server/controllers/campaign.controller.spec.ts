@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   CAMPAIGN_CONVERSION_PERFORMANCE_NOT_SERVED_CODE,
+  CAMPAIGN_GOOGLE_CONVERSIONS_BY_ACTION_NOT_SERVED_CODE,
   CAMPAIGN_BUDGET_X_CONFLICT_MESSAGE,
   CAMPAIGN_EMAIL_HERO_IMAGE_ALT_MAX_LENGTH,
   CAMPAIGN_EMAIL_HERO_IMAGE_EMPTY_MESSAGE,
@@ -92,6 +93,7 @@ const {
   getCampaignCreativePerformance,
   getCampaignConversionPerformance,
   getCampaignSearchTerms,
+  getCampaignConversionsByAction,
   svcAbandonCampaign,
   svcListAudiences,
   svcGetKeywords,
@@ -145,6 +147,7 @@ const {
   getCampaignCreativePerformance: vi.fn(),
   getCampaignConversionPerformance: vi.fn(),
   getCampaignSearchTerms: vi.fn(),
+  getCampaignConversionsByAction: vi.fn(),
   svcAbandonCampaign: vi.fn(),
   svcListAudiences: vi.fn(),
   svcGetKeywords: vi.fn(),
@@ -195,6 +198,7 @@ vi.mock('../services/campaign-service.service', async (importOriginal) => {
       public getCampaignCreativePerformance = getCampaignCreativePerformance;
       public getCampaignConversionPerformance = getCampaignConversionPerformance;
       public getCampaignSearchTerms = getCampaignSearchTerms;
+      public getCampaignConversionsByAction = getCampaignConversionsByAction;
       public abandonCampaign = svcAbandonCampaign;
       public listAudiences = svcListAudiences;
       public getGoogleAdsKeywords = svcGetKeywords;
@@ -2785,6 +2789,11 @@ describe('CampaignController.createCampaign cutover', () => {
       [ServerFeatureFlag.CampaignServiceMetaCallToAction, { callToAction: 'SIGN_UP' }, 'metaConfig.callToAction'],
       [ServerFeatureFlag.CampaignServiceMetaConversionEvent, { objective: 'conversions', pixelId: '1', conversionEvent: 'LEAD' }, 'metaConfig.conversionEvent'],
       [ServerFeatureFlag.CampaignServiceMetaOptimizationGoal, { optimizationGoal: 'LINK_CLICKS' }, 'metaConfig.optimizationGoal'],
+      [
+        ServerFeatureFlag.CampaignServiceMetaAttributionSetting,
+        { objective: 'conversions', pixelId: '1', attributionSetting: '7D_CLICK' },
+        'metaConfig.attributionSetting',
+      ],
     ])('refuses a field with a 400 while %s is off, rather than creating without it', async (flag, extra, field) => {
       flagsWith([flag]);
 
@@ -2805,6 +2814,12 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(sent).not.toHaveProperty('optimizationGoal');
       createCampaigns.mockClear();
       expect(await sendWith({})).not.toHaveProperty('callToAction');
+    });
+
+    it("forwards the attribution setting as campaign-service's windows object (#7590)", async () => {
+      const sent = await sendWith({ objective: 'conversions', pixelId: '1', attributionSetting: '7d_click_1d_view' });
+
+      expect(sent?.['attributionSetting']).toEqual({ clickThroughDays: 7, viewThroughDays: 1 });
     });
 
     it.each([
@@ -6975,6 +6990,32 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(refusalFrom()).toMatchObject({ field: 'displayOptimizedTargeting', message: expect.stringContaining('only on Display campaigns') });
     });
 
+    it('sends a total budget as googleAdsConfig.lifetimeBudget, and refuses it on Display, without an end date, or while the flag is off (#7574)', async () => {
+      const flight = { startDate: '2027-01-01', endDate: '2027-01-31' };
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000007574', error: null });
+      await controller.createCampaign(buildReq(googleBody({ googleLifetimeBudget: true, ...flight }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+      const config = (createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>)['googleAdsConfig'];
+      expect(config['lifetimeBudget']).toBe(true);
+
+      await controller.createCampaign(
+        buildReq(googleBody({ campaignTypes: ['display'], googleLifetimeBudget: true, ...flight }), { project: 'tlf', brief_id: 'b-1' }),
+        res,
+        next
+      );
+      expect(refusalFrom()).toMatchObject({ field: 'googleLifetimeBudget', message: expect.stringContaining('not on Display campaigns') });
+
+      vi.mocked(next).mockClear();
+      await controller.createCampaign(buildReq(googleBody({ googleLifetimeBudget: true, endDate: '' }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+      expect(refusalFrom()).toMatchObject({ field: 'googleLifetimeBudget', message: expect.stringContaining('needs a start date and an end date') });
+
+      vi.mocked(next).mockClear();
+      createCampaigns.mockClear();
+      isServerFeatureEnabled.mockImplementation((flag) => flag !== ServerFeatureFlag.CampaignServiceGoogleTotalBudget);
+      await controller.createCampaign(buildReq(googleBody({ googleLifetimeBudget: true, ...flight }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({ field: 'googleLifetimeBudget', message: expect.stringContaining('not enabled on this deployment') });
+    });
+
     it('sends the Display frequency cap as googleAdsConfig.frequencyCap, and refuses it off Display or while the flag is off (#7531)', async () => {
       const googleFrequencyCap = { impressions: 4, timeUnit: 'week' };
       createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000007531', error: null });
@@ -6991,6 +7032,83 @@ describe('CampaignController.createCampaign cutover', () => {
       await controller.createCampaign(buildReq(googleBody({ campaignTypes: ['display'], googleFrequencyCap }), { project: 'tlf', brief_id: 'b-1' }), res, next);
       expect(createCampaigns).not.toHaveBeenCalled();
       expect(refusalFrom()).toMatchObject({ field: 'googleFrequencyCap', message: expect.stringContaining('not enabled on this deployment') });
+    });
+
+    it('sends the Demand Gen channels as googleAdsConfig.demandGenChannels, and refuses them off Demand Gen or while the flag is off (#7591)', async () => {
+      const googleDemandGenChannels = ['YOUTUBE_SHORTS', 'DISCOVER'];
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000007591', error: null });
+      await controller.createCampaign(
+        buildReq(googleBody({ campaignTypes: ['demand-gen'], googleDemandGenChannels }), { project: 'tlf', brief_id: 'b-1' }),
+        res,
+        next
+      );
+      const config = (createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>)['googleAdsConfig'];
+      expect(config['demandGenChannels']).toEqual(googleDemandGenChannels);
+
+      await controller.createCampaign(buildReq(googleBody({ googleDemandGenChannels }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+      expect(refusalFrom()).toMatchObject({ field: 'googleDemandGenChannels', message: expect.stringContaining('only on Demand Gen campaigns') });
+
+      vi.mocked(next).mockClear();
+      createCampaigns.mockClear();
+      isServerFeatureEnabled.mockImplementation((flag) => flag !== ServerFeatureFlag.CampaignServiceGoogleDemandGenChannels);
+      await controller.createCampaign(
+        buildReq(googleBody({ campaignTypes: ['demand-gen'], googleDemandGenChannels }), { project: 'tlf', brief_id: 'b-1' }),
+        res,
+        next
+      );
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({ field: 'googleDemandGenChannels', message: expect.stringContaining('not enabled on this deployment') });
+    });
+
+    it('sends content exclusions as googleAdsConfig.excludedContentLabels, and refuses them off Display or while the flag is off (#7592)', async () => {
+      const googleExcludedContentLabels = ['TRAGEDY', 'SOCIAL_ISSUES'];
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000007592', error: null });
+      await controller.createCampaign(
+        buildReq(googleBody({ campaignTypes: ['display'], googleExcludedContentLabels }), { project: 'tlf', brief_id: 'b-1' }),
+        res,
+        next
+      );
+      const config = (createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>)['googleAdsConfig'];
+      expect(config['excludedContentLabels']).toEqual(googleExcludedContentLabels);
+
+      await controller.createCampaign(buildReq(googleBody({ googleExcludedContentLabels }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+      expect(refusalFrom()).toMatchObject({
+        field: 'googleExcludedContentLabels',
+        message: expect.stringContaining('only on Display and Demand Gen campaigns'),
+      });
+
+      vi.mocked(next).mockClear();
+      createCampaigns.mockClear();
+      isServerFeatureEnabled.mockImplementation((flag) => flag !== ServerFeatureFlag.CampaignServiceGoogleContentSuitability);
+      await controller.createCampaign(
+        buildReq(googleBody({ campaignTypes: ['display'], googleExcludedContentLabels }), { project: 'tlf', brief_id: 'b-1' }),
+        res,
+        next
+      );
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({ field: 'googleExcludedContentLabels', message: expect.stringContaining('not enabled on this deployment') });
+    });
+
+    it('sends Advanced tracking as googleAdsConfig fields, and refuses a utm_ key or the flag off (#7571)', async () => {
+      const googleTracking = { trackingUrlTemplate: '{lpurl}?s={_src}', finalUrlSuffix: 'ref=lfx', urlCustomParameters: [{ key: 'src', value: 'kubecon' }] };
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000007571', error: null });
+      await controller.createCampaign(buildReq(googleBody({ googleTracking }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+      const config = (createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>)['googleAdsConfig'];
+      expect(config).toMatchObject(googleTracking);
+
+      await controller.createCampaign(
+        buildReq(googleBody({ googleTracking: { finalUrlSuffix: 'utm_source=x' } }), { project: 'tlf', brief_id: 'b-1' }),
+        res,
+        next
+      );
+      expect(refusalFrom()).toMatchObject({ field: 'googleTracking', message: expect.stringContaining('must not set utm_source') });
+
+      vi.mocked(next).mockClear();
+      createCampaigns.mockClear();
+      isServerFeatureEnabled.mockImplementation((flag) => flag !== ServerFeatureFlag.CampaignServiceGoogleTracking);
+      await controller.createCampaign(buildReq(googleBody({ googleTracking }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({ field: 'googleTracking', message: expect.stringContaining('not enabled on this deployment') });
     });
 
     it.each([
@@ -8085,6 +8203,25 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(next).not.toHaveBeenCalled();
       expect(marketingOps).not.toHaveBeenCalled();
       expect(config()['userInterests']).toEqual([INTEREST]);
+    });
+
+    it('sends combined audiences at both levels, asking global_marketing_ops, and refuses them while the flag is off (#7603)', async () => {
+      const COMBINED = 'customers/1234567890/combinedAudiences/9';
+      accepted();
+      await create({ displayCreative: AD, displayAudiences: { combinedAudiences: [COMBINED] } });
+      expect(next).not.toHaveBeenCalled();
+      expect(config()['combinedAudiences']).toEqual([COMBINED]);
+      expect(marketingOps).toHaveBeenCalledWith(expect.anything(), 'tlf');
+
+      createCampaigns.mockClear();
+      await create({ displayAdGroups: [{ name: 'a', creative: AD, combinedAudiences: [COMBINED] }] });
+      expect(config()['displayAdGroups']).toEqual([{ name: 'a', creative: { headlines: ['Join us'] }, combinedAudiences: [COMBINED] }]);
+
+      createCampaigns.mockClear();
+      isServerFeatureEnabled.mockImplementation((flag) => flag !== ServerFeatureFlag.CampaignServiceGoogleCombinedAudiences);
+      await create({ displayCreative: AD, displayAudiences: { combinedAudiences: [COMBINED] } });
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({ statusCode: 400, field: 'displayAudiences', message: expect.stringContaining('not enabled on this deployment') });
     });
 
     it.each([
@@ -16383,6 +16520,78 @@ describe('CampaignController.abandonCampaign', () => {
     await new CampaignController().abandonCampaign(request({ project: 'cncf', briefId: BRIEF_ID, etag: '"4"' }), endRes(), next);
 
     expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404, code: CAMPAIGN_ABANDON_NOT_SERVED_CODE }));
+  });
+});
+
+// #7570: one Google Ads campaign's conversions per conversion action. A campaign-service without the route answers
+// its router's bodiless 404, which becomes the not-served code the Optimize tab reads as "not available yet".
+describe('CampaignController.getCampaignConversionsByAction', () => {
+  const CAMPAIGN_ID = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
+  const BRIEF_ID = '6f9619ff-8b86-d011-b42d-00c04fc964ff';
+  const request = (query: Record<string, unknown>, campaignId = CAMPAIGN_ID): Request =>
+    ({ query, params: { campaignId }, path: `/api/campaigns/${campaignId}/conversions-by-action` }) as unknown as Request;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    isServerFeatureEnabled.mockImplementation((flag: ServerFeatureFlag) => flag === ServerFeatureFlag.CampaignServiceBriefs);
+  });
+  afterEach(() => {
+    isServerFeatureEnabled.mockReset();
+  });
+
+  it('forwards the ids and days, and answers the read', async () => {
+    const read = { campaign_id: CAMPAIGN_ID, actions: [], view_through_conversions: 0, truncated: false };
+    getCampaignConversionsByAction.mockResolvedValue(read);
+    const res = buildRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().getCampaignConversionsByAction(request({ project: 'cncf', briefId: BRIEF_ID, days: '14' }), res, next);
+
+    expect(getCampaignConversionsByAction).toHaveBeenCalledWith(expect.anything(), 'cncf', BRIEF_ID, CAMPAIGN_ID, 14);
+    expect(res.json).toHaveBeenCalledWith(read);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('turns a 404 with no error body (a campaign-service without the route) into the not-served code', async () => {
+    getCampaignConversionsByAction.mockRejectedValue(MicroserviceError.fromMicroserviceResponse(404, 'Not Found', null, 'campaign-service', '/x'));
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().getCampaignConversionsByAction(request({ project: 'cncf', briefId: BRIEF_ID }), buildRes(), next);
+
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404, code: CAMPAIGN_GOOGLE_CONVERSIONS_BY_ACTION_NOT_SERVED_CODE }));
+  });
+
+  it('answers 502 for a success body without the actions list rather than an empty table', async () => {
+    getCampaignConversionsByAction.mockResolvedValue({ campaign_id: CAMPAIGN_ID });
+    const res = buildRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().getCampaignConversionsByAction(request({ project: 'cncf', briefId: BRIEF_ID }), res, next);
+
+    expect(res.json).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 502 }));
+  });
+
+  it('answers 404 with the not-served code and no upstream call while campaign-service briefs are off', async () => {
+    isServerFeatureEnabled.mockReturnValue(false);
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().getCampaignConversionsByAction(request({ project: 'cncf', briefId: BRIEF_ID }), buildRes(), next);
+
+    expect(getCampaignConversionsByAction).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404, code: CAMPAIGN_GOOGLE_CONVERSIONS_BY_ACTION_NOT_SERVED_CODE }));
+  });
+
+  it.each([
+    ['a campaign id that is not a UUID', { project: 'cncf', briefId: BRIEF_ID }, 'c-1'],
+    ['days above 90', { project: 'cncf', briefId: BRIEF_ID, days: '91' }, CAMPAIGN_ID],
+  ])('refuses a request with %s before any upstream call', async (_label, query, campaignId) => {
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().getCampaignConversionsByAction(request(query, campaignId), buildRes(), next);
+
+    expect(getCampaignConversionsByAction).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(expect.any(ServiceValidationError));
   });
 });
 

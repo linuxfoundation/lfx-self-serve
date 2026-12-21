@@ -21,6 +21,11 @@ const {
   disassociateGithubOrganization,
   listGitlabGroups,
   addGitlabGroup,
+  listGerritInstances,
+  unlinkGerritInstance,
+  setGitlabRepositoriesEnforced,
+  updateGitlabGroupConfig,
+  disassociateGitlabGroup,
   isImpersonating,
   getEffectiveUsername,
   getEffectiveEmail,
@@ -39,6 +44,11 @@ const {
   disassociateGithubOrganization: vi.fn(),
   listGitlabGroups: vi.fn(),
   addGitlabGroup: vi.fn(),
+  listGerritInstances: vi.fn(),
+  unlinkGerritInstance: vi.fn(),
+  setGitlabRepositoriesEnforced: vi.fn(),
+  updateGitlabGroupConfig: vi.fn(),
+  disassociateGitlabGroup: vi.fn(),
   isImpersonating: vi.fn(),
   getEffectiveUsername: vi.fn(),
   getEffectiveEmail: vi.fn(),
@@ -60,6 +70,11 @@ vi.mock('../services/project-cla.service', () => ({
     public disassociateGithubOrganization = disassociateGithubOrganization;
     public listGitlabGroups = listGitlabGroups;
     public addGitlabGroup = addGitlabGroup;
+    public listGerritInstances = listGerritInstances;
+    public unlinkGerritInstance = unlinkGerritInstance;
+    public setGitlabRepositoriesEnforced = setGitlabRepositoriesEnforced;
+    public updateGitlabGroupConfig = updateGitlabGroupConfig;
+    public disassociateGitlabGroup = disassociateGitlabGroup;
   },
 }));
 vi.mock('../services/project-cla-access.service', () => ({
@@ -143,6 +158,9 @@ const GITLAB_GROUP: ProjectGitlabGroup = {
   repositoryCount: 0,
   ownedByProject: true,
   installUrl: null,
+  repositories: [],
+  autoEnabledClaGroupId: '',
+  autoEnabledClaGroupName: '',
 };
 
 const ACCESS: ProjectClaAccess = {
@@ -179,6 +197,16 @@ async function call(path: string, method = 'GET', projectUid = PROJECT_UID, payl
   return { status: response.status, body: (await response.json().catch(() => ({}))) as Record<string, unknown> };
 }
 
+const GERRIT_ID = '00000000-0000-4000-8000-0000000000e1';
+const GERRIT_INSTANCE = {
+  gerritId: GERRIT_ID,
+  name: 'Synthetic Gerrit',
+  url: 'https://gerrit.example.org',
+  ownedByProject: true,
+  repositoriesReadable: true,
+  repositories: [{ name: 'synthetic/core', claEnabled: true }],
+};
+
 describe('project lens EasyCLA routes (#6709)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -199,6 +227,11 @@ describe('project lens EasyCLA routes (#6709)', () => {
     disassociateGithubOrganization.mockResolvedValue(undefined);
     listGitlabGroups.mockResolvedValue([GITLAB_GROUP]);
     addGitlabGroup.mockResolvedValue(GITLAB_GROUP);
+    listGerritInstances.mockResolvedValue([GERRIT_INSTANCE]);
+    unlinkGerritInstance.mockResolvedValue(undefined);
+    setGitlabRepositoriesEnforced.mockResolvedValue(undefined);
+    updateGitlabGroupConfig.mockResolvedValue(undefined);
+    disassociateGitlabGroup.mockResolvedValue(undefined);
   });
 
   describe('feature flag (#6710)', () => {
@@ -347,6 +380,9 @@ describe('project lens EasyCLA routes (#6709)', () => {
         [method, `/cla-groups/${GROUP_ID}/github/repositories`],
         [method, `/cla-groups/${GROUP_ID}/github/organizations/synthetic-org/config`],
         [method, '/gitlab/groups'],
+        [method, '/gitlab/groups?fullPath=synthetic-group'],
+        [method, `/cla-groups/${GROUP_ID}/gitlab/repositories`],
+        [method, `/cla-groups/${GROUP_ID}/gitlab/groups/101/config`],
       ])
     )('refuses %s %s before the project lookup', async (method, path) => {
       const { status, body } = await call(path, method, PROJECT_UID, { organizationName: 'synthetic-org', groupUrl: 'https://gitlab.com/synthetic-group' });
@@ -356,6 +392,9 @@ describe('project lens EasyCLA routes (#6709)', () => {
       expect(resolveProjectSfid).not.toHaveBeenCalled();
       expect(addGithubOrganization).not.toHaveBeenCalled();
       expect(addGitlabGroup).not.toHaveBeenCalled();
+      expect(setGitlabRepositoriesEnforced).not.toHaveBeenCalled();
+      expect(updateGitlabGroupConfig).not.toHaveBeenCalled();
+      expect(disassociateGitlabGroup).not.toHaveBeenCalled();
     });
 
     it.each(['/cla-groups', `/cla-groups/${GROUP_ID}`, '/github/organizations', '/gitlab/groups'])('still serves reads on %s', async (path) => {
@@ -524,6 +563,39 @@ describe('project lens EasyCLA routes (#6709)', () => {
     });
   });
 
+  describe('Gerrit instances (#7435)', () => {
+    it("lists the CLA Group's Gerrit instances", async () => {
+      const { status, body } = await call(`/cla-groups/${GROUP_ID}/gerrit/instances`);
+
+      expect(status).toBe(200);
+      expect(body).toEqual({ projectUid: PROJECT_UID, claGroupId: GROUP_ID, instances: [GERRIT_INSTANCE] });
+      expect(listGerritInstances).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, GROUP_ID);
+    });
+
+    it('unlinks an instance by its EasyCLA id', async () => {
+      const { status } = await call(`/cla-groups/${GROUP_ID}/gerrit/instances/${GERRIT_ID}`, 'DELETE');
+
+      expect(status).toBe(204);
+      expect(unlinkGerritInstance).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, GROUP_ID, GERRIT_ID);
+    });
+
+    it('rejects a Gerrit id that is not a UUID without asking EasyCLA', async () => {
+      const { status } = await call(`/cla-groups/${GROUP_ID}/gerrit/instances/not-a-uuid`, 'DELETE');
+
+      expect(status).toBe(400);
+      expect(unlinkGerritInstance).not.toHaveBeenCalled();
+    });
+
+    it('refuses to unlink while impersonating', async () => {
+      isImpersonating.mockReturnValue(true);
+
+      const { status } = await call(`/cla-groups/${GROUP_ID}/gerrit/instances/${GERRIT_ID}`, 'DELETE');
+
+      expect(status).toBe(403);
+      expect(unlinkGerritInstance).not.toHaveBeenCalled();
+    });
+  });
+
   describe('GitHub repositories and organization writes (#6711)', () => {
     it('enforces repositories for the canonical CLA Group id, deduplicating the ids', async () => {
       const { status } = await call(`/cla-groups/${GROUP_ID.toUpperCase()}/github/repositories`, 'POST', PROJECT_UID, {
@@ -617,6 +689,121 @@ describe('project lens EasyCLA routes (#6709)', () => {
       disassociateGithubOrganization.mockRejectedValue(new MicroserviceError('enforced', 409, PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories));
 
       const { status, body } = await call('/github/organizations/synthetic-org', 'DELETE');
+
+      expect(status).toBe(409);
+      expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories);
+    });
+  });
+
+  describe('GitLab repository and group writes (#7436)', () => {
+    const REPOSITORIES = `/cla-groups/${GROUP_ID}/gitlab/repositories`;
+
+    it.each([true, false])('sets enforcement to %s for the canonical CLA Group id, deduplicating the ids', async (enforced) => {
+      const { status } = await call(`/cla-groups/${GROUP_ID.toUpperCase()}/gitlab/repositories`, 'PUT', PROJECT_UID, {
+        gitlabIds: ['7', '8', '7'],
+        enforced,
+      });
+
+      expect(status).toBe(204);
+      expect(setGitlabRepositoriesEnforced).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, GROUP_ID, ['7', '8'], enforced);
+    });
+
+    it.each([
+      ['a missing enforced flag', { gitlabIds: ['7'] }],
+      ['a string enforced flag', { gitlabIds: ['7'], enforced: 'true' }],
+      ['no ids', { gitlabIds: [], enforced: true }],
+      ['ids that are not a list', { gitlabIds: '7', enforced: true }],
+      ['an id that is not digits', { gitlabIds: ['7', 'abc'], enforced: true }],
+      ['a numeric id', { gitlabIds: [7], enforced: true }],
+      ['a zero id', { gitlabIds: ['0'], enforced: true }],
+      ['too many ids', { gitlabIds: Array.from({ length: 501 }, (_, index) => String(index + 1)), enforced: true }],
+    ])('rejects an enforcement change with %s without asking EasyCLA', async (_case, payload) => {
+      const { status } = await call(REPOSITORIES, 'PUT', PROJECT_UID, payload);
+
+      expect(status).toBe(400);
+      expect(setGitlabRepositoriesEnforced).not.toHaveBeenCalled();
+    });
+
+    it('refuses an enforcement change for a CLA Group of another project', async () => {
+      listClaGroupSummaries.mockResolvedValue([OTHER_SUMMARY]);
+
+      const { status, body } = await call(REPOSITORIES, 'PUT', PROJECT_UID, { gitlabIds: ['7'], enforced: true });
+
+      expect(status).toBe(404);
+      expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.claGroupNotInProject);
+      expect(setGitlabRepositoriesEnforced).not.toHaveBeenCalled();
+    });
+
+    it('relays a refusal for a locked repository', async () => {
+      setGitlabRepositoriesEnforced.mockRejectedValue(new MicroserviceError('locked', 409, PROJECT_CLA_ERROR_CODES.rejected));
+
+      const { status, body } = await call(REPOSITORIES, 'PUT', PROJECT_UID, { gitlabIds: ['7'], enforced: true });
+
+      expect(status).toBe(409);
+      expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.rejected);
+    });
+
+    it('saves group settings for the CLA Group by GitLab group id', async () => {
+      const { status } = await call(`/cla-groups/${GROUP_ID}/gitlab/groups/101/config`, 'PUT', PROJECT_UID, {
+        autoEnabled: true,
+        branchProtectionEnabled: false,
+      });
+
+      expect(status).toBe(204);
+      expect(updateGitlabGroupConfig).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, GROUP_ID, 101, {
+        autoEnabled: true,
+        branchProtectionEnabled: false,
+      });
+    });
+
+    it.each([
+      ['a missing flag', '101', { autoEnabled: true }],
+      ['a string flag', '101', { autoEnabled: 'true', branchProtectionEnabled: false }],
+      ['a group id that is not digits', 'abc', { autoEnabled: true, branchProtectionEnabled: false }],
+      ['a zero group id', '0', { autoEnabled: true, branchProtectionEnabled: false }],
+    ])('rejects group settings with %s without asking EasyCLA', async (_case, groupId, payload) => {
+      const { status } = await call(`/cla-groups/${GROUP_ID}/gitlab/groups/${groupId}/config`, 'PUT', PROJECT_UID, payload);
+
+      expect(status).toBe(400);
+      expect(updateGitlabGroupConfig).not.toHaveBeenCalled();
+    });
+
+    it('refuses group settings for a CLA Group of another project', async () => {
+      listClaGroupSummaries.mockResolvedValue([OTHER_SUMMARY]);
+
+      const { status } = await call(`/cla-groups/${GROUP_ID}/gitlab/groups/101/config`, 'PUT', PROJECT_UID, {
+        autoEnabled: true,
+        branchProtectionEnabled: false,
+      });
+
+      expect(status).toBe(404);
+      expect(updateGitlabGroupConfig).not.toHaveBeenCalled();
+    });
+
+    it('disassociates a group by its full path', async () => {
+      const { status } = await call(`/gitlab/groups?fullPath=${encodeURIComponent('synthetic-group/sub')}`, 'DELETE');
+
+      expect(status).toBe(204);
+      expect(disassociateGitlabGroup).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, 'synthetic-group/sub');
+    });
+
+    it.each([
+      ['no full path', '/gitlab/groups'],
+      ['an empty full path', '/gitlab/groups?fullPath='],
+      ['a padded full path', `/gitlab/groups?fullPath=${encodeURIComponent(' synthetic-group ')}`],
+      ['a repeated full path', '/gitlab/groups?fullPath=synthetic-group&fullPath=other-group'],
+      ['an overlong full path', `/gitlab/groups?fullPath=${'a'.repeat(256)}`],
+    ])('rejects %s without asking EasyCLA', async (_, path) => {
+      const { status } = await call(path, 'DELETE');
+
+      expect(status).toBe(400);
+      expect(disassociateGitlabGroup).not.toHaveBeenCalled();
+    });
+
+    it('relays the refusal while repositories are still enforced', async () => {
+      disassociateGitlabGroup.mockRejectedValue(new MicroserviceError('enforced', 409, PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories));
+
+      const { status, body } = await call('/gitlab/groups?fullPath=synthetic-group', 'DELETE');
 
       expect(status).toBe(409);
       expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories);

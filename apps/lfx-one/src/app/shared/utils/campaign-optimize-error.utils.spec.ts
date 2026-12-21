@@ -25,6 +25,9 @@ import {
   CAMPAIGN_CONVERSION_PERFORMANCE_READ_ERRORS,
   CAMPAIGN_CONVERSION_PERFORMANCE_READ_FALLBACK,
   CAMPAIGN_CONVERSION_PERFORMANCE_UNAVAILABLE_MESSAGE,
+  CAMPAIGN_GOOGLE_CONVERSIONS_BY_ACTION_NOT_SERVED_CODE,
+  CAMPAIGN_GOOGLE_CONVERSIONS_BY_ACTION_READ_ERRORS,
+  CAMPAIGN_GOOGLE_CONVERSIONS_BY_ACTION_UNAVAILABLE_MESSAGE,
 } from '@lfx-one/shared/constants';
 import {
   CAMPAIGN_CREATIVE_PERFORMANCE_NOT_SERVED_CODE,
@@ -41,6 +44,7 @@ import {
   campaignAdoptFailure,
   campaignConversionPerformanceFailureState,
   campaignCreativePerformanceFailureState,
+  campaignGoogleConversionsByActionFailureState,
   campaignLiveMetricsFailureState,
   campaignSettingsReadErrorMessage,
 } from './campaign-optimize-error.utils';
@@ -331,5 +335,21 @@ describe('campaignConversionPerformanceFailureState (#7556)', () => {
     ['an unmapped status', httpError(418, null), CAMPAIGN_CONVERSION_PERFORMANCE_READ_FALLBACK],
   ])('shows %s as an error', (_name, error, message) => {
     expect(campaignConversionPerformanceFailureState(error)).toEqual({ status: 'error', table: null, message });
+  });
+});
+
+describe('campaignGoogleConversionsByActionFailureState (#7570)', () => {
+  it('reads its own not-served 404 as unavailable, and a 503 with its Google sentence', () => {
+    const notServed = httpError(404, { error: 'Route not found', code: CAMPAIGN_GOOGLE_CONVERSIONS_BY_ACTION_NOT_SERVED_CODE });
+    expect(campaignGoogleConversionsByActionFailureState(notServed)).toEqual({
+      status: 'unavailable',
+      table: null,
+      message: CAMPAIGN_GOOGLE_CONVERSIONS_BY_ACTION_UNAVAILABLE_MESSAGE,
+    });
+    expect(campaignGoogleConversionsByActionFailureState(httpError(503, null))).toEqual({
+      status: 'error',
+      table: null,
+      message: CAMPAIGN_GOOGLE_CONVERSIONS_BY_ACTION_READ_ERRORS[503],
+    });
   });
 });

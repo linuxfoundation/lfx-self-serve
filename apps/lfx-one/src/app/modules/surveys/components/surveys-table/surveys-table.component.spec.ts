@@ -156,6 +156,7 @@ describe('SurveysTableComponent — row-scoped draft edit access', () => {
     expect(action('delete', 'draft')).toBeNull();
     expect(action('take', 'open')?.querySelector('a')?.getAttribute('href')).toBe('https://example.test/take');
     expect(action('update', 'responded')?.querySelector('a')?.getAttribute('href')).toBe('https://example.test/update');
+    expect([action('take', 'open'), action('update', 'responded')].map((el) => el?.getAttribute('data-dd-privacy'))).toEqual(['mask', 'mask']);
     expect(action('take', 'responded')).toBeNull();
     expect(action('view', 'closed')?.querySelector('button')).not.toBeNull();
     expect(action('results', 'closed')).toBeNull();
@@ -249,6 +250,13 @@ describe('SurveysTableComponent — row-scoped draft edit access', () => {
       const labels = (fixture.componentInstance['groupOptions']() as { label: string }[]).map((option) => option.label);
       expect(labels).toContain('No group (1)');
       expect(labels).not.toContain('Unknown (1)');
+    });
+
+    it('renders a dash as plain text when the committee has a UID but no name', () => {
+      render([survey('s1', [], { committees: [{ committee_uid: 'c-1', committee_name: '' }] as Survey['committees'] })]);
+
+      expect(groupLink('s1')).toBeNull();
+      expect((fixture.nativeElement.querySelector('[data-testid="surveys-group-text-s1"]') as HTMLElement | null)?.textContent?.trim()).toBe('-');
     });
 
     it('renders a dash as plain text, without a link or chip, when the survey has no committee', () => {
