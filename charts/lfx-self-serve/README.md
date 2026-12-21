@@ -532,7 +532,7 @@ since campaign-service refuses either while its own flag is off. On, the Impleme
 the LinkedIn bidding choice, off by default; a create sends only an option that is on.
 
 `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_CREATIVE_ROTATION` is of the Bidding kind too (a campaign-service release carrying
-#963 with `LINKEDIN_ADS_CREATIVE_ROTATION_ENABLED` on). Off (the default), the create route refuses
+campaign-service #968 with `LINKEDIN_ADS_CREATIVE_ROTATION_ENABLED` on). Off (the default), the create route refuses
 `linkedInConfig.creativeSelection` with a 400, since campaign-service refuses it while its own flag is off. On, the
 Implement tab offers the creative rotation under the LinkedIn delivery options; a create sends it only once chosen.
 
