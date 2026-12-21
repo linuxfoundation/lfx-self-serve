@@ -1316,13 +1316,13 @@ describe('OrgSelectorComponent selectedMembershipLabel', () => {
     selectedMembershipLabel(): string;
   }
 
-  type LabelState = {
+  interface LabelState {
     isMember?: boolean;
     loaded?: boolean;
     lookupOutcome?: 'ok' | 'partial' | 'failed';
     claManagerLookupFailed?: boolean;
     employeeViewLookupFailed?: boolean;
-  };
+  }
 
   const create = async (state: LabelState): Promise<LabelView> => {
     TestBed.resetTestingModule();
