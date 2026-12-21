@@ -1133,19 +1133,27 @@ export const LINKEDIN_TARGETING_FACETS: Readonly<Record<string, { pattern: RegEx
  * LinkedIn takes the facet only under `include` (its "Special Note" names ageRanges and genders), and how many distinct
  * values one list takes. yearsOfExperienceRanges takes at most two: a lower limit and an optional upper one.
  */
-export const LINKEDIN_TARGETING_EXTRA_FACETS: Readonly<Record<LinkedInTargetingExtraFacet, { values: readonly string[]; includeOnly: boolean; max: number }>> = {
-  ageRanges: {
-    values: ['urn:li:ageRange:(18,24)', 'urn:li:ageRange:(25,34)', 'urn:li:ageRange:(35,54)', 'urn:li:ageRange:(55,2147483647)'],
-    includeOnly: true,
-    max: 4,
-  },
-  genders: { values: ['urn:li:gender:FEMALE', 'urn:li:gender:MALE'], includeOnly: true, max: 2 },
-  yearsOfExperienceRanges: {
-    values: Array.from({ length: 12 }, (_, index) => `urn:li:yearsOfExperience:${index + 1}`),
-    includeOnly: false,
-    max: 2,
-  },
-};
+export const LINKEDIN_TARGETING_EXTRA_FACETS: Readonly<Record<LinkedInTargetingExtraFacet, { values: readonly string[]; includeOnly: boolean; max: number }>> =
+  {
+    ageRanges: {
+      values: ['urn:li:ageRange:(18,24)', 'urn:li:ageRange:(25,34)', 'urn:li:ageRange:(35,54)', 'urn:li:ageRange:(55,2147483647)'],
+      includeOnly: true,
+      max: 4,
+    },
+    genders: { values: ['urn:li:gender:FEMALE', 'urn:li:gender:MALE'], includeOnly: true, max: 2 },
+    yearsOfExperienceRanges: {
+      values: Array.from({ length: 12 }, (_, index) => `urn:li:yearsOfExperience:${index + 1}`),
+      includeOnly: false,
+      max: 2,
+    },
+  };
+
+/**
+ * The notice shown beside the age, gender and years-of-experience pickers (campaign-service#975): LinkedIn requires apps
+ * that offer demographic targeting to state that its tools may not be used to discriminate.
+ */
+export const LINKEDIN_TARGETING_NON_DISCRIMINATION_NOTICE =
+  'LinkedIn tools may not be used to discriminate based on personal characteristics like gender, age, race, or ethnicity.';
 
 /**
  * The error `code` (HTTP 403) of a LinkedIn audience read, or a create whose `targeting` names an ad segment, refused
@@ -1395,8 +1403,9 @@ function numbered(prefix: string, names: readonly string[]): LinkedInTargetingEn
 }
 
 /**
- * The values of the four fixed-list facets, with LinkedIn's names: seniorities, job functions, company sizes and the
- * languages LinkedIn's interface is offered in (`urn:li:locale:<language>_<COUNTRY>`, include-only).
+ * The values of the fixed-list facets, with LinkedIn's names: seniorities, job functions, company sizes, the languages
+ * LinkedIn's interface is offered in (`urn:li:locale:<language>_<COUNTRY>`, include-only), and the create-only age
+ * ranges, genders and years of experience (campaign-service#975, `LINKEDIN_TARGETING_EXTRA_FACETS`).
  */
 export const LINKEDIN_TARGETING_STATIC_VALUES: Readonly<Record<LinkedInTargetingStaticFacet, readonly LinkedInTargetingEntity[]>> = {
   seniorities: numbered('urn:li:seniority:', ['Unpaid', 'Training', 'Entry', 'Senior', 'Manager', 'Director', 'VP', 'CXO', 'Partner', 'Owner']),
@@ -1461,7 +1470,12 @@ export const LINKEDIN_TARGETING_STATIC_VALUES: Readonly<Record<LinkedInTargeting
     ] as const
   ).map(([locale, name]) => ({ urn: `urn:li:locale:${locale}`, name })),
   // The create-only facets (campaign-service#975), named as Campaign Manager names them.
-  ageRanges: LINKEDIN_TARGETING_EXTRA_FACETS.ageRanges.values.map((urn, index) => ({ urn, name: ['18–24', '25–34', '35–54', '55+'][index] })),
+  ageRanges: [
+    { urn: 'urn:li:ageRange:(18,24)', name: '18–24' },
+    { urn: 'urn:li:ageRange:(25,34)', name: '25–34' },
+    { urn: 'urn:li:ageRange:(35,54)', name: '35–54' },
+    { urn: 'urn:li:ageRange:(55,2147483647)', name: '55+' },
+  ],
   genders: [
     { urn: 'urn:li:gender:FEMALE', name: 'Female' },
     { urn: 'urn:li:gender:MALE', name: 'Male' },

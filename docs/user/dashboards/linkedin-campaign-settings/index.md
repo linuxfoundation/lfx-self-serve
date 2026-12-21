@@ -220,7 +220,7 @@ If targeting changes aren't available, the lists are shown without remove button
 
 Where your deployment supports it, **Custom targeting** also offers **Age ranges** (18–24, 25–34, 35–54, 55+), **Genders** (Female, Male) and **Years of experience** (1 to 12+ years). Pick them in a clause like any other fixed list. Age ranges and genders can only be included, not excluded. For years of experience, pick one value as a minimum, or two to set a minimum and a maximum.
 
-LinkedIn tools may not be used to discriminate based on personal characteristics like gender, age, race or ethnicity. These choices are available only when you create a campaign, not under **Change targeting** after launch: change a live campaign that uses them in LinkedIn Campaign Manager. Where your deployment doesn't support them, they aren't offered, and a draft that already holds one keeps **Create** disabled until you remove it.
+While one of these lists is shown, the editor reminds you that LinkedIn tools may not be used to discriminate based on personal characteristics like gender, age, race, or ethnicity. These choices are available only when you create a campaign, not under **Change targeting** after launch: change a live campaign that uses them in LinkedIn Campaign Manager. Where your deployment doesn't support them, they aren't offered, and a draft that already holds one keeps **Create** disabled until you remove it.
 
 ## Change targeting after launch
 

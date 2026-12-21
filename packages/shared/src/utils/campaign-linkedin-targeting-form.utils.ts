@@ -12,6 +12,7 @@ import {
   LINKEDIN_TARGETING_EXTRA_FACETS,
   LINKEDIN_TARGETING_FACETS,
   LINKEDIN_TARGETING_LIMITS,
+  LINKEDIN_TARGETING_NON_DISCRIMINATION_NOTICE,
   LINKEDIN_TARGETING_SEARCH_BUSY_MESSAGE,
   LINKEDIN_TARGETING_SEARCH_FAILED_MESSAGE,
   LINKEDIN_TARGETING_SEGMENTS_ACCOUNT_MESSAGE,
@@ -56,6 +57,14 @@ export function linkedInTargetingEditorFacets(extraFacets = false): readonly Lin
 /** Whether `facet` is one of the create-only facets (campaign-service#975). */
 function isExtraFacet(facet: LinkedInTargetingEditorFacet): facet is keyof typeof LINKEDIN_TARGETING_EXTRA_FACETS {
   return Object.hasOwn(LINKEDIN_TARGETING_EXTRA_FACETS, facet);
+}
+
+/**
+ * The notice LinkedIn requires beside its demographic targeting (campaign-service#975) while `facet`, the one the
+ * picker shows, is one of the create-only facets; `null` for any other facet or none.
+ */
+export function linkedInTargetingExtraFacetNotice(facet: LinkedInTargetingEditorFacet | null | undefined): string | null {
+  return facet && isExtraFacet(facet) ? LINKEDIN_TARGETING_NON_DISCRIMINATION_NOTICE : null;
 }
 
 /**
@@ -275,11 +284,21 @@ export function linkedInTargetingCanAddClause(draft: LinkedInTargetingDraft): bo
   return draft.clauses.length < LINKEDIN_TARGETING_LIMITS.clauses;
 }
 
-/** The picks as campaign-service facets (URN lists), empty facets dropped. */
+/** The number a `urn:li:yearsOfExperience:<n>` value names. */
+function yearsOf(urn: string): number {
+  return Number(urn.slice(urn.lastIndexOf(':') + 1));
+}
+
+/**
+ * The picks as campaign-service facets (URN lists), empty facets dropped. Years of experience (campaign-service#975) go
+ * out lowest first, since LinkedIn reads the pair as a lower and an upper limit, whatever order they were picked in.
+ */
 function facetUrns(picks: LinkedInTargetingFacetPicks): Record<string, string[]> {
   const out: Record<string, string[]> = {};
   for (const [facet, values] of Object.entries(picks)) {
-    if (Array.isArray(values) && values.length > 0) out[facet] = values.map((value) => value.urn);
+    if (!Array.isArray(values) || values.length === 0) continue;
+    const urns = values.map((value) => value.urn);
+    out[facet] = facet === 'yearsOfExperienceRanges' ? urns.sort((a, b) => yearsOf(a) - yearsOf(b)) : urns;
   }
   return out;
 }

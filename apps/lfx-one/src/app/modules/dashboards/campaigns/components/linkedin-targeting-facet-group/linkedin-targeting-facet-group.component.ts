@@ -24,6 +24,7 @@ import {
   linkedInGeoSearchQueryRefusal,
   linkedInGeoSearchQueryText,
   linkedInTargetingEditorFacets,
+  linkedInTargetingExtraFacetNotice,
   linkedInTargetingFacetsToAdd,
   linkedInTargetingPicksWith,
   linkedInTargetingPicksWithout,
@@ -94,6 +95,8 @@ export class LinkedInTargetingFacetGroupComponent {
         picks: picks[facet.key] ?? [],
       }));
   });
+  /** LinkedIn's non-discrimination notice, while the picker shows age ranges, genders or years of experience (campaign-service#975). */
+  protected readonly extraFacetNotice = computed<string | null>(() => linkedInTargetingExtraFacetNotice(this.facet()?.key));
   /** What is picked here or unavailable, so neither is offered again. */
   private readonly taken = computed<LinkedInTargetingFacetPicks>(() => linkedInTargetingMergedPicks(this.picks(), this.unavailable()));
   /** The values a fixed-list or segment facet still offers, each with the label its option shows. */
