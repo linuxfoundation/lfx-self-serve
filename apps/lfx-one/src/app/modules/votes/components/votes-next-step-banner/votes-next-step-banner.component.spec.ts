@@ -131,6 +131,8 @@ describe('VotesNextStepBannerComponent (#6223)', () => {
 
       expect(text('votes-next-step-heading')).toBe('3 votes close within 3 days and are still missing voters');
       expect(text('votes-next-step-detail')).toBe("Approve the 2027 budget, Elect the TSC chair and 1 more · 24 voters haven't voted");
+      // Long names may truncate the line above 641px, so its full text is the title.
+      expect(el('votes-next-step-detail')?.getAttribute('title')).toBe("Approve the 2027 budget, Elect the TSC chair and 1 more · 24 voters haven't voted");
       expect([...(el('votes-next-step-detail')?.querySelectorAll('.font-medium') ?? [])].map((node) => node.textContent)).toEqual([
         'Approve the 2027 budget',
         'Elect the TSC chair',

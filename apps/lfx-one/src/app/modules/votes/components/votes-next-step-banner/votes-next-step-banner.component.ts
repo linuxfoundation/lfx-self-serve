@@ -73,6 +73,12 @@ export class VotesNextStepBannerComponent {
   protected readonly heading: Signal<string> = this.initHeading();
   /** The line under the heading, split into runs so vote names can be bold; empty when there is none */
   protected readonly detailParts: Signal<VoteNextStepTextPart[]> = this.initDetailParts();
+  /** The detail line as plain text, the tooltip for when it truncates */
+  protected readonly detailText: Signal<string> = computed(() =>
+    this.detailParts()
+      .map((part) => part.text)
+      .join('')
+  );
   protected readonly remindMenuItems: Signal<MenuItem[]> = this.initRemindMenuItems();
   /** "Remind 5 voters" on the single closing-soon vote */
   protected readonly remindLabel: Signal<string> = computed(() => {

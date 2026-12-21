@@ -197,6 +197,11 @@ export class VotesDashboardComponent {
   private readonly extendedEndTimes = signal<ReadonlyMap<string, string>>(new Map());
   /** Votes closed here (#6223), dropped from the next-step banner even while the votes summary still lists them as open; a close is final. */
   private readonly closedVoteUids = signal<ReadonlySet<string>>(new Set());
+  /**
+   * The last votes summary read and the scope it was read for (#6223). A reload of the same scope (after an extend or close) keeps the
+   * manager banner on it instead of hiding the banner the manager just acted from; a scope change never reuses it.
+   */
+  private readonly lastManagementSummary = signal<{ scope: object; summary: VoteSummary } | null>(null);
   /** The redesigned rows' table, always rendered behind `[hidden]`, which owns the reminder and extend dialogs the banner reuses. */
   private readonly votesTable = viewChild(VotesTableComponent);
 
@@ -661,6 +666,7 @@ export class VotesDashboardComponent {
             // A silent poll skips the reset above, so a success clears an earlier failure itself (GH-4078).
             tap((summary) => {
               if (this.managementSummaryScope() === scope) this.managementSummaryError.set(false);
+              this.lastManagementSummary.set({ scope, summary });
               this.pruneExtendedEndTimes(summary);
             }),
             catchError(() => {
@@ -1364,7 +1370,7 @@ export class VotesDashboardComponent {
   /**
    * Next-step banner state (#6223), redesigned shell only.
    * @description Me lens: hidden until the tab counts are known, then N and M are the Needs your vote and Open counts, from the same
-   * rows; never caught up while filters hide every open vote. Project and Foundation lenses: vote managers in scope only; hidden while the summary loads, a retry when it failed, otherwise
+   * rows; never caught up while filters hide every open vote. Project and Foundation lenses: vote managers in scope only; hidden until the summary of the current scope first loads (a same-scope reload keeps the last one), a retry when it failed, otherwise
    * the most urgent manager state, with extended deadlines applied and evaluated on the list's minute clock.
    */
   private initNextStep(): Signal<VoteNextStep | null> {
@@ -1381,9 +1387,11 @@ export class VotesDashboardComponent {
         if (needsVote.length === 0 && openVotes.length === 0 && this.redesignFiltersActive()) return null;
         return buildVoteMeNextStep({ needsVote, openVotes, openCount: counts.active });
       }
-      if (!this.isManagementVotesLens() || !this.managesVotesInScope() || this.managementSummaryLoading()) return null;
+      if (!this.isManagementVotesLens() || !this.managesVotesInScope()) return null;
       if (this.managementSummaryError()) return { kind: VOTE_NEXT_STEP_KIND.SUMMARY_ERROR };
-      const summary = this.managementSummary();
+      // A same-scope reload keeps the last summary, so only a scope's first read hides the banner.
+      const last = this.lastManagementSummary();
+      const summary = last && last.scope === this.managementSummaryScope() ? last.summary : null;
       return summary
         ? buildVoteManagerNextStep({
             summary,

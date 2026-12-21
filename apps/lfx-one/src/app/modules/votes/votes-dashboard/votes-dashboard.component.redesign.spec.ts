@@ -552,6 +552,33 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       expect(step?.kind === VOTE_NEXT_STEP_KIND.CLOSING_SOON && step.votes.map((entry) => entry.uid)).toEqual(['other']);
     });
 
+    it('keeps the manager banner through the summary reload an extend or close starts, but not across a Group change (#6223)', async () => {
+      canWrite.set(true);
+      const listed = [awaiting('extended', 1), awaiting('closing', 2), awaiting('other', 2.5)];
+      voteService['getVotesSummaryByProject'] = vi.fn(() => of(managerSummary({ closing_soon_awaiting_votes: listed })));
+      await management();
+      const closingUids = (): string[] | null => {
+        const step = read<VoteNextStep | null>('nextStep');
+        return step?.kind === VOTE_NEXT_STEP_KIND.CLOSING_SOON ? step.votes.map((entry) => entry.uid) : null;
+      };
+
+      // The reloads never answer: the banner stays on the last summary, with each change applied at once.
+      voteService['getVotesSummaryByProject'] = vi.fn(() => NEVER);
+      call('onVoteExtended', vote('extended', 10));
+      await settle();
+      expect(read<boolean>('managementSummaryLoading')).toBe(true);
+      expect(closingUids()).toEqual(['closing', 'other']);
+
+      call('onVoteClosed', vote('closing', 2, { status: PollStatus.ENDED }));
+      await settle();
+      expect(closingUids()).toEqual(['other']);
+
+      // Another Group selection is another summary: nothing is shown until it loads.
+      call('onRedesignFiltersChange', { groups: ['Alpha Group'] });
+      await settle();
+      expect(read<VoteNextStep | null>('nextStep')).toBeNull();
+    });
+
     it("hides an unconfirmed close's deadline as the next close, and restores it once the index confirms the close (#6223)", async () => {
       canWrite.set(true);
       await management();

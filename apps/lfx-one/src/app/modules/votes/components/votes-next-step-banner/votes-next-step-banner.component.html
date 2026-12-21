@@ -28,8 +28,9 @@
     <div class="flex min-w-0 flex-1 flex-col gap-[2px]">
       <p class="text-[13px] font-semibold text-gray-900" data-testid="votes-next-step-heading">{{ heading() }}</p>
       @if (detailParts().length) {
-        <!-- Runs sit on one line each so no template whitespace lands between a name and its punctuation. -->
-        <p class="truncate text-[12px] text-gray-600" data-testid="votes-next-step-detail">
+        <!-- Runs sit on one line each so no template whitespace lands between a name and its punctuation. Vote names are long and the
+             deadline and counts come last, so the line wraps below 641px and truncates only above it, with the full text as its title. -->
+        <p class="text-[12px] text-gray-600 min-[641px]:truncate" [attr.title]="detailText()" data-testid="votes-next-step-detail">
           @for (part of detailParts(); track $index) {
             <span [class.font-medium]="part.strong" [class.text-gray-900]="part.strong">{{ part.text }}</span>
           }
