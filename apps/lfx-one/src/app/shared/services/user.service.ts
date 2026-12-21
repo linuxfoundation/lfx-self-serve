@@ -63,10 +63,14 @@ import {
   BehaviorSubject,
   catchError,
   combineLatest,
+  defer,
   distinctUntilChanged,
   EMPTY,
+  filter,
+  finalize,
   forkJoin,
   map,
+  merge,
   Observable,
   of,
   shareReplay,
@@ -177,6 +181,9 @@ export class UserService {
   private userPastMeetingsSubject: string | null = null;
   private userLatestPastMeetings$: Observable<PastMeeting[]> | null = null;
   private userLatestPastMeetingsSubject: string | null = null;
+  // Subscribers of each shared meeting feed, so a refresh can drop a feed nobody reads instead of fetching it.
+  private readonly feedReaders = new WeakMap<Observable<unknown>, number>();
+  private readonly feedDropped$ = new Subject<Observable<unknown>>();
 
   public constructor() {
     // A late LFID claim changes meeting identity, not the effective subject's uploaded avatar.
@@ -550,7 +557,7 @@ export class UserService {
       const dropIfCurrent = (): void => {
         // Guarded so a stale response can't drop a newer chain (e.g. a user/identity change
         // that already rebuilt it while this one was still erroring out).
-        if ((includeAttendance ? this.userMeetingsWithAttendance$ : this.userMeetings$) === meetings$) {
+        if ((includeAttendance ? this.userMeetingsWithAttendance$ : this.userMeetings$) === feed$) {
           setCache(null);
         }
       };
@@ -564,7 +571,12 @@ export class UserService {
         this.confirmedMeetingRsvps$,
       ]).pipe(
         map(([meetings, confirmed]) => this.applyConfirmedMeetingRsvps(meetings, subject, confirmed)),
-        takeUntil(destroy$),
+        takeUntil(
+          merge(
+            destroy$,
+            this.whenFeedDropped(() => feed$)
+          )
+        ),
         // Never cache a failure — shareReplay otherwise replays it to every subscriber
         // forever, so the dashboard's Retry control (GH-4780) would just re-show the same
         // stale error instead of issuing a new request. Drop the cached reference so the
@@ -575,8 +587,9 @@ export class UserService {
         }),
         shareReplay({ bufferSize: 1, refCount: false })
       );
-      setCache(meetings$);
-      return meetings$;
+      const feed$ = this.countFeedReaders(meetings$);
+      setCache(feed$);
+      return feed$;
     }
     return cached;
   }
@@ -611,16 +624,22 @@ export class UserService {
     const pastMeetings$: Observable<PastMeeting[]> = this.userPastMeetingsRefresh$.pipe(
       startWith(undefined),
       switchMap(() => this.http.get<PastMeeting[]>('/api/user/past-meetings', { params })),
-      takeUntil(destroy$),
+      takeUntil(
+        merge(
+          destroy$,
+          this.whenFeedDropped(() => feed$)
+        )
+      ),
       // Never cache a failure — see getUserMeetings() for why.
       catchError((error: unknown) => {
-        if ((includeDetails ? this.userPastMeetingsWithDetails$ : this.userPastMeetings$) === pastMeetings$) setCache(null);
+        if ((includeDetails ? this.userPastMeetingsWithDetails$ : this.userPastMeetings$) === feed$) setCache(null);
         return throwError(() => error);
       }),
       shareReplay({ bufferSize: 1, refCount: false })
     );
-    setCache(pastMeetings$);
-    return pastMeetings$;
+    const feed$ = this.countFeedReaders(pastMeetings$);
+    setCache(feed$);
+    return feed$;
   }
 
   /**
@@ -641,7 +660,7 @@ export class UserService {
     if (!this.userLatestPastMeetings$) {
       const destroy$ = this.userLatestPastMeetingsDestroy$;
       const dropIfCurrent = (): void => {
-        if (this.userLatestPastMeetings$ === latestPastMeetings$) {
+        if (this.userLatestPastMeetings$ === feed$) {
           this.userLatestPastMeetings$ = null;
         }
       };
@@ -651,7 +670,12 @@ export class UserService {
       const latestPastMeetings$: Observable<PastMeeting[]> = this.userPastMeetingsRefresh$.pipe(
         startWith(undefined),
         switchMap(() => this.http.get<PastMeeting[]>('/api/user/latest-past-meetings')),
-        takeUntil(destroy$),
+        takeUntil(
+          merge(
+            destroy$,
+            this.whenFeedDropped(() => feed$)
+          )
+        ),
         // Never cache a failure — see getUserMeetings() for why.
         catchError((error: unknown) => {
           dropIfCurrent();
@@ -659,9 +683,17 @@ export class UserService {
         }),
         shareReplay({ bufferSize: 1, refCount: false })
       );
-      this.userLatestPastMeetings$ = latestPastMeetings$;
+      const feed$ = this.countFeedReaders(latestPastMeetings$);
+      this.userLatestPastMeetings$ = feed$;
     }
     return this.userLatestPastMeetings$;
+  }
+
+  /** The latest past meetings with the past feed's artifacts and attendance, fetched on every call and never cached. */
+  public getUserLatestPastMeetingsWithDetails(): Observable<PastMeeting[]> {
+    return this.http.get<PastMeeting[]>('/api/user/latest-past-meetings', {
+      params: { include: `${USER_PAST_MEETINGS_INCLUDE_ARTIFACTS},${USER_MEETINGS_INCLUDE_ATTENDANCE}` },
+    });
   }
 
   /**
@@ -673,6 +705,8 @@ export class UserService {
       return;
     }
     this.userMeetingsDirty = false;
+    this.userMeetings$ = this.dropIfUnread(this.userMeetings$);
+    this.userMeetingsWithAttendance$ = this.dropIfUnread(this.userMeetingsWithAttendance$);
     this.userMeetingsRefresh$.next();
   }
 
@@ -680,6 +714,9 @@ export class UserService {
    * Re-fetch the user's past meetings. All current subscribers receive the new data.
    */
   public refreshUserPastMeetings(): void {
+    this.userPastMeetings$ = this.dropIfUnread(this.userPastMeetings$);
+    this.userPastMeetingsWithDetails$ = this.dropIfUnread(this.userPastMeetingsWithDetails$);
+    this.userLatestPastMeetings$ = this.dropIfUnread(this.userLatestPastMeetings$);
     this.userPastMeetingsRefresh$.next();
   }
 
@@ -1014,5 +1051,25 @@ export class UserService {
         return of(null);
       })
     );
+  }
+  /** Counts a shared feed's subscribers, for {@link dropIfUnread}. */
+  private countFeedReaders<T>(shared$: Observable<T>): Observable<T> {
+    const counted$: Observable<T> = defer(() => {
+      this.feedReaders.set(counted$, (this.feedReaders.get(counted$) ?? 0) + 1);
+      return shared$.pipe(finalize(() => this.feedReaders.set(counted$, (this.feedReaders.get(counted$) ?? 1) - 1)));
+    });
+    return counted$;
+  }
+
+  /** Emits once the feed is dropped, ending its chain. */
+  private whenFeedDropped(feed: () => Observable<unknown>): Observable<unknown> {
+    return this.feedDropped$.pipe(filter((dropped) => dropped === feed()));
+  }
+
+  /** Ends a cached feed with no subscribers, so a refresh does not fetch it; its next read builds and fetches it again. */
+  private dropIfUnread<T>(feed: Observable<T> | null): Observable<T> | null {
+    if (!feed || (this.feedReaders.get(feed) ?? 0) > 0) return feed;
+    this.feedDropped$.next(feed);
+    return null;
   }
 }

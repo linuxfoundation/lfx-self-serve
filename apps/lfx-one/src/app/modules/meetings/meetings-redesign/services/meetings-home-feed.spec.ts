@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { signal } from '@angular/core';
-import { MEETINGS_HOME_NO_PAST_FILTERS } from '@lfx-one/shared/constants';
+import { MEETINGS_HOME_NO_PAST_FILTERS, MEETINGS_HOME_RECENT_PAST_POLL_SIZE } from '@lfx-one/shared/constants';
 import { PastMeeting } from '@lfx-one/shared/interfaces';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute } from '@angular/router';
@@ -79,6 +79,7 @@ describe('MeetingsHomeFeed', () => {
       getUserMeetings: vi.fn(() => of([{ id: 'mine' }])),
       getUserPastMeetings: vi.fn(() => of([{ id: 'mine:1' }])),
       getUserLatestPastMeetings: vi.fn(() => of([])),
+      getUserLatestPastMeetingsWithDetails: vi.fn(() => of([{ id: 'latest-detailed' }])),
     };
   });
 
@@ -247,6 +248,24 @@ describe('MeetingsHomeFeed', () => {
     upcomingRefresh$.next();
 
     expect(upcoming).toHaveBeenCalledTimes(2);
+  });
+
+  it("polls the newest page of the project's ended past meetings, with no Last meeting card", async () => {
+    const feed = inject();
+
+    await expect(firstValueFrom(feed.recentPast())).resolves.toEqual([ended('m-1:1')]);
+    expect(meetingService.getProjectPastMeetingsForHome).toHaveBeenCalledWith('project-1', '', undefined, MEETINGS_HOME_RECENT_PAST_POLL_SIZE, {
+      includeSubProjects: true,
+    });
+    expect(feed.lastMeetingCard).toBe(false);
+  });
+
+  it('polls the viewer latest past meetings with their details in the Me lens', async () => {
+    lens.set('me');
+    const feed = inject();
+
+    await expect(firstValueFrom(feed.recentPast())).resolves.toEqual([{ id: 'latest-detailed' }]);
+    expect(feed.lastMeetingCard).toBe(true);
   });
 
   it('loads no latest past meetings, which the project lens does not show', async () => {

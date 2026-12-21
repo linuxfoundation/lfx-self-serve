@@ -875,8 +875,14 @@ export class UserService {
    * meeting name), this endpoint would silently return lexicographically-ordered results
    * instead of the most-recent-first. Pin the contract via the indexer doc in that repo:
    * https://github.com/linuxfoundation/lfx-v2-meeting-service/blob/main/docs/indexer-contract.md
+   * @param options - As on {@link getUserPastMeetings}; `includeAttendance` with an `email` also sets `user_attended`
    */
-  public async getUserLatestPastMeetings(req: Request, projectUid?: string, foundationUid?: string): Promise<PastMeeting[]> {
+  public async getUserLatestPastMeetings(
+    req: Request,
+    projectUid?: string,
+    foundationUid?: string,
+    options?: { includeArtifacts?: boolean; includeAttendance?: boolean; email?: string }
+  ): Promise<PastMeeting[]> {
     logger.debug(req, 'get_user_latest_past_meetings', 'Fetching user latest past meetings via filter_grants=direct + sort=name_desc', {
       has_project_filter: !!projectUid,
       has_foundation_filter: !!foundationUid,
@@ -958,7 +964,13 @@ export class UserService {
     // Webhook-created past meetings carry a service-account created_by — join back to the live
     // v1_meeting index so the organizer chip resolves on Me-lens latest-past cards.
     const withCreatedBy = await enrichMeetingsWithCreatedBy(req, enriched, (m) => m.meeting_id);
-    return this.accessCheckService.addPastMeetingSummaryAccessToResources(req, withCreatedBy);
+    const accessed = await this.accessCheckService.addPastMeetingSummaryAccessToResources(req, withCreatedBy);
+    // Both enrichments write onto the rows in place, so they finish before the summaries copy them.
+    await Promise.all([
+      options?.includeArtifacts ? this.attachPastMeetingArtifacts(req, accessed, 'get_user_latest_past_meetings') : undefined,
+      options?.includeAttendance && options.email ? this.enrichPastMeetingsWithUserAttendance(req, options.email, accessed) : undefined,
+    ]);
+    return options?.includeAttendance ? attachPastMeetingAttendanceSummaries(req, accessed) : accessed;
   }
 
   /**

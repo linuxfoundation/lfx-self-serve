@@ -555,6 +555,66 @@ describe('UserService', () => {
     });
   });
 
+  describe('refresh of feeds nobody reads', () => {
+    const requests = (url: string): string[] =>
+      httpGet.mock.calls
+        .filter(([called]) => called === url)
+        .map(([, options]) => (options as { params?: Record<string, string> })?.params?.['include'] ?? 'plain');
+
+    beforeEach(() =>
+      httpGet.mockImplementation((url: string, options?: { params?: Record<string, string> }) =>
+        String(url).startsWith('/api/user/') ? of([{ id: options?.params?.['include'] ?? 'plain' }]) : of({ profile: {} })
+      )
+    );
+
+    it('sends one meetings request per refresh after a dashboard left its plain feed behind, and refetches that feed on its next read', () => {
+      service.getUserMeetings().subscribe().unsubscribe();
+      const meetingsHome = service.getUserMeetings({ includeAttendance: true }).subscribe();
+      httpGet.mockClear();
+
+      service.refreshUserMeetings();
+      expect(requests('/api/user/meetings')).toEqual(['attendance']);
+
+      let rows: Meeting[] = [];
+      service.getUserMeetings().subscribe((meetings) => (rows = meetings));
+      expect(requests('/api/user/meetings')).toEqual(['attendance', 'plain']);
+      expect(rows).toEqual([{ id: 'plain' }]);
+      meetingsHome.unsubscribe();
+    });
+
+    it('keeps refreshing a feed that is still read, and replays an unread one that no refresh touched', () => {
+      const dashboard = service.getUserMeetings().subscribe();
+      service.getUserMeetings({ includeAttendance: true }).subscribe().unsubscribe();
+      httpGet.mockClear();
+
+      service.refreshUserMeetings();
+      expect(requests('/api/user/meetings')).toEqual(['plain']);
+      dashboard.unsubscribe();
+
+      httpGet.mockClear();
+      service.getUserMeetings().subscribe().unsubscribe();
+      expect(requests('/api/user/meetings')).toEqual([]);
+    });
+
+    it('refreshes only the past feeds still read', () => {
+      service.getUserPastMeetings().subscribe().unsubscribe();
+      service.getUserLatestPastMeetings().subscribe().unsubscribe();
+      const meetingsHome = service.getUserPastMeetings({ includeArtifactsAndAttendance: true }).subscribe();
+      httpGet.mockClear();
+
+      service.refreshUserPastMeetings();
+      expect(requests('/api/user/past-meetings')).toEqual(['artifacts,attendance']);
+      expect(requests('/api/user/latest-past-meetings')).toEqual([]);
+      meetingsHome.unsubscribe();
+    });
+
+    it('reads the latest past meetings with artifacts and attendance fresh on every call', () => {
+      service.getUserLatestPastMeetingsWithDetails().subscribe();
+      service.getUserLatestPastMeetingsWithDetails().subscribe();
+      expect(requests('/api/user/latest-past-meetings')).toEqual(['artifacts,attendance', 'artifacts,attendance']);
+    });
+  });
+
   it('refetches a primed personal feed on return after an inactive-lens response without fetching while inactive', () => {
     const pending = { id: 'synthetic-meeting', is_invite_responses_enabled: true, my_rsvp: null } as Meeting;
     const accepted = { ...pending, my_rsvp: { response_type: 'accepted', scope: 'all' } } as Meeting;

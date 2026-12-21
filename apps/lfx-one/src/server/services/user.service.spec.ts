@@ -62,6 +62,7 @@ vi.mock('../utils/auth-helper', () => ({
   getUsernameFromAuth,
   getEffectiveEmail,
   getRawEffectiveEmail: vi.fn(),
+  getEffectiveUsername: vi.fn(() => null),
   stripAuthPrefix: (value: string) => value,
   isImpersonating,
   // Composed from the mocks above (stripAuthPrefix is the identity here) so per-test identity
@@ -2151,6 +2152,35 @@ describe('UserService.getUserPastMeetings artifact flags', () => {
     expect(result.has_recording).toBeUndefined();
     expect(result.recording_share_url).toBeUndefined();
     expect(result.has_ai_summary).toBe(true);
+  });
+
+  it('adds artifacts and the viewer attendance to the latest past meetings when asked, and skips both otherwise', async () => {
+    proxyRequest.mockImplementation((_req: Request, _svc: string, _path: string, _method: string, params?: { type?: string }) => {
+      if (params?.type === 'v1_past_meeting') return queryPage([pastMeeting('m1:1'), pastMeeting('m2:1')]);
+      if (params?.type === 'v1_past_meeting_recording') return queryPage([recording('m1:1', 'https://zoom.example/rec/1')]);
+      if (params?.type === 'v1_past_meeting_summary') return queryPage([summary('m2:1')]);
+      if (params?.type === 'v1_past_meeting_participant') return queryPage([{ meeting_and_occurrence_id: 'm2:1', is_attended: true }]);
+      return queryPage([]);
+    });
+
+    const result = await service.getUserLatestPastMeetings(req, undefined, undefined, {
+      includeArtifacts: true,
+      includeAttendance: true,
+      email: 'user@example.com',
+    });
+
+    expect(result.map((m) => [m.id, m.has_recording, m.has_ai_summary, m.user_attended])).toEqual([
+      ['m1:1', true, false, false],
+      ['m2:1', false, true, true],
+    ]);
+
+    proxyRequest.mockClear();
+    const [plain] = await service.getUserLatestPastMeetings(req);
+    const types = proxyRequest.mock.calls.map(([, , , , params]) => (params as { type?: string })?.type);
+    expect(types).not.toContain('v1_past_meeting_recording');
+    expect(types).not.toContain('v1_past_meeting_participant');
+    expect(plain).not.toHaveProperty('has_recording');
+    expect(plain).not.toHaveProperty('user_attended');
   });
 
   it('skips the artifact lookups and leaves the flags absent unless asked', async () => {
