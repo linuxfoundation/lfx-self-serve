@@ -26,6 +26,7 @@ import {
   ORG_EASYCLA_PATH,
   CF_ORG_DONATIONS_FLAG,
   ORG_EVENTS_PARTICIPATION_QUERY_PARAM,
+  ORG_LENS_AUDIT_LOG_FLAG,
   ORG_LENS_TIME_RANGE_QUERY_PARAM,
   ORG_SCOPE_QUERY_PARAM,
   ORG_TEAM_MEMBERS_QUERY_PARAM,
@@ -42,6 +43,7 @@ import { FeatureFlagService } from '@services/feature-flag.service';
 import { LensService } from '@services/lens.service';
 import { OrgClaOnlyAccessService } from '@services/org-cla-only-access.service';
 import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
+import { canReadOrgAuditLog } from '../utils/org-audit-log-access.utils';
 import { withoutEmployeeViewHiddenPages } from '../utils/org-lens-employee-nav.utils';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
@@ -90,6 +92,8 @@ export class SidebarNavService {
   private readonly isMktgOsAgentsEnabled = this.featureFlagService.getBooleanFlag(MKTG_OS_AGENTS_ENABLED_FLAG, false);
   /** Dark-launch gate for the Org Lens Donations entry (#415), matching `cfOrgDonationsGuard`. */
   private readonly isCfOrgDonationsEnabled = this.featureFlagService.getBooleanFlag(CF_ORG_DONATIONS_FLAG, false);
+  /** Dark-launch gate for the Company Lens Audit Log entry (epic #6960), matching `orgAuditLogFlagGuard`. */
+  private readonly isOrgAuditLogEnabled = this.featureFlagService.getBooleanFlag(ORG_LENS_AUDIT_LOG_FLAG, false);
   /** Dark-launch gate for the Projects and Foundation lens Mentorship Programs entries (lfx-mentorship#398); sidebar only. */
   private readonly isMentorshipEnabled = this.featureFlagService.getBooleanFlag(MENTORSHIP_ENABLED_FLAG, false);
   /** Dual-gated with `ServerFeatureFlag.MarketingOpsFga` — unlocks Marketing nav for marketing_auditor/campaign_manager grants (LFXV2-2235/LFXV2-2236). */
@@ -346,7 +350,12 @@ export class SidebarNavService {
     // section, not a block of its own, so it keeps the section's row spacing instead of the wider gap between blocks.
     const roiItems = this.accountContext.isRollUp() ? [] : [this.orgRoiNavItem()];
     const withSectionTail = this.placeAfterOrgGroups(items, [...crowdfundingItems, ...roiItems]);
-    return withoutEmployeeViewHiddenPages(withSectionTail, this.orgLensViewMode.hiddenPages());
+    // The Audit Log is single-company and dark-launched, and open only to LF staff and the company's Editors and Viewers
+    // (`orgAuditLogAccessGuard`), which leaves out the all employee view without a hidden-pages entry.
+    const showAuditLog =
+      this.isOrgAuditLogEnabled() && !this.accountContext.isRollUp() && canReadOrgAuditLog(this.orgRoleGrants, this.accountContext.selectedAccount().uid);
+    const withAuditLog = showAuditLog ? this.withOrgAuditLogNavItem(withSectionTail) : withSectionTail;
+    return withoutEmployeeViewHiddenPages(withAuditLog, this.orgLensViewMode.hiddenPages());
   });
 
   // Me Lens nav with feature-flagged sections stripped (Security/Akrites is dark-launched),
@@ -1036,6 +1045,13 @@ export class SidebarNavService {
     testId: 'sidebar-org-easycla',
   }));
 
+  private readonly orgAuditLogNavItem: Signal<SidebarMenuItem> = computed(() => ({
+    label: 'Audit Log',
+    icon: 'fa-light fa-clock-rotate-left',
+    routerLink: this.orgLensNavigation.orgLensPath('audit-log'),
+    testId: 'sidebar-org-audit-log',
+  }));
+
   /**
    * Org Lens items address the selected organization (`/org/{segment}/{page}`, spec 050 US2) and
    * re-render on every switch; while nothing is selected they fall back to the legacy `/org/{page}`
@@ -1212,6 +1228,13 @@ export class SidebarNavService {
       { ...profile, dividerBefore: false },
       ...items.slice(profileIndex + 1),
     ];
+  }
+
+  /** Inserts the Audit Log directly after Company Profile, in its org-admin group; appended if Profile ever goes away. */
+  private withOrgAuditLogNavItem(items: SidebarMenuItem[]): SidebarMenuItem[] {
+    const afterProfile = items.findIndex((item) => item.routerLink === this.orgLensNavigation.orgLensPath('profile')) + 1;
+    if (afterProfile === 0) return [...items, this.orgAuditLogNavItem()];
+    return [...items.slice(0, afterProfile), this.orgAuditLogNavItem(), ...items.slice(afterProfile)];
   }
 
   /**
