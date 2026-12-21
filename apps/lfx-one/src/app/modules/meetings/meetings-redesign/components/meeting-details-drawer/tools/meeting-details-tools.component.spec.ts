@@ -166,6 +166,7 @@ describe('MeetingDetailsToolsComponent', () => {
       organizer: computed(() => meeting().organizer === true),
       fullAccess: computed(() => hasMeetingFullAccess(meeting(), { organizer: meeting().organizer === true, member: !!meeting().invited })),
       signedIn,
+      invited: computed(() => !!meeting().invited),
       signIn: vi.fn(),
       signedInAccess: computed(() => signedIn() && hasMeetingFullAccess(meeting(), { organizer: meeting().organizer === true, member: !!meeting().invited })),
       pastMeetingId,
@@ -223,6 +224,7 @@ describe('MeetingDetailsToolsComponent', () => {
       expect(meetingService['getMeetingRegistrants']).not.toHaveBeenCalled();
       expect(meetingService['getMyMeetingRegistrants']).not.toHaveBeenCalled();
       expect(text('meeting-details-guests-summary')).toContain('7 invited');
+      expect(find('meeting-details-guests-summary')?.querySelector('button')?.disabled).toBe(false);
       expect(find('meeting-details-rsvp-loading')).toBeNull();
       await click('meeting-details-guests-summary');
       expect(tab()).toBe('guests');
@@ -409,6 +411,59 @@ describe('MeetingDetailsToolsComponent', () => {
       expect(summary?.textContent).toContain('4 invited');
       expect(summary?.previousElementSibling?.classList).toContain('h-px');
       expect(meetingService['getMyMeetingRegistrants']).not.toHaveBeenCalled();
+    });
+
+    // #7197: the total the meeting page shows, without the guest list behind it.
+    describe('without access to the guest list', () => {
+      // As the context computes it: nothing is requested without guest-list access.
+      beforeEach(() => (TestBed.inject(MeetingDetailsContext).guestsRequested as WritableSignal<boolean>).set(false));
+
+      it('shows the invited total as plain text, not a control, and reads no guests', async () => {
+        await renderGuest({ show_meeting_attendees: false, registrant_count: 5 });
+
+        const summary = find('meeting-details-guests-summary');
+        expect(summary?.textContent).toContain('5 invited');
+        // As on the meeting page: nothing to select or tab to.
+        expect(summary?.tagName).toBe('P');
+        expect(summary?.querySelector('button, a, [tabindex]')).toBeNull();
+        (summary as HTMLElement).click();
+        fixture.detectChanges();
+        expect(tab()).toBe('agenda');
+        expect(find('meeting-details-invite')).toBeNull();
+        expect(meetingService['getMyMeetingRegistrants']).not.toHaveBeenCalled();
+        expect(meetingService['getMeetingRegistrants']).not.toHaveBeenCalled();
+      });
+
+      it('shows the total whether or not the meeting takes RSVPs', async () => {
+        await renderGuest({ show_meeting_attendees: false, is_invite_responses_enabled: false, registrant_count: 3 });
+
+        expect(text('meeting-details-guests-summary')).toContain('3 invited');
+      });
+
+      it('shows nothing while the total is unknown or 0', async () => {
+        await renderGuest({ show_meeting_attendees: false });
+        expect(find('meeting-details-guests-summary')).toBeNull();
+        expect(fixture.nativeElement.querySelector('[aria-hidden="true"].h-px')).toBeNull();
+
+        fixture.destroy();
+        await renderGuest({ show_meeting_attendees: false, registrant_count: 0 });
+        expect(find('meeting-details-guests-summary')).toBeNull();
+      });
+
+      it('shows nothing to a viewer who is not invited', async () => {
+        await renderGuest({ show_meeting_attendees: false, invited: false, registrant_count: 5 });
+
+        expect(find('meeting-details-guests-summary')).toBeNull();
+      });
+    });
+
+    it('keeps the invited summary clickable for guests who may see the list (#7197)', async () => {
+      (TestBed.inject(MeetingDetailsContext).guestsRequested as WritableSignal<boolean>).set(false);
+      await renderGuest({ show_meeting_attendees: true, registrant_count: 4 });
+
+      expect(find('meeting-details-guests-summary')?.querySelector('button')?.disabled).toBe(false);
+      await click('meeting-details-guests-summary');
+      expect(tab()).toBe('guests');
     });
 
     it('shows no lone divider when the shared roster is empty', async () => {

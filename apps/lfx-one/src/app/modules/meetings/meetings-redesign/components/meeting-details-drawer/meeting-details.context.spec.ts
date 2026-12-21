@@ -46,6 +46,8 @@ describe('MeetingDetailsContext', () => {
   const authenticated = signal(true);
   let sourceExtras: Partial<MeetingDetailsSource> = {};
   const now = signal(new Date('2049-12-31T09:00:00.000Z'));
+  const confirmedRsvps = signal<MeetingRsvp[]>([]);
+  let registrants: ReturnType<typeof vi.fn>;
   const changedPastMeetingIds = signal<ReadonlySet<string>>(new Set());
 
   const create = (row: MeetingHomeRow, detail$: Observable<Meeting> = of(row.meeting), hosted = true): MeetingDetailsContext => {
@@ -55,6 +57,7 @@ describe('MeetingDetailsContext', () => {
     toast = vi.fn();
     close = vi.fn();
     refreshUserMeetings = vi.fn();
+    registrants = vi.fn().mockReturnValue(of([]));
     open = vi.fn<(row: MeetingHomeRow) => void>();
     const hostRef = hosted ? ({ close } as unknown as DialogRef) : null;
     const source: MeetingDetailsSource = { row, tab: 'agenda', now, upcomingRows, hostRef, open, applySummaryChange: vi.fn(), ...sourceExtras };
@@ -68,13 +71,24 @@ describe('MeetingDetailsContext', () => {
             getMeetingDetail: detail,
             getPublicMeeting: publicMeeting,
             getPublicPastMeeting: publicPastMeeting,
+            getMeetingRegistrants: registrants,
+            getMyMeetingRegistrants: registrants,
             clearRemovedRegistration: vi.fn(),
             removedRegistrationMeetingIds: signal(new Set<string>()),
             changedPastMeetingIds,
             markPastMeetingParticipantsChanged: vi.fn((id: string) => changedPastMeetingIds.update((ids) => new Set(ids).add(id))),
           },
         },
-        { provide: UserService, useValue: { authenticated, refreshUserMeetings, refreshUserPastMeetings: vi.fn(), confirmedMeetingRsvps: () => [] } },
+        {
+          provide: UserService,
+          useValue: {
+            authenticated,
+            refreshUserMeetings,
+            refreshUserPastMeetings: vi.fn(),
+            confirmedMeetingRsvps: () => confirmedRsvps(),
+            isMeetingRsvpCurrent: () => true,
+          },
+        },
         { provide: UiToastService, useValue: { show: toast } },
       ],
     });
@@ -88,6 +102,7 @@ describe('MeetingDetailsContext', () => {
     authenticated.set(true);
     changedPastMeetingIds.set(new Set());
     sourceExtras = {};
+    confirmedRsvps.set([]);
     publicMeeting$ = EMPTY;
     publicPastMeeting$ = EMPTY;
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -159,6 +174,94 @@ describe('MeetingDetailsContext', () => {
       TestBed.resetTestingModule();
       publicMeeting$ = respondWith({ title: 'Synthetic sync', registrant_count: 9 } as Partial<Meeting>, false);
       expect(create(buildRow(SHARED)).meeting().registrant_count).toBeUndefined();
+    });
+
+    // #7197: registering from the drawer adds the viewer to the total, which indexes shortly after.
+    it('reads the total again now and after 1s once the viewer registers, without loading the guest list', () => {
+      vi.useFakeTimers();
+      const context = create(buildRow({ ...SHARED, invited: false }));
+      expect(publicMeeting).not.toHaveBeenCalled();
+      publicMeeting.mockReturnValueOnce(respondWith({ ...SHARED, registrant_count: 6, can_view_guests: true }));
+      publicMeeting.mockReturnValueOnce(respondWith({ ...SHARED, registrant_count: 7, can_view_guests: true }));
+
+      context.markRegistered();
+      vi.advanceTimersByTime(0);
+      expect(publicMeeting).toHaveBeenCalledTimes(1);
+      expect(publicMeeting).toHaveBeenLastCalledWith('mtg-1', null, 'guest_facts');
+      expect(context.meeting().registrant_count).toBe(6);
+
+      vi.advanceTimersByTime(1000);
+      expect(publicMeeting).toHaveBeenCalledTimes(2);
+      expect(context.meeting().registrant_count).toBe(7);
+      vi.advanceTimersByTime(5000);
+      expect(publicMeeting).toHaveBeenCalledTimes(2);
+      // The guest list loads only once Guests is opened; registering leaves the tab where it was.
+      expect(context.canViewGuests()).toBe(true);
+      expect(context.tab()).toBe('agenda');
+      expect(context.guestsRequested()).toBe(false);
+    });
+
+    it('reads the total of an invited row again after a registration', () => {
+      vi.useFakeTimers();
+      publicMeeting$ = respondWith({ ...SHARED, registrant_count: 4, can_view_guests: false });
+      const context = create(buildRow(SHARED));
+      expect(context.meeting().registrant_count).toBe(4);
+      publicMeeting.mockReturnValue(respondWith({ ...SHARED, registrant_count: 5, can_view_guests: true }));
+
+      context.markRegistered();
+      vi.advanceTimersByTime(1000);
+
+      expect(publicMeeting).toHaveBeenCalledTimes(3);
+      expect(context.meeting().registrant_count).toBe(5);
+      expect(context.meeting().can_view_guests).toBe(true);
+    });
+
+    it('keeps the total when a refreshed read fails', () => {
+      vi.useFakeTimers();
+      publicMeeting$ = respondWith({ ...SHARED, registrant_count: 4, can_view_guests: true });
+      const context = create(buildRow(SHARED));
+      publicMeeting.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+
+      context.markRegistered();
+      vi.advanceTimersByTime(1000);
+
+      expect(context.meeting().registrant_count).toBe(4);
+      expect(context.meeting().can_view_guests).toBe(true);
+    });
+
+    it('keeps the earlier facts when a refreshed read returns fewer of them', () => {
+      vi.useFakeTimers();
+      publicMeeting$ = respondWith({ ...SHARED, registrant_count: 4, roster_hosts: [HOST], can_view_guests: true });
+      const context = create(buildRow(SHARED));
+      expect(context.meeting().registrant_count).toBe(4);
+      // The anonymous copy carries no facts; the next read has the flag but not the total yet.
+      publicMeeting.mockReturnValueOnce(respondWith({ title: 'Synthetic sync', registrant_count: 9 } as Partial<Meeting>, false));
+      publicMeeting.mockReturnValueOnce(respondWith({ ...SHARED, can_view_guests: true }));
+
+      context.markRegistered();
+      vi.advanceTimersByTime(0);
+      expect(context.meeting().registrant_count).toBe(4);
+      expect(context.meeting().roster_hosts).toEqual([HOST]);
+
+      vi.advanceTimersByTime(1000);
+      expect(publicMeeting).toHaveBeenCalledTimes(3);
+      expect(context.meeting().registrant_count).toBe(4);
+      expect(context.meeting().roster_hosts).toEqual([HOST]);
+      expect(context.meeting().can_view_guests).toBe(true);
+    });
+
+    it('keeps the total through an RSVP, with no new read', () => {
+      publicMeeting$ = respondWith({ ...SHARED, registrant_count: 4, can_view_guests: true });
+      const context = create(buildRow(SHARED));
+      expect(publicMeeting).toHaveBeenCalledTimes(1);
+
+      confirmedRsvps.set([{ id: 'rsvp-1', meeting_id: 'mtg-1', registrant_id: 'reg-1', response_type: 'accepted', scope: 'all' } as MeetingRsvp]);
+
+      expect(context.savedRsvps()).toHaveLength(1);
+      expect(context.meeting().registrant_count).toBe(4);
+      expect(publicMeeting).toHaveBeenCalledTimes(1);
+      expect(context.tab()).toBe('agenda');
+      expect(context.guestsRequested()).toBe(false);
     });
   });
 

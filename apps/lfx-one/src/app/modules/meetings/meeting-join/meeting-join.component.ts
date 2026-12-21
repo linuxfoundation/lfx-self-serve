@@ -272,8 +272,9 @@ export class MeetingJoinComponent implements OnInit {
   /** True when `zoom_redirect=false` is on the URL — suppresses automatic Zoom open. */
   private readonly zoomRedirectDisabled: Signal<boolean>;
   public showRegistrants: WritableSignal<boolean> = signal<boolean>(false);
-  // The guest list loads only once someone opens it (Show Members or the RSVP card's Add), not on page load (#6978).
-  protected rosterRequested: WritableSignal<boolean> = signal<boolean>(false);
+  // The guest list loads only once someone opens it (Show Members or the RSVP card's Add), not on page load (#6978),
+  // and only for the date it was opened on: another date waits until it is opened there (#7197).
+  protected rosterRequested: WritableSignal<boolean>;
   public showGuestForm: WritableSignal<boolean> = signal<boolean>(false);
   // Wall clock for the time-gated UI: the join window (canJoinMeeting) and "has ended" (isPastMeeting). Nothing else makes
   // those re-run as time passes, so a page left open across T-10 kept a disabled Join until reload. Deliberately NOT read by
@@ -610,13 +611,15 @@ export class MeetingJoinComponent implements OnInit {
     // The message drawer and resend dialog close too, so their flags do not keep the mobile action bar hidden on the next meeting.
     this.meeting = this.pageData.load(() => {
       this.showRegistrants.set(false);
-      this.rosterRequested.set(false);
+      // Unset on the first call, which `load` makes before the latch exists; nothing has been requested by then.
+      this.rosterRequested?.set(false);
       this.messageDrawerVisible.set(false);
       this.resendDialogVisible.set(false);
     });
     this.viewerRsvpsBound = this.initializeViewerRsvpsBound();
     this.knownViewerRsvps = this.initializeKnownViewerRsvps();
     this.currentOccurrence = this.initializeCurrentOccurrence();
+    this.rosterRequested = this.initializeRosterRequested();
     this.displayRecurrence = computed(() => resolveOccurrenceRecurrence(this.meeting(), this.currentOccurrence()));
     this.seriesOccurrences = this.initializeSeriesOccurrences();
     this.occurrenceContext = this.initializeOccurrenceContext();
@@ -2025,17 +2028,33 @@ export class MeetingJoinComponent implements OnInit {
     return `${meetingId}::${occurrenceId ?? ''}`;
   }
 
+  /**
+   * Whether the guest list was opened for the shown meeting and date (#6978).
+   * @description Kept while the meeting and date stay the same. Another date starts from whether the guest list is open
+   * now, read untracked so closing it never clears the date it was opened on (#7197).
+   */
+  private initializeRosterRequested(): WritableSignal<boolean> {
+    return linkedSignal<string, boolean>({
+      source: () => `${this.meeting()?.id ?? ''}|${this.currentOccurrence()?.occurrence_id ?? ''}`,
+      computation: (key, previous) => (previous?.source === key ? previous.value : untracked(() => this.showRegistrants())),
+    });
+  }
+
   private initializeRegistrants(): Signal<MeetingRegistrant[]> {
+    // One input for the date and the latch, so a date switch with the guest list closed emits once, already unrequested,
+    // instead of fetching the new date before the latch resets (#7197).
+    const rosterGate = computed(() => ({ occurrence: this.currentOccurrence(), requested: this.rosterRequested() }));
     return toSignal(
       combineLatest([
         toObservable(this.meeting).pipe(distinctUntilChanged((a, b) => a?.id === b?.id)),
-        toObservable(this.currentOccurrence).pipe(distinctUntilChanged((a, b) => a?.occurrence_id === b?.occurrence_id)),
+        toObservable(rosterGate).pipe(
+          distinctUntilChanged((a, b) => a.occurrence?.occurrence_id === b.occurrence?.occurrence_id && a.requested === b.requested)
+        ),
         toObservable(this.authenticated),
         this.registrantsRefresh$,
         toObservable(this.optimisticInvited),
-        toObservable(this.rosterRequested),
       ]).pipe(
-        switchMap(([meeting, occurrence, authenticated, , optimisticInvited, rosterRequested]) => {
+        switchMap(([meeting, { occurrence, requested: rosterRequested }, authenticated, , optimisticInvited]) => {
           const rosterEligible = meeting?.can_view_guests !== false || optimisticInvited;
           const canViewGuests = meeting?.organizer || (rosterEligible && (meeting?.invited || optimisticInvited) && isMeetingAttendeeListShared(meeting));
           if (!meeting?.id || !authenticated || !canViewGuests || !rosterRequested || this.isPastMeeting()) {
