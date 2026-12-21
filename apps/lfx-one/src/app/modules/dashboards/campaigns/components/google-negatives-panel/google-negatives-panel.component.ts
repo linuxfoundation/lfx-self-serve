@@ -8,7 +8,9 @@ import type {
   CampaignServiceGoogleCampaignNegatives,
   CampaignServiceGoogleNegativeKeyword,
   CampaignServiceGoogleSharedNegativeList,
+  GoogleNegativeEditOutcome,
 } from '@lfx-one/shared/interfaces/campaign-google-negatives.interface';
+import { escapeHtml } from '@lfx-one/shared/utils';
 import { summarizeGoogleNegativeEdit } from '@lfx-one/shared/utils/campaign-google-negatives.utils';
 import { CampaignService } from '@services/campaign.service';
 import { CampaignKeywordTargetingService } from '@services/campaign-keyword-targeting.service';
@@ -25,9 +27,11 @@ import { GoogleSharedNegativeListsPickerComponent } from '../google-shared-negat
  * **Negatives** on a Google Search row of the Optimize tab (G29, #7573), behind
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_NEGATIVE_KEYWORD_REMOVE`: the campaign's negative keywords, each with **Remove**,
  * and its attached shared negative keyword lists, each with **Detach**, plus an attach picker over the account's lists.
- * Every write is confirmed first, runs one at a time, and is followed by a fresh read. A write is not cancelled when the
- * panel closes: it has already been sent to a live campaign. The rules are `campaign-google-negatives.utils.ts`'s;
- * campaign-service is the authority (the campaign's own criteria and lists only, global_marketing_ops for the lists).
+ * Every write is confirmed first and holds the campaign in `CampaignNegativeKeywordsService` (`reserve` / `release`)
+ * until it settles, so it runs alone among this campaign's keyword writes, across panels; a fresh read follows. A write
+ * is not cancelled when the panel closes: it has already been sent to a live campaign. The rules are
+ * `campaign-google-negatives.utils.ts`'s; campaign-service is the authority (the campaign's own criteria and lists only,
+ * global_marketing_ops for the lists, so **Detach** is refused for anyone else).
  */
 @Component({
   selector: 'lfx-google-negatives-panel',
@@ -58,8 +62,9 @@ export class GoogleNegativesPanelComponent implements OnInit {
   /** The lists picked to attach, as resource names. */
   protected readonly toAttach = signal<string[]>([]);
 
-  /** Another keyword write of this campaign (a pause, a removal, an add or a negative add) is running. */
+  /** Another keyword write of this campaign (a pause, a removal, an add, a negative add, or this panel's own) is running. */
   protected readonly heldReason = computed(() => {
+    if (this.writing()) return '';
     const writeKey = campaignKeywordWriteKey(this.projectSlug(), this.campaignId());
     const busy =
       !!this.targetingService.pendingWrites()[writeKey] ||
@@ -104,7 +109,7 @@ export class GoogleNegativesPanelComponent implements OnInit {
     if (!this.canWrite()) return;
     this.confirm(
       'Remove negative keyword?',
-      `Remove the negative keyword "${keyword.text}" (${keyword.match_type}) from ${this.campaignName()} on Google Ads? Ads can then show for searches it blocked.`,
+      `Remove the negative keyword "${escapeHtml(keyword.text)}" (${keyword.match_type}) from ${escapeHtml(this.campaignName())} on Google Ads? Ads can then show for searches it blocked.`,
       'Remove',
       () =>
         this.write(
@@ -121,7 +126,7 @@ export class GoogleNegativesPanelComponent implements OnInit {
     if (!this.canWrite()) return;
     this.confirm(
       'Detach shared list?',
-      `Detach the shared negative keyword list "${list.name}" from ${this.campaignName()} on Google Ads? Ads can then show for searches it blocked.`,
+      `Detach the shared negative keyword list "${escapeHtml(list.name)}" from ${escapeHtml(this.campaignName())} on Google Ads? Ads can then show for searches it blocked.`,
       'Detach',
       () =>
         this.write(
@@ -139,11 +144,14 @@ export class GoogleNegativesPanelComponent implements OnInit {
     const attach = [...this.toAttach()];
     if (!this.canWrite() || attach.length === 0) return;
     const count = attach.length === 1 ? '1 shared negative keyword list' : `${attach.length} shared negative keyword lists`;
-    this.confirm('Attach shared lists?', `Attach ${count} to ${this.campaignName()} on Google Ads? This changes a live campaign.`, 'Attach', () =>
+    this.confirm('Attach shared lists?', `Attach ${count} to ${escapeHtml(this.campaignName())} on Google Ads? This changes a live campaign.`, 'Attach', () =>
       this.write(
         this.campaignService.changeGoogleSharedNegativeLists(this.projectSlug(), this.campaignId(), { briefId: this.briefId(), attach, detach: [] }),
         'list change',
-        () => this.toAttach.set([])
+        (done) => {
+          // Kept picked after a refusal or an unconfirmed answer, so a retry does not mean picking again.
+          if (done) this.toAttach.set([]);
+        }
       )
     );
   }
@@ -161,25 +169,34 @@ export class GoogleNegativesPanelComponent implements OnInit {
     });
   }
 
-  /** Sends one write (not cancelled on destroy: it is already on its way to a live campaign), then reads the negatives again. */
-  private write<T extends { results: { outcome: 'APPLIED' | 'ALREADY_PRESENT' | 'FAILED' | 'UNCONFIRMED'; error_code?: string }[] }>(
+  /**
+   * Sends one write (not cancelled on destroy: it is already on its way to a live campaign), then reads the negatives
+   * again. The campaign is reserved for the write and released when it settles, whether or not the panel is still open.
+   * `onAnswered` learns whether every item was done.
+   */
+  private write<T extends { results: { outcome: GoogleNegativeEditOutcome; error_code?: string }[] }>(
     request: Observable<T>,
     noun: string,
-    onAnswered?: () => void
+    onAnswered?: (done: boolean) => void
   ): void {
-    if (!this.canWrite()) return;
+    const projectSlug = this.projectSlug();
+    const campaignId = this.campaignId();
+    if (!this.canWrite() || !this.negativeKeywordsService.reserve(projectSlug, campaignId)) return;
     this.writing.set(true);
     this.outcome.set('');
     this.outcomeFailed.set(false);
     request.subscribe({
       next: (result) => {
+        this.negativeKeywordsService.release(projectSlug, campaignId);
         this.writing.set(false);
+        const failed = result.results.some((r) => r.outcome !== 'APPLIED' && r.outcome !== 'ALREADY_PRESENT');
         this.outcome.set(summarizeGoogleNegativeEdit(result.results, noun));
-        this.outcomeFailed.set(result.results.some((r) => r.outcome !== 'APPLIED' && r.outcome !== 'ALREADY_PRESENT'));
-        onAnswered?.();
+        this.outcomeFailed.set(failed);
+        onAnswered?.(!failed);
         this.load();
       },
       error: (err: unknown) => {
+        this.negativeKeywordsService.release(projectSlug, campaignId);
         this.writing.set(false);
         this.outcome.set(serverAuthoredMessage(err, 'The change could not be made. Reload the negatives before trying again.'));
         this.outcomeFailed.set(true);

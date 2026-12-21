@@ -15,7 +15,7 @@ import type {
   GoogleSharedNegativeListChangeRequest,
 } from '../interfaces/campaign-google-negatives.interface';
 
-// Kept out of the utils barrel: deep-import this file. The rules of the Google negatives editor on Optimize (G29, #7573).
+// Deep-imported like the G28 keyword-add files, not re-exported from the utils barrel. The rules of the Google negatives editor on Optimize (G29, #7573).
 
 const OUTCOMES: readonly GoogleNegativeEditOutcome[] = ['APPLIED', 'ALREADY_PRESENT', 'FAILED', 'UNCONFIRMED'];
 

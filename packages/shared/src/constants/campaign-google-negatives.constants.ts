@@ -3,7 +3,7 @@
 
 import type { CampaignLeverUnconfirmedOutcome } from '../interfaces/campaign-optimize.interface';
 
-// Kept out of the constants barrel, which the initial bundle imports (#7522): deep-import this file.
+// Deep-imported like the G28 keyword-add files, not re-exported from the constants barrel.
 // Removing Google negative keywords and attaching or detaching shared negative keyword lists on Optimize (G29, #7573),
 // behind campaign-service's `GOOGLE_ADS_NEGATIVE_KEYWORD_REMOVE_ENABLED` and this app's
 // `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_NEGATIVE_KEYWORD_REMOVE`.

@@ -3,8 +3,8 @@
 
 // Removing negative keywords and attaching or detaching shared negative keyword lists on a live Google Ads campaign
 // (G29, #7573), through campaign-service's `get-google-campaign-negatives`, `remove-google-negative-keywords` and
-// `change-google-shared-negative-lists` (linuxfoundation/lfx-v2-campaign-service#955). Kept out of the interfaces
-// barrel: deep-import this file.
+// `change-google-shared-negative-lists` (linuxfoundation/lfx-v2-campaign-service#961). Deep-imported like the G28
+// keyword-add files, not re-exported from the interfaces barrel.
 
 /** One campaign-level negative keyword criterion, as campaign-service reads it. */
 export interface CampaignServiceGoogleNegativeKeyword {

@@ -1523,7 +1523,7 @@ export function canAddGoogleKeywords(): boolean {
 /**
  * Whether a live Google Search row on Optimize offers **Negatives** (G29, #7573):
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_NEGATIVE_KEYWORD_REMOVE`, which follows campaign-service's own
- * `GOOGLE_ADS_NEGATIVE_KEYWORD_REMOVE_ENABLED` (cs#955).
+ * `GOOGLE_ADS_NEGATIVE_KEYWORD_REMOVE_ENABLED` (cs#961).
  */
 export function canEditGoogleNegatives(): boolean {
   return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleNegativeKeywordRemove);

@@ -629,7 +629,7 @@ export class CampaignOptimizeService {
   }
 
   /**
-   * A Google Search campaign's negatives (G29, #7573; campaign-service `get-google-campaign-negatives`, cs#955): its
+   * A Google Search campaign's negatives (G29, #7573; campaign-service `get-google-campaign-negatives`, cs#961): its
    * campaign-level negative keywords and the shared negative keyword lists attached to it, read live from Google. The
    * campaign row is read first and any other platform is refused (400). A failure passes through as campaign-service
    * answered it.
@@ -647,7 +647,7 @@ export class CampaignOptimizeService {
 
   /**
    * Remove negative keyword criteria from a live Google Search campaign (G29, #7573; `remove-google-negative-keywords`,
-   * cs#955). No `If-Match`: upstream persists nothing for this lever. A failure nobody answered, or an answered 503 that
+   * cs#961). No `If-Match`: upstream persists nothing for this lever. A failure nobody answered, or an answered 503 that
    * says the change is unconfirmed, becomes `GOOGLE_NEGATIVE_EDIT_UNCONFIRMED_CODE`. An answer that cannot be read
    * positionally (`results[i]` answers `criterionIds[i]`) is refused as unconfirmed, since criteria may have been removed
    * and nothing in such a body says which.
@@ -682,7 +682,7 @@ export class CampaignOptimizeService {
 
   /**
    * Attach and detach shared negative keyword lists on a live Google Search campaign (G29, #7573;
-   * `change-google-shared-negative-lists`, cs#955). campaign-service requires global_marketing_ops for it (403), since the
+   * `change-google-shared-negative-lists`, cs#961). campaign-service requires global_marketing_ops for it (403), since the
    * lists belong to the Google Ads account every foundation shares. Failures and unreadable answers are classified as for
    * the removal; the answer lists the attaches in request order, then the detaches.
    */

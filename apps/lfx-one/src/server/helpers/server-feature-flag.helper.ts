@@ -1342,11 +1342,11 @@ export enum ServerFeatureFlag {
    * The Google negatives editor on Optimize (G29, #7573): `GET /api/campaigns/:campaignId/google-negatives`,
    * `POST /api/campaigns/:campaignId/google-negatives/removals` and `POST /api/campaigns/:campaignId/google-negatives/shared-lists`,
    * proxied to campaign-service's `get-google-campaign-negatives`, `remove-google-negative-keywords` and
-   * `change-google-shared-negative-lists` (linuxfoundation/lfx-v2-campaign-service#955), and the **Negatives** control on
+   * `change-google-shared-negative-lists` (linuxfoundation/lfx-v2-campaign-service#961), and the **Negatives** control on
    * Google Search rows of the Optimize tab: remove a negative keyword, detach an attached shared negative keyword list,
    * attach another.
    *
-   * REQUIRES a campaign-service release carrying #955 DEPLOYED with `GOOGLE_ADS_NEGATIVE_KEYWORD_REMOVE_ENABLED` on, since
+   * REQUIRES a campaign-service release carrying #961 DEPLOYED with `GOOGLE_ADS_NEGATIVE_KEYWORD_REMOVE_ENABLED` on, since
    * campaign-service answers both writes with a 400 otherwise (the read is not gated upstream). Attaching or detaching a
    * shared list also needs global_marketing_ops upstream (403 otherwise). Off (the default), the routes answer 404 and the
    * control is hidden. A write lever only, so turning it off strands nothing. Same accepted values as the flags above.

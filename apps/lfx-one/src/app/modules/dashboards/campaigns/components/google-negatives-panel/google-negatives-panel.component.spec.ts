@@ -34,6 +34,7 @@ describe('GoogleNegativesPanelComponent', () => {
     negative_keywords: [{ criterion_id: '11', text: 'free', match_type: 'Phrase' }],
     shared_negative_lists: [{ resource_name: 'customers/123/sharedSets/55', id: '55', name: 'Brand' }],
   };
+  const negativeKeywordsService = { pendingWrites: signal({}), reservations: signal({}), reserve: vi.fn(), release: vi.fn() };
   const campaignService = {
     getGoogleNegatives: vi.fn(),
     removeGoogleNegativeKeywords: vi.fn(),
@@ -46,7 +47,7 @@ describe('GoogleNegativesPanelComponent', () => {
       providers: [
         { provide: CampaignService, useValue: campaignService },
         { provide: CampaignKeywordTargetingService, useValue: { pendingWrites: signal({}) } },
-        { provide: CampaignNegativeKeywordsService, useValue: { pendingWrites: signal({}), reservations: signal({}) } },
+        { provide: CampaignNegativeKeywordsService, useValue: negativeKeywordsService },
       ],
     });
     const fixture = TestBed.createComponent(StateOnlyGoogleNegativesPanel);
@@ -67,9 +68,10 @@ describe('GoogleNegativesPanelComponent', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     campaignService.getGoogleNegatives.mockReturnValue(of(read));
+    negativeKeywordsService.reserve.mockReturnValue(true);
   });
 
-  it('removes the confirmed negative keyword by criterion id, then reads the negatives again', () => {
+  it('removes the confirmed negative keyword by criterion id under a reservation, then reads the negatives again', () => {
     campaignService.removeGoogleNegativeKeywords.mockReturnValue(
       of({ campaign_id: 'c-1', results: [{ criterion_id: '11', outcome: 'APPLIED' }], removed_count: 1 })
     );
@@ -78,6 +80,8 @@ describe('GoogleNegativesPanelComponent', () => {
     panel.remove();
 
     expect(campaignService.removeGoogleNegativeKeywords).toHaveBeenCalledWith('tlf', 'c-1', { briefId: 'b-1', criterionIds: ['11'] });
+    expect(negativeKeywordsService.reserve).toHaveBeenCalledWith('tlf', 'c-1');
+    expect(negativeKeywordsService.release).toHaveBeenCalledWith('tlf', 'c-1');
     expect(campaignService.getGoogleNegatives).toHaveBeenCalledTimes(2);
     expect(panel.exposedOutcome()).toBe('1 negative keyword done.');
   });

@@ -775,7 +775,7 @@ export class CampaignOptimizeController {
   /**
    * `GET /api/campaigns/:campaignId/google-negatives?project=&briefId=` (G29, #7573): a Google Search campaign's negative
    * keywords and attached shared negative keyword lists, through campaign-service's `get-google-campaign-negatives`
-   * (cs#955). Behind `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_NEGATIVE_KEYWORD_REMOVE` (404 while off).
+   * (cs#961). Behind `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_NEGATIVE_KEYWORD_REMOVE` (404 while off).
    */
   public async getGoogleNegatives(req: Request, res: Response, next: NextFunction): Promise<void> {
     const operation = 'campaign_google_negatives_read';
@@ -803,7 +803,7 @@ export class CampaignOptimizeController {
   /**
    * `POST /api/campaigns/:campaignId/google-negatives/removals?project=` with `{ briefId, criterionIds }` (G29, #7573):
    * removes negative keywords from a live Google Search campaign through campaign-service's
-   * `remove-google-negative-keywords` (cs#955). Behind `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_NEGATIVE_KEYWORD_REMOVE` (404
+   * `remove-google-negative-keywords` (cs#961). Behind `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_NEGATIVE_KEYWORD_REMOVE` (404
    * while off). The answer is positional: `results[i]` answers `criterionIds[i]`.
    */
   public async removeGoogleNegativeKeywords(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -843,7 +843,7 @@ export class CampaignOptimizeController {
   /**
    * `POST /api/campaigns/:campaignId/google-negatives/shared-lists?project=` with `{ briefId, attach?, detach? }` (G29,
    * #7573): attaches and detaches shared negative keyword lists on a live Google Search campaign through
-   * campaign-service's `change-google-shared-negative-lists` (cs#955), which also requires global_marketing_ops. Behind
+   * campaign-service's `change-google-shared-negative-lists` (cs#961), which also requires global_marketing_ops. Behind
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_NEGATIVE_KEYWORD_REMOVE` (404 while off). The answer lists the attaches in
    * request order, then the detaches.
    */

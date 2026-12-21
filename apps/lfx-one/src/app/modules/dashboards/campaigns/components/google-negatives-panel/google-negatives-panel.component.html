@@ -34,7 +34,7 @@
       <ul class="flex flex-col gap-1" [attr.data-testid]="'google-negatives-keywords-' + campaignId()">
         @for (keyword of current.negative_keywords; track keyword.criterion_id) {
           <li class="flex items-center gap-2 text-xs">
-            <span class="flex-1 truncate"
+            <span class="min-w-0 flex-1 break-words"
               >{{ keyword.text }} <span class="text-gray-500">{{ keyword.match_type }}</span></span
             >
             <button
@@ -59,7 +59,7 @@
       <ul class="flex flex-col gap-1" [attr.data-testid]="'google-negatives-lists-' + campaignId()">
         @for (list of current.shared_negative_lists; track list.resource_name) {
           <li class="flex items-center gap-2 text-xs">
-            <span class="flex-1 truncate">{{ list.name }}</span>
+            <span class="min-w-0 flex-1 break-words">{{ list.name }}</span>
             <button
               type="button"
               (click)="confirmDetach(list)"
