@@ -545,6 +545,25 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       expect(read<ReadonlyMap<string, string>>('extendedEndTimes').size).toBe(0);
     });
 
+    it('drops an extend override once the summary lists a later deadline, e.g. another manager extended further (#6223)', async () => {
+      canWrite.set(true);
+      voteService['getVotesSummaryByProject'] = vi.fn(() => of(managerSummary({ closing_soon_awaiting_votes: [awaiting('extended', 1)] })));
+      await management();
+
+      call('onVoteExtended', vote('extended', 2));
+      await settle();
+      expect(read<ReadonlyMap<string, string>>('extendedEndTimes').size).toBe(1);
+
+      // The index has caught up with a later extend than ours: the saved, older deadline must not replace it.
+      const later = awaiting('extended', 2.5);
+      voteService['getVotesSummaryByProject'] = vi.fn(() => of(managerSummary({ closing_soon_awaiting_votes: [later] })));
+      call('retryManagementSummary');
+      await settle();
+      expect(read<ReadonlyMap<string, string>>('extendedEndTimes').size).toBe(0);
+      const step = read<VoteNextStep | null>('nextStep');
+      expect(step?.kind === VOTE_NEXT_STEP_KIND.CLOSING_SOON ? step.votes.map((entry) => entry.end_time) : []).toEqual([later.end_time]);
+    });
+
     it('drops a vote closed here from the banner while the summary still lists it as open (#6223)', async () => {
       canWrite.set(true);
       const listed = [awaiting('closing', 1), awaiting('other', 2)];

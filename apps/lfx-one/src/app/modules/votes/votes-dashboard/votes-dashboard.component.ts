@@ -654,15 +654,20 @@ export class VotesDashboardComponent {
   }
 
   /**
-   * Drops extend overrides the votes summary now agrees with (it lists the new deadline) or that have passed. A vote missing from the
-   * summary keeps its override: a Group selection that excludes it proves nothing about the index, and an unlisted vote is unaffected.
+   * Drops extend overrides the votes summary has caught up with (it lists the new deadline or a later one, e.g. another manager's further
+   * extend) or that have passed. A vote missing from the summary keeps its override: a Group selection that excludes it proves nothing
+   * about the index, and an unlisted vote is unaffected.
    */
   private pruneExtendedEndTimes(summary: VoteSummary): void {
     const times = this.extendedEndTimes();
     if (times.size === 0) return;
     const nowMs = Date.now();
     const listed = new Map(summary.closing_soon_awaiting_votes.map((vote) => [vote.uid, vote.end_time]));
-    const pending = [...times].filter(([uid, endTime]) => listed.get(uid) !== endTime && Date.parse(endTime) > nowMs);
+    const pending = [...times].filter(([uid, endTime]) => {
+      const endMs = Date.parse(endTime);
+      const listedMs = Date.parse(listed.get(uid) ?? '');
+      return endMs > nowMs && !(listedMs >= endMs);
+    });
     if (pending.length !== times.size) this.extendedEndTimes.set(new Map(pending));
   }
 
