@@ -31,9 +31,11 @@ Download receipts and invoices for your training and certification purchases fro
 
 For refunds for training courses, certification exams, bundles, and subscriptions, contact the LF Education support team through their support portal at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org) and include your order ID from the **Transactions** page in Account & Settings (`/account/transactions`).
 
-## Who do I ask about THRIVE-ONE, CARE, or Kubestronaut benefits, or about cancelling a THRIVE-ONE subscription?
+## How do I cancel a THRIVE-ONE subscription, or who do I ask about THRIVE-ONE, CARE, or Kubestronaut benefits?
 
-These are LF Education programs. THRIVE-ONE is an LF Education training subscription. It is not an LFX Individual Enrollment or a recurring donation, so you can't cancel or change it in LFX Self Serve. For questions about these programs, including cancelling or changing a THRIVE-ONE subscription, contact the LF Education support team through their support portal at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org).
+THRIVE-ONE is an LF Education training subscription. It is not an LFX Individual Enrollment or a recurring donation, so it isn't managed in LFX Self Serve. You can cancel your THRIVE-ONE subscription yourself in the LF Training Portal at [trainingportal.linuxfoundation.org](https://trainingportal.linuxfoundation.org).
+
+For other questions about THRIVE-ONE, CARE, or Kubestronaut benefits, contact the LF Education support team through their support portal at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org).
 
 ## How do I enroll in a training course?
 
