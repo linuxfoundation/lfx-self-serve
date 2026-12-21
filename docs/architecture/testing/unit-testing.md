@@ -241,21 +241,29 @@ helper within 10 lines (`scripts/check-campaign-spec-growth.mjs`).
 
 ### Shard weights
 
-`scripts/frontend-test-durations.json` holds the seconds of every spec that ran for 3 s or longer in
-one green run, normally a push to main, rounded to 0.1 s. `scripts/refresh-test-durations.mjs` rebuilds it from that
-run's Frontend Tests job logs and reports how far the weights moved (the summed change over the
-summed old weight, counting a file under 3 s as one unit, as the planner does).
+`scripts/frontend-test-durations.json` holds the seconds of every spec that ran for 3 s or longer,
+rounded to 0.1 s: the median of each spec's time across the last 4 green pushes to main.
+`scripts/refresh-test-durations.mjs` rebuilds it from those runs' Frontend Tests job logs and reports
+how far the weights moved (the summed change over the summed old weight, counting a file under 3 s as
+one unit, as the planner does).
+
+The median matters because runner speed alone varies a lot: weights built from a single run moved
+past the old 20% threshold between two runs of the same code, while the median of 4 runs keeps that
+noise well under the 25% threshold (#7638). The threshold catches broad slowdowns, such as many large
+specs doubling or the whole suite running markedly slower. One spec getting slower barely moves the
+total; the per-file runtime budget above catches that.
 
 The **Frontend Test Weights** workflow (`.github/workflows/frontend-test-weights.yml`) runs it every
-Monday and on demand against the latest green push to main. When the weights moved more than 20% it
-goes red, and its summary and `frontend-test-durations` artifact hold the new file. It does not open
-the PR itself: a PR pushed with `GITHUB_TOKEN` does not trigger the required Quality Checks, and
-commits here must be signed by a person. `--run` downloads the job logs with `gh api
---allow-escape-sequences`, so it needs gh 2.97.0 or later. To refresh, from `apps/lfx-one`:
+Monday and on demand. When the weights moved more than 25% it goes red, and its summary and
+`frontend-test-durations` artifact hold the new file. It does not open the PR itself: a PR pushed
+with `GITHUB_TOKEN` does not trigger the required Quality Checks, and commits here must be signed by
+a person. `--run` downloads the job logs with `gh api --allow-escape-sequences`, so it needs gh
+2.97.0 or later. To refresh, from `apps/lfx-one`, pass the same 4 runs (newest first; the workflow
+summary prints the command):
 
 ```bash
-node scripts/refresh-test-durations.mjs --run <quality-checks-run-id>          # report the drift only
-node scripts/refresh-test-durations.mjs --run <quality-checks-run-id> --write  # rewrite the file
+node scripts/refresh-test-durations.mjs --run <newest-id> --run <id> --run <id> --run <id>          # report the drift only
+node scripts/refresh-test-durations.mjs --run <newest-id> --run <id> --run <id> --run <id> --write  # rewrite the file
 ```
 
 Then commit the file with `git commit -S --signoff` and open a `test(ci): …` PR. Refresh by hand too

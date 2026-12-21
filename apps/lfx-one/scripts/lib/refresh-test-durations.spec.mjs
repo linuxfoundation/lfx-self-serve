@@ -3,7 +3,31 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { buildTestDurations, carryOver, latestAttempts, weightDrift } from './refresh-test-durations.mjs';
+import { DRIFT_THRESHOLD, buildTestDurations, carryOver, latestAttempts, medianTimings, weightDrift } from './refresh-test-durations.mjs';
+
+describe('medianTimings', () => {
+  const run = (...timings) => timings.map(([file, ms, tests = 10]) => ({ file, tests, ms }));
+
+  it.each([
+    ['one run passes through', [run(['a', 5_000])], [{ file: 'a', tests: 10, ms: 5_000 }]],
+    ['an odd count takes the middle time', [run(['a', 9_000]), run(['a', 4_000]), run(['a', 5_000])], [{ file: 'a', tests: 10, ms: 5_000 }]],
+    ['an even count averages the middle two', [run(['a', 4_000]), run(['a', 30_000]), run(['a', 6_000]), run(['a', 5_000])], [{ file: 'a', tests: 10, ms: 5_500 }]],
+    ['a spec in only some runs takes the median of those', [run(['a', 4_000], ['b', 8_000]), run(['a', 4_000]), run(['a', 4_000], ['b', 6_000])], [
+      { file: 'a', tests: 10, ms: 4_000 },
+      { file: 'b', tests: 10, ms: 7_000 },
+    ]],
+    ['a duplicate within a run keeps the slower timing', [run(['a', 2_000], ['a', 7_000]), run(['a', 5_000])], [{ file: 'a', tests: 10, ms: 6_000 }]],
+    ['tests come from the first run that has the spec', [run(['a', 5_000, 12]), run(['a', 5_000, 9])], [{ file: 'a', tests: 12, ms: 5_000 }]],
+    ['no runs', [], []],
+  ])('%s', (_label, runs, expected) => {
+    expect(medianTimings(runs)).toEqual(expected);
+  });
+
+  it('one outlier run does not move the weight', () => {
+    const steady = [run(['a', 10_000]), run(['a', 10_400]), run(['a', 9_800])];
+    expect(buildTestDurations(medianTimings([...steady, run(['a', 21_000])]))).toEqual({ a: 10.2 });
+  });
+});
 
 describe('buildTestDurations', () => {
   it.each([
@@ -29,6 +53,19 @@ describe('weightDrift', () => {
     ['empty maps', {}, {}, 0],
   ])('%s', (_, previous, next, expected) => {
     expect(weightDrift(previous, next)).toBeCloseTo(expected);
+  });
+
+  // #7638: twenty 40 s specs, so one spec is 5% of the weight.
+  const suite = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`spec-${i}`, 40]));
+  const scale = (weights, count, factor) => Object.fromEntries(Object.entries(weights).map(([file, seconds], i) => [file, i < count ? seconds * factor : seconds]));
+
+  it.each([
+    ['every spec 15% slower, about the noise of median-of-4 weights', scale(suite, 20, 1.15), false],
+    ['one spec doubling, which the per-file budget catches instead', scale(suite, 1, 2), false],
+    ['every spec 30% slower', scale(suite, 20, 1.3), true],
+    ['six of twenty specs doubling', scale(suite, 6, 2), true],
+  ])('%s: over the threshold is %s', (_label, next, over) => {
+    expect(weightDrift(suite, next) > DRIFT_THRESHOLD).toBe(over);
   });
 });
 

@@ -6,8 +6,43 @@
 
 /** Only files at least this slow get a weight; every other spec costs the planner one unit. */
 export const MIN_WEIGHT_SECONDS = 3;
-/** The refresh workflow asks for a new file when the weights moved by more than this. */
-export const DRIFT_THRESHOLD = 0.2;
+/**
+ * The refresh workflow asks for a new file when the weights moved by more than this. Weights are
+ * the median of 4 runs (#7638): run-to-run noise then peaks near 17%, while ten large specs
+ * doubling or a 30% suite-wide slowdown still read above 25%.
+ */
+export const DRIFT_THRESHOLD = 0.25;
+
+/**
+ * One timing per spec: the median of its time across runs, so one slow or fast runner does not
+ * move the weights (#7638). A spec missing from some runs (added or split since) takes the
+ * median of the runs that have it. Within a run, a duplicate keeps the slower timing, as
+ * buildTestDurations does. `tests` comes from the first run that has the spec, so pass the
+ * newest run first.
+ *
+ * @param {{ file: string, tests: number, ms: number }[][]} runs - Matched timings per run.
+ * @returns {{ file: string, tests: number, ms: number }[]}
+ */
+export function medianTimings(runs) {
+  const byFile = new Map();
+  for (const timings of runs) {
+    const slowest = new Map();
+    for (const timing of timings) if (timing.ms > (slowest.get(timing.file)?.ms ?? -1)) slowest.set(timing.file, timing);
+    for (const [file, { tests, ms }] of slowest) {
+      const entry = byFile.get(file) ?? { tests, times: [] };
+      entry.times.push(ms);
+      byFile.set(file, entry);
+    }
+  }
+  return [...byFile].map(([file, { tests, times }]) => ({ file, tests, ms: median(times) }));
+}
+
+/** @param {number[]} values - At least one. */
+function median(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
 
 /**
  * Seconds per spec file for every file that ran for 3 s or longer, rounded to 0.1 s and
