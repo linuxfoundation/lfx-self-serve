@@ -37,6 +37,7 @@ import type {
   GOOGLE_USER_LIST_TYPE_GROUPS,
   LINKEDIN_AD_FORMAT_CHOICES,
   LINKEDIN_AD_FORMATS,
+  LINKEDIN_CREATIVE_SELECTIONS,
   LINKEDIN_ENGAGEMENT_OBJECTIVE,
   LINKEDIN_LEAD_GEN_CALL_TO_ACTION_LABELS,
   LINKEDIN_LEAD_GEN_OBJECTIVE,
@@ -2476,6 +2477,11 @@ export interface CampaignImplementationDraft {
    */
   linkedInLocationFacet?: LinkedInLocationFacet;
   /**
+   * The LinkedIn creative rotation chosen (campaign-service#963), `null` for LinkedIn's default. Restored only when
+   * present; sent only while `linkedInCreativeRotationEnabled` is on.
+   */
+  linkedInCreativeSelection?: LinkedInCreativeSelection | null;
+  /**
    * The X section as edited: the daily budget and the authored tweet's copy as RAW text, so a
    * blank budget stays blank rather than turning into 0, and the tweet image upload on the LinkedIn
    * upload fields' terms above. All optional and restored only when present, so a draft written
@@ -3656,6 +3662,8 @@ export interface LinkedInCreateRefusalInput {
   deliveryOptionsRefusal?: string | null;
   /** Why permanent location only cannot be sent (campaign-service#837), or `null`; see `linkedInLocationFacetCreateRefusal`. */
   locationFacetRefusal?: string | null;
+  /** Why the even creative rotation cannot be sent (campaign-service#963), or `null`; see `linkedInCreativeSelectionCreateRefusal`. */
+  creativeSelectionRefusal?: string | null;
   /** Why the budget is under LinkedIn's minimum for its type and flight (#6880), or `null`; see `linkedInBudgetPlan`. */
   budgetFloorRefusal?: string | null;
 }
@@ -3778,6 +3786,12 @@ export interface LinkedInCampaignCreateRequest {
    */
   locationFacet?: LinkedInLocationFacet;
   /**
+   * How LinkedIn rotates the campaign's creatives (campaign-service#963): `'OPTIMIZED'` shows the best performers more,
+   * `'ROUND_ROBIN'` rotates them evenly. Omitted is LinkedIn's default (`'OPTIMIZED'`). Only while
+   * `linkedInCreativeRotationEnabled`.
+   */
+  creativeSelection?: LinkedInCreativeSelection;
+  /**
    * The Lead Gen Form the creatives open (campaign-service#664): its numeric id or `urn:li:adForm:<id>`, from
    * `GET /api/campaigns/linkedin/lead-forms`. Required with the `lead_generation` objective, refused without it. Only
    * while `linkedInLeadGenEnabled`, and only for a caller holding `global_marketing_ops` on the project.
@@ -3804,6 +3818,9 @@ export type LinkedInEngagementObjective = typeof LINKEDIN_ENGAGEMENT_OBJECTIVE;
 
 /** A facet `linkedInConfig.locationFacet` may name (`LINKEDIN_LOCATION_FACETS`, campaign-service#837). */
 export type LinkedInLocationFacet = (typeof LINKEDIN_LOCATION_FACETS)[number];
+
+/** A rotation `linkedInConfig.creativeSelection` may name (`LINKEDIN_CREATIVE_SELECTIONS`, campaign-service#963). */
+export type LinkedInCreativeSelection = (typeof LINKEDIN_CREATIVE_SELECTIONS)[number];
 
 /** A lead gen creative's button label (`LINKEDIN_LEAD_GEN_CALL_TO_ACTION_LABELS`). */
 export type LinkedInLeadGenCallToAction = (typeof LINKEDIN_LEAD_GEN_CALL_TO_ACTION_LABELS)[number];
@@ -5272,6 +5289,7 @@ export type LinkedInDraftSnapshot = Pick<
   | 'linkedInObjectiveDraft'
   | 'linkedInDeliveryOptions'
   | 'linkedInLocationFacet'
+  | 'linkedInCreativeSelection'
 >;
 
 /** The LinkedIn signals `linkedInDraftFields` snapshots into the draft (#5980): budget, cap, variants and the upload slot. */
@@ -5304,6 +5322,8 @@ export interface LinkedInDraftState {
   deliveryOptions: LinkedInDeliveryOptionsDraft;
   /** The location facet chosen (campaign-service#837): `'locations'` is the default, recent or permanent location. */
   locationFacet: LinkedInLocationFacet;
+  /** The creative rotation chosen (campaign-service#963), or `null` for LinkedIn's default. */
+  creativeSelection: LinkedInCreativeSelection | null;
 }
 
 /** What a restored draft does to the LinkedIn section (#5980): values to set, and at most one upload step for the component to run. */
@@ -5328,6 +5348,7 @@ export interface LinkedInDraftRestore {
   objectiveDraft?: LinkedInObjectiveDraft;
   deliveryOptions?: LinkedInDeliveryOptionsDraft;
   locationFacet?: LinkedInLocationFacet;
+  creativeSelection?: LinkedInCreativeSelection | null;
 }
 
 /** What a brief's LinkedIn copy seeds (#5980): variants, geos and profile, and a lifetime budget when the strategy names one. */
@@ -11872,6 +11893,13 @@ export interface CampaignListResult {
    * creator ignores it.
    */
   linkedInLocationFacetEnabled: boolean;
+  /**
+   * Whether a LinkedIn create may carry `creativeSelection` (linuxfoundation/lfx-v2-campaign-service#963), the campaign's
+   * creative rotation. Needs the campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_CREATIVE_ROTATION`,
+   * which follows campaign-service's own `LINKEDIN_ADS_CREATIVE_ROTATION_ENABLED`. Optional, so a BFF that predates it
+   * reads as unanswered.
+   */
+  linkedInCreativeRotationEnabled?: boolean;
   /**
    * Whether LinkedIn rows on the Optimize tab offer **Change end date** (LinkedIn brief row L20, #7462):
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE`, which follows campaign-service's own

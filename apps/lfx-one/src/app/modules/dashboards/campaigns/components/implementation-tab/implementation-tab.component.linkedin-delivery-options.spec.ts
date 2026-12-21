@@ -7,7 +7,7 @@ import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import type { CampaignBriefOutput, CampaignImplementationDraft } from '@lfx-one/shared/interfaces';
-import { emptyLinkedInDeliveryOptionsDraft, linkedInDeliveryOptionsCreateRefusal } from '@lfx-one/shared/utils';
+import { emptyLinkedInDeliveryOptionsDraft, linkedInCreativeSelectionCreateRefusal, linkedInDeliveryOptionsCreateRefusal } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { MessageService } from 'primeng/api';
@@ -146,5 +146,32 @@ describe('ImplementationTabComponent linkedin delivery options', () => {
     f.detectChanges();
     await f.whenStable();
     expect(c(f)['linkedInDeliveryOptions']()).toEqual(emptyLinkedInDeliveryOptionsDraft());
+  });
+
+  /**
+   * The creative rotation (campaign-service#963), beside the delivery options: wiring only. The rules are table rows in
+   * `campaign-linkedin-creative-rotation.utils.spec.ts`.
+   */
+  it('sends the creative rotation once chosen, holds the even one while the capability is off, and restores it', STATE_ONLY, async () => {
+    const first = await mount();
+    expect(c(first.f)['linkedInCreativeSelectionShown']()).toBe(false);
+    first.f.componentRef.setInput('linkedInCreativeRotationEnabled', true);
+    expect(c(first.f)['linkedInCreativeSelectionShown']()).toBe(true);
+    c(first.f)['submit']();
+    expect(sent()).not.toHaveProperty('creativeSelection');
+
+    c(first.f)['onLinkedInCreativeSelectionChange']('ROUND_ROBIN');
+    c(first.f)['submit']();
+    expect(sent()).toMatchObject({ creativeSelection: 'ROUND_ROBIN' });
+    const saved = first.latest();
+    expect(saved).toMatchObject({ linkedInCreativeSelection: 'ROUND_ROBIN' });
+
+    first.f.componentRef.setInput('linkedInCreativeRotationEnabled', false);
+    expect(c(first.f)['linkedInCreativeSelectionShown']()).toBe(true);
+    expect(c(first.f)['createBlockedReason']()).toBe(linkedInCreativeSelectionCreateRefusal('ROUND_ROBIN', false));
+    first.f.destroy();
+
+    const { f } = await mount(saved);
+    expect(c(f)['linkedInCreativeSelection']()).toBe('ROUND_ROBIN');
   });
 });

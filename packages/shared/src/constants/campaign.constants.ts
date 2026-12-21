@@ -1221,6 +1221,19 @@ export const LINKEDIN_PERMANENT_LOCATION_FACET = 'profileLocations';
 /** The field a LinkedIn location facet refusal names (campaign-service#837). */
 export const LINKEDIN_LOCATION_FACET_FIELD = 'linkedInConfig.locationFacet';
 
+/**
+ * The creative rotations `linkedInConfig.creativeSelection` may name (linuxfoundation/lfx-v2-campaign-service#963), spelled
+ * exactly: `OPTIMIZED` (the best-performing creatives are shown more, LinkedIn's default and what an omitted field gets)
+ * or `ROUND_ROBIN` (the creatives are rotated evenly).
+ */
+export const LINKEDIN_CREATIVE_SELECTIONS = ['OPTIMIZED', 'ROUND_ROBIN'] as const;
+
+/** The creative rotation that rotates a campaign's creatives evenly (campaign-service#963). */
+export const LINKEDIN_EVEN_CREATIVE_ROTATION = 'ROUND_ROBIN';
+
+/** The field a LinkedIn creative rotation refusal names (campaign-service#963). */
+export const LINKEDIN_CREATIVE_SELECTION_FIELD = 'linkedInConfig.creativeSelection';
+
 /** The fields a LinkedIn lead gen refusal names (campaign-service#664). */
 export const LINKEDIN_LEAD_GEN_FORM_FIELD = 'linkedInConfig.leadGenForm';
 export const LINKEDIN_LEAD_GEN_CALL_TO_ACTION_FIELD = 'linkedInConfig.leadGenCallToAction';

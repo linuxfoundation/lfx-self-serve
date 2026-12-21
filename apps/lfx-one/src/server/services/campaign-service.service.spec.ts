@@ -5208,6 +5208,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       linkedInTrafficManualBidEnabled: false,
       linkedInEngagementEnabled: false,
       linkedInLocationFacetEnabled: false,
+      linkedInCreativeRotationEnabled: false,
       linkedInScheduleUpdateEnabled: false,
       redditScheduleUpdateEnabled: false,
       googleScheduleUpdateEnabled: false,
@@ -6194,6 +6195,23 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     }
   });
 
+  /** LinkedIn creative rotation (campaign-service#963): the create cutover and its own flag, like the delivery options above. */
+  it.each([
+    [{ cutover: true, rotation: true }, true],
+    [{ cutover: true, rotation: false }, false],
+    [{ cutover: false, rotation: true }, false],
+  ])('reports LinkedIn creative rotation (%o) as %s', async (flags, expected) => {
+    isServerFeatureEnabled.mockImplementation((flag: unknown) =>
+      flag === ServerFeatureFlag.CampaignServiceLinkedInCreativeRotation ? flags.rotation : flags.cutover
+    );
+    proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+    try {
+      expect((await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1')).linkedInCreativeRotationEnabled).toBe(expected);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
   /** LinkedIn traffic with a manual bid (campaign-service#676): the create cutover and its own flag. */
   it.each([
     [{ cutover: true, flag: true }, true],
@@ -6373,6 +6391,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       linkedInTrafficManualBidEnabled: false,
       linkedInEngagementEnabled: false,
       linkedInLocationFacetEnabled: false,
+      linkedInCreativeRotationEnabled: false,
       linkedInScheduleUpdateEnabled: false,
       redditScheduleUpdateEnabled: false,
       googleScheduleUpdateEnabled: false,

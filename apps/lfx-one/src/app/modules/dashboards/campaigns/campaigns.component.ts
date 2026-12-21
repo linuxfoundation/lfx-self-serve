@@ -1299,6 +1299,8 @@ export class CampaignsComponent {
   protected readonly briefCampaignsLinkedInEngagementEnabled = signal<boolean | null>(null);
   /** Whether the LinkedIn section offers permanent-location targeting (`CampaignListResult.linkedInLocationFacetEnabled`, campaign-service#837). */
   protected readonly briefCampaignsLinkedInLocationFacetEnabled = signal<boolean | null>(null);
+  /** Whether the LinkedIn section offers the creative rotation (`CampaignListResult.linkedInCreativeRotationEnabled`, campaign-service#963). */
+  protected readonly briefCampaignsLinkedInCreativeRotationEnabled = signal<boolean | null>(null);
   /** Whether the Microsoft section offers an image upload — `CampaignListResult.microsoftAssetUploadEnabled`, read and cleared like the capabilities above. */
   protected readonly briefCampaignsMicrosoftAssetUploadEnabled = signal<boolean | null>(null);
   /** Whether the create flow offers the Bidding control (#3299) — `CampaignListResult.biddingEnabled`, read and cleared like the capabilities above. */
@@ -4082,6 +4084,7 @@ export class CampaignsComponent {
         this.briefCampaignsLinkedInTrafficManualBidEnabled.set(null);
         this.briefCampaignsLinkedInEngagementEnabled.set(null);
         this.briefCampaignsLinkedInLocationFacetEnabled.set(null);
+        this.briefCampaignsLinkedInCreativeRotationEnabled.set(null);
         this.briefCampaignsMicrosoftAssetUploadEnabled.set(null);
         this.briefCampaignsBiddingEnabled.set(null);
         this.briefCampaignsMicrosoftScheduleEnabled.set(null);
@@ -7483,6 +7486,7 @@ export class CampaignsComponent {
           this.briefCampaignsLinkedInTrafficManualBidEnabled.set(result.linkedInTrafficManualBidEnabled);
           this.briefCampaignsLinkedInEngagementEnabled.set(result.linkedInEngagementEnabled);
           this.briefCampaignsLinkedInLocationFacetEnabled.set(result.linkedInLocationFacetEnabled);
+          this.briefCampaignsLinkedInCreativeRotationEnabled.set(result.linkedInCreativeRotationEnabled ?? null);
           this.briefCampaignsMicrosoftAssetUploadEnabled.set(result.microsoftAssetUploadEnabled);
           this.briefCampaignsBiddingEnabled.set(result.biddingEnabled);
           this.briefCampaignsMicrosoftScheduleEnabled.set(result.microsoftScheduleEnabled);
@@ -7600,6 +7604,7 @@ export class CampaignsComponent {
           this.briefCampaignsLinkedInTrafficManualBidEnabled.set(null);
           this.briefCampaignsLinkedInEngagementEnabled.set(null);
           this.briefCampaignsLinkedInLocationFacetEnabled.set(null);
+          this.briefCampaignsLinkedInCreativeRotationEnabled.set(null);
           this.briefCampaignsMicrosoftAssetUploadEnabled.set(null);
           this.briefCampaignsBiddingEnabled.set(null);
           this.briefCampaignsMicrosoftScheduleEnabled.set(null);
@@ -7762,6 +7767,7 @@ export class CampaignsComponent {
       this.briefCampaignsLinkedInTrafficManualBidEnabled.set(null);
       this.briefCampaignsLinkedInEngagementEnabled.set(null);
       this.briefCampaignsLinkedInLocationFacetEnabled.set(null);
+      this.briefCampaignsLinkedInCreativeRotationEnabled.set(null);
       this.briefCampaignsMicrosoftAssetUploadEnabled.set(null);
       this.briefCampaignsBiddingEnabled.set(null);
       this.briefCampaignsMicrosoftScheduleEnabled.set(null);
@@ -7894,6 +7900,7 @@ export class CampaignsComponent {
             this.briefCampaignsLinkedInTrafficManualBidEnabled.set(result.linkedInTrafficManualBidEnabled);
             this.briefCampaignsLinkedInEngagementEnabled.set(result.linkedInEngagementEnabled);
             this.briefCampaignsLinkedInLocationFacetEnabled.set(result.linkedInLocationFacetEnabled);
+            this.briefCampaignsLinkedInCreativeRotationEnabled.set(result.linkedInCreativeRotationEnabled ?? null);
             this.briefCampaignsMicrosoftAssetUploadEnabled.set(result.microsoftAssetUploadEnabled);
             this.briefCampaignsBiddingEnabled.set(result.biddingEnabled);
             this.briefCampaignsMicrosoftScheduleEnabled.set(result.microsoftScheduleEnabled);
@@ -8009,6 +8016,7 @@ export class CampaignsComponent {
             this.briefCampaignsLinkedInTrafficManualBidEnabled.set(null);
             this.briefCampaignsLinkedInEngagementEnabled.set(null);
             this.briefCampaignsLinkedInLocationFacetEnabled.set(null);
+            this.briefCampaignsLinkedInCreativeRotationEnabled.set(null);
             this.briefCampaignsMicrosoftAssetUploadEnabled.set(null);
             this.briefCampaignsBiddingEnabled.set(null);
             this.briefCampaignsMicrosoftScheduleEnabled.set(null);

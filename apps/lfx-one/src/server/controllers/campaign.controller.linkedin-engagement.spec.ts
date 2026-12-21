@@ -9,9 +9,10 @@ import type { LinkedInRuntimeConfig } from '@lfx-one/shared/interfaces';
 import { ServiceValidationError } from '../errors';
 import { ServerFeatureFlag } from '../helpers/server-feature-flag.helper';
 
-// LinkedIn Engagement and the location facet (linuxfoundation/lfx-v2-campaign-service#836, #837): wiring only. The rules
-// are table rows in `campaign-linkedin-engagement.utils.spec.ts` and `campaign-linkedin-location-facet.utils.spec.ts`;
-// here, that the create route forwards what passes unchanged and refuses the rest before anything is created.
+// LinkedIn Engagement, the location facet and the creative rotation (linuxfoundation/lfx-v2-campaign-service#836, #837,
+// #963): wiring only. The rules are table rows in `campaign-linkedin-engagement.utils.spec.ts`,
+// `campaign-linkedin-location-facet.utils.spec.ts` and `campaign-linkedin-creative-rotation.utils.spec.ts`; here, that
+// the create route forwards what passes unchanged and refuses the rest before anything is created.
 const { createCampaigns, loadBrief, loadBriefById, legacyCreate, isServerFeatureEnabled, logger, linkedInConfig } = vi.hoisted(() => ({
   createCampaigns: vi.fn(),
   loadBrief: vi.fn(),
@@ -141,5 +142,21 @@ describe('CampaignController LinkedIn Engagement and location facet (#836, #837)
       expect(legacyCreate).not.toHaveBeenCalled();
       expect(refusal(next).field).toBe(`linkedInConfig.${Object.keys(body)[0]}`);
     }
+  });
+
+  // The creative rotation (campaign-service#963): its own flag, beside the cutover. Rules in
+  // `campaign-linkedin-creative-rotation.utils.spec.ts`.
+  it('forwards the creative rotation unchanged, and refuses it while its flag is off, before anything is created', async () => {
+    const first = await create({ targetingProfile: 'cloud-native', creativeSelection: 'ROUND_ROBIN' });
+    expect(first.next).not.toHaveBeenCalled();
+    expect(sentLinkedInConfig()).toMatchObject({ creativeSelection: 'ROUND_ROBIN' });
+
+    vi.clearAllMocks();
+    isServerFeatureEnabled.mockImplementation((flag) => flag !== ServerFeatureFlag.CampaignServiceLinkedInCreativeRotation);
+    const { next } = await create({ targetingProfile: 'cloud-native', creativeSelection: 'ROUND_ROBIN' });
+
+    expect(createCampaigns).not.toHaveBeenCalled();
+    expect(legacyCreate).not.toHaveBeenCalled();
+    expect(refusal(next).field).toBe('linkedInConfig.creativeSelection');
   });
 });
