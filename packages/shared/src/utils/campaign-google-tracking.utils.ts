@@ -12,10 +12,11 @@ import {
 } from '../constants/campaign-google-tracking.constants';
 import type { GoogleAdsCustomParameter, GoogleAdsTracking, GoogleAdsTrackingDraft } from '../interfaces/campaign.interface';
 
-const WHITESPACE = /\s/;
+/** Whitespace as campaign-service's `unicode.IsSpace` sees it: JS `\s` plus NEL (U+0085). */
+const WHITESPACE = /[\s\u0085]/;
 const CUSTOM_PARAMETER_KEY = new RegExp(`^[A-Za-z0-9]{1,${GOOGLE_CUSTOM_PARAMETER_KEY_MAX_LENGTH}}$`);
 /** Characters a custom parameter value may not hold: whitespace, and `& = ? #`, which would add query keys on substitution. */
-const CUSTOM_PARAMETER_VALUE_FORBIDDEN = /[\s&=?#]/;
+const CUSTOM_PARAMETER_VALUE_FORBIDDEN = /[\s\u0085&=?#]/;
 
 /** Length in characters, as campaign-service counts it (runes, not UTF-16 units). */
 function charCount(value: string): number {

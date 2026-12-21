@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 import { Component, computed, model } from '@angular/core';
-import { EMPTY_GOOGLE_TRACKING_DRAFT } from '@lfx-one/shared/constants/campaign-google-tracking.constants';
+import { EMPTY_GOOGLE_TRACKING_DRAFT } from '@lfx-one/shared/constants';
 import type { GoogleAdsTrackingDraft } from '@lfx-one/shared/interfaces';
-import { googleTrackingInputError } from '@lfx-one/shared/utils/campaign-google-tracking.utils';
+import { googleTrackingInputError } from '@lfx-one/shared/utils';
 import { UiInputComponent } from '@shared/uikit/input/input.component';
 import { UiTextareaComponent } from '@shared/uikit/textarea/textarea.component';
 

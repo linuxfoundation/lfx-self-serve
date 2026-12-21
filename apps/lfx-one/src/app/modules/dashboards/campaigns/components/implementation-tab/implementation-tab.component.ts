@@ -251,6 +251,7 @@ import {
   isCanonicalGoogleAdsResourceId,
   isGoogleAdsServableUrl,
   DEFAULT_META_AUDIENCE_TARGETING,
+  EMPTY_GOOGLE_TRACKING_DRAFT,
 } from '@lfx-one/shared/constants';
 import { CampaignService } from '@services/campaign.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
@@ -954,6 +955,10 @@ import {
   googleSharedNegativeKeywordListsPayload,
   utf8ByteLength,
   googleSearchKeywordGroups,
+  googleTrackingDraftFromStored,
+  googleTrackingFromDraft,
+  googleTrackingHeldMessage,
+  googleTrackingInputError,
 } from '@lfx-one/shared/utils';
 import {
   redditAdGroupBudgetsConflict,
@@ -1004,13 +1009,6 @@ import {
   googleFrequencyCapInputError,
 } from '@lfx-one/shared/utils/campaign-google-frequency-cap.utils';
 import { googleDisplayCopyPolicyProblem } from '@lfx-one/shared/utils/campaign-google-display-copy-policy.utils';
-import { EMPTY_GOOGLE_TRACKING_DRAFT } from '@lfx-one/shared/constants/campaign-google-tracking.constants';
-import {
-  googleTrackingDraftFromStored,
-  googleTrackingFromDraft,
-  googleTrackingHeldMessage,
-  googleTrackingInputError,
-} from '@lfx-one/shared/utils/campaign-google-tracking.utils';
 
 import { CampaignAbandonControlComponent } from '../campaign-abandon-control/campaign-abandon-control.component';
 import { CampaignAdStrengthPanelComponent } from '../campaign-ad-strength-panel/campaign-ad-strength-panel.component';

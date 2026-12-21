@@ -21,14 +21,14 @@ describe('CampaignGoogleTrackingComponent', () => {
   });
 
   it('takes each input into the model and shows why a value is refused', () => {
-    const c = fixture.componentInstance as unknown as { onChange: (field: string, value: string) => void };
-    c.onChange('finalUrlSuffix', 'ref=lfx');
-    c.onChange('customParameters', 'src=kubecon');
+    const onChange = (field: string, value: string): void => fixture.componentInstance['onChange'](field as 'finalUrlSuffix', value);
+    onChange('finalUrlSuffix', 'ref=lfx');
+    onChange('customParameters', 'src=kubecon');
     fixture.detectChanges();
     expect(model).toEqual({ trackingUrlTemplate: '', finalUrlSuffix: 'ref=lfx', customParameters: 'src=kubecon' });
     expect(fixture.nativeElement.querySelector('[data-testid="google-tracking-error"]')).toBeNull();
 
-    c.onChange('finalUrlSuffix', 'utm_source=x');
+    onChange('finalUrlSuffix', 'utm_source=x');
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[data-testid="google-tracking-error"]')?.textContent).toContain('must not set utm_source');
   });

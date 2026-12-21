@@ -309,6 +309,7 @@ export * from './campaign-google-monitor-window.utils';
 export * from './campaign-google-channel-geo.utils';
 export * from './campaign-google-geo-labels.utils';
 export * from './campaign-google-geo-target-type.utils';
+export * from './campaign-google-tracking.utils';
 export * from './campaign-hubspot-event-match.utils';
 export * from './campaign-hubspot-utm.utils';
 export * from './campaign-ad-copy.utils';
