@@ -893,12 +893,16 @@ describe('ProjectGitlabGroupsComponent (#6712)', () => {
       const { fixture, table } = await render([pagedGroup('large-group', 25)]);
       (table('large-group')?.querySelector('.p-paginator-next') as HTMLButtonElement).click();
       fixture.detectChanges();
+      const confirmationService = fixture.debugElement.injector.get(ConfirmationService);
+      const componentConfirm = vi.spyOn(confirmationService, 'confirm').mockReturnValue(confirmationService);
 
       const toggle = fixture.debugElement
         .queryAll(By.directive(ToggleComponent))
         .find((element) => (element.componentInstance as ToggleComponent).dataTest() === 'project-gitlab-repo-enforce-large-group-22');
       (toggle?.componentInstance as ToggleComponent).checkedChange.emit(true);
-      (confirm.mock.calls.at(-1)?.[0] as Confirmation).accept?.();
+
+      expect(componentConfirm).toHaveBeenCalledTimes(1);
+      (componentConfirm.mock.calls[0][0] as Confirmation).accept?.();
 
       expect(setGitlabRepositoriesEnforced).toHaveBeenCalledWith(PROJECT_UID, CLA_GROUP_ID, { gitlabIds: ['22'], enforced: true });
     });
