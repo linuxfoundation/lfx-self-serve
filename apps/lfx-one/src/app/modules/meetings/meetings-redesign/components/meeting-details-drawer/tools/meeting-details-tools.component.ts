@@ -19,7 +19,6 @@ import {
   hasMeetingHomeRowEnded,
   hasPastMeetingCounts,
   isHostKeyVisible,
-  isMeetingInviteResponsesEnabled,
   isPastMeetingCalendarRow,
 } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
@@ -104,13 +103,13 @@ export class MeetingDetailsToolsComponent {
 
   protected readonly ended: Signal<boolean> = computed(() => this.context.state() === 'ended');
   /**
-   * Organizers always; guests read-only when the meeting shares its guest list and takes RSVPs.
-   * @description Invitees who cannot see the guest list get only the invited total, as on the meeting page, once it is known and above 0 (#7197).
+   * Organizers and guest-list viewers; invitees who cannot see the guest list get only the invited total (#7197).
+   * @description Guest-list viewers see it read-only, with or without RSVPs (#7473). The non-viewer total shows once it is known and above 0, as on the meeting page.
    */
   protected readonly showRsvp: Signal<boolean> = computed(() => {
     if (this.ended()) return false;
     if (this.context.organizer()) return true;
-    if (this.context.canViewGuests()) return isMeetingInviteResponsesEnabled(this.context.meeting());
+    if (this.context.canViewGuests()) return true;
     return this.context.invited() && (this.context.meeting().registrant_count ?? 0) > 0;
   });
   /** While Join shows and before the scheduled end; the BFF sends the key only to organizers and meeting hosts, inside its own window. */

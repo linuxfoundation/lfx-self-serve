@@ -67,6 +67,7 @@ describe('MeetingDetailsToolsComponent', () => {
   let pastMeetingId: WritableSignal<string | null>;
   let tab: WritableSignal<string>;
   let canViewGuests: WritableSignal<boolean>;
+  let guestCount: WritableSignal<number | null>;
   let confirmed: WritableSignal<MeetingRsvp[]>;
   let meetingService: Record<string, ReturnType<typeof vi.fn>>;
   let removedIds: WritableSignal<Set<string>>;
@@ -118,6 +119,7 @@ describe('MeetingDetailsToolsComponent', () => {
     signedIn = signal(true);
     pastMeetingId = signal<string | null>(null);
     canViewGuests = signal(true);
+    guestCount = signal<number | null>(null);
     tab = signal('agenda');
     confirmed = signal<MeetingRsvp[]>([]);
     removedIds = signal(new Set<string>());
@@ -175,6 +177,7 @@ describe('MeetingDetailsToolsComponent', () => {
       rowPastMeetingId: 'synthetic-meeting-1762362000000',
       tab,
       guestsRequested: signal(true),
+      guestCount,
       canViewGuests,
       participantsVersion,
       refreshParticipants,
@@ -341,13 +344,21 @@ describe('MeetingDetailsToolsComponent', () => {
       expect(find('meeting-details-invite')).toBeNull();
     });
 
-    it('shows no counts without RSVPs, only Invite people', async () => {
-      meetingService['getMeetingRegistrants'].mockReturnValue(of([registrant('reg-a', null), registrant('reg-b', null)]));
-      await render({ organizer: true, is_invite_responses_enabled: false });
+    // #7473: the Guests tab's count, not a second roster read, and never a lone divider.
+    it('shows the invited total and Invite people without RSVPs, reading no roster', async () => {
+      guestCount.set(2);
+      await render({ organizer: true, is_invite_responses_enabled: false, registrant_count: 5 });
 
+      const summary = find('meeting-details-guests-summary');
+      expect(summary?.textContent).toContain('2 invited');
+      expect(summary?.previousElementSibling?.classList).toContain('h-px');
       expect(find('meeting-details-rsvp')).toBeNull();
       expect(find('meeting-details-invite')).not.toBeNull();
-      expect(fixture.nativeElement.textContent).not.toMatch(/\d+ invited/);
+      expect(meetingService['getMeetingRegistrants']).not.toHaveBeenCalled();
+      expect(meetingService['getMyMeetingRegistrants']).not.toHaveBeenCalled();
+
+      await click('meeting-details-guests-summary');
+      expect(tab()).toBe('guests');
     });
   });
 
@@ -481,12 +492,58 @@ describe('MeetingDetailsToolsComponent', () => {
       expect(meetingService['getMyMeetingRegistrants']).not.toHaveBeenCalled();
     });
 
-    it('hides the counts when the meeting takes no RSVPs', async () => {
-      await renderGuest({ show_meeting_attendees: true, is_invite_responses_enabled: false });
+    // #7473: guest-list viewers of a meeting without RSVPs keep the invited total, which opens Guests.
+    describe('when the meeting takes no RSVPs', () => {
+      const NO_RSVPS: Partial<Meeting> = { show_meeting_attendees: true, is_invite_responses_enabled: false };
 
-      expect(find('meeting-details-rsvp')).toBeNull();
-      expect(find('meeting-details-invite')).toBeNull();
-      expect(meetingService['getMyMeetingRegistrants']).not.toHaveBeenCalled();
+      it('shows the total as a control before the guest list is opened, and reads no guests', async () => {
+        (TestBed.inject(MeetingDetailsContext).guestsRequested as WritableSignal<boolean>).set(false);
+        await renderGuest({ ...NO_RSVPS, registrant_count: 5 });
+
+        const summary = find('meeting-details-guests-summary');
+        expect(summary?.textContent).toContain('5 invited');
+        expect(summary?.querySelector('button')?.disabled).toBe(false);
+        await click('meeting-details-guests-summary');
+        expect(tab()).toBe('guests');
+        expect(meetingService['getMyMeetingRegistrants']).not.toHaveBeenCalled();
+      });
+
+      it('keeps the Guests tab’s count after the list opens, and opens Guests', async () => {
+        guestCount.set(6);
+        await renderGuest({ ...NO_RSVPS, registrant_count: 5 });
+
+        const summary = find('meeting-details-guests-summary');
+        expect(summary?.textContent).toContain('6 invited');
+        expect(summary?.previousElementSibling?.classList).toContain('h-px');
+        expect(find('meeting-details-rsvp')).toBeNull();
+        expect(find('meeting-details-rsvp-loading')).toBeNull();
+        expect(find('meeting-details-invite')).toBeNull();
+        expect(meetingService['getMyMeetingRegistrants']).not.toHaveBeenCalled();
+
+        await click('meeting-details-guests-summary');
+        expect(tab()).toBe('guests');
+      });
+
+      it('falls back to the server total while the Guests tab has no count', async () => {
+        await renderGuest({ ...NO_RSVPS, registrant_count: 5 });
+        expect(text('meeting-details-guests-summary')).toContain('5 invited');
+
+        guestCount.set(7);
+        await settle();
+        expect(text('meeting-details-guests-summary')).toContain('7 invited');
+      });
+
+      it('shows no total and no lone divider while the total is unknown or 0', async () => {
+        await renderGuest(NO_RSVPS);
+        expect(find('meeting-details-guests-summary')).toBeNull();
+        expect(fixture.nativeElement.querySelector('[aria-hidden="true"].h-px')).toBeNull();
+
+        fixture.destroy();
+        guestCount.set(0);
+        await renderGuest({ ...NO_RSVPS, registrant_count: 5 });
+        expect(find('meeting-details-guests-summary')).toBeNull();
+        expect(fixture.nativeElement.querySelector('[aria-hidden="true"].h-px')).toBeNull();
+      });
     });
   });
 

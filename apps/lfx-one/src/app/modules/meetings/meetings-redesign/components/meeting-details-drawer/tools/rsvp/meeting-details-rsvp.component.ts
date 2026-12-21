@@ -47,6 +47,14 @@ export class MeetingDetailsRsvpComponent {
   protected readonly rsvpAttendance: Signal<MeetingHomeAttendance | null> = computed(() =>
     this.roster() && this.responsesOn() ? getMeetingRsvpAttendance(countMeetingRsvpSummary(this.rows())) : null
   );
+  /** After Guests opens, the count the tab shows, else the server total, as the tab badge and join page count (#7473). */
+  protected readonly openedTotal: Signal<number | null> = computed(() => this.context.guestCount() ?? this.context.meeting().registrant_count ?? null);
+  /** The divider above the card's content, never left alone when nothing follows it. */
+  protected readonly showDivider: Signal<boolean> = computed(() => {
+    if (this.context.organizer() || !this.context.guestsRequested()) return true;
+    if (!this.responsesOn()) return (this.openedTotal() ?? 0) > 0;
+    return this.roster() === undefined || !!this.rsvpAttendance();
+  });
 
   protected invitePeople(): void {
     // As Edit Meeting at its Guests step: the drawer stays open under the scope question and closes once the editor opens.
@@ -73,7 +81,8 @@ export class MeetingDetailsRsvpComponent {
     const roster$ = toObservable(key).pipe(
       distinctUntilChanged((a, b) => JSON.stringify(a) === JSON.stringify(b)),
       switchMap((params) => {
-        if (!params.requested || !params.allowed) return of(null);
+        // The roster feeds only the RSVP breakdown; without RSVPs the Guests tab loads the list itself and the card reads its count (#7473).
+        if (!params.requested || !params.allowed || !params.responsesOn) return of(null);
         return (
           // Guests read the roster the Guests tab reads; the BFF shares it only when the meeting does.
           (
