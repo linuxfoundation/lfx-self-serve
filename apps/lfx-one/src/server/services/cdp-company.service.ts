@@ -7,6 +7,7 @@ import {
   CDP_COMPANY_PAGE_SECTIONS,
   NATS_CONFIG,
   ORG_ACCOUNT_ID_PATTERN,
+  ORG_PROFILE_ACCOUNT_FIELD_STATES_UNAVAILABLE,
   VALKEY_CACHE,
 } from '@lfx-one/shared/constants';
 import { orgUrlSegment } from '@lfx-one/shared/utils';
@@ -23,10 +24,9 @@ import type {
   CdpCompanyProfileRow,
   CdpCompanyRedirectRow,
   CdpCompanyResponse,
-  CdpCompanySectionPayload,
-  CdpDataSectionKey,
   CdpCompanyServiceResult,
   CdpOverviewCompany,
+  OrgCanonicalRecord,
   QueryServiceResponse,
 } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
@@ -42,8 +42,8 @@ import { SnowflakeService } from './snowflake.service';
 import { buildCdpCompanyCacheKey, buildCdpProjectUidCacheKey, valkeyService } from './valkey.service';
 
 /**
- * CDP company pages and sections. Every method runs behind
- * `requireCdpAudience`, so each cache entry here is read and filled only for a caller in the audience.
+ * CDP company pages. Every method runs behind `requireCdpAudience` (or the CDP key resolver that runs the same
+ * audience check), so each cache entry here is read and filled only for a caller in the audience.
  *
  * The cache holds unfiltered warehouse rows per CDP id (`cdp-company:v1:<id>:<section>`), shared across callers;
  * the per-caller `project#viewer` filter on the top project runs after the cache and is never stored.
@@ -85,7 +85,7 @@ export class CdpCompanyService {
         lastActiveMonth: profile.lastActiveMonth,
         creditEligible: profile.creditEligible,
       },
-      // A low-activity page serves no section (`getSection` answers 404 for each), so it lists none.
+      // A low-activity page serves none of its pages, so it lists no sections.
       sections: state === 'ok' ? CDP_COMPANY_PAGE_SECTIONS : [],
     };
     return { ok: true, value: page, outcome: state === 'ok' ? 'ok' : 'low_activity' };
@@ -93,8 +93,8 @@ export class CdpCompanyService {
 
   /**
    * The company an Overview read is for, behind the audience check: a listed company (page state `ok`), else the
-   * refusal a section read would get (404 for a low-activity, redirected or unknown id; 503 when the page could not
-   * be read, a profile table not built yet included).
+   * refusal a page read would get (404 for a low-activity, redirected or unknown id; 503 when the page could not be
+   * read, a profile table not built yet included).
    */
   public async getOverviewCompany(req: Request, cdpId: string): Promise<CdpCompanyServiceResult<CdpOverviewCompany>> {
     let entry: CdpCompanyProfileCacheEntry;
@@ -110,25 +110,51 @@ export class CdpCompanyService {
   }
 
   /**
-   * `GET /api/companies/:cdpId/sections/:section`. A page that is not `ok` (low activity, redirect, unknown) answers
-   * 404 for every section.
+   * The shared Company Profile record for a CDP company, behind the audience check: a listed company (page state `ok`),
+   * its top project only when the caller passes `project#viewer`, else the same refusal a page read gets. Account-held
+   * fields are unavailable, never measured empty or zero.
    */
-  public async getSection(req: Request, cdpId: string, section: CdpDataSectionKey): Promise<CdpCompanyServiceResult<CdpCompanySectionPayload>> {
+  public async getProfile(req: Request, cdpId: string): Promise<CdpCompanyServiceResult<OrgCanonicalRecord>> {
     let entry: CdpCompanyProfileCacheEntry;
     try {
       entry = await this.resolve(req, cdpId);
     } catch (error) {
-      return this.couldNotLoad(req, 'get_cdp_company_section', error);
+      return this.couldNotLoad(req, 'get_cdp_company_profile', error);
     }
     if (entry.kind !== 'profile' || pageState(entry.profile) !== 'ok') {
       return notFound();
     }
-
-    try {
-      return await this.readSection(req, cdpId, entry.profile, section);
-    } catch (error) {
-      return this.couldNotLoad(req, 'get_cdp_company_section', error);
-    }
+    const topProjectName = await this.readableTopProjectName(req, entry.profile);
+    const lastActiveMonth = entry.profile.lastActiveMonth;
+    return {
+      ok: true,
+      outcome: 'ok',
+      value: {
+        uid: cdpId,
+        accountId: cdpId,
+        name: entry.profile.name,
+        description: null,
+        website: null,
+        primaryDomain: null,
+        logoUrl: entry.profile.logoUrl ?? null,
+        industry: null,
+        sector: null,
+        numberOfEmployees: null,
+        crunchBaseUrl: null,
+        updatedAt: null,
+        parentUid: null,
+        slug: null,
+        isMember: false,
+        companyKind: 'cdp',
+        fieldStates: ORG_PROFILE_ACCOUNT_FIELD_STATES_UNAVAILABLE,
+        cdpFacts: {
+          topProjectName: topProjectName ?? null,
+          topProjectState: topProjectName ? 'measured' : 'unavailable',
+          lastActiveMonth,
+          lastActiveState: lastActiveMonth ? 'measured' : 'unavailable',
+        },
+      },
+    };
   }
 
   /**
@@ -179,27 +205,6 @@ export class CdpCompanyService {
   /** The slugs the caller can view (unknown slugs dropped). Throws on any lookup failure. */
   public async viewableProjectSlugs(req: Request, slugs: readonly string[]): Promise<Set<string>> {
     return (await this.projectViewAccess(req, slugs)).viewable;
-  }
-
-  private async readSection(
-    req: Request,
-    cdpId: string,
-    profile: CdpCompanyCachedProfile,
-    section: CdpDataSectionKey
-  ): Promise<CdpCompanyServiceResult<CdpCompanySectionPayload>> {
-    switch (section) {
-      case 'profile': {
-        const topProjectName = await this.readableTopProjectName(req, profile);
-        return okSection({
-          name: profile.name,
-          ...(profile.logoUrl ? { logoUrl: profile.logoUrl } : {}),
-          ...(topProjectName ? { topProjectName } : {}),
-          lastActiveMonth: profile.lastActiveMonth,
-        });
-      }
-      default:
-        return notFound();
-    }
   }
 
   /**
@@ -370,10 +375,6 @@ function toCachedProfile(row: CdpCompanyProfileRow): CdpCompanyCachedProfile {
     hasActivity730d: row.HAS_ACTIVITY_730D === true,
     creditEligible: row.IS_CREDIT_ELIGIBLE === true || row.IS_CREDIT_ELIGIBLE === 'true',
   };
-}
-
-function okSection(value: CdpCompanySectionPayload): CdpCompanyServiceResult<CdpCompanySectionPayload> {
-  return { ok: true, value, outcome: 'ok' };
 }
 
 function notFound<T>(): CdpCompanyServiceResult<T> {

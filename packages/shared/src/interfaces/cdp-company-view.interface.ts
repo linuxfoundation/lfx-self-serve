@@ -3,7 +3,7 @@
 
 // Company Lens — CDP companies (lfx-self-serve#2092): what the browser renders for a CDP company page.
 
-import type { CdpCompanyPage, CdpCompanySectionPayloads, CdpDataSectionKey, CdpSectionKey } from './cdp-company.interface';
+import type { CdpCompanyPage, CdpSectionKey } from './cdp-company.interface';
 
 /**
  * What the company shell renders for `/company/{CDP id}`.
@@ -18,15 +18,6 @@ export type CdpCompanyShellState = 'loading' | 'no-company' | 'could-not-verify'
 export interface CdpCompanyShellView {
   state: CdpCompanyShellState;
   page: CdpCompanyPage | null;
-}
-
-/** What one CDP section page renders. */
-export type CdpCompanySectionViewState = 'loading' | 'ready' | 'off-by-design' | 'could-not-verify' | 'could-not-load';
-
-/** One CDP section read as a page renders it: the payload only when `ready`. */
-export interface CdpCompanySectionResult<K extends CdpDataSectionKey> {
-  state: CdpCompanySectionViewState;
-  data: CdpCompanySectionPayloads[K] | null;
 }
 
 /** The CDP company on screen, shared with the Company Lens navigation. Never written to cookies or the role-grants cache. */

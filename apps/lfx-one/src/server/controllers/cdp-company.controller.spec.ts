@@ -3,7 +3,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { search, getPage, getSection } = vi.hoisted(() => ({ search: vi.fn(), getPage: vi.fn(), getSection: vi.fn() }));
+const { search, getPage } = vi.hoisted(() => ({ search: vi.fn(), getPage: vi.fn() }));
 
 vi.mock('../services/cdp-company-search.service', () => ({
   CdpCompanySearchService: class {
@@ -13,7 +13,6 @@ vi.mock('../services/cdp-company-search.service', () => ({
 vi.mock('../services/cdp-company.service', () => ({
   CdpCompanyService: class {
     public getPage = getPage;
-    public getSection = getSection;
   },
 }));
 vi.mock('../services/logger.service', () => ({
@@ -30,7 +29,7 @@ const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 const next = vi.fn() as unknown as NextFunction;
 
 function makeReq(extra: Partial<Request> = {}): Request {
-  return { query: { name: 'acme' }, params: { cdpId: CDP_ID, section: 'profile' }, ...extra } as unknown as Request;
+  return { query: { name: 'acme' }, params: { cdpId: CDP_ID }, ...extra } as unknown as Request;
 }
 
 function makeRes(): Response {
@@ -49,7 +48,6 @@ describe('CdpCompanyController reads for the audience the gate admitted, with no
     vi.clearAllMocks();
     search.mockResolvedValue({ items: [] });
     getPage.mockResolvedValue({ ok: true, value: {}, outcome: 'ok' });
-    getSection.mockResolvedValue({ ok: true, value: {}, outcome: 'ok' });
   });
 
   it('search: the term alone reaches the service', async () => {
@@ -58,19 +56,9 @@ describe('CdpCompanyController reads for the audience the gate admitted, with no
     expect(search).toHaveBeenCalledWith(expect.anything(), 'acme');
   });
 
-  it('page and section: the id alone reaches the service', async () => {
+  it('page: the id alone reaches the service', async () => {
     await controller.getCompany(makeReq(), makeRes(), next);
-    await controller.getSection(makeReq(), makeRes(), next);
 
     expect(getPage).toHaveBeenCalledWith(expect.anything(), CDP_ID);
-    expect(getSection).toHaveBeenCalledWith(expect.anything(), CDP_ID, 'profile');
-  });
-
-  it.each(['overview', 'projects', 'people', 'contributions'])('section: %s is not a data section and answers 404', async (section) => {
-    const res = makeRes();
-    await controller.getSection(makeReq({ params: { cdpId: CDP_ID, section } as never }), res, next);
-
-    expect(getSection).not.toHaveBeenCalled();
-    expect(res.status).toHaveBeenCalledWith(404);
   });
 });

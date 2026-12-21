@@ -10,6 +10,7 @@ import { CdpGroupsController } from '../controllers/cdp-groups.controller';
 import { CdpMeetingsController } from '../controllers/cdp-meetings.controller';
 import { CdpOverviewController } from '../controllers/cdp-overview.controller';
 import { CdpPeopleController } from '../controllers/cdp-people.controller';
+import { CdpProfileController } from '../controllers/cdp-profile.controller';
 import { CdpProjectsController } from '../controllers/cdp-projects.controller';
 import { CdpTrainingController } from '../controllers/cdp-training.controller';
 import { OrgIdentityController } from '../controllers/org-identity.controller';
@@ -41,6 +42,7 @@ import {
   cdpMeetingsSpendByOrgUidParam,
   cdpOverviewByOrgUidParam,
   cdpPeopleByOrgUidParam,
+  cdpProfileByUidParam,
   cdpProjectsByOrgUidParam,
   cdpTrainingByOrgUidParam,
   cdpTrainingStatsByOrgUidParam,
@@ -108,6 +110,7 @@ function buildOrgsRouter(): Router {
   const orgLensProjectDetailController = new OrgLensProjectDetailController();
   const orgIdentityController = new OrgIdentityController();
   const cdpOverviewController = new CdpOverviewController();
+  const cdpProfileController = new CdpProfileController();
   const cdpProjectsController = new CdpProjectsController();
   const cdpContributionsController = new CdpContributionsController();
   const cdpPeopleController = new CdpPeopleController();
@@ -119,14 +122,26 @@ function buildOrgsRouter(): Router {
   // Spec 020 — org-selector identity & role-grants endpoints.
   router.get('/me/role-grants', (req, res, next) => orgIdentityController.getRoleGrants(req, res, next));
   router.get('/me/roll-up-set', (req, res, next) => orgIdentityController.getRollUpSet(req, res, next));
-  router.get('/uid/:uid', blockEmployeeViewOnOrgRecord, (req, res, next) => orgIdentityController.getCanonicalRecord(req, res, next));
+  // The Company Profile reads accept a CDP id first (LF staff only, never a "view as" session); any other key falls
+  // through to the account routes unchanged. Writes, the logo upload and the `/:id` alias stay account-only.
+  router.get(
+    '/uid/:uid',
+    cdpProfileByUidParam((req, res, next) => cdpProfileController.getProfile(req, res, next)),
+    blockEmployeeViewOnOrgRecord,
+    (req, res, next) => orgIdentityController.getCanonicalRecord(req, res, next)
+  );
   // Spec 050 — Org Lens address-segment resolver (slug or SFID → org the caller can read). Auth-only:
   // per-row FGA is applied upstream by query-service with the caller's context (contracts/
   // bff-org-slug-transport.md §3, DR-002). Do NOT mount `require-auditor.middleware.ts` here — that is
   // the root-scoped, staff-only Formations-queue guard. Declared before `/:orgUid/lens` on purpose.
   router.get('/resolve/:segment', (req, res, next) => orgIdentityController.resolveSegment(req, res, next));
   router.put('/uid/:uid', blockEmployeeViewOnOrgRecord, (req, res, next) => orgIdentityController.updateOrg(req, res, next));
-  router.get('/uid/:uid/addresses', blockEmployeeViewOnOrgRecord, (req, res, next) => orgIdentityController.getOrgAddresses(req, res, next));
+  router.get(
+    '/uid/:uid/addresses',
+    cdpProfileByUidParam((req, res, next) => cdpProfileController.getAddresses(req, res, next)),
+    blockEmployeeViewOnOrgRecord,
+    (req, res, next) => orgIdentityController.getOrgAddresses(req, res, next)
+  );
   // LFXV2-3288 — Org logo upload proxy. Body is the raw image bytes (not multipart), forwarded as-is
   // to member-service's `POST /b2b_orgs/{uid}/logo`.
   //
@@ -146,10 +161,10 @@ function buildOrgsRouter(): Router {
 
   // CDP key resolver (lfx-self-serve#2092), declared before the org-membership gate below: a CDP id in `:orgUid`
   // (a company with no linked account) is answered here from the CDP tables behind the LF-staff check. Any other id
-  // falls through to the gate and the account routes, unchanged. Only these Overview reads, the Projects list, the
-  // People reads, the Code Contributions read and the Events, Training, Meetings and Groups reads below accept a CDP id; Projects search,
-  // project detail, workspaces, key contacts, Company Lens Access, company addresses, the organization scope and every
-  // write stay account-only (the gate refuses a CDP id).
+  // falls through to the gate and the account routes, unchanged. The Company Profile reads above and these Overview
+  // reads, the Projects list, the People reads, the Code Contributions read and the Events, Training, Meetings and
+  // Groups reads accept a CDP id; Projects search, project detail, workspaces, key contacts, Company Lens Access, the
+  // organization scope, writes and the `/:id` alias stay account-only (the gate refuses a CDP id).
   router.get(
     '/:orgUid/lens/foundations-and-projects',
     cdpOverviewByOrgUidParam((req, res, next) => cdpOverviewController.foundationsAndProjects(req, res, next))
@@ -453,7 +468,8 @@ function buildOrgsRouter(): Router {
     orgLensProjectsController.removeProjectFromWorkspace(req, res, next)
   );
 
-  // Must stay last so specific /uid and /:orgUid/lens routes match first.
+  // Must stay last so specific /uid and /:orgUid/lens routes match first. Account-only: a CDP id is refused by the
+  // canonical-record handler's SFID validation (400), never served here.
   router.get('/:id', blockEmployeeViewOnOrgRecord, (req, res, next) => orgIdentityController.getCanonicalRecord(req, res, next));
   return router;
 }

@@ -52,6 +52,17 @@ vi.mock('../services/org-employee-view.service', () => ({
     public resolve = resolveEmployeeView;
   },
 }));
+const resolveCdpAudience = vi.fn();
+const getOverviewCompany = vi.fn();
+const getProfile = vi.fn();
+vi.mock('../helpers/cdp-audience.helper', () => ({ resolveCdpAudience: (...args: unknown[]) => resolveCdpAudience(...args) }));
+vi.mock('../helpers/cdp-company-view-log.helper', () => ({ logCdpCompanyViewOnFinish: vi.fn() }));
+vi.mock('../services/cdp-company.service', () => ({
+  CdpCompanyService: class {
+    public getOverviewCompany = getOverviewCompany;
+    public getProfile = getProfile;
+  },
+}));
 vi.mock('../services/microservice-proxy.service', () => ({
   MicroserviceProxyService: class {
     public proxyRequest = proxyRequest;
@@ -82,6 +93,12 @@ vi.mock('../services/logger.service', () => ({
 }));
 
 const orgsRouter = (await import('./orgs.route')).default;
+
+async function stillProfile(res: Awaited<ReturnType<typeof fetch>>): Promise<void> {
+  const body = (await res.json()) as { companyKind?: unknown; uid?: unknown };
+  expect(body.companyKind).toBe('cdp');
+  expect(body.uid).toBe('3f2504e0-4f89-41d3-9a0c-0305e82c3301');
+}
 
 const GRANTED = '0014100000Te2ovAAB';
 
@@ -172,5 +189,84 @@ describe('orgs router — Profile routes in the all employee view', () => {
 
     expect(res.status).toBe(200);
     expect(resolveEmployeeView).not.toHaveBeenCalled();
+  });
+});
+
+describe('orgs router — CDP Company Profile reads', () => {
+  const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+
+  beforeEach(() => {
+    process.env['LFX_ORG_LENS_EMPLOYEE_VIEW_ENABLED'] = 'true';
+    resolveCdpAudience.mockReset();
+    getOverviewCompany.mockReset();
+    getProfile.mockReset();
+    resolveCdpAudience.mockResolvedValue({ status: 'in' });
+    getOverviewCompany.mockResolvedValue({ ok: true, value: { cdpId: CDP_ID, name: 'CDP Co', creditEligible: true }, outcome: 'ok' });
+    getProfile.mockResolvedValue({
+      ok: true,
+      value: {
+        uid: CDP_ID,
+        accountId: CDP_ID,
+        name: 'CDP Co',
+        companyKind: 'cdp',
+        fieldStates: {
+          description: 'unavailable',
+          website: 'unavailable',
+          primaryDomain: 'unavailable',
+          numberOfEmployees: 'unavailable',
+          industry: 'unavailable',
+          sector: 'unavailable',
+          crunchBaseUrl: 'unavailable',
+          updatedAt: 'unavailable',
+        },
+        cdpFacts: { topProjectName: 'Kubernetes', topProjectState: 'measured', lastActiveMonth: '2026-10', lastActiveState: 'measured' },
+        isMember: false,
+      },
+      outcome: 'ok',
+    });
+  });
+
+  it.each(['', '/addresses'])('answers a CDP id on /uid/:uid%s before the employee-view check', async (suffix) => {
+    const res = await fetch(`${baseUrl}/api/orgs/uid/${CDP_ID}${suffix}`);
+
+    expect(res.status).toBe(200);
+    expect(resolveCdpAudience).toHaveBeenCalled();
+    expect(getOverviewCompany).toHaveBeenCalledWith(expect.anything(), CDP_ID);
+    expect(resolveEmployeeView).not.toHaveBeenCalled();
+    expect(proxyRequest).not.toHaveBeenCalled();
+    if (suffix === '') await stillProfile(res);
+  });
+
+  it('answers a caller outside LF staff a 404, before the employee-view check or any account lookup', async () => {
+    resolveCdpAudience.mockResolvedValue({ status: 'out' });
+
+    const res = await fetch(`${baseUrl}/api/orgs/uid/${CDP_ID}`);
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ code: 'NOT_FOUND' });
+    expect(getOverviewCompany).not.toHaveBeenCalled();
+    expect(getProfile).not.toHaveBeenCalled();
+    expect(resolveEmployeeView).not.toHaveBeenCalled();
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+
+  it('answers an unverifiable CDP audience check with 503, before any profile read', async () => {
+    resolveCdpAudience.mockResolvedValue({ status: 'unverifiable' });
+
+    const res = await fetch(`${baseUrl}/api/orgs/uid/${CDP_ID}`);
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ code: 'ROLE_GRANTS_UNAVAILABLE' });
+    expect(getProfile).not.toHaveBeenCalled();
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+
+  it('keeps the /:id alias account-only: a CDP id answers the controller 400 and reaches no CDP read', async () => {
+    const res = await fetch(`${baseUrl}/api/orgs/${CDP_ID}`);
+
+    expect(res.status).toBe(400);
+    expect(resolveCdpAudience).not.toHaveBeenCalled();
+    expect(getProfile).not.toHaveBeenCalled();
+    expect(proxyRequest).not.toHaveBeenCalled();
   });
 });

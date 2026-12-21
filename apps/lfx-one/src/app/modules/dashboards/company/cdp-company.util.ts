@@ -3,13 +3,7 @@
 
 import { HttpErrorResponse } from '@angular/common/http';
 import { CDP_COMPANY_DEFAULT_SECTION, CDP_COMPANY_ERROR_CODES, CDP_COMPANY_NO_ACCOUNT_PAGES, CDP_COMPANY_SECTION_KEYS } from '@lfx-one/shared/constants';
-import type {
-  CdpCompanyNoAccountPageKey,
-  CdpCompanySectionViewState,
-  CdpCompanyShellState,
-  CdpSectionKey,
-  OrgLensEmptyStateName,
-} from '@lfx-one/shared/interfaces';
+import type { CdpCompanyNoAccountPageKey, CdpCompanyShellState, CdpSectionKey, OrgLensEmptyStateName } from '@lfx-one/shared/interfaces';
 
 const MONTH_PATTERN = /^(\d{4})-(\d{2})$/;
 const MONTH_FORMAT = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -71,17 +65,6 @@ export function classifyCdpPageError(error: unknown): CdpCompanyShellState {
   return 'could-not-load';
 }
 
-/** A failed section read, by the refusal's stated `code`, never by status alone. */
-export function classifyCdpSectionError(error: unknown): CdpCompanySectionViewState {
-  switch (errorCode(error)) {
-    case CDP_COMPANY_ERROR_CODES.SECTION_COULD_NOT_VERIFY:
-    case CDP_COMPANY_ERROR_CODES.ROLE_GRANTS_UNAVAILABLE:
-      return 'could-not-verify';
-    default:
-      return 'could-not-load';
-  }
-}
-
 /** The shared Company Lens empty state a shell state renders; null for `loading` and `ok`. */
 export function cdpCompanyShellEmptyState(state: CdpCompanyShellState, routedSectionOff = false): OrgLensEmptyStateName | null {
   // A routed page (the Overview or Projects) the page does not mark on renders "off by design" in its place.
@@ -102,16 +85,8 @@ export function cdpCompanyShellEmptyState(state: CdpCompanyShellState, routedSec
   }
 }
 
-/** The shared Company Lens empty state a section state renders; null for `loading` and `ready`. */
-export function cdpCompanySectionEmptyState(state: CdpCompanySectionViewState): OrgLensEmptyStateName | null {
-  switch (state) {
-    case 'off-by-design':
-      return 'off-by-design';
-    case 'could-not-verify':
-      return 'section-could-not-verify';
-    case 'could-not-load':
-      return 'section-could-not-load';
-    default:
-      return null;
-  }
+/** The shared Company Lens empty state a failed CDP page or profile read renders, by its refusal `code`. */
+export function cdpReadEmptyState(error: unknown): OrgLensEmptyStateName {
+  if (errorCode(error) === CDP_COMPANY_ERROR_CODES.SECTION_COULD_NOT_VERIFY) return 'section-could-not-verify';
+  return cdpCompanyShellEmptyState(classifyCdpPageError(error)) ?? 'section-could-not-load';
 }

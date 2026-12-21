@@ -331,11 +331,32 @@ export interface OrgResolveResponse {
   fullAccess?: boolean;
 }
 
-/** Canonical org record returned by `GET /api/orgs/:accountId` (member-service snake_case → camelCase). Spec 002: keyed by the org account id (18-char SFID). */
+/** Whether an org-profile field's value was measured or is unavailable for the company (a CDP company's account fields). */
+export type OrgProfileFieldState = 'measured' | 'unavailable';
+
+/** Account-held Company Profile fields whose availability travels with the shared profile record. */
+export type OrgProfileAccountField = 'description' | 'website' | 'primaryDomain' | 'numberOfEmployees' | 'industry' | 'sector' | 'crunchBaseUrl' | 'updatedAt';
+
+/** The two addresses returned by `GET /api/orgs/uid/:uid/addresses`. */
+export type OrgProfileAddressField = 'primaryAddress' | 'billingAddress';
+
+/** Open source facts a CDP Company Profile adds; `companyKind: 'cdp'` only. */
+export interface OrgProfileCdpFacts {
+  topProjectName: string | null;
+  topProjectState: OrgProfileFieldState;
+  /** `YYYY-MM` of the latest counted activity; null when none is on record. */
+  lastActiveMonth: string | null;
+  lastActiveState: OrgProfileFieldState;
+}
+
+/**
+ * Canonical company record returned by `GET /api/orgs/uid/:uid`: an account company's member-service record, or a
+ * CDP company's profile served under the CDP id by the same endpoint (lfx-self-serve#2092, #6619).
+ */
 export interface OrgCanonicalRecord {
-  /** Org account id (18-char SFID); equals `accountId`. */
+  /** Company key: the 18-char SFID for an account company, or the CDP id for a CDP company; equals `accountId`. */
   uid: string;
-  /** Org account id (18-char SFID); equals `uid`. Nullable only for defensive callers. */
+  /** Company key; equals `uid`. Nullable only for defensive callers. */
   accountId: string | null;
   name: string;
   description?: string | null;
@@ -354,6 +375,12 @@ export interface OrgCanonicalRecord {
   /** Lowercase URL-identity slug from member-service; null when the org has none (spec 050). */
   slug?: string | null;
   isMember: boolean;
+  /** `account` for a company account, `cdp` for a CDP company served by the same key. Absent means account. */
+  companyKind?: 'account' | 'cdp';
+  /** State of each account-held profile field; absent means measured (older servers and test fixtures). */
+  fieldStates?: Record<OrgProfileAccountField, OrgProfileFieldState>;
+  /** CDP-only open source facts, present when `companyKind` is `cdp`. */
+  cdpFacts?: OrgProfileCdpFacts;
 }
 
 /** Partial-update payload for `PUT /api/orgs/:accountId` (spec 021/002, account-id keyed). Only changed fields are included. Excludes `name` (locked at UI) and `logoUrl` (deferred). */
@@ -395,10 +422,12 @@ export interface OrgAddress {
   country: string;
 }
 
-/** Response shape for `GET /api/orgs/:accountId/addresses` (spec 023/002, account-id keyed). Snowflake `ORG_LENS_ADDRESSES`; BFF returns 200 with nulls on lookup misses. */
+/** Response shape for `GET /api/orgs/uid/:uid/addresses`: an account company's addresses or a CDP company's unavailable state. */
 export interface OrgAddressesResponse {
   primaryAddress: OrgAddress | null;
   billingAddress: OrgAddress | null;
+  /** State of each address; absent means measured (older servers and test fixtures). */
+  fieldStates?: Record<OrgProfileAddressField, OrgProfileFieldState>;
 }
 
 /** Snowflake row shape returned by `ORG_LENS_ADDRESSES` lookups. */

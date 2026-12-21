@@ -4,13 +4,10 @@
 // Company Lens — CDP companies (lfx-self-serve#2092): the wire shapes of `/api/companies/*`.
 // Counts and labels only: no person-level field.
 
-import { CDP_COMPANY_DATA_SECTION_KEYS, CDP_COMPANY_ERROR_CODES, CDP_COMPANY_SECTION_KEYS } from '../constants/cdp-company.constants';
+import { CDP_COMPANY_ERROR_CODES, CDP_COMPANY_SECTION_KEYS } from '../constants/cdp-company.constants';
 
 /** A CDP company page section. */
 export type CdpSectionKey = (typeof CDP_COMPANY_SECTION_KEYS)[number];
-
-/** A page whose data `GET /api/companies/:cdpId/sections/:section` serves: every CDP page but the Overview. */
-export type CdpDataSectionKey = (typeof CDP_COMPANY_DATA_SECTION_KEYS)[number];
 
 /** Whether the server serves a section for this company. */
 export type CdpSectionState = 'on' | 'off-by-design';
@@ -94,18 +91,3 @@ export type CdpCompanyResponse = CdpCompanyPage | CdpCompanyRedirect;
 export interface CdpCompanyErrorBody {
   code: CdpCompanyErrorCode;
 }
-
-export interface CdpCompanyProfile {
-  name: string;
-  logoUrl?: string;
-  topProjectName?: string;
-  lastActiveMonth: string | null;
-}
-
-/** `GET /api/companies/:cdpId/sections/:section` payload per section. */
-export interface CdpCompanySectionPayloads {
-  profile: CdpCompanyProfile;
-}
-
-/** Any one section payload. */
-export type CdpCompanySectionPayload = CdpCompanySectionPayloads[CdpDataSectionKey];
