@@ -4,7 +4,7 @@ description: How to find a past meeting, read its attendance, watch its recordin
 audience: [all]
 product_area: Meetings
 tags: [meetings, past meetings, attendance, participants, recording, transcript, ai summary, delete recording]
-last_updated: 2026-12-19
+last_updated: 2026-12-21
 intercom_collection: Meetings
 ---
 
@@ -96,7 +96,7 @@ Organizers can delete a past meeting's recording, transcript, or AI summary, for
 2. Select the **⋯** next to it, then **Delete recording**, **Delete AI summary**, or **Delete transcript**. You can also select **Delete** in the summary window, or **Delete transcript** in the transcript window.
 3. Confirm in the window that opens.
 
-Deleting removes it for everyone, and from everywhere else it appears in LFX, such as **Documents**. Afterwards the button stays but is greyed out, and hovering over it shows, for example, "Recording deleted by meeting organizer". A deleted AI summary can't be brought back. A recording or transcript can, for 30 days.
+Deleting removes it for everyone, and from everywhere else it appears in LFX, such as **Documents**. Afterwards the button stays but is greyed out and crossed out, and hovering over it shows, for example, "Recording deleted by meeting organizer". A deleted AI summary can't be brought back. A recording or transcript can, for 30 days.
 
 Only organizers can delete these. Meeting Hosts and guests don't see the delete option.
 
@@ -105,11 +105,11 @@ Only organizers can delete these. Meeting Hosts and guests don't see the delete 
 Zoom keeps a deleted recording or transcript in its trash for 30 days, so an organizer can bring it back during that time.
 
 1. Find the greyed-out button in the meeting's **Meeting Tools**. A deleted recording also shows on the meeting's row and the **Last meeting** card.
-2. Select **Restore recording** or **Restore transcript** below it.
+2. Select the **⋯** next to it, then **Restore recording** or **Restore transcript**. On the meeting's row, **Restore recording** is in the **⋯** menu at the end of the row.
 
 The recording or transcript comes back for everyone. It can take a minute to show up again. Restoring one doesn't restore the other. If Zoom no longer has the file because the 30 days have passed or its trash was emptied, you'll see a message saying it can't be restored. A deleted AI summary can't be restored through LFX.
 
-Only organizers see the restore button.
+Only organizers see the restore option.
 
 ## Related
 
