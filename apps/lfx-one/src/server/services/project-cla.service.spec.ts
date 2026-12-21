@@ -7,17 +7,25 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Request } from 'express';
 
-const { gatewayFetch, isImpersonating, getProjectSfidByUid, isLfStaff, canConnectGitlabGroups, gitlabGroupPermissions, hasGitlabPermission } = vi.hoisted(
-  () => ({
-    gatewayFetch: vi.fn(),
-    isImpersonating: vi.fn(),
-    getProjectSfidByUid: vi.fn(),
-    isLfStaff: vi.fn(),
-    canConnectGitlabGroups: vi.fn(),
-    gitlabGroupPermissions: vi.fn(),
-    hasGitlabPermission: vi.fn(),
-  })
-);
+const {
+  gatewayFetch,
+  isImpersonating,
+  getProjectSfidByUid,
+  isLfStaff,
+  canConnectGitlabGroups,
+  gitlabGroupPermissions,
+  gerritInstancePermissions,
+  hasGitlabPermission,
+} = vi.hoisted(() => ({
+  gatewayFetch: vi.fn(),
+  isImpersonating: vi.fn(),
+  getProjectSfidByUid: vi.fn(),
+  isLfStaff: vi.fn(),
+  canConnectGitlabGroups: vi.fn(),
+  gitlabGroupPermissions: vi.fn(),
+  gerritInstancePermissions: vi.fn(),
+  hasGitlabPermission: vi.fn(),
+}));
 
 vi.mock('../helpers/gateway-fetch.helper', () => ({ gatewayFetch }));
 vi.mock('../helpers/cla-service-url.helper', () => ({ claServiceBaseUrl: () => 'https://gw.example.org/cla-service' }));
@@ -32,6 +40,7 @@ vi.mock('./project-cla-access.service', () => ({
     public isLfStaff = isLfStaff;
     public canConnectGitlabGroups = canConnectGitlabGroups;
     public gitlabGroupPermissions = gitlabGroupPermissions;
+    public gerritInstancePermissions = gerritInstancePermissions;
     public hasGitlabPermission = hasGitlabPermission;
   },
 }));
@@ -39,7 +48,7 @@ vi.mock('./logger.service', () => ({
   logger: { info: vi.fn(), warning: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
-import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_ERROR_MESSAGES, PROJECT_GITLAB_GROUP_COPY } from '@lfx-one/shared/constants';
+import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_ERROR_MESSAGES, PROJECT_GERRIT_INSTANCE_COPY, PROJECT_GITLAB_GROUP_COPY } from '@lfx-one/shared/constants';
 
 import { MicroserviceError } from '../errors';
 import type { EasyClaGroupSummary } from '../types/cla.types';
@@ -89,6 +98,7 @@ describe('ProjectClaService', () => {
     isLfStaff.mockResolvedValue(false);
     canConnectGitlabGroups.mockResolvedValue(true);
     gitlabGroupPermissions.mockResolvedValue({ view: true, create: true });
+    gerritInstancePermissions.mockResolvedValue({ view: true, remove: true });
     hasGitlabPermission.mockResolvedValue(true);
     service = new ProjectClaService();
   });
@@ -1155,6 +1165,171 @@ describe('ProjectClaService', () => {
         await expect(service.addGitlabGroup(req(), PROJECT_SFID, 'synthetic-group')).rejects.toMatchObject({
           statusCode: 504,
           code: PROJECT_CLA_ERROR_CODES.unavailable,
+        });
+      });
+    });
+  });
+
+  describe('Gerrit instances (#7435)', () => {
+    const GERRIT_ID = '00000000-0000-4000-8000-0000000000e1';
+    const GERRITS_URL = `https://gw.example.org/cla-service/v4/cla-group/${CLA_GROUP_ID}/project/${PROJECT_SFID}/gerrits`;
+    const GERRIT = {
+      gerritId: GERRIT_ID,
+      gerritName: 'Synthetic Gerrit',
+      gerritUrl: 'https://gerrit.example.org',
+      projectSFID: PROJECT_SFID,
+      projectId: CLA_GROUP_ID,
+      'gerrit-repo-list': {
+        repos: [{ name: 'synthetic/core', claEnabled: true, connected: true }, { name: 'synthetic/docs', claEnabled: false }, { name: '' }],
+      },
+    };
+
+    describe('listGerritInstances', () => {
+      it("maps the CLA Group's instances and their repositories, reading with the user's own token", async () => {
+        gatewayFetch.mockResolvedValue({
+          list: [GERRIT, { gerritId: 'other-gerrit', gerritName: 'Other Gerrit', gerritUrl: 'http://gerrit.example.org', projectSFID: 'a0900000000OtherAA' }],
+        });
+
+        const instances = await service.listGerritInstances(req(), PROJECT_SFID, CLA_GROUP_ID);
+
+        expect(gerritInstancePermissions).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID);
+        expect(gatewayFetch).toHaveBeenCalledWith(
+          expect.anything(),
+          GERRITS_URL,
+          expect.objectContaining({ bypassCache: true, redactResponseBodyFromLogs: true, bearerToken: undefined })
+        );
+        expect(instances).toEqual([
+          {
+            gerritId: GERRIT_ID,
+            name: 'Synthetic Gerrit',
+            url: 'https://gerrit.example.org',
+            ownedByProject: true,
+            repositoriesReadable: true,
+            repositories: [
+              { name: 'synthetic/core', claEnabled: true },
+              { name: 'synthetic/docs', claEnabled: false },
+            ],
+          },
+          { gerritId: 'other-gerrit', name: 'Other Gerrit', url: '', ownedByProject: false, repositoriesReadable: false, repositories: [] },
+        ]);
+      });
+
+      it('reads a mistyped name or CLA flag as absent, and skips an instance with no name', async () => {
+        gatewayFetch.mockResolvedValue({
+          list: [
+            { ...GERRIT, 'gerrit-repo-list': { repos: [{ name: 'synthetic/core', claEnabled: 'true' }] } },
+            { gerritId: 'nameless-gerrit', gerritName: 42, projectSFID: PROJECT_SFID },
+            { gerritId: 'blank-gerrit', gerritName: '  ', projectSFID: PROJECT_SFID },
+          ],
+        });
+
+        const instances = await service.listGerritInstances(req(), PROJECT_SFID, CLA_GROUP_ID);
+
+        expect(instances.map((instance) => instance.gerritId)).toEqual([GERRIT_ID]);
+        expect(instances[0].repositories).toEqual([{ name: 'synthetic/core', claEnabled: false }]);
+      });
+
+      it('tells a host EasyCLA could not read apart from a host with no repositories', async () => {
+        gatewayFetch.mockResolvedValue({
+          list: [
+            { ...GERRIT, 'gerrit-repo-list': { repos: [] } },
+            { ...GERRIT, gerritId: 'unread-gerrit', 'gerrit-repo-list': undefined },
+          ],
+        });
+
+        const instances = await service.listGerritInstances(req(), PROJECT_SFID, CLA_GROUP_ID);
+
+        expect(instances.map((instance) => [instance.gerritId, instance.repositoriesReadable, instance.repositories.length])).toEqual([
+          [GERRIT_ID, true, 0],
+          ['unread-gerrit', false, 0],
+        ]);
+      });
+
+      it("reads with the impersonated user's token while impersonating", async () => {
+        isImpersonating.mockReturnValue(true);
+        gatewayFetch.mockResolvedValue({ list: [] });
+
+        await service.listGerritInstances(req(), PROJECT_SFID, CLA_GROUP_ID);
+
+        expect(gatewayFetch).toHaveBeenCalledWith(expect.anything(), GERRITS_URL, expect.objectContaining({ bearerToken: 'v2-token' }));
+      });
+
+      it('treats an omitted list as no instances', async () => {
+        gatewayFetch.mockResolvedValue({});
+
+        await expect(service.listGerritInstances(req(), PROJECT_SFID, CLA_GROUP_ID)).resolves.toEqual([]);
+      });
+
+      it('answers 403, without asking EasyCLA, when ACS does not let the caller view Gerrit instances', async () => {
+        gerritInstancePermissions.mockResolvedValue({ view: false, remove: true });
+
+        await expect(service.listGerritInstances(req(), PROJECT_SFID, CLA_GROUP_ID)).rejects.toMatchObject({
+          statusCode: 403,
+          code: PROJECT_CLA_ERROR_CODES.forbidden,
+        });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      });
+
+      it('answers unavailable, not forbidden, when ACS cannot be read', async () => {
+        gerritInstancePermissions.mockRejectedValue(
+          new MicroserviceError('down', 502, PROJECT_CLA_ERROR_CODES.unavailable, { clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable })
+        );
+
+        await expect(service.listGerritInstances(req(), PROJECT_SFID, CLA_GROUP_ID)).rejects.toMatchObject({
+          statusCode: 502,
+          code: PROJECT_CLA_ERROR_CODES.unavailable,
+        });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      });
+
+      it('answers 502 for a malformed upstream list', async () => {
+        gatewayFetch.mockResolvedValue({ list: [{ gerritName: 'No id' }] });
+
+        await expect(service.listGerritInstances(req(), PROJECT_SFID, CLA_GROUP_ID)).rejects.toMatchObject({
+          statusCode: 502,
+          code: PROJECT_CLA_ERROR_CODES.unavailable,
+        });
+      });
+
+      it("replaces EasyCLA's rejection text with fixed copy", async () => {
+        gatewayFetch.mockRejectedValue(upstreamError(400, JSON.stringify({ Message: 'provided CLA Group and project a0900000000OtherAA are not associated' })));
+
+        await expect(service.listGerritInstances(req(), PROJECT_SFID, CLA_GROUP_ID)).rejects.toMatchObject({
+          code: PROJECT_CLA_ERROR_CODES.rejected,
+          clientMessage: PROJECT_GERRIT_INSTANCE_COPY.loadFailed,
+        });
+      });
+    });
+
+    describe('unlinkGerritInstance', () => {
+      it('deletes the instance under the CLA Group and project', async () => {
+        gatewayFetch.mockResolvedValue(null);
+
+        await service.unlinkGerritInstance(req(), PROJECT_SFID, CLA_GROUP_ID, GERRIT_ID);
+
+        expect(gatewayFetch).toHaveBeenCalledWith(
+          expect.anything(),
+          `${GERRITS_URL}/${GERRIT_ID}`,
+          expect.objectContaining({ method: 'DELETE', acceptEmptyBody: true, redactResponseBodyFromLogs: true })
+        );
+      });
+
+      it('answers 403, without asking EasyCLA, when ACS does not let the caller remove Gerrit instances', async () => {
+        gerritInstancePermissions.mockResolvedValue({ view: true, remove: false });
+
+        await expect(service.unlinkGerritInstance(req(), PROJECT_SFID, CLA_GROUP_ID, GERRIT_ID)).rejects.toMatchObject({
+          statusCode: 403,
+          code: PROJECT_CLA_ERROR_CODES.forbidden,
+        });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      });
+
+      it("replaces EasyCLA's rejection text with fixed copy", async () => {
+        gatewayFetch.mockRejectedValue(upstreamError(400, JSON.stringify({ Message: 'projectSFID a0900000000OtherAA does not match' })));
+
+        await expect(service.unlinkGerritInstance(req(), PROJECT_SFID, CLA_GROUP_ID, GERRIT_ID)).rejects.toMatchObject({
+          code: PROJECT_CLA_ERROR_CODES.rejected,
+          clientMessage: PROJECT_GERRIT_INSTANCE_COPY.unlinkFailed,
         });
       });
     });

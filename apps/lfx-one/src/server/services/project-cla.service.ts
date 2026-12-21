@@ -5,6 +5,7 @@ import {
   GITHUB_CONNECTION_STATUSES,
   PROJECT_CLA_ERROR_CODES,
   PROJECT_CLA_ERROR_MESSAGES,
+  PROJECT_GERRIT_INSTANCE_COPY,
   PROJECT_GITLAB_GROUP_COPY,
   SALESFORCE_ID_PATTERN,
 } from '@lfx-one/shared/constants';
@@ -12,6 +13,7 @@ import type {
   ProjectClaGroup,
   ProjectClaGroupDetail,
   ProjectClaGroupProject,
+  ProjectGerritInstance,
   ProjectGithubConnectionStatus,
   ProjectGithubOrganization,
   ProjectGithubOrganizationConfig,
@@ -32,6 +34,8 @@ import {
 import type { Request } from 'express';
 
 import type {
+  EasyClaGerrit,
+  EasyClaGerritList,
   EasyClaGithubOrganization,
   EasyClaGroupProject,
   EasyClaGroupSummary,
@@ -85,6 +89,17 @@ function toGitlabGroupError(error: unknown, operation: string): unknown {
   if (clientMessage === PROJECT_GITLAB_GROUP_COPY.disassociateBlocked) {
     return new MicroserviceError(mapped.message, 409, PROJECT_CLA_ERROR_CODES.orgHasEnforcedRepositories, { operation, service: SERVICE, clientMessage });
   }
+  return new MicroserviceError(mapped.message, mapped.statusCode, mapped.code, {
+    operation,
+    service: SERVICE,
+    clientMessage,
+    transportFailure: mapped.transportFailure,
+  });
+}
+
+function toGerritInstanceError(error: unknown, operation: string, clientMessage: string): unknown {
+  const mapped = toProjectClaError(error, operation);
+  if (!(mapped instanceof MicroserviceError) || mapped.code !== PROJECT_CLA_ERROR_CODES.rejected) return mapped;
   return new MicroserviceError(mapped.message, mapped.statusCode, mapped.code, {
     operation,
     service: SERVICE,
@@ -206,6 +221,21 @@ export function toProjectGitlabGroup(org: EasyClaProjectGitlabOrganization, proj
   };
 }
 
+export function toProjectGerritInstance(gerrit: EasyClaGerrit, projectSfid: string): ProjectGerritInstance {
+  const url = typeof gerrit.gerritUrl === 'string' ? gerrit.gerritUrl : '';
+  const repoList = gerrit['gerrit-repo-list'];
+  return {
+    gerritId: gerrit.gerritId ?? '',
+    name: typeof gerrit.gerritName === 'string' ? gerrit.gerritName : '',
+    url: isHttpsUrl(url) ? url : '',
+    ownedByProject: gerrit.projectSFID === projectSfid,
+    repositoriesReadable: isRecord(repoList),
+    repositories: (repoList?.repos ?? [])
+      .filter((repository) => typeof repository?.name === 'string' && repository.name !== '')
+      .map((repository) => ({ name: repository.name ?? '', claEnabled: repository.claEnabled === true })),
+  };
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -238,7 +268,7 @@ function isWellFormedGithubRepository(repository: unknown): boolean {
   return isRecord(repository) && typeof repository['repository_name'] === 'string' && repository['repository_name'] !== '';
 }
 
-function gitlabForbidden(operation: string, message: string): MicroserviceError {
+function acsForbidden(operation: string, message: string): MicroserviceError {
   return new MicroserviceError(message, 403, PROJECT_CLA_ERROR_CODES.forbidden, {
     operation,
     service: SERVICE,
@@ -259,6 +289,24 @@ function isWellFormedGitlabOrganizationList(upstream: unknown): upstream is Easy
     if (fullPath !== undefined && fullPath !== null && typeof fullPath !== 'string') return false;
     const repositories = org['repositories'];
     return repositories === undefined || repositories === null || (Array.isArray(repositories) && repositories.every(isRecord));
+  });
+}
+
+function isWellFormedGerritList(upstream: unknown): upstream is EasyClaGerritList | null {
+  if (upstream === null) return true;
+  if (!isRecord(upstream)) return false;
+  const list = upstream['list'];
+  if (list === undefined || list === null) return true;
+  if (!Array.isArray(list)) return false;
+
+  return list.every((gerrit: unknown) => {
+    if (!isRecord(gerrit)) return false;
+    if (typeof gerrit['gerritId'] !== 'string' || gerrit['gerritId'] === '') return false;
+    const repoList = gerrit['gerrit-repo-list'];
+    if (repoList === undefined || repoList === null) return true;
+    if (!isRecord(repoList)) return false;
+    const repos = repoList['repos'];
+    return repos === undefined || repos === null || (Array.isArray(repos) && repos.every(isRecord));
   });
 }
 
@@ -455,7 +503,7 @@ export class ProjectClaService {
     const operation = 'list_project_gitlab_groups';
     const permissions = await this.projectClaAccessService.gitlabGroupPermissions(req, projectSfid);
     if (!permissions.view) {
-      throw gitlabForbidden(operation, 'Failed to fetch project GitLab groups: ACS does not allow viewing GitLab groups');
+      throw acsForbidden(operation, 'Failed to fetch project GitLab groups: ACS does not allow viewing GitLab groups');
     }
 
     const groups = await this.fetchGitlabOrganizations(req, projectSfid, operation);
@@ -466,7 +514,7 @@ export class ProjectClaService {
   public async addGitlabGroup(req: Request, projectSfid: string, fullPath: string): Promise<ProjectGitlabGroup> {
     const operation = 'add_project_gitlab_group';
     if (!(await this.projectClaAccessService.canConnectGitlabGroups(req, projectSfid))) {
-      throw gitlabForbidden(operation, 'Failed to add project GitLab group: ACS does not allow connecting GitLab groups');
+      throw acsForbidden(operation, 'Failed to add project GitLab group: ACS does not allow connecting GitLab groups');
     }
 
     let groups: EasyClaProjectGitlabOrganization[];
@@ -521,10 +569,65 @@ export class ProjectClaService {
     return toProjectGitlabGroup(group, projectSfid, true);
   }
 
+  public async listGerritInstances(req: Request, projectSfid: string, claGroupId: string): Promise<ProjectGerritInstance[]> {
+    const operation = 'list_project_gerrit_instances';
+    const permissions = await this.projectClaAccessService.gerritInstancePermissions(req, projectSfid);
+    if (!permissions.view) {
+      throw acsForbidden(operation, 'Failed to fetch project Gerrit instances: ACS does not allow viewing Gerrit instances');
+    }
+
+    let upstream: unknown;
+    try {
+      upstream = await gatewayFetch<unknown>(req, this.gerritsUrl(projectSfid, claGroupId), {
+        operation,
+        service: SERVICE,
+        errorMessage: 'Failed to fetch project Gerrit instances',
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+        bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
+        bypassCache: true,
+      });
+    } catch (error: unknown) {
+      throw toGerritInstanceError(error, operation, PROJECT_GERRIT_INSTANCE_COPY.loadFailed);
+    }
+
+    if (!isWellFormedGerritList(upstream)) {
+      throw new MicroserviceError('Failed to fetch project Gerrit instances: malformed response from upstream', 502, PROJECT_CLA_ERROR_CODES.unavailable, {
+        operation,
+        service: SERVICE,
+        clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+      });
+    }
+
+    return (upstream?.list ?? []).map((gerrit) => toProjectGerritInstance(gerrit, projectSfid)).filter((instance) => instance.name.trim() !== '');
+  }
+
+  public async unlinkGerritInstance(req: Request, projectSfid: string, claGroupId: string, gerritId: string): Promise<void> {
+    const operation = 'unlink_project_gerrit_instance';
+    const permissions = await this.projectClaAccessService.gerritInstancePermissions(req, projectSfid);
+    if (!permissions.remove) {
+      throw acsForbidden(operation, 'Failed to unlink project Gerrit instance: ACS does not allow removing Gerrit instances');
+    }
+
+    try {
+      await gatewayFetch<unknown>(req, `${this.gerritsUrl(projectSfid, claGroupId)}/${encodeURIComponent(gerritId)}`, {
+        operation,
+        service: SERVICE,
+        method: 'DELETE',
+        errorMessage: 'Failed to unlink project Gerrit instance',
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+        acceptEmptyBody: true,
+      });
+    } catch (error: unknown) {
+      throw toGerritInstanceError(error, operation, PROJECT_GERRIT_INSTANCE_COPY.unlinkFailed);
+    }
+  }
+
   public async setGitlabRepositoriesEnforced(req: Request, projectSfid: string, claGroupId: string, gitlabIds: string[], enforced: boolean): Promise<void> {
     const operation = enforced ? 'enforce_project_gitlab_repositories' : 'unenforce_project_gitlab_repositories';
     if (!(await this.projectClaAccessService.hasGitlabPermission(req, projectSfid, 'gitlabRepositoriesUpdate'))) {
-      throw gitlabForbidden(operation, 'Failed to update GitLab repositories: ACS does not allow updating GitLab repositories');
+      throw acsForbidden(operation, 'Failed to update GitLab repositories: ACS does not allow updating GitLab repositories');
     }
 
     // EasyCLA updates a repository by its GitLab id alone, so only repositories this project owns are sent.
@@ -568,7 +671,7 @@ export class ProjectClaService {
   ): Promise<void> {
     const operation = 'update_project_gitlab_group_config';
     if (!(await this.projectClaAccessService.hasGitlabPermission(req, projectSfid, 'gitlabOrganizationsConfigure'))) {
-      throw gitlabForbidden(operation, 'Failed to update GitLab group settings: ACS does not allow configuring GitLab groups');
+      throw acsForbidden(operation, 'Failed to update GitLab group settings: ACS does not allow configuring GitLab groups');
     }
     const group = await this.findOwnedGitlabGroup(req, projectSfid, groupId, operation);
     // Turning auto-enable on is what points it at this CLA Group. Saving other settings keeps the group it already has.
@@ -583,7 +686,7 @@ export class ProjectClaService {
   public async disassociateGitlabGroup(req: Request, projectSfid: string, fullPath: string): Promise<void> {
     const operation = 'disassociate_project_gitlab_group';
     if (!(await this.projectClaAccessService.hasGitlabPermission(req, projectSfid, 'gitlabOrganizationDelete'))) {
-      throw gitlabForbidden(operation, 'Failed to disassociate GitLab group: ACS does not allow removing GitLab groups');
+      throw acsForbidden(operation, 'Failed to disassociate GitLab group: ACS does not allow removing GitLab groups');
     }
     // Keyed by full path, as PCC is: a group that is not authorized yet has no GitLab id.
     const org = (await this.fetchGitlabOrganizations(req, projectSfid, operation)).find(
@@ -641,6 +744,10 @@ export class ProjectClaService {
     } catch (error: unknown) {
       throw toGitlabGroupError(error, operation);
     }
+  }
+
+  private gerritsUrl(projectSfid: string, claGroupId: string): string {
+    return `${claServiceBaseUrl(SERVICE)}/v4/cla-group/${encodeURIComponent(claGroupId)}/project/${encodeURIComponent(projectSfid)}/gerrits`;
   }
 
   private async fetchGitlabOrganizations(req: Request, projectSfid: string, operation: string): Promise<EasyClaProjectGitlabOrganization[]> {

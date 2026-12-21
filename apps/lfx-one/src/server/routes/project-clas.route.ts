@@ -40,5 +40,9 @@ router.put('/cla-groups/:claGroupId/gitlab/groups/:groupId/config', requireProje
 router.put('/cla-groups/:claGroupId/gitlab/repositories', requireProjectClaGroup, (req, res, next) =>
   projectClasController.setGitlabRepositoriesEnforced(req, res, next)
 );
+router.get('/cla-groups/:claGroupId/gerrit/instances', requireProjectClaGroup, (req, res, next) => projectClasController.listGerritInstances(req, res, next));
+router.delete('/cla-groups/:claGroupId/gerrit/instances/:gerritId', requireProjectClaGroup, (req, res, next) =>
+  projectClasController.unlinkGerritInstance(req, res, next)
+);
 
 export default router;

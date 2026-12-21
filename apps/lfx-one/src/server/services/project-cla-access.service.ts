@@ -56,6 +56,11 @@ export class ProjectClaAccessService {
     return { view: permissions.gitlabOrganizationsView === true, create: permissions.gitlabOrganizationsCreate === true };
   }
 
+  public async gerritInstancePermissions(req: Request, projectSfid: string): Promise<{ view: boolean; remove: boolean }> {
+    const permissions = await this.checkPermissions(req, projectSfid);
+    return { view: permissions.gerritsView === true, remove: permissions.gerritRemove === true };
+  }
+
   public async hasGitlabPermission(
     req: Request,
     projectSfid: string,
