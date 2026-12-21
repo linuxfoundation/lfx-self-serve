@@ -1011,10 +1011,10 @@ export enum ServerFeatureFlag {
 
   /**
    * Google bid strategy change on Optimize (G27, #7572): `GET` and `PATCH /api/campaigns/:campaignId/google-bid-strategy`,
-   * proxied to campaign-service's `get-/update-google-bid-strategy` (linuxfoundation/lfx-v2-campaign-service#954), and the
+   * proxied to campaign-service's `get-/update-google-bid-strategy` (linuxfoundation/lfx-v2-campaign-service#957), and the
    * **Bid strategy** card on Google Ads rows of the Optimize tab.
    *
-   * REQUIRES a campaign-service release carrying #954 DEPLOYED with `GOOGLE_ADS_BID_STRATEGY_UPDATE_ENABLED` on, since
+   * REQUIRES a campaign-service release carrying #957 DEPLOYED with `GOOGLE_ADS_BID_STRATEGY_UPDATE_ENABLED` on, since
    * campaign-service answers every change with a 400 otherwise. Off (the default), both routes answer 404 and the card is
    * hidden. A write lever only, so turning it off strands nothing. Same accepted values as the flags above.
    */

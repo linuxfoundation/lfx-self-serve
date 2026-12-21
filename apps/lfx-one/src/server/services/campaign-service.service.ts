@@ -1523,7 +1523,7 @@ export function canAddGoogleKeywords(): boolean {
 /**
  * Whether a live Google Ads row on Optimize offers the **Bid strategy** card (G27, #7572):
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_BID_STRATEGY_UPDATE`, which follows campaign-service's own
- * `GOOGLE_ADS_BID_STRATEGY_UPDATE_ENABLED` (cs#954).
+ * `GOOGLE_ADS_BID_STRATEGY_UPDATE_ENABLED` (cs#957).
  */
 export function canChangeGoogleBidStrategy(): boolean {
   return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleBidStrategyUpdate);

@@ -622,17 +622,22 @@ export class CampaignOptimizeService {
   }
 
   /**
-   * A live Google Ads campaign's bidding (G27, #7572; campaign-service `get-google-bid-strategy`, cs#954): the strategy,
+   * A live Google Ads campaign's bidding (G27, #7572; campaign-service `get-google-bid-strategy`, cs#957): the strategy,
    * its target, whether a portfolio strategy governs it, and the strategies a change may set on its channel.
    */
   public async getGoogleBidStrategy(req: Request, ref: CampaignServiceCampaignTarget): Promise<CampaignServiceGoogleBidStrategy> {
     logger.debug(req, 'get_google_bid_strategy', 'Reading the Google bid strategy from campaign-service', { campaign_id: ref.campaignId });
-    return this.microserviceProxy.proxyRequest<CampaignServiceGoogleBidStrategy>(req, 'LFX_V2_CAMPAIGN_SERVICE', `${campaignPath(ref)}/google-bid-strategy`, 'GET');
+    return this.microserviceProxy.proxyRequest<CampaignServiceGoogleBidStrategy>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `${campaignPath(ref)}/google-bid-strategy`,
+      'GET'
+    );
   }
 
   /**
    * Change a live Google Ads campaign's bid strategy and target (G27, #7572; campaign-service `update-google-bid-strategy`,
-   * cs#954). The change arrives already checked by the card's rules (`readGoogleBidStrategyBody`); campaign-service applies
+   * cs#957). The change arrives already checked by the card's rules (`readGoogleBidStrategyBody`); campaign-service applies
    * the channel's strategy set. The campaign row is read first and a campaign on any other platform is refused (400), so
    * this Google flag opens nothing elsewhere.
    *

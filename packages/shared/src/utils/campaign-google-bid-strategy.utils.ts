@@ -6,23 +6,16 @@ import {
   GOOGLE_BID_STRATEGY_LABELS,
   GOOGLE_BID_STRATEGY_ROAS_BOUNDS,
 } from '../constants/campaign-google-bid-strategy.constants';
-import type { CampaignServiceGoogleBidStrategy, GoogleBidStrategyName, GoogleBidStrategyUpdateRequest } from '../interfaces/campaign-optimize.interface';
+import type {
+  CampaignServiceGoogleBidStrategy,
+  GoogleBidStrategyChange,
+  GoogleBidStrategyFieldError,
+  GoogleBidStrategyName,
+  GoogleBidStrategyUpdateRequest,
+} from '../interfaces/campaign-optimize.interface';
 
-// The rules of the Optimize bid strategy card (G27, #7572), shared by the card and the BFF. campaign-service (cs#954)
+// The rules of the Optimize bid strategy card (G27, #7572), shared by the card and the BFF. campaign-service (cs#957)
 // is the authority: it applies the create path's strategy set for the campaign's channel and the same target bounds.
-
-/** A field the change names wrongly, and what to say about it. */
-export interface GoogleBidStrategyFieldError {
-  field: 'strategy' | 'targetCpa' | 'targetRoas' | 'briefId';
-  message: string;
-}
-
-/** A change as the card holds it: the strategy and the two targets, `undefined` when blank. */
-export interface GoogleBidStrategyChange {
-  strategy: string;
-  targetCpa?: number;
-  targetRoas?: number;
-}
 
 /** Whether `value` is one of campaign-service's strategy names. */
 export function isGoogleBidStrategyName(value: unknown): value is GoogleBidStrategyName {
@@ -153,4 +146,16 @@ export function describeGoogleBidStrategy(state: CampaignServiceGoogleBidStrateg
  */
 export function googleBidStrategyOfferedFor(flagOn: boolean, platform: string | undefined, platformCampaignId: string | null | undefined): boolean {
   return flagOn && platform === 'google-ads' && !!platformCampaignId;
+}
+
+/**
+ * The target text the change form shows for `strategy`: the campaign's current target of the kind that strategy carries,
+ * or empty. Choosing a strategy refills the box this way, so a target ROAS is never carried over as a target CPA.
+ */
+export function googleBidStrategyTargetText(state: CampaignServiceGoogleBidStrategy | null, strategy: string | null): string {
+  const kind = googleBidStrategyTarget(strategy ?? '');
+  let value: number | undefined;
+  if (kind === 'cpa') value = state?.target_cpa;
+  if (kind === 'roas') value = state?.target_roas;
+  return value === undefined ? '' : String(value);
 }

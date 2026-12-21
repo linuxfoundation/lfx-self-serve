@@ -774,7 +774,7 @@ export class CampaignOptimizeController {
 
   /**
    * `GET /api/campaigns/:campaignId/google-bid-strategy?project=&briefId=` (G27, #7572): a live Google Ads campaign's
-   * bidding through campaign-service's `get-google-bid-strategy` (cs#954). Behind
+   * bidding through campaign-service's `get-google-bid-strategy` (cs#957). Behind
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_BID_STRATEGY_UPDATE` (404 while off), since only the change card reads it.
    */
   public async getGoogleBidStrategy(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -801,7 +801,7 @@ export class CampaignOptimizeController {
   /**
    * `PATCH /api/campaigns/:campaignId/google-bid-strategy?project=` with `{ briefId, strategy, targetCpa?, targetRoas? }`
    * (G27, #7572): changes a live Google Ads campaign's bid strategy and target through campaign-service's
-   * `update-google-bid-strategy` (cs#954), which applies the create path's strategy set for the channel. Behind
+   * `update-google-bid-strategy` (cs#957), which applies the create path's strategy set for the channel. Behind
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_BID_STRATEGY_UPDATE` (404 while off). The body is read by the card's own rules
    * (`readGoogleBidStrategyBody`); the service refuses any platform but Google Ads.
    */

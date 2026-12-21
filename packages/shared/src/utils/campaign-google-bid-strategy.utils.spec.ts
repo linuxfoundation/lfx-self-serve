@@ -8,6 +8,7 @@ import {
   googleBidStrategyChangeError,
   googleBidStrategyOfferedFor,
   googleBidStrategyRequestBody,
+  googleBidStrategyTargetText,
   parseGoogleBidStrategyTarget,
   readGoogleBidStrategyBody,
 } from './campaign-google-bid-strategy.utils';
@@ -83,5 +84,24 @@ describe('request body, target parsing, summary and offer', () => {
     expect(googleBidStrategyOfferedFor(false, 'google-ads', '123')).toBe(false);
     expect(googleBidStrategyOfferedFor(true, 'linkedin-ads', '123')).toBe(false);
     expect(googleBidStrategyOfferedFor(true, 'google-ads', null)).toBe(false);
+  });
+});
+
+describe('googleBidStrategyTargetText', () => {
+  const state = { campaign_id: 'c', platform_campaign_id: '1', channel_type: 'SEARCH', portfolio: false, allowed_strategies: [], target_roas: 4 };
+
+  it.each([
+    ['target-roas', '4'],
+    ['maximize-conversion-value', '4'],
+    ['target-cpa', ''],
+    ['manual-cpc', ''],
+    [null, ''],
+  ])('prefills %s with %j, never carrying a ROAS over as a CPA', (strategy, text) => {
+    expect(googleBidStrategyTargetText(state, strategy)).toBe(text);
+  });
+
+  it('reads the CPA for a CPA strategy, and nothing without a read', () => {
+    expect(googleBidStrategyTargetText({ ...state, target_roas: undefined, target_cpa: 25 }, 'maximize-conversions')).toBe('25');
+    expect(googleBidStrategyTargetText(null, 'target-cpa')).toBe('');
   });
 });

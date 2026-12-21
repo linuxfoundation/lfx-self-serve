@@ -1393,7 +1393,7 @@ export interface GoogleKeywordAddAdGroupOption {
  */
 export type GoogleBidStrategyName = 'manual-cpc' | 'maximize-clicks' | 'maximize-conversions' | 'target-cpa' | 'maximize-conversion-value' | 'target-roas';
 
-/** campaign-service's `google-bid-strategy` (cs#954): a Google Ads campaign's bidding as Google reports it. */
+/** campaign-service's `google-bid-strategy` (cs#957): a Google Ads campaign's bidding as Google reports it. */
 export interface CampaignServiceGoogleBidStrategy {
   campaign_id: string;
   platform_campaign_id: string;
@@ -1412,6 +1412,19 @@ export interface CampaignServiceGoogleBidStrategy {
 export interface GoogleBidStrategyUpdateRequest {
   briefId: string;
   strategy: GoogleBidStrategyName;
+  targetCpa?: number;
+  targetRoas?: number;
+}
+
+/** A field a Google bid strategy change names wrongly, and what to say about it (G27). */
+export interface GoogleBidStrategyFieldError {
+  field: 'strategy' | 'targetCpa' | 'targetRoas' | 'briefId';
+  message: string;
+}
+
+/** A Google bid strategy change as the card holds it: the strategy and the two targets, `undefined` when blank (G27). */
+export interface GoogleBidStrategyChange {
+  strategy: string;
   targetCpa?: number;
   targetRoas?: number;
 }

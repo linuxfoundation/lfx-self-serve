@@ -13,6 +13,7 @@ import {
   describeGoogleBidStrategy,
   googleBidStrategyChangeError,
   googleBidStrategyTarget,
+  googleBidStrategyTargetText,
   isGoogleBidStrategyName,
   parseGoogleBidStrategyTarget,
 } from '@lfx-one/shared/utils/campaign-google-bid-strategy.utils';
@@ -24,7 +25,7 @@ import { startWith } from 'rxjs';
  * The **Bid strategy** card on a Google Ads row of the Optimize tab (G27, #7572), behind
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_BID_STRATEGY_UPDATE`. It reads the campaign's current strategy and target, then
  * offers the strategies campaign-service allows on the campaign's channel with the target that strategy carries. The
- * rules are `campaign-google-bid-strategy.utils.ts`'s; campaign-service (cs#954) is the authority.
+ * rules are `campaign-google-bid-strategy.utils.ts`'s; campaign-service (cs#957) is the authority.
  */
 @Component({
   selector: 'lfx-google-bid-strategy-card',
@@ -84,6 +85,14 @@ export class GoogleBidStrategyCardComponent implements OnInit {
   protected readonly changeError = computed(() => googleBidStrategyChangeError(this.change(), this.current()?.allowed_strategies));
   protected readonly canSave = computed(() => this.loadState() === 'ready' && !this.unchangeableReason() && !this.saving() && this.changeError() === null);
 
+  public constructor() {
+    // A strategy choice refills the target with the campaign's current target of that strategy's kind, so a target of the
+    // previous strategy's kind is never sent as this one's.
+    this.form.controls.strategy.valueChanges.pipe(takeUntilDestroyed()).subscribe((strategy) => {
+      this.form.controls.target.setValue(googleBidStrategyTargetText(this.current(), strategy));
+    });
+  }
+
   public ngOnInit(): void {
     this.load();
   }
@@ -136,7 +145,6 @@ export class GoogleBidStrategyCardComponent implements OnInit {
 
   private applyState(state: CampaignServiceGoogleBidStrategy): void {
     this.current.set(state);
-    const target = state.target_cpa ?? state.target_roas;
-    this.form.setValue({ strategy: state.strategy ?? null, target: target === undefined ? '' : String(target) });
+    this.form.controls.strategy.setValue(state.strategy ?? null);
   }
 }

@@ -11818,7 +11818,7 @@ export interface CampaignListResult {
   /**
    * Whether a Google Ads row on the Optimize tab offers the **Bid strategy** card (G27, #7572):
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_BID_STRATEGY_UPDATE`, which follows campaign-service's own
-   * `GOOGLE_ADS_BID_STRATEGY_UPDATE_ENABLED` (cs#954). Optional, so a BFF that predates it reads as off.
+   * `GOOGLE_ADS_BID_STRATEGY_UPDATE_ENABLED` (cs#957). Optional, so a BFF that predates it reads as off.
    */
   googleBidStrategyUpdateEnabled?: boolean;
   /**

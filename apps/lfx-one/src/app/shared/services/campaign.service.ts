@@ -1982,7 +1982,11 @@ export class CampaignService {
   }
 
   /** Change a live Google Ads campaign's bid strategy and target (G27, #7572). Answers the bidding as changed. */
-  public updateGoogleBidStrategy(projectSlug: string, campaignId: string, request: GoogleBidStrategyUpdateRequest): Observable<CampaignServiceGoogleBidStrategy> {
+  public updateGoogleBidStrategy(
+    projectSlug: string,
+    campaignId: string,
+    request: GoogleBidStrategyUpdateRequest
+  ): Observable<CampaignServiceGoogleBidStrategy> {
     return this.http.patch<CampaignServiceGoogleBidStrategy>(`/api/campaigns/${encodeURIComponent(campaignId)}/google-bid-strategy`, request, {
       params: new HttpParams().set('project', projectSlug),
     });

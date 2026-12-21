@@ -18,7 +18,8 @@ class StateOnlyGoogleBidStrategyCard extends GoogleBidStrategyCardComponent {
   public readonly exposedCanSave = this.canSave;
   public readonly exposedLoadError = this.loadError;
   public choose(strategy: string, target: string): void {
-    this.form.setValue({ strategy, target });
+    this.form.controls.strategy.setValue(strategy);
+    this.form.controls.target.setValue(target);
   }
   public submit(): void {
     this.save();

@@ -47,7 +47,10 @@ import {
   REDDIT_KEYWORD_ADD_UNCONFIRMED_CODE,
   REDDIT_AD_CREATIVE_UNCONFIRMED_CODE,
 } from '@lfx-one/shared/constants';
-import { GOOGLE_BID_STRATEGY_OUTCOME_UNCONFIRMED, GOOGLE_BID_STRATEGY_UNCONFIRMED_CODE } from '@lfx-one/shared/constants/campaign-google-bid-strategy.constants';
+import {
+  GOOGLE_BID_STRATEGY_OUTCOME_UNCONFIRMED,
+  GOOGLE_BID_STRATEGY_UNCONFIRMED_CODE,
+} from '@lfx-one/shared/constants/campaign-google-bid-strategy.constants';
 import { GOOGLE_KEYWORD_ADD_OUTCOME_UNCONFIRMED, GOOGLE_KEYWORD_ADD_UNCONFIRMED_CODE } from '@lfx-one/shared/constants/campaign-google-keyword-add.constants';
 import {
   REDDIT_ENTITIES_READ_FAILURES,
@@ -980,10 +983,17 @@ describe('CampaignOptimizeService.updateGoogleBidStrategy', () => {
     proxyRequest.mockResolvedValueOnce(answer);
 
     await expect(new CampaignOptimizeService().updateGoogleBidStrategy(req, change)).resolves.toEqual(answer);
-    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/tlf/briefs/b-1/campaigns/c-1/google-bid-strategy', 'PATCH', undefined, {
-      strategy: 'target-cpa',
-      target_cpa: 25,
-    });
+    expect(proxyRequest).toHaveBeenCalledWith(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      '/projects/tlf/briefs/b-1/campaigns/c-1/google-bid-strategy',
+      'PATCH',
+      undefined,
+      {
+        strategy: 'target-cpa',
+        target_cpa: 25,
+      }
+    );
 
     proxyRequest.mockRejectedValueOnce(upstreamError(503, 'the bid strategy change is unconfirmed; re-read the campaign before retrying'));
     const unconfirmed = (await new CampaignOptimizeService().updateGoogleBidStrategy(req, change).catch((e: unknown) => e)) as MicroserviceError;

@@ -3,9 +3,9 @@
 
 import type { CampaignLeverUnconfirmedOutcome, GoogleBidStrategyName } from '../interfaces/campaign-optimize.interface';
 
-// Kept out of the constants barrel, which the initial bundle imports (#7522): deep-import this file.
+// Deep-imported like its G28 sibling, so parallel Google gap PRs do not all edit the constants barrel.
 // Changing a live Google Ads campaign's bid strategy on Optimize (G27, #7572), through campaign-service's
-// `get-/update-google-bid-strategy` (linuxfoundation/lfx-v2-campaign-service#954). Behind campaign-service's
+// `get-/update-google-bid-strategy` (linuxfoundation/lfx-v2-campaign-service#957). Behind campaign-service's
 // `GOOGLE_ADS_BID_STRATEGY_UPDATE_ENABLED` and this app's `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_BID_STRATEGY_UPDATE`.
 
 /** Every strategy campaign-service names, in the order the change form offers them, with the Google Ads UI's label. */
