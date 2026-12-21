@@ -989,7 +989,7 @@ export class MeetingsHomeStore {
 
   /**
    * Loads organizer counts in a project feed for the meetings the list and the Next card show, once per load of the list.
-   * @description A failed batch keeps the counts its rows last had until the list loads again; a meeting a batch no longer counts loses them.
+   * @description A failed batch keeps the counts its rows last had; a response for an older load of the list is dropped.
    */
   private initRsvpSummaries(): void {
     if (this.feed.scope !== 'project' || !isPlatformBrowser(this.platformId)) return;
@@ -1015,14 +1015,14 @@ export class MeetingsHomeStore {
           }
           const fresh = ids.filter((id) => !requested.has(id));
           fresh.forEach((id) => requested.add(id));
-          return { key, ids: fresh };
+          return { key, meetings, ids: fresh };
         }),
         filter(({ ids }) => ids.length > 0),
-        mergeMap(({ key, ids }) =>
+        mergeMap(({ key, meetings, ids }) =>
           from(chunkArray(ids, MEETING_RSVP_SUMMARIES_MAX_IDS)).pipe(
             mergeMap((batch) =>
               this.meetingService.getMeetingRsvpSummaries(batch).pipe(
-                map((patches) => ({ key, batch, patches })),
+                map((patches) => ({ key, meetings, patches })),
                 catchError((error: unknown) => {
                   console.error('Failed to load guest response counts:', error);
                   return EMPTY;
@@ -1033,17 +1033,10 @@ export class MeetingsHomeStore {
         ),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe(({ key, batch, patches }) => {
-        // A response for a viewer or scope the page has left is dropped.
-        if (key !== this.feed.key()) return;
-        this.rsvpSummaries.update((current) => {
-          const next = new Map(current);
-          for (const id of batch) {
-            if (patches[id]) next.set(id, patches[id]);
-            else next.delete(id);
-          }
-          return next;
-        });
+      .subscribe(({ key, meetings, patches }) => {
+        // A response for a viewer, scope or load of the list the page has left is dropped.
+        if (key !== this.feed.key() || meetings !== this.upcomingMeetings()) return;
+        this.rsvpSummaries.update((current) => new Map([...current, ...Object.entries(patches)]));
       });
   }
 
@@ -1078,10 +1071,11 @@ export class MeetingsHomeStore {
     return ids ? { ...meeting, cancelled_occurrences: [...(meeting.cancelled_occurrences ?? []), ...ids] } : meeting;
   }
 
-  /** Applies the organizer counts loaded for the rows on screen; the Me lens feed brings its own. */
+  /** Applies the organizer counts loaded for the rows on screen while the meeting still qualifies; the Me lens feed brings its own. */
   private withRsvpSummary(meeting: Meeting): Meeting {
     const patch = this.rsvpSummaries().get(meeting.id);
-    return patch ? applyMeetingRsvpSummaryPatch(meeting, patch) : meeting;
+    if (!patch || !isMeetingInviteResponsesEnabled(meeting) || !isMeetingHomeOrganizer(meeting, this.userService.viewerUsername())) return meeting;
+    return applyMeetingRsvpSummaryPatch(meeting, patch);
   }
 
   /** Applies a self-invite made this session, which the feed can still miss while it indexes. */

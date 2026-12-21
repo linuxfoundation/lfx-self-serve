@@ -10,6 +10,7 @@ import {
   Meeting,
   MeetingRollupFilterOptions,
   MeetingRsvp,
+  MeetingRsvpSummaryPatch,
   MeetingsHomePastFilters,
   MeetingsHomePastPage,
   PastMeeting,
@@ -1439,15 +1440,32 @@ describe('MeetingsHomeStore', () => {
         expect(summaries).toHaveBeenLastCalledWith(['o-0', 'o-1', 'o-2']);
       });
 
-      it('drops the counts of a meeting a later load no longer counts', () => {
+      it('stops showing counts for a meeting that no longer takes RSVPs, and keeps them when a later batch fails', () => {
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
         const store = createPaged();
         upcoming$.next(organized(2));
         TestBed.tick();
-        summaries.mockImplementation(() => of({ 'o-1': { rsvp_summary: SUMMARY, occurrences: {} } }));
-        upcoming$.next(organized(2));
+        summaries.mockReturnValue(throwError(() => new Error('down')));
+        upcoming$.next([organized(1, { is_invite_responses_enabled: false })[0], organized(2)[1]]);
         TestBed.tick();
 
         expect(store.upcomingRows().map((row) => row.meeting.rsvp_summary)).toEqual([undefined, SUMMARY]);
+        consoleError.mockRestore();
+      });
+
+      it('drops a response for an older load of the list', () => {
+        const first = new Subject<Record<string, MeetingRsvpSummaryPatch>>();
+        summaries.mockReturnValueOnce(first);
+        const store = createPaged();
+        upcoming$.next(organized(1));
+        TestBed.tick();
+        summaries.mockReturnValueOnce(of({}));
+        upcoming$.next(organized(1));
+        TestBed.tick();
+
+        first.next({ 'o-0': { rsvp_summary: SUMMARY, occurrences: {} } });
+        TestBed.tick();
+        expect(store.upcomingRows()[0].meeting.rsvp_summary).toBeUndefined();
       });
 
       it('leaves the rows without counts when the request fails, without asking again until the list reloads', () => {
