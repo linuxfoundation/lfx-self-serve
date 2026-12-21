@@ -8,8 +8,9 @@
 export const MIN_WEIGHT_SECONDS = 3;
 /**
  * The refresh workflow asks for a new file when the weights moved by more than this. Weights are
- * the median of 4 runs (#7638): run-to-run noise then peaks near 17%, while ten large specs
- * doubling or a 30% suite-wide slowdown still read above 25%.
+ * the median of 4 runs (#7638): run-to-run noise then peaks near 17%. Crossing 25% takes a
+ * suite-wide slowdown of 25%, or about the 16 heaviest specs doubling; one spec doubling moves
+ * the total only about 3%, which the per-file runtime budget catches instead.
  */
 export const DRIFT_THRESHOLD = 0.25;
 

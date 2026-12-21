@@ -215,7 +215,7 @@ After its specs finish, each shard reads Vitest's per-file lines
   2.5× its recorded time once the noise margin applies. Nothing on main fails today.
 - **Tighten, never loosen.** When you speed up a listed file, lower or delete its entry in the same
   PR. Do not raise an entry to make a slower spec pass. `--write-budget-baseline` on the refresh
-  script below regenerates the whole file from one run, which resets the ratchet; use it only when
+  script below regenerates the whole file from one run (it accepts a single `--run`), which resets the ratchet; use it only when
   the budget itself changes.
 - **Splitting a listed file.** The baseline is keyed by path, so the new files fall back to the
   budget. Delete the old entry and give each new file the old `msPerTest`, never more. Splitting

@@ -10,8 +10,9 @@
 //   node scripts/refresh-test-durations.mjs --run <run-id> [--run <run-id> ...] [--write]
 //   node scripts/refresh-test-durations.mjs --logs <dir-of-job-logs> [--logs <dir> ...] [--write]
 //
-// --write-budget-baseline also rewrites scripts/spec-budget-baseline.json from the same timings.
-// That loosens the ratchet, so do it only when resetting the budget on purpose.
+// --write-budget-baseline also rewrites scripts/spec-budget-baseline.json, from a single run only:
+// its per-test budget pairs a spec's time with its test count, which a median across runs would
+// take from different runs. That loosens the ratchet, so do it only when resetting the budget.
 
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -38,6 +39,9 @@ try {
   if (badRun !== -1) throw new Error(`--run takes a numeric workflow run id, not ${runIds[badRun] ?? 'nothing'}.`);
   if (logDirs.some((dir) => !dir)) throw new Error('--logs takes a directory.');
   if (new Set([...runIds, ...logDirs]).size !== runIds.length + logDirs.length) throw new Error('Each --run or --logs may be given once.');
+  if (args.includes('--write-budget-baseline') && runIds.length + logDirs.length > 1) {
+    throw new Error('--write-budget-baseline reads one run: its per-test budget needs time and test count from the same run.');
+  }
 
   // Newest run first, so medianTimings takes each spec's test count from the latest code.
   const sources = runIds.length > 0 ? runIds.map(fetchRunLogs) : logDirs.map((dir) => readLogDir(resolve(dir)));
@@ -57,7 +61,7 @@ try {
 
   const current = JSON.parse(readFileSync(DURATIONS, 'utf8'));
   // A spec with no readable timing line keeps its saved weight rather than being dropped (it may
-  // also be newer than the source run). The count is printed so a parser gap is visible.
+  // also be newer than the source runs). The count is printed so a parser gap is visible.
   const missing = missingSpecs(matched, discovered);
   const kept = missing.filter((file) => file in current.files);
   if (missing.length > 0) console.log(`[durations] ${missing.length} spec(s) had no timing line; kept the saved weight for ${kept.length}: ${kept.join(', ') || 'none'}`);
@@ -78,7 +82,7 @@ try {
     console.log(`[durations] wrote ${relative(process.cwd(), DURATIONS)}`);
   }
   if (args.includes('--write-budget-baseline')) {
-    const note = `Spec files over the runtime budget in the source run, at their measured time plus 25% headroom. A listed file fails only if it gets slower than this. See docs/architecture/testing/unit-testing.md.`;
+    const note = `Spec files over the runtime budget ${describeSources(sources)}, at their measured time plus 25% headroom. A listed file fails only if it gets slower than this. See docs/architecture/testing/unit-testing.md.`;
     const { files: savedBaseline } = JSON.parse(readFileSync(BASELINE, 'utf8'));
     const baseline = carryOver(buildSpecBudgetBaseline(matched), savedBaseline, missing);
     writeFileSync(BASELINE, `${JSON.stringify({ source, note, files: baseline }, null, 2)}\n`);
