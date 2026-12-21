@@ -865,7 +865,6 @@ describe('SidebarNavService', () => {
     expect(itemLabels[itemLabels.length - 1]).toBe('Company Profile');
   });
 
-  // #7607 (epic #6960): dark-launched, single-company, and open only to LF staff and the company's Editors and Viewers.
   describe('Audit Log', () => {
     const ORG_UID = '0014100000MgaAAAAA';
 

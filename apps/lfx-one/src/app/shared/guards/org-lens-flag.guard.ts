@@ -71,5 +71,4 @@ export const cfOrgDonationsGuard = orgLensFlagGuard(CF_ORG_DONATIONS_FLAG, 'cfOr
  */
 export const cfOrgDonationsTabGuard = orgLensFlagGuard(CF_ORG_DONATIONS_FLAG, 'cfOrgDonationsTabGuard', 'no-match');
 
-/** The Audit Log page (epic #6960), dark-launched behind `org-lens-audit-log`: with the flag off the address lands on Overview. */
 export const orgAuditLogFlagGuard = orgLensFlagGuard(ORG_LENS_AUDIT_LOG_FLAG, 'orgAuditLogFlagGuard');

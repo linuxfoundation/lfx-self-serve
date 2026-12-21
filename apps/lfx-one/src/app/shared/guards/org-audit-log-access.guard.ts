@@ -13,18 +13,10 @@ import { AccountContextService } from '../services/account-context.service';
 import { OrgRoleGrantsService } from '../services/org-role-grants.service';
 import { canReadOrgAuditLog } from '../utils/org-audit-log-access.utils';
 
-/**
- * Opens the Company Lens Audit Log only to a caller `canReadOrgAuditLog` admits for the selected company; everyone else is
- * redirected to the Overview of the company the address names.
- *
- * Waits (bounded) for the role grants, which carry the answer. Unlike `orgLensFullViewOnlyGuard`, a wait that runs out
- * redirects: this page is an allow-list, so an unknown answer must not admit. Browser-only for the same reason the grants are.
- */
 export const orgAuditLogAccessGuard: CanActivateFn = async (_route, state): Promise<boolean | UrlTree> => {
   if (!isPlatformBrowser(inject(PLATFORM_ID))) {
     return true;
   }
-  // Everything is injected before the first await: the injection context does not survive it.
   const roleGrants = inject(OrgRoleGrantsService);
   const accountContext = inject(AccountContextService);
   const router = inject(Router);

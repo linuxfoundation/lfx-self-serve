@@ -92,7 +92,6 @@ export class SidebarNavService {
   private readonly isMktgOsAgentsEnabled = this.featureFlagService.getBooleanFlag(MKTG_OS_AGENTS_ENABLED_FLAG, false);
   /** Dark-launch gate for the Org Lens Donations entry (#415), matching `cfOrgDonationsGuard`. */
   private readonly isCfOrgDonationsEnabled = this.featureFlagService.getBooleanFlag(CF_ORG_DONATIONS_FLAG, false);
-  /** Dark-launch gate for the Company Lens Audit Log entry (epic #6960), matching `orgAuditLogFlagGuard`. */
   private readonly isOrgAuditLogEnabled = this.featureFlagService.getBooleanFlag(ORG_LENS_AUDIT_LOG_FLAG, false);
   /** Dark-launch gate for the Projects and Foundation lens Mentorship Programs entries (lfx-mentorship#398); sidebar only. */
   private readonly isMentorshipEnabled = this.featureFlagService.getBooleanFlag(MENTORSHIP_ENABLED_FLAG, false);
@@ -350,8 +349,6 @@ export class SidebarNavService {
     // section, not a block of its own, so it keeps the section's row spacing instead of the wider gap between blocks.
     const roiItems = this.accountContext.isRollUp() ? [] : [this.orgRoiNavItem()];
     const withSectionTail = this.placeAfterOrgGroups(items, [...crowdfundingItems, ...roiItems]);
-    // The Audit Log is single-company and dark-launched, and open only to LF staff and the company's Editors and Viewers
-    // (`orgAuditLogAccessGuard`), which leaves out the all employee view without a hidden-pages entry.
     const showAuditLog =
       this.isOrgAuditLogEnabled() && !this.accountContext.isRollUp() && canReadOrgAuditLog(this.orgRoleGrants, this.accountContext.selectedAccount().uid);
     const withAuditLog = showAuditLog ? this.withOrgAuditLogNavItem(withSectionTail) : withSectionTail;
@@ -1230,7 +1227,6 @@ export class SidebarNavService {
     ];
   }
 
-  /** Inserts the Audit Log directly after Company Profile, in its org-admin group; appended if Profile ever goes away. */
   private withOrgAuditLogNavItem(items: SidebarMenuItem[]): SidebarMenuItem[] {
     const afterProfile = items.findIndex((item) => item.routerLink === this.orgLensNavigation.orgLensPath('profile')) + 1;
     if (afterProfile === 0) return [...items, this.orgAuditLogNavItem()];

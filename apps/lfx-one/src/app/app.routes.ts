@@ -288,8 +288,6 @@ function orgLensPageRoutes(): Routes {
         description: "Every change to your company's LFX records, by employees, LF staff and automated syncs.",
         icon: 'fa-light fa-clock-rotate-left',
       },
-      // Dark-launched (epic #6960). Single-company: a roll-up goes to its own home page. Then LF staff and the company's
-      // Editors and Viewers only; everyone else lands on Overview.
       canMatch: [orgAuditLogFlagGuard],
       canActivate: [orgRollUpSingleOrgPageGuard, orgAuditLogAccessGuard],
       loadComponent: () => import('./modules/dashboards/org/org-audit-log/org-audit-log.component').then((m) => m.OrgAuditLogComponent),

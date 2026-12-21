@@ -48,12 +48,9 @@
       </section>
     }
     @default {
-      <!-- Summary cards: By company employees, By LF staff, High impact. -->
       <section class="empty:hidden" data-testid="org-audit-log-summary-slot"></section>
 
-      <!-- One card: the toolbar on top, then the table (or the empty period). -->
       <section class="flex min-w-0 flex-col gap-4 rounded-lg border border-gray-200 bg-white p-4" data-testid="org-audit-log-card">
-        <!-- Narrow screens: the toolbar controls wrap. -->
         <div class="flex flex-wrap items-center gap-3 empty:hidden" data-testid="org-audit-log-toolbar-slot"></div>
         @if (viewState() === 'empty') {
           <lfx-empty-state
@@ -63,7 +60,6 @@
             subtitle="Changes to your company's LFX records will appear here."
             data-testid="org-audit-log-empty" />
         } @else {
-          <!-- Narrow screens: the table scrolls horizontally inside the card. -->
           <div class="min-w-0 overflow-x-auto empty:hidden" data-testid="org-audit-log-table-slot"></div>
         }
       </section>

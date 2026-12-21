@@ -11,10 +11,10 @@ import { AccountContextService } from '../services/account-context.service';
 import { OrgRoleGrantsService } from '../services/org-role-grants.service';
 import { orgAuditLogAccessGuard } from './org-audit-log-access.guard';
 
-const ORG = '0014100000MgaAAAAA';
-const PAGE_URL = '/company/acme-inc/audit-log';
-
 describe('orgAuditLogAccessGuard', () => {
+  const ORG = '0014100000MgaAAAAA';
+  const PAGE_URL = '/company/acme-inc/audit-log';
+
   let loaded: WritableSignal<boolean>;
   let isStaff: WritableSignal<boolean>;
   let writerSet: WritableSignal<Set<string>>;

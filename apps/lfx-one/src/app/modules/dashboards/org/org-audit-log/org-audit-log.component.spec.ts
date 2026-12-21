@@ -8,17 +8,18 @@ import type { Account, OrgAuditLogPage } from '@lfx-one/shared/interfaces';
 import { AccountContextService } from '@services/account-context.service';
 import { OrgAuditLogService } from '@services/org-audit-log.service';
 import { Subject } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { OrgAuditLogComponent } from './org-audit-log.component';
 
-const ACME = { accountId: '0014100000MgaAAAAA', accountName: 'Acme Cloud', uid: '0014100000MgaAAAAA' } as Account;
-
 describe('OrgAuditLogComponent', () => {
+  const ACME = { accountId: '0014100000MgaAAAAA', accountName: 'Acme Cloud', uid: '0014100000MgaAAAAA' } as Account;
+
   let selectedAccount: WritableSignal<Account>;
   let responses: Subject<OrgAuditLogPage>[];
   let getAuditLog: ReturnType<typeof vi.fn>;
   let fixture: ComponentFixture<OrgAuditLogComponent>;
+  let consoleError: ReturnType<typeof vi.spyOn>;
 
   const element = (): HTMLElement => fixture.nativeElement as HTMLElement;
   const byTestId = (id: string): HTMLElement | null => element().querySelector(`[data-testid="${id}"]`);
@@ -26,7 +27,6 @@ describe('OrgAuditLogComponent', () => {
     fixture = TestBed.createComponent(OrgAuditLogComponent);
     fixture.detectChanges();
   };
-  /** Answers the latest request and re-renders. */
   const answer = (outcome: OrgAuditLogPage | Error): void => {
     const latest = responses[responses.length - 1];
     if (outcome instanceof Error) latest.error(outcome);
@@ -35,6 +35,7 @@ describe('OrgAuditLogComponent', () => {
   };
 
   beforeEach(() => {
+    consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     selectedAccount = signal(ACME);
     responses = [];
     getAuditLog = vi.fn(() => {
@@ -49,6 +50,10 @@ describe('OrgAuditLogComponent', () => {
         { provide: OrgAuditLogService, useValue: { getAuditLog } },
       ],
     });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('titles the page with the company name and the subtitle, with no Export CSV or other header action', () => {
@@ -102,6 +107,7 @@ describe('OrgAuditLogComponent', () => {
 
     const error = byTestId('org-audit-log-error');
     expect(error?.textContent).toContain("We couldn't load the audit log");
+    expect(consoleError).toHaveBeenCalledWith('Failed to load the company audit log', expect.any(Error));
 
     error?.querySelector('button')?.click();
     fixture.detectChanges();

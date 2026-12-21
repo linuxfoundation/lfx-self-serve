@@ -496,7 +496,6 @@ describe('Org Lens Profile route in the all employee view', () => {
   });
 });
 
-// #7607 (epic #6960): the Audit Log is dark-launched, single-company, and open to LF staff and the company's Editors and Viewers.
 describe('Company Lens Audit Log route', () => {
   const org = shellRoute.children!.find((route) => route.path === ORG_LENS_URL_ROOT)!;
   const addressed = org.children!.find((route) => route.path === `:${ORG_SEGMENT_PARAM}`)!;

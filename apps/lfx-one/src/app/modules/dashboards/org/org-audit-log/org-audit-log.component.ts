@@ -11,10 +11,6 @@ import { OrgAuditLogService } from '@services/org-audit-log.service';
 import { SkeletonModule } from 'primeng/skeleton';
 import { catchError, combineLatest, distinctUntilChanged, map, Observable, of, startWith, switchMap } from 'rxjs';
 
-/**
- * Company Lens Audit Log (epic #6960): the page frame. The summary cards, the toolbar and the table fill the slots this
- * template leaves for them. View only, so the header carries no actions.
- */
 @Component({
   selector: 'lfx-org-audit-log',
   imports: [PageHeaderComponent, EmptyStateComponent, SkeletonModule],
@@ -40,7 +36,6 @@ export class OrgAuditLogComponent {
     });
   }
 
-  /** Reloads on a company switch and on retry; stays loading while no company is selected. */
   private initViewState(): Signal<OrgAuditLogViewState> {
     const orgUid$ = toObservable(this.accountContext.selectedAccount).pipe(
       map((account) => account.uid),
@@ -55,7 +50,10 @@ export class OrgAuditLogComponent {
   private load(): Observable<OrgAuditLogViewState> {
     return this.auditLogService.getAuditLog().pipe(
       map((page): OrgAuditLogViewState => (page.total > 0 ? 'ready' : 'empty')),
-      catchError(() => of<OrgAuditLogViewState>('error')),
+      catchError((error: unknown) => {
+        console.error('Failed to load the company audit log', error);
+        return of<OrgAuditLogViewState>('error');
+      }),
       startWith<OrgAuditLogViewState>('loading')
     );
   }
