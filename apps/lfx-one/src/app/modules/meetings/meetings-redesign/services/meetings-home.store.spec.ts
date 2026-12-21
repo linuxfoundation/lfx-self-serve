@@ -1453,6 +1453,16 @@ describe('MeetingsHomeStore', () => {
         consoleError.mockRestore();
       });
 
+      it('asks for a date still in its join buffer that the Past tab lists', () => {
+        const store = createPaged();
+        store.setTab('past');
+        const started = new Date(Date.now() - 70 * 60_000).toISOString();
+        upcoming$.next([buildMeeting({ id: 'o-live', organizer: true, start_time: started, duration: 60 })]);
+        TestBed.tick();
+
+        expect(summaries).toHaveBeenCalledWith(['o-live']);
+      });
+
       it('drops a response for an older load of the list', () => {
         const first = new Subject<Record<string, MeetingRsvpSummaryPatch>>();
         summaries.mockReturnValueOnce(first);

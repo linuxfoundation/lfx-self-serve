@@ -995,7 +995,10 @@ export class MeetingsHomeStore {
     if (this.feed.scope !== 'project' || !isPlatformBrowser(this.platformId)) return;
     const onScreen = computed(
       () => {
-        const listed = this.tab() === 'upcoming' ? this.groups().flatMap((group) => group.rows) : [];
+        // The Past tab shows dates still in their join buffer as upcoming rows, with RSVP counts.
+        const listed = this.groups()
+          .flatMap((group) => group.rows)
+          .filter((row) => this.tab() === 'upcoming' || row.inJoinBuffer === true);
         const viewer = this.userService.viewerUsername();
         const ids = [...listed, ...this.concurrentNextRows()]
           .filter((row) => isMeetingInviteResponsesEnabled(row.meeting) && isMeetingHomeOrganizer(row.meeting, viewer))
