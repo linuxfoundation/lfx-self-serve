@@ -31,6 +31,9 @@ import { UiOptionHost } from '../select/option-host';
 import { UiOptionComponent } from '../select/option.component';
 import { revealRowInList } from '../select/reveal-row';
 
+/** Sentence-ending punctuation, optionally followed by a closing quote, at the end of the empty message. */
+const SENTENCE_END = /[.!?…]["”’']?$/;
+
 /**
  * A text field that narrows a list of suggestions as you type, with an optional label, hint and error. The suggestions are the same projected
  * `lfx-ui-option` rows the select uses, optionally grouped with `lfx-ui-option-group` and divided with `lfx-ui-option-separator`:
@@ -88,6 +91,19 @@ export class UiComboboxComponent extends UiOptionHost implements ControlValueAcc
   public readonly placeholder = input<string>('');
   /** What the list says when no row matches. The typed text follows it in quotes, so `No projects match` reads `No projects match “xyz”`. */
   public readonly emptyText = input<string>('No matches');
+  /** Optional second line under the empty message, such as what to do next. Omitted when blank. */
+  public readonly emptyHint = input<string>('');
+  /**
+   * Opt out of the quoted echo when `emptyText` is a complete sentence rather than a prefix — for instance a server-backed
+   * picker telling the user to type more characters, where no search ran and quoting the partial term would read as a
+   * result for it (#7346).
+   */
+  public readonly echoQueryInEmpty = input<boolean, unknown>(true, { transform: booleanAttribute });
+  /**
+   * Masks the empty message, its hint and the live region from Session Replay. Opt in when the message echoes typed text
+   * that can be personal data, such as a person's email in a people search.
+   */
+  public readonly maskEmpty = input<boolean, unknown>(false, { transform: booleanAttribute });
   /** `tiny` 24px, `small` 32px, `medium` 40px. Pair it with the `tiny`, `default` or `large` button. */
   public readonly size = input<UiInputSize>('medium');
   /** Disables the field. Forms can also disable it. */
@@ -102,9 +118,14 @@ export class UiComboboxComponent extends UiOptionHost implements ControlValueAcc
   public readonly serverSearch = input<boolean, unknown>(false, { transform: booleanAttribute });
   /** Shows a searching message under the rows while the page loads them. */
   public readonly loading = input<boolean, unknown>(false, { transform: booleanAttribute });
+  /**
+   * Emits an empty `queryChange` when leaving the field drops typed text that was not picked, so a page that keys its rows or copy to
+   * the query does not keep them for text the field no longer shows. Off by default, since a page may hold on to that text on purpose.
+   */
+  public readonly reportDroppedQuery = input<boolean, unknown>(false, { transform: booleanAttribute });
   /** Emits `true` when the list opens and `false` when it closes. */
   public readonly openChange = output<boolean>();
-  /** Emits the typed text, trimmed, on every edit. */
+  /** Emits the typed text, trimmed, on every edit, and an empty string when `reportDroppedQuery` is set and leaving drops it. */
   public readonly queryChange = output<string>();
 
   protected readonly inputId = this.baseId;
@@ -141,9 +162,17 @@ export class UiComboboxComponent extends UiOptionHost implements ControlValueAcc
   protected readonly statusText: Signal<string> = computed(() => {
     if (!this.expanded()) return '';
     if (this.loading()) return 'Searching…';
-    return this.isEmpty() ? this.emptyMessage() : '';
+    if (!this.isEmpty()) return '';
+    const message = this.emptyMessage();
+    const hint = this.emptyHint();
+    if (!message || !hint) return message || hint;
+    // Speech runs two clauses together without a full stop, and a prefix-style `emptyText` ends on the quoted
+    // query instead — so supply the stop here, and never double it on a message that already carries one (#7613).
+    return `${SENTENCE_END.test(message) ? message : `${message}.`} ${hint}`;
   });
-  protected readonly emptyMessage: Signal<string> = computed(() => (this.queryText() ? `${this.emptyText()} “${this.queryText()}”` : this.emptyText()));
+  protected readonly emptyMessage: Signal<string> = computed(() =>
+    this.queryText() && this.echoQueryInEmpty() ? `${this.emptyText()} “${this.queryText()}”` : this.emptyText()
+  );
   protected readonly activeOption: Signal<UiOption | null> = this.initActiveOption();
   protected readonly typedActive: Signal<boolean> = computed(() => {
     const typed = this.typedOption();
@@ -299,12 +328,16 @@ export class UiComboboxComponent extends UiOptionHost implements ControlValueAcc
 
   protected closePanel(keepText = false): void {
     const wasOpen = this.open();
+    // Typed text dropped without a pick is no longer a query; a page that opted in hears an empty one, so its rows and copy built
+    // from the old text do not outlive it and reopen against an empty field (#7346).
+    const dropsQuery = this.reportDroppedQuery() && !keepText && !this.freeText() && this.queryText() !== '';
     this.open.set(false);
     this.activeItem.set(null);
     this.keyManager.updateActiveItem(-1);
     // Free text keeps what was typed as the value; otherwise typed text that was not picked is dropped, so the field shows the picked option again.
     if (!keepText && this.freeText() && this.query() !== null) this.commitTyped();
     if (!keepText) this.query.set(null);
+    if (dropsQuery) this.queryChange.emit('');
     if (wasOpen) this.openChange.emit(false);
   }
 

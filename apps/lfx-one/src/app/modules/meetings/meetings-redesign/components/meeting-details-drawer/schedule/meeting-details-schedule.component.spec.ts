@@ -129,6 +129,7 @@ describe('MeetingDetailsScheduleComponent', () => {
             authenticated: signal(true),
             user: signal({ name: 'Ada Lovelace', email: 'ada@example.test' }),
             meetingJoinIdentity: signal({ name: 'Ada Lovelace', email: 'ada@example.test' }),
+            meetingFeedIdentity: signal('viewer'),
           },
         },
         { provide: UiModalService, useValue: { open } },

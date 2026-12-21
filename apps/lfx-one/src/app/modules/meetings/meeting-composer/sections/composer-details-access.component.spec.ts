@@ -364,6 +364,35 @@ describe('ComposerDetailsAccessComponent — YouTube title limit announcement', 
 });
 
 /**
+ * Covers the organizer search's shared copy (#7346): the placeholder and the help line it is described by.
+ */
+describe('ComposerDetailsAccessComponent — organizer search copy', () => {
+  let fixture: ComponentFixture<ComposerDetailsAccessComponent>;
+
+  beforeEach(async () => {
+    configure();
+
+    const formService = TestBed.inject(MeetingComposerFormService);
+    formService.initialize({ mode: 'create', projectUid: 'project-1' });
+
+    fixture = TestBed.createComponent(ComposerDetailsAccessComponent);
+    fixture.componentRef.setInput('form', formService.form());
+    await fixture.whenStable();
+    fixture.detectChanges();
+  });
+
+  it('says what the organizer search covers and points the input at it', () => {
+    const search = fixture.nativeElement.querySelector('#composer-organizer') as HTMLInputElement;
+    const help = fixture.nativeElement.querySelector('[data-testid="composer-organizer-help"]') as HTMLElement;
+
+    expect(search.placeholder).toBe('Search by name, LF username or email…');
+    expect(search.getAttribute('aria-describedby')).toBe('composer-organizer-help');
+    expect(help.id).toBe('composer-organizer-help');
+    expect(help.textContent?.trim()).toBe('Searches people in groups you can see, by name, LF username or email.');
+  });
+});
+
+/**
  * Covers the hand-typed organizer email, whose error was previously visual only.
  * @description One predicate now drives the paragraph, the id the input points at, and `aria-invalid`,
  * so the three cannot drift: the attribute can never name a paragraph the template did not render.

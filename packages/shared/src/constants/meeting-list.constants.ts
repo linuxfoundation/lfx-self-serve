@@ -32,6 +32,9 @@ export const NO_MEETING_JOIN_LINK: MeetingJoinLink = { url: null, error: null, c
 /** Rows the meetings home list loads per page. */
 export const MEETINGS_HOME_PAGE_SIZE = 20;
 
+/** How long the meetings home reuses a join link or host-key detail, so the Next card and its list row share one request. */
+export const MEETINGS_HOME_JOIN_SHARE_MS = 60_000;
+
 /** How often the meetings home re-fetches its most recent past meetings while a date that ended is still in its join buffer. */
 export const MEETINGS_HOME_ENDED_PAST_POLL_MS = 90_000;
 

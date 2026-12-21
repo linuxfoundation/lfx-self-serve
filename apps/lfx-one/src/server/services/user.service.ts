@@ -50,6 +50,7 @@ import {
   UserServiceEmailSyncRequest,
   UserServicePreference,
   UserServicePreferenceList,
+  ViewerRsvpLookup,
   Vote,
 } from '@lfx-one/shared/interfaces';
 import {
@@ -773,21 +774,38 @@ export class UserService {
   }
 
   /**
+   * The viewer's RSVPs and active registrations for {@link attachViewerRsvps}, which a caller can start before its meetings load.
+   * @returns null without a viewer identity or when the lookup fails; never rejects
+   */
+  public async loadViewerRsvps(req: Request, operation: string): Promise<ViewerRsvpLookup | null> {
+    const rawUsername = await getUsernameFromAuth(req);
+    const username = rawUsername ? stripAuthPrefix(rawUsername) : null;
+    const email = getEffectiveEmail(req) ?? '';
+    if (!email && !username) return null;
+    try {
+      return await this.fetchUserRsvpsAndRegistrants(req, email, username);
+    } catch (error) {
+      logger.warning(req, operation, 'RSVP enrichment failed, continuing without my_rsvp', { err: error });
+      return null;
+    }
+  }
+
+  /**
    * Sets `my_rsvp`, `my_rsvps` and `my_registrant_ids` on each meeting from the viewer's active registrations.
+   * @param lookup - The viewer's RSVPs from {@link loadViewerRsvps}, when the caller started it early; else it loads here
    * @description Each meeting's response is resolved against its current/next occurrence with the meeting page's
    * scope rules, falling back to the newest series response. A successful empty lookup confirms null/[]; a failed
    * lookup, or no viewer identity, leaves the fields undefined so the client treats the response as unknown.
    * @returns The ids of meetings the viewer is registered to through a committee; empty when the lookup fails
    */
-  public async attachViewerRsvps(req: Request, meetings: Meeting[], operation: string): Promise<Set<string>> {
+  public async attachViewerRsvps(req: Request, meetings: Meeting[], operation: string, lookup?: Promise<ViewerRsvpLookup | null>): Promise<Set<string>> {
     const committeeMeetingIds = new Set<string>();
-    const rawUsername = await getUsernameFromAuth(req);
-    const username = rawUsername ? stripAuthPrefix(rawUsername) : null;
-    const email = getEffectiveEmail(req) ?? '';
-    if ((!email && !username) || meetings.length === 0) return committeeMeetingIds;
+    if (meetings.length === 0) return committeeMeetingIds;
+    const found = await (lookup ?? this.loadViewerRsvps(req, operation));
+    if (!found) return committeeMeetingIds;
 
     try {
-      const { userRsvps, activeRegistrants } = await this.fetchUserRsvpsAndRegistrants(req, email, username);
+      const { userRsvps, activeRegistrants } = found;
       activeRegistrants.committeeMeetingIds.forEach((id) => committeeMeetingIds.add(id));
 
       // RSVPs of removed registrations would otherwise mark meetings as answered.
@@ -1849,14 +1867,7 @@ export class UserService {
    * response. The identity and registrant lookups still run in parallel; the extra query only
    * covers registrants with no RSVP found yet.
    */
-  private async fetchUserRsvpsAndRegistrants(
-    req: Request,
-    email: string | null,
-    username: string | null
-  ): Promise<{
-    userRsvps: MeetingRsvp[];
-    activeRegistrants: { uids: Set<string>; meetingIds: Set<string>; committeeMeetingIds: Set<string>; uidsByMeeting: Map<string, string[]> };
-  }> {
+  private async fetchUserRsvpsAndRegistrants(req: Request, email: string | null, username: string | null): Promise<ViewerRsvpLookup> {
     const [identityRsvps, activeRegistrants] = await Promise.all([
       this.fetchAllUserRsvps(req, email, username),
       this.fetchUserActiveRegistrantIdentities(req, email, username),

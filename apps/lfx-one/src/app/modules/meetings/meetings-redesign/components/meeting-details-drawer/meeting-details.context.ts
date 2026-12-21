@@ -14,6 +14,7 @@ import {
   MeetingHomeRow,
   MeetingHostCandidate,
   MeetingOccurrence,
+  MeetingRegistrant,
   MeetingRsvp,
   PastMeeting,
 } from '@lfx-one/shared/interfaces';
@@ -42,12 +43,14 @@ import {
   Observable,
   of,
   scan,
+  shareReplay,
   startWith,
   Subject,
   Subscription,
   switchMap,
   take,
   tap,
+  throwError,
   timer,
 } from 'rxjs';
 
@@ -168,8 +171,29 @@ export class MeetingDetailsContext {
     },
   });
 
+  /** The last guest list request, shared by the RSVP section and the Guests tab while its key holds. */
+  private roster: { key: string; response: Observable<MeetingRegistrant[]> } | null = null;
+
   public constructor() {
     this.startClock();
+  }
+
+  /**
+   * The shown date's guest list with answers, as the Guests tab lists it; one request serves every section asking for the same date.
+   * @description A participants change, or a failed request, makes the next read fetch it again.
+   */
+  public guestRoster(meetingId: string, rsvpEnabled: boolean, occurrenceId: string | undefined, allDatesOnly: boolean): Observable<MeetingRegistrant[]> {
+    const key = [meetingId, rsvpEnabled, occurrenceId ?? '', allDatesOnly, this.participantsVersion()].join('|');
+    if (this.roster?.key === key) return this.roster.response;
+    const response = this.meetingService.getMyMeetingRegistrants(meetingId, rsvpEnabled, occurrenceId, false, allDatesOnly).pipe(
+      catchError((error: unknown) => {
+        if (this.roster?.key === key) this.roster = null;
+        return throwError(() => error);
+      }),
+      shareReplay({ bufferSize: 1, refCount: false })
+    );
+    this.roster = { key, response };
+    return response;
   }
 
   /** Records a registration made from the drawer, reads the invited total again and reloads the list behind it. */

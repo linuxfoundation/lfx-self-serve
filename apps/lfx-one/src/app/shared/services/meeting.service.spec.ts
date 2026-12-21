@@ -995,8 +995,17 @@ describe('MeetingService project meetings home fetchers', () => {
     expect(get.mock.calls[0][0]).toBe('/api/meetings');
     expect(params().get('tags')).toBe('project_uid:project-1');
     expect(params().get('page_size')).toBe('1000');
-    expect(params().get('include')).toBe('viewer_rsvp,attendance');
+    expect(params().get('include')).toBe('viewer_rsvp');
     expect(params(1).get('page_token')).toBe('next');
+  });
+
+  it('reads organizer counts for the listed meetings in one request', async () => {
+    const data = { 'm-1': { occurrences: {} } };
+    get.mockReturnValueOnce(of({ data }));
+
+    await expect(firstValueFrom(service.getMeetingRsvpSummaries(['m-1', 'm-2']))).resolves.toBe(data);
+    expect(get.mock.calls[0][0]).toBe('/api/meetings/rsvp-summaries');
+    expect(params().get('meeting_ids')).toBe('m-1,m-2');
   });
 
   it('propagates a failed upcoming page so the page can show its error', async () => {

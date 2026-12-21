@@ -56,6 +56,7 @@ import {
   MeetingRegistrantWithState,
   MeetingRemovalSource,
   MeetingRsvp,
+  MeetingRsvpSummariesResponse,
   PaginatedResponse,
   PastMeeting,
   PastMeetingArtifactDeleteRequest,
@@ -349,15 +350,13 @@ export class MeetingService {
   }
 
   /**
-   * Every meeting of a project for its meetings home, with the viewer's RSVP and organizer counts. It reads up to
+   * Every meeting of a project for its meetings home, with the viewer's RSVP. It reads up to
    * {@link MEETINGS_HOME_PROJECT_MAX_UPCOMING_PAGES} max-size pages; errors propagate so the page shows its error state.
+   * Organizer counts come from {@link getMeetingRsvpSummaries} for the rows on screen.
    */
   public getProjectMeetingsForHome(projectUid: string, options: MeetingProjectQueryOptions = {}): Observable<Meeting[]> {
     const fetchPage = (pageToken?: string): Observable<PaginatedResponse<Meeting>> => {
-      let params = this.projectScopeParams(projectUid, { ...options, pageSize: QUERY_SERVICE_MAX_PAGE_SIZE }).set(
-        'include',
-        `${MEETINGS_INCLUDE_VIEWER_RSVP},${USER_MEETINGS_INCLUDE_ATTENDANCE}`
-      );
+      let params = this.projectScopeParams(projectUid, { ...options, pageSize: QUERY_SERVICE_MAX_PAGE_SIZE }).set('include', MEETINGS_INCLUDE_VIEWER_RSVP);
       if (pageToken) params = params.set('page_token', pageToken);
       return this.http.get<PaginatedResponse<Meeting>>('/api/meetings', { params });
     };
@@ -370,6 +369,12 @@ export class MeetingService {
         return throwError(() => error);
       })
     );
+  }
+
+  /** Guest response counts of the listed meetings the viewer organizes, keyed by meeting id; errors propagate. */
+  public getMeetingRsvpSummaries(meetingIds: string[]): Observable<MeetingRsvpSummariesResponse['data']> {
+    const params = new HttpParams().set('meeting_ids', meetingIds.join(','));
+    return this.http.get<MeetingRsvpSummariesResponse>('/api/meetings/rsvp-summaries', { params }).pipe(map((response) => response.data));
   }
 
   /**

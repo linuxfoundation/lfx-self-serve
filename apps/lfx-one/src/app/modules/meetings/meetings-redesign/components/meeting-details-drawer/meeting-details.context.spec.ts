@@ -118,6 +118,37 @@ describe('MeetingDetailsContext', () => {
     expect(context.invited()).toBe(false);
   });
 
+  describe('guest roster', () => {
+    it('serves the RSVP section and the Guests tab from one request for the same date', () => {
+      const context = create(buildRow(MEETING));
+      const seen: number[] = [];
+
+      context.guestRoster('mtg-1', true, undefined, true).subscribe((rows) => seen.push(rows.length));
+      context.guestRoster('mtg-1', true, undefined, true).subscribe((rows) => seen.push(rows.length));
+
+      expect(registrants).toHaveBeenCalledTimes(1);
+      expect(registrants).toHaveBeenCalledWith('mtg-1', true, undefined, false, true);
+      expect(seen).toEqual([0, 0]);
+    });
+
+    it('asks again for another date, after a participants change, and after a failure', () => {
+      const context = create(buildRow(MEETING));
+      context.guestRoster('mtg-1', true, undefined, true).subscribe();
+      context.guestRoster('mtg-1', true, NEXT.occurrence_id, false).subscribe();
+      expect(registrants).toHaveBeenCalledTimes(2);
+
+      context.participantsVersion.update((version) => version + 1);
+      context.guestRoster('mtg-1', true, NEXT.occurrence_id, false).subscribe();
+      expect(registrants).toHaveBeenCalledTimes(3);
+
+      registrants.mockReturnValueOnce(throwError(() => new Error('down')));
+      context.participantsVersion.update((version) => version + 1);
+      context.guestRoster('mtg-1', true, NEXT.occurrence_id, false).subscribe({ error: () => undefined });
+      context.guestRoster('mtg-1', true, NEXT.occurrence_id, false).subscribe();
+      expect(registrants).toHaveBeenCalledTimes(5);
+    });
+  });
+
   describe('guest facts for a list row (#6978)', () => {
     const HOST = { host: true, first_name: 'Synthetic', last_name: 'Host', username: 'synthetic-host', email: 'host@acme.example', avatar_url: null };
     const SHARED = { ...MEETING, meeting_type: 'Technical', show_meeting_attendees: true, visibility: 'private' } as Meeting;

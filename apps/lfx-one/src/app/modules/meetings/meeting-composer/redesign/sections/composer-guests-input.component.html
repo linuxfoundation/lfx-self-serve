@@ -124,6 +124,18 @@
                 <span class="flex min-w-0 flex-1 flex-col gap-[2px]">
                   <span class="truncate text-[13px] leading-[18px] text-gray-800" [attr.title]="option.name">{{ option.name }}</span>
                   <span class="truncate text-[12px] leading-[16px] text-gray-500" [attr.title]="option.subline">{{ option.subline }}</span>
+                  @if (option.lfAccount) {
+                    <span class="truncate text-[12px] font-medium leading-[16px] text-blue-700" data-testid="composer-guests-input-option-lf-account">
+                      {{ lfAccountLabel }}
+                    </span>
+                  } @else {
+                    <span
+                      class="truncate text-[12px] leading-[16px] text-gray-500"
+                      [attr.title]="unlinkedNote"
+                      data-testid="composer-guests-input-option-unlinked">
+                      {{ unlinkedNote }}
+                    </span>
+                  }
                 </span>
                 @if (option.invited) {
                   <span class="flex-none text-[12px] leading-[16px] text-gray-500">{{ addedLabel() }}</span>
@@ -136,8 +148,12 @@
           <p aria-live="polite" class="m-0 px-[12px] py-[10px] text-[13px] text-gray-500" data-testid="composer-guests-input-searching">Searching…</p>
         }
         @if (noResults()) {
-          <div class="flex flex-col gap-[8px] px-[12px] py-[10px]" data-testid="composer-guests-input-empty">
-            <span aria-live="polite" class="text-[13px] text-gray-600">No people match “{{ query() }}”.</span>
+          <!-- data-dd-privacy="mask": the title echoes the typed query, which can be a person's email; keep it out of Session Replay. -->
+          <div class="flex flex-col gap-[8px] px-[12px] py-[10px]" data-dd-privacy="mask" data-testid="composer-guests-input-empty">
+            <span aria-live="polite" class="flex flex-col gap-[2px]">
+              <span class="text-[13px] text-gray-600" data-testid="composer-guests-input-empty-title">{{ emptyTitle() }}.</span>
+              <span class="text-[12px] text-gray-500">{{ emptyNoAccountNote }} {{ emptyAddByEmail }}</span>
+            </span>
             <lfx-ui-button
               class="self-start"
               variant="secondary"

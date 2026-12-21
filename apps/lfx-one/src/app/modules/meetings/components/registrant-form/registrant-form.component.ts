@@ -8,6 +8,7 @@ import { CheckboxComponent } from '@components/checkbox/checkbox.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
 import { OrganizationSearchComponent } from '@components/organization-search/organization-search.component';
 import { UserSearchComponent } from '@components/user-search/user-search.component';
+import { PEOPLE_SEARCH_GROUPS_HELP, PEOPLE_SEARCH_PLACEHOLDER } from '@lfx-one/shared/constants';
 import { MeetingRegistrant } from '@lfx-one/shared/interfaces';
 import { filter, take } from 'rxjs';
 
@@ -28,6 +29,10 @@ export class RegistrantFormComponent {
 
   // State to track whether we're showing search or individual fields
   public showIndividualFields = signal(false);
+
+  /** The people search's shared copy (#7346): it searches the `committee_member` index. */
+  protected readonly searchPlaceholder = PEOPLE_SEARCH_PLACEHOLDER;
+  protected readonly groupsHelp = PEOPLE_SEARCH_GROUPS_HELP;
 
   public constructor() {
     // If we have an existing registrant, show individual fields immediately

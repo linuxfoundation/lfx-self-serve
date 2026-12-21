@@ -184,6 +184,8 @@ describe('MeetingDetailsToolsComponent', () => {
       refreshList,
       removedRegistrantUids: removedUids,
       savedRsvps: confirmed,
+      guestRoster: (id: string, rsvp: boolean, occurrenceId: string | undefined, allDatesOnly: boolean) =>
+        (meetingService['getMyMeetingRegistrants'] as (...args: unknown[]) => unknown)(id, rsvp, occurrenceId, false, allDatesOnly),
     };
 
     TestBed.configureTestingModule({
@@ -234,7 +236,7 @@ describe('MeetingDetailsToolsComponent', () => {
       expect(tab()).toBe('guests');
       (context.guestsRequested as WritableSignal<boolean>).set(true);
       await settle();
-      expect(meetingService['getMeetingRegistrants']).toHaveBeenCalled();
+      expect(meetingService['getMyMeetingRegistrants']).toHaveBeenCalled();
     });
 
     beforeEach(() => startTime.set(minutesFromNow(-10)));
@@ -274,18 +276,18 @@ describe('MeetingDetailsToolsComponent', () => {
 
   describe('organizer, upcoming', () => {
     it('loads the date roster, counts its answers with the organizer’s own, and invites people', async () => {
-      meetingService['getMeetingRegistrants'].mockReturnValue(NEVER);
+      meetingService['getMyMeetingRegistrants'].mockReturnValue(NEVER);
       await render({ organizer: true });
       expect(find('meeting-details-rsvp-loading')).not.toBeNull();
       fixture.destroy();
 
-      meetingService['getMeetingRegistrants'].mockReturnValue(
+      meetingService['getMyMeetingRegistrants'].mockReturnValue(
         of([registrant('reg-a', 'accepted'), registrant('reg-me', null), registrant('reg-c', 'declined')])
       );
       confirmed.set([{ registrant_id: 'reg-me', response_type: 'accepted', scope: 'all', updated_at: '2026-11-05T10:00:00Z' } as MeetingRsvp]);
       await render({ organizer: true });
 
-      expect(meetingService['getMeetingRegistrants']).toHaveBeenLastCalledWith('synthetic-meeting', true, undefined, true, undefined, false, false);
+      expect(meetingService['getMyMeetingRegistrants']).toHaveBeenLastCalledWith('synthetic-meeting', true, undefined, false, false);
       expect(text('meetings-home-attendance-label')).toBe('2 of 3 attending · 67%');
       expect(find('meeting-details-rsvp-grid')?.querySelectorAll('lfx-ui-avatar').length).toBe(3);
 
@@ -295,7 +297,7 @@ describe('MeetingDetailsToolsComponent', () => {
 
     it('shows no counts when the roster fails, and logs it', async () => {
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-      meetingService['getMeetingRegistrants'].mockReturnValue(throwError(() => new Error('down')));
+      meetingService['getMyMeetingRegistrants'].mockReturnValue(throwError(() => new Error('down')));
       await render({ organizer: true });
 
       expect(find('meeting-details-rsvp')).toBeNull();
@@ -305,7 +307,7 @@ describe('MeetingDetailsToolsComponent', () => {
     });
 
     it('drops the viewer from the counts and avatars after Remove Myself, without a refetch', async () => {
-      meetingService['getMeetingRegistrants'].mockReturnValue(of([registrant('reg-a', 'accepted'), registrant('reg-me', 'declined', 'Viewer@acme.example')]));
+      meetingService['getMyMeetingRegistrants'].mockReturnValue(of([registrant('reg-a', 'accepted'), registrant('reg-me', 'declined', 'Viewer@acme.example')]));
       await render({ organizer: true });
       expect(text('meetings-home-attendance-label')).toBe('1 of 2 attending · 50%');
 
@@ -313,11 +315,11 @@ describe('MeetingDetailsToolsComponent', () => {
       await settle();
       expect(text('meetings-home-attendance-label')).toBe('1 of 1 attending · 100%');
       expect(find('meeting-details-rsvp-grid')?.querySelectorAll('lfx-ui-avatar').length).toBe(1);
-      expect(meetingService['getMeetingRegistrants']).toHaveBeenCalledTimes(1);
+      expect(meetingService['getMyMeetingRegistrants']).toHaveBeenCalledTimes(1);
     });
 
     it('drops a guest removed from the Guests tab', async () => {
-      meetingService['getMeetingRegistrants'].mockReturnValue(of([registrant('reg-a', 'accepted'), registrant('reg-b', null), registrant('reg-c', null)]));
+      meetingService['getMyMeetingRegistrants'].mockReturnValue(of([registrant('reg-a', 'accepted'), registrant('reg-b', null), registrant('reg-c', null)]));
       await render({ organizer: true });
       expect(text('meetings-home-attendance-label')).toBe('1 of 3 attending · 33%');
 
@@ -329,16 +331,16 @@ describe('MeetingDetailsToolsComponent', () => {
 
     it('keeps the counts and Invite people when the meeting keeps its guests private', async () => {
       canViewGuests.set(true);
-      meetingService['getMeetingRegistrants'].mockReturnValue(of([registrant('reg-a', 'accepted')]));
+      meetingService['getMyMeetingRegistrants'].mockReturnValue(of([registrant('reg-a', 'accepted')]));
       await render({ organizer: true, show_meeting_attendees: false });
 
       expect(text('meetings-home-attendance-label')).toBe('1 of 1 attending · 100%');
       expect(find('meeting-details-invite')).not.toBeNull();
-      expect(meetingService['getMyMeetingRegistrants']).not.toHaveBeenCalled();
+      expect(meetingService['getMeetingRegistrants']).not.toHaveBeenCalled();
     });
 
     it('offers no Invite people without a project, as Edit Meeting', async () => {
-      meetingService['getMeetingRegistrants'].mockReturnValue(of([registrant('reg-a', 'accepted')]));
+      meetingService['getMyMeetingRegistrants'].mockReturnValue(of([registrant('reg-a', 'accepted')]));
       await render({ organizer: true, project_slug: undefined });
 
       expect(find('meeting-details-invite')).toBeNull();
