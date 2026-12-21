@@ -135,6 +135,7 @@ describe('CampaignController.getGoogleAdsAudiences', () => {
     ['custom_audience', 'customAudiences'],
     ['custom_interest', 'customInterests'],
     ['user_interest', 'userInterests'],
+    ['combined_audience', 'combinedAudiences'],
   ])('reads type=%s for the Display pickers, keeping only rows of %s on the account read (#5262)', async (type, collection) => {
     const row = AUDIENCES.audiences[0];
     svcList.mockResolvedValueOnce({
@@ -165,7 +166,7 @@ describe('CampaignController.getGoogleAdsAudiences', () => {
   });
 
   it.each([
-    ['an unknown type', { type: 'combined_audience' }, 'type'],
+    ['an unknown type', { type: 'not_a_kind' }, 'type'],
     ['a repeated type', { type: ['audience', 'user_interest'] }, 'type'],
     ['a q over 100 characters', { q: 'x'.repeat(101) }, 'q'],
     ['a repeated q', { q: ['a', 'b'] }, 'q'],

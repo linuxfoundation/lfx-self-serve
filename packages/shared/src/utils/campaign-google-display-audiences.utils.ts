@@ -3,6 +3,7 @@
 
 import {
   GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS,
+  GOOGLE_COMBINED_AUDIENCES_DISABLED_MESSAGE,
   GOOGLE_DISPLAY_AUDIENCE_KINDS,
   googleAdsTrimSpace,
   isCanonicalGoogleAdsResourceId,
@@ -216,10 +217,6 @@ export function googleDisplayAudiencesTypeRefusal(campaign: unknown, groups: unk
   }
   return null;
 }
-
-/** What a create carrying combined audiences is refused with while this deployment cannot send them (#7603). */
-export const GOOGLE_COMBINED_AUDIENCES_DISABLED_MESSAGE =
-  'Combined audiences are not enabled on this deployment, so they cannot be sent. Remove them and create again.';
 
 /**
  * Why a create's combined audiences (#7603, lfx-v2-campaign-service#972) are refused before anything else is judged,

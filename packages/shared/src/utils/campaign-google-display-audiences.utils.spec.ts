@@ -3,8 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { GOOGLE_COMBINED_AUDIENCES_DISABLED_MESSAGE } from '../constants/campaign.constants';
 import {
-  GOOGLE_COMBINED_AUDIENCES_DISABLED_MESSAGE,
   googleCombinedAudiencesRefusal,
   googleDisplayAudienceListRefusal,
   googleDisplayAudiencesCarried,
