@@ -9,6 +9,7 @@ import { FormArray, FormControl, FormGroup, ReactiveFormsModule, Validators } fr
 import { ButtonComponent } from '@components/button/button.component';
 import { CheckboxComponent } from '@components/checkbox/checkbox.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
+import { LfAccountBadgeComponent } from '@components/lf-account-badge/lf-account-badge.component';
 import { OrganizationSearchComponent } from '@components/organization-search/organization-search.component';
 import { SelectComponent } from '@components/select/select.component';
 import { TextareaComponent } from '@components/textarea/textarea.component';
@@ -24,7 +25,6 @@ import {
   PEOPLE_SEARCH_EMPTY_INVITE_BY_EMAIL,
   PEOPLE_SEARCH_EMPTY_NO_ACCOUNT_NOTE,
   PEOPLE_SEARCH_GROUPS_HELP,
-  PEOPLE_SEARCH_LF_ACCOUNT_LABEL,
   PEOPLE_SEARCH_UNLINKED_INVITE_NOTE,
   PEOPLE_SEARCH_UNLINKED_NOTE,
 } from '@lfx-one/shared/constants';
@@ -118,6 +118,7 @@ interface DirectAddResult {
     ButtonComponent,
     CheckboxComponent,
     InputTextComponent,
+    LfAccountBadgeComponent,
     OrganizationSearchComponent,
     SelectComponent,
     TextareaComponent,
@@ -281,7 +282,6 @@ export class AddMemberDialogComponent {
   );
   /** Shared people-search copy for the helper, the unlinked-row note and the no-results state (#7346). */
   protected readonly groupsHelp = PEOPLE_SEARCH_GROUPS_HELP;
-  protected readonly lfAccountLabel = PEOPLE_SEARCH_LF_ACCOUNT_LABEL;
   protected readonly lookupHelp = ADD_MEMBER_SEARCH_LOOKUP_HELP;
   /** The unlinked-row remedy names the path this dialog offers, like the no-results line below. */
   protected readonly unlinkedNote: Signal<string> = computed(() => (this.isDirectAdd() ? PEOPLE_SEARCH_UNLINKED_NOTE : PEOPLE_SEARCH_UNLINKED_INVITE_NOTE));

@@ -5,13 +5,13 @@ import { NgClass } from '@angular/common';
 import { Component, computed, inject, signal, type Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ReactiveFormsModule } from '@angular/forms';
+import { LfAccountBadgeComponent } from '@components/lf-account-badge/lf-account-badge.component';
 import {
   MEETING_COMPOSER_JOIN_ICONS,
   MEETING_COMPOSER_VISIBILITY_ICONS,
   MEETING_TITLE_MAX_LENGTH,
   PEOPLE_SEARCH_EMPTY_NO_ACCOUNT_NOTE,
   PEOPLE_SEARCH_EMPTY_PREFIX,
-  PEOPLE_SEARCH_LF_ACCOUNT_LABEL,
   PEOPLE_SEARCH_MIN_QUERY_HINT,
   PEOPLE_SEARCH_UNLINKED_MARKER,
 } from '@lfx-one/shared/constants';
@@ -44,6 +44,7 @@ import { ComposerDetailsAccessComponent } from '../../sections/composer-details-
   imports: [
     NgClass,
     FullNamePipe,
+    LfAccountBadgeComponent,
     ReactiveFormsModule,
     UiAvatarComponent,
     UiButtonComponent,
@@ -83,7 +84,6 @@ export class ComposerDetailsAccessRedesignComponent extends ComposerDetailsAcces
     this.organizerTooShort() ? PEOPLE_SEARCH_MIN_QUERY_HINT : PEOPLE_SEARCH_EMPTY_PREFIX
   );
   protected readonly organizerEmptyHint: Signal<string> = computed(() => (this.organizerTooShort() ? '' : PEOPLE_SEARCH_EMPTY_NO_ACCOUNT_NOTE));
-  protected readonly lfAccountLabel = PEOPLE_SEARCH_LF_ACCOUNT_LABEL;
   protected readonly unlinkedNote = PEOPLE_SEARCH_UNLINKED_MARKER;
 
   protected readonly ownerName = controlValueSignal<string>(this.form, 'ownerName');

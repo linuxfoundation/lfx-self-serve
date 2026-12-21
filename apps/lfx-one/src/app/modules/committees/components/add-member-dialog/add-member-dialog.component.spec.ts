@@ -568,6 +568,10 @@ describe('AddMemberDialogComponent search and LF account lookup (#7229)', () => 
       'Not linked to an LF account. Add them by their account email to link it.'
     );
     expect(element.querySelector(`[data-testid="add-member-result-unlinked-${linkedIndex}"]`)).toBeNull();
+    // The linked row carries the shared LF Account badge (#7612); the unlinked row has none.
+    expect(element.querySelector(`[data-testid="add-member-result-lf-account-${linkedIndex}"]`)?.textContent?.trim()).toBe('LF Account');
+    expect(element.querySelector(`[data-testid="add-member-result-lf-account-${linkedIndex}"] [data-testid="ui-badge"]`)).not.toBeNull();
+    expect(element.querySelector(`[data-testid="add-member-result-lf-account-${unlinkedIndex}"]`)).toBeNull();
   });
 
   it('tells an invite-only member to invite an unlinked result by email, not add them', async () => {

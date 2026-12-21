@@ -157,9 +157,7 @@
                   <span class="truncate text-sm font-medium text-gray-900">{{ user | fullName }}</span>
                   <span class="truncate text-xs font-normal text-gray-500" [attr.title]="user.email">{{ user.email }}</span>
                   @if (user.lfAccount) {
-                    <span class="truncate text-xs font-medium text-blue-700" [attr.data-testid]="'composer-organizer-option-lf-account-' + user.uid">
-                      {{ lfAccountLabel }}
-                    </span>
+                    <lfx-lf-account-badge class="self-start" [attr.data-testid]="'composer-organizer-option-lf-account-' + user.uid" />
                   } @else {
                     <span
                       class="truncate text-xs font-normal text-gray-500"

@@ -125,9 +125,7 @@
                   <span class="truncate text-[13px] leading-[18px] text-gray-800" [attr.title]="option.name">{{ option.name }}</span>
                   <span class="truncate text-[12px] leading-[16px] text-gray-500" [attr.title]="option.subline">{{ option.subline }}</span>
                   @if (option.lfAccount) {
-                    <span class="truncate text-[12px] font-medium leading-[16px] text-blue-700" data-testid="composer-guests-input-option-lf-account">
-                      {{ lfAccountLabel }}
-                    </span>
+                    <lfx-lf-account-badge class="self-start" data-testid="composer-guests-input-option-lf-account" />
                   } @else {
                     <span
                       class="truncate text-[12px] leading-[16px] text-gray-500"

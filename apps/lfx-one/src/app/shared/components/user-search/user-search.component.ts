@@ -7,7 +7,6 @@ import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import {
   PEOPLE_SEARCH_EMPTY_ADD_BY_EMAIL,
   PEOPLE_SEARCH_EMPTY_NO_ACCOUNT_NOTE,
-  PEOPLE_SEARCH_LF_ACCOUNT_LABEL,
   PEOPLE_SEARCH_MIN_QUERY_HINT,
   PEOPLE_SEARCH_UNLINKED_NOTE,
 } from '@lfx-one/shared/constants';
@@ -25,10 +24,11 @@ import { AutoCompleteCompleteEvent, AutoCompleteSelectEvent } from 'primeng/auto
 import { catchError, combineLatest, map, Observable, of, startWith, Subject, switchMap } from 'rxjs';
 
 import { AutocompleteComponent } from '../autocomplete/autocomplete.component';
+import { LfAccountBadgeComponent } from '../lf-account-badge/lf-account-badge.component';
 
 @Component({
   selector: 'lfx-user-search',
-  imports: [AutocompleteComponent, ReactiveFormsModule],
+  imports: [AutocompleteComponent, LfAccountBadgeComponent, ReactiveFormsModule],
   templateUrl: './user-search.component.html',
 })
 export class UserSearchComponent {
@@ -165,7 +165,6 @@ export class UserSearchComponent {
   private discardedSearchText: string | null = null;
 
   /** Shared people-search copy the item and empty templates render (#7346). */
-  protected readonly lfAccountLabel = PEOPLE_SEARCH_LF_ACCOUNT_LABEL;
   protected readonly emptyNoAccountNote = PEOPLE_SEARCH_EMPTY_NO_ACCOUNT_NOTE;
   protected readonly minQueryHint = PEOPLE_SEARCH_MIN_QUERY_HINT;
 

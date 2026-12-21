@@ -134,6 +134,8 @@ describe('ComposerGuestsInputComponent', () => {
     const ada = el(`composer-guests-input-option-${ADA.email}`) as HTMLElement;
     const alan = el(`composer-guests-input-option-${ALAN.email}`) as HTMLElement;
     expect(ada.querySelector('[data-testid="composer-guests-input-option-lf-account"]')?.textContent?.trim()).toBe('LF Account');
+    // The shared LF Account badge (#7612), not a picker-local marker.
+    expect(ada.querySelector('[data-testid="composer-guests-input-option-lf-account"] [data-testid="ui-badge"]')).not.toBeNull();
     expect(ada.querySelector('[data-testid="composer-guests-input-option-unlinked"]')).toBeNull();
     expect(alan.querySelector('[data-testid="composer-guests-input-option-unlinked"]')?.textContent?.trim()).toBe(
       'Not linked to an LF account. Add them by their account email to link it.'
