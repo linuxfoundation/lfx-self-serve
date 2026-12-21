@@ -944,7 +944,7 @@ describe('MentorshipMenteeService.updateMenteeTaskStatus', () => {
   });
 
   it('reads the task before a submit and patches it while its due date has not ended', async () => {
-    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-09-30T23:59:59Z'));
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-01T11:59:59Z'));
     proxyRequest
       .mockResolvedValueOnce(upstreamTask({ id: taskId, status: 'in_progress', due_date: '2026-09-30' }))
       .mockResolvedValueOnce(upstreamTask({ id: taskId, status: 'submitted', due_date: '2026-09-30' }));
@@ -966,8 +966,8 @@ describe('MentorshipMenteeService.updateMenteeTaskStatus', () => {
     expect(proxyRequest.mock.calls[1][3]).toBe('PATCH');
   });
 
-  it('refuses a prerequisite with no due date once its term application close has ended in UTC, without patching', async () => {
-    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-01T00:00:00Z'));
+  it('refuses a prerequisite with no due date once its term application close has ended in UTC−12, without patching', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-01T12:00:00Z'));
     routeProxy(proxyRequest, {
       [TASK_PATH]: () => upstreamTask({ id: taskId, application_id: 'app-1', status: 'in_progress' }),
       [ME_APPLICATIONS_PATH]: applicationsClosingSeptember30,
@@ -981,7 +981,7 @@ describe('MentorshipMenteeService.updateMenteeTaskStatus', () => {
   });
 
   it('submits a prerequisite with no due date until its term application close has ended', async () => {
-    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-09-30T23:59:59Z'));
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-01T11:59:59Z'));
     routeProxy(proxyRequest, {
       [TASK_PATH]: () => upstreamTask({ id: taskId, application_id: 'app-1', status: 'in_progress' }),
       [ME_APPLICATIONS_PATH]: applicationsClosingSeptember30,
@@ -1002,7 +1002,7 @@ describe('MentorshipMenteeService.updateMenteeTaskStatus', () => {
   });
 
   it('checks a prerequisite with a due date of its own against that date, without reading the applications', async () => {
-    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-01T00:00:00Z'));
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-01T12:00:00Z'));
     routeProxy(proxyRequest, {
       [TASK_PATH]: () => upstreamTask({ id: taskId, application_id: 'app-1', status: 'in_progress', due_date: '2026-10-01' }),
       [SUBMISSION_PATH]: () => upstreamTask({ id: taskId, application_id: 'app-1', status: 'submitted' }),
@@ -1013,7 +1013,7 @@ describe('MentorshipMenteeService.updateMenteeTaskStatus', () => {
   });
 
   it("submits a prerequisite with no due date whose application is not among the caller's", async () => {
-    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-01T00:00:00Z'));
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-01T12:00:00Z'));
     routeProxy(proxyRequest, {
       [TASK_PATH]: () => upstreamTask({ id: taskId, application_id: 'app-2', status: 'in_progress' }),
       [ME_APPLICATIONS_PATH]: applicationsClosingSeptember30,
@@ -1037,8 +1037,8 @@ describe('MentorshipMenteeService.updateMenteeTaskStatus', () => {
     expect(proxyRequest).toHaveBeenCalledTimes(2);
   });
 
-  it('refuses a submit once the due date has ended in UTC, without patching', async () => {
-    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-01T00:00:00Z'));
+  it('refuses a submit once the due date has ended in UTC−12, without patching', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-01T12:00:00Z'));
     proxyRequest.mockResolvedValueOnce(upstreamTask({ id: taskId, status: 'in_progress', due_date: '2026-09-30' }));
 
     await expect(service.updateMenteeTaskStatus(buildReq(), taskId, 'submitted')).rejects.toMatchObject({
@@ -1049,7 +1049,7 @@ describe('MentorshipMenteeService.updateMenteeTaskStatus', () => {
   });
 
   it('still lets a past-due pending task be started', async () => {
-    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-01T00:00:00Z'));
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-01T12:00:00Z'));
     proxyRequest
       .mockResolvedValueOnce(upstreamTask({ id: taskId, status: 'incomplete', due_date: '2026-09-30' }))
       .mockResolvedValueOnce(upstreamTask({ id: taskId, status: 'in_progress', due_date: '2026-09-30' }));
@@ -1060,7 +1060,7 @@ describe('MentorshipMenteeService.updateMenteeTaskStatus', () => {
   });
 
   it('reopens a submitted task before its due date has ended', async () => {
-    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-09-30T23:59:59Z'));
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-01T11:59:59Z'));
     proxyRequest
       .mockResolvedValueOnce(upstreamTask({ id: taskId, status: 'submitted', due_date: '2026-09-30' }))
       .mockResolvedValueOnce(upstreamTask({ id: taskId, status: 'in_progress', due_date: '2026-09-30' }));
@@ -1069,8 +1069,8 @@ describe('MentorshipMenteeService.updateMenteeTaskStatus', () => {
     expect(proxyRequest).toHaveBeenNthCalledWith(2, expect.anything(), 'LFX_V2_SERVICE', SUBMISSION_PATH, 'PATCH', undefined, { status: 'in_progress' });
   });
 
-  it('refuses to reopen a submitted task once its due date has ended in UTC, without patching', async () => {
-    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-01T00:00:00Z'));
+  it('refuses to reopen a submitted task once its due date has ended in UTC−12, without patching', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-01T12:00:00Z'));
     proxyRequest.mockResolvedValueOnce(upstreamTask({ id: taskId, status: 'submitted', due_date: '2026-09-30' }));
 
     await expect(service.updateMenteeTaskStatus(buildReq(), taskId, 'in_progress')).rejects.toMatchObject({
@@ -1179,15 +1179,15 @@ describe('MentorshipMenteeService.uploadMenteeTaskFile', () => {
   });
 
   it('uploads on the last day of the due date', async () => {
-    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-09-30T23:59:59Z'));
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-01T11:59:59Z'));
     proxyRequest.mockResolvedValueOnce(upstreamTask({ id: taskId, status: 'in_progress', due_date: '2026-09-30' })).mockResolvedValueOnce(stored);
 
     await expect(service.uploadMenteeTaskFile(buildReq(), taskId, fileName, file)).resolves.toMatchObject({ size: file.byteLength });
     expect(proxyRequest).toHaveBeenCalledTimes(2);
   });
 
-  it('refuses the upload once the due date has ended in UTC, without uploading', async () => {
-    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-01T00:00:00Z'));
+  it('refuses the upload once the due date has ended in UTC−12, without uploading', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-01T12:00:00Z'));
     proxyRequest.mockResolvedValueOnce(upstreamTask({ id: taskId, status: 'in_progress', due_date: '2026-09-30' }));
 
     await expect(service.uploadMenteeTaskFile(buildReq(), taskId, fileName, file)).rejects.toMatchObject({
@@ -1200,7 +1200,7 @@ describe('MentorshipMenteeService.uploadMenteeTaskFile', () => {
   });
 
   it('refuses the upload on a prerequisite with no due date once its term application close has ended', async () => {
-    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-01T00:00:00Z'));
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-01T12:00:00Z'));
     routeProxy(proxyRequest, {
       [TASK_PATH]: () => upstreamTask({ id: taskId, application_id: 'app-1', status: 'in_progress' }),
       [ME_APPLICATIONS_PATH]: () =>
@@ -1299,8 +1299,8 @@ describe('MentorshipMenteeService.deleteMenteeTaskFile', () => {
     expect(proxyRequest).toHaveBeenNthCalledWith(2, expect.anything(), 'LFX_V2_SERVICE', FILE_PATH, 'DELETE', undefined, undefined);
   });
 
-  it('refuses the delete once the due date has ended in UTC, without deleting', async () => {
-    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-01T00:00:00Z'));
+  it('refuses the delete once the due date has ended in UTC−12, without deleting', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-01T12:00:00Z'));
     proxyRequest.mockResolvedValueOnce(upstreamTask({ id: taskId, status: 'in_progress', due_date: '2026-09-30' }));
 
     await expect(service.deleteMenteeTaskFile(buildReq(), taskId)).rejects.toMatchObject({

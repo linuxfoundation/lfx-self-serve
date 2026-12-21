@@ -42,7 +42,7 @@ import { concat, defer, Observable, of, switchMap, timer } from 'rxjs';
  * row holds Submitted until the refresh that follows carries it. A submitted task can go back to In Progress until the
  * reviewer completes it. A stored file can be viewed or downloaded; it can be replaced until the reviewer completes
  * the task, and removed only while the task is not submitted, as upstream allows.
- * Once a task is past due (the end of its due date's UTC day), Submitted and every file change are closed.
+ * Once a task is past due (its due date has ended in UTC−12), Submitted and every file change are closed.
  * The row re-reads the clock whenever the due date changes and again at its cutoff, so a page left open
  * across it locks without a reload.
  */
