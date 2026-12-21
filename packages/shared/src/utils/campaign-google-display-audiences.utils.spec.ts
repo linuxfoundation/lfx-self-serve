@@ -3,7 +3,9 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { GOOGLE_COMBINED_AUDIENCES_DISABLED_MESSAGE } from '../constants/campaign.constants';
 import {
+  googleCombinedAudiencesRefusal,
   googleDisplayAudienceListRefusal,
   googleDisplayAudiencesCarried,
   googleDisplayAudiencesRefusal,
@@ -15,6 +17,7 @@ const LIST_B = 'customers/111/userLists/6';
 const CUSTOM = 'customers/111/customAudiences/7';
 const AFFINITY = 'customers/111/customInterests/8';
 const INTEREST = 'customers/111/userInterests/80001';
+const COMBINED = 'customers/111/combinedAudiences/9';
 
 describe('googleDisplayAudienceListRefusal', () => {
   it('accepts absent, empty and well-formed lists, repeats and padding included', () => {
@@ -98,6 +101,8 @@ describe('googleDisplayAudiencesCarried', () => {
     expect(googleDisplayAudiencesCarried('x', undefined)).toBe(true);
     expect(googleDisplayAudiencesCarried(undefined, [{ name: 'a' }, { customAudiences: [CUSTOM] }])).toBe(true);
     expect(googleDisplayAudiencesCarried(undefined, [{ excludedAudienceSegments: [LIST] }])).toBe(true);
+    expect(googleDisplayAudiencesCarried({ combinedAudiences: [COMBINED] }, undefined)).toBe(true);
+    expect(googleDisplayAudiencesCarried(undefined, [{ combinedAudiences: [COMBINED] }])).toBe(true);
   });
 
   it('does not count user interests, empty lists or nothing', () => {
@@ -118,5 +123,33 @@ describe('googleDisplayAudiencesTypeRefusal', () => {
     expect(googleDisplayAudiencesTypeRefusal({ excludedAudienceSegments: LIST }, undefined)).toContain("The campaign's excluded user lists must be");
     expect(googleDisplayAudiencesTypeRefusal(undefined, [{ userInterests: [3] }])).toContain("Display ad group 1's interests must be");
     expect(googleDisplayAudiencesTypeRefusal(undefined, [{ excludedAudienceSegments: [LIST] }])).toContain('Display ad group 1 excludes user lists of its own');
+  });
+});
+
+describe('combined audiences (#7603)', () => {
+  it('judges a combined audience list like the other Display lists, pointing a wrong kind at its own list', () => {
+    expect(googleDisplayAudiencesRefusal({ combinedAudiences: [COMBINED] }, undefined, '111')).toBeNull();
+    expect(googleDisplayAudiencesRefusal({ combinedAudiences: ['customers/222/combinedAudiences/9'] }, undefined, '111')).toContain(
+      'another Google Ads account'
+    );
+    expect(googleDisplayAudiencesRefusal({ customAudiences: [COMBINED] }, undefined)).toContain('pick it under Combined audiences instead');
+    expect(googleDisplayAudiencesRefusal({ combinedAudiences: [CUSTOM] }, undefined)).toContain('pick it under Custom audiences instead');
+    expect(googleDisplayAudiencesRefusal(undefined, [{ combinedAudiences: ['customers/111/combinedAudiences/09'] }])).toContain(
+      "Display ad group 1's combined audiences: entry 1 has an id written with leading zeros"
+    );
+  });
+
+  it.each([
+    ['the single ad group', { combinedAudiences: [COMBINED] }, undefined],
+    ['a named group', undefined, [{ name: 'a' }, { combinedAudiences: [COMBINED] }]],
+    ['a malformed value', { combinedAudiences: 'x' }, undefined],
+  ])('refuses combined audiences on %s while the deployment cannot send them', (_label, campaign, groups) => {
+    expect(googleCombinedAudiencesRefusal(campaign, groups, false)).toBe(GOOGLE_COMBINED_AUDIENCES_DISABLED_MESSAGE);
+    expect(googleCombinedAudiencesRefusal(campaign, groups, true)).toBeNull();
+  });
+
+  it('asks nothing of a create without combined audiences', () => {
+    expect(googleCombinedAudiencesRefusal({ customAudiences: [CUSTOM], combinedAudiences: [] }, [{ combinedAudiences: null }], false)).toBeNull();
+    expect(googleCombinedAudiencesRefusal(undefined, 'x', false)).toBeNull();
   });
 });

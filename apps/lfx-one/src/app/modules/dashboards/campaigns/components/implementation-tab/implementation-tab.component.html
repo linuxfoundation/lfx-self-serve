@@ -4004,7 +4004,7 @@
             }
           }
           <!--
-            Display audiences (#5262): the single ad group's four lists while not split (each named group has its
+            Display audiences (#5262): the single ad group's five lists while not split (each named group has its
             own above), the user lists the whole campaign excludes, split or not, and the interest search the
             interest pickers share. Shown to a caller who may send them, and to anyone while the form holds some,
             so they can be removed.
@@ -4082,7 +4082,7 @@
         </div>
       </ng-template>
 
-      <!-- One Display audience target's four lists (#5262): the single ad group's for 'single', else named group i's. -->
+      <!-- One Display audience target's five lists (#5262, combined audiences #7603): the single ad group's for 'single', else named group i's. -->
       <ng-template #displayAudiencesTemplate lfxDisplayAudiencesContext let-target let-audiences="audiences">
         @for (entry of displayAudienceKinds; track entry.kind) {
           <ng-container
@@ -4099,7 +4099,7 @@
         entry can be picked again after a Remove.
       -->
       <ng-template #displayAudienceListTemplate lfxDisplayAudienceListContext let-id let-kind="kind" let-label="label" let-addLabel="addLabel" let-list="list">
-        @if (displayAudiencesAvailable() || list.value.length > 0) {
+        @if (displayAudienceKindShown()[kind] || list.value.length > 0) {
           <div class="flex flex-col gap-1" [attr.data-testid]="'implementation-display-audience-' + id">
             <span class="text-xs font-medium text-gray-700" [id]="'display-audience-' + id + '-label'" tabindex="-1">{{ label }}</span>
             @if (list.value.length > 0) {
@@ -4120,7 +4120,7 @@
                 }
               </div>
             }
-            @if (displayAudiencesAvailable()) {
+            @if (displayAudienceKindShown()[kind]) {
               @let picker = displayAudiencePickers()[kind];
               @if (picker.status === 'loaded' && picker.audiences.length > 0) {
                 @let typeView = displayAudienceTypeViews()[id];

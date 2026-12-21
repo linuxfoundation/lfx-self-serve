@@ -2700,8 +2700,8 @@ export const GOOGLE_DEMAND_GEN_AUDIENCE_ACCESS_UNAVAILABLE_MESSAGE =
 
 /**
  * The error `code` (HTTP 403) of a Google create refused because it names an account-owned Display audience
- * (#5262): a user list, custom audience or custom affinity segment targeted by the single ad group or a named
- * one, or a user list the campaign excludes, while the caller does not hold `global_marketing_ops` on the
+ * (#5262): a user list, custom audience, custom affinity segment or combined audience (#7603) targeted by the
+ * single ad group or a named one, or a user list the campaign excludes, while the caller does not hold `global_marketing_ops` on the
  * project. campaign-service refuses the same create on the same relation (`GoogleAdsMarketingOpsInputs`,
  * linuxfoundation/lfx-v2-campaign-service#505). User interests are Google's own categories and are not gated.
  */
@@ -8667,13 +8667,13 @@ export const GOOGLE_DISPLAY_AD_GROUPS_REQUEST_KEY = 'displayAdGroups' satisfies 
 
 /**
  * The `CampaignCreateRequest` key the Display audiences outside the named groups ride under (#5262): the
- * single ad group's four lists and the campaign's excluded user lists. The BFF sends each list as the
+ * single ad group's five lists and the campaign's excluded user lists. The BFF sends each list as the
  * top-level `googleAdsConfig` field of the same name, on Display alone.
  */
 export const GOOGLE_DISPLAY_AUDIENCES_REQUEST_KEY = 'displayAudiences' satisfies keyof CampaignCreateRequest;
 
 /**
- * The four Display audience kinds an ad group targets (#5262), in the order campaign-service judges them
+ * The five Display audience kinds an ad group targets (#5262; combined audiences #7603), in the order campaign-service judges them
  * (`validateDisplayTargeting`): the `googleAdsConfig` field, the resource collection its entries must name
  * (`displayAudienceCollections` in `display_targeting.go`), the audience read that lists them (`null` for
  * user lists, which `GET /api/campaigns/google/user-lists` lists), and the words the tab and refusals use
@@ -8710,6 +8710,15 @@ export const GOOGLE_DISPLAY_AUDIENCE_KINDS = [
     noun: 'interest',
     gated: false,
   },
+  {
+    kind: 'combinedAudiences',
+    collection: 'combinedAudiences',
+    readType: 'combined_audience',
+    addLabel: 'Add to combined audiences',
+    label: 'Combined audiences',
+    noun: 'combined audience',
+    gated: true,
+  },
 ] as const satisfies readonly {
   kind: keyof GoogleDisplayAudienceLists;
   collection: string;
@@ -8719,6 +8728,10 @@ export const GOOGLE_DISPLAY_AUDIENCE_KINDS = [
   noun: string;
   gated: boolean;
 }[];
+
+/** What a create carrying combined audiences is refused with while this deployment cannot send them (#7603). */
+export const GOOGLE_COMBINED_AUDIENCES_DISABLED_MESSAGE =
+  'Combined audiences are not enabled on this deployment, so they cannot be sent. Remove them and create again.';
 
 /** The note under the split when the single ad group's Display audiences are kept but not sent because the campaign is split (#5262). */
 export const GOOGLE_DISPLAY_AUDIENCES_HELD_WHILE_SPLIT =
@@ -9604,10 +9617,10 @@ export const GOOGLE_AUDIENCE_PICKER_TRUNCATED = 'This account has more Audiences
 /**
  * The kinds `GET /api/campaigns/google/audiences` reads (#5262), each one `type` of campaign-service
  * `list-google-ads-audiences` (#504, #517): `audience` for the Demand Gen audience picker, the default, and
- * the three Display audience kinds that are not user lists. `combined_audience` is left out: no create
- * input takes one.
+ * the four Display audience kinds that are not user lists, `combined_audience` among them (#7603,
+ * lfx-v2-campaign-service#972).
  */
-export const GOOGLE_ADS_AUDIENCE_READ_TYPES = ['audience', 'custom_audience', 'custom_interest', 'user_interest'] as const;
+export const GOOGLE_ADS_AUDIENCE_READ_TYPES = ['audience', 'custom_audience', 'custom_interest', 'user_interest', 'combined_audience'] as const;
 
 /**
  * The resource collection each read type's entries name, `customers/<id>/<collection>/<id>`: the only rows
@@ -9618,6 +9631,7 @@ export const GOOGLE_ADS_AUDIENCE_READ_COLLECTIONS = {
   custom_audience: 'customAudiences',
   custom_interest: 'customInterests',
   user_interest: 'userInterests',
+  combined_audience: 'combinedAudiences',
 } as const satisfies Record<(typeof GOOGLE_ADS_AUDIENCE_READ_TYPES)[number], string>;
 
 /** The longest `q` campaign-service's audience read accepts (`list-google-ads-audiences`, `MaxLength(100)`). */

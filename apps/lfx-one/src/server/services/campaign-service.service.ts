@@ -807,6 +807,16 @@ export function canSetGoogleDemandGenChannels(): boolean {
 }
 
 /**
+ * Whether a Google Display create may carry combined audiences (#7603). Needs the campaign-service create path AND
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_COMBINED_AUDIENCES`, which says the deployed campaign-service includes
+ * linuxfoundation/lfx-v2-campaign-service#972 with `GOOGLE_ADS_COMBINED_AUDIENCES_ENABLED` on: otherwise it refuses
+ * the field, and the legacy creator ignores it.
+ */
+export function canSetGoogleCombinedAudiences(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleCombinedAudiences);
+}
+
+/**
  * Whether a Google Display create may carry `googleFrequencyCap` (#7531). Needs the campaign-service create path AND
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_FREQUENCY_CAP`, which says the deployed campaign-service includes
  * linuxfoundation/lfx-v2-campaign-service#920 with `GOOGLE_ADS_FREQUENCY_CAP_ENABLED` on: otherwise it refuses the
@@ -1934,6 +1944,7 @@ export class CampaignServiceClient {
         googleCountdownEnabled: canSetGoogleCountdown(),
         googleFrequencyCapEnabled: canSetGoogleFrequencyCap(),
         googleDemandGenChannelsEnabled: canSetGoogleDemandGenChannels(),
+        googleCombinedAudiencesEnabled: canSetGoogleCombinedAudiences(),
         googleContentSuitabilityEnabled: canSetGoogleContentSuitability(),
         googleTrackingEnabled: canSetGoogleTracking(),
         googleTotalBudgetEnabled: canSetGoogleTotalBudget(),
@@ -2087,6 +2098,7 @@ export class CampaignServiceClient {
       googleCountdownEnabled: canSetGoogleCountdown(),
       googleFrequencyCapEnabled: canSetGoogleFrequencyCap(),
       googleDemandGenChannelsEnabled: canSetGoogleDemandGenChannels(),
+      googleCombinedAudiencesEnabled: canSetGoogleCombinedAudiences(),
       googleContentSuitabilityEnabled: canSetGoogleContentSuitability(),
       googleTrackingEnabled: canSetGoogleTracking(),
       googleTotalBudgetEnabled: canSetGoogleTotalBudget(),

@@ -8205,6 +8205,25 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(config()['userInterests']).toEqual([INTEREST]);
     });
 
+    it('sends combined audiences at both levels, asking global_marketing_ops, and refuses them while the flag is off (#7603)', async () => {
+      const COMBINED = 'customers/1234567890/combinedAudiences/9';
+      accepted();
+      await create({ displayCreative: AD, displayAudiences: { combinedAudiences: [COMBINED] } });
+      expect(next).not.toHaveBeenCalled();
+      expect(config()['combinedAudiences']).toEqual([COMBINED]);
+      expect(marketingOps).toHaveBeenCalledWith(expect.anything(), 'tlf');
+
+      createCampaigns.mockClear();
+      await create({ displayAdGroups: [{ name: 'a', creative: AD, combinedAudiences: [COMBINED] }] });
+      expect(config()['displayAdGroups']).toEqual([{ name: 'a', creative: { headlines: ['Join us'] }, combinedAudiences: [COMBINED] }]);
+
+      createCampaigns.mockClear();
+      isServerFeatureEnabled.mockImplementation((flag) => flag !== ServerFeatureFlag.CampaignServiceGoogleCombinedAudiences);
+      await create({ displayCreative: AD, displayAudiences: { combinedAudiences: [COMBINED] } });
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({ statusCode: 400, field: 'displayAudiences', message: expect.stringContaining('not enabled on this deployment') });
+    });
+
     it.each([
       ['a user list', { displayAudiences: { audienceSegments: [LIST] } }],
       ['a custom audience', { displayAudiences: { customAudiences: [CUSTOM] } }],

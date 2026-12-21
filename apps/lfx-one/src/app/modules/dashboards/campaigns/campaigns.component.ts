@@ -1336,6 +1336,8 @@ export class CampaignsComponent {
   protected readonly briefCampaignsGoogleCountdownEnabled = signal<boolean | null>(null);
   /** `CampaignListResult.googleDemandGenChannelsEnabled` (#7591): whether a Google Demand Gen create may choose its channels. */
   protected readonly briefCampaignsGoogleDemandGenChannelsEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.googleCombinedAudiencesEnabled` (#7603): whether a Google Display create may target combined audiences. */
+  protected readonly briefCampaignsGoogleCombinedAudiencesEnabled = signal<boolean | null>(null);
   /** `CampaignListResult.googleFrequencyCapEnabled` (#7531): whether a Google Display create may carry a frequency cap. */
   protected readonly briefCampaignsGoogleFrequencyCapEnabled = signal<boolean | null>(null);
   /** `CampaignListResult.googleContentSuitabilityEnabled` (#7592): whether a Google Display or Demand Gen create may exclude content labels. */
@@ -4120,6 +4122,7 @@ export class CampaignsComponent {
         this.briefCampaignsGoogleCountdownEnabled.set(null);
         this.briefCampaignsGoogleFrequencyCapEnabled.set(null);
         this.briefCampaignsGoogleDemandGenChannelsEnabled.set(null);
+        this.briefCampaignsGoogleCombinedAudiencesEnabled.set(null);
         this.briefCampaignsGoogleContentSuitabilityEnabled.set(null);
         this.briefCampaignsGoogleTrackingEnabled.set(null);
         this.briefCampaignsGoogleTotalBudgetEnabled.set(null);
@@ -7522,6 +7525,7 @@ export class CampaignsComponent {
           this.briefCampaignsGoogleCountdownEnabled.set(result.googleCountdownEnabled ?? null);
           this.briefCampaignsGoogleFrequencyCapEnabled.set(result.googleFrequencyCapEnabled ?? null);
           this.briefCampaignsGoogleDemandGenChannelsEnabled.set(result.googleDemandGenChannelsEnabled ?? null);
+          this.briefCampaignsGoogleCombinedAudiencesEnabled.set(result.googleCombinedAudiencesEnabled ?? null);
           this.briefCampaignsGoogleContentSuitabilityEnabled.set(result.googleContentSuitabilityEnabled ?? null);
           this.briefCampaignsGoogleTrackingEnabled.set(result.googleTrackingEnabled ?? null);
           this.briefCampaignsGoogleTotalBudgetEnabled.set(result.googleTotalBudgetEnabled ?? null);
@@ -7640,6 +7644,7 @@ export class CampaignsComponent {
           this.briefCampaignsGoogleCountdownEnabled.set(null);
           this.briefCampaignsGoogleFrequencyCapEnabled.set(null);
           this.briefCampaignsGoogleDemandGenChannelsEnabled.set(null);
+          this.briefCampaignsGoogleCombinedAudiencesEnabled.set(null);
           this.briefCampaignsGoogleContentSuitabilityEnabled.set(null);
           this.briefCampaignsGoogleTrackingEnabled.set(null);
           this.briefCampaignsGoogleTotalBudgetEnabled.set(null);
@@ -7803,6 +7808,7 @@ export class CampaignsComponent {
       this.briefCampaignsGoogleCountdownEnabled.set(null);
       this.briefCampaignsGoogleFrequencyCapEnabled.set(null);
       this.briefCampaignsGoogleDemandGenChannelsEnabled.set(null);
+      this.briefCampaignsGoogleCombinedAudiencesEnabled.set(null);
       this.briefCampaignsGoogleContentSuitabilityEnabled.set(null);
       this.briefCampaignsGoogleTrackingEnabled.set(null);
       this.briefCampaignsGoogleTotalBudgetEnabled.set(null);
@@ -7936,6 +7942,7 @@ export class CampaignsComponent {
             this.briefCampaignsGoogleCountdownEnabled.set(result.googleCountdownEnabled ?? null);
             this.briefCampaignsGoogleFrequencyCapEnabled.set(result.googleFrequencyCapEnabled ?? null);
             this.briefCampaignsGoogleDemandGenChannelsEnabled.set(result.googleDemandGenChannelsEnabled ?? null);
+            this.briefCampaignsGoogleCombinedAudiencesEnabled.set(result.googleCombinedAudiencesEnabled ?? null);
             this.briefCampaignsGoogleContentSuitabilityEnabled.set(result.googleContentSuitabilityEnabled ?? null);
             this.briefCampaignsGoogleTrackingEnabled.set(result.googleTrackingEnabled ?? null);
             this.briefCampaignsGoogleTotalBudgetEnabled.set(result.googleTotalBudgetEnabled ?? null);
@@ -8052,6 +8059,7 @@ export class CampaignsComponent {
             this.briefCampaignsGoogleCountdownEnabled.set(null);
             this.briefCampaignsGoogleFrequencyCapEnabled.set(null);
             this.briefCampaignsGoogleDemandGenChannelsEnabled.set(null);
+            this.briefCampaignsGoogleCombinedAudiencesEnabled.set(null);
             this.briefCampaignsGoogleContentSuitabilityEnabled.set(null);
             this.briefCampaignsGoogleTrackingEnabled.set(null);
             this.briefCampaignsGoogleTotalBudgetEnabled.set(null);
