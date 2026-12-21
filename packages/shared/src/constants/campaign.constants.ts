@@ -8710,6 +8710,15 @@ export const GOOGLE_DISPLAY_AUDIENCE_KINDS = [
     noun: 'interest',
     gated: false,
   },
+  {
+    kind: 'combinedAudiences',
+    collection: 'combinedAudiences',
+    readType: 'combined_audience',
+    addLabel: 'Add to combined audiences',
+    label: 'Combined audiences',
+    noun: 'combined audience',
+    gated: true,
+  },
 ] as const satisfies readonly {
   kind: keyof GoogleDisplayAudienceLists;
   collection: string;
@@ -9604,10 +9613,10 @@ export const GOOGLE_AUDIENCE_PICKER_TRUNCATED = 'This account has more Audiences
 /**
  * The kinds `GET /api/campaigns/google/audiences` reads (#5262), each one `type` of campaign-service
  * `list-google-ads-audiences` (#504, #517): `audience` for the Demand Gen audience picker, the default, and
- * the three Display audience kinds that are not user lists. `combined_audience` is left out: no create
- * input takes one.
+ * the four Display audience kinds that are not user lists, `combined_audience` among them (#7603,
+ * lfx-v2-campaign-service#972).
  */
-export const GOOGLE_ADS_AUDIENCE_READ_TYPES = ['audience', 'custom_audience', 'custom_interest', 'user_interest'] as const;
+export const GOOGLE_ADS_AUDIENCE_READ_TYPES = ['audience', 'custom_audience', 'custom_interest', 'user_interest', 'combined_audience'] as const;
 
 /**
  * The resource collection each read type's entries name, `customers/<id>/<collection>/<id>`: the only rows
@@ -9618,6 +9627,7 @@ export const GOOGLE_ADS_AUDIENCE_READ_COLLECTIONS = {
   custom_audience: 'customAudiences',
   custom_interest: 'customInterests',
   user_interest: 'userInterests',
+  combined_audience: 'combinedAudiences',
 } as const satisfies Record<(typeof GOOGLE_ADS_AUDIENCE_READ_TYPES)[number], string>;
 
 /** The longest `q` campaign-service's audience read accepts (`list-google-ads-audiences`, `MaxLength(100)`). */

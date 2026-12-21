@@ -121,6 +121,7 @@ import { googleContentLabelsField, googleContentLabelsRefusal } from '@lfx-one/s
 import { googleTrackingFields, googleTrackingRefusal } from '@lfx-one/shared/utils/campaign-google-tracking.utils';
 import { googleTotalBudgetField, googleTotalBudgetRefusal } from '@lfx-one/shared/utils/campaign-google-total-budget.utils';
 import {
+  googleCombinedAudiencesRefusal,
   googleDisplayAudiencesCarried,
   googleDisplayAudiencesRefusal,
   googleDisplayAudiencesTypeRefusal,
@@ -613,6 +614,7 @@ import {
   canSetGoogleGeoTargetType,
   canSetGoogleCountdown,
   canSetGoogleDemandGenChannels,
+  canSetGoogleCombinedAudiences,
   canSetGoogleFrequencyCap,
   canSetGoogleContentSuitability,
   canSetGoogleTracking,
@@ -1329,6 +1331,18 @@ export class CampaignController {
         if (malformedDisplayAudiences !== null) {
           next(
             ServiceValidationError.forField(GOOGLE_DISPLAY_AUDIENCES_REQUEST_KEY, malformedDisplayAudiences, {
+              operation: 'campaign_create',
+              service: 'campaign_controller',
+            })
+          );
+          return;
+        }
+        // Combined audiences (#7603): refused, never dropped, while this deployment cannot send them, at either level.
+        // Every other rule of the list is the shared Display audience judge's, below.
+        const combinedAudiencesRefused = googleCombinedAudiencesRefusal(rawDisplayAudiences, rawDisplayAdGroups, canSetGoogleCombinedAudiences());
+        if (combinedAudiencesRefused !== null) {
+          next(
+            ServiceValidationError.forField(GOOGLE_DISPLAY_AUDIENCES_REQUEST_KEY, combinedAudiencesRefused, {
               operation: 'campaign_create',
               service: 'campaign_controller',
             })

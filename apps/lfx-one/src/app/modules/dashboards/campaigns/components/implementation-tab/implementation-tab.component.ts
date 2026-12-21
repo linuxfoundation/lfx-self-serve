@@ -583,6 +583,7 @@ import {
   googleDisplayAdGroupSlotIndex,
   googleDisplayAdGroupsRefusal,
   googleDisplayAudiencesRefusal,
+  googleCombinedAudiencesRefusal,
   googleDisplayDemographicsCarried,
   googleDisplayDemographicsRefusal,
   googleHeldImagesAfterDisplayAdGroupRemoved,
@@ -1927,6 +1928,13 @@ export class ImplementationTabComponent implements OnInit {
    * still holds Display audiences otherwise holds Create (`displayAudiencesBlock`) rather than dropping them.
    */
   public readonly googleDisplayAudiencesEnabled = input<boolean | null>(null);
+  /**
+   * Whether this deployment sends Google combined audiences (#7603) — `CampaignListResult.googleCombinedAudiencesEnabled`,
+   * behind `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_COMBINED_AUDIENCES`. Only an explicit yes offers the combined audience
+   * picker beside the other Display audiences; a draft that still holds one otherwise holds Create
+   * (`displayAudiencesError`) rather than dropping it.
+   */
+  public readonly googleCombinedAudiencesEnabled = input<boolean | null>(null);
   /**
    * Whether THIS caller may pick and send a Performance Max audience signal (#5262) —
    * `CampaignListResult.googlePerformanceMaxAudienceSignalEnabled`, on the Demand Gen audience's two
@@ -7259,7 +7267,7 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly audiencePickerEmpty = GOOGLE_AUDIENCE_PICKER_EMPTY;
   protected readonly audiencePickerLoading = GOOGLE_AUDIENCE_PICKER_LOADING;
   protected readonly audiencePickerTruncated = GOOGLE_AUDIENCE_PICKER_TRUNCATED;
-  /** The four Display audience kinds (#5262), in the order the tab shows and campaign-service judges them. */
+  /** The Display audience kinds (#5262; combined audiences #7603), in the order the tab shows and campaign-service judges them. */
   protected readonly displayAudienceKinds = GOOGLE_DISPLAY_AUDIENCE_KINDS;
   /**
    * Whether the Display audience pickers may show (#5262): Display's creative section is on screen and this
@@ -7268,6 +7276,21 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly displayAudiencesAvailable: Signal<boolean> = computed(
     () => this.googleDisplayAudiencesEnabled() === true && this.googleCreativeSections().some((section) => section.channel === 'display')
   );
+  /**
+   * Whether each Display audience kind's picker may show (#7603): {@link displayAudiencesAvailable}, and for combined
+   * audiences also an explicit yes from `googleCombinedAudiencesEnabled`. A kind whose picker may not show still lists
+   * its picks, so a restored draft's can be removed.
+   */
+  protected readonly displayAudienceKindShown: Signal<Record<GoogleDisplayAudienceKind, boolean>> = computed(() => {
+    const shown = this.displayAudiencesAvailable();
+    return {
+      audienceSegments: shown,
+      customAudiences: shown,
+      customAffinities: shown,
+      userInterests: shown,
+      combinedAudiences: shown && this.googleCombinedAudiencesEnabled() === true,
+    };
+  });
   /** The longest interest search the audience read accepts, so the box cannot send one it would refuse with a 400. */
   protected readonly interestQueryMaxLength = GOOGLE_ADS_AUDIENCE_QUERY_MAX_LENGTH;
   /** Whether Display's creative section, where the Display audience pickers sit, is on screen (#5262). */
@@ -7308,6 +7331,7 @@ export class ImplementationTabComponent implements OnInit {
     customAudiences: this.displayAudiencePickerNote('customAudiences'),
     customAffinities: this.displayAudiencePickerNote('customAffinities'),
     userInterests: this.displayAudiencePickerNote('userInterests'),
+    combinedAudiences: this.displayAudiencePickerNote('combinedAudiences'),
   }));
   /** The notes above for the always-mounted live region, each after its kind's label; `''` when none. */
   protected readonly displayAudiencePickerAnnouncement: Signal<string> = computed(() =>
@@ -18792,6 +18816,7 @@ export class ImplementationTabComponent implements OnInit {
       customAudiences: this.fb.nonNullable.control<string[]>([]),
       customAffinities: this.fb.nonNullable.control<string[]>([]),
       userInterests: this.fb.nonNullable.control<string[]>([]),
+      combinedAudiences: this.fb.nonNullable.control<string[]>([]),
     });
   }
 
@@ -18866,7 +18891,7 @@ export class ImplementationTabComponent implements OnInit {
       const noun = (entry?.label ?? kind).toLowerCase();
       const trigger = computed(() => ({
         projectSlug: this.activeFoundationSlug(),
-        shown: this.displayAudiencesAvailable(),
+        shown: this.displayAudienceKindShown()[kind],
         q: kind === 'userInterests' ? this.displayInterestQuery() : '',
       }));
       return toSignal(
@@ -18918,12 +18943,14 @@ export class ImplementationTabComponent implements OnInit {
       customAudiences: read('customAudiences'),
       customAffinities: read('customAffinities'),
       userInterests: read('userInterests'),
+      combinedAudiences: read('combinedAudiences'),
     };
     return computed(() => ({
       audienceSegments: pickers.audienceSegments(),
       customAudiences: pickers.customAudiences(),
       customAffinities: pickers.customAffinities(),
       userInterests: pickers.userInterests(),
+      combinedAudiences: pickers.combinedAudiences(),
     }));
   }
 
@@ -18941,6 +18968,9 @@ export class ImplementationTabComponent implements OnInit {
       const groups = this.googleDisplayAdGroupsPayload().displayAdGroups;
       const groupsTarget = (groups ?? []).some((group) => GOOGLE_DISPLAY_AUDIENCE_KINDS.some(({ kind }) => group[kind] !== undefined));
       if (campaign === undefined && !groupsTarget) return null;
+      // Combined audiences (#7603) the deployment cannot send hold Create first, as the create route refuses them.
+      const combined = googleCombinedAudiencesRefusal(campaign, groups, this.googleCombinedAudiencesEnabled() === true);
+      if (combined !== null) return combined;
       const accountId = Object.values(this.displayAudiencePickers()).find((picker) => picker.accountId !== '')?.accountId ?? '';
       return googleDisplayAudiencesRefusal(campaign, groups, accountId);
     });
