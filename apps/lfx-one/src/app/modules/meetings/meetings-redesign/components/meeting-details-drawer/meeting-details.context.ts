@@ -31,6 +31,7 @@ import { UiToastService } from '@shared/uikit/toast/toast.service';
 import {
   catchError,
   combineLatest,
+  concatMap,
   distinctUntilChanged,
   EMPTY,
   filter,
@@ -283,11 +284,12 @@ export class MeetingDetailsContext {
       )
     );
     // A registration made here changes the total, so it is read again now and after 1s, as `refreshParticipants` does (#7197).
+    // The reads run in turn: a slow first read is not cancelled by the second, and cannot land after it (#7473).
     const refreshedFacts$ = this.guestFactsRefresh$.pipe(
       switchMap(() =>
         timer(0, 1000).pipe(
           take(2),
-          switchMap(() => this.readGuestFacts(row.meeting.id))
+          concatMap(() => this.readGuestFacts(row.meeting.id))
         )
       )
     );

@@ -197,6 +197,31 @@ describe('MeetingDetailsContext', () => {
       expect(context.guestsRequested()).toBe(false);
     });
 
+    it('lets a slow first refreshed read finish instead of cancelling it at 1s (#7473)', () => {
+      vi.useFakeTimers();
+      const context = create(buildRow({ ...SHARED, invited: false }));
+      const slow = new Subject<PublicMeetingResponse>();
+      publicMeeting.mockReturnValueOnce(slow);
+      publicMeeting.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 500 })));
+
+      context.markRegistered();
+      vi.advanceTimersByTime(1000);
+      // The second read waits for the first rather than cancelling it.
+      expect(publicMeeting).toHaveBeenCalledTimes(1);
+      expect(slow.observed).toBe(true);
+
+      slow.next({
+        meeting: { ...SHARED, registrant_count: 6, can_view_guests: true },
+        project: {} as PublicMeetingResponse['project'],
+        full_access: true,
+        can_join: false,
+      });
+      slow.complete();
+      expect(publicMeeting).toHaveBeenCalledTimes(2);
+      // The failed second read keeps the first read's total.
+      expect(context.meeting().registrant_count).toBe(6);
+    });
+
     it('reads the total of an invited row again after a registration', () => {
       vi.useFakeTimers();
       publicMeeting$ = respondWith({ ...SHARED, registrant_count: 4, can_view_guests: false });
