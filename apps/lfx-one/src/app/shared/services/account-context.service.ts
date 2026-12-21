@@ -701,6 +701,7 @@ export class AccountContextService {
       accountId: canonical.accountId ?? current.accountId,
       accountName: canonical.name ?? current.accountName,
       logoUrl: canonical.logoUrl ?? current.logoUrl ?? null,
+      isMember: canonical.isMember ?? current.isMember,
       uid: canonical.uid ?? current.uid ?? null,
       parentUid: canonical.parentUid ?? current.parentUid ?? null,
       // Spec 050: the URL slug is the *index's*, never member-service's. Addresses resolve against
@@ -793,6 +794,7 @@ export class AccountContextService {
       logoUrl: row.logoUrl ?? undefined,
       cdevOrgId: row.cdevOrgId ?? undefined,
       membershipTier: row.membershipTierDisplayName ?? '',
+      isMember: row.isMember,
     };
   }
 

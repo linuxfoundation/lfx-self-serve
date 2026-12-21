@@ -78,7 +78,7 @@ The line under the company's name in the switcher is your role on that company. 
 | **(Original)** after a direct role   | Your role was granted directly on this company. The label is added when some of your other access comes from related companies |
 | **CLA Manager**                      | You are a CLA Manager or initial CLA Manager designee for this company. Only its **EasyCLA** page opens                        |
 
-In the list of companies, hovering over an inherited role shows **Inherited from your access to** followed by the related company's name. If the line says **Company** instead of a role, you have no admin role on that company.
+In the list of companies, hovering over an inherited role shows **Inherited from your access to** followed by the related company's name. If the line says **Member** or **Non-member** instead of a role, you have no admin role on that company, and the label tells you whether it is an LF member.
 
 ## Why is a company missing from the switcher?
 

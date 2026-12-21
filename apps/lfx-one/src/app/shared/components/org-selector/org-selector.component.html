@@ -55,6 +55,13 @@
             <!-- The hover tooltip is out of reach for keyboard and screen-reader users; describe the button with it instead. -->
             <span [id]="roleDescriptionId" class="sr-only">{{ navbarRoleTooltip() }}</span>
           }
+        } @else if (selectedMembershipLabel()) {
+          <span
+            class="lfxn__org-role"
+            data-testid="org-selector-trigger-membership-label"
+            [attr.data-membership]="selectedAccount().isMember ? 'member' : 'non-member'"
+            >{{ selectedMembershipLabel() }}</span
+          >
         } @else {
           <span class="lfxn__org-role" data-testid="org-selector-trigger-lens-label">Company</span>
         }
@@ -116,6 +123,13 @@
             [attr.data-role-label]="selectedRoleLabel()"
             [attr.title]="selectedRoleTooltip() || selectedRoleLabel()"
             >{{ selectedRoleLabel() }}</span
+          >
+        } @else if (selectedMembershipLabel()) {
+          <span
+            class="text-xs font-normal text-gray-400 leading-none truncate"
+            data-testid="org-selector-trigger-membership-label"
+            [attr.data-membership]="selectedAccount().isMember ? 'member' : 'non-member'"
+            >{{ selectedMembershipLabel() }}</span
           >
         } @else {
           <span class="text-xs font-normal text-gray-400 leading-none truncate" data-testid="org-selector-trigger-lens-label">Company</span>
