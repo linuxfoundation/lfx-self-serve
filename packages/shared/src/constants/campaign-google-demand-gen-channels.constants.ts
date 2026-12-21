@@ -3,7 +3,7 @@
 
 // ---------------------------------------------------------------------------
 // Google Demand Gen channel controls at create (G14, #7591): campaign-service's `googleAdsConfig.demandGenChannels`
-// (linuxfoundation/lfx-v2-campaign-service#965), behind its own `GOOGLE_ADS_DEMAND_GEN_CHANNELS_ENABLED` and this
+// (linuxfoundation/lfx-v2-campaign-service#967), behind its own `GOOGLE_ADS_DEMAND_GEN_CHANNELS_ENABLED` and this
 // app's `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_DEMAND_GEN_CHANNELS`. The channels every Demand Gen ad group serves on;
 // left out, Google serves on all of them.
 // ---------------------------------------------------------------------------

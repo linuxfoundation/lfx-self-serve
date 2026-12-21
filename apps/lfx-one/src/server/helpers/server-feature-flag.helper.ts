@@ -371,11 +371,11 @@ export enum ServerFeatureFlag {
   CampaignServiceGoogleTotalBudget = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TOTAL_BUDGET',
 
   /**
-   * Google Demand Gen channel controls (G14, #7591, linuxfoundation/lfx-v2-campaign-service#965): accept
+   * Google Demand Gen channel controls (G14, #7591, linuxfoundation/lfx-v2-campaign-service#967): accept
    * `googleDemandGenChannels`, sent as `googleAdsConfig.demandGenChannels` — the channels every Demand Gen ad group
    * serves on (YouTube in-stream, in-feed, Shorts, Discover, Gmail, Display), Demand Gen only.
    *
-   * A CAPABILITY flag, like `CampaignServiceGoogleFrequencyCap`: it says the DEPLOYED campaign-service includes #965
+   * A CAPABILITY flag, like `CampaignServiceGoogleFrequencyCap`: it says the DEPLOYED campaign-service includes #967
    * with `GOOGLE_ADS_DEMAND_GEN_CHANNELS_ENABLED` on. Otherwise campaign-service refuses the field, so every create that
    * carries it would fail. Only meaningful on the campaign-service create path (`cutoverOwnsCreate`). Off (the
    * default), the Implement tab offers no channel choice and the create route refuses the field with a 400, never

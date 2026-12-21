@@ -799,7 +799,7 @@ export function canSetGoogleTotalBudget(): boolean {
 /**
  * Whether a Google Demand Gen create may carry `googleDemandGenChannels` (#7591). Needs the campaign-service create
  * path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_DEMAND_GEN_CHANNELS`, which says the deployed campaign-service includes
- * linuxfoundation/lfx-v2-campaign-service#965 with `GOOGLE_ADS_DEMAND_GEN_CHANNELS_ENABLED` on: otherwise it refuses
+ * linuxfoundation/lfx-v2-campaign-service#967 with `GOOGLE_ADS_DEMAND_GEN_CHANNELS_ENABLED` on: otherwise it refuses
  * the field, and the legacy creator ignores it.
  */
 export function canSetGoogleDemandGenChannels(): boolean {

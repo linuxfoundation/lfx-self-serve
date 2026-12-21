@@ -8476,7 +8476,7 @@ export interface CampaignCreateRequest {
    */
   googleLifetimeBudget?: boolean;
   /**
-   * The channels every Demand Gen ad group serves on (`googleAdsConfig.demandGenChannels`, lfx-v2-campaign-service#965).
+   * The channels every Demand Gen ad group serves on (`googleAdsConfig.demandGenChannels`, lfx-v2-campaign-service#967).
    * Demand Gen only; absent means all channels. Only while `CampaignListResult.googleDemandGenChannelsEnabled`: the
    * create route refuses it otherwise, never dropping it, and refuses a bad list or channel by name
    * (`googleDemandGenChannelsRefusal`).
@@ -12035,7 +12035,7 @@ export interface CampaignListResult {
   /**
    * Whether a Google Demand Gen create may choose its channels (#7591): the campaign-service create path AND
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_DEMAND_GEN_CHANNELS`, which says the deployed campaign-service accepts them with
-   * `GOOGLE_ADS_DEMAND_GEN_CHANNELS_ENABLED` on (lfx-v2-campaign-service#965). The Implement tab offers the input only
+   * `GOOGLE_ADS_DEMAND_GEN_CHANNELS_ENABLED` on (lfx-v2-campaign-service#967). The Implement tab offers the input only
    * on an explicit yes. Optional, so a BFF that predates it reads as unanswered.
    */
   googleDemandGenChannelsEnabled?: boolean;
