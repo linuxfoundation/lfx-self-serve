@@ -29,7 +29,7 @@ export const GOOGLE_BID_STRATEGY_UNCONFIRMED_CODE = 'GOOGLE_BID_STRATEGY_UNCONFI
 
 /** What the BFF says alongside `GOOGLE_BID_STRATEGY_UNCONFIRMED_CODE`. */
 export const GOOGLE_BID_STRATEGY_OUTCOME_UNCONFIRMED =
-  'The bid strategy change could not be confirmed and may or may not have been applied. Reload the bid strategy to check before retrying.';
+  'The bid strategy change could not be confirmed and may or may not have been applied. Check the campaign’s bid strategy in Google Ads before retrying.';
 
 /** How the BFF classifies a failed change: campaign-service's unconfirmed 503 says the change "is unconfirmed". */
 export const GOOGLE_BID_STRATEGY_UNCONFIRMED_OUTCOME: CampaignLeverUnconfirmedOutcome = {

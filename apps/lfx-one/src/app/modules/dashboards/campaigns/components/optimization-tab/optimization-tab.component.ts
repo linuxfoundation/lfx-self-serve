@@ -3669,6 +3669,8 @@ export class OptimizationTabComponent implements OnInit {
         this.targetingPanelOpen.set({});
         this.googleKeywordAddOpen.set({});
         this.googleBidStrategyOpen.set({});
+        this.writeState.googleBidStrategyPending.set({});
+        this.writeState.googleBidStrategyOutcome.set({});
         this.googleNegativesOpen.set({});
         this.writeState.lastDeliveredEtags = {};
         this.writeState.hasDeliveredList = false;

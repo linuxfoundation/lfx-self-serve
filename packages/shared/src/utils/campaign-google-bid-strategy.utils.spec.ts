@@ -8,6 +8,7 @@ import {
   googleBidStrategyChangeError,
   googleBidStrategyOfferedFor,
   googleBidStrategyRequestBody,
+  googleBidStrategySaveUnconfirmed,
   googleBidStrategyTargetText,
   parseGoogleBidStrategyTarget,
   readGoogleBidStrategyBody,
@@ -103,5 +104,25 @@ describe('googleBidStrategyTargetText', () => {
   it('reads the CPA for a CPA strategy, and nothing without a read', () => {
     expect(googleBidStrategyTargetText({ ...state, target_roas: undefined, target_cpa: 25 }, 'maximize-conversions')).toBe('25');
     expect(googleBidStrategyTargetText(null, 'target-cpa')).toBe('');
+  });
+});
+
+describe('googleBidStrategySaveUnconfirmed', () => {
+  it.each<[number, unknown, string]>([
+    [0, null, 'no answer'],
+    [503, { code: 'GOOGLE_BID_STRATEGY_UNCONFIRMED', message: 'unconfirmed' }, 'the unconfirmed code'],
+    [502, undefined, 'a 5xx with no body'],
+    [500, { code: 'INTERNAL_ERROR', message: 'Internal server error' }, 'a 5xx with a body'],
+    [400, { code: 'GOOGLE_BID_STRATEGY_UNCONFIRMED' }, 'the code on any status'],
+  ])('treats status %i (%j) as unconfirmed: %s', (status, body) => {
+    expect(googleBidStrategySaveUnconfirmed(status, body)).toBe(true);
+  });
+
+  it.each<[number, unknown]>([
+    [400, { code: 'VALIDATION_ERROR', message: 'Target CPA must be from 0.01 to 1000000.' }],
+    [404, { message: 'Campaign not found' }],
+    [403, 'Forbidden'],
+  ])('treats status %i as a definite refusal', (status, body) => {
+    expect(googleBidStrategySaveUnconfirmed(status, body)).toBe(false);
   });
 });

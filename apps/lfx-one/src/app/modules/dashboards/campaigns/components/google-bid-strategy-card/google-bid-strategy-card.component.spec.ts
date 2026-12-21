@@ -4,6 +4,10 @@
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
+import {
+  GOOGLE_BID_STRATEGY_OUTCOME_UNCONFIRMED,
+  GOOGLE_BID_STRATEGY_UNCONFIRMED_CODE,
+} from '@lfx-one/shared/constants/campaign-google-bid-strategy.constants';
 import { CampaignService } from '@services/campaign.service';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,6 +21,8 @@ class StateOnlyGoogleBidStrategyCard extends GoogleBidStrategyCardComponent {
   public readonly exposedSummary = this.summary;
   public readonly exposedCanSave = this.canSave;
   public readonly exposedLoadError = this.loadError;
+  public readonly exposedSaveError = this.saveError;
+  public readonly exposedSaved = this.saved;
   public choose(strategy: string, target: string): void {
     this.form.controls.strategy.setValue(strategy);
     this.form.controls.target.setValue(target);
@@ -74,6 +80,21 @@ describe('GoogleBidStrategyCardComponent', () => {
 
     expect(updateGoogleBidStrategy).toHaveBeenCalledWith('tlf', 'c-1', { briefId: 'b-1', strategy: 'target-cpa', targetCpa: 25 });
     expect(card.exposedSummary()).toBe('Target CPA: 25');
+  });
+
+  it('says an unconfirmed change may have been applied, reads the bidding again and does not report it saved', () => {
+    getGoogleBidStrategy.mockReturnValue(of(READ));
+    updateGoogleBidStrategy.mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 503, error: { code: GOOGLE_BID_STRATEGY_UNCONFIRMED_CODE, message: 'unconfirmed' } }))
+    );
+    const card = create();
+
+    card.choose('maximize-clicks', '');
+    card.submit();
+
+    expect(card.exposedSaveError()).toBe(GOOGLE_BID_STRATEGY_OUTCOME_UNCONFIRMED);
+    expect(card.exposedSaved()).toBe(false);
+    expect(getGoogleBidStrategy).toHaveBeenCalledTimes(2);
   });
 
   it("shows the BFF's message when the read fails", () => {

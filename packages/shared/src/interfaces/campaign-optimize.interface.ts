@@ -1428,3 +1428,12 @@ export interface GoogleBidStrategyChange {
   targetCpa?: number;
   targetRoas?: number;
 }
+
+/**
+ * How a campaign's last bid strategy change settled (G27), kept per campaign on the Optimize tab's write state so a
+ * reopened card still shows it: applied, refused (`failed`), or possibly applied (`unconfirmed`), with what to say.
+ */
+export interface GoogleBidStrategySaveOutcome {
+  state: 'saved' | 'failed' | 'unconfirmed';
+  message: string;
+}

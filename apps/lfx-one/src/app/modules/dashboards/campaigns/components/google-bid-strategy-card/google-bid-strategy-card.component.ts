@@ -1,17 +1,19 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, DestroyRef, inject, input, OnInit, output, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, computed, DestroyRef, effect, inject, input, OnInit, output, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup } from '@angular/forms';
 import { ButtonComponent } from '@components/button/button.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
 import { SelectComponent } from '@components/select/select.component';
-import { GOOGLE_BID_STRATEGY_LABELS } from '@lfx-one/shared/constants/campaign-google-bid-strategy.constants';
-import type { CampaignServiceGoogleBidStrategy, GoogleBidStrategyName } from '@lfx-one/shared/interfaces';
+import { GOOGLE_BID_STRATEGY_LABELS, GOOGLE_BID_STRATEGY_OUTCOME_UNCONFIRMED } from '@lfx-one/shared/constants/campaign-google-bid-strategy.constants';
+import type { CampaignServiceGoogleBidStrategy, GoogleBidStrategyName, GoogleBidStrategySaveOutcome } from '@lfx-one/shared/interfaces';
 import {
   describeGoogleBidStrategy,
   googleBidStrategyChangeError,
+  googleBidStrategySaveUnconfirmed,
   googleBidStrategyTarget,
   googleBidStrategyTargetText,
   isGoogleBidStrategyName,
@@ -21,11 +23,17 @@ import { CampaignService } from '@services/campaign.service';
 import { extractFieldOrEnvelopeMessage } from '@shared/utils/http-error.utils';
 import { startWith } from 'rxjs';
 
+import { OptimizationWriteStateService } from '../optimization-tab/optimization-write-state.service';
+
 /**
  * The **Bid strategy** card on a Google Ads row of the Optimize tab (G27, #7572), behind
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_BID_STRATEGY_UPDATE`. It reads the campaign's current strategy and target, then
  * offers the strategies campaign-service allows on the campaign's channel with the target that strategy carries. The
  * rules are `campaign-google-bid-strategy.utils.ts`'s; campaign-service (cs#957) is the authority.
+ *
+ * A change in flight and its outcome are kept per campaign on the tab shell's `OptimizationWriteStateService`, not on the
+ * card: closing the card does not abort the write, so a reopened card must still block a second change until the first
+ * settles, and still show how it settled.
  */
 @Component({
   selector: 'lfx-google-bid-strategy-card',
@@ -35,6 +43,7 @@ import { startWith } from 'rxjs';
 export class GoogleBidStrategyCardComponent implements OnInit {
   private readonly campaignService = inject(CampaignService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly writeState = inject(OptimizationWriteStateService, { optional: true }) ?? new OptimizationWriteStateService();
 
   public readonly projectSlug = input.required<string>();
   public readonly briefId = input.required<string>();
@@ -49,9 +58,18 @@ export class GoogleBidStrategyCardComponent implements OnInit {
   protected readonly loadState = signal<'loading' | 'ready' | 'error'>('loading');
   protected readonly loadError = signal('');
   protected readonly current = signal<CampaignServiceGoogleBidStrategy | null>(null);
-  protected readonly saving = signal(false);
-  protected readonly saveError = signal('');
-  protected readonly saved = signal(false);
+  /** A change to this campaign is in flight, sent by this card or by an earlier one since closed. */
+  protected readonly saving = computed(() => !!this.writeState.googleBidStrategyPending()[this.campaignId()]);
+  private readonly outcome = computed(() => this.writeState.googleBidStrategyOutcome()[this.campaignId()]);
+  protected readonly saveError = computed(() => {
+    const outcome = this.outcome();
+    return outcome && outcome.state !== 'saved' ? outcome.message : '';
+  });
+  protected readonly saved = computed(() => this.outcome()?.state === 'saved');
+
+  private destroyed = false;
+  /** Opened while an earlier card's change was in flight: read the bidding again once it settles. */
+  private reloadWhenSettled = false;
 
   private readonly formValue = toSignal(this.form.valueChanges.pipe(startWith(this.form.getRawValue())), { initialValue: this.form.getRawValue() });
 
@@ -91,9 +109,17 @@ export class GoogleBidStrategyCardComponent implements OnInit {
     this.form.controls.strategy.valueChanges.pipe(takeUntilDestroyed()).subscribe((strategy) => {
       this.form.controls.target.setValue(googleBidStrategyTargetText(this.current(), strategy));
     });
+    this.destroyRef.onDestroy(() => (this.destroyed = true));
+    effect(() => {
+      if (!this.saving() && this.reloadWhenSettled) {
+        this.reloadWhenSettled = false;
+        untracked(() => this.load());
+      }
+    });
   }
 
   public ngOnInit(): void {
+    this.reloadWhenSettled = this.saving();
     this.load();
   }
 
@@ -116,14 +142,16 @@ export class GoogleBidStrategyCardComponent implements OnInit {
 
   /**
    * Sends the change once. Not bound to this card's lifetime: closing the card must not abort a write that may already
-   * have reached Google Ads.
+   * have reached Google Ads, so the pending flag and the outcome go to the write state. A failure that may have reached
+   * Google (`googleBidStrategySaveUnconfirmed`) is reported as unconfirmed and the bidding is read again; only a definite
+   * refusal says nothing changed.
    */
   protected save(): void {
     if (!this.canSave()) return;
     const change = this.change();
-    this.saving.set(true);
-    this.saveError.set('');
-    this.saved.set(false);
+    const campaignId = this.campaignId();
+    const dispatchedIn = this.writeState.contextGeneration;
+    this.settle(campaignId, true, undefined);
     this.campaignService
       .updateGoogleBidStrategy(this.projectSlug(), this.campaignId(), {
         briefId: this.briefId(),
@@ -132,15 +160,29 @@ export class GoogleBidStrategyCardComponent implements OnInit {
       })
       .subscribe({
         next: (state) => {
-          this.applyState(state);
-          this.saving.set(false);
-          this.saved.set(true);
+          if (dispatchedIn !== this.writeState.contextGeneration) return;
+          this.settle(campaignId, false, { state: 'saved', message: '' });
+          if (!this.destroyed) this.applyState(state);
         },
         error: (error: unknown) => {
-          this.saveError.set(extractFieldOrEnvelopeMessage(error, 'The bid strategy was not changed. Try again.'));
-          this.saving.set(false);
+          if (dispatchedIn !== this.writeState.contextGeneration) return;
+          const unconfirmed = !(error instanceof HttpErrorResponse) || googleBidStrategySaveUnconfirmed(error.status, error.error);
+          this.settle(
+            campaignId,
+            false,
+            unconfirmed
+              ? { state: 'unconfirmed', message: GOOGLE_BID_STRATEGY_OUTCOME_UNCONFIRMED }
+              : { state: 'failed', message: extractFieldOrEnvelopeMessage(error, 'The bid strategy was not changed. Try again.') }
+          );
+          if (unconfirmed && !this.destroyed) this.load();
         },
       });
+  }
+
+  /** Records a campaign's pending flag and last outcome on the shared write state. */
+  private settle(campaignId: string, pending: boolean, outcome: GoogleBidStrategySaveOutcome | undefined): void {
+    this.writeState.googleBidStrategyPending.update((all) => ({ ...all, [campaignId]: pending }));
+    this.writeState.googleBidStrategyOutcome.update((all) => ({ ...all, [campaignId]: outcome }));
   }
 
   private applyState(state: CampaignServiceGoogleBidStrategy): void {

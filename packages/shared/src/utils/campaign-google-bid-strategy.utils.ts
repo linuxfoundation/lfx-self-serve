@@ -5,6 +5,7 @@ import {
   GOOGLE_BID_STRATEGY_CPA_BOUNDS,
   GOOGLE_BID_STRATEGY_LABELS,
   GOOGLE_BID_STRATEGY_ROAS_BOUNDS,
+  GOOGLE_BID_STRATEGY_UNCONFIRMED_CODE,
 } from '../constants/campaign-google-bid-strategy.constants';
 import type {
   CampaignServiceGoogleBidStrategy,
@@ -70,7 +71,9 @@ export function googleBidStrategyChangeError(change: GoogleBidStrategyChange, al
   const field = target === 'cpa' ? 'targetCpa' : 'targetRoas';
   const value = target === 'cpa' ? targetCpa : targetRoas;
   if (value === undefined) {
-    return googleBidStrategyTargetRequired(strategy) ? { field, message: `Enter a ${target === 'cpa' ? 'target CPA' : 'target ROAS'}.` } : null;
+    if (!googleBidStrategyTargetRequired(strategy)) return null;
+    const noun = target === 'cpa' ? 'target CPA' : 'target ROAS';
+    return { field, message: `Enter a ${noun}.` };
   }
   return targetRangeError(field, value);
 }
@@ -158,4 +161,14 @@ export function googleBidStrategyTargetText(state: CampaignServiceGoogleBidStrat
   if (kind === 'cpa') value = state?.target_cpa;
   if (kind === 'roas') value = state?.target_roas;
   return value === undefined ? '' : String(value);
+}
+
+/**
+ * Whether a failed change may still have reached Google Ads, so the card must call it unconfirmed, never refused: no
+ * answer at all (status 0, e.g. a lost connection), any 5xx (the BFF's `GOOGLE_BID_STRATEGY_UNCONFIRMED_CODE` 503, or a
+ * server failure nobody explained), or that code on any status. Only a 4xx without the code is a definite refusal.
+ */
+export function googleBidStrategySaveUnconfirmed(status: number, body: unknown): boolean {
+  const code = body !== null && typeof body === 'object' ? (body as { code?: unknown }).code : undefined;
+  return status === 0 || status >= 500 || code === GOOGLE_BID_STRATEGY_UNCONFIRMED_CODE;
 }
