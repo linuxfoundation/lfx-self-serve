@@ -350,7 +350,7 @@ describe('MeetingDetailsScheduleComponent', () => {
 
     afterEach(() => windowOpen.mockRestore());
 
-    it('opens the join link once it loads, when the page allows it', async () => {
+    it('opens the join link once it loads, when the page allows it, without a toast', async () => {
       source.claimJoinOnLoad = vi.fn().mockReturnValue(true);
       const fixture = await render();
       expect(windowOpen).not.toHaveBeenCalled();
@@ -359,7 +359,7 @@ describe('MeetingDetailsScheduleComponent', () => {
       await fixture.whenStable();
 
       expect(windowOpen).toHaveBeenCalledWith(URL, '_blank', 'noopener,noreferrer');
-      expect(toastShow).toHaveBeenCalledWith(expect.objectContaining({ variant: 'success', message: 'Meeting Opened' }));
+      expect(toastShow).not.toHaveBeenCalled();
     });
 
     it('says so when the browser blocks the window', async () => {
