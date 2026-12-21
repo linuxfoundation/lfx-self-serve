@@ -153,7 +153,9 @@ scope, the same rule as the Lowest turnout sort), with its Group selection sent 
 Project and Foundation viewers make no summary request and see no banner. The flag-off page keeps its single-group
 request for every viewer. While the manager banner can show, the page re-reads the summary silently every
 `VOTE_NEXT_STEP_SUMMARY_REFRESH_MS` (5 minutes), so a vote that enters the closing-soon window while the page stays open
-reaches the banner.
+reaches the banner. After an extend on the page, the summary's `next_close_time` can still be the extended vote's old
+deadline, and the summary does not say which vote it belongs to: the all-quiet banner leaves the time out until a summary
+requested `VOTE_NEXT_STEP_EXTEND_SETTLE_MS` (10 seconds) after the extend lands, and the page re-reads it silently then.
 
 `GET /api/votes?closing_soon=true` applies the shared active/deadline predicate to the complete
 normalized set **before** sorting and slicing. This BFF-only flag accepts a single `true` or

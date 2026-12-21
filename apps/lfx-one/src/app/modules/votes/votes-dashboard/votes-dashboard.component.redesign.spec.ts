@@ -6,7 +6,12 @@ import { Component, NO_ERRORS_SCHEMA, PLATFORM_ID, signal, WritableSignal } from
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
-import { VOTE_NEXT_STEP_KIND, VOTE_NEXT_STEP_SUMMARY_REFRESH_MS, VOTE_STATUS_COUNT_TRACK_MAX } from '@lfx-one/shared/constants';
+import {
+  VOTE_NEXT_STEP_EXTEND_SETTLE_MS,
+  VOTE_NEXT_STEP_KIND,
+  VOTE_NEXT_STEP_SUMMARY_REFRESH_MS,
+  VOTE_STATUS_COUNT_TRACK_MAX,
+} from '@lfx-one/shared/constants';
 import { PollStatus, PollType, VoteResponseStatus, VoteSort } from '@lfx-one/shared/enums';
 import { Committee, Lens, ProjectContext, Vote, VoteAwaitingVotesSummary, VoteNextStep, VoteSummary } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
@@ -639,28 +644,28 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       expect(nextClose()).toBe(vote('shared', 2).end_time);
     });
 
-    it("hides an unlisted vote's pre-extend deadline as the next close until a summary reports another (#6223)", async () => {
+    it('leaves the next close out after an extend until the settle re-read lands (#6223)', async () => {
       canWrite.set(true);
-      // The row's deadline is managerSummary's next close, two days out; the vote is not in the closing-soon list.
-      voteService['getVotesByProjectPaginated'] = vi.fn(() => of({ data: [vote('far', 2)], page_token: undefined }));
       await management();
       const nextClose = (): string | null | false => {
         const step = read<VoteNextStep | null>('nextStep');
         return step?.kind === VOTE_NEXT_STEP_KIND.ALL_QUIET && step.nextCloseTime;
       };
+      // managerSummary's next close is two days out; the extended vote is not in the closing-soon list.
       expect(nextClose()).toBe(vote('far', 2).end_time);
 
-      // The reload after the extend still reports the old deadline.
+      // The reload the extend starts still reports the old deadline, so the time is left out.
       call('onVoteExtended', vote('far', 10));
       await settle();
       expect(nextClose()).toBeNull();
 
-      // Once a summary reports another next close the index has caught up, and the record is dropped.
-      voteService['getVotesSummaryByProject'] = vi.fn(() => of(managerSummary({ next_close_time: vote('far', 10).end_time })));
-      call('retryManagementSummary');
+      const summaryCalls = vi.mocked(voteService['getVotesSummaryByProject'] as ReturnType<typeof vi.fn>);
+      const before = summaryCalls.mock.calls.length;
+      summaryCalls.mockImplementation(() => of(managerSummary({ next_close_time: vote('far', 10).end_time })));
+      await vi.advanceTimersByTimeAsync(VOTE_NEXT_STEP_EXTEND_SETTLE_MS);
       await settle();
+      expect(summaryCalls.mock.calls.length).toBe(before + 1);
       expect(nextClose()).toBe(vote('far', 10).end_time);
-      expect(read<ReadonlyMap<string, string>>('extendedFromDeadlines').size).toBe(0);
     });
 
     it('leaves the legacy summary request unchanged for every viewer (#6223)', async () => {

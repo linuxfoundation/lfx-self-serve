@@ -313,6 +313,14 @@ export const VOTE_INVITATION_COUNT_REFRESH_MS = 10 * 1000;
  */
 export const VOTE_NEXT_STEP_SUMMARY_REFRESH_MS = 5 * 60 * 1000;
 
+/**
+ * How long a vote manager's next-step banner leaves its next close time out after an extend on the page (#6223), before it silently
+ * re-reads the votes summary.
+ * @description The index can still report the extended vote's old deadline as the summary's next close, and the summary does not say
+ * which vote that next close belongs to, so the banner shows none until a summary read this long after the extend lands.
+ */
+export const VOTE_NEXT_STEP_EXTEND_SETTLE_MS = 10 * 1000;
+
 /** Reminder reads/sends reject an inactive poll with this state-conflict code. */
 export const VOTE_REMINDER_INACTIVE = 'VOTE_REMINDER_INACTIVE';
 

@@ -202,8 +202,6 @@ export interface VoteManagerNextStepInput {
   closedVoteUids: ReadonlySet<string>;
   /** Indexed deadlines of votes closed on this page that the index has not confirmed as ended yet, in the current scope and filters */
   unconfirmedClosedDeadlines: readonly string[];
-  /** Indexed deadlines that votes extended on this page had before the extend, while the summary may still report them; none when omitted */
-  extendedFromDeadlines?: readonly string[];
 }
 
 /** Input of `buildVoteMeNextStep` (#6223); every list comes from the same scope as the tab counts. */

@@ -310,14 +310,6 @@ describe('buildVoteManagerNextStep (#6223)', () => {
     expect(step?.kind === VOTE_NEXT_STEP_KIND.ALL_QUIET && step.nextCloseTime).toBeNull();
   });
 
-  it("leaves out the next close while it is an unlisted extended vote's deadline before the extend, and keeps another one", () => {
-    const input = { nowMs: NOW, extendedEndTimes: new Map([['unlisted', at(12 * DAY)]]), closedVoteUids: noneClosed, unconfirmedClosedDeadlines: [] };
-    const stale = buildVoteManagerNextStep({ ...input, summary: summary({ next_close_time: at(5 * DAY) }), extendedFromDeadlines: [at(5 * DAY)] });
-    expect(stale?.kind === VOTE_NEXT_STEP_KIND.ALL_QUIET && stale.nextCloseTime).toBeNull();
-    const caughtUp = buildVoteManagerNextStep({ ...input, summary: summary({ next_close_time: at(6 * DAY) }), extendedFromDeadlines: [at(5 * DAY)] });
-    expect(caughtUp?.kind === VOTE_NEXT_STEP_KIND.ALL_QUIET && caughtUp.nextCloseTime).toBe(at(6 * DAY));
-  });
-
   it('never claims all quiet while a vote in the window has unknown counts', () => {
     const quiet = buildVoteManagerNextStep({
       summary: summary({ closing_soon_unknown_counts: 1 }),
