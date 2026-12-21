@@ -1532,6 +1532,15 @@ export function canAddGoogleKeywords(): boolean {
 }
 
 /**
+ * Whether a live Google Search row on Optimize offers **Negatives** (G29, #7573):
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_NEGATIVE_KEYWORD_REMOVE`, which follows campaign-service's own
+ * `GOOGLE_ADS_NEGATIVE_KEYWORD_REMOVE_ENABLED` (cs#961).
+ */
+export function canEditGoogleNegatives(): boolean {
+  return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleNegativeKeywordRemove);
+}
+
+/**
  * Whether a create may select X (`twitter-ads`) and carry a `twitterConfig`.
  *
  * Needs the campaign-service create path to serve the create AND the X-create flag. The cutover
@@ -1921,6 +1930,7 @@ export class CampaignServiceClient {
         redditAdCreativeUpdateEnabled: canChangeRedditAdCreative(),
         redditKeywordAddEnabled: canAddRedditKeywords(),
         googleKeywordAddEnabled: canAddGoogleKeywords(),
+        googleNegativeKeywordRemoveEnabled: canEditGoogleNegatives(),
         microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
         biddingEnabled: canCreateWithBidding(),
         microsoftScheduleEnabled: canCreateMicrosoftSchedule(),
@@ -2067,6 +2077,7 @@ export class CampaignServiceClient {
       redditAdCreativeUpdateEnabled: canChangeRedditAdCreative(),
       redditKeywordAddEnabled: canAddRedditKeywords(),
       googleKeywordAddEnabled: canAddGoogleKeywords(),
+      googleNegativeKeywordRemoveEnabled: canEditGoogleNegatives(),
       microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
       biddingEnabled: canCreateWithBidding(),
       microsoftScheduleEnabled: canCreateMicrosoftSchedule(),

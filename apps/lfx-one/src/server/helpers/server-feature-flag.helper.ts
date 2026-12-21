@@ -1353,6 +1353,21 @@ export enum ServerFeatureFlag {
   CampaignServiceKeywordActions = 'LFX_CUTOVER_CAMPAIGN_SERVICE_KEYWORD_ACTIONS',
 
   /**
+   * The Google negatives editor on Optimize (G29, #7573): `GET /api/campaigns/:campaignId/google-negatives`,
+   * `POST /api/campaigns/:campaignId/google-negatives/removals` and `POST /api/campaigns/:campaignId/google-negatives/shared-lists`,
+   * proxied to campaign-service's `get-google-campaign-negatives`, `remove-google-negative-keywords` and
+   * `change-google-shared-negative-lists` (linuxfoundation/lfx-v2-campaign-service#961), and the **Negatives** control on
+   * Google Search rows of the Optimize tab: remove a negative keyword, detach an attached shared negative keyword list,
+   * attach another.
+   *
+   * REQUIRES a campaign-service release carrying #961 DEPLOYED with `GOOGLE_ADS_NEGATIVE_KEYWORD_REMOVE_ENABLED` on, since
+   * campaign-service answers both writes with a 400 otherwise (the read is not gated upstream). Attaching or detaching a
+   * shared list also needs global_marketing_ops upstream (403 otherwise). Off (the default), the routes answer 404 and the
+   * control is hidden. A write lever only, so turning it off strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceGoogleNegativeKeywordRemove = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_NEGATIVE_KEYWORD_REMOVE',
+
+  /**
    * Serves the Optimize-tab read not yet verified against a published campaign-service endpoint:
    * `GET /api/campaigns/linkedin/campaign-ref`. OFF answers 404, as if the route did not exist, so no
    * deployment calls an upstream route that campaign-service does not serve. LinkedIn's campaign-ref

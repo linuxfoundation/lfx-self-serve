@@ -290,6 +290,8 @@ The lists apply to the whole campaign, including any ad group added later, for e
 
 **Shared negative keyword lists** are lists of negative keywords kept once in the Google Ads account and attached to many campaigns. On a Search campaign, a **Shared negative keyword lists** picker below the negative keywords lets you attach lists the account already has. The lists themselves are built and edited in Google Ads.
 
+Where your deployment allows it, a live Search campaign also has **Negatives** on **Optimize**. It reads the campaign's negative keywords and attached shared negative keyword lists from Google Ads. Select **Remove** beside a negative keyword or **Detach** beside a list and confirm; ads can then show for the searches it blocked. To attach more lists, pick them in the **Shared negative keyword lists** picker and select **Attach lists**. Only marketing operations staff see the picker, and only they can attach or detach lists: **Detach** is shown to everyone, but Google Ads changes are refused for anyone else. One change to a campaign's keywords runs at a time, and the panel reads the negatives again after each. A change that shows as unconfirmed may or may not have been made, so check the negatives before trying it again.
+
 - The picker appears only for the LF marketing team, because every foundation shares one Google Ads account. For everyone else, or when the lists cannot be read, nothing is shown and the campaign is created without them.
 - Each list shows its name and how many keywords it holds.
 - You can attach up to 20 lists. They are attached when the campaign is created, and only to a Search campaign.

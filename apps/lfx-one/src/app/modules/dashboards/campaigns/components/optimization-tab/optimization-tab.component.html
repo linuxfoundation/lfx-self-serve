@@ -606,6 +606,21 @@
                       Add keywords
                     </button>
                   }
+                  <!-- Google Search rows only (G29): remove negative keywords, attach or detach shared negative keyword lists. -->
+                  @if (row.googleNegativesOffered) {
+                    <button
+                      type="button"
+                      (click)="toggleGoogleNegatives(row)"
+                      [disabled]="!row.negativeKeywordsAvailable"
+                      [attr.aria-expanded]="row.negativeKeywordsAvailable ? !!googleNegativesOpen()[row.campaign.id] : null"
+                      [attr.aria-controls]="googleNegativesOpen()[row.campaign.id] ? 'campaign-google-negatives-' + row.campaign.id : null"
+                      [attr.aria-describedby]="row.negativeKeywordsAvailable ? null : 'campaign-negatives-unavailable-' + row.campaign.id"
+                      [attr.aria-label]="'Edit the negatives of ' + row.campaign.campaign_name"
+                      class="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                      [attr.data-testid]="'optimization-campaign-google-negatives-' + row.campaign.id">
+                      Negatives
+                    </button>
+                  }
                   <!-- Meta rows only: the campaign's ad sets, each with its own pause/resume. -->
                   @if (row.adSetsOffered) {
                     <button
@@ -811,6 +826,16 @@
                   [platformCampaignId]="row.campaign.platform_campaign_id ?? undefined"
                   [keywordActionRunning]="!!googleKeywordActionRunning()[row.campaign.platform_campaign_id ?? '']"
                   (closePanel)="closeGoogleKeywordAdd(row.campaign.id)" />
+              }
+              @if (googleNegativesOpen()[row.campaign.id]) {
+                <lfx-google-negatives-panel
+                  [id]="'campaign-google-negatives-' + row.campaign.id"
+                  [projectSlug]="projectSlug()"
+                  [briefId]="briefId()"
+                  [campaignId]="row.campaign.id"
+                  [campaignName]="row.campaign.campaign_name"
+                  [keywordActionRunning]="!!googleKeywordActionRunning()[row.campaign.platform_campaign_id ?? '']"
+                  (closePanel)="closeGoogleNegatives(row.campaign.id)" />
               }
               @if (targetingPanelOpen()[row.campaign.id] && row.keywordTargetingPlatform; as targetingPlatform) {
                 <lfx-campaign-keyword-targeting-panel
