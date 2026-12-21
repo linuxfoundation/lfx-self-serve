@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   CAMPAIGN_CONVERSION_PERFORMANCE_NOT_SERVED_CODE,
+  CAMPAIGN_GOOGLE_CONVERSIONS_BY_ACTION_NOT_SERVED_CODE,
   CAMPAIGN_BUDGET_X_CONFLICT_MESSAGE,
   CAMPAIGN_EMAIL_HERO_IMAGE_ALT_MAX_LENGTH,
   CAMPAIGN_EMAIL_HERO_IMAGE_EMPTY_MESSAGE,
@@ -92,6 +93,7 @@ const {
   getCampaignCreativePerformance,
   getCampaignConversionPerformance,
   getCampaignSearchTerms,
+  getCampaignConversionsByAction,
   svcAbandonCampaign,
   svcListAudiences,
   svcGetKeywords,
@@ -145,6 +147,7 @@ const {
   getCampaignCreativePerformance: vi.fn(),
   getCampaignConversionPerformance: vi.fn(),
   getCampaignSearchTerms: vi.fn(),
+  getCampaignConversionsByAction: vi.fn(),
   svcAbandonCampaign: vi.fn(),
   svcListAudiences: vi.fn(),
   svcGetKeywords: vi.fn(),
@@ -195,6 +198,7 @@ vi.mock('../services/campaign-service.service', async (importOriginal) => {
       public getCampaignCreativePerformance = getCampaignCreativePerformance;
       public getCampaignConversionPerformance = getCampaignConversionPerformance;
       public getCampaignSearchTerms = getCampaignSearchTerms;
+      public getCampaignConversionsByAction = getCampaignConversionsByAction;
       public abandonCampaign = svcAbandonCampaign;
       public listAudiences = svcListAudiences;
       public getGoogleAdsKeywords = svcGetKeywords;
@@ -6973,6 +6977,32 @@ describe('CampaignController.createCampaign cutover', () => {
 
       await controller.createCampaign(buildReq(googleBody({ displayOptimizedTargeting: true }), { project: 'tlf', brief_id: 'b-1' }), res, next);
       expect(refusalFrom()).toMatchObject({ field: 'displayOptimizedTargeting', message: expect.stringContaining('only on Display campaigns') });
+    });
+
+    it('sends a total budget as googleAdsConfig.lifetimeBudget, and refuses it on Display, without an end date, or while the flag is off (#7574)', async () => {
+      const flight = { startDate: '2027-01-01', endDate: '2027-01-31' };
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000007574', error: null });
+      await controller.createCampaign(buildReq(googleBody({ googleLifetimeBudget: true, ...flight }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+      const config = (createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>)['googleAdsConfig'];
+      expect(config['lifetimeBudget']).toBe(true);
+
+      await controller.createCampaign(
+        buildReq(googleBody({ campaignTypes: ['display'], googleLifetimeBudget: true, ...flight }), { project: 'tlf', brief_id: 'b-1' }),
+        res,
+        next
+      );
+      expect(refusalFrom()).toMatchObject({ field: 'googleLifetimeBudget', message: expect.stringContaining('not on Display campaigns') });
+
+      vi.mocked(next).mockClear();
+      await controller.createCampaign(buildReq(googleBody({ googleLifetimeBudget: true, endDate: '' }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+      expect(refusalFrom()).toMatchObject({ field: 'googleLifetimeBudget', message: expect.stringContaining('needs a start date and an end date') });
+
+      vi.mocked(next).mockClear();
+      createCampaigns.mockClear();
+      isServerFeatureEnabled.mockImplementation((flag) => flag !== ServerFeatureFlag.CampaignServiceGoogleTotalBudget);
+      await controller.createCampaign(buildReq(googleBody({ googleLifetimeBudget: true, ...flight }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({ field: 'googleLifetimeBudget', message: expect.stringContaining('not enabled on this deployment') });
     });
 
     it('sends the Display frequency cap as googleAdsConfig.frequencyCap, and refuses it off Display or while the flag is off (#7531)', async () => {
@@ -16383,6 +16413,78 @@ describe('CampaignController.abandonCampaign', () => {
     await new CampaignController().abandonCampaign(request({ project: 'cncf', briefId: BRIEF_ID, etag: '"4"' }), endRes(), next);
 
     expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404, code: CAMPAIGN_ABANDON_NOT_SERVED_CODE }));
+  });
+});
+
+// #7570: one Google Ads campaign's conversions per conversion action. A campaign-service without the route answers
+// its router's bodiless 404, which becomes the not-served code the Optimize tab reads as "not available yet".
+describe('CampaignController.getCampaignConversionsByAction', () => {
+  const CAMPAIGN_ID = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
+  const BRIEF_ID = '6f9619ff-8b86-d011-b42d-00c04fc964ff';
+  const request = (query: Record<string, unknown>, campaignId = CAMPAIGN_ID): Request =>
+    ({ query, params: { campaignId }, path: `/api/campaigns/${campaignId}/conversions-by-action` }) as unknown as Request;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    isServerFeatureEnabled.mockImplementation((flag: ServerFeatureFlag) => flag === ServerFeatureFlag.CampaignServiceBriefs);
+  });
+  afterEach(() => {
+    isServerFeatureEnabled.mockReset();
+  });
+
+  it('forwards the ids and days, and answers the read', async () => {
+    const read = { campaign_id: CAMPAIGN_ID, actions: [], view_through_conversions: 0, truncated: false };
+    getCampaignConversionsByAction.mockResolvedValue(read);
+    const res = buildRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().getCampaignConversionsByAction(request({ project: 'cncf', briefId: BRIEF_ID, days: '14' }), res, next);
+
+    expect(getCampaignConversionsByAction).toHaveBeenCalledWith(expect.anything(), 'cncf', BRIEF_ID, CAMPAIGN_ID, 14);
+    expect(res.json).toHaveBeenCalledWith(read);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('turns a 404 with no error body (a campaign-service without the route) into the not-served code', async () => {
+    getCampaignConversionsByAction.mockRejectedValue(MicroserviceError.fromMicroserviceResponse(404, 'Not Found', null, 'campaign-service', '/x'));
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().getCampaignConversionsByAction(request({ project: 'cncf', briefId: BRIEF_ID }), buildRes(), next);
+
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404, code: CAMPAIGN_GOOGLE_CONVERSIONS_BY_ACTION_NOT_SERVED_CODE }));
+  });
+
+  it('answers 502 for a success body without the actions list rather than an empty table', async () => {
+    getCampaignConversionsByAction.mockResolvedValue({ campaign_id: CAMPAIGN_ID });
+    const res = buildRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().getCampaignConversionsByAction(request({ project: 'cncf', briefId: BRIEF_ID }), res, next);
+
+    expect(res.json).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 502 }));
+  });
+
+  it('answers 404 with the not-served code and no upstream call while campaign-service briefs are off', async () => {
+    isServerFeatureEnabled.mockReturnValue(false);
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().getCampaignConversionsByAction(request({ project: 'cncf', briefId: BRIEF_ID }), buildRes(), next);
+
+    expect(getCampaignConversionsByAction).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404, code: CAMPAIGN_GOOGLE_CONVERSIONS_BY_ACTION_NOT_SERVED_CODE }));
+  });
+
+  it.each([
+    ['a campaign id that is not a UUID', { project: 'cncf', briefId: BRIEF_ID }, 'c-1'],
+    ['days above 90', { project: 'cncf', briefId: BRIEF_ID, days: '91' }, CAMPAIGN_ID],
+  ])('refuses a request with %s before any upstream call', async (_label, query, campaignId) => {
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().getCampaignConversionsByAction(request(query, campaignId), buildRes(), next);
+
+    expect(getCampaignConversionsByAction).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(expect.any(ServiceValidationError));
   });
 });
 

@@ -40,6 +40,16 @@ import {
   GOOGLE_KEYWORD_ADD_UNCONFIRMED_CODE,
   GOOGLE_KEYWORD_ADD_UNCONFIRMED_OUTCOME,
 } from '@lfx-one/shared/constants/campaign-google-keyword-add.constants';
+import {
+  GOOGLE_NEGATIVE_EDIT_OUTCOME_UNCONFIRMED,
+  GOOGLE_NEGATIVE_EDIT_UNCONFIRMED_CODE,
+  GOOGLE_NEGATIVE_EDIT_UNCONFIRMED_OUTCOME,
+} from '@lfx-one/shared/constants/campaign-google-negatives.constants';
+import type {
+  CampaignServiceGoogleCampaignNegatives,
+  CampaignServiceGoogleNegativeKeywordRemovals,
+  CampaignServiceGoogleSharedNegativeListChanges,
+} from '@lfx-one/shared/interfaces/campaign-google-negatives.interface';
 import type {
   CampaignAdoptableBrief,
   CampaignServiceRedditEntities,
@@ -94,6 +104,7 @@ import {
   googleKeywordAdditionInput,
 } from '@lfx-one/shared/utils/campaign-google-keyword-add.utils';
 import { googleBidStrategyRequestBody } from '@lfx-one/shared/utils/campaign-google-bid-strategy.utils';
+import { googleNegativeRemovalAnswerReadable, googleSharedListChangeAnswerReadable } from '@lfx-one/shared/utils/campaign-google-negatives.utils';
 import { redditKeywordAddAnswerReadable, redditKeywordAddConflictFor } from '@lfx-one/shared/utils/campaign-reddit-keyword-add.utils';
 import type { Request } from 'express';
 
@@ -622,6 +633,93 @@ export class CampaignOptimizeService {
   }
 
   /**
+   * A Google Search campaign's negatives (G29, #7573; campaign-service `get-google-campaign-negatives`, cs#961): its
+   * campaign-level negative keywords and the shared negative keyword lists attached to it, read live from Google. The
+   * campaign row is read first and any other platform is refused (400). A failure passes through as campaign-service
+   * answered it.
+   */
+  public async getGoogleNegatives(req: Request, ref: CampaignServiceCampaignTarget): Promise<CampaignServiceGoogleCampaignNegatives> {
+    await this.requireGoogleCampaign(req, ref, 'get_google_negatives');
+    logger.debug(req, 'get_google_negatives', 'Reading Google negatives from campaign-service', { campaign_id: ref.campaignId });
+    return this.microserviceProxy.proxyRequest<CampaignServiceGoogleCampaignNegatives>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `${campaignPath(ref)}/google-negatives`,
+      'GET'
+    );
+  }
+
+  /**
+   * Remove negative keyword criteria from a live Google Search campaign (G29, #7573; `remove-google-negative-keywords`,
+   * cs#961). No `If-Match`: upstream persists nothing for this lever. A failure nobody answered, or an answered 503 that
+   * says the change is unconfirmed, becomes `GOOGLE_NEGATIVE_EDIT_UNCONFIRMED_CODE`. An answer that cannot be read
+   * positionally (`results[i]` answers `criterionIds[i]`) is refused as unconfirmed, since criteria may have been removed
+   * and nothing in such a body says which.
+   */
+  public async removeGoogleNegativeKeywords(
+    req: Request,
+    params: CampaignServiceCampaignTarget & { criterionIds: string[] }
+  ): Promise<CampaignServiceGoogleNegativeKeywordRemovals> {
+    const operation = 'remove_google_negative_keywords';
+    const path = `${campaignPath(params)}/negative-keywords/removals`;
+    await this.requireGoogleCampaign(req, params, operation);
+    let response: CampaignServiceGoogleNegativeKeywordRemovals;
+    try {
+      response = await this.microserviceProxy.proxyRequest<CampaignServiceGoogleNegativeKeywordRemovals>(
+        req,
+        'LFX_V2_CAMPAIGN_SERVICE',
+        path,
+        'POST',
+        undefined,
+        {
+          criterion_ids: params.criterionIds,
+        }
+      );
+    } catch (error) {
+      throw asLeverFailure(error, operation, GOOGLE_NEGATIVE_EDIT_UNCONFIRMED_OUTCOME);
+    }
+    if (!googleNegativeRemovalAnswerReadable(params.campaignId, params.criterionIds, response)) {
+      throw unreadableGoogleNegativeEdit(req, operation, path, params.campaignId, params.criterionIds.length, response);
+    }
+    return response;
+  }
+
+  /**
+   * Attach and detach shared negative keyword lists on a live Google Search campaign (G29, #7573;
+   * `change-google-shared-negative-lists`, cs#961). campaign-service requires global_marketing_ops for it (403), since the
+   * lists belong to the Google Ads account every foundation shares. Failures and unreadable answers are classified as for
+   * the removal; the answer lists the attaches in request order, then the detaches.
+   */
+  public async changeGoogleSharedNegativeLists(
+    req: Request,
+    params: CampaignServiceCampaignTarget & { attach: string[]; detach: string[] }
+  ): Promise<CampaignServiceGoogleSharedNegativeListChanges> {
+    const operation = 'change_google_shared_negative_lists';
+    const path = `${campaignPath(params)}/shared-negative-lists`;
+    await this.requireGoogleCampaign(req, params, operation);
+    let response: CampaignServiceGoogleSharedNegativeListChanges;
+    try {
+      response = await this.microserviceProxy.proxyRequest<CampaignServiceGoogleSharedNegativeListChanges>(
+        req,
+        'LFX_V2_CAMPAIGN_SERVICE',
+        path,
+        'POST',
+        undefined,
+        {
+          attach: params.attach,
+          detach: params.detach,
+        }
+      );
+    } catch (error) {
+      throw asLeverFailure(error, operation, GOOGLE_NEGATIVE_EDIT_UNCONFIRMED_OUTCOME);
+    }
+    if (!googleSharedListChangeAnswerReadable(params.campaignId, params, response)) {
+      throw unreadableGoogleNegativeEdit(req, operation, path, params.campaignId, params.attach.length + params.detach.length, response);
+    }
+    return response;
+  }
+
+  /**
    * A live Google Ads campaign's bidding (G27, #7572; campaign-service `get-google-bid-strategy`, cs#957): the strategy,
    * its target, whether a portfolio strategy governs it, and the strategies a change may set on its channel.
    */
@@ -820,6 +918,18 @@ export class CampaignOptimizeService {
       throw failure;
     }
   }
+
+  /** Reads the campaign row and refuses (400) any campaign not on Google Ads, so this Google flag opens nothing else. */
+  private async requireGoogleCampaign(req: Request, ref: CampaignServiceCampaignTarget, operation: string): Promise<void> {
+    const campaign = await this.getCampaign(req, ref);
+    if (campaign.platform !== 'google-ads') {
+      throw ServiceValidationError.forField('campaignId', 'Negatives can be edited here only on a Google Ads campaign.', {
+        operation,
+        service: 'campaign_optimize_service',
+        path: campaignPath(ref),
+      });
+    }
+  }
 }
 
 /**
@@ -948,6 +1058,29 @@ export function asRedditEntitiesReadFailure(error: unknown, operation: string): 
     }
   }
   return rewrap(error, operation, getCodeForStatus(error.statusCode), REDDIT_ENTITIES_READ_FAILURES.failed.message);
+}
+
+/** The error for a negatives write whose answer cannot be read positionally: unconfirmed, after logging what came back. */
+function unreadableGoogleNegativeEdit(
+  req: Request,
+  operation: string,
+  path: string,
+  campaignId: string,
+  requested: number,
+  response: { campaign_id?: unknown; results?: unknown } | null | undefined
+): MicroserviceError {
+  logger.warning(req, operation, 'Upstream answered with a result set that cannot be read positionally', {
+    campaign_id: campaignId,
+    echoed_campaign_id: response?.campaign_id,
+    requested,
+    returned: Array.isArray(response?.results) ? response.results.length : null,
+  });
+  return new MicroserviceError('Google negatives confirmation did not match the request', 502, GOOGLE_NEGATIVE_EDIT_UNCONFIRMED_CODE, {
+    operation,
+    service: 'campaign_optimize_service',
+    path,
+    clientMessage: GOOGLE_NEGATIVE_EDIT_OUTCOME_UNCONFIRMED,
+  });
 }
 
 function rewrap(error: MicroserviceError, operation: string, code: string, clientMessage: string): MicroserviceError {

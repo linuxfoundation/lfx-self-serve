@@ -52,6 +52,7 @@ import {
   GOOGLE_BID_STRATEGY_UNCONFIRMED_CODE,
 } from '@lfx-one/shared/constants/campaign-google-bid-strategy.constants';
 import { GOOGLE_KEYWORD_ADD_OUTCOME_UNCONFIRMED, GOOGLE_KEYWORD_ADD_UNCONFIRMED_CODE } from '@lfx-one/shared/constants/campaign-google-keyword-add.constants';
+import { GOOGLE_NEGATIVE_EDIT_OUTCOME_UNCONFIRMED, GOOGLE_NEGATIVE_EDIT_UNCONFIRMED_CODE } from '@lfx-one/shared/constants/campaign-google-negatives.constants';
 import {
   REDDIT_ENTITIES_READ_FAILURES,
   REDDIT_ENTITY_PAUSE_RECORD_UNCONFIRMED_CODE,
@@ -897,6 +898,68 @@ describe('CampaignOptimizeService.addGoogleKeywords', () => {
     proxyRequest.mockRejectedValueOnce(upstreamError(409, 'keywords can be added to a Google Ads Search campaign only; nothing was added'));
     const known = (await new CampaignOptimizeService().addGoogleKeywords(req, add).catch((e: unknown) => e)) as MicroserviceError;
     expect(known.toResponse()['code']).toBe('GOOGLE_KEYWORD_ADD_NOT_SEARCH');
+  });
+});
+
+describe('CampaignOptimizeService Google negatives (G29)', () => {
+  const list = 'customers/123/sharedSets/55';
+
+  beforeEach(() => {
+    proxyRequestWithResponse.mockResolvedValue(apiResponse({ id: 'c-1', platform: 'google-ads' }));
+  });
+
+  it('refuses a campaign on another platform before the write', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse({ id: 'c-1', platform: 'reddit-ads' }));
+
+    await expect(new CampaignOptimizeService().removeGoogleNegativeKeywords(req, { ...ref, criterionIds: ['11'] })).rejects.toBeInstanceOf(
+      ServiceValidationError
+    );
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+
+  it('posts the criterion ids and the list changes, and returns positional answers', async () => {
+    const removal = { campaign_id: 'c-1', results: [{ criterion_id: '11', outcome: 'APPLIED' }], removed_count: 1 };
+    proxyRequest.mockResolvedValueOnce(removal);
+    await expect(new CampaignOptimizeService().removeGoogleNegativeKeywords(req, { ...ref, criterionIds: ['11'] })).resolves.toEqual(removal);
+    expect(proxyRequest).toHaveBeenLastCalledWith(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      '/projects/tlf/briefs/b-1/campaigns/c-1/negative-keywords/removals',
+      'POST',
+      undefined,
+      {
+        criterion_ids: ['11'],
+      }
+    );
+
+    const change = { campaign_id: 'c-1', results: [{ resource_name: list, action: 'detach', outcome: 'APPLIED' }], applied_count: 1 };
+    proxyRequest.mockResolvedValueOnce(change);
+    await expect(new CampaignOptimizeService().changeGoogleSharedNegativeLists(req, { ...ref, attach: [], detach: [list] })).resolves.toEqual(change);
+    expect(proxyRequest).toHaveBeenLastCalledWith(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      '/projects/tlf/briefs/b-1/campaigns/c-1/shared-negative-lists',
+      'POST',
+      undefined,
+      {
+        attach: [],
+        detach: [list],
+      }
+    );
+  });
+
+  it('refuses an unreadable answer as unconfirmed, and words an unconfirmed 503', async () => {
+    proxyRequest.mockResolvedValueOnce({ campaign_id: 'c-1', results: [{ criterion_id: '12', outcome: 'APPLIED' }], removed_count: 1 });
+    const mismatched = (await new CampaignOptimizeService()
+      .removeGoogleNegativeKeywords(req, { ...ref, criterionIds: ['11'] })
+      .catch((e: unknown) => e)) as MicroserviceError;
+    expect(mismatched.toResponse()).toMatchObject({ code: GOOGLE_NEGATIVE_EDIT_UNCONFIRMED_CODE, error: GOOGLE_NEGATIVE_EDIT_OUTCOME_UNCONFIRMED });
+
+    proxyRequest.mockRejectedValueOnce(upstreamError(503, 'the change is unconfirmed — it may or may not have been applied in Google Ads'));
+    const unconfirmed = (await new CampaignOptimizeService()
+      .changeGoogleSharedNegativeLists(req, { ...ref, attach: [list], detach: [] })
+      .catch((e: unknown) => e)) as MicroserviceError;
+    expect(unconfirmed.toResponse()['code']).toBe(GOOGLE_NEGATIVE_EDIT_UNCONFIRMED_CODE);
   });
 });
 

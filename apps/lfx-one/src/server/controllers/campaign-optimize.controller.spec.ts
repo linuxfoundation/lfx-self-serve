@@ -27,6 +27,9 @@ const {
   addGoogleKeywords,
   getGoogleBidStrategy,
   updateGoogleBidStrategy,
+  getGoogleNegatives,
+  removeGoogleNegativeKeywords,
+  changeGoogleSharedNegativeLists,
   listRedditEntities,
   updateRedditEntityStatus,
   changeRedditAdCreative,
@@ -50,6 +53,9 @@ const {
   addGoogleKeywords: vi.fn(),
   getGoogleBidStrategy: vi.fn(),
   updateGoogleBidStrategy: vi.fn(),
+  getGoogleNegatives: vi.fn(),
+  removeGoogleNegativeKeywords: vi.fn(),
+  changeGoogleSharedNegativeLists: vi.fn(),
   listRedditEntities: vi.fn(),
   updateRedditEntityStatus: vi.fn(),
   changeRedditAdCreative: vi.fn(),
@@ -76,6 +82,9 @@ vi.mock('../services/campaign-optimize.service', () => ({
     public addGoogleKeywords = addGoogleKeywords;
     public getGoogleBidStrategy = getGoogleBidStrategy;
     public updateGoogleBidStrategy = updateGoogleBidStrategy;
+    public getGoogleNegatives = getGoogleNegatives;
+    public removeGoogleNegativeKeywords = removeGoogleNegativeKeywords;
+    public changeGoogleSharedNegativeLists = changeGoogleSharedNegativeLists;
     public listRedditEntities = listRedditEntities;
     public updateRedditEntityStatus = updateRedditEntityStatus;
     public changeRedditAdCreative = changeRedditAdCreative;
@@ -883,6 +892,54 @@ describe('CampaignOptimizeController.addGoogleKeywords', () => {
     await controller.addGoogleKeywords(buildReq({ params, body: { briefId: BRIEF, entries: [{ ...entry, text: 'c++' }] } }), res, next);
     expectFieldError(next, 'entries');
     expect(addGoogleKeywords).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignOptimizeController Google negatives (G29)', () => {
+  const params = { campaignId: CAMPAIGN };
+  const list = 'customers/123/sharedSets/55';
+
+  it('answers 404 on every route while LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_NEGATIVE_KEYWORD_REMOVE is off', async () => {
+    await controller.getGoogleNegatives(buildReq({ params, query: { project: 'tlf', briefId: BRIEF } }), res, next);
+    await controller.removeGoogleNegativeKeywords(buildReq({ params, body: { briefId: BRIEF, criterionIds: ['11'] } }), res, next);
+    await controller.changeGoogleSharedNegativeLists(buildReq({ params, body: { briefId: BRIEF, attach: [list] } }), res, next);
+
+    expect(vi.mocked(next).mock.calls.map((call) => call[0])).toEqual([
+      expect.any(ResourceNotFoundError),
+      expect.any(ResourceNotFoundError),
+      expect.any(ResourceNotFoundError),
+    ]);
+    expect(getGoogleNegatives).not.toHaveBeenCalled();
+    expect(removeGoogleNegativeKeywords).not.toHaveBeenCalled();
+    expect(changeGoogleSharedNegativeLists).not.toHaveBeenCalled();
+  });
+
+  it('passes the read bodies on, and refuses one the panel would not have sent', async () => {
+    isServerFeatureEnabled.mockImplementation((flag) => flag === ServerFeatureFlag.CampaignServiceGoogleNegativeKeywordRemove);
+    removeGoogleNegativeKeywords.mockResolvedValue({ removed_count: 1 });
+    changeGoogleSharedNegativeLists.mockResolvedValue({ applied_count: 1 });
+
+    await controller.removeGoogleNegativeKeywords(buildReq({ params, body: { briefId: BRIEF, criterionIds: ['11'] } }), res, next);
+    expect(removeGoogleNegativeKeywords).toHaveBeenCalledWith(expect.anything(), {
+      projectSlug: 'tlf',
+      briefId: BRIEF,
+      campaignId: CAMPAIGN,
+      criterionIds: ['11'],
+    });
+
+    await controller.changeGoogleSharedNegativeLists(buildReq({ params, body: { briefId: BRIEF, detach: [list] } }), res, next);
+    expect(changeGoogleSharedNegativeLists).toHaveBeenCalledWith(expect.anything(), {
+      projectSlug: 'tlf',
+      briefId: BRIEF,
+      campaignId: CAMPAIGN,
+      attach: [],
+      detach: [list],
+    });
+
+    removeGoogleNegativeKeywords.mockClear();
+    await controller.removeGoogleNegativeKeywords(buildReq({ params, body: { briefId: BRIEF, criterionIds: ['11', '11'] } }), res, next);
+    expectFieldError(next, 'criterionIds');
+    expect(removeGoogleNegativeKeywords).not.toHaveBeenCalled();
   });
 });
 

@@ -12,6 +12,7 @@ import {
   getTranscriptSpeakerPhoto,
   getTranscriptSpeakerPhotos,
   isPastMeetingCalendarRow,
+  toPastMeetingHosts,
 } from './past-meeting.utils';
 
 /** Builds an EnrichedPastMeetingParticipant fixture, defaulting every field so tests set only what they assert on. */
@@ -203,6 +204,32 @@ function recording(sessions: RecordingSession[]): PastMeetingRecording {
     updated_at: '2024-01-01T00:00:00Z',
   };
 }
+
+// Both roster_hosts reads of the public past meeting (the full read and include=hosts) build their hosts here (#6979).
+describe('toPastMeetingHosts', () => {
+  it('keeps only host rows, projected to the host fields', () => {
+    const rows = [
+      participant({
+        uid: 'h',
+        host: true,
+        first_name: 'Synthetic',
+        last_name: 'Host',
+        username: 'synthetic-host',
+        email: 'host@acme.example',
+        avatar_url: 'h.png',
+      }),
+      participant({ uid: 'g', host: false, first_name: 'Guest', username: 'guest', email: 'guest@acme.example' }),
+    ];
+
+    expect(toPastMeetingHosts(rows)).toEqual([
+      { first_name: 'Synthetic', last_name: 'Host', username: 'synthetic-host', email: 'host@acme.example', avatar_url: 'h.png', host: true },
+    ]);
+  });
+
+  it('returns no hosts when no row is a host', () => {
+    expect(toPastMeetingHosts([participant({ host: false })])).toEqual([]);
+  });
+});
 
 describe('getPastMeetingResourceId', () => {
   it('prefers meeting_and_occurrence_id when present', () => {

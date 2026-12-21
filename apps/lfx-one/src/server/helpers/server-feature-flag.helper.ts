@@ -357,6 +357,20 @@ export enum ServerFeatureFlag {
   CampaignServiceGoogleCountdown = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_COUNTDOWN',
 
   /**
+   * Google campaign total budget (G16, #7574, linuxfoundation/lfx-v2-campaign-service#958): accept
+   * `googleLifetimeBudget`, sent as `googleAdsConfig.lifetimeBudget` — the budget is the total for the flight, not a
+   * daily amount, on Search, Performance Max and Demand Gen.
+   *
+   * A CAPABILITY flag, like `CampaignServiceGoogleKeywordAdd` and `CampaignServiceGoogleFrequencyCap`: it says the
+   * DEPLOYED campaign-service includes #956 with `GOOGLE_ADS_TOTAL_BUDGET_ENABLED` on. Otherwise campaign-service
+   * refuses the field, so every create that carries it would fail. Only meaningful on the campaign-service create path
+   * (`cutoverOwnsCreate`). Off (the default), the Implement tab offers no total budget and the create route refuses the
+   * field with a 400, never dropping it, since dropping it would spend the total every day. A request field only, so
+   * flipping it back strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceGoogleTotalBudget = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TOTAL_BUDGET',
+
+  /**
    * Google Display frequency cap (G13, #7531, linuxfoundation/lfx-v2-campaign-service#920): accept `googleFrequencyCap`,
    * sent as `googleAdsConfig.frequencyCap` — at most N impressions per person per day, week or month, Display only.
    *
@@ -1348,6 +1362,21 @@ export enum ServerFeatureFlag {
    * silent (`announceKeywordOutcome` on both error arms). Same accepted values as the flags above.
    */
   CampaignServiceKeywordActions = 'LFX_CUTOVER_CAMPAIGN_SERVICE_KEYWORD_ACTIONS',
+
+  /**
+   * The Google negatives editor on Optimize (G29, #7573): `GET /api/campaigns/:campaignId/google-negatives`,
+   * `POST /api/campaigns/:campaignId/google-negatives/removals` and `POST /api/campaigns/:campaignId/google-negatives/shared-lists`,
+   * proxied to campaign-service's `get-google-campaign-negatives`, `remove-google-negative-keywords` and
+   * `change-google-shared-negative-lists` (linuxfoundation/lfx-v2-campaign-service#961), and the **Negatives** control on
+   * Google Search rows of the Optimize tab: remove a negative keyword, detach an attached shared negative keyword list,
+   * attach another.
+   *
+   * REQUIRES a campaign-service release carrying #961 DEPLOYED with `GOOGLE_ADS_NEGATIVE_KEYWORD_REMOVE_ENABLED` on, since
+   * campaign-service answers both writes with a 400 otherwise (the read is not gated upstream). Attaching or detaching a
+   * shared list also needs global_marketing_ops upstream (403 otherwise). Off (the default), the routes answer 404 and the
+   * control is hidden. A write lever only, so turning it off strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceGoogleNegativeKeywordRemove = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_NEGATIVE_KEYWORD_REMOVE',
 
   /**
    * Serves the Optimize-tab read not yet verified against a published campaign-service endpoint:

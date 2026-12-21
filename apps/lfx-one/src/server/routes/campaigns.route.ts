@@ -380,6 +380,11 @@ router.get('/:campaignId/creative-performance', (req, res, next) => campaignCont
 // Behind LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS — 404 while it is off. No fixed `/<segment>/conversion-performance`
 // route exists for this one to shadow.
 router.get('/:campaignId/conversion-performance', (req, res, next) => campaignController.getCampaignConversionPerformance(req, res, next));
+// One Google Ads campaign's conversions per conversion action (`get-campaign-conversions-by-action`, #7570): the
+// Optimize tab's per-row conversions-by-action table. Takes `?project=&briefId=` and an optional `?days=`. Behind
+// LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS — 404 while it is off. No fixed `/<segment>/conversions-by-action` route
+// exists for this one to shadow.
+router.get('/:campaignId/conversions-by-action', (req, res, next) => campaignController.getCampaignConversionsByAction(req, res, next));
 // One Google Ads campaign's search terms (`get-campaign-search-terms`, #7555): the Optimize tab's per-row search
 // terms table. Takes `?project=&briefId=` and an optional `?days=`. Behind LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS —
 // 404 while it is off. No fixed `/<segment>/search-terms` route exists for this one to shadow.
@@ -445,6 +450,15 @@ router.post('/:campaignId/google-keywords/additions', blockDuringImpersonation, 
 // may have reached Google answers GOOGLE_BID_STRATEGY_UNCONFIRMED. The change is refused while impersonating.
 router.get('/:campaignId/google-bid-strategy', (req, res, next) => optimizeController.getGoogleBidStrategy(req, res, next));
 router.patch('/:campaignId/google-bid-strategy', blockDuringImpersonation, (req, res, next) => optimizeController.updateGoogleBidStrategy(req, res, next));
+// Google Search only (G29, #7573); 404 while LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_NEGATIVE_KEYWORD_REMOVE is off. The two writes
+// answer positionally and are refused while impersonating; the shared-list change also needs global_marketing_ops upstream.
+router.get('/:campaignId/google-negatives', (req, res, next) => optimizeController.getGoogleNegatives(req, res, next));
+router.post('/:campaignId/google-negatives/removals', blockDuringImpersonation, (req, res, next) =>
+  optimizeController.removeGoogleNegativeKeywords(req, res, next)
+);
+router.post('/:campaignId/google-negatives/shared-lists', blockDuringImpersonation, (req, res, next) =>
+  optimizeController.changeGoogleSharedNegativeLists(req, res, next)
+);
 // Reddit only (#7524); 404 while LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ENTITY_STATUS is off. The two levers take the
 // campaign row's validator from the body (`etag`) as If-Match. A 503 that may have reached Reddit answers REDDIT_ENTITY_STATUS_UNCONFIRMED.
 // The levers are refused while impersonating, like every live-campaign write.
