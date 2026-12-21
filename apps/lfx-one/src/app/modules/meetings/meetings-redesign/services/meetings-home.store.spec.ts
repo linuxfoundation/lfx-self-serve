@@ -775,6 +775,29 @@ describe('MeetingsHomeStore', () => {
       hidden.mockRestore();
     });
 
+    it('polls once when a tab hidden through the end of the buffer is shown again', () => {
+      const store = create();
+      upcoming$.next([weekly()]);
+      past$.next([older]);
+      TestBed.tick();
+      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+
+      // Hidden from 5:50 to 6:45 PM: the date ends, every tick is skipped, and the buffer closes.
+      vi.advanceTimersByTime(11 * 60_000);
+      TestBed.tick();
+      vi.advanceTimersByTime(44 * 60_000);
+      TestBed.tick();
+      expect(store.pastListRows().some((row) => row.inJoinBuffer)).toBe(false);
+      expect(recentPast).not.toHaveBeenCalled();
+
+      hidden.mockReturnValue(false);
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(recentPast).toHaveBeenCalledTimes(1);
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(recentPast).toHaveBeenCalledTimes(1);
+      hidden.mockRestore();
+    });
+
     it("puts a polled record's artifacts and attendance on the ended date and the Last card, and keeps it after the buffer", () => {
       const store = create();
       upcoming$.next([weekly()]);

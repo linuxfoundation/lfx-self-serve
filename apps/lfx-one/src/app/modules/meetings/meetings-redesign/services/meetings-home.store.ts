@@ -65,6 +65,7 @@ import {
   exhaustMap,
   filter,
   from,
+  fromEvent,
   interval,
   map,
   merge,
@@ -608,12 +609,19 @@ export class MeetingsHomeStore {
   /** Polls the few most recent past meetings while any date is between its end and the end of its join buffer, so its artifacts appear. */
   private initEndedPastPoll(): void {
     if (!isPlatformBrowser(this.platformId)) return;
-    toObservable(computed(() => this.endedRows().length > 0))
+    // A hidden tab skips its ticks and polls once when shown again, even if the buffer closed meanwhile.
+    let missed = false;
+    const shown$ = fromEvent(this.document, 'visibilitychange').pipe(filter(() => missed && !this.document.hidden));
+    const ticks$ = toObservable(computed(() => this.endedRows().length > 0)).pipe(
+      distinctUntilChanged(),
+      switchMap((ended) => (ended ? interval(MEETINGS_HOME_ENDED_PAST_POLL_MS) : EMPTY))
+    );
+    merge(ticks$, shown$)
       .pipe(
-        distinctUntilChanged(),
-        switchMap((ended) => (ended ? interval(MEETINGS_HOME_ENDED_PAST_POLL_MS) : EMPTY)),
-        // A hidden tab skips its ticks; the next visible one catches up.
-        filter(() => !this.document.hidden),
+        filter(() => {
+          missed = this.document.hidden;
+          return !missed;
+        }),
         exhaustMap(() => {
           const key = this.feed.key();
           // A failed poll stays quiet: the list keeps what it has, and the next tick tries again.

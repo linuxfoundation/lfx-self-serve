@@ -72,7 +72,7 @@ describe('CommitteeMeetingsHomeFeed', () => {
     expect(meetingService.getProjectPastMeetingsForHome).toHaveBeenCalledWith('p-1', '', undefined, LATEST_PAST_MEETINGS_FETCH_SIZE, scope);
   });
 
-  it('polls the same five most recent ended meetings once, for the ended-date poll', async () => {
+  it('reads the same five most recent ended meetings on every poll', async () => {
     await expect(firstValueFrom(feed.recentPast())).resolves.toEqual(expect.arrayContaining([expect.objectContaining({ id: 'a' })]));
     expect((await firstValueFrom(feed.recentPast())).map((meeting) => meeting.id)).toEqual(['a', 'b', 'c', 'd', 'e']);
     expect(feed.lastMeetingCard).toBe(true);

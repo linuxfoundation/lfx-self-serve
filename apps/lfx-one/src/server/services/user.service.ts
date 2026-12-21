@@ -868,7 +868,7 @@ export class UserService {
    * `sort_name` with the RFC3339 UTC `start_time`, so the top rows are the most recent. We
    * request more than 5 so that when the first rows are ongoing (scheduled end still in the
    * future), we can drop them and still return up to 5 truly-past meetings in one request.
-   * Skips the participant/attendance scan since the card does not surface `user_attended`.
+   * Skips the participant/attendance scan unless `includeAttendance` comes with an email.
    *
    * Cross-service dependency: the `sort_name = start_time` contract is owned by the
    * `lfx-v2-meeting-service` indexer. If that field is ever repurposed (e.g. to alphabetical
