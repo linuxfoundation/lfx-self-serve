@@ -31,7 +31,7 @@ import { UserService } from '@services/user.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { catchError, filter, map, Observable, of, startWith, switchMap, take, tap } from 'rxjs';
+import { catchError, filter, map, Observable, of, ReplaySubject, startWith, switchMap, take, tap } from 'rxjs';
 
 import { gitlabGroupAddErrorCopy } from '../../project-easycla.utils';
 import {
@@ -72,6 +72,8 @@ export class ProjectGitlabGroupsComponent {
   // The dialog is attached to the document body, so it outlives this tab unless closed here.
   private installDialog: DynamicDialogRef | null = null;
   private settingsDialog: DynamicDialogRef | null = null;
+  // Confirmed writes outlive the tab so a tab switch cannot abort them; only the reload is skipped once it is gone.
+  private destroyed = false;
 
   protected readonly state: Signal<ProjectGitlabGroupsState> = this.initState();
   protected readonly rows = computed((): ProjectGitlabGroupRow[] => this.initRows());
@@ -85,6 +87,7 @@ export class ProjectGitlabGroupsComponent {
 
   public constructor() {
     this.destroyRef.onDestroy(() => {
+      this.destroyed = true;
       this.installDialog?.close();
       this.settingsDialog?.close();
     });
@@ -163,8 +166,7 @@ export class ProjectGitlabGroupsComponent {
         header: this.copy.settingsTitle,
         saveFailed: this.copy.settingsSaveFailed,
         config: { autoEnabled: row.autoEnabled, branchProtectionEnabled: row.branchProtectionEnabled },
-        save: (config: ProjectGithubOrganizationConfig) =>
-          this.projectEasycla.updateGitlabGroupConfig(this.projectUid(), this.claGroupId(), row.groupId, config),
+        save: (config: ProjectGithubOrganizationConfig) => this.saveSettings(row.groupId, config),
       })
     ) as DynamicDialogRef | null;
     this.settingsDialog = ref;
@@ -208,6 +210,7 @@ export class ProjectGitlabGroupsComponent {
   }
 
   protected retry(): void {
+    if (this.destroyed) return;
     this.reload.update((count) => count + 1);
   }
 
@@ -288,7 +291,7 @@ export class ProjectGitlabGroupsComponent {
     this.enforcing.set(true);
     this.projectEasycla
       .setGitlabRepositoriesEnforced(this.projectUid(), this.claGroupId(), { gitlabIds: [row.gitlabId], enforced })
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(take(1))
       .subscribe({
         next: () => {
           this.enforcing.set(false);
@@ -312,7 +315,7 @@ export class ProjectGitlabGroupsComponent {
     this.enforcing.set(true);
     this.projectEasycla
       .disassociateGitlabGroup(this.projectUid(), fullPath)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(take(1))
       .subscribe({
         next: () => {
           this.enforcing.set(false);
@@ -330,6 +333,26 @@ export class ProjectGitlabGroupsComponent {
           this.retry();
         },
       });
+  }
+
+  // The settings dialog closes with this tab, so the save runs on its own subscription and reports here if the tab has gone.
+  private saveSettings(groupId: number, config: ProjectGithubOrganizationConfig): Observable<void> {
+    const result = new ReplaySubject<void>(1);
+    this.projectEasycla
+      .updateGitlabGroupConfig(this.projectUid(), this.claGroupId(), groupId, config)
+      .pipe(take(1))
+      .subscribe({
+        next: () => {
+          if (this.destroyed) this.messageService.add({ severity: 'success', summary: this.copy.additionalSettings, detail: this.copy.settingsSaved });
+          result.next();
+          result.complete();
+        },
+        error: (failure: unknown) => {
+          if (this.destroyed) this.messageService.add({ severity: 'error', summary: this.copy.additionalSettings, detail: this.copy.settingsSaveFailed });
+          result.error(failure);
+        },
+      });
+    return result.asObservable();
   }
 
   private readyAndNotImpersonating(check: (state: Extract<ProjectGitlabGroupsState, { kind: 'ready' }>) => boolean): boolean {

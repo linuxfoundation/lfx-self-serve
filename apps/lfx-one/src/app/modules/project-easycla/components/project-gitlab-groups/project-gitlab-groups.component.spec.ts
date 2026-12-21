@@ -670,6 +670,69 @@ describe('ProjectGitlabGroupsComponent (#6712)', () => {
       expect(updateGitlabGroupConfig).toHaveBeenCalledWith(PROJECT_UID, CLA_GROUP_ID, 101, { autoEnabled: true, branchProtectionEnabled: true });
     });
 
+    it('lets a confirmed enforce finish and report its result after the tab is left, without reloading the list', () => {
+      const response = new Subject<void>();
+      setGitlabRepositoriesEnforced.mockReturnValue(response);
+      const fixture = mountFixture([repo()]);
+      fixture.componentInstance['onToggleRepository'](firstRow(fixture.componentInstance).repositoryRows[0], true);
+      lastConfirmation().accept?.();
+      const listCalls = listGitlabGroups.mock.calls.length;
+
+      fixture.destroy();
+      expect(response.observed).toBe(true);
+      response.next();
+      response.complete();
+
+      expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', detail: PROJECT_GITLAB_GROUP_COPY.enforced }));
+      expect(listGitlabGroups).toHaveBeenCalledTimes(listCalls);
+    });
+
+    it('lets a confirmed disassociate finish and report its result after the tab is left', () => {
+      const response = new Subject<void>();
+      disassociateGitlabGroup.mockReturnValue(response);
+      const fixture = mountFixture([]);
+      fixture.componentInstance['disassociate'](firstRow(fixture.componentInstance));
+      lastConfirmation().accept?.();
+
+      fixture.destroy();
+      expect(response.observed).toBe(true);
+      response.next();
+      response.complete();
+
+      expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', detail: PROJECT_GITLAB_GROUP_COPY.disassociated }));
+    });
+
+    it('keeps a settings save running when the dialog closes with the tab, and reports its result', () => {
+      const response = new Subject<void>();
+      updateGitlabGroupConfig.mockReturnValue(response);
+      const fixture = mountFixture([]);
+      fixture.componentInstance['openSettings'](firstRow(fixture.componentInstance));
+      const data = ((open.mock.calls.at(-1) as unknown[] | undefined)?.[1] as { data: ProjectGithubOrgSettingsDialogData }).data;
+      const dialogSubscription = data.save({ autoEnabled: true, branchProtectionEnabled: false }).subscribe();
+
+      dialogSubscription.unsubscribe();
+      fixture.destroy();
+      expect(response.observed).toBe(true);
+      response.next();
+      response.complete();
+
+      expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', detail: PROJECT_GITLAB_GROUP_COPY.settingsSaved }));
+    });
+
+    it('reports a failed settings save after the tab is left', () => {
+      const response = new Subject<void>();
+      updateGitlabGroupConfig.mockReturnValue(response);
+      const fixture = mountFixture([]);
+      fixture.componentInstance['openSettings'](firstRow(fixture.componentInstance));
+      const data = ((open.mock.calls.at(-1) as unknown[] | undefined)?.[1] as { data: ProjectGithubOrgSettingsDialogData }).data;
+      data.save({ autoEnabled: true, branchProtectionEnabled: false }).subscribe({ error: () => undefined });
+
+      fixture.destroy();
+      response.error(new Error('boom'));
+
+      expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: PROJECT_GITLAB_GROUP_COPY.settingsSaveFailed }));
+    });
+
     it('refuses to disassociate while any repository is enforced, without calling EasyCLA', () => {
       const component = mount([repo({ enforced: true, ownership: 'this-project', claGroupId: CLA_GROUP_ID })]);
 
