@@ -61,6 +61,8 @@ describe('GroupMeetingsComponent', () => {
       tabRows: signal([]),
       filteredRows: signal([]),
       upcomingRows: signal([]),
+      upcomingLoading: signal(false),
+      upcomingFailed: signal(false),
       groups: signal([]),
       hasActiveQuery: signal(false),
       pastQueryPending: signal(false),
@@ -170,6 +172,35 @@ describe('GroupMeetingsComponent', () => {
     expect(component.upcomingMeetings().map((meeting) => meeting.id)).toEqual(['series']);
     expect(component.calendarEvents().every((event) => event.extendedProps?.['meetingId'] === 'series')).toBe(true);
     expect(component.calendarEvents().some((event) => Date.parse(event.start as string) > Date.now())).toBe(true);
+  });
+
+  it("adds the list rows' dates a series' saved occurrences lack, so a stale cache still shows upcoming dates", async () => {
+    const DAY_MS = 86_400_000;
+    const pastStart = new Date(Date.now() - 7 * DAY_MS).toISOString();
+    const nextStart = new Date(Date.now() + 7 * DAY_MS).toISOString();
+    const series = {
+      id: 'series',
+      title: 'Weekly sync',
+      start_time: pastStart,
+      duration: 30,
+      recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1 },
+      occurrences: [{ occurrence_id: 'past', start_time: pastStart, duration: 30 }],
+    } as unknown as Meeting;
+    TestBed.overrideComponent(GroupMeetingsComponent, { set: { template: '', imports: [] } });
+
+    const fixture = await render({ upcomingRows: [{ meeting: series, occurrence: { occurrence_id: 'next', start_time: nextStart, duration: 30 } }] });
+    const starts = fixture.componentInstance.calendarEvents().map((event) => event.start);
+
+    expect(starts).toEqual(expect.arrayContaining([pastStart, nextStart]));
+  });
+
+  it("shows the calendar's retry when the upcoming meetings fail to load", async () => {
+    const fixture = await render({ upcomingFailed: true });
+    fixture.componentInstance.viewMode.set('calendar');
+    await fixture.whenStable();
+
+    query(fixture, 'group-meetings-calendar-retry')?.querySelector('button')?.click();
+    expect(store['retry']).toHaveBeenCalled();
   });
 
   it('opens a past link on the store Past list without loading the v1 past list', async () => {

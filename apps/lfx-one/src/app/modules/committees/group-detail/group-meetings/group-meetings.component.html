@@ -49,7 +49,22 @@
         }
         <li class="flex items-center gap-[6px]"><span class="size-[8px] rounded-full bg-gray-400" aria-hidden="true"></span>Cancelled</li>
       </ul>
-      @if (calendarLoading()) {
+      @if (store.upcomingFailed()) {
+        <lfx-ui-empty-state
+          icon="fa-light fa-triangle-exclamation"
+          heading="Couldn't load the meetings"
+          description="Something went wrong. Try again."
+          data-testid="group-meetings-calendar-error">
+          <lfx-ui-button
+            empty-state-action
+            variant="secondary"
+            icon="fa-light fa-arrow-rotate-right"
+            (click)="store.retry()"
+            data-testid="group-meetings-calendar-retry"
+            >Retry</lfx-ui-button
+          >
+        </lfx-ui-empty-state>
+      } @else if (calendarLoading() || store.upcomingLoading()) {
         <lfx-ui-skeleton height="560px" aria-busy="true" data-testid="group-meetings-calendar-loading" />
       } @else {
         <lfx-fullcalendar [events]="calendarEvents()" (eventClick)="onCalendarEventClick($event)" data-testid="group-meetings-calendar" />

@@ -74,10 +74,8 @@ export class GroupMeetingsComponent extends CommitteeMeetingsComponent {
   protected readonly store = inject(MeetingsHomeStore);
   // The list reads the store, so v1's own past list never loads.
   public override readonly timeFilter: WritableSignal<TimeFilter> = signal<TimeFilter>('upcoming');
-  // The calendar draws the list's upcoming meetings, so a series with no saved dates shows on both.
-  public override readonly upcomingMeetings: Signal<Meeting[]> = computed(() => [
-    ...new Map(this.store.upcomingRows().map((row) => [row.meeting.id, row.meeting])).values(),
-  ]);
+  // The calendar draws the list's upcoming meetings and dates, so a series with no saved dates shows on both.
+  public override readonly upcomingMeetings: Signal<Meeting[]> = this.initListMeetings();
 
   protected readonly views = GROUP_MEETING_VIEWS;
   protected readonly timeOptions = GROUP_MEETING_TIME_OPTIONS;
@@ -147,6 +145,20 @@ export class GroupMeetingsComponent extends CommitteeMeetingsComponent {
     const { meetingType } = this.store.filters();
     this.store.setTab(time);
     if (meetingType) this.store.setFilters({ ...this.store.filters(), meetingType });
+  }
+
+  /** The list rows' meetings, one per id, each carrying the dates its rows show that its saved occurrences lack. */
+  private initListMeetings(): Signal<Meeting[]> {
+    return computed(() => {
+      const meetings = new Map<string, Meeting>();
+      for (const row of this.store.upcomingRows()) {
+        const meeting = meetings.get(row.meeting.id) ?? row.meeting;
+        const occurrence = row.occurrence;
+        const saved = !occurrence || (meeting.occurrences ?? []).some((o) => Date.parse(o.start_time) === Date.parse(occurrence.start_time));
+        meetings.set(meeting.id, saved ? meeting : { ...meeting, occurrences: [...(meeting.occurrences ?? []), occurrence] });
+      }
+      return [...meetings.values()];
+    });
   }
 
   private initChips(): Signal<GroupListFilterChip[]> {
