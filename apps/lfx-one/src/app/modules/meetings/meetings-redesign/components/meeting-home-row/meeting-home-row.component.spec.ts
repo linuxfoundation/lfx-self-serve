@@ -689,9 +689,14 @@ describe('MeetingHomeRowComponent', () => {
     });
 
     it('hands its options menu a deleted recording to restore, for the organizer only', async () => {
-      const restorable = async (row: MeetingHomeRow): Promise<MeetingHomeRow | null> =>
-        (await render(row, 'past')).debugElement.query(By.css('[data-testid="meetings-home-row-menu"]')).componentInstance.restorableRecordingRow();
       const deleted = buildRow(buildMeeting({ organizer: true, recording_deleted: true }));
+      // One render: only the row changes between the cases.
+      const fixture = await render(deleted, 'past');
+      const restorable = async (row: MeetingHomeRow): Promise<MeetingHomeRow | null> => {
+        fixture.componentRef.setInput('row', row);
+        await fixture.whenStable();
+        return fixture.debugElement.query(By.css('[data-testid="meetings-home-row-menu"]')).componentInstance.restorableRecordingRow();
+      };
 
       expect(await restorable(deleted)).toBe(deleted);
       expect(await restorable(buildRow(buildMeeting({ organizer: false, recording_deleted: true })))).toBeNull();

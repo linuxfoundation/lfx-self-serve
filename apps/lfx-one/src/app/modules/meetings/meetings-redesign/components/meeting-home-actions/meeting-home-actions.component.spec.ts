@@ -357,6 +357,15 @@ describe('MeetingHomeActionsComponent', () => {
       expect(applyArtifactRestored).toHaveBeenCalledWith('synthetic-past-key', 'recording');
     });
 
+    it('restores nothing for a viewer who does not organize the meeting', async () => {
+      await render(past, 'past');
+      fixture.componentRef.setInput('restorableRecordingRow', row({ ...INVITEE, organizer: false }, { key: 'synthetic-past-key' }));
+      await settle();
+      await choose('meetings-home-row-actions-restore-recording');
+
+      expect(restoreArtifact).not.toHaveBeenCalled();
+    });
+
     it('shows the trigger busy and keeps the menu closed while the restore runs', async () => {
       restoring.set(true);
       await renderRestorable();

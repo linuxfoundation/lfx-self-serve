@@ -157,7 +157,7 @@ export class MeetingHomeActionsComponent {
 
   protected restoreRecording(): void {
     const row = this.restorableRecordingRow();
-    if (!row) return;
+    if (row?.meeting.organizer !== true) return;
     // The store outlives this menu, so the restore lands even if the row is gone when it finishes.
     const store = this.store;
     this.artifactRestore.restore(row.key, 'recording', () => store?.applyArtifactRestored(row.key, 'recording'));

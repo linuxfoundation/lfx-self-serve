@@ -15,9 +15,9 @@
   >
 </ng-template>
 @if (mainDisabled() && mainDisabledReason()) {
-  <!-- A disabled button takes no pointer events or focus, so the wrapper carries the tooltip. It grows as the main half does. -->
+  <!-- A disabled button takes no pointer events or focus, so the wrapper carries the tooltip. It grows as the main half does. forced-colors drops shadows, so an outline marks focus there. -->
   <span
-    class="flex min-w-0 flex-auto cursor-not-allowed rounded-l-ui-sm focus:outline-none focus-visible:z-10 focus-visible:shadow-focus [&>lfx-ui-button>button]:w-full [&>lfx-ui-button]:flex-auto"
+    class="flex min-w-0 flex-auto cursor-not-allowed rounded-l-ui-sm focus:outline-none focus-visible:z-10 focus-visible:shadow-focus forced-colors:focus-visible:outline forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-[color:Highlight] [&>lfx-ui-button>button]:w-full [&>lfx-ui-button]:flex-auto"
     tabindex="0"
     role="group"
     [attr.aria-label]="mainDisabledReason()"

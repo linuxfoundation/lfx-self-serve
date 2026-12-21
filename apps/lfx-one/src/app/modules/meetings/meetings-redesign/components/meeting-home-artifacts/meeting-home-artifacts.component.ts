@@ -22,9 +22,10 @@ import { MeetingsHomeDialogsService } from '../../services/meetings-home-dialogs
 import { MeetingsHomeStore } from '../../services/meetings-home.store';
 
 /**
- * Recording and AI Summary buttons of a past meetings home row, each shown only when the past feed has it.
+ * Recording and AI Summary buttons of a past meetings home row, each shown only when the past feed has it or says it was deleted.
  * @description Recording opens the feed's share link in a new tab, and its split half copies it. AI Summary fetches the
  * summary on click and opens its dialog; an organizer sees "Review summary" until it is approved. Both stay labelled at every width.
+ * A deleted artifact's button is disabled and struck through; the recording's restore is in the row's options menu.
  */
 @Component({
   selector: 'lfx-meeting-home-artifacts',
