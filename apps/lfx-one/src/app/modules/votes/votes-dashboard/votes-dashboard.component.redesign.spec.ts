@@ -639,6 +639,30 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       expect(nextClose()).toBe(vote('shared', 2).end_time);
     });
 
+    it("hides an unlisted vote's pre-extend deadline as the next close until a summary reports another (#6223)", async () => {
+      canWrite.set(true);
+      // The row's deadline is managerSummary's next close, two days out; the vote is not in the closing-soon list.
+      voteService['getVotesByProjectPaginated'] = vi.fn(() => of({ data: [vote('far', 2)], page_token: undefined }));
+      await management();
+      const nextClose = (): string | null | false => {
+        const step = read<VoteNextStep | null>('nextStep');
+        return step?.kind === VOTE_NEXT_STEP_KIND.ALL_QUIET && step.nextCloseTime;
+      };
+      expect(nextClose()).toBe(vote('far', 2).end_time);
+
+      // The reload after the extend still reports the old deadline.
+      call('onVoteExtended', vote('far', 10));
+      await settle();
+      expect(nextClose()).toBeNull();
+
+      // Once a summary reports another next close the index has caught up, and the record is dropped.
+      voteService['getVotesSummaryByProject'] = vi.fn(() => of(managerSummary({ next_close_time: vote('far', 10).end_time })));
+      call('retryManagementSummary');
+      await settle();
+      expect(nextClose()).toBe(vote('far', 10).end_time);
+      expect(read<ReadonlyMap<string, string>>('extendedFromDeadlines').size).toBe(0);
+    });
+
     it('leaves the legacy summary request unchanged for every viewer (#6223)', async () => {
       fixture.componentRef.setInput('redesign', false);
       await management();

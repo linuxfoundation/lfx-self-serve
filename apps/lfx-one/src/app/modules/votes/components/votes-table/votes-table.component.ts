@@ -436,7 +436,7 @@ export class VotesTableComponent {
     this.initListOutcomes();
   }
 
-  // === Protected Methods ===
+  // === Public Methods ===
   /**
    * Opens the reminder dialog for an active vote's eligible non-voters (#3769).
    * @description Public for the votes dashboard's next-step banner (#6223), the second caller, which names a vote that may not be on this page.
@@ -501,6 +501,7 @@ export class VotesTableComponent {
     });
   }
 
+  // === Protected Methods ===
   protected onViewVote(voteId: string): void {
     this.viewVote.emit(voteId);
   }

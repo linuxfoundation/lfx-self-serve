@@ -87,8 +87,8 @@ export function toVoteAwaitingVotesSummary(vote: Vote, nowMs: number): VoteAwait
  * @description Deadlines in `extendedEndTimes` replace the summary's, so a vote extended beyond the window leaves the banner before
  * the index catches up; votes in `closedVoteUids` leave it at once, and a closed vote the summary still lists leaves the all-quiet count
  * and turnout too. Entries whose deadline has passed are dropped too. All quiet is never claimed while a vote in the window has unknown
- * counts or is one the caller cannot manage (`closing_soon_unmanaged`), and its next close time is left out while it is the stale deadline of a vote extended or closed here: a listed entry's, or one of
- * `unconfirmedClosedDeadlines` (closes the index has not confirmed yet). A closed vote the summary does not list may still be in its open
+ * counts or is one the caller cannot manage (`closing_soon_unmanaged`), and its next close time is left out while it is the stale deadline of a vote extended or closed here: a listed entry's, one of
+ * `unconfirmedClosedDeadlines` (closes the index has not confirmed yet), or one of `extendedFromDeadlines` (an extended vote's deadline before the extend). A closed vote the summary does not list may still be in its open
  * count until the index catches up: nothing says whether it already left. #7445 inserts drafts and results between the two states.
  */
 export function buildVoteManagerNextStep({
@@ -97,6 +97,7 @@ export function buildVoteManagerNextStep({
   extendedEndTimes,
   closedVoteUids,
   unconfirmedClosedDeadlines,
+  extendedFromDeadlines = [],
 }: VoteManagerNextStepInput): VoteNextStep | null {
   const windowEndMs = nowMs + VOTE_DEADLINE_SOON_DAYS * MS_IN_DAY;
   const closedListed = summary.closing_soon_awaiting_votes.filter((entry) => closedVoteUids.has(entry.uid));
@@ -126,6 +127,7 @@ export function buildVoteManagerNextStep({
   // The summary's next close may be the old deadline of a vote extended or closed here, which the index has not caught up with yet.
   const staleDeadline =
     unconfirmedClosedDeadlines.includes(summary.next_close_time ?? '') ||
+    extendedFromDeadlines.includes(summary.next_close_time ?? '') ||
     summary.closing_soon_awaiting_votes.some(
       (entry) => entry.end_time === summary.next_close_time && (closedVoteUids.has(entry.uid) || extendedEndTimes.has(entry.uid))
     );

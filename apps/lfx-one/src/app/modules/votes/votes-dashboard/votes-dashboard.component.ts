@@ -195,6 +195,12 @@ export class VotesDashboardComponent {
   private readonly submittedVoteIds = signal<ReadonlySet<string>>(new Set());
   /** New deadlines of votes extended here (#6223), by uid, applied to the next-step banner until the votes summary agrees. */
   private readonly extendedEndTimes = signal<ReadonlyMap<string, string>>(new Map());
+  /**
+   * Indexed deadlines that votes extended here had before the extend (#6223), by uid. While a summary still reports one as its next
+   * close, the index has not caught up with the extend, so the manager banner leaves that next close out. Dropped once a summary reports
+   * another next close or the vote's extend override is retired.
+   */
+  private readonly extendedFromDeadlines = signal<ReadonlyMap<string, string>>(new Map());
   /** Votes closed here (#6223), dropped from the next-step banner even while the votes summary still lists them as open; a close is final. */
   private readonly closedVoteUids = signal<ReadonlySet<string>>(new Set());
   /**
@@ -486,7 +492,10 @@ export class VotesDashboardComponent {
    *  fetch$/refresh$ refetch the page/list in place without touching pageTokens or currentFirst, unlike refreshVotes(). */
   protected onVoteExtended(vote?: Vote): void {
     // Keep an extended vote out of the next-step banner while the index still reports its old deadline (#6223).
-    if (vote?.uid && vote.end_time) this.extendedEndTimes.update((times) => new Map(times).set(vote.uid, vote.end_time));
+    if (vote?.uid && vote.end_time) {
+      this.recordExtendedFromDeadline(vote);
+      this.extendedEndTimes.update((times) => new Map(times).set(vote.uid, vote.end_time));
+    }
     if (this.isMeLens()) {
       this.refresh$.next();
     } else {
@@ -650,6 +659,25 @@ export class VotesDashboardComponent {
     if (pending.length !== times.size) this.extendedEndTimes.set(new Map(pending));
   }
 
+  /**
+   * Remembers the deadline an extended vote had before its first pending extend (#6223): the held summary's entry, else its list row.
+   * A repeat extend keeps the first one, the deadline the index may still report.
+   */
+  private recordExtendedFromDeadline(vote: Vote): void {
+    if (this.extendedFromDeadlines().has(vote.uid)) return;
+    const listed = this.lastManagementSummary()?.summary.closing_soon_awaiting_votes.find((entry) => entry.uid === vote.uid);
+    const previous = listed?.end_time ?? this.votes().find((row) => row.uid === vote.uid)?.end_time;
+    if (previous && previous !== vote.end_time) this.extendedFromDeadlines.update((deadlines) => new Map(deadlines).set(vote.uid, previous));
+  }
+
+  /** Keeps only the pre-extend deadlines a landed summary still reports as its next close, for votes whose extend override is still pending. */
+  private pruneExtendedFromDeadlines(summary: VoteSummary): void {
+    const deadlines = this.extendedFromDeadlines();
+    if (deadlines.size === 0) return;
+    const pending = [...deadlines].filter(([uid, deadline]) => deadline === summary.next_close_time && this.extendedEndTimes().has(uid));
+    if (pending.length !== deadlines.size) this.extendedFromDeadlines.set(new Map(pending));
+  }
+
   // === Private Initializers ===
   private initManagementSummaryScope() {
     return computed(
@@ -685,6 +713,7 @@ export class VotesDashboardComponent {
               // switchMap drops earlier reads, so this summary was requested after every close recorded so far.
               this.closedDeadlinesSinceSummary.set([]);
               this.pruneExtendedEndTimes(summary);
+              this.pruneExtendedFromDeadlines(summary);
             }),
             catchError(() => {
               if (silent) return EMPTY;
@@ -1416,6 +1445,7 @@ export class VotesDashboardComponent {
             extendedEndTimes: this.extendedEndTimes(),
             closedVoteUids: this.closedVoteUids(),
             unconfirmedClosedDeadlines: [...this.unconfirmedClosedDeadlines(), ...this.closedDeadlinesSinceSummary()],
+            extendedFromDeadlines: [...this.extendedFromDeadlines().values()],
           })
         : null;
     });
