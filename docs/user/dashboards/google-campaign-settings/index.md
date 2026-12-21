@@ -1,6 +1,6 @@
 ---
 title: Google campaign settings
-description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display optimized targeting, a Display frequency cap, Display ad copy checks, Display bidding, conversion actions, audience segments, Search partners, display paths, keyword bids, pinned headlines and descriptions, a countdown to the event, a total budget for the flight, more ads, event and topic keyword ad groups, negative keywords, shared negative keyword lists, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes, audience signals and final URL expansion, Search ad images, business logo and business name, ad extensions, a Search lead form and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, review the brief's Google targeting, and set the brief's registration URL and HubSpot UTM token.
+description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display optimized targeting, a Display frequency cap, excluded content on Display and Demand Gen, Display ad copy checks, Display bidding, conversion actions, audience segments, Search partners, display paths, keyword bids, pinned headlines and descriptions, a countdown to the event, a total budget for the flight, more ads, event and topic keyword ad groups, negative keywords, shared negative keyword lists, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes, audience signals and final URL expansion, Search ad images, business logo and business name, ad extensions, a Search lead form and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, review the brief's Google targeting, and set the brief's registration URL and HubSpot UTM token.
 audience: [executive-director]
 product_area: Dashboards
 tags:
@@ -16,6 +16,7 @@ tags:
     excluded locations,
     placement exclusions,
     frequency cap,
+    content suitability,
     display path,
     keyword bids,
     pinning,
@@ -163,6 +164,16 @@ Once this option is turned on for your deployment, a **Frequency cap** box appea
 - The cap counts impressions of all the campaign's ads to the same person, across every Display ad group.
 - If you switch to another campaign type, the box disappears and the cap is not sent, as with optimized targeting. It is kept, so switching back to Display restores it. Demand Gen does not offer a cap yet.
 - If a saved draft holds a cap that cannot be sent, for example because the option has been turned off, a notice says so and **Create Campaign** waits. Select **Remove the frequency cap** to create the campaign without one.
+
+## Excluded content (Display and Demand Gen)
+
+Once this option is turned on for your deployment, an **Excluded content** box appears on a Display or Demand Gen campaign (on Display, below the frequency cap). Every box is empty by default, and the campaign follows the content settings of the Google Ads account.
+
+- Tick each kind of content the campaign's ads should not appear beside, for example **Sexually suggestive**, **Death and tragedy**, **Sensitive social issues**, **Profanity and rough language**, a content rating such as **Content rated MA (mature audiences)**, or **Live streaming videos**.
+- The exclusions apply to the whole campaign.
+- Performance Max and Search do not offer them: Google does not take content exclusions on those campaigns. If you switch to another campaign type, the box disappears and nothing is sent. Your ticks are kept, so switching back restores them.
+- Brand lists and placement lists for brand safety are not offered here.
+- If a saved draft holds exclusions that cannot be sent, for example because the option has been turned off, a notice says so and **Create Campaign** waits. Select **Remove the excluded content** to create the campaign without them.
 
 ## Advanced tracking
 

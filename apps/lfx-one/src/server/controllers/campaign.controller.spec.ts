@@ -7034,6 +7034,35 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(refusalFrom()).toMatchObject({ field: 'googleFrequencyCap', message: expect.stringContaining('not enabled on this deployment') });
     });
 
+    it('sends content exclusions as googleAdsConfig.excludedContentLabels, and refuses them off Display or while the flag is off (#7592)', async () => {
+      const googleExcludedContentLabels = ['TRAGEDY', 'SOCIAL_ISSUES'];
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000007592', error: null });
+      await controller.createCampaign(
+        buildReq(googleBody({ campaignTypes: ['display'], googleExcludedContentLabels }), { project: 'tlf', brief_id: 'b-1' }),
+        res,
+        next
+      );
+      const config = (createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>)['googleAdsConfig'];
+      expect(config['excludedContentLabels']).toEqual(googleExcludedContentLabels);
+
+      await controller.createCampaign(buildReq(googleBody({ googleExcludedContentLabels }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+      expect(refusalFrom()).toMatchObject({
+        field: 'googleExcludedContentLabels',
+        message: expect.stringContaining('only on Display and Demand Gen campaigns'),
+      });
+
+      vi.mocked(next).mockClear();
+      createCampaigns.mockClear();
+      isServerFeatureEnabled.mockImplementation((flag) => flag !== ServerFeatureFlag.CampaignServiceGoogleContentSuitability);
+      await controller.createCampaign(
+        buildReq(googleBody({ campaignTypes: ['display'], googleExcludedContentLabels }), { project: 'tlf', brief_id: 'b-1' }),
+        res,
+        next
+      );
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({ field: 'googleExcludedContentLabels', message: expect.stringContaining('not enabled on this deployment') });
+    });
+
     it('sends Advanced tracking as googleAdsConfig fields, and refuses a utm_ key or the flag off (#7571)', async () => {
       const googleTracking = { trackingUrlTemplate: '{lpurl}?s={_src}', finalUrlSuffix: 'ref=lfx', urlCustomParameters: [{ key: 'src', value: 'kubecon' }] };
       createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000007571', error: null });

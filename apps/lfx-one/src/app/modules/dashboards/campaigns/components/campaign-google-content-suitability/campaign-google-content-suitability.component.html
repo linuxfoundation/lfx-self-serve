@@ -1,0 +1,18 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<fieldset class="flex flex-col gap-2" data-testid="google-content-suitability">
+  <legend class="sr-only">Excluded content</legend>
+  <p class="text-xs text-gray-500" data-testid="google-content-suitability-hint">
+    Tick the content this campaign's ads should not appear beside. Leave every box empty to use the account's content settings.
+  </p>
+  <div class="grid grid-cols-1 gap-1 sm:grid-cols-2">
+    @for (row of rows(); track row.value) {
+      <lfx-ui-checkbox
+        [label]="row.label"
+        [checked]="row.checked"
+        (checkedChange)="onToggle(row.value, $event)"
+        [attr.data-testid]="'google-content-suitability-' + row.value" />
+    }
+  </div>
+</fieldset>

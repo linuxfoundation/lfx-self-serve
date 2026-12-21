@@ -777,6 +777,26 @@ describe('ImplementationTabComponent google display frequency cap', () => {
     c['onGoogleTrackingChange'](c['emptyGoogleTracking']);
     expect(c['createBlockedReason']() ?? '').not.toContain('advanced tracking');
   });
+
+  // Content exclusions (#7592): wiring only; the rules are table rows in `campaign-google-content-suitability.utils.spec.ts`.
+  it('offers, sends and holds content exclusions (#7592)', () => {
+    const c = seedChannel(fixture, { includeDisplay: true });
+    expect(query('implementation-google-content-suitability-section')).toBeNull();
+    fixture.componentRef.setInput('googleContentSuitabilityEnabled', true);
+    fixture.detectChanges();
+    expect(query('implementation-google-content-suitability-section')).not.toBeNull();
+    c['onGoogleExcludedContentLabelsChange'](['TRAGEDY', 'SOCIAL_ISSUES']);
+    expect(c['googleTargetingPayload']()).toMatchObject({ googleExcludedContentLabels: ['TRAGEDY', 'SOCIAL_ISSUES'] });
+
+    // Turned off while labels are ticked: nothing sent, the notice holds Create, and Remove frees it.
+    fixture.componentRef.setInput('googleContentSuitabilityEnabled', false);
+    fixture.detectChanges();
+    expect(c['googleTargetingPayload']()).not.toHaveProperty('googleExcludedContentLabels');
+    expect(query('implementation-google-content-suitability-held')?.textContent).toContain('not available on this deployment');
+    expect(c['createBlockedReason']()).toBe('Google Ads: resolve the excluded content notice.');
+    c['onGoogleExcludedContentLabelsChange']([]);
+    expect(c['createBlockedReason']() ?? '').not.toContain('excluded content');
+  });
 });
 
 /**

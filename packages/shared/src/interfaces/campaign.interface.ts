@@ -64,6 +64,7 @@ import type {
   TWITTER_GOAL_WEBSITE_CONVERSIONS,
 } from '../constants/campaign.constants';
 import type { GOOGLE_FREQUENCY_CAP_TIME_UNITS } from '../constants/campaign-google-frequency-cap.constants';
+import type { GOOGLE_CONTENT_LABELS } from '../constants/campaign-google-content-suitability.constants';
 import type { KeywordTargetingPlatform, MetaAdSetCampaignEligibility } from './campaign-optimize.interface';
 import type { RedditEntityCampaignEligibility } from './campaign-reddit-entity-status.interface';
 import type { CampaignSchedulePlatform } from './campaign-schedule-update.interface';
@@ -2758,6 +2759,11 @@ export interface CampaignImplementationDraft {
    * it (`CampaignListResult.googleFrequencyCapEnabled`), and restored only when `isGoogleFrequencyCap` accepts it.
    */
   googleFrequencyCap?: GoogleAdsFrequencyCap | null;
+  /**
+   * The Google content labels picked for exclusion (#7592). Held while the deployment does not send them
+   * (`CampaignListResult.googleContentSuitabilityEnabled`), and restored through `googleContentLabelsFromDraft`.
+   */
+  googleExcludedContentLabels?: GoogleAdsContentLabel[];
   /**
    * The campaign tracking fields as the operator typed them (#7571). Held while the deployment does not send them
    * (`CampaignListResult.googleTrackingEnabled`), and restored through `googleTrackingDraftFromStored`.
@@ -7962,6 +7968,9 @@ export interface GoogleAdsFrequencyCap {
 /** A frequency cap's time unit. Derived from {@link GOOGLE_FREQUENCY_CAP_TIME_UNITS}. */
 export type GoogleAdsFrequencyCapTimeUnit = (typeof GOOGLE_FREQUENCY_CAP_TIME_UNITS)[number];
 
+/** A Google content label a campaign can exclude (#7592). Derived from {@link GOOGLE_CONTENT_LABELS}. */
+export type GoogleAdsContentLabel = (typeof GOOGLE_CONTENT_LABELS)[number];
+
 /** One Google campaign custom parameter (#7571), used in a tracking template as `{_key}`. */
 export interface GoogleAdsCustomParameter {
   key: string;
@@ -8498,6 +8507,13 @@ export interface CampaignCreateRequest {
    * and refuses a bad range, unit or channel by name (`googleFrequencyCapRefusal`).
    */
   googleFrequencyCap?: GoogleAdsFrequencyCap;
+  /**
+   * Google content labels the campaign's ads stay away from (`googleAdsConfig.excludedContentLabels`,
+   * lfx-v2-campaign-service#970). Display and Demand Gen only. Only while
+   * `CampaignListResult.googleContentSuitabilityEnabled`: the create route refuses them otherwise, never dropping them,
+   * and refuses an unknown label or another channel by name (`googleContentLabelsRefusal`).
+   */
+  googleExcludedContentLabels?: GoogleAdsContentLabel[];
   /**
    * The Google campaign's tracking template, final URL suffix and custom parameters (#7571, lfx-v2-campaign-service
    * #960), on every Google channel. Only while `CampaignListResult.googleTrackingEnabled`: the create route refuses it
@@ -12057,6 +12073,13 @@ export interface CampaignListResult {
    * explicit yes. Optional, so a BFF that predates it reads as unanswered.
    */
   googleFrequencyCapEnabled?: boolean;
+  /**
+   * Whether a Google Display or Demand Gen create may exclude content labels (#7592): the campaign-service create path
+   * AND `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_CONTENT_SUITABILITY`, which says the deployed campaign-service accepts them
+   * with `GOOGLE_ADS_CONTENT_SUITABILITY_ENABLED` on (lfx-v2-campaign-service#970). The Implement tab offers the picker
+   * only on an explicit yes. Optional, so a BFF that predates it reads as unanswered.
+   */
+  googleContentSuitabilityEnabled?: boolean;
   /**
    * Whether a Google create may carry campaign tracking (#7571): the campaign-service create path AND
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TRACKING`, which says the deployed campaign-service accepts it with
