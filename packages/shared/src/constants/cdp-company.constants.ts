@@ -74,19 +74,13 @@ export const ORG_SEARCH_CDP_PARTIAL_RATE_LIMIT_MAX = 60;
 export const ORG_SEARCH_CDP_PARTIAL_RATE_LIMITED_LOCALS_KEY = 'orgSearchCdpPartialRateLimited';
 
 /**
- * Pages a CDP company can offer, in navigation order. Every page but `profile` is the Company Lens page an account gets;
- * `profile` is the one counts-only section.
+ * Pages a CDP company can offer, in navigation order. Every page is the Company Lens page an account gets, reading
+ * the account endpoints with the CDP id.
  */
 export const CDP_COMPANY_SECTION_KEYS = ['overview', 'projects', 'people', 'contributions', 'profile', 'events', 'training', 'meetings', 'groups'] as const;
 
 /** The sections a listed CDP company's page carries: every CDP section, all on. */
 export const CDP_COMPANY_PAGE_SECTIONS: CdpCompanySection[] = CDP_COMPANY_SECTION_KEYS.map((key) => ({ key, state: 'on' }));
-
-/**
- * The sections `GET /api/companies/:cdpId/sections/:section` serves: every page but the Company Lens pages an account
- * gets, which read the account endpoints with the CDP id (`/api/orgs/{CDP id}/lens/*`, `/api/analytics/org-*`).
- */
-export const CDP_COMPANY_DATA_SECTION_KEYS = ['profile'] as const;
 
 /** Refusal codes of the CDP company BFF. */
 export const CDP_COMPANY_ERROR_CODES = {

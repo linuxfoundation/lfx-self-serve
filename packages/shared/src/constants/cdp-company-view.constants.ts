@@ -20,13 +20,14 @@ export const CDP_COMPANY_DEFAULT_SECTION: CdpSectionKey = 'overview';
 
 /**
  * CDP pages that are the Company Lens page an account gets, reading its endpoints with the CDP id: they render their own
- * page header, and the CDP shell decides their off state from the page payload (they have no section loader).
+ * page header, and the CDP shell decides their off state from the page payload.
  */
 export const CDP_COMPANY_ACCOUNT_PAGE_KEYS: readonly CdpSectionKey[] = [
   'overview',
   'projects',
   'people',
   'contributions',
+  'profile',
   'events',
   'training',
   'meetings',

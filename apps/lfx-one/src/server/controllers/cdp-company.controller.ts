@@ -5,11 +5,10 @@ import {
   CDP_COMPANY_ERROR_CODES,
   CDP_COMPANY_ID_PATTERN,
   CDP_COMPANY_SEARCH_MAX_CHARS,
-  CDP_COMPANY_DATA_SECTION_KEYS,
   CDP_VIEW_OUTCOME_LOCALS_KEY,
   ORG_CATALOGUE_SEARCH_MIN_CHARS,
 } from '@lfx-one/shared/constants';
-import type { CdpCompanyAvailability, CdpCompanyErrorBody, CdpCompanyServiceResult, CdpDataSectionKey } from '@lfx-one/shared/interfaces';
+import type { CdpCompanyAvailability, CdpCompanyErrorBody, CdpCompanyServiceResult } from '@lfx-one/shared/interfaces';
 import type { NextFunction, Request, Response } from 'express';
 
 import { ServiceValidationError } from '../errors';
@@ -92,39 +91,12 @@ export class CdpCompanyController {
       next(error);
     }
   }
-
-  // GET /api/companies/:cdpId/sections/:section -> the section payload, or 403/404/503 { code }
-  public async getSection(req: Request, res: Response, next: NextFunction): Promise<void> {
-    const operation = 'get_cdp_company_section';
-    const startTime = logger.startOperation(req, operation);
-
-    try {
-      const cdpId = parseCdpId(req);
-      const section = req.params['section'];
-      if (!cdpId || !isSectionKey(section)) {
-        sendRefusal(res, 404, CDP_COMPANY_ERROR_CODES.NOT_FOUND);
-        return;
-      }
-      logCdpCompanyViewOnFinish(req, res, cdpId, section);
-
-      const result = await this.service.getSection(req, cdpId, section);
-
-      logger.success(req, operation, startTime, { section, outcome: result.outcome });
-      sendResult(res, result);
-    } catch (error) {
-      next(error);
-    }
-  }
 }
 
 /** The CDP id of the address, or null when it is not in the CDP id format (answered exactly as an unknown id). */
 function parseCdpId(req: Request): string | null {
   const raw = req.params['cdpId'];
   return typeof raw === 'string' && CDP_COMPANY_ID_PATTERN.test(raw) ? raw : null;
-}
-
-function isSectionKey(value: unknown): value is CdpDataSectionKey {
-  return typeof value === 'string' && (CDP_COMPANY_DATA_SECTION_KEYS as readonly string[]).includes(value);
 }
 
 function sendResult<T>(res: Response, result: CdpCompanyServiceResult<T>): void {

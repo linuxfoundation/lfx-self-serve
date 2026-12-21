@@ -26,7 +26,10 @@ export interface CdpOverviewCompany {
 }
 
 /** A CDP page served by an account endpoint the CDP key resolver answers for a CDP id; its view is logged as this section. */
-export type CdpAccountPageKey = Extract<CdpSectionKey, 'overview' | 'projects' | 'people' | 'contributions' | 'events' | 'training' | 'meetings' | 'groups'>;
+export type CdpAccountPageKey = Extract<
+  CdpSectionKey,
+  'overview' | 'projects' | 'people' | 'contributions' | 'profile' | 'events' | 'training' | 'meetings' | 'groups'
+>;
 
 /** The `outcome` of one `cdp_company_view` log event. */
 export type CdpViewOutcome = 'ok' | 'redirect' | 'low_activity' | 'not_found' | 'not_measured' | 'could_not_verify' | 'could_not_load' | 'error';

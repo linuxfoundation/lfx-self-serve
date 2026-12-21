@@ -22,8 +22,9 @@ const cdpCompanyService = new CdpCompanyService();
 
 /**
  * Key resolver of the Company Lens endpoints a CDP company shares with an account (lfx-self-serve#2092): the Overview,
- * the Projects, People, Code Contributions, Events, Training & Certification, Meetings and Groups pages. Each is keyed by a company id the
- * caller supplies, and the id's shape decides which company it names and which check authorizes it:
+ * the Projects, People, Code Contributions, Company Profile, Events, Training & Certification, Meetings and Groups
+ * pages. Each is keyed by a company id the caller supplies, and the id's shape decides which company it names and which
+ * check authorizes it:
  *
  * - an account id (or anything that is not a CDP id) is passed on untouched, to the route's own access check and its
  *   account handler, exactly as before;
@@ -101,6 +102,11 @@ export function cdpPeopleByOrgUidParam(handler: RequestHandler): RequestHandler 
 /** The resolver for `/api/orgs/:orgUid/lens/contributions`, the Code Contributions page, keyed by the `:orgUid` path parameter. */
 export function cdpContributionsByOrgUidParam(handler: RequestHandler): RequestHandler {
   return cdpKeyGate((req) => req.params['orgUid'], 'contributions', handler);
+}
+
+/** The resolver for `/api/orgs/uid/:uid` and `/api/orgs/uid/:uid/addresses`, the Company Profile reads, keyed by the `:uid` path parameter. */
+export function cdpProfileByUidParam(handler: RequestHandler): RequestHandler {
+  return cdpKeyGate((req) => req.params['uid'], 'profile', handler);
 }
 
 /** The resolver for the Events page reads, keyed by the `:accountId` or `:orgUid` path parameter its route names. */

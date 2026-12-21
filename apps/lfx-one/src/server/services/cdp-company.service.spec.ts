@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { CDP_COMPANY_SECTION_KEYS } from '@lfx-one/shared/constants';
+import { CDP_COMPANY_SECTION_KEYS, ORG_PROFILE_ACCOUNT_FIELD_STATES_UNAVAILABLE } from '@lfx-one/shared/constants';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { withCache, execute } = vi.hoisted(() => ({ withCache: vi.fn(), execute: vi.fn() }));
@@ -226,6 +226,92 @@ describe('CdpCompanyService.getOverviewCompany', () => {
     withCache.mockRejectedValue(new Error('warehouse down'));
 
     const result = await service.getOverviewCompany(req, CDP_ID);
+
+    expect(result).toMatchObject({ ok: false, status: 503, code: 'SECTION_COULD_NOT_LOAD' });
+  });
+});
+
+describe('CdpCompanyService.getProfile', () => {
+  const service = new CdpCompanyService();
+  const listed = {
+    kind: 'profile',
+    profile: {
+      name: 'Acme',
+      logoUrl: 'https://cdn.example.com/acme.png',
+      topProjectSlug: null,
+      topProjectName: null,
+      lastActiveMonth: '2026-11',
+      isSearchable: true,
+      isSmallGroup: false,
+      hasActivity730d: true,
+      creditEligible: true,
+    },
+  };
+
+  beforeEach(() => {
+    withCache.mockReset();
+  });
+
+  it('answers the shared profile record of a listed company, with account fields unavailable and no top project when none is viewable', async () => {
+    withCache.mockResolvedValue(listed);
+
+    const result = await service.getProfile(req, CDP_ID);
+
+    expect(result).toEqual({
+      ok: true,
+      outcome: 'ok',
+      value: {
+        uid: CDP_ID,
+        accountId: CDP_ID,
+        name: 'Acme',
+        description: null,
+        website: null,
+        primaryDomain: null,
+        logoUrl: 'https://cdn.example.com/acme.png',
+        industry: null,
+        sector: null,
+        numberOfEmployees: null,
+        crunchBaseUrl: null,
+        updatedAt: null,
+        parentUid: null,
+        slug: null,
+        isMember: false,
+        companyKind: 'cdp',
+        fieldStates: ORG_PROFILE_ACCOUNT_FIELD_STATES_UNAVAILABLE,
+        cdpFacts: {
+          topProjectName: null,
+          topProjectState: 'unavailable',
+          lastActiveMonth: '2026-11',
+          lastActiveState: 'measured',
+        },
+      },
+    });
+  });
+
+  it('marks an absent last active month unavailable, never measured empty', async () => {
+    withCache.mockResolvedValue({ kind: 'profile', profile: { ...listed.profile, lastActiveMonth: null } });
+
+    const result = await service.getProfile(req, CDP_ID);
+
+    expect(result.ok && result.value.cdpFacts).toMatchObject({ lastActiveMonth: null, lastActiveState: 'unavailable' });
+  });
+
+  it.each([
+    ['a company below the search rule', { kind: 'profile', profile: { name: 'Quiet Co', isSearchable: false, isSmallGroup: false, hasActivity730d: true } }],
+    ['a redirected id', { kind: 'redirect', targetKind: 'cdp', targetId: OTHER_CDP_ID }],
+    ['an unknown id', { kind: 'unknown' }],
+  ])('refuses %s with 404 and names no company', async (_label, entry) => {
+    withCache.mockResolvedValue(entry);
+
+    const result = await service.getProfile(req, CDP_ID);
+
+    expect(result).toEqual({ ok: false, status: 404, code: 'NOT_FOUND', outcome: 'not_found' });
+  });
+
+  it('answers 503 when the profile cannot be read', async () => {
+    withCache.mockRejectedValue(new Error('warehouse down'));
+
+    const result = await service.getProfile(req, CDP_ID);
 
     expect(result).toMatchObject({ ok: false, status: 503, code: 'SECTION_COULD_NOT_LOAD' });
   });

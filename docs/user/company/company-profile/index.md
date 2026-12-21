@@ -4,7 +4,7 @@ description: How to read and edit the Company lens Company Profile page — the 
 audience: [all]
 product_area: Company
 tags: [company, org, org-lens, profile, company-profile, logo, website, crunchbase, industry, sector, address, edit]
-last_updated: 2026-11-17
+last_updated: 2026-12-21
 intercom_collection: Company
 ---
 
@@ -13,6 +13,8 @@ These steps apply to anyone who can open a company in the Company lens, such as 
 ## What is the Company Profile page?
 
 The Company Profile page shows the selected company's details: its logo, name, description, website, number of employees, industry, sector and addresses. Anyone who can open the company in the Company lens can see it, except a CLA Manager or initial CLA Manager designee with no other role on it. Its address is `/company/<company>/profile`.
+
+For a company with no linked company account (a non-member company), the page keeps this layout but the account fields read **Not available**, the company is labelled **No linked company account**, and there is no **Edit Profile**. See [Non-member companies](../non-member-companies/).
 
 The top card shows:
 

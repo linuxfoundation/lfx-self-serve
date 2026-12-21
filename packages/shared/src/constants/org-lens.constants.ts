@@ -8,6 +8,7 @@ import type {
   OrgLensMembershipAvailability,
   OrgOverviewCardLink,
 } from '../interfaces/org-lens.interface';
+import type { OrgProfileAccountField, OrgProfileAddressField, OrgProfileFieldState } from '../interfaces/org-selector.interface';
 
 /** Canonical 13-class membership tier order — used for breakdown rendering and any rank-aware comparator. */
 export const MEMBERSHIP_TIER_ORDER: MembershipTierClass[] = [
@@ -35,6 +36,46 @@ export const ORG_LENS_MEMBERSHIP_NO_LINKED_ACCOUNT: OrgLensMembershipAvailabilit
 /** Tag on a membership figure that is not known for the company, and its tooltip. */
 export const ORG_LENS_MEMBERSHIP_UNAVAILABLE_TAG = 'Not available';
 export const ORG_LENS_MEMBERSHIP_UNAVAILABLE_TOOLTIP = 'No linked company account';
+
+/** Company Profile copy for fields that belong to a company account. */
+export const ORG_PROFILE_UNAVAILABLE_VALUE = 'Not available';
+export const ORG_PROFILE_NO_LINKED_ACCOUNT_LABEL = 'No linked company account';
+
+/** State of every account-held Company Profile field on an account company's record. */
+export const ORG_PROFILE_ACCOUNT_FIELD_STATES_MEASURED: Record<OrgProfileAccountField, OrgProfileFieldState> = {
+  description: 'measured',
+  website: 'measured',
+  primaryDomain: 'measured',
+  numberOfEmployees: 'measured',
+  industry: 'measured',
+  sector: 'measured',
+  crunchBaseUrl: 'measured',
+  updatedAt: 'measured',
+};
+
+/** State of every account-held Company Profile field on a CDP company's record. */
+export const ORG_PROFILE_ACCOUNT_FIELD_STATES_UNAVAILABLE: Record<OrgProfileAccountField, OrgProfileFieldState> = {
+  description: 'unavailable',
+  website: 'unavailable',
+  primaryDomain: 'unavailable',
+  numberOfEmployees: 'unavailable',
+  industry: 'unavailable',
+  sector: 'unavailable',
+  crunchBaseUrl: 'unavailable',
+  updatedAt: 'unavailable',
+};
+
+/** State of both addresses on an account company's address response. */
+export const ORG_PROFILE_ADDRESS_FIELD_STATES_MEASURED: Record<OrgProfileAddressField, OrgProfileFieldState> = {
+  primaryAddress: 'measured',
+  billingAddress: 'measured',
+};
+
+/** State of both addresses on a CDP company's address response: they belong to a company account. */
+export const ORG_PROFILE_ADDRESS_FIELD_STATES_UNAVAILABLE: Record<OrgProfileAddressField, OrgProfileFieldState> = {
+  primaryAddress: 'unavailable',
+  billingAddress: 'unavailable',
+};
 
 /** Empty-shaped Org Lens foundations-and-projects response — placeholder while the wire request resolves. */
 export const ORG_LENS_FOUNDATIONS_EMPTY_RESPONSE: OrgLensFoundationsAndProjectsResponse = {

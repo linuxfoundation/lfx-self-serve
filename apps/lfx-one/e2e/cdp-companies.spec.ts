@@ -39,13 +39,15 @@
 
 import { APIResponse, expect, Page, test } from '@playwright/test';
 import { CDP_COMPANY_OFF_BY_DESIGN_REASON, CDP_COMPANY_SEARCH_TAG } from '@lfx-one/shared/constants/cdp-company.constants';
-import { CDP_COMPANY_ACCOUNT_PAGE_KEYS } from '@lfx-one/shared/constants';
+import {
+  CDP_COMPANY_ACCOUNT_PAGE_KEYS,
+  ORG_PROFILE_ACCOUNT_FIELD_STATES_UNAVAILABLE,
+  ORG_PROFILE_ADDRESS_FIELD_STATES_UNAVAILABLE,
+} from '@lfx-one/shared/constants';
 import type {
   CdpCompanyPage,
   CdpCompanyResponse,
   CdpCompanySection,
-  CdpCompanySectionPayloads,
-  CdpDataSectionKey,
   OrgContributionsResponse,
   OrgEvent,
   CommitteeMemberAssignment,
@@ -378,8 +380,33 @@ const CDP_LENS_READS: Record<string, unknown> = {
   'people/committee-members': CDP_COMMITTEE_MEMBERS,
 };
 
-const SECTION_PAYLOADS: CdpCompanySectionPayloads = {
-  profile: { name: COMPANY_NAME, topProjectName: TOP_PROJECT, lastActiveMonth: '2026-10' },
+const PROFILE_RECORD: StubAnswer = {
+  status: 200,
+  body: {
+    uid: OK_ID,
+    accountId: OK_ID,
+    name: COMPANY_NAME,
+    description: null,
+    website: null,
+    primaryDomain: null,
+    logoUrl: null,
+    industry: null,
+    sector: null,
+    numberOfEmployees: null,
+    crunchBaseUrl: null,
+    updatedAt: null,
+    parentUid: null,
+    slug: null,
+    isMember: false,
+    companyKind: 'cdp',
+    fieldStates: ORG_PROFILE_ACCOUNT_FIELD_STATES_UNAVAILABLE,
+    cdpFacts: { topProjectName: TOP_PROJECT, topProjectState: 'measured', lastActiveMonth: '2026-10', lastActiveState: 'measured' },
+  },
+};
+
+const PROFILE_ADDRESSES: StubAnswer = {
+  status: 200,
+  body: { primaryAddress: null, billingAddress: null, fieldStates: ORG_PROFILE_ADDRESS_FIELD_STATES_UNAVAILABLE },
 };
 
 type StubAnswer = { status: number; body: unknown };
@@ -387,8 +414,10 @@ type StubAnswer = { status: number; body: unknown };
 interface CdpStub {
   availability: StubAnswer;
   pages: Record<string, StubAnswer>;
-  /** Per section key; defaults to the payload above. */
-  sections?: Partial<Record<CdpDataSectionKey, StubAnswer>>;
+  /** `GET /api/orgs/uid/{CDP id}`; defaults to the CDP profile record above. */
+  profile?: StubAnswer;
+  /** `GET /api/orgs/uid/{CDP id}/addresses`; defaults to both addresses unavailable. */
+  profileAddresses?: StubAnswer;
   /** `GET /api/orgs/{CDP id}/lens/projects`; defaults to `CDP_PROJECTS`. */
   projects?: StubAnswer;
   /** `GET /api/orgs/{CDP id}/lens/contributions`; defaults to `CDP_CONTRIBUTIONS`. */
@@ -397,6 +426,8 @@ interface CdpStub {
 }
 
 interface CdpTraffic {
+  /** Every `/api/orgs/uid/*` request the browser made: the path after `/uid/`. */
+  profileReads: string[];
   /** Every `/api/companies/*` request path the browser made. */
   requests: string[];
   /** Every JSON body the browser received from `/api/companies/*`, for the key allow-list. */
@@ -430,7 +461,31 @@ function skipWhenAuthMissing(page: Page): void {
  * stubbed resolver answers with the company's canonical slug.
  */
 async function stubCdp(page: Page, stub: CdpStub): Promise<CdpTraffic> {
-  const traffic: CdpTraffic = { requests: [], bodies: [], resolved: [], projectsQueries: [], contributionsQueries: [], lensReads: [] };
+  const traffic: CdpTraffic = {
+    profileReads: [],
+    requests: [],
+    bodies: [],
+    resolved: [],
+    projectsQueries: [],
+    contributionsQueries: [],
+    lensReads: [],
+  };
+  // The Company Profile reads the account profile endpoints with the CDP id (lfx-self-serve#6619).
+  await page.route(
+    (url) => /^\/api\/orgs\/uid\/[^/]+(\/addresses)?$/.test(url.pathname),
+    (route) => {
+      const parts = new URL(route.request().url()).pathname.split('/').filter(Boolean); // ['api', 'orgs', 'uid', id, 'addresses'?]
+      const id = decodeURIComponent(parts[3] ?? '');
+      traffic.profileReads.push(parts.slice(3).join('/'));
+      const isAddresses = parts[4] === 'addresses';
+      let answer: StubAnswer = NOT_FOUND;
+      if (id === OK_ID) {
+        if (isAddresses) answer = stub.profileAddresses ?? PROFILE_ADDRESSES;
+        else answer = stub.profile ?? PROFILE_RECORD;
+      }
+      return route.fulfill({ status: answer.status, contentType: 'application/json', body: JSON.stringify(answer.body) });
+    }
+  );
 
   // The Projects page reads the account endpoint with the CDP id (lfx-self-serve#6610).
   await page.route(
@@ -492,9 +547,6 @@ async function stubCdp(page: Page, stub: CdpStub): Promise<CdpTraffic> {
       answer = stub.availability;
     } else if (parts[2] === 'search') {
       answer = stub.search ?? NOT_FOUND;
-    } else if (parts[3] === 'sections') {
-      const key = parts[4] as CdpDataSectionKey;
-      answer = stub.sections?.[key] ?? { status: 200, body: SECTION_PAYLOADS[key] };
     } else if (parts.length === 3) {
       answer = stub.pages[decodeURIComponent(parts[2])] ?? NOT_FOUND;
     }
@@ -564,9 +616,9 @@ const PERSON_KEY_PATTERN = /e-?mail|avatar|title|user_?name|login|first_?name|la
 
 /**
  * Fails on any key outside the allow-list, on any person-level key, and on a `name` anywhere but a company: a search
- * item or page summary (they carry `cdpId`) or the Profile payload's root.
+ * item or page summary (they carry `cdpId`).
  */
-function assertCompanyLevelOnly(body: unknown, where: string, isProfileRoot = false): void {
+function assertCompanyLevelOnly(body: unknown, where: string): void {
   if (Array.isArray(body)) {
     body.forEach((entry, index) => assertCompanyLevelOnly(entry, `${where}[${index}]`));
     return;
@@ -578,7 +630,7 @@ function assertCompanyLevelOnly(body: unknown, where: string, isProfileRoot = fa
     expect(PERSON_KEY_PATTERN.test(key), `${where}.${key} is a person-level field`).toBe(false);
     expect(ALLOWED_KEYS[key] === true, `${where}.${key} is not an allow-listed CDP key`).toBe(true);
     if (key === 'name') {
-      expect(isProfileRoot || keys.includes('cdpId'), `${where}.name is not a company name`).toBe(true);
+      expect(keys.includes('cdpId'), `${where}.name is not a company name`).toBe(true);
     }
     assertCompanyLevelOnly(value, `${where}.${key}`);
   }
@@ -805,11 +857,6 @@ test.describe('CDP companies — outside the audience', () => {
     expect(unknown.status()).toBe(404);
     expect(await readJson(unknown)).toEqual({ code: 'NOT_FOUND' });
 
-    const unknownSection = await page.request.get(`/api/companies/${UNKNOWN_ID}/sections/profile`, { failOnStatusCode: false });
-    const malformedSection = await page.request.get('/api/companies/not-a-cdp-id/sections/profile', { failOnStatusCode: false });
-    expect(malformedSection.status()).toBe(unknownSection.status());
-    expect(await malformedSection.text()).toBe(await unknownSection.text());
-
     if (audience === 'unavailable') {
       const search = await page.request.get(`/api/companies/search?name=${SEARCH_TERM}`, { failOnStatusCode: false });
       expect(search.status()).toBe(404);
@@ -846,7 +893,7 @@ test.describe('CDP companies — reduced page', () => {
     // The Meetings and Groups pages are the Company Lens pages: neither reads a counts-only section.
     expect(traffic.requests.some((path) => path.endsWith('/sections/meetings') || path.endsWith('/sections/groups'))).toBe(false);
 
-    for (const body of traffic.bodies) assertCompanyLevelOnly(body, 'stub', body === SECTION_PAYLOADS.profile);
+    for (const body of traffic.bodies) assertCompanyLevelOnly(body, 'stub');
   });
 
   test('EasyCLA and ROI Metrics open "no linked company account" and read neither page', async ({ page }) => {
@@ -951,12 +998,24 @@ test.describe('CDP companies — reduced page', () => {
     expect(traffic.projectsQueries).toEqual([]);
   });
 
-  test('the Company Profile section renders its labels', async ({ page }) => {
-    await stubCdp(page, { availability: AVAILABLE, pages: STANDARD_PAGES });
+  test('Company Profile is the Company Lens page: account fields unavailable, CDP facts shown, no Edit', async ({ page }) => {
+    const traffic = await stubCdp(page, { availability: AVAILABLE, pages: STANDARD_PAGES });
     await page.goto(`/company/${OK_ID}/profile`, { waitUntil: 'domcontentloaded' });
     skipWhenAuthMissing(page);
-    await expect(page.getByTestId('cdp-company-profile-name')).toHaveText(COMPANY_NAME, { timeout: UI_TIMEOUT });
-    await expect(page.getByTestId('cdp-company-profile-last-active')).toHaveText('October 2026');
+    await expect(page.getByTestId('org-profile-name')).toHaveText(COMPANY_NAME, { timeout: UI_TIMEOUT });
+    await expect(page.getByTestId('org-profile-no-linked-account-label')).toHaveText('No linked company account');
+    await expect(page.getByTestId('org-profile-cdp-top-project')).toContainText(TOP_PROJECT);
+    await expect(page.getByTestId('org-profile-cdp-last-active')).toContainText('October 2026');
+    await expect(page.getByTestId('org-profile-description')).toHaveText('Not available');
+    await expect(page.getByTestId('org-profile-meta-employees')).toContainText('Not available');
+    await expect(page.getByTestId('org-profile-meta-industry')).toContainText('Not available');
+    await expect(page.getByTestId('org-profile-meta-sector')).toContainText('Not available');
+    await expect(page.getByTestId('org-profile-meta-website-unavailable')).toHaveText('Not available');
+    await expect(page.getByTestId('org-profile-billing-address-unavailable')).toHaveText('Not available');
+    await expect(page.getByTestId('org-profile-edit-button')).toHaveCount(0);
+    await expect(page.getByTestId('cdp-company-header')).toHaveCount(0);
+    expect(traffic.profileReads).toEqual(expect.arrayContaining([OK_ID, `${OK_ID}/addresses`]));
+    expect(traffic.profileReads.some((path) => path.includes(B2B_UID))).toBe(false);
   });
 
   test('Events is the Company Lens page; submitted talks and sponsorship read "Not available", never 0 or "No"', async ({ page }) => {
@@ -992,16 +1051,16 @@ test.describe('CDP companies — reduced page', () => {
     expect(traffic.requests.some((path) => path.endsWith('/sections/training'))).toBe(false);
   });
 
-  test('a section refusal renders by its code', async ({ page }) => {
+  test('a failed Company Profile read renders the shared Company Lens empty state by its code', async ({ page }) => {
     await stubCdp(page, {
       availability: AVAILABLE,
       pages: { [OK_ID]: { status: 200, body: okPage() } },
-      sections: { profile: { status: 503, body: { code: 'SECTION_COULD_NOT_LOAD' } } },
+      profile: { status: 503, body: { code: 'SECTION_COULD_NOT_LOAD' } },
     });
     await page.goto(`/company/${OK_ID}/profile`, { waitUntil: 'domcontentloaded' });
     skipWhenAuthMissing(page);
-    await expect(page.getByTestId('cdp-company-profile-state')).toHaveAttribute('data-state', 'section-could-not-load', { timeout: UI_TIMEOUT });
-    await expect(page.getByTestId('cdp-company-profile-retry')).toBeVisible();
+    await expect(page.getByTestId('org-profile-cdp-error-state')).toHaveAttribute('data-state', 'section-could-not-load', { timeout: UI_TIMEOUT });
+    await expect(page.getByTestId('org-profile-cdp-error-retry')).toBeVisible();
   });
 
   test('real BFF: every section is on, and every section answer is company-level only', async ({ page }) => {
@@ -1014,12 +1073,30 @@ test.describe('CDP companies — reduced page', () => {
     test.skip(companyPage.state !== 'ok', `${cdpId} is not a searchable company`);
 
     expect(companyPage.sections.every((section) => section.state === 'on')).toBe(true);
-    // The Overview and Projects read the account endpoints, not the section endpoint.
-    for (const section of companyPage.sections.filter((entry) => !CDP_COMPANY_ACCOUNT_PAGE_KEYS.includes(entry.key))) {
-      const response = await page.request.get(`/api/companies/${cdpId}/sections/${section.key}`, { failOnStatusCode: false });
-      const body = await readJson(response);
-      assertCompanyLevelOnly(body, `sections/${section.key}`, section.key === 'profile' && response.status() === 200);
-    }
+    // Every CDP page is a Company Lens account page now: no counts-only section endpoint remains.
+    expect(companyPage.sections.map((section) => section.key).sort()).toEqual([...CDP_COMPANY_ACCOUNT_PAGE_KEYS].sort());
+    const removedSection = await page.request.get(`/api/companies/${cdpId}/sections/profile`, { failOnStatusCode: false });
+    expect(removedSection.status()).toBe(404);
+    const profileResponse = await page.request.get(`/api/orgs/uid/${encodeURIComponent(cdpId)}`, { failOnStatusCode: false });
+    expect(profileResponse.status()).toBe(200);
+    const profileBody = (await readJson(profileResponse)) as {
+      uid?: unknown;
+      companyKind?: unknown;
+      fieldStates?: Record<string, unknown>;
+      cdpFacts?: { topProjectState?: unknown; lastActiveState?: unknown };
+    };
+    expect(profileBody.uid).toBe(cdpId);
+    expect(profileBody.companyKind).toBe('cdp');
+    for (const state of Object.values(profileBody.fieldStates ?? {})) expect(state).toBe('unavailable');
+    expect(['measured', 'unavailable']).toContain(profileBody.cdpFacts?.topProjectState);
+    expect(['measured', 'unavailable']).toContain(profileBody.cdpFacts?.lastActiveState);
+    const profileAddresses = await page.request.get(`/api/orgs/uid/${encodeURIComponent(cdpId)}/addresses`, { failOnStatusCode: false });
+    expect(profileAddresses.status()).toBe(200);
+    expect((await readJson(profileAddresses)) as unknown).toEqual({
+      primaryAddress: null,
+      billingAddress: null,
+      fieldStates: ORG_PROFILE_ADDRESS_FIELD_STATES_UNAVAILABLE,
+    });
     const coverage = await page.request.get(`/api/analytics/org-foundation-coverage?accountId=${cdpId}`, { failOnStatusCode: false });
     expect(coverage.status()).toBe(200);
     // The coverage response's own shape: the CDP id, a count (or null when unread) and foundation labels only.
@@ -1067,9 +1144,9 @@ test.describe('CDP companies — reduced page', () => {
 
     const lowPage = await realPage(page, lowActivityId);
     expect(lowPage.state, 'E2E_CDP_LOW_ACTIVITY_ID must have no counted activity; LF staff see a one-contributor company in full').toBe('no-activity');
-    const section = await page.request.get(`/api/companies/${lowActivityId}/sections/profile`, { failOnStatusCode: false });
-    expect(section.status(), 'profile of a low-activity company').toBe(404);
-    expect(await readJson(section)).toEqual({ code: 'NOT_FOUND' });
+    const profile = await page.request.get(`/api/orgs/uid/${encodeURIComponent(lowActivityId)}`, { failOnStatusCode: false });
+    expect(profile.status(), 'profile of a low-activity company').toBe(404);
+    expect(await readJson(profile)).toEqual({ code: 'NOT_FOUND' });
     for (const path of ['events', 'training/stats?view=training']) {
       const read = await page.request.get(`/api/orgs/${encodeURIComponent(lowActivityId)}/lens/${path}`, { failOnStatusCode: false });
       expect(read.status(), `${path} of a low-activity company`).toBe(404);
