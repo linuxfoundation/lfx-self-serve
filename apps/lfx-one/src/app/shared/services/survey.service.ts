@@ -49,7 +49,9 @@ export class SurveyService {
           if (!invitation) return survey;
           // The list stamps `responded` per survey, so a response through another group must not count here.
           const { response_status: listStatus, ...rest } = survey;
-          const status = invitation.response_status ?? (listStatus?.toLowerCase() === 'responded' ? undefined : listStatus);
+          const listValue = listStatus?.toLowerCase();
+          let status = invitation.response_status ?? (listValue === 'responded' ? undefined : listStatus);
+          if (listValue === 'closed') status = listStatus;
           return {
             ...rest,
             ...(invitation.survey_link && { survey_link: invitation.survey_link }),

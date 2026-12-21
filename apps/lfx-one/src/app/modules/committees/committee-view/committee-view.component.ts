@@ -2012,8 +2012,9 @@ export class CommitteeViewComponent {
             return of([]);
           }
           this.surveysLoading.set(true);
-          // Members get their own survey link to take or update; managers and auditors keep Results.
-          const member = !committee.writer && !this.canReview() && !this.isCallerInAuditorList(committee.inherited_auditors);
+          // Browser-only, so SSR doesn't wait on my-surveys; managers and auditors keep Results.
+          const member =
+            isPlatformBrowser(this.platformId) && !committee.writer && !this.canReview() && !this.isCallerInAuditorList(committee.inherited_auditors);
           const surveys$ = member
             ? this.surveyService.getSurveysByCommitteeForMember(committee.uid, 'last_modified_at.desc')
             : this.surveyService.getSurveysByCommittee(committee.uid, 'last_modified_at.desc');

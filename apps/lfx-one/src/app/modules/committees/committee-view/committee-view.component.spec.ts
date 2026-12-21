@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpParams } from '@angular/common/http';
-import { signal } from '@angular/core';
+import { Injector, PLATFORM_ID, runInInjectionContext, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
@@ -338,6 +338,15 @@ describe('CommitteeViewComponent', () => {
       const other = method === 'getSurveysByCommittee' ? 'getSurveysByCommitteeForMember' : 'getSurveysByCommittee';
       expect(surveyApi[other]).not.toHaveBeenCalled();
     });
+  });
+
+  it('keeps the plain survey fetch during SSR so the page does not wait on my-surveys', () => {
+    const server = Injector.create({ providers: [{ provide: PLATFORM_ID, useValue: 'server' }], parent: TestBed.inject(Injector) });
+    runInInjectionContext(server, () => new CommitteeViewComponent());
+    flush();
+
+    expect(surveyApi.getSurveysByCommittee).toHaveBeenCalledWith('committee-1', 'last_modified_at.desc');
+    expect(surveyApi.getSurveysByCommitteeForMember).not.toHaveBeenCalled();
   });
 
   describe('Members tab badge', () => {

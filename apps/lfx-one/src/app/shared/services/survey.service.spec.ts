@@ -157,8 +157,14 @@ describe('SurveyService.getSurveysByCommitteeForMember', () => {
 
     http
       .expectOne((req) => req.url === '/api/surveys' && req.params.get('tags') === 'committee_uid:c-1')
-      .flush([{ uid: 's-new' }, { uid: 's-done' }, { uid: 's-done-elsewhere', response_status: 'responded' }, { uid: 's-other' }]);
-    expect(rows?.map((r) => r.uid)).toEqual(['s-new', 's-done', 's-done-elsewhere', 's-other']);
+      .flush([
+        { uid: 's-new' },
+        { uid: 's-done' },
+        { uid: 's-done-elsewhere', response_status: 'responded' },
+        { uid: 's-closed', response_status: 'closed' },
+        { uid: 's-other' },
+      ]);
+    expect(rows?.map((r) => r.uid)).toEqual(['s-new', 's-done', 's-done-elsewhere', 's-closed', 's-other']);
     expect(rows?.some((r) => r.survey_link)).toBe(false);
 
     http
@@ -168,6 +174,7 @@ describe('SurveyService.getSurveysByCommitteeForMember', () => {
         invitation('s-done', 'c-1', { response_status: 'responded' }),
         invitation('s-done-elsewhere', 'c-1'),
         invitation('s-done-elsewhere', 'c-2', { response_status: 'responded' }),
+        invitation('s-closed', 'c-1', { response_status: 'responded' }),
         invitation('s-other', 'c-2'),
       ]);
 
@@ -175,6 +182,7 @@ describe('SurveyService.getSurveysByCommitteeForMember', () => {
       { uid: 's-new', survey_link: 'https://survey.example/s-new' },
       { uid: 's-done', survey_link: 'https://survey.example/s-done', response_status: 'responded' },
       { uid: 's-done-elsewhere', survey_link: 'https://survey.example/s-done-elsewhere' },
+      { uid: 's-closed', survey_link: 'https://survey.example/s-closed', response_status: 'closed' },
       { uid: 's-other' },
     ]);
   });

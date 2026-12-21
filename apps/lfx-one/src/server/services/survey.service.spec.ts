@@ -373,6 +373,7 @@ describe('SurveyService.getSurveys — caller-scoped committee writer grants', (
       project_uid: 'project-1',
     });
     expect(rows[1].committee_writer).toBe(false);
+    expect(rows[1].response_status).toBe('CLOSED');
     expect(proxyRequestMock).toHaveBeenCalledTimes(1);
   });
 });

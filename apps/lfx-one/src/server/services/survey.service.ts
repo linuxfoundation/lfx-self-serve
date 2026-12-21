@@ -125,7 +125,8 @@ export class SurveyService {
     const enriched =
       respondedSurveyUids.size > 0
         ? surveysWithAccess.map((s) => {
-            if (s.uid && respondedSurveyUids.has(s.uid)) {
+            // Keep the API's closed sentinel: stamping over it would reopen the survey in the UI.
+            if (s.uid && respondedSurveyUids.has(s.uid) && s.response_status?.toLowerCase() !== 'closed') {
               respondedInResult++;
               return { ...s, response_status: 'responded' };
             }
