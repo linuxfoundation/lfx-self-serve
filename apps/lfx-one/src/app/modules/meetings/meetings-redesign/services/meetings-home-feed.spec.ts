@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { signal } from '@angular/core';
-import { MEETINGS_HOME_NO_PAST_FILTERS, MEETINGS_HOME_RECENT_PAST_POLL_SIZE } from '@lfx-one/shared/constants';
+import { MEETINGS_HOME_NO_PAST_FILTERS } from '@lfx-one/shared/constants';
 import { PastMeeting } from '@lfx-one/shared/interfaces';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute } from '@angular/router';
@@ -250,11 +250,11 @@ describe('MeetingsHomeFeed', () => {
     expect(upcoming).toHaveBeenCalledTimes(2);
   });
 
-  it("polls the newest page of the project's ended past meetings, with no Last meeting card", async () => {
+  it("polls a full first page of the project's ended past meetings, with no Last meeting card", async () => {
     const feed = inject();
 
     await expect(firstValueFrom(feed.recentPast())).resolves.toEqual([ended('m-1:1')]);
-    expect(meetingService.getProjectPastMeetingsForHome).toHaveBeenCalledWith('project-1', '', undefined, MEETINGS_HOME_RECENT_PAST_POLL_SIZE, {
+    expect(meetingService.getProjectPastMeetingsForHome).toHaveBeenCalledWith('project-1', '', undefined, undefined, {
       includeSubProjects: true,
     });
     expect(feed.lastMeetingCard).toBe(false);

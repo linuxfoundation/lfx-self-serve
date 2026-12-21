@@ -181,6 +181,8 @@ export class UserService {
   private userPastMeetingsSubject: string | null = null;
   private userLatestPastMeetings$: Observable<PastMeeting[]> | null = null;
   private userLatestPastMeetingsSubject: string | null = null;
+  // Set when a page read newer past records than the cached feeds hold; the next read drops the unread ones.
+  private userPastMeetingsStale = false;
   // Subscribers of each shared meeting feed, so a refresh can drop a feed nobody reads instead of fetching it.
   private readonly feedReaders = new WeakMap<Observable<unknown>, number>();
   private readonly feedDropped$ = new Subject<Observable<unknown>>();
@@ -604,6 +606,7 @@ export class UserService {
     const includeDetails = options?.includeArtifactsAndAttendance === true;
     const subject = this.user()?.sub || this.viewerUsername() || this.user()?.email || '';
     // Rebuilt for a new viewer here too, so a read before the identity effect runs never replays the previous viewer's rows.
+    this.dropStalePastMeetingFeeds();
     if (this.userPastMeetingsSubject !== subject) {
       this.userPastMeetingsDestroy$.next();
       this.userPastMeetingsDestroy$ = new Subject<void>();
@@ -651,6 +654,7 @@ export class UserService {
    */
   public getUserLatestPastMeetings(): Observable<PastMeeting[]> {
     const subject = this.user()?.sub || this.viewerUsername() || this.user()?.email || '';
+    this.dropStalePastMeetingFeeds();
     if (this.userLatestPastMeetingsSubject !== subject) {
       this.userLatestPastMeetingsDestroy$.next();
       this.userLatestPastMeetingsDestroy$ = new Subject<void>();
@@ -708,6 +712,11 @@ export class UserService {
     this.userMeetings$ = this.dropIfUnread(this.userMeetings$);
     this.userMeetingsWithAttendance$ = this.dropIfUnread(this.userMeetingsWithAttendance$);
     this.userMeetingsRefresh$.next();
+  }
+
+  /** Marks the cached past feeds out of date without fetching; each one nobody reads fetches again on its next read. */
+  public markUserPastMeetingsStale(): void {
+    this.userPastMeetingsStale = true;
   }
 
   /**
@@ -1052,6 +1061,14 @@ export class UserService {
       })
     );
   }
+  private dropStalePastMeetingFeeds(): void {
+    if (!this.userPastMeetingsStale) return;
+    this.userPastMeetingsStale = false;
+    this.userPastMeetings$ = this.dropIfUnread(this.userPastMeetings$);
+    this.userPastMeetingsWithDetails$ = this.dropIfUnread(this.userPastMeetingsWithDetails$);
+    this.userLatestPastMeetings$ = this.dropIfUnread(this.userLatestPastMeetings$);
+  }
+
   /** Counts a shared feed's subscribers, for {@link dropIfUnread}. */
   private countFeedReaders<T>(shared$: Observable<T>): Observable<T> {
     const counted$: Observable<T> = defer(() => {

@@ -35,9 +35,6 @@ export const MEETINGS_HOME_PAGE_SIZE = 20;
 /** How often the meetings home re-fetches its most recent past meetings while a date that ended is still in its join buffer. */
 export const MEETINGS_HOME_ENDED_PAST_POLL_MS = 90_000;
 
-/** Past meetings a project lens poll reads, newest first; the past index also lists meetings still running, so it reads more than one. */
-export const MEETINGS_HOME_RECENT_PAST_POLL_SIZE = 10;
-
 /** Gap in px between the tabs rule and a day heading; must match the day-group separator's -mt-[20px] and pt-[20px]. */
 export const MEETINGS_HOME_DAY_HEADING_GAP_PX = 20;
 

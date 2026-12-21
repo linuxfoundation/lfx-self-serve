@@ -968,7 +968,7 @@ export class UserService {
     // Both enrichments write onto the rows in place, so they finish before the summaries copy them.
     await Promise.all([
       options?.includeArtifacts ? this.attachPastMeetingArtifacts(req, accessed, 'get_user_latest_past_meetings') : undefined,
-      options?.includeAttendance && options.email ? this.enrichPastMeetingsWithUserAttendance(req, options.email, accessed) : undefined,
+      options?.includeAttendance && options.email ? this.applyLatestPastUserAttendance(req, options.email, accessed) : undefined,
     ]);
     return options?.includeAttendance ? attachPastMeetingAttendanceSummaries(req, accessed) : accessed;
   }
@@ -1318,7 +1318,8 @@ export class UserService {
   private async fetchUserParticipantRecords(
     req: Request,
     email: string,
-    operation: string
+    operation: string,
+    occurrenceIds?: string[]
   ): Promise<{ participants: PastMeetingParticipant[]; loaded: boolean }> {
     const normalizedEmail = email.toLowerCase();
     const username = await getUsernameFromAuth(req);
@@ -1337,6 +1338,7 @@ export class UserService {
         this.microserviceProxy.proxyRequest<QueryServiceResponse<PastMeetingParticipant>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
           type: 'v1_past_meeting_participant',
           filters_or: filtersOr,
+          ...(occurrenceIds && { tags: occurrenceIds.map((id) => `meeting_and_occurrence_id:${id}`) }),
           page_size: 500,
           ...(pageToken && { page_token: pageToken }),
         }),
@@ -1469,6 +1471,13 @@ export class UserService {
         ? { ...meeting, committees: meeting.committees.map((committee) => ({ ...committee, name: names.get(committee.uid) || committee.name })) }
         : meeting
     );
+  }
+
+  /** Sets `user_attended` on a few past meetings, reading only the viewer's participant records for those occurrences. */
+  private async applyLatestPastUserAttendance(req: Request, email: string, meetings: PastMeeting[]): Promise<void> {
+    const ids = meetings.map((meeting) => meeting.meeting_and_occurrence_id ?? meeting.id);
+    const { participants, loaded } = await this.fetchUserParticipantRecords(req, email, 'get_user_latest_past_meetings', ids);
+    if (loaded) this.applyUserAttendance(meetings, participants);
   }
 
   /**

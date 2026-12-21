@@ -11,7 +11,6 @@ import {
   MeetingsHomePastPage,
   PastMeeting,
 } from '@lfx-one/shared/interfaces';
-import { MEETINGS_HOME_RECENT_PAST_POLL_SIZE } from '@lfx-one/shared/constants';
 import { parseToInt } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -129,11 +128,12 @@ export class ProjectMeetingsHomeFeed extends MeetingsHomeFeed {
     return of([]);
   }
 
+  /** A full first page, since the past index also lists meetings still running, which can push an ended one down. */
   public recentPast(): Observable<PastMeeting[]> {
     const projectUid = this.projectContext.activeContextUid();
     if (!projectUid) return of([]);
     return this.meetingService
-      .getProjectPastMeetingsForHome(projectUid, '', undefined, MEETINGS_HOME_RECENT_PAST_POLL_SIZE, this.scopeOptions())
+      .getProjectPastMeetingsForHome(projectUid, '', undefined, undefined, this.scopeOptions())
       .pipe(map((page) => endedPastMeetings(page.meetings)));
   }
 

@@ -608,6 +608,22 @@ describe('UserService', () => {
       meetingsHome.unsubscribe();
     });
 
+    it('fetches the unread past feeds again on their next read once marked stale, and leaves a read one alone', () => {
+      service.getUserPastMeetings().subscribe().unsubscribe();
+      service.getUserLatestPastMeetings().subscribe().unsubscribe();
+      const meetingsHome = service.getUserPastMeetings({ includeArtifactsAndAttendance: true }).subscribe();
+      httpGet.mockClear();
+
+      service.markUserPastMeetingsStale();
+      expect(httpGet).not.toHaveBeenCalled();
+      service.getUserLatestPastMeetings().subscribe().unsubscribe();
+      service.getUserPastMeetings().subscribe().unsubscribe();
+      service.getUserPastMeetings({ includeArtifactsAndAttendance: true }).subscribe().unsubscribe();
+      expect(requests('/api/user/latest-past-meetings')).toEqual(['plain']);
+      expect(requests('/api/user/past-meetings')).toEqual(['plain']);
+      meetingsHome.unsubscribe();
+    });
+
     it('reads the latest past meetings with artifacts and attendance fresh on every call', () => {
       service.getUserLatestPastMeetingsWithDetails().subscribe();
       service.getUserLatestPastMeetingsWithDetails().subscribe();

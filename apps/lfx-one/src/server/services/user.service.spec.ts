@@ -2173,6 +2173,13 @@ describe('UserService.getUserPastMeetings artifact flags', () => {
       ['m1:1', true, false, false],
       ['m2:1', false, true, true],
     ]);
+    expect(proxyRequest).toHaveBeenCalledWith(
+      req,
+      'LFX_V2_SERVICE',
+      '/query/resources',
+      'GET',
+      expect.objectContaining({ type: 'v1_past_meeting_participant', tags: ['meeting_and_occurrence_id:m1:1', 'meeting_and_occurrence_id:m2:1'] })
+    );
 
     proxyRequest.mockClear();
     const [plain] = await service.getUserLatestPastMeetings(req);

@@ -222,11 +222,13 @@ export class MeetingsHomeStore {
     source: () => ({ first: this.pastFirstPage(), latest: this.latestPastMeetings(), key: this.feed.key() }),
     computation: (): ReadonlyMap<string, PastMeeting> => new Map(),
   });
-  /** The loaded past meetings with the poll's fresher copies over them, and the ones it found that the list has not loaded. */
-  private readonly pastMeetings: Signal<PastMeeting[]> = computed(() => this.withPolledPast(this.loadedPastMeetings()));
+  /** The loaded past meetings with the poll's fresher copies in place, plus the new ones while the list is not searched or filtered. */
+  private readonly pastMeetings: Signal<PastMeeting[]> = computed(() =>
+    this.withPolledPast(this.loadedPastMeetings(), !this.feed.pagedPast || (this.pastQuery() === '' && !this.isNarrowed(this.pastFilters())))
+  );
   /** The latest past meetings with the poll's records over them, for a page that shows the Last meeting card. */
   private readonly latestPast: Signal<PastMeeting[]> = computed(() =>
-    this.feed.lastMeetingCard ? sortPastMeetingsDescending(this.withPolledPast(this.latestPastMeetings())) : this.latestPastMeetings()
+    this.feed.lastMeetingCard ? sortPastMeetingsDescending(this.withPolledPast(this.latestPastMeetings(), true)) : this.latestPastMeetings()
   );
   // The latest-past feed has no attendance counts; the full past feed's record of the same meeting does.
   private readonly pastAttendanceById: Signal<Map<string, PastMeetingAttendanceSummary>> = computed(
@@ -624,27 +626,30 @@ export class MeetingsHomeStore {
         }),
         exhaustMap(() => {
           const key = this.feed.key();
-          // A failed poll stays quiet: the list keeps what it has, and the next tick tries again.
+          const loaded = [this.loadedPastMeetings(), this.latestPastMeetings()];
+          // A failed poll stays quiet; one a scope change or a newer past load overtook is dropped.
           return this.feed.recentPast().pipe(
             take(1),
-            filter(() => this.feed.key() === key),
+            filter(() => this.feed.key() === key && loaded[0] === this.loadedPastMeetings() && loaded[1] === this.latestPastMeetings()),
             catchError(() => EMPTY)
           );
         }),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe((meetings) =>
-        this.polledPast.update((polled) => new Map([...polled, ...meetings.map((meeting) => [getPastMeetingResourceId(meeting), meeting] as const)]))
-      );
+      .subscribe((meetings) => {
+        this.polledPast.update((polled) => new Map([...polled, ...meetings.map((meeting) => [getPastMeetingResourceId(meeting), meeting] as const)]));
+        // The shared past feeds still hold the older copies; the next page to read them fetches again.
+        this.userService.markUserPastMeetingsStale();
+      });
   }
 
-  /** Puts the poll's copy over each loaded record, keeping fields it lacks, and adds the polled records not loaded. */
-  private withPolledPast(meetings: PastMeeting[]): PastMeeting[] {
+  /** Swaps in the poll's copy of each loaded record (it carries every field the feeds do), and adds the new ones when asked. */
+  private withPolledPast(meetings: PastMeeting[], addNew: boolean): PastMeeting[] {
     const polled = this.polledPast();
     if (polled.size === 0) return meetings;
     const loaded = new Set(meetings.map((meeting) => getPastMeetingResourceId(meeting)));
-    const fresh = [...polled.values()].filter((meeting) => !loaded.has(getPastMeetingResourceId(meeting)));
-    return [...fresh, ...meetings.map((meeting) => ({ ...meeting, ...polled.get(getPastMeetingResourceId(meeting)) }))];
+    const fresh = addNew ? [...polled.values()].filter((meeting) => !loaded.has(getPastMeetingResourceId(meeting))) : [];
+    return [...fresh, ...meetings.map((meeting) => polled.get(getPastMeetingResourceId(meeting)) ?? meeting)];
   }
 
   /** A stale initial refresh gets three delayed follow-ups, never an unbounded poll. */

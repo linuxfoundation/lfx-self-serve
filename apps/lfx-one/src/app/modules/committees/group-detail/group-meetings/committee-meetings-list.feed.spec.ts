@@ -46,5 +46,6 @@ describe('CommitteeMeetingsListFeed', () => {
       ['meeting_type:Board']
     );
     expect(await firstValueFrom(feed.latestPast())).toEqual([]);
+    expect(feed.lastMeetingCard).toBe(false);
   });
 });
