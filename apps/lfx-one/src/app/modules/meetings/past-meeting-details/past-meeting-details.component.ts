@@ -283,14 +283,19 @@ export class PastMeetingDetailsComponent {
   /** Opens the organizer's menu on the recording or AI summary tile without opening the tile itself. */
   public toggleArtifactMenu(event: MouseEvent, kind: PastMeetingArtifactKind, menu: MenuComponent): void {
     event.stopPropagation();
+    const { noun } = PAST_MEETING_ARTIFACT_COPY[kind];
+    // Only a deleted recording's tile keeps its ellipsis here: an AI summary cannot be restored.
+    const restorable = kind === 'recording' && this.recordingDeleted();
     this.artifactMenuItems.set([
-      {
-        label: `Delete ${PAST_MEETING_ARTIFACT_COPY[kind].noun}`,
-        icon: 'fa-light fa-trash-can',
-        styleClass: 'text-red-500',
-        disabled: this.artifactDelete.isDeleting(kind, this.pastMeetingResourceId()),
-        command: () => this.confirmDeleteArtifact(kind),
-      },
+      restorable
+        ? { label: `Restore ${noun}`, icon: 'fa-light fa-rotate-left', command: () => this.restoreRecording() }
+        : {
+            label: `Delete ${noun}`,
+            icon: 'fa-light fa-trash-can',
+            styleClass: 'text-red-500',
+            disabled: this.artifactDelete.isDeleting(kind, this.pastMeetingResourceId()),
+            command: () => this.confirmDeleteArtifact(kind),
+          },
     ]);
     this.artifactMenuTrigger = (event.target as HTMLElement | null)?.closest('button') ?? null;
     menu.toggle(event);

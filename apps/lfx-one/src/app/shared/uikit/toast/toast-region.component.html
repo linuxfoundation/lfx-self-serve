@@ -7,6 +7,7 @@
     [attr.data-dd-privacy]="toast.mask ? 'mask' : null"
     [variant]="toast.variant ?? 'default'"
     [description]="toast.description ?? ''"
+    [wide]="toast.wide ?? false"
     [actions]="toast.actions ?? []"
     [duration]="toast.duration || null"
     (dismissed)="dismissed.emit(toast.id)">

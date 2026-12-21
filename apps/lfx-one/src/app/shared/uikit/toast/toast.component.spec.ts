@@ -98,6 +98,16 @@ describe('UiToastComponent', () => {
     expect(toast().classList).not.toContain('w-[420px]');
   });
 
+  it('grows past 420px, up to the window, when wide', async () => {
+    const wide = TestBed.createComponent(UiToastComponent);
+    wide.componentRef.setInput('wide', true);
+    await wide.whenStable();
+    const classes = (wide.nativeElement as HTMLElement).classList;
+    expect(classes).toContain('max-w-[calc(100vw-32px)]');
+    expect(classes).not.toContain('max-w-[min(420px,calc(100vw-32px))]');
+    wide.destroy();
+  });
+
   describe('dark', () => {
     it('shows a success-400 check, a medium title and a neutral-300 description', async () => {
       await setup((instance) => {

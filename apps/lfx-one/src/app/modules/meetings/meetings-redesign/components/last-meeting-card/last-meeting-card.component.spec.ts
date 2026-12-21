@@ -249,7 +249,7 @@ describe('LastMeetingCardComponent', () => {
       expect(query(fixture, 'meetings-home-last-card-recording')).toBeNull();
     });
 
-    it('combines a tombstoned recording and summary into one note, even without the feed flags', async () => {
+    it('keeps a tombstoned recording and summary as disabled, struck-through buttons, even without the feed flags', async () => {
       const fixture = await render({
         row: rowOf(buildMeeting()),
         summary: buildSummary({ deleted_at: '2026-12-07T12:00:00Z' }),
@@ -259,7 +259,17 @@ describe('LastMeetingCardComponent', () => {
 
       expect(query(fixture, 'meetings-home-last-card-recording')).toBeNull();
       expect(query(fixture, 'meetings-home-last-card-summary')).toBeNull();
-      expect(text(fixture, 'meetings-home-last-card-artifacts-deleted')).toBe('Recording and AI summary deleted');
+      for (const [kind, label, tooltip] of [
+        ['recording', 'Recording', 'Recording deleted by meeting organizer'],
+        ['summary', 'AI Summary', 'AI summary deleted by meeting organizer'],
+      ]) {
+        const deleted = query(fixture, `meetings-home-last-card-${kind}-deleted`);
+        expect(deleted?.getAttribute('aria-label')).toBe(tooltip);
+        expect(deleted?.querySelector('button')?.disabled).toBe(true);
+        expect(deleted?.querySelector('.line-through')?.textContent).toBe(label);
+        deleted?.click();
+      }
+      expect(openDetails).not.toHaveBeenCalled();
     });
 
     it('keeps a disabled Recording button while a restored recording waits for its link, and a click on it stays on the card', async () => {
@@ -277,18 +287,25 @@ describe('LastMeetingCardComponent', () => {
       expect(openDetails).not.toHaveBeenCalled();
     });
 
-    it('lets the organizer restore a tombstoned recording', async () => {
+    it('lets the organizer restore a tombstoned recording from its menu, without opening the card', async () => {
       const fixture = await render({ row: rowOf(buildMeeting({ organizer: true })), summary: null, recordingUrl: null, recordingTombstoned: true });
 
-      clickButton(fixture, 'meetings-home-last-card-recording-restore');
+      const deleted = query(fixture, 'meetings-home-last-card-recording-deleted');
+      expect((deleted?.querySelector('[data-testid="ui-split-button-main"] button') as HTMLButtonElement).disabled).toBe(true);
+      expect(deleted?.querySelector('.line-through')?.textContent).toBe('Recording');
+      clickButton(fixture, 'ui-split-button-chevron');
+      fixture.detectChanges();
+      (document.querySelector('[data-testid="meetings-home-last-card-recording-restore"]') as HTMLElement).click();
 
+      expect(openDetails).not.toHaveBeenCalled();
       expect(restoreArtifact).toHaveBeenCalledWith('m-1-occ', 'recording', expect.any(Function));
     });
 
     it('offers an invitee no restore for a tombstoned recording', async () => {
       const fixture = await render({ row: rowOf(buildMeeting({ organizer: false })), summary: null, recordingUrl: null, recordingTombstoned: true });
 
-      expect(query(fixture, 'meetings-home-last-card-recording-restore')).toBeNull();
+      expect(query(fixture, 'meetings-home-last-card-recording-deleted')).not.toBeNull();
+      expect(query(fixture, 'ui-split-button-chevron')).toBeNull();
     });
 
     it('puts Recording before AI Summary', async () => {

@@ -30,6 +30,7 @@ import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { finalize, take } from 'rxjs';
 
+import { MeetingArtifactRestoreService } from '../../services/meeting-artifact-restore.service';
 import { MeetingsHomeDeleteService } from '../../services/meetings-home-delete.service';
 import { MeetingsHomeEditService } from '../../services/meetings-home-edit.service';
 import { MeetingsHomeStore } from '../../services/meetings-home.store';
@@ -38,7 +39,7 @@ import { MeetingDialogContextComponent } from '../meeting-dialog-context/meeting
 
 /**
  * The ⋯ menu of a meetings home row: Copy Meeting Link, Duplicate Meeting and Delete Meeting for organizers, and for upcoming meetings Edit Meeting, Resend Invite, Remove Myself or Add Myself and Cancel Occurrence.
- * @description Edit, Delete, Resend, Remove and Add follow the legacy meeting card's gates. Feedback is uikit toasts at the bottom centre.
+ * @description On a list row, organizers also get Restore recording once the recording is deleted. Edit, Delete, Resend, Remove and Add follow the legacy meeting card's gates. Feedback is uikit toasts at the bottom centre.
  */
 @Component({
   selector: 'lfx-meeting-home-actions',
@@ -60,17 +61,24 @@ export class MeetingHomeActionsComponent {
   private readonly deleteService = inject(MeetingsHomeDeleteService);
   private readonly store = inject(MeetingsHomeStore, { optional: true });
   private readonly messageDialogs = inject(MeetingMessageDialogsService);
+  private readonly artifactRestore = inject(MeetingArtifactRestoreService);
   private readonly removeDialog = viewChild.required<TemplateRef<unknown>>('removeDialog');
   private readonly resendDialog = viewChild.required<TemplateRef<unknown>>('resendDialog');
   private dialogRef: DialogRef | null = null;
 
   public readonly row = input.required<MeetingHomeRow>();
   public readonly view = input.required<MeetingDashboardView>();
+  /** The past row whose deleted recording Restore recording brings back; null hides the item. */
+  public readonly restorableRecordingRow = input<MeetingHomeRow | null>(null);
 
   protected readonly removing = signal(false);
   protected readonly resending: Signal<boolean> = computed(() => this.inviteResend.isResendingOwn(this.row().meeting.id));
   protected readonly checkingEdit: Signal<boolean> = computed(() => this.editService.isChecking(this.row().meeting.id));
   protected readonly addingSelf: Signal<boolean> = computed(() => this.selfInvite.isPending(this.row().meeting.id));
+  protected readonly restoringRecording: Signal<boolean> = computed(() => {
+    const row = this.restorableRecordingRow();
+    return !!row && this.artifactRestore.isRestoring('recording', row.key);
+  });
   /** `organizer` is the meeting's FGA organizer relation; the edit route needs the project slug (legacy edit button). */
   protected readonly canEdit: Signal<boolean> = computed(
     () => this.view() === 'upcoming' && this.row().meeting.organizer === true && !!this.row().meeting.project_slug
@@ -145,6 +153,14 @@ export class MeetingHomeActionsComponent {
     const meeting = this.row().meeting;
     const source = this.view() === 'past' ? { sourcePastMeetingUid: getPastMeetingResourceId(meeting) } : { meetingUid: meeting.id };
     this.editService.duplicate(source, meeting.project_uid);
+  }
+
+  protected restoreRecording(): void {
+    const row = this.restorableRecordingRow();
+    if (!row) return;
+    // The store outlives this menu, so the restore lands even if the row is gone when it finishes.
+    const store = this.store;
+    this.artifactRestore.restore(row.key, 'recording', () => store?.applyArtifactRestored(row.key, 'recording'));
   }
 
   protected deleteMeeting(): void {

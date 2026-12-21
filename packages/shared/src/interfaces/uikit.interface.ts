@@ -348,6 +348,8 @@ export interface UiToastConfig {
   message: string;
   /** A second, quieter line under the message. */
   description?: string;
+  /** Lets a short message keep to one line past the toast's 420px maximum width; it still wraps in a window too narrow for it. */
+  wide?: boolean;
   /** Defaults to `default`. */
   variant?: UiToastVariant;
   /** Defaults to `bottom-center` for `dark` and `bottom-right` for every other variant. */
