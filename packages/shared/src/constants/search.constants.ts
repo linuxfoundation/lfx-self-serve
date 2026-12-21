@@ -47,3 +47,24 @@ export const PEOPLE_SEARCH_EMPTY_INVITE_BY_EMAIL = 'You can still invite them by
  * one edit rather than three.
  */
 export const USER_SEARCH_TYPES = ['committee_member', 'v1_meeting_registrant'] as const;
+
+/**
+ * Lowercase Latin letters that Unicode does not decompose into a base letter plus an accent, so
+ * stripping combining marks leaves them as they are. Each maps to the same plain letters as the
+ * `asciifolding` filter on the search index, so the BFF keeps the rows the index matched (#7347).
+ */
+export const USER_SEARCH_LETTER_FOLDS: Readonly<Record<string, string>> = {
+  ø: 'o',
+  ł: 'l',
+  đ: 'd',
+  ð: 'd',
+  þ: 'th',
+  ß: 'ss',
+  æ: 'ae',
+  œ: 'oe',
+  ı: 'i',
+  ħ: 'h',
+  ŧ: 't',
+  ŋ: 'n',
+  ə: 'a',
+};

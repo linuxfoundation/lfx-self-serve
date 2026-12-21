@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { PEOPLE_SEARCH_EMPTY_PREFIX } from '../constants/search.constants';
+import { PEOPLE_SEARCH_EMPTY_PREFIX, USER_SEARCH_LETTER_FOLDS } from '../constants/search.constants';
 import { UserSearchRelevance } from '../enums';
 import { UserSearchResult } from '../interfaces';
 
@@ -14,21 +14,33 @@ function normalize(value: string | null | undefined): string {
 }
 
 /**
- * Scores a single user against a query. The query is normalized (lowercased,
- * trimmed) internally, so it is safe to call with raw input.
+ * {@link normalize} plus accent folding, so `jose` compares equal to José and `soren` to Søren, as on
+ * an accent-folding index. For matching names against a query only: identity comparisons use
+ * {@link normalize}, because two accounts may differ by nothing but an accent.
+ */
+function fold(value: string | null | undefined): string {
+  return normalize(value)
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/\p{L}/gu, (letter) => USER_SEARCH_LETTER_FOLDS[letter] ?? letter);
+}
+
+/**
+ * Scores a single user against a query. Both sides are lowercased, trimmed and
+ * accent-folded internally, so it is safe to call with raw input.
  * Exposed for testing and reuse; callers normally use {@link rankUserSearchResults}.
  */
 export function scoreUserSearchResult(user: RankableUser, query: string): UserSearchRelevance {
-  const q = normalize(query);
+  const q = fold(query);
   if (!q) {
     return UserSearchRelevance.Incidental;
   }
 
-  const first = normalize(user.first_name);
-  const last = normalize(user.last_name);
+  const first = fold(user.first_name);
+  const last = fold(user.last_name);
   const full = `${first} ${last}`.trim();
-  const username = normalize(user.username);
-  const email = normalize(user.email);
+  const username = fold(user.username);
+  const email = fold(user.email);
 
   if (first === q || last === q || full === q) {
     return UserSearchRelevance.ExactName;
@@ -88,7 +100,7 @@ export function rankUserSearchResults<T extends RankableUser>(results: T[], quer
 
 /**
  * Filters a caller-supplied candidate list the way a directory search would answer it, then
- * ranks the matches with {@link rankUserSearchResults}. Case-insensitive substring over the
+ * ranks the matches with {@link rankUserSearchResults}. Case- and accent-insensitive substring over the
  * composed full name, the email and the username — substring rather than prefix because the list
  * is small and local (the formation assignee picker's people on the project, #2594), so a typed
  * email fragment such as "@partner" is a legitimate way to find someone. An empty query returns
@@ -96,14 +108,14 @@ export function rankUserSearchResults<T extends RankableUser>(results: T[], quer
  * is typed.
  */
 export function filterUserSearchCandidates<T extends RankableUser>(candidates: readonly T[], query: string): T[] {
-  const q = normalize(query);
+  const q = fold(query);
   if (!q) {
     return [...candidates];
   }
 
   const matches = candidates.filter((candidate) => {
-    const fullName = `${normalize(candidate.first_name)} ${normalize(candidate.last_name)}`.trim();
-    return fullName.includes(q) || normalize(candidate.email).includes(q) || normalize(candidate.username).includes(q);
+    const fullName = `${fold(candidate.first_name)} ${fold(candidate.last_name)}`.trim();
+    return fullName.includes(q) || fold(candidate.email).includes(q) || fold(candidate.username).includes(q);
   });
 
   return rankUserSearchResults(matches, q);
@@ -123,8 +135,6 @@ export function filterUserSearchCandidates<T extends RankableUser>(candidates: r
  * `email:` tag path. An empty query matches nothing.
  */
 export function matchesUserSearchQuery(user: RankableUser, query: string): boolean {
-  // Diacritics are folded on both sides so `jose` still finds José, as an accent-folding index would.
-  const fold = (value: string | null | undefined): string => normalize(value).normalize('NFD').replace(/\p{M}/gu, '');
   const terms = fold(query).split(/\s+/).filter(Boolean);
   if (terms.length === 0) {
     return false;
