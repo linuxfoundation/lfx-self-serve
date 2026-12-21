@@ -53,8 +53,8 @@ describe('OrgOverviewRollUpService', () => {
     service.setOrganizations(ROLL_UP_KEY, [ALPHA, ZETA]);
 
     expect(service.sections()).toEqual([
-      { kind: 'account', key: ALPHA.accountId, lensKey: ALPHA.accountId, name: ALPHA.name, membershipTier: null },
-      { kind: 'account', key: ZETA.accountId, lensKey: ZETA.accountId, name: ZETA.name, membershipTier: null },
+      { kind: 'account', key: ALPHA.accountId, lensKey: ALPHA.accountId, name: ALPHA.name, membershipTier: null, engagementMeasured: true },
+      { kind: 'account', key: ZETA.accountId, lensKey: ZETA.accountId, name: ZETA.name, membershipTier: null, engagementMeasured: true },
     ]);
   });
 
