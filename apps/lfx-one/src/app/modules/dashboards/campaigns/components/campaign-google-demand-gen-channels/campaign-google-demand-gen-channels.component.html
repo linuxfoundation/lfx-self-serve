@@ -1,0 +1,28 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<fieldset class="flex flex-col gap-2" data-testid="google-demand-gen-channels">
+  <legend class="sr-only">Demand Gen channels</legend>
+  <lfx-ui-checkbox
+    label="Choose the channels the ads serve on"
+    [checked]="channels() !== null"
+    (checkedChange)="onToggle($event)"
+    data-testid="google-demand-gen-channels-toggle" />
+  @if (channels(); as picked) {
+    <div class="flex flex-wrap gap-x-4 gap-y-2">
+      @for (option of options; track option.value) {
+        <lfx-ui-checkbox
+          [label]="option.label"
+          [checked]="picked.includes(option.value)"
+          (checkedChange)="onChannelChange(option.value, $event)"
+          [attr.data-testid]="'google-demand-gen-channel-' + option.value" />
+      }
+    </div>
+    <p class="text-xs text-gray-500" data-testid="google-demand-gen-channels-hint">
+      Every Demand Gen ad group serves only on the channels picked here. Image ads cannot serve on YouTube in-stream. Leave it off to serve on all channels.
+    </p>
+    @if (error(); as message) {
+      <p role="alert" class="text-xs text-red-600" data-testid="google-demand-gen-channels-error">{{ message }}</p>
+    }
+  }
+</fieldset>

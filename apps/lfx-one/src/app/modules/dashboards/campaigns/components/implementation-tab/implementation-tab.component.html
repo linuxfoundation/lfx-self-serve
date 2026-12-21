@@ -1628,6 +1628,31 @@
             data-testid="implementation-google-display-optimized-targeting" />
         </fieldset>
       }
+      <!-- Demand Gen channels (#7591, campaign-service #965): off serves on all channels; shown only on the capability's explicit yes. -->
+      @if (googleDemandGenChannelsAvailable()) {
+        <div class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-5" data-testid="implementation-google-demand-gen-channels-section">
+          <p class="text-xs font-medium text-gray-700">Demand Gen channels</p>
+          <lfx-campaign-google-demand-gen-channels
+            [channels]="googleDemandGenChannels()"
+            [hasImageAd]="googleDemandGenImageAd()"
+            (channelsChange)="onGoogleDemandGenChannelsChange($event)" />
+        </div>
+      }
+      <!-- A Demand Gen channel choice held while the request cannot carry it (#7591): Create waits until it can be sent or is cleared. -->
+      @if (googleDemandGenChannelsHeldWarning(); as warning) {
+        <div
+          class="flex flex-col items-start gap-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800"
+          data-testid="implementation-google-demand-gen-channels-held">
+          <p>{{ warning }}</p>
+          <lfx-button
+            label="Serve on all channels"
+            size="small"
+            severity="secondary"
+            [outlined]="true"
+            (onClick)="onGoogleDemandGenChannelsChange(null)"
+            data-testid="implementation-google-demand-gen-channels-remove" />
+        </div>
+      }
       <!-- Display frequency cap (#7531, campaign-service #920): off sends nothing; shown only on the capability's explicit yes. -->
       @if (googleFrequencyCapAvailable()) {
         <div class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-5" data-testid="implementation-google-frequency-cap-section">

@@ -374,6 +374,7 @@ import type {
   GoogleConversionGoalNote,
   GoogleConversionActionPickerOption,
   GoogleAdsGender,
+  GoogleDemandGenChannel,
   GoogleAdsFrequencyCap,
   GoogleAdsTrackingDraft,
   GoogleAdsGeoTargetType,
@@ -1004,6 +1005,11 @@ import {
 } from '@lfx-one/shared/utils/campaign-upstream-removal.utils';
 import { googleChannelSettingsFields } from '@lfx-one/shared/utils/campaign-google-channel-settings.utils';
 import {
+  googleDemandGenChannelsFromDraft,
+  googleDemandGenChannelsHeldMessage,
+  googleDemandGenChannelsInputError,
+} from '@lfx-one/shared/utils/campaign-google-demand-gen-channels.utils';
+import {
   googleFrequencyCapFromDraft,
   googleFrequencyCapHeldMessage,
   googleFrequencyCapInputError,
@@ -1056,6 +1062,7 @@ import { MetaPixelPickerComponent } from '../meta-pixel-picker/meta-pixel-picker
 import { MetaCarouselEditorComponent } from '../meta-carousel-editor/meta-carousel-editor.component';
 import { CampaignGoogleDemographicsPanelComponent } from '../campaign-google-demographics-panel/campaign-google-demographics-panel.component';
 import { CampaignGoogleExclusionsPanelComponent } from '../campaign-google-exclusions-panel/campaign-google-exclusions-panel.component';
+import { CampaignGoogleDemandGenChannelsComponent } from '../campaign-google-demand-gen-channels/campaign-google-demand-gen-channels.component';
 import { CampaignGoogleFrequencyCapComponent } from '../campaign-google-frequency-cap/campaign-google-frequency-cap.component';
 import { CampaignGoogleTrackingComponent } from '../campaign-google-tracking/campaign-google-tracking.component';
 import { CampaignGoogleGeoTargetTypeComponent } from '../campaign-google-geo-target-type/campaign-google-geo-target-type.component';
@@ -1184,6 +1191,7 @@ let linkedInVariantKeySequence = 0;
     MetaCarouselEditorComponent,
     CampaignGoogleDemographicsPanelComponent,
     CampaignGoogleExclusionsPanelComponent,
+    CampaignGoogleDemandGenChannelsComponent,
     CampaignGoogleFrequencyCapComponent,
     CampaignGoogleTrackingComponent,
     CampaignGoogleGeoTargetTypeComponent,
@@ -2085,6 +2093,13 @@ export class ImplementationTabComponent implements OnInit {
    * and send none, because the create route refuses the field while the flag is off.
    */
   public readonly googleCountdownEnabled = input<boolean | null>(null);
+
+  /**
+   * Whether this deployment sends a Google Demand Gen channel choice (`CampaignListResult.googleDemandGenChannelsEnabled`,
+   * behind `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_DEMAND_GEN_CHANNELS`, #7591). `null` (unanswered) and `false` offer no
+   * choice and send none, because the create route refuses the field while the flag is off.
+   */
+  public readonly googleDemandGenChannelsEnabled = input<boolean | null>(null);
 
   /**
    * Whether this deployment sends a Google Display frequency cap (`CampaignListResult.googleFrequencyCapEnabled`, behind
@@ -3957,6 +3972,34 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleDisplayOptimizedTargeting = signal(false);
   protected readonly googlePerformanceMaxFinalUrlExpansion = signal(false);
   protected readonly googleDisplayOptimizedTargetingAvailable = computed(() => this.googleChannelIn(['display']));
+  /**
+   * The Demand Gen channels (#7591), edited in `lfx-campaign-google-demand-gen-channels`, `null` for all channels.
+   * Offered and sent only on Demand Gen with the capability's explicit yes; a held list that cannot be sent holds Create
+   * (`googleDemandGenChannelsHeldWarning`), since leaving it out would serve on channels the operator turned off.
+   */
+  protected readonly googleDemandGenChannels = signal<GoogleDemandGenChannel[] | null>(null);
+  protected readonly googleDemandGenChannelsAvailable = computed(() => this.googleDemandGenChannelsEnabled() === true && this.googleChannelIn(['demand-gen']));
+  /**
+   * Whether the single Demand Gen ad is an image ad, which cannot serve on YouTube in-stream alone. Named ad groups
+   * carry their own ads; campaign-service refuses that combination for them before Google is called.
+   */
+  protected readonly googleDemandGenImageAd = toSignal(this.campaignForm.controls.demandGenAdFormat.valueChanges.pipe(map((format) => format === 'image')), {
+    initialValue: this.campaignForm.controls.demandGenAdFormat.value === 'image',
+  });
+  /** Why the list as picked cannot be sent, or `null`; only while the input shows. */
+  protected readonly googleDemandGenChannelsError = computed(() =>
+    this.googleDemandGenChannelsAvailable() ? googleDemandGenChannelsInputError(this.googleDemandGenChannels(), this.googleDemandGenImageAd()) : null
+  );
+  /**
+   * Why a held list cannot be sent, or `''`; quiet off Demand Gen, where no choice is offered or sent. Keyed on the
+   * channel the create resolves to (`resolveGoogleChannel`), as the frequency cap's notice is.
+   */
+  protected readonly googleDemandGenChannelsHeldWarning = computed(() =>
+    this.resolveGoogleChannel() === 'demand-gen'
+      ? (googleDemandGenChannelsHeldMessage(this.googleDemandGenChannels(), this.googleDemandGenChannelsEnabled(), this.googleDemandGenChannelsAvailable()) ??
+        '')
+      : ''
+  );
   /**
    * The Display frequency cap (#7531), edited in `lfx-campaign-google-frequency-cap`, `null` for none. Offered and sent
    * only on Display with the capability's explicit yes; a held cap that cannot be sent holds Create
@@ -6169,6 +6212,9 @@ export class ImplementationTabComponent implements OnInit {
     if (googleSelected && this.googleLocationsCapabilityBlock() !== null) return 'Google Ads: resolve the location targeting notice.';
     // A held "Presence or interest" the request cannot carry (#6557): leaving it out would narrow the campaign.
     if (googleSelected && this.googleGeoTargetTypeHeldWarning() !== '') return 'Google Ads: resolve the "Presence or interest" notice.';
+    // A held Demand Gen channel choice the request cannot carry, or one as picked that campaign-service would refuse (#7591).
+    if (googleSelected && this.googleDemandGenChannelsHeldWarning() !== '') return 'Google Ads: resolve the Demand Gen channels notice.';
+    if (googleSelected && this.googleDemandGenChannelsError() !== null) return 'Google Ads: fix the Demand Gen channels.';
     // A held Display frequency cap the request cannot carry, or one as edited that campaign-service would refuse (#7531).
     if (googleSelected && this.googleFrequencyCapHeldWarning() !== '') return 'Google Ads: resolve the frequency cap notice.';
     if (googleSelected && this.googleFrequencyCapError() !== null) return 'Google Ads: fix the frequency cap.';
@@ -9498,6 +9544,11 @@ export class ImplementationTabComponent implements OnInit {
 
   protected onGoogleSearchPartnersChange(searchPartners: boolean): void {
     this.googleSearchPartners.set(searchPartners);
+    this.emitDraft();
+  }
+
+  protected onGoogleDemandGenChannelsChange(channels: GoogleDemandGenChannel[] | null): void {
+    this.googleDemandGenChannels.set(channels);
     this.emitDraft();
   }
 
@@ -12887,6 +12938,8 @@ export class ImplementationTabComponent implements OnInit {
     if (draft.googleLifetimeBudget !== undefined) this.googleLifetimeBudget.set(draft.googleLifetimeBudget === true);
     if (draft.googleSearchPartners !== undefined) this.googleSearchPartners.set(draft.googleSearchPartners === true);
     if (draft.googleDisplayOptimizedTargeting !== undefined) this.googleDisplayOptimizedTargeting.set(draft.googleDisplayOptimizedTargeting === true);
+    // A stored draft is not trusted to hold channels: unknown ones are dropped; an empty list is kept with its error (#7591).
+    if (draft.googleDemandGenChannels !== undefined) this.googleDemandGenChannels.set(googleDemandGenChannelsFromDraft(draft.googleDemandGenChannels));
     // A stored draft is not trusted to hold a cap: anything not a cap's shape is none; a half-typed one is kept with its error (#7531).
     if (draft.googleFrequencyCap !== undefined) this.googleFrequencyCap.set(googleFrequencyCapFromDraft(draft.googleFrequencyCap));
     // A stored draft is not trusted: a non-text field reads as empty (#7571).
@@ -13643,6 +13696,7 @@ export class ImplementationTabComponent implements OnInit {
       googleSearchPartners: this.googleSearchPartners(),
       googleLifetimeBudget: this.googleLifetimeBudget(),
       googleDisplayOptimizedTargeting: this.googleDisplayOptimizedTargeting(),
+      googleDemandGenChannels: this.googleDemandGenChannels(),
       googleFrequencyCap: this.googleFrequencyCap(),
       googleTracking: { ...this.googleTracking() },
       googlePerformanceMaxFinalUrlExpansion: this.googlePerformanceMaxFinalUrlExpansion(),
@@ -14373,6 +14427,7 @@ export class ImplementationTabComponent implements OnInit {
     this.googleSearchPartners.set(false);
     this.googleLifetimeBudget.set(false);
     this.googleDisplayOptimizedTargeting.set(false);
+    this.googleDemandGenChannels.set(null);
     this.googleFrequencyCap.set(null);
     this.googleTracking.set({ ...EMPTY_GOOGLE_TRACKING_DRAFT });
     this.googlePerformanceMaxFinalUrlExpansion.set(false);
@@ -17078,6 +17133,9 @@ export class ImplementationTabComponent implements OnInit {
         performanceMaxFinalUrlExpansion: this.googlePerformanceMaxFinalUrlExpansion(),
       })
     );
+    // The Demand Gen channels (#7591), only while the input shows; the BFF sends them as `googleAdsConfig.demandGenChannels`.
+    const demandGenChannels = this.googleDemandGenChannels();
+    if (this.googleDemandGenChannelsAvailable() && demandGenChannels !== null) payload.googleDemandGenChannels = [...demandGenChannels];
     // The Display frequency cap (#7531), only while the input shows; the BFF sends it as `googleAdsConfig.frequencyCap`.
     const frequencyCap = this.googleFrequencyCap();
     if (this.googleFrequencyCapAvailable() && frequencyCap !== null) payload.googleFrequencyCap = { ...frequencyCap };

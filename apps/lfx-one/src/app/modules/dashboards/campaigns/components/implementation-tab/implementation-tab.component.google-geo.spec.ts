@@ -836,3 +836,50 @@ describe('ImplementationTabComponent google total budget', () => {
     expect(c['googleLifetimeBudget']()).toBe(true);
   });
 });
+
+/**
+ * The Demand Gen channels (#7591): wiring only. The rules are table rows in
+ * `campaign-google-demand-gen-channels.utils.spec.ts`. Beside the frequency cap for the same reason it sits here: both are
+ * capability-flagged Google settings, and this file's test count keeps the per-test budget (#5980).
+ */
+describe('ImplementationTabComponent google demand gen channels', () => {
+  let fixture: ComponentFixture<ImplementationTabComponent>;
+  const query = (id: string) => fixture.nativeElement.querySelector(`[data-testid="${id}"]`);
+
+  beforeEach(async () => {
+    await configureGoogleTab();
+    fixture = TestBed.createComponent(tabComponentUnderTest());
+    fixture.detectChanges();
+    await fixture.whenStable();
+  });
+
+  it('offers, sends, holds and restores the Demand Gen channels (#7591)', () => {
+    const c = seedChannel(fixture, { includeDemandGen: true });
+    // Offered only on an explicit yes.
+    expect(c['googleDemandGenChannelsAvailable']()).toBe(false);
+    fixture.componentRef.setInput('googleDemandGenChannelsEnabled', true);
+    fixture.detectChanges();
+    expect(query('implementation-google-demand-gen-channels-section')).not.toBeNull();
+    c['onGoogleDemandGenChannelsChange'](['YOUTUBE_SHORTS', 'DISCOVER']);
+    expect(c['googleTargetingPayload']()).toMatchObject({ googleDemandGenChannels: ['YOUTUBE_SHORTS', 'DISCOVER'] });
+
+    // In-stream alone beside the image ad is refused with the rule's reason. (This seed's ad group has no audience, which
+    // holds Create first, so the reason is read from the error the block uses.)
+    c['onGoogleDemandGenChannelsChange'](['YOUTUBE_IN_STREAM']);
+    expect(c['googleDemandGenChannelsError']()).toContain('Image ads cannot serve on YouTube in-stream');
+
+    // Turned off while a choice is held: nothing sent, the notice holds Create, and serving on all channels frees it.
+    fixture.componentRef.setInput('googleDemandGenChannelsEnabled', false);
+    fixture.detectChanges();
+    expect(c['googleTargetingPayload']()).not.toHaveProperty('googleDemandGenChannels');
+    expect(query('implementation-google-demand-gen-channels-held')?.textContent).toContain('not available on this deployment');
+    c['onGoogleDemandGenChannelsChange'](null);
+    expect(c['googleDemandGenChannelsHeldWarning']()).toBe('');
+
+    // A draft's list comes back, unknown channels dropped.
+    fixture.componentRef.setInput('googleDemandGenChannelsEnabled', true);
+    fixture.componentRef.setInput('draft', { ...GOOGLE_BASE_DRAFT, googleDemandGenChannels: ['GMAIL', 'MAPS'] });
+    c['applyDraft']();
+    expect(c['googleDemandGenChannels']()).toEqual(['GMAIL']);
+  });
+});

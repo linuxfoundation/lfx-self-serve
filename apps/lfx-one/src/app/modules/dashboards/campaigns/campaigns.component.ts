@@ -1330,6 +1330,8 @@ export class CampaignsComponent {
   protected readonly briefCampaignsGoogleGeoTargetTypeEnabled = signal<boolean | null>(null);
   /** `CampaignListResult.googleCountdownEnabled` (#7529): whether a Google Search create may add a countdown-to-the-event headline. */
   protected readonly briefCampaignsGoogleCountdownEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.googleDemandGenChannelsEnabled` (#7591): whether a Google Demand Gen create may choose its channels. */
+  protected readonly briefCampaignsGoogleDemandGenChannelsEnabled = signal<boolean | null>(null);
   /** `CampaignListResult.googleFrequencyCapEnabled` (#7531): whether a Google Display create may carry a frequency cap. */
   protected readonly briefCampaignsGoogleFrequencyCapEnabled = signal<boolean | null>(null);
   /** `CampaignListResult.googleTrackingEnabled` (#7571): whether a Google create may carry Advanced tracking. */
@@ -4106,6 +4108,7 @@ export class CampaignsComponent {
         this.briefCampaignsGoogleGeoTargetTypeEnabled.set(null);
         this.briefCampaignsGoogleCountdownEnabled.set(null);
         this.briefCampaignsGoogleFrequencyCapEnabled.set(null);
+        this.briefCampaignsGoogleDemandGenChannelsEnabled.set(null);
         this.briefCampaignsGoogleTrackingEnabled.set(null);
         this.briefCampaignsGoogleTotalBudgetEnabled.set(null);
         this.briefCampaignsRedditDemographicsEnabled.set(null);
@@ -7503,6 +7506,7 @@ export class CampaignsComponent {
           this.briefCampaignsGoogleGeoTargetTypeEnabled.set(result.googleGeoTargetTypeEnabled ?? null);
           this.briefCampaignsGoogleCountdownEnabled.set(result.googleCountdownEnabled ?? null);
           this.briefCampaignsGoogleFrequencyCapEnabled.set(result.googleFrequencyCapEnabled ?? null);
+          this.briefCampaignsGoogleDemandGenChannelsEnabled.set(result.googleDemandGenChannelsEnabled ?? null);
           this.briefCampaignsGoogleTrackingEnabled.set(result.googleTrackingEnabled ?? null);
           this.briefCampaignsGoogleTotalBudgetEnabled.set(result.googleTotalBudgetEnabled ?? null);
           this.briefCampaignsRedditDemographicsEnabled.set(result.redditDemographicsEnabled ?? null);
@@ -7616,6 +7620,7 @@ export class CampaignsComponent {
           this.briefCampaignsGoogleGeoTargetTypeEnabled.set(null);
           this.briefCampaignsGoogleCountdownEnabled.set(null);
           this.briefCampaignsGoogleFrequencyCapEnabled.set(null);
+          this.briefCampaignsGoogleDemandGenChannelsEnabled.set(null);
           this.briefCampaignsGoogleTrackingEnabled.set(null);
           this.briefCampaignsGoogleTotalBudgetEnabled.set(null);
           this.briefCampaignsRedditDemographicsEnabled.set(null);
@@ -7774,6 +7779,7 @@ export class CampaignsComponent {
       this.briefCampaignsGoogleGeoTargetTypeEnabled.set(null);
       this.briefCampaignsGoogleCountdownEnabled.set(null);
       this.briefCampaignsGoogleFrequencyCapEnabled.set(null);
+      this.briefCampaignsGoogleDemandGenChannelsEnabled.set(null);
       this.briefCampaignsGoogleTrackingEnabled.set(null);
       this.briefCampaignsGoogleTotalBudgetEnabled.set(null);
       this.briefCampaignsRedditDemographicsEnabled.set(null);
@@ -7902,6 +7908,7 @@ export class CampaignsComponent {
             this.briefCampaignsGoogleGeoTargetTypeEnabled.set(result.googleGeoTargetTypeEnabled ?? null);
             this.briefCampaignsGoogleCountdownEnabled.set(result.googleCountdownEnabled ?? null);
             this.briefCampaignsGoogleFrequencyCapEnabled.set(result.googleFrequencyCapEnabled ?? null);
+            this.briefCampaignsGoogleDemandGenChannelsEnabled.set(result.googleDemandGenChannelsEnabled ?? null);
             this.briefCampaignsGoogleTrackingEnabled.set(result.googleTrackingEnabled ?? null);
             this.briefCampaignsGoogleTotalBudgetEnabled.set(result.googleTotalBudgetEnabled ?? null);
             this.briefCampaignsRedditDemographicsEnabled.set(result.redditDemographicsEnabled ?? null);
@@ -8013,6 +8020,7 @@ export class CampaignsComponent {
             this.briefCampaignsGoogleGeoTargetTypeEnabled.set(null);
             this.briefCampaignsGoogleCountdownEnabled.set(null);
             this.briefCampaignsGoogleFrequencyCapEnabled.set(null);
+            this.briefCampaignsGoogleDemandGenChannelsEnabled.set(null);
             this.briefCampaignsGoogleTrackingEnabled.set(null);
             this.briefCampaignsGoogleTotalBudgetEnabled.set(null);
             this.briefCampaignsRedditDemographicsEnabled.set(null);
