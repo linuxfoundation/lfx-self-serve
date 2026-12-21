@@ -47,7 +47,7 @@ tags:
     utm,
     targeting,
   ]
-last_updated: '2026-12-19'
+last_updated: '2026-12-21'
 intercom_collection: Dashboards
 ---
 
@@ -163,6 +163,16 @@ Once this option is turned on for your deployment, a **Frequency cap** box appea
 - The cap counts impressions of all the campaign's ads to the same person, across every Display ad group.
 - If you switch to another campaign type, the box disappears and the cap is not sent, as with optimized targeting. It is kept, so switching back to Display restores it. Demand Gen does not offer a cap yet.
 - If a saved draft holds a cap that cannot be sent, for example because the option has been turned off, a notice says so and **Create Campaign** waits. Select **Remove the frequency cap** to create the campaign without one.
+
+## Advanced tracking
+
+Once this option is turned on for your deployment, an **Advanced tracking** box appears in the Google section, on every campaign type. All three fields are optional, and leaving them empty changes nothing.
+
+- **Tracking template**: where Google sends each click before the landing page. It must start with `{lpurl}` or `https://` and contain `{lpurl}`, which Google replaces with the landing page URL, for example `{lpurl}?source={_src}`.
+- **Final URL suffix**: `key=value` pairs joined by `&` that Google adds to the landing page URL, for example `ref=lfx`.
+- **Custom parameters**: one `name=value` per line, up to 8. Use one in the template as `{_name}`. A name is 1 to 16 letters or digits; a value is up to 250 characters with no spaces, `&`, `=`, `?` or `#`. `utmcampaign` can't be used as a name.
+- LFX still adds `utm_source`, `utm_medium`, `utm_campaign`, `utm_term` and `utm_content` to every link, so the template and suffix can't set any of them. The box says what to fix, and **Create Campaign** waits until it is fixed.
+- If a saved draft holds tracking that cannot be sent, for example because the option has been turned off, a notice says so and **Create Campaign** waits. Select **Clear advanced tracking** to create the campaign without it.
 
 ## Display ad copy Google refuses
 
