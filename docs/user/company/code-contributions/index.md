@@ -3,7 +3,22 @@ title: Code Contributions
 description: How to read the Code Contributions page for the selected company — its repositories and commits, what All code contributions, All commits and Only main branch commits count, how to filter it, how the time range carries to People, and what a company family roll-up shows.
 audience: [all]
 product_area: Company
-tags: [company, org, org-lens, code-contributions, contributions, commits, repositories, time-range, team-members, company-scope, roll-up, company-family, non-member]
+tags:
+  [
+    company,
+    org,
+    org-lens,
+    code-contributions,
+    contributions,
+    commits,
+    repositories,
+    time-range,
+    team-members,
+    company-scope,
+    roll-up,
+    company-family,
+    non-member,
+  ]
 last_updated: 2026-12-21
 intercom_collection: Company
 ---

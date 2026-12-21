@@ -42,12 +42,12 @@ A non-member company page lives at `/company/<company id>`, where the company id
 
 ## What do the messages on a non-member company address mean?
 
-| Message                                                        | What it means                                                                                                               |
-| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Message                                                        | What it means                                                                                                                                 |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | **No company at this address**                                 | The address opens no non-member company you can see: it is unknown, it is not a company id, or non-member companies are not available to you. |
-| **No activity in the last 2 years — last active** _month year_ | The company has had no counted activity in the last 2 years, so it shows no figures.                                        |
-| **Not enough activity to show — last active** _month year_     | The company has some recent activity, but too little to show its figures to you.                                            |
-| **Access could not be verified**                               | Whether you can see non-member companies could not be checked right now. Select **Retry**.                                   |
+| **No activity in the last 2 years — last active** _month year_ | The company has had no counted activity in the last 2 years, so it shows no figures.                                                          |
+| **Not enough activity to show — last active** _month year_     | The company has some recent activity, but too little to show its figures to you.                                                              |
+| **Access could not be verified**                               | Whether you can see non-member companies could not be checked right now. Select **Retry**.                                                    |
 
 On a company with one of the two activity messages, the sidebar lists no pages: the message is all the page shows.
 
