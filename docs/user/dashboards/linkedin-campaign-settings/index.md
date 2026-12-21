@@ -119,7 +119,7 @@ Where your deployment supports it, **Ad rotation** below the delivery options ch
 - **Show the best performers more (default)**: LinkedIn shows the ads it expects to do best more often. This is how every LinkedIn campaign was created before.
 - **Rotate evenly**: LinkedIn rotates the ads as evenly as it can. Use it to compare ads fairly, for example while testing new copy.
 
-The choice is saved with your draft. If you chose **Rotate evenly** and the campaign settings are still loading, **Create** waits until they load, so the campaign never goes out favouring the best performers instead. Where your deployment doesn't support it, **Create** stays disabled with "the even creative rotation is not available right now"; choose **Show the best performers more** to continue. A campaign that reuses an existing LinkedIn campaign keeps that campaign's own rotation.
+The choice is saved with your draft. If you chose **Rotate evenly** and the campaign settings are still loading, **Create** waits until they load, so the campaign never goes out favoring the best performers instead. Where your deployment doesn't support it, **Create** stays disabled with "the even creative rotation is not available right now"; choose **Show the best performers more** to continue. A campaign that reuses an existing LinkedIn campaign keeps that campaign's own rotation.
 
 ## Locations
 

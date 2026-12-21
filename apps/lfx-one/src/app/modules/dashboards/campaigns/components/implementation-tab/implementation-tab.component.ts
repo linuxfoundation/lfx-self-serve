@@ -696,6 +696,10 @@ import {
   linkedInEngagementChosen,
   linkedInEngagementOffered,
   linkedInObjectiveManualBidRefusal,
+  linkedInCreativeSelectionChoice,
+  linkedInCreativeSelectionCreateRefusal,
+  linkedInCreativeSelectionForCreate,
+  linkedInCreativeSelectionShown,
   linkedInLocationFacetChoice,
   linkedInLocationFacetCreateRefusal,
   linkedInLocationFacetForCreate,
@@ -1009,12 +1013,6 @@ import {
   googleFrequencyCapHeldMessage,
   googleFrequencyCapInputError,
 } from '@lfx-one/shared/utils/campaign-google-frequency-cap.utils';
-import {
-  linkedInCreativeSelectionChoice,
-  linkedInCreativeSelectionCreateRefusal,
-  linkedInCreativeSelectionForCreate,
-  linkedInCreativeSelectionShown,
-} from '@lfx-one/shared/utils/campaign-linkedin-creative-rotation.utils';
 import {
   googleBudgetForPeriod,
   googleChannelTakesTotalBudget,

@@ -233,6 +233,7 @@ export * from './campaign-linkedin-conversion-performance.utils';
 export * from './campaign-linkedin-engagement.utils';
 export * from './campaign-linkedin-engagement-metrics.utils';
 export * from './campaign-linkedin-location-facet.utils';
+export * from './campaign-linkedin-creative-rotation.utils';
 export * from './campaign-linkedin-carousel.utils';
 export * from './campaign-linkedin-carousel-form.utils';
 export * from './campaign-linkedin-boost.utils';
