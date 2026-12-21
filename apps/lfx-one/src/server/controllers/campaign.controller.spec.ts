@@ -6975,6 +6975,32 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(refusalFrom()).toMatchObject({ field: 'displayOptimizedTargeting', message: expect.stringContaining('only on Display campaigns') });
     });
 
+    it('sends a total budget as googleAdsConfig.lifetimeBudget, and refuses it on Display, without an end date, or while the flag is off (#7574)', async () => {
+      const flight = { startDate: '2027-01-01', endDate: '2027-01-31' };
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000007574', error: null });
+      await controller.createCampaign(buildReq(googleBody({ googleLifetimeBudget: true, ...flight }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+      const config = (createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>)['googleAdsConfig'];
+      expect(config['lifetimeBudget']).toBe(true);
+
+      await controller.createCampaign(
+        buildReq(googleBody({ campaignTypes: ['display'], googleLifetimeBudget: true, ...flight }), { project: 'tlf', brief_id: 'b-1' }),
+        res,
+        next
+      );
+      expect(refusalFrom()).toMatchObject({ field: 'googleLifetimeBudget', message: expect.stringContaining('not on Display campaigns') });
+
+      vi.mocked(next).mockClear();
+      await controller.createCampaign(buildReq(googleBody({ googleLifetimeBudget: true, endDate: '' }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+      expect(refusalFrom()).toMatchObject({ field: 'googleLifetimeBudget', message: expect.stringContaining('needs a start date and an end date') });
+
+      vi.mocked(next).mockClear();
+      createCampaigns.mockClear();
+      isServerFeatureEnabled.mockImplementation((flag) => flag !== ServerFeatureFlag.CampaignServiceGoogleTotalBudget);
+      await controller.createCampaign(buildReq(googleBody({ googleLifetimeBudget: true, ...flight }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({ field: 'googleLifetimeBudget', message: expect.stringContaining('not enabled on this deployment') });
+    });
+
     it('sends the Display frequency cap as googleAdsConfig.frequencyCap, and refuses it off Display or while the flag is off (#7531)', async () => {
       const googleFrequencyCap = { impressions: 4, timeUnit: 'week' };
       createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000007531', error: null });

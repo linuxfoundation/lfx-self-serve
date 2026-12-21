@@ -115,6 +115,7 @@ import { googleDemandGenAdGroupsRefusal, googleDemandGenAdsRefusal } from '@lfx-
 import { googleDisplayAdGroupsRefusal } from '@lfx-one/shared/utils/campaign-google-display-ad-groups.utils';
 import { googleChannelSettingsFields, googleChannelSettingsRefusal } from '@lfx-one/shared/utils/campaign-google-channel-settings.utils';
 import { googleFrequencyCapField, googleFrequencyCapRefusal } from '@lfx-one/shared/utils/campaign-google-frequency-cap.utils';
+import { googleTotalBudgetField, googleTotalBudgetRefusal } from '@lfx-one/shared/utils/campaign-google-total-budget.utils';
 import {
   googleDisplayAudiencesCarried,
   googleDisplayAudiencesRefusal,
@@ -605,6 +606,7 @@ import {
   canSetGoogleGeoTargetType,
   canSetGoogleCountdown,
   canSetGoogleFrequencyCap,
+  canSetGoogleTotalBudget,
   canSetMetaAudienceTargeting,
   canSetMetaCallToAction,
   canSetMetaConversionEvent,
@@ -2059,6 +2061,23 @@ export class CampaignController {
         const frequencyCapRefused = googleFrequencyCapRefusal(body?.googleFrequencyCap, canSetGoogleFrequencyCap(), googleChannel);
         if (frequencyCapRefused !== null) {
           next(ServiceValidationError.forField('googleFrequencyCap', frequencyCapRefused, { operation: 'campaign_create', service: 'campaign_controller' }));
+          return;
+        }
+      }
+
+      // The total budget (#7574), on the same terms: refused, never dropped, while this deployment cannot send it
+      // (dropping it would spend the total every day), and a channel or flight campaign-service would refuse named
+      // first. The rules are table rows in `campaign-google-total-budget.utils.spec.ts`.
+      if (googleImplied) {
+        const totalBudgetRefused = googleTotalBudgetRefusal(
+          body?.googleLifetimeBudget,
+          canSetGoogleTotalBudget(),
+          googleChannel,
+          body?.startDate,
+          body?.endDate
+        );
+        if (totalBudgetRefused !== null) {
+          next(ServiceValidationError.forField('googleLifetimeBudget', totalBudgetRefused, { operation: 'campaign_create', service: 'campaign_controller' }));
           return;
         }
       }
@@ -9966,6 +9985,8 @@ export class CampaignController {
         ...googleChannelSettingsFields(selectedChannels[0], body),
         // The Display frequency cap (#7531): only on Display; `createCampaign` names every refusal first.
         ...googleFrequencyCapField(selectedChannels[0], body?.googleFrequencyCap),
+        // The total budget (#7574): only on a channel that takes one; `createCampaign` names every refusal first.
+        ...googleTotalBudgetField(selectedChannels[0], body?.googleLifetimeBudget),
       };
     }
 
@@ -10037,6 +10058,8 @@ export class CampaignController {
       // The convention campaign name (#6508), as on every other channel above.
       ...this.googleCampaignName(body, 'search'),
       ...this.googleFlightWindow(body),
+      // The total budget (#7574), as on every other channel above.
+      ...googleTotalBudgetField('search', body?.googleLifetimeBudget),
       ...this.googleBidding(body),
       headlines: body.headlines ?? [],
       descriptions: body.descriptions ?? [],

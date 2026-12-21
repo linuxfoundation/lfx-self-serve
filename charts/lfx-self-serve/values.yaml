@@ -750,6 +750,18 @@ environment:
   LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_FREQUENCY_CAP:
     value:
 
+  # Google campaign total budget (G16, #7574, linuxfoundation/lfx-v2-campaign-service#956): offers "Spend this as a
+  # total for the whole flight" under the Google budget on a Search, Performance Max or Demand Gen create, sent as
+  # `googleAdsConfig.lifetimeBudget`.
+  #
+  # A CAPABILITY flag, like GOOGLE_FREQUENCY_CAP: REQUIRES a campaign-service release with #956 DEPLOYED with
+  # GOOGLE_ADS_TOTAL_BUDGET_ENABLED on (otherwise it refuses the field) and the create pipeline on. Off (the default),
+  # the tab offers no total budget and the create route refuses `googleLifetimeBudget` with a 400, never dropping it.
+  # A field only, so turning it back off strands nothing. Order: deploy that campaign-service release with its flag on,
+  # THEN set this. Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TOTAL_BUDGET:
+    value:
+
   # Offers an image UPLOAD in the Reddit section of the create flow (decision D3): the operator
   # picks a PNG/JPEG (up to 10 MB), it is stored by campaign-service against the brief, and the
   # create sends its id as `redditConfig.imageAssetId` instead of a pasted `imageUrl`. The pasted

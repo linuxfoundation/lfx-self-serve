@@ -786,6 +786,16 @@ export function canSetGoogleCountdown(): boolean {
 }
 
 /**
+ * Whether a Google create may carry `googleLifetimeBudget` (#7574). Needs the campaign-service create path AND
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TOTAL_BUDGET`, which says the deployed campaign-service includes
+ * linuxfoundation/lfx-v2-campaign-service#956 with `GOOGLE_ADS_TOTAL_BUDGET_ENABLED` on: otherwise it refuses the
+ * field, and the legacy creator ignores it.
+ */
+export function canSetGoogleTotalBudget(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleTotalBudget);
+}
+
+/**
  * Whether a Google Display create may carry `googleFrequencyCap` (#7531). Needs the campaign-service create path AND
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_FREQUENCY_CAP`, which says the deployed campaign-service includes
  * linuxfoundation/lfx-v2-campaign-service#920 with `GOOGLE_ADS_FREQUENCY_CAP_ENABLED` on: otherwise it refuses the
@@ -1859,6 +1869,7 @@ export class CampaignServiceClient {
         googleGeoTargetTypeEnabled: canSetGoogleGeoTargetType(),
         googleCountdownEnabled: canSetGoogleCountdown(),
         googleFrequencyCapEnabled: canSetGoogleFrequencyCap(),
+        googleTotalBudgetEnabled: canSetGoogleTotalBudget(),
         redditTargetingResolutionEnabled: canResolveRedditTargeting(),
         redditPlacementsEnabled: canSetRedditPlacements(),
         redditBudgetTypeEnabled: canSetRedditBudgetType(),
@@ -2004,6 +2015,7 @@ export class CampaignServiceClient {
       googleGeoTargetTypeEnabled: canSetGoogleGeoTargetType(),
       googleCountdownEnabled: canSetGoogleCountdown(),
       googleFrequencyCapEnabled: canSetGoogleFrequencyCap(),
+      googleTotalBudgetEnabled: canSetGoogleTotalBudget(),
       redditTargetingResolutionEnabled: canResolveRedditTargeting(),
       redditPlacementsEnabled: canSetRedditPlacements(),
       redditBudgetTypeEnabled: canSetRedditBudgetType(),

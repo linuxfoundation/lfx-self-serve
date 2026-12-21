@@ -1002,6 +1002,11 @@ import {
   googleFrequencyCapHeldMessage,
   googleFrequencyCapInputError,
 } from '@lfx-one/shared/utils/campaign-google-frequency-cap.utils';
+import {
+  googleChannelTakesTotalBudget,
+  googleTotalBudgetFlightError,
+  googleTotalBudgetHeldMessage,
+} from '@lfx-one/shared/utils/campaign-google-total-budget.utils';
 import { googleDisplayCopyPolicyProblem } from '@lfx-one/shared/utils/campaign-google-display-copy-policy.utils';
 
 import { CampaignAbandonControlComponent } from '../campaign-abandon-control/campaign-abandon-control.component';
@@ -2050,6 +2055,13 @@ export class ImplementationTabComponent implements OnInit {
    * road with a Google channel selected). A picked id is sent exactly as a typed one is.
    */
   protected readonly googleGeoSearchAvailable = computed<boolean>(() => this.googleGeoSearchEnabled() === true && this.googlePostalGeoAvailable());
+
+  /**
+   * Whether this deployment sends a Google total budget (`CampaignListResult.googleTotalBudgetEnabled`, behind
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TOTAL_BUDGET`, #7574). `null` (unanswered) and `false` offer no choice and send
+   * none, because the create route refuses the field while the flag is off.
+   */
+  public readonly googleTotalBudgetEnabled = input<boolean | null>(null);
 
   /**
    * Whether this deployment sends Google's location targeting mode (`CampaignListResult.googleGeoTargetTypeEnabled`,
@@ -4051,6 +4063,29 @@ export class ImplementationTabComponent implements OnInit {
    * Google is not selected. Set by every brief seed, so a brief switch never shows the previous brief's figure.
    */
   protected readonly googleBriefTotalBudget = signal<number | null>(null);
+  /**
+   * Whether the Google budget is a total for the flight rather than a daily amount (#7574). Offered and sent only on a
+   * single Search, Performance Max or Demand Gen type with the capability's explicit yes. A total chosen while it cannot
+   * be sent holds Create (`googleTotalBudgetHeldWarning`), since sending the amount as a daily budget would spend it
+   * every day.
+   */
+  protected readonly googleLifetimeBudget = signal(false);
+  protected readonly googleTotalBudgetAvailable = computed(() => {
+    void this.campaignFormRevision();
+    return this.googleTotalBudgetEnabled() === true && googleChannelTakesTotalBudget(this.googleBiddingChannel());
+  });
+  /** Whether a total budget is chosen and will be sent, so the budget field reads as a total. */
+  protected readonly googleTotalBudgetInEffect = computed(() => this.googleLifetimeBudget() && this.googleTotalBudgetAvailable());
+  /** Why a chosen total budget cannot be sent, or `''`. */
+  protected readonly googleTotalBudgetHeldWarning = computed(
+    () => googleTotalBudgetHeldMessage(this.googleLifetimeBudget(), this.googleTotalBudgetEnabled(), this.googleTotalBudgetAvailable()) ?? ''
+  );
+  /** Why the flight on screen cannot carry the chosen total budget, or `null`; only while it will be sent. */
+  protected readonly googleTotalBudgetError = computed(() => {
+    if (!this.googleTotalBudgetInEffect()) return null;
+    const { start, end } = this.googleBudgetInputs();
+    return googleTotalBudgetFlightError(this.googleBiddingChannel(), start, end);
+  });
   /**
    * The loaded brief's total budget for the budget across channels (#6869). Not `googleBriefTotalBudget`, which is
    * null whenever the Google daily budget was not seeded from it, so a brief without Google would show no total.
@@ -6110,6 +6145,9 @@ export class ImplementationTabComponent implements OnInit {
     if (googleSelected && this.googleGeoTargetsOverCap()) return 'Google Ads: too many locations are targeted. Remove some.';
     // An end date before the start, which Google refuses (#4848); the message is under End Date.
     if (googleSelected && this.googleFlightError() !== null) return 'Google Ads: the end date is before the start date.';
+    // A total budget the request cannot carry, or one the flight cannot hold (#7574).
+    if (googleSelected && this.googleTotalBudgetHeldWarning() !== '') return 'Google Ads: resolve the total budget notice.';
+    if (googleSelected && this.googleTotalBudgetError() !== null) return 'Google Ads: fix the flight for the total budget.';
     // Search with no keyword, which creates a campaign that can never serve (#4848).
     if (googleSelected && this.googleSearchKeywordsError() !== null) return 'Google Ads: add at least one Search keyword.';
     // An ad schedule or device adjustment the BFF would refuse; the message is under the panel.
@@ -6480,7 +6518,9 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleBudgetOverPlan: Signal<boolean> = computed(() => {
     const flight = this.googleBudgetFlight();
     const planned = this.googleBriefTotalBudget();
-    return flight !== null && planned !== null && flight.total > planned;
+    // A total budget (#7574) is the flight's spend itself.
+    const spend = this.googleTotalBudgetInEffect() ? Number(this.googleBudgetInputs().daily) : (flight?.total ?? null);
+    return spend !== null && planned !== null && spend > planned;
   });
   /**
    * Whether the Google daily budget is missing or below the control's minimum of 1. Shown under the
@@ -9338,6 +9378,11 @@ export class ImplementationTabComponent implements OnInit {
 
   protected removeGoogleLanguage(index: number): void {
     this.googleLanguages.update((codes) => codes.filter((_, i) => i !== index));
+    this.emitDraft();
+  }
+
+  protected onGoogleLifetimeBudgetChange(on: boolean): void {
+    this.googleLifetimeBudget.set(on);
     this.emitDraft();
   }
 
@@ -12794,6 +12839,7 @@ export class ImplementationTabComponent implements OnInit {
     if (draft.googleHeadlinePins !== undefined) this.googleHeadlinePins.set([...draft.googleHeadlinePins]);
     if (draft.googleDescriptionPins !== undefined) this.googleDescriptionPins.set([...draft.googleDescriptionPins]);
     if (draft.googleKeywordBids !== undefined) this.googleKeywordBids.set({ ...draft.googleKeywordBids });
+    if (draft.googleLifetimeBudget !== undefined) this.googleLifetimeBudget.set(draft.googleLifetimeBudget === true);
     if (draft.googleSearchPartners !== undefined) this.googleSearchPartners.set(draft.googleSearchPartners === true);
     if (draft.googleDisplayOptimizedTargeting !== undefined) this.googleDisplayOptimizedTargeting.set(draft.googleDisplayOptimizedTargeting === true);
     // A stored draft is not trusted to hold a cap: anything not a cap's shape is none; a half-typed one is kept with its error (#7531).
@@ -13548,6 +13594,7 @@ export class ImplementationTabComponent implements OnInit {
       googleDescriptionPins: [...this.googleDescriptionPins()],
       googleKeywordBids: { ...this.googleKeywordBids() },
       googleSearchPartners: this.googleSearchPartners(),
+      googleLifetimeBudget: this.googleLifetimeBudget(),
       googleDisplayOptimizedTargeting: this.googleDisplayOptimizedTargeting(),
       googleFrequencyCap: this.googleFrequencyCap(),
       googlePerformanceMaxFinalUrlExpansion: this.googlePerformanceMaxFinalUrlExpansion(),
@@ -14276,6 +14323,7 @@ export class ImplementationTabComponent implements OnInit {
     this.googleSearchPath2.set('');
     this.googleAdditionalSearchAds.set([]);
     this.googleSearchPartners.set(false);
+    this.googleLifetimeBudget.set(false);
     this.googleDisplayOptimizedTargeting.set(false);
     this.googleFrequencyCap.set(null);
     this.googlePerformanceMaxFinalUrlExpansion.set(false);
@@ -14694,7 +14742,7 @@ export class ImplementationTabComponent implements OnInit {
         // so the row adds up what is sent rather than the entered total.
         const split = this.googleChannelSplit();
         const sent = split !== null && split.error === null ? Math.round(split.shares.reduce((sum, share) => sum + share.budgetUsd, 0) * 100) / 100 : daily;
-        channels.push({ platform: 'google-ads', amount: sent, period: 'daily' });
+        channels.push({ platform: 'google-ads', amount: sent, period: this.googleTotalBudgetInEffect() ? 'lifetime' : 'daily' });
       }
       if (this.showLinkedInSection()) {
         channels.push({ platform: 'linkedin-ads', amount: this.linkedInBudgetUsd(), period: this.linkedInLifetimeBudget() ? 'lifetime' : 'daily' });
@@ -16953,6 +17001,8 @@ export class ImplementationTabComponent implements OnInit {
    */
   private googleTargetingPayload(): Partial<CampaignCreateRequest> {
     const payload: Partial<CampaignCreateRequest> = {};
+    // The total budget (#7574), only while it can be sent; the BFF sends it as `googleAdsConfig.lifetimeBudget`.
+    if (this.googleTotalBudgetInEffect()) payload.googleLifetimeBudget = true;
     const schedules = this.googleAdSchedules();
     if (this.googleAdSchedulesAvailable() && schedules.length > 0) payload.adSchedules = schedules.map((s) => ({ ...s }));
     const devices = this.googleDeviceBidModifiersSent();
