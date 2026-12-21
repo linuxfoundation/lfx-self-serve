@@ -4755,7 +4755,10 @@ export type MetaAdOptions = Partial<Record<MetaAdOptionKey, string>>;
 export interface MetaAdOptionField {
   key: MetaAdOptionKey;
   label: string;
-  /** Every value campaign-service accepts, upper case; the first is its default unless `notSetLabel` names it. */
+  /**
+   * Every value the create route accepts, upper case; the first is campaign-service's default unless `notSetLabel` names
+   * it. Sent as is, except the attribution setting, which the route sends as its windows object (`metaAdOptionsToSend`).
+   */
   values: readonly string[];
   /** The objectives it applies to, or `null` for every objective. */
   objectives: readonly MetaObjective[] | null;

@@ -16,8 +16,9 @@ import type {
 
 /**
  * The Meta call to action, conversion event and optimization goal (#5934), and the attribution setting (#7590):
- * `metaConfig.callToAction`, `conversionEvent`, `optimizationGoal` and `attributionSetting`. One set of rules for the Implement tab (which holds Create on
- * a refusal) and the create route (which answers it with a 400), mirroring campaign-service v1.0.38.
+ * `metaConfig.callToAction`, `conversionEvent`, `optimizationGoal` and `attributionSetting`. One set of rules for the
+ * Implement tab (which holds Create on a refusal) and the create route (which answers it with a 400), mirroring
+ * campaign-service v1.0.38 (the attribution setting: lfx-v2-campaign-service#964).
  */
 
 /** Whether `field` applies to a Meta create with this objective; matched ignoring case; an absent or blank objective is `traffic`, as upstream. */
