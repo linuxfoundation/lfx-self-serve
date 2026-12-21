@@ -14,6 +14,7 @@ import type {
 } from '../interfaces/campaign.interface';
 import { LINKEDIN_AD_FORMAT_CHOICES } from '../constants/campaign.constants';
 import { linkedInCarouselCardsFromStored } from './campaign-linkedin-carousel-form.utils';
+import { linkedInCreativeSelectionChoice } from './campaign-linkedin-creative-rotation.utils';
 import { linkedInDeliveryOptionsDraftFromStored } from './campaign-linkedin-delivery-options-form.utils';
 import { linkedInDocumentDraftFromStored } from './campaign-linkedin-document-form.utils';
 import { linkedInLocationFacetChoice } from './campaign-linkedin-location-facet.utils';
@@ -71,6 +72,7 @@ export function linkedInDraftFields(
   | 'linkedInObjectiveDraft'
   | 'linkedInDeliveryOptions'
   | 'linkedInLocationFacet'
+  | 'linkedInCreativeSelection'
 > {
   return {
     linkedInBudgetUsd: state.budgetUsd,
@@ -93,6 +95,7 @@ export function linkedInDraftFields(
     linkedInObjectiveDraft: { ...state.objectiveDraft, conversions: [...state.objectiveDraft.conversions] },
     linkedInDeliveryOptions: { ...state.deliveryOptions },
     linkedInLocationFacet: state.locationFacet,
+    linkedInCreativeSelection: state.creativeSelection,
   };
 }
 
@@ -153,6 +156,9 @@ export function linkedInDraftRestore(draft: LinkedInDraftSnapshot): LinkedInDraf
   // The location facet (campaign-service#837): present-only, so an older draft keeps the default; anything but
   // permanent location only restores as the default.
   if (draft.linkedInLocationFacet !== undefined) restore.locationFacet = linkedInLocationFacetChoice(draft.linkedInLocationFacet);
+  // The creative rotation (campaign-service#963): present-only, so an older draft keeps LinkedIn's default; anything
+  // but a rotation campaign-service accepts restores as the default.
+  if (draft.linkedInCreativeSelection !== undefined) restore.creativeSelection = linkedInCreativeSelectionChoice(draft.linkedInCreativeSelection);
   if (draft.linkedInImageUploadPendingName) {
     restore.pendingUpload = { name: draft.linkedInImageUploadPendingName, briefId: draft.linkedInImageUploadPendingBriefId ?? '' };
   }

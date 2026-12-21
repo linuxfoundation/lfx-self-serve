@@ -61,10 +61,10 @@
             <th scope="col">
               <div class="flex items-center gap-2">
                 <span>{{ copy.enforceColumn }}</span>
-                @for (version of [switchVersion()]; track version) {
+                @for (key of [headerSwitchKey()]; track key) {
                   <lfx-toggle
                     [checked]="enforceAll().allEnforced"
-                    [disabled]="!canEnforce() || busy() || enforceAll().disabled"
+                    [disabled]="!canEnforce() || locked() || enforceAll().disabled"
                     [ariaLabel]="copy.enforceAllLabel"
                     (checkedChange)="onToggleAll($event)"
                     dataTest="project-github-repos-enforce-all" />
@@ -103,7 +103,7 @@
               <div class="flex items-center gap-2">
                 <lfx-toggle
                   [checked]="row.enforced"
-                  [disabled]="!canEnforce() || busy() || row.rowState === 'locked' || (row.rowState === 'unreachable' && !row.enforced)"
+                  [disabled]="!canEnforce() || locked() || row.rowState === 'locked' || (row.rowState === 'unreachable' && !row.enforced)"
                   [ariaLabel]="row.switchLabel"
                   (checkedChange)="onToggle(row, $event)"
                   [dataTest]="'project-github-repo-enforce-' + row.name" />
@@ -134,7 +134,7 @@
         size="small"
         severity="danger"
         [text]="true"
-        [disabled]="busy()"
+        [disabled]="locked()"
         (onClick)="disassociate()"
         data-testid="project-github-repos-disassociate" />
     </div>

@@ -5162,6 +5162,11 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       googleGeoTargetTypeEnabled: false,
       googleCountdownEnabled: false,
       googleFrequencyCapEnabled: false,
+      googleDemandGenChannelsEnabled: false,
+      googleCombinedAudiencesEnabled: false,
+      googleContentSuitabilityEnabled: false,
+      googleTrackingEnabled: false,
+      googleTotalBudgetEnabled: false,
       redditTargetingResolutionEnabled: false,
       redditPlacementsEnabled: false,
       redditBudgetTypeEnabled: false,
@@ -5204,6 +5209,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       linkedInTrafficManualBidEnabled: false,
       linkedInEngagementEnabled: false,
       linkedInLocationFacetEnabled: false,
+      linkedInCreativeRotationEnabled: false,
       linkedInScheduleUpdateEnabled: false,
       redditScheduleUpdateEnabled: false,
       googleScheduleUpdateEnabled: false,
@@ -5212,6 +5218,8 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditAdCreativeUpdateEnabled: false,
       redditKeywordAddEnabled: false,
       googleKeywordAddEnabled: false,
+      googleBidStrategyUpdateEnabled: false,
+      googleNegativeKeywordRemoveEnabled: false,
       microsoftAssetUploadEnabled: false,
       // OFF with every flag off: bidding needs the create cutover AND its own flag (#3299).
       biddingEnabled: false,
@@ -5226,6 +5234,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaCallToActionEnabled: false,
       metaConversionEventEnabled: false,
       metaOptimizationGoalEnabled: false,
+      metaAttributionSettingEnabled: false,
       metaInterestTargetingEnabled: false,
       metaBehaviorTargetingEnabled: false,
       metaLocaleTargetingEnabled: false,
@@ -5978,6 +5987,11 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     ['googleGeoTargetTypeEnabled', ServerFeatureFlag.CampaignServiceGoogleGeoTargetType],
     ['googleCountdownEnabled', ServerFeatureFlag.CampaignServiceGoogleCountdown],
     ['googleFrequencyCapEnabled', ServerFeatureFlag.CampaignServiceGoogleFrequencyCap],
+    ['googleDemandGenChannelsEnabled', ServerFeatureFlag.CampaignServiceGoogleDemandGenChannels],
+    ['googleCombinedAudiencesEnabled', ServerFeatureFlag.CampaignServiceGoogleCombinedAudiences],
+    ['googleContentSuitabilityEnabled', ServerFeatureFlag.CampaignServiceGoogleContentSuitability],
+    ['googleTrackingEnabled', ServerFeatureFlag.CampaignServiceGoogleTracking],
+    ['googleTotalBudgetEnabled', ServerFeatureFlag.CampaignServiceGoogleTotalBudget],
     ['redditPlacementsEnabled', ServerFeatureFlag.CampaignServiceRedditPlacements],
     ['redditBudgetTypeEnabled', ServerFeatureFlag.CampaignServiceRedditDailyBudget],
     ['redditDemographicsEnabled', ServerFeatureFlag.CampaignServiceRedditGenderLanguageDayparting],
@@ -6183,6 +6197,23 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     }
   });
 
+  /** LinkedIn creative rotation (campaign-service#963): the create cutover and its own flag, like the delivery options above. */
+  it.each([
+    [{ cutover: true, rotation: true }, true],
+    [{ cutover: true, rotation: false }, false],
+    [{ cutover: false, rotation: true }, false],
+  ])('reports LinkedIn creative rotation (%o) as %s', async (flags, expected) => {
+    isServerFeatureEnabled.mockImplementation((flag: unknown) =>
+      flag === ServerFeatureFlag.CampaignServiceLinkedInCreativeRotation ? flags.rotation : flags.cutover
+    );
+    proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+    try {
+      expect((await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1')).linkedInCreativeRotationEnabled).toBe(expected);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
   /** LinkedIn traffic with a manual bid (campaign-service#676): the create cutover and its own flag. */
   it.each([
     [{ cutover: true, flag: true }, true],
@@ -6316,6 +6347,11 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       googleGeoTargetTypeEnabled: false,
       googleCountdownEnabled: false,
       googleFrequencyCapEnabled: false,
+      googleDemandGenChannelsEnabled: false,
+      googleCombinedAudiencesEnabled: false,
+      googleContentSuitabilityEnabled: false,
+      googleTrackingEnabled: false,
+      googleTotalBudgetEnabled: false,
       redditTargetingResolutionEnabled: false,
       redditPlacementsEnabled: false,
       redditBudgetTypeEnabled: false,
@@ -6358,6 +6394,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       linkedInTrafficManualBidEnabled: false,
       linkedInEngagementEnabled: false,
       linkedInLocationFacetEnabled: false,
+      linkedInCreativeRotationEnabled: false,
       linkedInScheduleUpdateEnabled: false,
       redditScheduleUpdateEnabled: false,
       googleScheduleUpdateEnabled: false,
@@ -6366,6 +6403,8 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditAdCreativeUpdateEnabled: false,
       redditKeywordAddEnabled: false,
       googleKeywordAddEnabled: false,
+      googleBidStrategyUpdateEnabled: false,
+      googleNegativeKeywordRemoveEnabled: false,
       microsoftAssetUploadEnabled: false,
       // OFF with every flag off: bidding needs the create cutover AND its own flag (#3299).
       biddingEnabled: false,
@@ -6380,6 +6419,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaCallToActionEnabled: false,
       metaConversionEventEnabled: false,
       metaOptimizationGoalEnabled: false,
+      metaAttributionSettingEnabled: false,
       metaInterestTargetingEnabled: false,
       metaBehaviorTargetingEnabled: false,
       metaLocaleTargetingEnabled: false,
@@ -8836,6 +8876,28 @@ describe('CampaignServiceClient.saveBrief merge (#7313)', () => {
     });
 
     expect(result).toMatchObject({ conflict: 'merge-refused', mergeRefusal: 'moved', briefId: '' });
+  });
+});
+
+describe('CampaignServiceClient.getCampaignConversionsByAction (#7570)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('GETs the encoded per-campaign path with days as a query argument', async () => {
+    proxyRequest.mockResolvedValue({ campaign_id: 'c?1', actions: [], view_through_conversions: 0, truncated: false });
+
+    await new CampaignServiceClient().getCampaignConversionsByAction(req, 'a b', 'b/1', 'c?1', 14);
+
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/a%20b/briefs/b%2F1/campaigns/c%3F1/conversions-by-action', 'GET', {
+      days: 14,
+    });
+  });
+
+  it('refuses a request with an empty segment without calling the proxy', async () => {
+    await expect(new CampaignServiceClient().getCampaignConversionsByAction(req, 'cncf', '', 'c-1')).rejects.toBeInstanceOf(ServiceValidationError);
+
+    expect(proxyRequest).not.toHaveBeenCalled();
   });
 });
 

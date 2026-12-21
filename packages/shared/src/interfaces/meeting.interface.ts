@@ -10,6 +10,7 @@ import type {
   MEETING_FEATURE_BY_KEY,
   PUBLIC_MEETING_INCLUDE_GUEST_FACTS,
   PUBLIC_MEETING_INCLUDE_JOIN_PAGE,
+  PUBLIC_PAST_MEETING_INCLUDE_HOSTS,
 } from '../constants/meeting.constants';
 import type { PUBLIC_ANONYMOUS_LIVE_MEETING_KEYS } from '../constants/public-live-meeting.constants';
 import type { PUBLIC_ANONYMOUS_PAST_MEETING_KEYS } from '../constants/public-past-meeting.constants';
@@ -2354,6 +2355,9 @@ export type PublicAnonymousLiveMeeting = Partial<Pick<Meeting, (typeof PUBLIC_AN
 
 /** An `include` value of public meeting detail; `join_page` carries the guest facts too (#6978). */
 export type PublicMeetingInclude = typeof PUBLIC_MEETING_INCLUDE_JOIN_PAGE | typeof PUBLIC_MEETING_INCLUDE_GUEST_FACTS;
+
+/** An `include` value of public past meeting detail: `hosts` returns only the host participants (#6979). */
+export type PublicPastMeetingInclude = typeof PUBLIC_PAST_MEETING_INCLUDE_HOSTS;
 
 /**
  * Response from the public live/upcoming meeting endpoint.

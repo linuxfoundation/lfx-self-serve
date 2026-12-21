@@ -868,15 +868,21 @@ export class UserService {
    * `sort_name` with the RFC3339 UTC `start_time`, so the top rows are the most recent. We
    * request more than 5 so that when the first rows are ongoing (scheduled end still in the
    * future), we can drop them and still return up to 5 truly-past meetings in one request.
-   * Skips the participant/attendance scan since the card does not surface `user_attended`.
+   * Skips the participant/attendance scan unless `includeAttendance` comes with an email.
    *
    * Cross-service dependency: the `sort_name = start_time` contract is owned by the
    * `lfx-v2-meeting-service` indexer. If that field is ever repurposed (e.g. to alphabetical
    * meeting name), this endpoint would silently return lexicographically-ordered results
    * instead of the most-recent-first. Pin the contract via the indexer doc in that repo:
    * https://github.com/linuxfoundation/lfx-v2-meeting-service/blob/main/docs/indexer-contract.md
+   * @param options - As on {@link getUserPastMeetings}; `includeAttendance` with an `email` also sets `user_attended`
    */
-  public async getUserLatestPastMeetings(req: Request, projectUid?: string, foundationUid?: string): Promise<PastMeeting[]> {
+  public async getUserLatestPastMeetings(
+    req: Request,
+    projectUid?: string,
+    foundationUid?: string,
+    options?: { includeArtifacts?: boolean; includeAttendance?: boolean; email?: string }
+  ): Promise<PastMeeting[]> {
     logger.debug(req, 'get_user_latest_past_meetings', 'Fetching user latest past meetings via filter_grants=direct + sort=name_desc', {
       has_project_filter: !!projectUid,
       has_foundation_filter: !!foundationUid,
@@ -958,7 +964,13 @@ export class UserService {
     // Webhook-created past meetings carry a service-account created_by — join back to the live
     // v1_meeting index so the organizer chip resolves on Me-lens latest-past cards.
     const withCreatedBy = await enrichMeetingsWithCreatedBy(req, enriched, (m) => m.meeting_id);
-    return this.accessCheckService.addPastMeetingSummaryAccessToResources(req, withCreatedBy);
+    const accessed = await this.accessCheckService.addPastMeetingSummaryAccessToResources(req, withCreatedBy);
+    // Both enrichments write onto the rows in place, so they finish before the summaries copy them.
+    await Promise.all([
+      options?.includeArtifacts ? this.attachPastMeetingArtifacts(req, accessed, 'get_user_latest_past_meetings') : undefined,
+      options?.includeAttendance && options.email ? this.applyLatestPastUserAttendance(req, options.email, accessed) : undefined,
+    ]);
+    return options?.includeAttendance ? attachPastMeetingAttendanceSummaries(req, accessed) : accessed;
   }
 
   /**
@@ -1306,7 +1318,8 @@ export class UserService {
   private async fetchUserParticipantRecords(
     req: Request,
     email: string,
-    operation: string
+    operation: string,
+    occurrenceIds?: string[]
   ): Promise<{ participants: PastMeetingParticipant[]; loaded: boolean }> {
     const normalizedEmail = email.toLowerCase();
     const username = await getUsernameFromAuth(req);
@@ -1325,6 +1338,7 @@ export class UserService {
         this.microserviceProxy.proxyRequest<QueryServiceResponse<PastMeetingParticipant>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
           type: 'v1_past_meeting_participant',
           filters_or: filtersOr,
+          ...(occurrenceIds && { tags: occurrenceIds.map((id) => `meeting_and_occurrence_id:${id}`) }),
           page_size: 500,
           ...(pageToken && { page_token: pageToken }),
         }),
@@ -1457,6 +1471,13 @@ export class UserService {
         ? { ...meeting, committees: meeting.committees.map((committee) => ({ ...committee, name: names.get(committee.uid) || committee.name })) }
         : meeting
     );
+  }
+
+  /** Sets `user_attended` on a few past meetings, reading only the viewer's participant records for those occurrences. */
+  private async applyLatestPastUserAttendance(req: Request, email: string, meetings: PastMeeting[]): Promise<void> {
+    const ids = meetings.map((meeting) => meeting.meeting_and_occurrence_id ?? meeting.id);
+    const { participants, loaded } = await this.fetchUserParticipantRecords(req, email, 'get_user_latest_past_meetings', ids);
+    if (loaded) this.applyUserAttendance(meetings, participants);
   }
 
   /**

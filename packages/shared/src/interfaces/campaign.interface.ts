@@ -37,6 +37,7 @@ import type {
   GOOGLE_USER_LIST_TYPE_GROUPS,
   LINKEDIN_AD_FORMAT_CHOICES,
   LINKEDIN_AD_FORMATS,
+  LINKEDIN_CREATIVE_SELECTIONS,
   LINKEDIN_ENGAGEMENT_OBJECTIVE,
   LINKEDIN_LEAD_GEN_CALL_TO_ACTION_LABELS,
   LINKEDIN_LEAD_GEN_OBJECTIVE,
@@ -63,7 +64,9 @@ import type {
   REDDIT_VIDEO_GOALS,
   TWITTER_GOAL_WEBSITE_CONVERSIONS,
 } from '../constants/campaign.constants';
+import type { GOOGLE_DEMAND_GEN_CHANNELS } from '../constants/campaign-google-demand-gen-channels.constants';
 import type { GOOGLE_FREQUENCY_CAP_TIME_UNITS } from '../constants/campaign-google-frequency-cap.constants';
+import type { GOOGLE_CONTENT_LABELS } from '../constants/campaign-google-content-suitability.constants';
 import type { KeywordTargetingPlatform, MetaAdSetCampaignEligibility } from './campaign-optimize.interface';
 import type { RedditEntityCampaignEligibility } from './campaign-reddit-entity-status.interface';
 import type { CampaignSchedulePlatform } from './campaign-schedule-update.interface';
@@ -2474,6 +2477,11 @@ export interface CampaignImplementationDraft {
    */
   linkedInLocationFacet?: LinkedInLocationFacet;
   /**
+   * The LinkedIn creative rotation chosen (campaign-service#963), `null` for LinkedIn's default. Restored only when
+   * present; sent only while `linkedInCreativeRotationEnabled` is on.
+   */
+  linkedInCreativeSelection?: LinkedInCreativeSelection | null;
+  /**
    * The X section as edited: the daily budget and the authored tweet's copy as RAW text, so a
    * blank budget stays blank rather than turning into 0, and the tweet image upload on the LinkedIn
    * upload fields' terms above. All optional and restored only when present, so a draft written
@@ -2749,10 +2757,31 @@ export interface CampaignImplementationDraft {
   /** The Display optimized targeting and Performance Max final URL expansion toggles (#7421), held on the same rule. */
   googleDisplayOptimizedTargeting?: boolean;
   /**
+   * Whether the Google budget is a total for the flight rather than a daily amount (#7574). Held while the deployment
+   * does not send it (`CampaignListResult.googleTotalBudgetEnabled`): Create waits rather than spend the total daily.
+   */
+  googleLifetimeBudget?: boolean;
+  /**
+   * The Demand Gen channels as the operator picked them (#7591), `null` for all channels. Held while the deployment does
+   * not send them (`CampaignListResult.googleDemandGenChannelsEnabled`), and restored through
+   * `googleDemandGenChannelsFromDraft`.
+   */
+  googleDemandGenChannels?: GoogleDemandGenChannel[] | null;
+  /**
    * The Display frequency cap as the operator set it (#7531), `null` for none. Held while the deployment does not send
    * it (`CampaignListResult.googleFrequencyCapEnabled`), and restored only when `isGoogleFrequencyCap` accepts it.
    */
   googleFrequencyCap?: GoogleAdsFrequencyCap | null;
+  /**
+   * The Google content labels picked for exclusion (#7592). Held while the deployment does not send them
+   * (`CampaignListResult.googleContentSuitabilityEnabled`), and restored through `googleContentLabelsFromDraft`.
+   */
+  googleExcludedContentLabels?: GoogleAdsContentLabel[];
+  /**
+   * The campaign tracking fields as the operator typed them (#7571). Held while the deployment does not send them
+   * (`CampaignListResult.googleTrackingEnabled`), and restored through `googleTrackingDraftFromStored`.
+   */
+  googleTracking?: GoogleAdsTrackingDraft | null;
   googlePerformanceMaxFinalUrlExpansion?: boolean;
   /**
    * The create-time negative keywords as TYPED — the editor's raw text, one keyword per line — and
@@ -3633,6 +3662,8 @@ export interface LinkedInCreateRefusalInput {
   deliveryOptionsRefusal?: string | null;
   /** Why permanent location only cannot be sent (campaign-service#837), or `null`; see `linkedInLocationFacetCreateRefusal`. */
   locationFacetRefusal?: string | null;
+  /** Why the even creative rotation cannot be sent (campaign-service#963), or `null`; see `linkedInCreativeSelectionCreateRefusal`. */
+  creativeSelectionRefusal?: string | null;
   /** Why the budget is under LinkedIn's minimum for its type and flight (#6880), or `null`; see `linkedInBudgetPlan`. */
   budgetFloorRefusal?: string | null;
 }
@@ -3755,6 +3786,12 @@ export interface LinkedInCampaignCreateRequest {
    */
   locationFacet?: LinkedInLocationFacet;
   /**
+   * How LinkedIn rotates the campaign's creatives (campaign-service#963): `'OPTIMIZED'` shows the best performers more,
+   * `'ROUND_ROBIN'` rotates them evenly. Omitted is LinkedIn's default (`'OPTIMIZED'`). Only while
+   * `linkedInCreativeRotationEnabled`.
+   */
+  creativeSelection?: LinkedInCreativeSelection;
+  /**
    * The Lead Gen Form the creatives open (campaign-service#664): its numeric id or `urn:li:adForm:<id>`, from
    * `GET /api/campaigns/linkedin/lead-forms`. Required with the `lead_generation` objective, refused without it. Only
    * while `linkedInLeadGenEnabled`, and only for a caller holding `global_marketing_ops` on the project.
@@ -3781,6 +3818,9 @@ export type LinkedInEngagementObjective = typeof LINKEDIN_ENGAGEMENT_OBJECTIVE;
 
 /** A facet `linkedInConfig.locationFacet` may name (`LINKEDIN_LOCATION_FACETS`, campaign-service#837). */
 export type LinkedInLocationFacet = (typeof LINKEDIN_LOCATION_FACETS)[number];
+
+/** A rotation `linkedInConfig.creativeSelection` may name (`LINKEDIN_CREATIVE_SELECTIONS`, campaign-service#963). */
+export type LinkedInCreativeSelection = (typeof LINKEDIN_CREATIVE_SELECTIONS)[number];
 
 /** A lead gen creative's button label (`LINKEDIN_LEAD_GEN_CALL_TO_ACTION_LABELS`). */
 export type LinkedInLeadGenCallToAction = (typeof LINKEDIN_LEAD_GEN_CALL_TO_ACTION_LABELS)[number];
@@ -4701,6 +4741,12 @@ export interface MetaCampaignCreateRequest {
   callToAction?: string;
   /** The pixel event a `conversions` create optimizes toward, one of `META_CONVERSION_EVENTS`; absent is PURCHASE. Same gate, on `metaConversionEventEnabled`. */
   conversionEvent?: string;
+  /**
+   * The attribution window of a `conversions` ad set (#7590), one of `META_ATTRIBUTION_SETTING_CHOICES`' values; absent is
+   * Meta's default. Same gate, on `metaAttributionSettingEnabled`. The create route sends campaign-service the choice's
+   * `setting` object (campaign-service #964).
+   */
+  attributionSetting?: string;
   /** The ad set optimization goal of a `traffic` create, one of `META_OPTIMIZATION_GOALS`; absent is LINK_CLICKS. Same gate, on `metaOptimizationGoalEnabled`. */
   optimizationGoal?: string;
   /**
@@ -4729,8 +4775,8 @@ export interface MetaCampaignCreateRequest {
   advantageCreative?: boolean;
 }
 
-/** The three optional Meta ad choices of #5934, each a `metaConfig` key of its own. */
-export type MetaAdOptionKey = 'callToAction' | 'conversionEvent' | 'optimizationGoal';
+/** The optional Meta ad choices of #5934, and the attribution setting of #7590, each a `metaConfig` key of its own. */
+export type MetaAdOptionKey = 'callToAction' | 'conversionEvent' | 'attributionSetting' | 'optimizationGoal';
 
 /** The Meta ad choices as edited or sent: an absent key is "Not set", which sends nothing and leaves campaign-service's default. */
 export type MetaAdOptions = Partial<Record<MetaAdOptionKey, string>>;
@@ -4739,10 +4785,31 @@ export type MetaAdOptions = Partial<Record<MetaAdOptionKey, string>>;
 export interface MetaAdOptionField {
   key: MetaAdOptionKey;
   label: string;
-  /** Every value campaign-service accepts, upper case; the first is its default. */
+  /**
+   * Every value the create route accepts, upper case; the first is campaign-service's default unless `notSetLabel` names
+   * it. Sent as is, except the attribution setting, which the route sends as its windows object (`metaAdOptionsToSend`).
+   */
   values: readonly string[];
   /** The objectives it applies to, or `null` for every objective. */
   objectives: readonly MetaObjective[] | null;
+  /** How the dropdown names each value, where the value's own words do not read well; absent uses them. */
+  optionLabels?: Readonly<Record<string, string>>;
+  /** The "Not set" option's text, where campaign-service's default is none of `values`. */
+  notSetLabel?: string;
+}
+
+/** `metaConfig.attributionSetting` as campaign-service takes it (#964): windows in days, 0 or absent for none. */
+export interface MetaAttributionSetting {
+  clickThroughDays: number;
+  viewThroughDays?: number;
+  engagedViewDays?: number;
+}
+
+/** One attribution window the Implement tab offers (#7590): its dropdown value, its label and what it sends. */
+export interface MetaAttributionSettingChoice {
+  value: string;
+  label: string;
+  setting: MetaAttributionSetting;
 }
 
 /** One Meta ad choice's dropdown as the Implement tab renders it. */
@@ -5222,6 +5289,7 @@ export type LinkedInDraftSnapshot = Pick<
   | 'linkedInObjectiveDraft'
   | 'linkedInDeliveryOptions'
   | 'linkedInLocationFacet'
+  | 'linkedInCreativeSelection'
 >;
 
 /** The LinkedIn signals `linkedInDraftFields` snapshots into the draft (#5980): budget, cap, variants and the upload slot. */
@@ -5254,6 +5322,8 @@ export interface LinkedInDraftState {
   deliveryOptions: LinkedInDeliveryOptionsDraft;
   /** The location facet chosen (campaign-service#837): `'locations'` is the default, recent or permanent location. */
   locationFacet: LinkedInLocationFacet;
+  /** The creative rotation chosen (campaign-service#963), or `null` for LinkedIn's default. */
+  creativeSelection: LinkedInCreativeSelection | null;
 }
 
 /** What a restored draft does to the LinkedIn section (#5980): values to set, and at most one upload step for the component to run. */
@@ -5278,6 +5348,7 @@ export interface LinkedInDraftRestore {
   objectiveDraft?: LinkedInObjectiveDraft;
   deliveryOptions?: LinkedInDeliveryOptionsDraft;
   locationFacet?: LinkedInLocationFacet;
+  creativeSelection?: LinkedInCreativeSelection | null;
 }
 
 /** What a brief's LinkedIn copy seeds (#5980): variants, geos and profile, and a lifetime budget when the strategy names one. */
@@ -7419,6 +7490,11 @@ export interface GoogleDisplayAudienceLists {
   customAffinities?: string[];
   /** Google's affinity and in-market categories, `customers/<id>/userInterests/<id>`. */
   userInterests?: string[];
+  /**
+   * Combined audiences, `customers/<id>/combinedAudiences/<id>` (#7603, lfx-v2-campaign-service#972). Only while
+   * `CampaignListResult.googleCombinedAudiencesEnabled`: the create route refuses them otherwise, never dropping them.
+   */
+  combinedAudiences?: string[];
 }
 
 /** The `googleAdsConfig` field of one Display audience list: a key of {@link GoogleDisplayAudienceLists}. */
@@ -7426,7 +7502,7 @@ export type GoogleDisplayAudienceKind = keyof GoogleDisplayAudienceLists;
 
 /**
  * The Display audiences a create carries beside the ad groups (#5262), as `CampaignCreateRequest.displayAudiences`:
- * the single ad group's four lists, and the user lists the whole campaign excludes. The BFF sends each as the
+ * the single ad group's five lists, and the user lists the whole campaign excludes. The BFF sends each as the
  * top-level `googleAdsConfig` field of the same name, on Display alone.
  */
 export interface GoogleDisplayCampaignAudiences extends GoogleDisplayAudienceLists {
@@ -7465,6 +7541,7 @@ export interface GoogleDisplayAudienceControls {
   customAudiences: import('@angular/forms').FormControl<string[]>;
   customAffinities: import('@angular/forms').FormControl<string[]>;
   userInterests: import('@angular/forms').FormControl<string[]>;
+  combinedAudiences: import('@angular/forms').FormControl<string[]>;
 }
 
 /** The form controls of one Display ad group on the Implement tab: {@link GoogleDisplayAdGroupDraft}, live. */
@@ -7913,6 +7990,9 @@ export type GoogleAdsGender = (typeof GOOGLE_ADS_GENDERS)[number];
 /** Who a Google campaign's targeted locations reach. Derived from {@link GOOGLE_ADS_GEO_TARGET_TYPES}. */
 export type GoogleAdsGeoTargetType = (typeof GOOGLE_ADS_GEO_TARGET_TYPES)[number];
 
+/** A channel a Google Demand Gen ad group can serve on (#7591). Derived from {@link GOOGLE_DEMAND_GEN_CHANNELS}. */
+export type GoogleDemandGenChannel = (typeof GOOGLE_DEMAND_GEN_CHANNELS)[number];
+
 /**
  * A Google Display frequency cap (#7531, campaign-service `googleAdsConfig.frequencyCap`): at most `impressions` ads of
  * the campaign shown to one person per `timeUnit`. `impressions` is a whole number from 1 to 1000.
@@ -7924,6 +8004,33 @@ export interface GoogleAdsFrequencyCap {
 
 /** A frequency cap's time unit. Derived from {@link GOOGLE_FREQUENCY_CAP_TIME_UNITS}. */
 export type GoogleAdsFrequencyCapTimeUnit = (typeof GOOGLE_FREQUENCY_CAP_TIME_UNITS)[number];
+
+/** A Google content label a campaign can exclude (#7592). Derived from {@link GOOGLE_CONTENT_LABELS}. */
+export type GoogleAdsContentLabel = (typeof GOOGLE_CONTENT_LABELS)[number];
+
+/** One Google campaign custom parameter (#7571), used in a tracking template as `{_key}`. */
+export interface GoogleAdsCustomParameter {
+  key: string;
+  value: string;
+}
+
+/**
+ * A Google campaign's tracking (#7571, campaign-service `googleAdsConfig.trackingUrlTemplate`, `finalUrlSuffix` and
+ * `urlCustomParameters`) as a create request carries it. Each field is optional; the automatic UTMs stay on every
+ * final URL either way.
+ */
+export interface GoogleAdsTracking {
+  trackingUrlTemplate?: string;
+  finalUrlSuffix?: string;
+  urlCustomParameters?: GoogleAdsCustomParameter[];
+}
+
+/** The tracking inputs as typed on the Implement tab (#7571): `customParameters` is one `key=value` per line. */
+export interface GoogleAdsTrackingDraft {
+  trackingUrlTemplate: string;
+  finalUrlSuffix: string;
+  customParameters: string;
+}
 
 /** A household income range the Implementation tab offers. Derived from {@link GOOGLE_ADS_INCOME_RANGES}. */
 export type GoogleAdsIncomeRange = (typeof GOOGLE_ADS_INCOME_RANGES)[number];
@@ -8384,7 +8491,7 @@ export interface CampaignCreateRequest {
    */
   searchAssets?: GoogleSearchAssets;
   /**
-   * The Display campaign's audiences outside the named groups (#5262): the single ad group's four lists,
+   * The Display campaign's audiences outside the named groups (#5262): the single ad group's five lists,
    * never beside {@link displayAdGroups} (campaign-service refuses them there), and the user lists excluded
    * from the whole campaign, which cover every group. DISPLAY ONLY: the BFF refuses it on any other channel.
    * Optional and OMITTED when every list is empty.
@@ -8425,11 +8532,38 @@ export interface CampaignCreateRequest {
    */
   geoTargetType?: GoogleAdsGeoTargetType;
   /**
+   * `budgetUsd` is the total for the whole flight, not a daily amount (`googleAdsConfig.lifetimeBudget`,
+   * lfx-v2-campaign-service#958). Search, Performance Max and Demand Gen only, with a start and end date. Only while
+   * `CampaignListResult.googleTotalBudgetEnabled`: the create route refuses it otherwise, never dropping it, and refuses
+   * a bad channel or flight by name (`googleTotalBudgetRefusal`).
+   */
+  googleLifetimeBudget?: boolean;
+  /**
+   * The channels every Demand Gen ad group serves on (`googleAdsConfig.demandGenChannels`, lfx-v2-campaign-service#967).
+   * Demand Gen only; absent means all channels. Only while `CampaignListResult.googleDemandGenChannelsEnabled`: the
+   * create route refuses it otherwise, never dropping it, and refuses a bad list or channel by name
+   * (`googleDemandGenChannelsRefusal`).
+   */
+  googleDemandGenChannels?: GoogleDemandGenChannel[];
+  /**
    * The Display campaign's frequency cap (`googleAdsConfig.frequencyCap`, lfx-v2-campaign-service#920). Display only.
    * Only while `CampaignListResult.googleFrequencyCapEnabled`: the create route refuses it otherwise, never dropping it,
    * and refuses a bad range, unit or channel by name (`googleFrequencyCapRefusal`).
    */
   googleFrequencyCap?: GoogleAdsFrequencyCap;
+  /**
+   * Google content labels the campaign's ads stay away from (`googleAdsConfig.excludedContentLabels`,
+   * lfx-v2-campaign-service#970). Display and Demand Gen only. Only while
+   * `CampaignListResult.googleContentSuitabilityEnabled`: the create route refuses them otherwise, never dropping them,
+   * and refuses an unknown label or another channel by name (`googleContentLabelsRefusal`).
+   */
+  googleExcludedContentLabels?: GoogleAdsContentLabel[];
+  /**
+   * The Google campaign's tracking template, final URL suffix and custom parameters (#7571, lfx-v2-campaign-service
+   * #960), on every Google channel. Only while `CampaignListResult.googleTrackingEnabled`: the create route refuses it
+   * otherwise, never dropping it, and refuses a malformed value by name (`googleTrackingRefusal`).
+   */
+  googleTracking?: GoogleAdsTracking;
   /**
    * Websites a Display campaign must never appear on, as bare domains (`example.com`), attached
    * upstream as campaign-level negative placement criteria (campaign-service v1.0.31,
@@ -11152,6 +11286,10 @@ export interface CampaignRow {
   negativeKeywordsUnavailableReason: string;
   /** Whether the row shows **Add keywords** (G28): the flag on and a Google Ads Search or unrecorded-variant campaign. */
   googleKeywordAddOffered: boolean;
+  /** Whether the row shows **Bid strategy** (G27): the flag on and a Google Ads campaign. */
+  googleBidStrategyOffered: boolean;
+  /** Google Search rows with the negatives editor on (G29, #7573): remove negative keywords, attach or detach shared lists. */
+  googleNegativesOffered: boolean;
   /** Whether the row shows the ad-set control at all: Meta campaigns only. */
   adSetsOffered: boolean;
   /** Whether that control can be opened (the campaign exists on Meta and is not deleted). */
@@ -11762,6 +11900,13 @@ export interface CampaignListResult {
    */
   linkedInLocationFacetEnabled: boolean;
   /**
+   * Whether a LinkedIn create may carry `creativeSelection` (linuxfoundation/lfx-v2-campaign-service#963), the campaign's
+   * creative rotation. Needs the campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_CREATIVE_ROTATION`,
+   * which follows campaign-service's own `LINKEDIN_ADS_CREATIVE_ROTATION_ENABLED`. Optional, so a BFF that predates it
+   * reads as unanswered.
+   */
+  linkedInCreativeRotationEnabled?: boolean;
+  /**
    * Whether LinkedIn rows on the Optimize tab offer **Change end date** (LinkedIn brief row L20, #7462):
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE`, which follows campaign-service's own
    * `LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED`. Optional, so a BFF that predates it reads as off.
@@ -11813,6 +11958,18 @@ export interface CampaignListResult {
    * (cs#926). Optional, so a BFF that predates it reads as off.
    */
   googleKeywordAddEnabled?: boolean;
+  /**
+   * Whether a Google Ads row on the Optimize tab offers the **Bid strategy** card (G27, #7572):
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_BID_STRATEGY_UPDATE`, which follows campaign-service's own
+   * `GOOGLE_ADS_BID_STRATEGY_UPDATE_ENABLED` (cs#957). Optional, so a BFF that predates it reads as off.
+   */
+  googleBidStrategyUpdateEnabled?: boolean;
+  /**
+   * Whether a Google Search row on the Optimize tab offers **Negatives** (G29, #7573): remove negative keywords, detach and
+   * attach shared negative keyword lists. `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_NEGATIVE_KEYWORD_REMOVE`, which follows
+   * campaign-service's own `GOOGLE_ADS_NEGATIVE_KEYWORD_REMOVE_ENABLED` (cs#961). Optional, so a BFF that predates it reads as off.
+   */
+  googleNegativeKeywordRemoveEnabled?: boolean;
   /**
    * Whether the Microsoft section may offer an image UPLOAD, sent as
    * `MicrosoftCampaignCreateRequest.imageAssetId` and attached as an image ad extension.
@@ -11954,12 +12111,47 @@ export interface CampaignListResult {
    */
   googleCountdownEnabled?: boolean;
   /**
+   * Whether a Google create may set a total budget for the flight (#7574): the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TOTAL_BUDGET`, which says the deployed campaign-service accepts it with
+   * `GOOGLE_ADS_TOTAL_BUDGET_ENABLED` on (lfx-v2-campaign-service#958). The Implement tab offers the choice only on an
+   * explicit yes. Optional, so a BFF that predates it reads as unanswered.
+   */
+  googleTotalBudgetEnabled?: boolean;
+  /**
+   * Whether a Google Demand Gen create may choose its channels (#7591): the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_DEMAND_GEN_CHANNELS`, which says the deployed campaign-service accepts them with
+   * `GOOGLE_ADS_DEMAND_GEN_CHANNELS_ENABLED` on (lfx-v2-campaign-service#967). The Implement tab offers the input only
+   * on an explicit yes. Optional, so a BFF that predates it reads as unanswered.
+   */
+  googleDemandGenChannelsEnabled?: boolean;
+  /**
+   * Whether a Google Display create may target combined audiences (#7603): the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_COMBINED_AUDIENCES`, which says the deployed campaign-service accepts them with
+   * `GOOGLE_ADS_COMBINED_AUDIENCES_ENABLED` on (lfx-v2-campaign-service#972). The Implement tab offers the picker only
+   * on an explicit yes. Optional, so a BFF that predates it reads as unanswered.
+   */
+  googleCombinedAudiencesEnabled?: boolean;
+  /**
    * Whether a Google Display create may carry a frequency cap (#7531): the campaign-service create path AND
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_FREQUENCY_CAP`, which says the deployed campaign-service accepts it with
    * `GOOGLE_ADS_FREQUENCY_CAP_ENABLED` on (lfx-v2-campaign-service#920). The Implement tab offers the input only on an
    * explicit yes. Optional, so a BFF that predates it reads as unanswered.
    */
   googleFrequencyCapEnabled?: boolean;
+  /**
+   * Whether a Google Display or Demand Gen create may exclude content labels (#7592): the campaign-service create path
+   * AND `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_CONTENT_SUITABILITY`, which says the deployed campaign-service accepts them
+   * with `GOOGLE_ADS_CONTENT_SUITABILITY_ENABLED` on (lfx-v2-campaign-service#970). The Implement tab offers the picker
+   * only on an explicit yes. Optional, so a BFF that predates it reads as unanswered.
+   */
+  googleContentSuitabilityEnabled?: boolean;
+  /**
+   * Whether a Google create may carry campaign tracking (#7571): the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TRACKING`, which says the deployed campaign-service accepts it with
+   * `GOOGLE_ADS_TRACKING_ENABLED` on (lfx-v2-campaign-service#960). The Implement tab offers the inputs only on an
+   * explicit yes. Optional, so a BFF that predates it reads as unanswered.
+   */
+  googleTrackingEnabled?: boolean;
   /**
    * Whether campaign-service resolves a Reddit create's `subreddits` and `interests` before creating anything (#6108 row 4):
    * the campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_RESOLUTION`, which follows
@@ -12073,6 +12265,11 @@ export interface CampaignListResult {
   metaCallToActionEnabled?: boolean;
   metaConversionEventEnabled?: boolean;
   metaOptimizationGoalEnabled?: boolean;
+  /**
+   * Whether a Meta create may carry `metaConfig.attributionSetting` (#7590): `cutoverOwnsCreate()` AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_META_ATTRIBUTION_SETTING`. Optional, so a BFF that predates it reads as unanswered.
+   */
+  metaAttributionSettingEnabled?: boolean;
   /**
    * Whether a Meta create may carry `metaConfig.targeting.interests`, `behaviors` with `workPositions`, and
    * `locales` (#5904 row 4), one flag each: `cutoverOwnsCreate()` AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_INTEREST_TARGETING`,
@@ -13578,10 +13775,10 @@ export interface ConversionPerformanceTable {
 }
 
 /**
- * The sentences one LinkedIn per-campaign performance read (the creative and conversions-by-rule tables)
- * shows when it fails: its own not-served code and copy.
+ * The sentences one per-campaign performance read (LinkedIn's creative and conversions-by-rule tables,
+ * Google's conversions-by-action table) shows when it fails: its own not-served code and copy.
  */
-export interface LinkedInPerformanceReadCopy {
+export interface PerCampaignPerformanceReadCopy {
   notServedCode: string;
   unavailable: string;
   errors: Readonly<Record<number, string>>;
@@ -13596,6 +13793,76 @@ export interface LinkedInPerformanceReadCopy {
 export interface CampaignConversionPerformancePanelState {
   status: 'idle' | 'loading' | 'ready' | 'error' | 'unavailable';
   table: ConversionPerformanceTable | null;
+  message: string;
+}
+
+/**
+ * One conversion action's results for a Google Ads campaign over the window (lfx-v2-campaign-service#952).
+ * `conversion_action_name` is absent when Google returned none.
+ */
+export interface CampaignServiceConversionActionRow {
+  /** Google's numeric conversion action id. */
+  conversion_action_id: string;
+  conversion_action_name?: string;
+  /** The conversions Google counts toward bidding; fractional under data-driven attribution. */
+  conversions: number;
+  /** Every conversion, including ones not counted in `conversions`. */
+  all_conversions: number;
+  /** In the Google Ads customer's own currency, named by the read's `currency`. */
+  conversions_value: number;
+}
+
+/**
+ * campaign-service's `get-campaign-conversions-by-action` (lfx-v2-campaign-service#952): one Google Ads
+ * campaign's conversions per conversion action over the trailing `days`, plus its view-through conversions,
+ * which Google reports for the campaign only. An action with nothing to report is absent.
+ */
+export interface CampaignServiceConversionsByAction {
+  campaign_id: string;
+  platform_campaign_id: string;
+  platform: string;
+  days: number;
+  window_start: string;
+  window_end: string;
+  /** ISO 4217 code of `conversions_value`; absent when Google did not name one consistently. */
+  currency?: string;
+  read_at: string;
+  view_through_conversions: number;
+  actions: CampaignServiceConversionActionRow[];
+  /** True when the campaign had more than 100 actions; `actions` holds the first 100 by conversions. */
+  truncated: boolean;
+}
+
+/** One row of the Google conversions-by-action table, every figure already as display text. */
+export interface GoogleConversionsByActionTableRow {
+  actionId: string;
+  /** The action's name, or "Conversion action <id>" when Google returned none. */
+  action: string;
+  conversions: string;
+  allConversions: string;
+  /** "Not reported" when the figure was not a usable number. */
+  value: string;
+}
+
+/** The Google conversions-by-action table for one campaign: its rows plus what they cover. */
+export interface GoogleConversionsByActionTable {
+  rows: GoogleConversionsByActionTableRow[];
+  /** "Value (USD)", or "Value (currency not reported)". */
+  valueLabel: string;
+  /** "1 Dec – 30 Dec 2026 (UTC)" style caption of the window read. */
+  windowLabel: string;
+  /** The campaign's view-through conversions as display text: Google does not split them by action. */
+  viewThrough: string;
+  truncated: boolean;
+}
+
+/**
+ * The conversions-by-action table's state on one Optimize-tab Google row. `unavailable` is a deployment
+ * whose campaign-service does not serve the read yet: the panel says so quietly and offers no button.
+ */
+export interface CampaignGoogleConversionsByActionPanelState {
+  status: 'idle' | 'loading' | 'ready' | 'error' | 'unavailable';
+  table: GoogleConversionsByActionTable | null;
   message: string;
 }
 

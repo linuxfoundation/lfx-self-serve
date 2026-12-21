@@ -251,6 +251,7 @@ import {
   isCanonicalGoogleAdsResourceId,
   isGoogleAdsServableUrl,
   DEFAULT_META_AUDIENCE_TARGETING,
+  EMPTY_GOOGLE_TRACKING_DRAFT,
 } from '@lfx-one/shared/constants';
 import { CampaignService } from '@services/campaign.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
@@ -373,7 +374,10 @@ import type {
   GoogleConversionGoalNote,
   GoogleConversionActionPickerOption,
   GoogleAdsGender,
+  GoogleDemandGenChannel,
   GoogleAdsFrequencyCap,
+  GoogleAdsContentLabel,
+  GoogleAdsTrackingDraft,
   GoogleAdsGeoTargetType,
   GoogleAdsIncomeRange,
   GoogleAdsObservedDemographic,
@@ -455,6 +459,7 @@ import type {
   LinkedInConversionsState,
   LinkedInObjectiveDraft,
   LinkedInDeliveryOptionsDraft,
+  LinkedInCreativeSelection,
   LinkedInLocationFacet,
   LinkedInTargetCostOfferInput,
   LinkedInTextAdDraft,
@@ -578,6 +583,7 @@ import {
   googleDisplayAdGroupSlotIndex,
   googleDisplayAdGroupsRefusal,
   googleDisplayAudiencesRefusal,
+  googleCombinedAudiencesRefusal,
   googleDisplayDemographicsCarried,
   googleDisplayDemographicsRefusal,
   googleHeldImagesAfterDisplayAdGroupRemoved,
@@ -693,6 +699,10 @@ import {
   linkedInEngagementChosen,
   linkedInEngagementOffered,
   linkedInObjectiveManualBidRefusal,
+  linkedInCreativeSelectionChoice,
+  linkedInCreativeSelectionCreateRefusal,
+  linkedInCreativeSelectionForCreate,
+  linkedInCreativeSelectionShown,
   linkedInLocationFacetChoice,
   linkedInLocationFacetCreateRefusal,
   linkedInLocationFacetForCreate,
@@ -823,6 +833,7 @@ import {
   metaEventPixelOffered,
   metaAdOptionsRefusal,
   metaAdOptionsWithChoice,
+  metaAdOptionStandsDownObjectiveSeed,
   metaAdOptionsWithoutUnsupported,
   metaAdOptionViews,
   metaAudienceTargetingBlock,
@@ -953,6 +964,10 @@ import {
   googleSharedNegativeKeywordListsPayload,
   utf8ByteLength,
   googleSearchKeywordGroups,
+  googleTrackingDraftFromStored,
+  googleTrackingFromDraft,
+  googleTrackingHeldMessage,
+  googleTrackingInputError,
 } from '@lfx-one/shared/utils';
 import {
   redditAdGroupBudgetsConflict,
@@ -998,10 +1013,27 @@ import {
 } from '@lfx-one/shared/utils/campaign-upstream-removal.utils';
 import { googleChannelSettingsFields } from '@lfx-one/shared/utils/campaign-google-channel-settings.utils';
 import {
+  googleDemandGenChannelsFromDraft,
+  googleDemandGenChannelsHeldMessage,
+  googleDemandGenChannelsInputError,
+} from '@lfx-one/shared/utils/campaign-google-demand-gen-channels.utils';
+import {
   googleFrequencyCapFromDraft,
   googleFrequencyCapHeldMessage,
   googleFrequencyCapInputError,
 } from '@lfx-one/shared/utils/campaign-google-frequency-cap.utils';
+import { GOOGLE_CHANNELS_WITH_CONTENT_SUITABILITY } from '@lfx-one/shared/constants/campaign-google-content-suitability.constants';
+import {
+  googleChannelTakesContentSuitability,
+  googleContentLabelsFromDraft,
+  googleContentLabelsHeldMessage,
+} from '@lfx-one/shared/utils/campaign-google-content-suitability.utils';
+import {
+  googleBudgetForPeriod,
+  googleChannelTakesTotalBudget,
+  googleTotalBudgetFlightError,
+  googleTotalBudgetHeldMessage,
+} from '@lfx-one/shared/utils/campaign-google-total-budget.utils';
 import { googleDisplayCopyPolicyProblem } from '@lfx-one/shared/utils/campaign-google-display-copy-policy.utils';
 
 import { CampaignAbandonControlComponent } from '../campaign-abandon-control/campaign-abandon-control.component';
@@ -1044,7 +1076,10 @@ import { MetaPixelPickerComponent } from '../meta-pixel-picker/meta-pixel-picker
 import { MetaCarouselEditorComponent } from '../meta-carousel-editor/meta-carousel-editor.component';
 import { CampaignGoogleDemographicsPanelComponent } from '../campaign-google-demographics-panel/campaign-google-demographics-panel.component';
 import { CampaignGoogleExclusionsPanelComponent } from '../campaign-google-exclusions-panel/campaign-google-exclusions-panel.component';
+import { CampaignGoogleDemandGenChannelsComponent } from '../campaign-google-demand-gen-channels/campaign-google-demand-gen-channels.component';
 import { CampaignGoogleFrequencyCapComponent } from '../campaign-google-frequency-cap/campaign-google-frequency-cap.component';
+import { CampaignGoogleContentSuitabilityComponent } from '../campaign-google-content-suitability/campaign-google-content-suitability.component';
+import { CampaignGoogleTrackingComponent } from '../campaign-google-tracking/campaign-google-tracking.component';
 import { CampaignGoogleGeoTargetTypeComponent } from '../campaign-google-geo-target-type/campaign-google-geo-target-type.component';
 import { CampaignGoogleLeadFormEditorComponent } from '../campaign-google-lead-form-editor/campaign-google-lead-form-editor.component';
 import { CampaignGoogleSearchAdsPanelComponent } from '../campaign-google-search-ads-panel/campaign-google-search-ads-panel.component';
@@ -1171,7 +1206,10 @@ let linkedInVariantKeySequence = 0;
     MetaCarouselEditorComponent,
     CampaignGoogleDemographicsPanelComponent,
     CampaignGoogleExclusionsPanelComponent,
+    CampaignGoogleDemandGenChannelsComponent,
     CampaignGoogleFrequencyCapComponent,
+    CampaignGoogleContentSuitabilityComponent,
+    CampaignGoogleTrackingComponent,
     CampaignGoogleGeoTargetTypeComponent,
     CampaignGoogleLeadFormEditorComponent,
     CampaignGoogleSearchAdsPanelComponent,
@@ -1774,6 +1812,12 @@ export class ImplementationTabComponent implements OnInit {
    */
   public readonly linkedInLocationFacetEnabled = input<boolean | null>(null);
 
+  /**
+   * Whether a LinkedIn create may choose its creative rotation
+   * (`CampaignListResult.linkedInCreativeRotationEnabled`, linuxfoundation/lfx-v2-campaign-service#963).
+   */
+  public readonly linkedInCreativeRotationEnabled = input<boolean | null>(null);
+
   /** The calls to action the variant editor offers. */
   protected readonly linkedInCallToActionOptions = LINKEDIN_CALL_TO_ACTION_OPTIONS;
   /** The location search's shortest query, so the picker opens only once a search can run. */
@@ -1885,6 +1929,13 @@ export class ImplementationTabComponent implements OnInit {
    */
   public readonly googleDisplayAudiencesEnabled = input<boolean | null>(null);
   /**
+   * Whether this deployment sends Google combined audiences (#7603) — `CampaignListResult.googleCombinedAudiencesEnabled`,
+   * behind `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_COMBINED_AUDIENCES`. Only an explicit yes offers the combined audience
+   * picker beside the other Display audiences; a draft that still holds one otherwise holds Create
+   * (`displayAudiencesError`) rather than dropping it.
+   */
+  public readonly googleCombinedAudiencesEnabled = input<boolean | null>(null);
+  /**
    * Whether THIS caller may pick and send a Performance Max audience signal (#5262) —
    * `CampaignListResult.googlePerformanceMaxAudienceSignalEnabled`, on the Demand Gen audience's two
    * checks. Only an explicit yes shows the picker; a draft that still holds a signal otherwise holds Create
@@ -1958,7 +2009,7 @@ export class ImplementationTabComponent implements OnInit {
 
   /**
    * Whether this deployment sends each Meta ad choice (#5934) — `CampaignListResult.metaCallToActionEnabled`,
-   * `metaConversionEventEnabled`, `metaOptimizationGoalEnabled`, one flag each. Only an explicit `true` shows
+   * `metaConversionEventEnabled`, `metaOptimizationGoalEnabled` and `metaAttributionSettingEnabled` (#7590), one flag each. Only an explicit `true` shows
    * the dropdown; `null` (unanswered) and `false` hide it and send nothing.
    */
   public readonly metaAdOptionsEnabled = input<Partial<Record<MetaAdOptionKey, boolean | null>>>({});
@@ -2052,6 +2103,13 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleGeoSearchAvailable = computed<boolean>(() => this.googleGeoSearchEnabled() === true && this.googlePostalGeoAvailable());
 
   /**
+   * Whether this deployment sends a Google total budget (`CampaignListResult.googleTotalBudgetEnabled`, behind
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TOTAL_BUDGET`, #7574). `null` (unanswered) and `false` offer no choice and send
+   * none, because the create route refuses the field while the flag is off.
+   */
+  public readonly googleTotalBudgetEnabled = input<boolean | null>(null);
+
+  /**
    * Whether this deployment sends Google's location targeting mode (`CampaignListResult.googleGeoTargetTypeEnabled`,
    * behind `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE`, #6557). `null` (unanswered) and `false` offer no
    * choice and send none, because the create route refuses the field while the flag is off.
@@ -2066,11 +2124,32 @@ export class ImplementationTabComponent implements OnInit {
   public readonly googleCountdownEnabled = input<boolean | null>(null);
 
   /**
+   * Whether this deployment sends a Google Demand Gen channel choice (`CampaignListResult.googleDemandGenChannelsEnabled`,
+   * behind `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_DEMAND_GEN_CHANNELS`, #7591). `null` (unanswered) and `false` offer no
+   * choice and send none, because the create route refuses the field while the flag is off.
+   */
+  public readonly googleDemandGenChannelsEnabled = input<boolean | null>(null);
+
+  /**
    * Whether this deployment sends a Google Display frequency cap (`CampaignListResult.googleFrequencyCapEnabled`, behind
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_FREQUENCY_CAP`, #7531). `null` (unanswered) and `false` offer no cap and send
    * none, because the create route refuses the field while the flag is off.
    */
   public readonly googleFrequencyCapEnabled = input<boolean | null>(null);
+
+  /**
+   * Whether this deployment sends Google content exclusions (`CampaignListResult.googleContentSuitabilityEnabled`, behind
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_CONTENT_SUITABILITY`, #7592). `null` (unanswered) and `false` offer no
+   * exclusions and send none, because the create route refuses the field while the flag is off.
+   */
+  public readonly googleContentSuitabilityEnabled = input<boolean | null>(null);
+
+  /**
+   * Whether this deployment sends Google campaign tracking (`CampaignListResult.googleTrackingEnabled`, behind
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TRACKING`, #7571). `null` (unanswered) and `false` offer no Advanced tracking
+   * and send none, because the create route refuses the field while the flag is off.
+   */
+  public readonly googleTrackingEnabled = input<boolean | null>(null);
 
   /**
    * Where the create-capability read stands — what tells "still checking" from "the check failed"
@@ -3089,6 +3168,12 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly linkedInLocationFacetShown = computed<boolean>(() =>
     linkedInLocationFacetShown(this.linkedInLocationFacet(), this.linkedInLocationFacetEnabled())
   );
+  /** The creative rotation chosen (campaign-service#963), `null` for LinkedIn's default; carried in the draft. */
+  protected readonly linkedInCreativeSelection = signal<LinkedInCreativeSelection | null>(null);
+  /** The choice shows on an explicit yes, and while the even rotation is held, so it can be set back. */
+  protected readonly linkedInCreativeSelectionShown = computed<boolean>(() =>
+    linkedInCreativeSelectionShown(this.linkedInCreativeSelection(), this.linkedInCreativeRotationEnabled())
+  );
   /** The Audience Expansion and Audience Network toggles as set (campaign-service#667), carried in the draft. */
   protected readonly linkedInDeliveryOptions = signal<LinkedInDeliveryOptionsDraft>(emptyLinkedInDeliveryOptionsDraft());
   /** The Audience Network goes with neither Text Ads nor lead generation; then a new opt-in is blocked and it is not sent. */
@@ -3930,6 +4015,39 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googlePerformanceMaxFinalUrlExpansion = signal(false);
   protected readonly googleDisplayOptimizedTargetingAvailable = computed(() => this.googleChannelIn(['display']));
   /**
+   * The Demand Gen channels (#7591), edited in `lfx-campaign-google-demand-gen-channels`, `null` for all channels.
+   * Offered and sent only on Demand Gen with the capability's explicit yes; a held list that cannot be sent holds Create
+   * (`googleDemandGenChannelsHeldWarning`), since leaving it out would serve on channels the operator turned off.
+   */
+  protected readonly googleDemandGenChannels = signal<GoogleDemandGenChannel[] | null>(null);
+  protected readonly googleDemandGenChannelsAvailable = computed(() => this.googleDemandGenChannelsEnabled() === true && this.googleChannelIn(['demand-gen']));
+  /**
+   * Whether the single Demand Gen ad is an image ad the create sends, which cannot serve on YouTube in-stream alone. An
+   * empty image ad is not sent (`googleCreativePayload` omits it), so it is `false` there and in-stream alone is allowed.
+   * Split into named ad groups, the single ad's format is not on screen or sent, so this is `false` too and
+   * campaign-service refuses the combination for a named group's image ad before Google is called.
+   */
+  protected readonly googleDemandGenImageAd = computed(() => {
+    this.campaignFormRevision();
+    const form = this.campaignForm.controls;
+    if (form.demandGenAdGroupsSplit.value || form.demandGenAdFormat.value !== 'image') return false;
+    return this.googleCreativePayload()[GOOGLE_CREATIVE_REQUEST_KEYS['demand-gen']] !== undefined;
+  });
+  /** Why the list as picked cannot be sent, or `null`; only while the input shows. */
+  protected readonly googleDemandGenChannelsError = computed(() =>
+    this.googleDemandGenChannelsAvailable() ? googleDemandGenChannelsInputError(this.googleDemandGenChannels(), this.googleDemandGenImageAd()) : null
+  );
+  /**
+   * Why a held list cannot be sent, or `''`; quiet off Demand Gen, where no choice is offered or sent. Keyed on the
+   * channel the create resolves to (`resolveGoogleChannel`), as the frequency cap's notice is.
+   */
+  protected readonly googleDemandGenChannelsHeldWarning = computed(() =>
+    this.resolveGoogleChannel() === 'demand-gen'
+      ? (googleDemandGenChannelsHeldMessage(this.googleDemandGenChannels(), this.googleDemandGenChannelsEnabled(), this.googleDemandGenChannelsAvailable()) ??
+        '')
+      : ''
+  );
+  /**
    * The Display frequency cap (#7531), edited in `lfx-campaign-google-frequency-cap`, `null` for none. Offered and sent
    * only on Display with the capability's explicit yes; a held cap that cannot be sent holds Create
    * (`googleFrequencyCapHeldWarning`), since leaving it out would show the ads more often than asked.
@@ -3950,7 +4068,42 @@ export class ImplementationTabComponent implements OnInit {
       ? (googleFrequencyCapHeldMessage(this.googleFrequencyCap(), this.googleFrequencyCapEnabled(), this.googleFrequencyCapAvailable()) ?? '')
       : ''
   );
+  /**
+   * Google content exclusions (#7592), edited in `lfx-campaign-google-content-suitability`: the content labels the ads
+   * stay away from. Offered and sent only on Display and Demand Gen with the capability's explicit yes; held labels that
+   * cannot be sent hold Create (`googleContentLabelsHeldWarning`), since leaving them out would show the ads beside that
+   * content.
+   */
+  protected readonly googleExcludedContentLabels = signal<GoogleAdsContentLabel[]>([]);
+  protected readonly googleContentSuitabilityAvailable = computed(
+    () => this.googleContentSuitabilityEnabled() === true && this.googleChannelIn(GOOGLE_CHANNELS_WITH_CONTENT_SUITABILITY)
+  );
+  /**
+   * Why held labels cannot be sent, or `''`; quiet on a channel that takes none. Keyed on the channel the create resolves
+   * to (`resolveGoogleChannel`), as the frequency cap's notice is, so it also speaks on the legacy road.
+   */
+  protected readonly googleContentLabelsHeldWarning = computed(() => {
+    return googleChannelTakesContentSuitability(this.resolveGoogleChannel())
+      ? (googleContentLabelsHeldMessage(this.googleExcludedContentLabels(), this.googleContentSuitabilityEnabled(), this.googleContentSuitabilityAvailable()) ??
+          '')
+      : '';
+  });
   protected readonly googlePerformanceMaxFinalUrlExpansionAvailable = computed(() => this.googleChannelIn(['performance-max']));
+  /**
+   * Advanced tracking (#7571), edited in `lfx-campaign-google-tracking`: the tracking template, final URL suffix and
+   * custom parameters as typed, on every Google channel. Offered and sent only on the capability's explicit yes; typed
+   * tracking that cannot be sent holds Create (`googleTrackingHeldWarning`), since leaving it out would create the
+   * campaign without the tracking asked for.
+   */
+  protected readonly googleTracking = signal<GoogleAdsTrackingDraft>({ ...EMPTY_GOOGLE_TRACKING_DRAFT });
+  protected readonly emptyGoogleTracking: GoogleAdsTrackingDraft = { ...EMPTY_GOOGLE_TRACKING_DRAFT };
+  protected readonly googleTrackingAvailable = computed(() => this.googleTrackingEnabled() === true);
+  /** Why the tracking as typed cannot be sent, or `null`; only while the inputs show. */
+  protected readonly googleTrackingError = computed(() => (this.googleTrackingAvailable() ? googleTrackingInputError(this.googleTracking()) : null));
+  /** Why typed tracking cannot be sent, or `''`. */
+  protected readonly googleTrackingHeldWarning = computed(
+    () => googleTrackingHeldMessage(this.googleTracking(), this.googleTrackingEnabled(), this.googleTrackingAvailable()) ?? ''
+  );
   /**
    * The account's shared negative keyword lists picked for the Search campaign (#6837), as resource names. The picker
    * (`lfx-google-shared-negative-lists-picker`) owns the read and the rules of a pick; the tab only holds the lists and
@@ -4051,6 +4204,29 @@ export class ImplementationTabComponent implements OnInit {
    * Google is not selected. Set by every brief seed, so a brief switch never shows the previous brief's figure.
    */
   protected readonly googleBriefTotalBudget = signal<number | null>(null);
+  /**
+   * Whether the Google budget is a total for the flight rather than a daily amount (#7574). Offered and sent only on a
+   * single Search, Performance Max or Demand Gen type with the capability's explicit yes. A total chosen while it cannot
+   * be sent holds Create (`googleTotalBudgetHeldWarning`), since sending the amount as a daily budget would spend it
+   * every day.
+   */
+  protected readonly googleLifetimeBudget = signal(false);
+  protected readonly googleTotalBudgetAvailable = computed(() => {
+    void this.campaignFormRevision();
+    return this.googleTotalBudgetEnabled() === true && !this.googleMultiChannelCreate() && googleChannelTakesTotalBudget(this.googleBiddingChannel());
+  });
+  /** Whether a total budget is chosen and will be sent. The field, hints and overview read `googleLifetimeBudget`, also while held. */
+  protected readonly googleTotalBudgetInEffect = computed(() => this.googleLifetimeBudget() && this.googleTotalBudgetAvailable());
+  /** Why a chosen total budget cannot be sent, or `''`. */
+  protected readonly googleTotalBudgetHeldWarning = computed(
+    () => googleTotalBudgetHeldMessage(this.googleLifetimeBudget(), this.googleTotalBudgetEnabled(), this.googleTotalBudgetAvailable()) ?? ''
+  );
+  /** Why the flight on screen cannot carry the chosen total budget, or `null`; only while it will be sent. */
+  protected readonly googleTotalBudgetError = computed(() => {
+    if (!this.googleTotalBudgetInEffect()) return null;
+    const { start, end } = this.googleBudgetInputs();
+    return googleTotalBudgetFlightError(this.googleBiddingChannel(), start, end);
+  });
   /**
    * The loaded brief's total budget for the budget across channels (#6869). Not `googleBriefTotalBudget`, which is
    * null whenever the Google daily budget was not seeded from it, so a brief without Google would show no total.
@@ -6103,13 +6279,24 @@ export class ImplementationTabComponent implements OnInit {
     if (googleSelected && this.googleLocationsCapabilityBlock() !== null) return 'Google Ads: resolve the location targeting notice.';
     // A held "Presence or interest" the request cannot carry (#6557): leaving it out would narrow the campaign.
     if (googleSelected && this.googleGeoTargetTypeHeldWarning() !== '') return 'Google Ads: resolve the "Presence or interest" notice.';
+    // A held Demand Gen channel choice the request cannot carry, or one as picked that campaign-service would refuse (#7591).
+    if (googleSelected && this.googleDemandGenChannelsHeldWarning() !== '') return 'Google Ads: resolve the Demand Gen channels notice.';
+    if (googleSelected && this.googleDemandGenChannelsError() !== null) return 'Google Ads: fix the Demand Gen channels.';
     // A held Display frequency cap the request cannot carry, or one as edited that campaign-service would refuse (#7531).
     if (googleSelected && this.googleFrequencyCapHeldWarning() !== '') return 'Google Ads: resolve the frequency cap notice.';
     if (googleSelected && this.googleFrequencyCapError() !== null) return 'Google Ads: fix the frequency cap.';
+    // Typed Advanced tracking the request cannot carry, or that campaign-service would refuse (#7571).
+    if (googleSelected && this.googleTrackingHeldWarning() !== '') return 'Google Ads: resolve the advanced tracking notice.';
+    // Held content exclusions the request cannot carry (#7592): leaving them out would show the ads beside that content.
+    if (googleSelected && this.googleContentLabelsHeldWarning() !== '') return 'Google Ads: resolve the excluded content notice.';
+    if (googleSelected && this.googleTrackingError() !== null) return 'Google Ads: fix the advanced tracking.';
     // Countries and postal ids together over upstream's cap (`GOOGLE_ADS_MAX_GEO_TARGETS`) — see `googleGeoTargetsOverCap`.
     if (googleSelected && this.googleGeoTargetsOverCap()) return 'Google Ads: too many locations are targeted. Remove some.';
     // An end date before the start, which Google refuses (#4848); the message is under End Date.
     if (googleSelected && this.googleFlightError() !== null) return 'Google Ads: the end date is before the start date.';
+    // A total budget the request cannot carry, or one the flight cannot hold (#7574).
+    if (googleSelected && this.googleTotalBudgetHeldWarning() !== '') return 'Google Ads: resolve the total budget notice.';
+    if (googleSelected && this.googleTotalBudgetError() !== null) return 'Google Ads: fix the flight for the total budget.';
     // Search with no keyword, which creates a campaign that can never serve (#4848).
     if (googleSelected && this.googleSearchKeywordsError() !== null) return 'Google Ads: add at least one Search keyword.';
     // An ad schedule or device adjustment the BFF would refuse; the message is under the panel.
@@ -6480,7 +6667,9 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleBudgetOverPlan: Signal<boolean> = computed(() => {
     const flight = this.googleBudgetFlight();
     const planned = this.googleBriefTotalBudget();
-    return flight !== null && planned !== null && flight.total > planned;
+    // A total budget (#7574) is the flight's spend itself, also while held: the amount stays a total until switched.
+    const spend = this.googleLifetimeBudget() ? Number(this.googleBudgetInputs().daily) : (flight?.total ?? null);
+    return spend !== null && planned !== null && spend > planned;
   });
   /**
    * Whether the Google daily budget is missing or below the control's minimum of 1. Shown under the
@@ -7078,7 +7267,7 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly audiencePickerEmpty = GOOGLE_AUDIENCE_PICKER_EMPTY;
   protected readonly audiencePickerLoading = GOOGLE_AUDIENCE_PICKER_LOADING;
   protected readonly audiencePickerTruncated = GOOGLE_AUDIENCE_PICKER_TRUNCATED;
-  /** The four Display audience kinds (#5262), in the order the tab shows and campaign-service judges them. */
+  /** The Display audience kinds (#5262; combined audiences #7603), in the order the tab shows and campaign-service judges them. */
   protected readonly displayAudienceKinds = GOOGLE_DISPLAY_AUDIENCE_KINDS;
   /**
    * Whether the Display audience pickers may show (#5262): Display's creative section is on screen and this
@@ -7087,6 +7276,21 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly displayAudiencesAvailable: Signal<boolean> = computed(
     () => this.googleDisplayAudiencesEnabled() === true && this.googleCreativeSections().some((section) => section.channel === 'display')
   );
+  /**
+   * Whether each Display audience kind's picker may show (#7603): {@link displayAudiencesAvailable}, and for combined
+   * audiences also an explicit yes from `googleCombinedAudiencesEnabled`. A kind whose picker may not show still lists
+   * its picks, so a restored draft's can be removed.
+   */
+  protected readonly displayAudienceKindShown: Signal<Record<GoogleDisplayAudienceKind, boolean>> = computed(() => {
+    const shown = this.displayAudiencesAvailable();
+    return {
+      audienceSegments: shown,
+      customAudiences: shown,
+      customAffinities: shown,
+      userInterests: shown,
+      combinedAudiences: shown && this.googleCombinedAudiencesEnabled() === true,
+    };
+  });
   /** The longest interest search the audience read accepts, so the box cannot send one it would refuse with a 400. */
   protected readonly interestQueryMaxLength = GOOGLE_ADS_AUDIENCE_QUERY_MAX_LENGTH;
   /** Whether Display's creative section, where the Display audience pickers sit, is on screen (#5262). */
@@ -7127,6 +7331,7 @@ export class ImplementationTabComponent implements OnInit {
     customAudiences: this.displayAudiencePickerNote('customAudiences'),
     customAffinities: this.displayAudiencePickerNote('customAffinities'),
     userInterests: this.displayAudiencePickerNote('userInterests'),
+    combinedAudiences: this.displayAudiencePickerNote('combinedAudiences'),
   }));
   /** The notes above for the always-mounted live region, each after its kind's label; `''` when none. */
   protected readonly displayAudiencePickerAnnouncement: Signal<string> = computed(() =>
@@ -8211,6 +8416,12 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
+  /** The creative rotation chosen (campaign-service#963). */
+  protected onLinkedInCreativeSelectionChange(value: unknown): void {
+    this.linkedInCreativeSelection.set(linkedInCreativeSelectionChoice(value));
+    this.emitDraft();
+  }
+
   /** A delivery option toggled (campaign-service#667). */
   protected onLinkedInDeliveryOptionChange(option: keyof LinkedInDeliveryOptionsDraft, checked: boolean): void {
     this.linkedInDeliveryOptions.update((options) => ({ ...options, [option]: checked }));
@@ -8872,9 +9083,9 @@ export class ImplementationTabComponent implements OnInit {
   /** One Meta ad choice (#5934); the empty "Not set" option removes the key, so nothing is sent. */
   protected onMetaAdOptionChange(key: MetaAdOptionKey, value: string | null): void {
     this.pendingMetaDraft = null;
-    // A conversion event or optimization goal the operator chooses is their answer too (#6976): moving the objective
-    // would clear it, so the seed no longer does.
-    if (key === 'conversionEvent' || key === 'optimizationGoal') this.metaEventObjectiveSeedPending.set(false);
+    // A conversion event, optimization goal or attribution window the operator chooses is their answer too (#6976,
+    // #7590): moving the objective would clear it, so the seed no longer does.
+    if (metaAdOptionStandsDownObjectiveSeed(key)) this.metaEventObjectiveSeedPending.set(false);
     this.metaAdOptions.update((options) => metaAdOptionsWithChoice(options, key, value));
     this.emitDraft();
   }
@@ -9341,6 +9552,17 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
+  protected onGoogleLifetimeBudgetChange(on: boolean): void {
+    if (on === this.googleLifetimeBudget()) return;
+    const { budgetUsd, startDate, endDate } = this.campaignForm.controls;
+    const converted = googleBudgetForPeriod(budgetUsd.value, on, startDate.value, endDate.value);
+    // Not convertible (no valid flight, or no amount): cleared, so a total of 3000 is never kept as 3000 a day once
+    // the dates are fixed. The field then asks for an amount for the new period. Nullable at runtime, as an emptied input is.
+    budgetUsd.setValue(converted ?? (null as unknown as number));
+    this.googleLifetimeBudget.set(on);
+    this.emitDraft();
+  }
+
   protected onGoogleAdSchedulesChange(schedules: CampaignAdSchedule[]): void {
     this.googleAdSchedules.set(schedules);
     this.emitDraft();
@@ -9416,8 +9638,23 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
+  protected onGoogleDemandGenChannelsChange(channels: GoogleDemandGenChannel[] | null): void {
+    this.googleDemandGenChannels.set(channels);
+    this.emitDraft();
+  }
+
   protected onGoogleFrequencyCapChange(cap: GoogleAdsFrequencyCap | null): void {
     this.googleFrequencyCap.set(cap);
+    this.emitDraft();
+  }
+
+  protected onGoogleExcludedContentLabelsChange(labels: GoogleAdsContentLabel[]): void {
+    this.googleExcludedContentLabels.set(labels);
+    this.emitDraft();
+  }
+
+  protected onGoogleTrackingChange(tracking: GoogleAdsTrackingDraft): void {
+    this.googleTracking.set(tracking);
     this.emitDraft();
   }
 
@@ -10640,6 +10877,8 @@ export class ImplementationTabComponent implements OnInit {
               ...linkedInLocationFacetForCreate(this.linkedInLocationFacet(), this.linkedInLocationFacetEnabled()),
               // Audience Expansion and the Audience Network (campaign-service#667), only when on and offered.
               ...linkedInDeliveryOptionsForCreate(this.linkedInDeliveryOptions(), this.linkedInDeliveryOptionsEnabled(), this.linkedInAudienceNetworkOffered()),
+              // The creative rotation (campaign-service#963), only when chosen and on an explicit yes.
+              ...linkedInCreativeSelectionForCreate(this.linkedInCreativeSelection(), this.linkedInCreativeRotationEnabled()),
             },
           }
         : {}),
@@ -12462,6 +12701,8 @@ export class ImplementationTabComponent implements OnInit {
       ),
       // Permanent location only (campaign-service#837): held while it cannot be sent, never dropped.
       locationFacetRefusal: linkedInLocationFacetCreateRefusal(this.linkedInLocationFacet(), this.linkedInLocationFacetEnabled()),
+      // The creative rotation (campaign-service#963): the even rotation held while it cannot be sent, never dropped.
+      creativeSelectionRefusal: linkedInCreativeSelectionCreateRefusal(this.linkedInCreativeSelection(), this.linkedInCreativeRotationEnabled()),
       // Text Ads replace the variant checks while chosen (#5764 row 19); they need a manual bid.
       ...(this.linkedInTextAdsSelected()
         ? {
@@ -12794,10 +13035,17 @@ export class ImplementationTabComponent implements OnInit {
     if (draft.googleHeadlinePins !== undefined) this.googleHeadlinePins.set([...draft.googleHeadlinePins]);
     if (draft.googleDescriptionPins !== undefined) this.googleDescriptionPins.set([...draft.googleDescriptionPins]);
     if (draft.googleKeywordBids !== undefined) this.googleKeywordBids.set({ ...draft.googleKeywordBids });
+    if (draft.googleLifetimeBudget !== undefined) this.googleLifetimeBudget.set(draft.googleLifetimeBudget === true);
     if (draft.googleSearchPartners !== undefined) this.googleSearchPartners.set(draft.googleSearchPartners === true);
     if (draft.googleDisplayOptimizedTargeting !== undefined) this.googleDisplayOptimizedTargeting.set(draft.googleDisplayOptimizedTargeting === true);
+    // A stored draft is not trusted to hold channels: unknown ones are dropped; an empty list is kept with its error (#7591).
+    if (draft.googleDemandGenChannels !== undefined) this.googleDemandGenChannels.set(googleDemandGenChannelsFromDraft(draft.googleDemandGenChannels));
     // A stored draft is not trusted to hold a cap: anything not a cap's shape is none; a half-typed one is kept with its error (#7531).
     if (draft.googleFrequencyCap !== undefined) this.googleFrequencyCap.set(googleFrequencyCapFromDraft(draft.googleFrequencyCap));
+    // A stored draft is not trusted: only known labels come back (#7592).
+    if (draft.googleExcludedContentLabels !== undefined) this.googleExcludedContentLabels.set(googleContentLabelsFromDraft(draft.googleExcludedContentLabels));
+    // A stored draft is not trusted: a non-text field reads as empty (#7571).
+    if (draft.googleTracking !== undefined) this.googleTracking.set(googleTrackingDraftFromStored(draft.googleTracking) ?? { ...EMPTY_GOOGLE_TRACKING_DRAFT });
     if (draft.googlePerformanceMaxFinalUrlExpansion !== undefined) {
       this.googlePerformanceMaxFinalUrlExpansion.set(draft.googlePerformanceMaxFinalUrlExpansion === true);
     }
@@ -12996,6 +13244,7 @@ export class ImplementationTabComponent implements OnInit {
     if (linkedInLeadGenSeedPending !== null) this.linkedInLeadGenGoalSeedPending.set(linkedInLeadGenSeedPending);
     if (linkedInRestore.deliveryOptions) this.linkedInDeliveryOptions.set(linkedInRestore.deliveryOptions);
     if (linkedInRestore.locationFacet) this.linkedInLocationFacet.set(linkedInRestore.locationFacet);
+    if (linkedInRestore.creativeSelection !== undefined) this.linkedInCreativeSelection.set(linkedInRestore.creativeSelection);
     // The LinkedIn upload, on the Meta upload's terms above, for the variant it was chosen for.
     this.linkedInImageUploadVariantKey.set(linkedInRestore.uploadVariantKey);
     if (linkedInRestore.failedUpload) this.failLinkedInImageUpload(linkedInRestore.failedUpload.message, linkedInRestore.failedUpload.briefId);
@@ -13548,8 +13797,12 @@ export class ImplementationTabComponent implements OnInit {
       googleDescriptionPins: [...this.googleDescriptionPins()],
       googleKeywordBids: { ...this.googleKeywordBids() },
       googleSearchPartners: this.googleSearchPartners(),
+      googleLifetimeBudget: this.googleLifetimeBudget(),
       googleDisplayOptimizedTargeting: this.googleDisplayOptimizedTargeting(),
+      googleDemandGenChannels: this.googleDemandGenChannels(),
       googleFrequencyCap: this.googleFrequencyCap(),
+      googleExcludedContentLabels: [...this.googleExcludedContentLabels()],
+      googleTracking: { ...this.googleTracking() },
       googlePerformanceMaxFinalUrlExpansion: this.googlePerformanceMaxFinalUrlExpansion(),
       googleNegativeKeywordsText: this.googleNegativeKeywordsText(),
       googleNegativeKeywordMatchType: this.googleNegativeKeywordMatchType(),
@@ -13683,6 +13936,7 @@ export class ImplementationTabComponent implements OnInit {
         objectiveDraft: this.linkedInObjectiveDraft(),
         deliveryOptions: this.linkedInDeliveryOptions(),
         locationFacet: this.linkedInLocationFacet(),
+        creativeSelection: this.linkedInCreativeSelection(),
       }),
       // Snapshotted whatever `redditCreativeAvailable()` says — see the draft interface for why a
       // capability must not decide what the draft remembers. A failed upload is kept with its brief
@@ -14182,6 +14436,7 @@ export class ImplementationTabComponent implements OnInit {
     this.linkedInObjectiveDraft.set(emptyLinkedInObjectiveDraft());
     this.linkedInDeliveryOptions.set(emptyLinkedInDeliveryOptionsDraft());
     this.linkedInLocationFacet.set('locations');
+    this.linkedInCreativeSelection.set(null);
     this.campaignForm.patchValue({
       linkedInAccountId: untracked(() => this.linkedInAccounts())[0]?.accountId ?? '',
       linkedInGeoTargets: [],
@@ -14276,8 +14531,12 @@ export class ImplementationTabComponent implements OnInit {
     this.googleSearchPath2.set('');
     this.googleAdditionalSearchAds.set([]);
     this.googleSearchPartners.set(false);
+    this.googleLifetimeBudget.set(false);
     this.googleDisplayOptimizedTargeting.set(false);
+    this.googleDemandGenChannels.set(null);
     this.googleFrequencyCap.set(null);
+    this.googleExcludedContentLabels.set([]);
+    this.googleTracking.set({ ...EMPTY_GOOGLE_TRACKING_DRAFT });
     this.googlePerformanceMaxFinalUrlExpansion.set(false);
     this.googleNegativeKeywordsText.set('');
     this.googleNegativeKeywordMatchType.set(CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES['google-ads'].defaultMatchType);
@@ -14694,7 +14953,7 @@ export class ImplementationTabComponent implements OnInit {
         // so the row adds up what is sent rather than the entered total.
         const split = this.googleChannelSplit();
         const sent = split !== null && split.error === null ? Math.round(split.shares.reduce((sum, share) => sum + share.budgetUsd, 0) * 100) / 100 : daily;
-        channels.push({ platform: 'google-ads', amount: sent, period: 'daily' });
+        channels.push({ platform: 'google-ads', amount: sent, period: this.googleLifetimeBudget() ? 'lifetime' : 'daily' });
       }
       if (this.showLinkedInSection()) {
         channels.push({ platform: 'linkedin-ads', amount: this.linkedInBudgetUsd(), period: this.linkedInLifetimeBudget() ? 'lifetime' : 'daily' });
@@ -16953,6 +17212,8 @@ export class ImplementationTabComponent implements OnInit {
    */
   private googleTargetingPayload(): Partial<CampaignCreateRequest> {
     const payload: Partial<CampaignCreateRequest> = {};
+    // The total budget (#7574), only while it can be sent; the BFF sends it as `googleAdsConfig.lifetimeBudget`.
+    if (this.googleTotalBudgetInEffect()) payload.googleLifetimeBudget = true;
     const schedules = this.googleAdSchedules();
     if (this.googleAdSchedulesAvailable() && schedules.length > 0) payload.adSchedules = schedules.map((s) => ({ ...s }));
     const devices = this.googleDeviceBidModifiersSent();
@@ -16979,9 +17240,18 @@ export class ImplementationTabComponent implements OnInit {
         performanceMaxFinalUrlExpansion: this.googlePerformanceMaxFinalUrlExpansion(),
       })
     );
+    // The Demand Gen channels (#7591), only while the input shows; the BFF sends them as `googleAdsConfig.demandGenChannels`.
+    const demandGenChannels = this.googleDemandGenChannels();
+    if (this.googleDemandGenChannelsAvailable() && demandGenChannels !== null) payload.googleDemandGenChannels = [...demandGenChannels];
     // The Display frequency cap (#7531), only while the input shows; the BFF sends it as `googleAdsConfig.frequencyCap`.
     const frequencyCap = this.googleFrequencyCap();
     if (this.googleFrequencyCapAvailable() && frequencyCap !== null) payload.googleFrequencyCap = { ...frequencyCap };
+    // Content exclusions (#7592), only while the boxes show; the BFF sends them as `googleAdsConfig.excludedContentLabels`.
+    const contentLabels = this.googleExcludedContentLabels();
+    if (this.googleContentSuitabilityAvailable() && contentLabels.length > 0) payload.googleExcludedContentLabels = [...contentLabels];
+    // Advanced tracking (#7571), only while the inputs show; the BFF sends it as googleAdsConfig's tracking fields.
+    const tracking = googleTrackingFromDraft(this.googleTracking());
+    if (this.googleTrackingAvailable() && tracking !== null) payload.googleTracking = tracking;
     return payload;
   }
 
@@ -18546,6 +18816,7 @@ export class ImplementationTabComponent implements OnInit {
       customAudiences: this.fb.nonNullable.control<string[]>([]),
       customAffinities: this.fb.nonNullable.control<string[]>([]),
       userInterests: this.fb.nonNullable.control<string[]>([]),
+      combinedAudiences: this.fb.nonNullable.control<string[]>([]),
     });
   }
 
@@ -18620,7 +18891,8 @@ export class ImplementationTabComponent implements OnInit {
       const noun = (entry?.label ?? kind).toLowerCase();
       const trigger = computed(() => ({
         projectSlug: this.activeFoundationSlug(),
-        shown: this.displayAudiencesAvailable(),
+        // Only combined audiences read the per-kind map, so its flag arriving does not re-read the other four kinds.
+        shown: kind === 'combinedAudiences' ? this.displayAudienceKindShown()[kind] : this.displayAudiencesAvailable(),
         q: kind === 'userInterests' ? this.displayInterestQuery() : '',
       }));
       return toSignal(
@@ -18672,12 +18944,14 @@ export class ImplementationTabComponent implements OnInit {
       customAudiences: read('customAudiences'),
       customAffinities: read('customAffinities'),
       userInterests: read('userInterests'),
+      combinedAudiences: read('combinedAudiences'),
     };
     return computed(() => ({
       audienceSegments: pickers.audienceSegments(),
       customAudiences: pickers.customAudiences(),
       customAffinities: pickers.customAffinities(),
       userInterests: pickers.userInterests(),
+      combinedAudiences: pickers.combinedAudiences(),
     }));
   }
 
@@ -18695,6 +18969,9 @@ export class ImplementationTabComponent implements OnInit {
       const groups = this.googleDisplayAdGroupsPayload().displayAdGroups;
       const groupsTarget = (groups ?? []).some((group) => GOOGLE_DISPLAY_AUDIENCE_KINDS.some(({ kind }) => group[kind] !== undefined));
       if (campaign === undefined && !groupsTarget) return null;
+      // Combined audiences (#7603) the deployment cannot send hold Create first, as the create route refuses them.
+      const combined = googleCombinedAudiencesRefusal(campaign, groups, this.googleCombinedAudiencesEnabled() === true);
+      if (combined !== null) return combined;
       const accountId = Object.values(this.displayAudiencePickers()).find((picker) => picker.accountId !== '')?.accountId ?? '';
       return googleDisplayAudiencesRefusal(campaign, groups, accountId);
     });

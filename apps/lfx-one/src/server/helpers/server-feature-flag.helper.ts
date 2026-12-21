@@ -357,6 +357,49 @@ export enum ServerFeatureFlag {
   CampaignServiceGoogleCountdown = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_COUNTDOWN',
 
   /**
+   * Google campaign total budget (G16, #7574, linuxfoundation/lfx-v2-campaign-service#958): accept
+   * `googleLifetimeBudget`, sent as `googleAdsConfig.lifetimeBudget` — the budget is the total for the flight, not a
+   * daily amount, on Search, Performance Max and Demand Gen.
+   *
+   * A CAPABILITY flag, like `CampaignServiceGoogleKeywordAdd` and `CampaignServiceGoogleFrequencyCap`: it says the
+   * DEPLOYED campaign-service includes #956 with `GOOGLE_ADS_TOTAL_BUDGET_ENABLED` on. Otherwise campaign-service
+   * refuses the field, so every create that carries it would fail. Only meaningful on the campaign-service create path
+   * (`cutoverOwnsCreate`). Off (the default), the Implement tab offers no total budget and the create route refuses the
+   * field with a 400, never dropping it, since dropping it would spend the total every day. A request field only, so
+   * flipping it back strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceGoogleTotalBudget = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TOTAL_BUDGET',
+
+  /**
+   * Google Demand Gen channel controls (G14, #7591, linuxfoundation/lfx-v2-campaign-service#967): accept
+   * `googleDemandGenChannels`, sent as `googleAdsConfig.demandGenChannels` — the channels every Demand Gen ad group
+   * serves on (YouTube in-stream, in-feed, Shorts, Discover, Gmail, Display), Demand Gen only.
+   *
+   * A CAPABILITY flag, like `CampaignServiceGoogleFrequencyCap`: it says the DEPLOYED campaign-service includes #967
+   * with `GOOGLE_ADS_DEMAND_GEN_CHANNELS_ENABLED` on. Otherwise campaign-service refuses the field, so every create that
+   * carries it would fail. Only meaningful on the campaign-service create path (`cutoverOwnsCreate`). Off (the
+   * default), the Implement tab offers no channel choice and the create route refuses the field with a 400, never
+   * dropping it, since dropping it would serve on channels the operator turned off. A request field only, so flipping
+   * it back strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceGoogleDemandGenChannels = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_DEMAND_GEN_CHANNELS',
+
+  /**
+   * Google combined audiences on Display (#7603, linuxfoundation/lfx-v2-campaign-service#972): accept
+   * `displayAudiences.combinedAudiences` and each `displayAdGroups` entry's `combinedAudiences`, sent as
+   * `googleAdsConfig.combinedAudiences` — existing combined audiences of the shared Google Ads account, targeted on the
+   * Display ad group. Display only, and, like the other account-owned Display audiences, LF marketing only.
+   *
+   * A CAPABILITY flag, like `CampaignServiceGoogleKeywordAdd`: it says the DEPLOYED campaign-service includes #972 with
+   * `GOOGLE_ADS_COMBINED_AUDIENCES_ENABLED` on. Otherwise campaign-service refuses the field, so every create that
+   * carries it would fail. Only meaningful on the campaign-service create path (`cutoverOwnsCreate`). Off (the default),
+   * the Implement tab offers no combined audience picker and the create route refuses the field with a 400, never
+   * dropping it, since dropping it would target a wider audience than was picked. A request field only, so flipping it
+   * back strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceGoogleCombinedAudiences = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_COMBINED_AUDIENCES',
+
+  /**
    * Google Display frequency cap (G13, #7531, linuxfoundation/lfx-v2-campaign-service#920): accept `googleFrequencyCap`,
    * sent as `googleAdsConfig.frequencyCap` — at most N impressions per person per day, week or month, Display only.
    *
@@ -368,6 +411,33 @@ export enum ServerFeatureFlag {
    * nothing. Same accepted values as the flags above.
    */
   CampaignServiceGoogleFrequencyCap = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_FREQUENCY_CAP',
+
+  /**
+   * Google content suitability (G15, #7592, linuxfoundation/lfx-v2-campaign-service#970): accept
+   * `googleExcludedContentLabels`, sent as `googleAdsConfig.excludedContentLabels` — Google content labels (sexually
+   * suggestive, death and tragedy, sensitive social issues, …) the campaign's ads stay away from, on Display and Demand
+   * Gen only.
+   *
+   * A CAPABILITY flag, like `CampaignServiceGoogleFrequencyCap`: it says the DEPLOYED campaign-service includes #970
+   * with `GOOGLE_ADS_CONTENT_SUITABILITY_ENABLED` on. Otherwise campaign-service refuses the field, so every create that
+   * carries it would fail. Only meaningful on the campaign-service create path (`cutoverOwnsCreate`). Off (the
+   * default), the Implement tab offers no content exclusions and the create route refuses the field with a 400, never
+   * dropping it, since dropping it would show the ads beside the excluded content. A request field only, so flipping it
+   * back strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceGoogleContentSuitability = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_CONTENT_SUITABILITY',
+
+  /**
+   * Google campaign tracking (G34, #7571, linuxfoundation/lfx-v2-campaign-service#960): accept `googleTracking`, sent as
+   * `googleAdsConfig.trackingUrlTemplate`, `finalUrlSuffix` and `urlCustomParameters`, on every Google channel.
+   *
+   * A CAPABILITY flag, like `CampaignServiceGoogleFrequencyCap`: it says the DEPLOYED campaign-service includes #960
+   * with `GOOGLE_ADS_TRACKING_ENABLED` on. Otherwise campaign-service refuses the fields, so every create that carries
+   * them would fail. Only meaningful on the campaign-service create path (`cutoverOwnsCreate`). Off (the default), the
+   * Implement tab offers no Advanced tracking and the create route refuses the field with a 400, never dropping it. A
+   * request field only, so flipping it back strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceGoogleTracking = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TRACKING',
 
   /**
    * Offers an image UPLOAD in the Reddit section of the create flow, sent as
@@ -924,6 +994,18 @@ export enum ServerFeatureFlag {
   CampaignServiceLinkedInDeliveryOptions = 'LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_DELIVERY_OPTIONS',
 
   /**
+   * LinkedIn creative rotation (linuxfoundation/lfx-v2-campaign-service#963): accept `linkedInConfig.creativeSelection`,
+   * `OPTIMIZED` (the best performers shown more, LinkedIn's default) or `ROUND_ROBIN` (rotate evenly).
+   *
+   * A CAPABILITY flag of the Bidding kind: REQUIRES a campaign-service release carrying #963 DEPLOYED with
+   * `LINKEDIN_ADS_CREATIVE_ROTATION_ENABLED` on, since campaign-service refuses the field with a 400 otherwise, and is only
+   * meaningful on the campaign-service create path (`cutoverOwnsCreate`): the legacy creator ignores it. Off (the default),
+   * the create route refuses the field with a 400, never dropping it. Request fields only, so flipping it back strands
+   * nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceLinkedInCreativeRotation = 'LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_CREATIVE_ROTATION',
+
+  /**
    * LinkedIn Website visits with a manual CPC bid (linuxfoundation/lfx-v2-campaign-service#676): accept
    * `linkedInConfig.objective: "traffic"` with a manual `bidding`, which campaign-service creates as `WEBSITE_VISIT` with
    * `costType` CPC, `optimizationTargetType` NONE and the bid as `unitCost`.
@@ -1010,6 +1092,17 @@ export enum ServerFeatureFlag {
   CampaignServiceGoogleKeywordAdd = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_KEYWORD_ADD',
 
   /**
+   * Google bid strategy change on Optimize (G27, #7572): `GET` and `PATCH /api/campaigns/:campaignId/google-bid-strategy`,
+   * proxied to campaign-service's `get-/update-google-bid-strategy` (linuxfoundation/lfx-v2-campaign-service#957), and the
+   * **Bid strategy** card on Google Ads rows of the Optimize tab.
+   *
+   * REQUIRES a campaign-service release carrying #957 DEPLOYED with `GOOGLE_ADS_BID_STRATEGY_UPDATE_ENABLED` on, since
+   * campaign-service answers every change with a 400 otherwise. Off (the default), both routes answer 404 and the card is
+   * hidden. A write lever only, so turning it off strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceGoogleBidStrategyUpdate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_BID_STRATEGY_UPDATE',
+
+  /**
    * Pausing or resuming ONE Reddit ad group or ad on Optimize (#7524): `GET /api/campaigns/:campaignId/reddit-entities`
    * and `POST /api/campaigns/:campaignId/reddit-{ad-groups|ads}/:entityId/status`, proxied to campaign-service's
    * `list-reddit-entities` (linuxfoundation/lfx-v2-campaign-service#911) and `toggle-reddit-ad-group-status` /
@@ -1064,6 +1157,17 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaCallToAction = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_CALL_TO_ACTION',
   CampaignServiceMetaConversionEvent = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_CONVERSION_EVENT',
   CampaignServiceMetaOptimizationGoal = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_OPTIMIZATION_GOAL',
+
+  /**
+   * Offer the Meta attribution setting on the Implement tab (#7590), beside the conversion event of a `conversions` create,
+   * sent as `metaConfig.attributionSetting` (click-through 1 or 7 days, view-through none or 1 day, engaged-view none or 1 day).
+   *
+   * A CAPABILITY flag like `CampaignServiceMetaConversionEvent`: it REQUIRES campaign-service with
+   * `META_ATTRIBUTION_SETTING_ENABLED` on (lfx-v2-campaign-service#964), which refuses the field with a 400 otherwise, and is
+   * only meaningful while the create cutover is on (`cutoverOwnsCreate`). Off (the default), the dropdown is hidden and the
+   * create route refuses the field with a 400, never dropping it. A request field only, so flipping it back strands nothing.
+   */
+  CampaignServiceMetaAttributionSetting = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_ATTRIBUTION_SETTING',
 
   /**
    * Open the Meta lead form read (`GET /api/campaigns/meta/lead-forms`) and accept `metaConfig.leadFormId` on
@@ -1337,6 +1441,21 @@ export enum ServerFeatureFlag {
    * silent (`announceKeywordOutcome` on both error arms). Same accepted values as the flags above.
    */
   CampaignServiceKeywordActions = 'LFX_CUTOVER_CAMPAIGN_SERVICE_KEYWORD_ACTIONS',
+
+  /**
+   * The Google negatives editor on Optimize (G29, #7573): `GET /api/campaigns/:campaignId/google-negatives`,
+   * `POST /api/campaigns/:campaignId/google-negatives/removals` and `POST /api/campaigns/:campaignId/google-negatives/shared-lists`,
+   * proxied to campaign-service's `get-google-campaign-negatives`, `remove-google-negative-keywords` and
+   * `change-google-shared-negative-lists` (linuxfoundation/lfx-v2-campaign-service#961), and the **Negatives** control on
+   * Google Search rows of the Optimize tab: remove a negative keyword, detach an attached shared negative keyword list,
+   * attach another.
+   *
+   * REQUIRES a campaign-service release carrying #961 DEPLOYED with `GOOGLE_ADS_NEGATIVE_KEYWORD_REMOVE_ENABLED` on, since
+   * campaign-service answers both writes with a 400 otherwise (the read is not gated upstream). Attaching or detaching a
+   * shared list also needs global_marketing_ops upstream (403 otherwise). Off (the default), the routes answer 404 and the
+   * control is hidden. A write lever only, so turning it off strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceGoogleNegativeKeywordRemove = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_NEGATIVE_KEYWORD_REMOVE',
 
   /**
    * Serves the Optimize-tab read not yet verified against a published campaign-service endpoint:

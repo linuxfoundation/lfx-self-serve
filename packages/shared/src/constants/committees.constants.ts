@@ -919,15 +919,14 @@ export const BEHAVIORAL_CLASS_TONE: Record<GroupBehavioralClass, UiTone> = {
   other: 'neutral',
 };
 
-/** The redesigned group page's label and icon per tab, in its order; About keeps the charter and calendar subscribe, Settings stays until the drawer ships. */
-export const GROUP_DETAIL_TABS: Record<CommitteeTab, GroupDetailTabDisplay> = {
+/** The redesigned group page's label and icon per tab, in its order; a tab missing here is hidden, Settings stays until the drawer ships. */
+export const GROUP_DETAIL_TABS: Partial<Record<CommitteeTab, GroupDetailTabDisplay>> = {
   overview: { label: 'Activity', icon: 'fa-light fa-wave-pulse' },
   members: { label: 'Members', icon: 'fa-light fa-users' },
   meetings: { label: 'Meetings', icon: 'fa-light fa-calendar' },
   votes: { label: 'Votes', icon: 'fa-light fa-check-to-slot' },
   surveys: { label: 'Surveys', icon: 'fa-light fa-clipboard-list' },
   documents: { label: 'Documents', icon: 'fa-light fa-folder-open' },
-  about: { label: 'About', icon: 'fa-light fa-circle-info' },
   settings: { label: 'Settings', icon: 'fa-light fa-gear' },
 };
 
@@ -951,7 +950,7 @@ export const GROUP_ENGAGEMENT_ROWS: Pick<GroupDetailEngagementRow, 'key' | 'labe
     key: 'active',
     label: 'Active Members',
     icon: 'fa-light fa-user-check',
-    tip: 'Members who attended at least one meeting in the selected period, out of all members who count toward it. Excludes Emeritus and non-voting LF Staff seats.',
+    tip: 'Both active count and the total shown here exclude Emeritus and non-voting LF Staff seats — see the committee roster for the full member count',
   },
   {
     key: 'at-risk',

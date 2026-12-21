@@ -658,6 +658,7 @@ const implDraft = (over: Partial<CampaignImplementationDraft> = {}): CampaignImp
 /** The draft keys the budget split and its flight seed, in `DRAFT_BUDGET_SPLIT_KEYS` order. */
 const SPLIT_KEYS = [
   'budgetUsd',
+  'googleLifetimeBudget',
   'metaBudgetUsd',
   'metaLifetimeBudget',
   'linkedInBudgetUsd',
@@ -797,6 +798,14 @@ describe('implementationDraftForReplay (#7313)', () => {
       redditBudgetUsd: 150,
       redditBudgetType: 'lifetime',
       microsoftBudgetUsd: 15,
+    });
+  });
+
+  it('resets a Google total budget with the amount it was paired with (#7574)', () => {
+    const marked = implementationDraftForAdoption({ ...held, googleLifetimeBudget: true }, brief({}), brief({ totalBudget: 1 }));
+    expect(implementationDraftForReplay(marked as CampaignImplementationDraft, { ...seeded, googleLifetimeBudget: false })).toMatchObject({
+      budgetUsd: 10,
+      googleLifetimeBudget: false,
     });
   });
 

@@ -121,6 +121,7 @@ import type {
   CampaignServiceAdStrength,
   CampaignServiceCreativePerformance,
   CampaignServiceConversionPerformance,
+  CampaignServiceConversionsByAction,
   CampaignServiceSearchTerms,
   CampaignServiceCampaignMetrics,
   CampaignServiceCampaignResolution,
@@ -786,6 +787,36 @@ export function canSetGoogleCountdown(): boolean {
 }
 
 /**
+ * Whether a Google create may carry `googleLifetimeBudget` (#7574). Needs the campaign-service create path AND
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TOTAL_BUDGET`, which says the deployed campaign-service includes
+ * linuxfoundation/lfx-v2-campaign-service#958 with `GOOGLE_ADS_TOTAL_BUDGET_ENABLED` on: otherwise it refuses the
+ * field, and the legacy creator ignores it.
+ */
+export function canSetGoogleTotalBudget(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleTotalBudget);
+}
+
+/**
+ * Whether a Google Demand Gen create may carry `googleDemandGenChannels` (#7591). Needs the campaign-service create
+ * path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_DEMAND_GEN_CHANNELS`, which says the deployed campaign-service includes
+ * linuxfoundation/lfx-v2-campaign-service#967 with `GOOGLE_ADS_DEMAND_GEN_CHANNELS_ENABLED` on: otherwise it refuses
+ * the field, and the legacy creator ignores it.
+ */
+export function canSetGoogleDemandGenChannels(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleDemandGenChannels);
+}
+
+/**
+ * Whether a Google Display create may carry combined audiences (#7603). Needs the campaign-service create path AND
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_COMBINED_AUDIENCES`, which says the deployed campaign-service includes
+ * linuxfoundation/lfx-v2-campaign-service#972 with `GOOGLE_ADS_COMBINED_AUDIENCES_ENABLED` on: otherwise it refuses
+ * the field, and the legacy creator ignores it.
+ */
+export function canSetGoogleCombinedAudiences(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleCombinedAudiences);
+}
+
+/**
  * Whether a Google Display create may carry `googleFrequencyCap` (#7531). Needs the campaign-service create path AND
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_FREQUENCY_CAP`, which says the deployed campaign-service includes
  * linuxfoundation/lfx-v2-campaign-service#920 with `GOOGLE_ADS_FREQUENCY_CAP_ENABLED` on: otherwise it refuses the
@@ -793,6 +824,26 @@ export function canSetGoogleCountdown(): boolean {
  */
 export function canSetGoogleFrequencyCap(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleFrequencyCap);
+}
+
+/**
+ * Whether a Google Display or Demand Gen create may carry `googleExcludedContentLabels` (#7592). Needs the
+ * campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_CONTENT_SUITABILITY`, which says the deployed
+ * campaign-service includes linuxfoundation/lfx-v2-campaign-service#970 with `GOOGLE_ADS_CONTENT_SUITABILITY_ENABLED`
+ * on: otherwise it refuses the field, and the legacy creator ignores it.
+ */
+export function canSetGoogleContentSuitability(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleContentSuitability);
+}
+
+/**
+ * Whether a Google create may carry `googleTracking` (#7571). Needs the campaign-service create path AND
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TRACKING`, which says the deployed campaign-service includes
+ * linuxfoundation/lfx-v2-campaign-service#960 with `GOOGLE_ADS_TRACKING_ENABLED` on: otherwise it refuses the fields,
+ * and the legacy creator ignores them.
+ */
+export function canSetGoogleTracking(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleTracking);
 }
 
 /**
@@ -1174,6 +1225,11 @@ export function canSetMetaOptimizationGoal(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaOptimizationGoal);
 }
 
+/** Whether a Meta create may carry `metaConfig.attributionSetting` (#7590), on the campaign-service create path only, as the three above. */
+export function canSetMetaAttributionSetting(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaAttributionSetting);
+}
+
 /**
  * Whether a Meta create may carry `metaConfig.leadFormId`, and whether `GET /api/campaigns/meta/lead-forms`
  * answers (#5940). Needs the campaign-service create path AND the lead-form flag: the legacy creator never
@@ -1447,6 +1503,16 @@ export function canSetLinkedInLocationFacet(): boolean {
 }
 
 /**
+ * Whether a LinkedIn create may carry `creativeSelection`, the campaign's creative rotation (campaign-service#963). Needs
+ * the campaign-service create path (`cutoverOwnsCreate`), since the legacy creator ignores the field, AND
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_CREATIVE_ROTATION`, which follows campaign-service's own
+ * `LINKEDIN_ADS_CREATIVE_ROTATION_ENABLED`: campaign-service refuses the field while that is off.
+ */
+export function canSetLinkedInCreativeRotation(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceLinkedInCreativeRotation);
+}
+
+/**
  * Whether a live LinkedIn campaign's end date may be changed from the Optimize tab (LinkedIn brief row L20, #7462):
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE`, which follows campaign-service's own
  * `LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED`. No create-path condition: the lever addresses a campaign-service row by UUID.
@@ -1518,6 +1584,24 @@ export function canAddRedditKeywords(): boolean {
  */
 export function canAddGoogleKeywords(): boolean {
   return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleKeywordAdd);
+}
+
+/**
+ * Whether a live Google Ads row on Optimize offers the **Bid strategy** card (G27, #7572):
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_BID_STRATEGY_UPDATE`, which follows campaign-service's own
+ * `GOOGLE_ADS_BID_STRATEGY_UPDATE_ENABLED` (cs#957).
+ */
+export function canChangeGoogleBidStrategy(): boolean {
+  return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleBidStrategyUpdate);
+}
+
+/**
+ * Whether a live Google Search row on Optimize offers **Negatives** (G29, #7573):
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_NEGATIVE_KEYWORD_REMOVE`, which follows campaign-service's own
+ * `GOOGLE_ADS_NEGATIVE_KEYWORD_REMOVE_ENABLED` (cs#961).
+ */
+export function canEditGoogleNegatives(): boolean {
+  return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleNegativeKeywordRemove);
 }
 
 /**
@@ -1859,6 +1943,11 @@ export class CampaignServiceClient {
         googleGeoTargetTypeEnabled: canSetGoogleGeoTargetType(),
         googleCountdownEnabled: canSetGoogleCountdown(),
         googleFrequencyCapEnabled: canSetGoogleFrequencyCap(),
+        googleDemandGenChannelsEnabled: canSetGoogleDemandGenChannels(),
+        googleCombinedAudiencesEnabled: canSetGoogleCombinedAudiences(),
+        googleContentSuitabilityEnabled: canSetGoogleContentSuitability(),
+        googleTrackingEnabled: canSetGoogleTracking(),
+        googleTotalBudgetEnabled: canSetGoogleTotalBudget(),
         redditTargetingResolutionEnabled: canResolveRedditTargeting(),
         redditPlacementsEnabled: canSetRedditPlacements(),
         redditBudgetTypeEnabled: canSetRedditBudgetType(),
@@ -1901,6 +1990,7 @@ export class CampaignServiceClient {
         linkedInTrafficManualBidEnabled: canSetLinkedInTrafficManualBid(),
         linkedInEngagementEnabled: canSetLinkedInEngagement(),
         linkedInLocationFacetEnabled: canSetLinkedInLocationFacet(),
+        linkedInCreativeRotationEnabled: canSetLinkedInCreativeRotation(),
         linkedInScheduleUpdateEnabled: canUpdateLinkedInSchedule(),
         redditScheduleUpdateEnabled: canUpdateRedditSchedule(),
         googleScheduleUpdateEnabled: canUpdateGoogleSchedule(),
@@ -1909,6 +1999,8 @@ export class CampaignServiceClient {
         redditAdCreativeUpdateEnabled: canChangeRedditAdCreative(),
         redditKeywordAddEnabled: canAddRedditKeywords(),
         googleKeywordAddEnabled: canAddGoogleKeywords(),
+        googleBidStrategyUpdateEnabled: canChangeGoogleBidStrategy(),
+        googleNegativeKeywordRemoveEnabled: canEditGoogleNegatives(),
         microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
         biddingEnabled: canCreateWithBidding(),
         microsoftScheduleEnabled: canCreateMicrosoftSchedule(),
@@ -1920,6 +2012,7 @@ export class CampaignServiceClient {
         metaCallToActionEnabled: canSetMetaCallToAction(),
         metaConversionEventEnabled: canSetMetaConversionEvent(),
         metaOptimizationGoalEnabled: canSetMetaOptimizationGoal(),
+        metaAttributionSettingEnabled: canSetMetaAttributionSetting(),
         metaInterestTargetingEnabled: canSetMetaInterestTargeting(),
         metaBehaviorTargetingEnabled: canSetMetaBehaviorTargeting(),
         metaLocaleTargetingEnabled: canSetMetaLocaleTargeting(),
@@ -2004,6 +2097,11 @@ export class CampaignServiceClient {
       googleGeoTargetTypeEnabled: canSetGoogleGeoTargetType(),
       googleCountdownEnabled: canSetGoogleCountdown(),
       googleFrequencyCapEnabled: canSetGoogleFrequencyCap(),
+      googleDemandGenChannelsEnabled: canSetGoogleDemandGenChannels(),
+      googleCombinedAudiencesEnabled: canSetGoogleCombinedAudiences(),
+      googleContentSuitabilityEnabled: canSetGoogleContentSuitability(),
+      googleTrackingEnabled: canSetGoogleTracking(),
+      googleTotalBudgetEnabled: canSetGoogleTotalBudget(),
       redditTargetingResolutionEnabled: canResolveRedditTargeting(),
       redditPlacementsEnabled: canSetRedditPlacements(),
       redditBudgetTypeEnabled: canSetRedditBudgetType(),
@@ -2046,6 +2144,7 @@ export class CampaignServiceClient {
       linkedInTrafficManualBidEnabled: canSetLinkedInTrafficManualBid(),
       linkedInEngagementEnabled: canSetLinkedInEngagement(),
       linkedInLocationFacetEnabled: canSetLinkedInLocationFacet(),
+      linkedInCreativeRotationEnabled: canSetLinkedInCreativeRotation(),
       linkedInScheduleUpdateEnabled: canUpdateLinkedInSchedule(),
       redditScheduleUpdateEnabled: canUpdateRedditSchedule(),
       googleScheduleUpdateEnabled: canUpdateGoogleSchedule(),
@@ -2054,6 +2153,8 @@ export class CampaignServiceClient {
       redditAdCreativeUpdateEnabled: canChangeRedditAdCreative(),
       redditKeywordAddEnabled: canAddRedditKeywords(),
       googleKeywordAddEnabled: canAddGoogleKeywords(),
+      googleBidStrategyUpdateEnabled: canChangeGoogleBidStrategy(),
+      googleNegativeKeywordRemoveEnabled: canEditGoogleNegatives(),
       microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
       biddingEnabled: canCreateWithBidding(),
       microsoftScheduleEnabled: canCreateMicrosoftSchedule(),
@@ -2065,6 +2166,7 @@ export class CampaignServiceClient {
       metaCallToActionEnabled: canSetMetaCallToAction(),
       metaConversionEventEnabled: canSetMetaConversionEvent(),
       metaOptimizationGoalEnabled: canSetMetaOptimizationGoal(),
+      metaAttributionSettingEnabled: canSetMetaAttributionSetting(),
       metaInterestTargetingEnabled: canSetMetaInterestTargeting(),
       metaBehaviorTargetingEnabled: canSetMetaBehaviorTargeting(),
       metaLocaleTargetingEnabled: canSetMetaLocaleTargeting(),
@@ -4487,6 +4589,44 @@ export class CampaignServiceClient {
       req,
       'LFX_V2_CAMPAIGN_SERVICE',
       `/projects/${encodePathSegment(projectSlug)}/briefs/${encodePathSegment(briefId)}/campaigns/${encodePathSegment(campaignId)}/conversion-performance`,
+      'GET',
+      days === undefined ? undefined : { days }
+    );
+  }
+
+  /**
+   * One Google Ads campaign's conversions per conversion action over the trailing `days`
+   * (lfx-v2-campaign-service#952): live Google Ads reads, never persisted. campaign-service answers 400 for any other platform or a `days`
+   * outside 7..90, 409 for an unprovisioned campaign or one under another customer, 404 with no connection or
+   * when Google no longer holds the campaign, and 5xx for a connection or platform failure. A campaign-service
+   * that predates the route answers its router's plain 404; the controller tells that one apart. They are
+   * thrown, not mapped, so the error middleware relays campaign-service's status and sentence.
+   */
+  public async getCampaignConversionsByAction(
+    req: Request,
+    projectSlug: string,
+    briefId: string,
+    campaignId: string,
+    days?: number
+  ): Promise<CampaignServiceConversionsByAction> {
+    // Refused rather than sent, as `getCampaignSearchTerms` refuses: an empty segment makes a different route.
+    for (const [field, value] of [
+      ['project', projectSlug],
+      ['briefId', briefId],
+      ['campaignId', campaignId],
+    ] as const) {
+      if (value === '') {
+        throw ServiceValidationError.forField(field, 'A conversions by action read requires the project, the brief and the campaign it is scoped to.', {
+          operation: 'campaign_conversions_by_action_read',
+          service: 'campaign_service',
+        });
+      }
+    }
+    // `days` goes in the proxy's query argument: the proxy refuses a path holding `?`.
+    return this.microserviceProxy.proxyRequest<CampaignServiceConversionsByAction>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/briefs/${encodePathSegment(briefId)}/campaigns/${encodePathSegment(campaignId)}/conversions-by-action`,
       'GET',
       days === undefined ? undefined : { days }
     );

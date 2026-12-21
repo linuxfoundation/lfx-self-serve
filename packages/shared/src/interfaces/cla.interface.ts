@@ -1619,6 +1619,9 @@ export interface ProjectGithubEnforceAllPlan {
 
 export interface ProjectGithubOrgSettingsDialogData {
   organizationName: string;
+  host?: string;
+  header?: string;
+  saveFailed?: string;
   config: ProjectGithubOrganizationConfig;
   save: (config: ProjectGithubOrganizationConfig) => Observable<void>;
 }
@@ -1638,10 +1641,34 @@ export interface ProjectGitlabGroup {
   installed: boolean;
   connectionStatus: ProjectGithubConnectionStatus;
   autoEnabled: boolean;
+  autoEnabledClaGroupId: string;
+  autoEnabledClaGroupName: string;
   branchProtectionEnabled: boolean;
   repositoryCount: number;
   ownedByProject: boolean;
   installUrl: string | null;
+  repositories: ProjectGitlabRepository[];
+}
+
+export interface ProjectGitlabRepository {
+  gitlabId: string;
+  name: string;
+  url: string;
+  enforced: boolean;
+  reachable: boolean;
+  ownership: ProjectGithubRepositoryOwnership;
+  claGroupId: string | null;
+}
+
+export interface ProjectGitlabRepositoriesEnforce {
+  gitlabIds: string[];
+  enforced: boolean;
+}
+
+export interface ProjectGitlabRepositoryRow extends ProjectGitlabRepository {
+  rowState: ProjectGithubRepositoryRowState;
+  lockReason: string;
+  switchLabel: string;
 }
 
 export interface ProjectGitlabGroupList {
@@ -1657,12 +1684,18 @@ export interface ProjectGitlabGroupRow extends ProjectGitlabGroup {
   rowState: ProjectGithubOrganizationRowState;
   repositoryLabel: string;
   installLabel: string;
+  autoEnableLabel: string;
+  branchProtectionLabel: string;
+  repositoryRows: ProjectGitlabRepositoryRow[];
 }
 
 export interface ProjectGitlabGroupsReadyState {
   kind: 'ready';
   groups: ProjectGitlabGroup[];
   canCreate: boolean;
+  canEnforce: boolean;
+  canConfigure: boolean;
+  canDisassociate: boolean;
 }
 
 export type ProjectGitlabGroupsState = { kind: 'loading' } | { kind: 'no-access' } | { kind: 'unavailable' } | ProjectGitlabGroupsReadyState;

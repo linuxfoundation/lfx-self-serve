@@ -1,6 +1,6 @@
 ---
 title: Google campaign settings
-description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display optimized targeting, a Display frequency cap, Display ad copy checks, Display bidding, conversion actions, audience segments, Search partners, display paths, keyword bids, pinned headlines and descriptions, a countdown to the event, more ads, event and topic keyword ad groups, negative keywords, shared negative keyword lists, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes, audience signals and final URL expansion, Search ad images, business logo and business name, ad extensions, a Search lead form and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, review the brief's Google targeting, and set the brief's registration URL and HubSpot UTM token.
+description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display optimized targeting, a Display frequency cap, excluded content on Display and Demand Gen, Display ad copy checks, Display bidding, conversion actions, audience segments, Search partners, display paths, keyword bids, pinned headlines and descriptions, a countdown to the event, a total budget for the flight, more ads, event and topic keyword ad groups, negative keywords, shared negative keyword lists, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes, audience signals and final URL expansion, Search ad images, business logo and business name, ad extensions, a Search lead form and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, review the brief's Google targeting, and set the brief's registration URL and HubSpot UTM token.
 audience: [executive-director]
 product_area: Dashboards
 tags:
@@ -16,6 +16,7 @@ tags:
     excluded locations,
     placement exclusions,
     frequency cap,
+    content suitability,
     display path,
     keyword bids,
     pinning,
@@ -47,7 +48,7 @@ tags:
     utm,
     targeting,
   ]
-last_updated: '2026-12-19'
+last_updated: '2026-12-21'
 intercom_collection: Dashboards
 ---
 
@@ -164,6 +165,36 @@ Once this option is turned on for your deployment, a **Frequency cap** box appea
 - If you switch to another campaign type, the box disappears and the cap is not sent, as with optimized targeting. It is kept, so switching back to Display restores it. Demand Gen does not offer a cap yet.
 - If a saved draft holds a cap that cannot be sent, for example because the option has been turned off, a notice says so and **Create Campaign** waits. Select **Remove the frequency cap** to create the campaign without one.
 
+## Demand Gen channels (Demand Gen only)
+
+Once this option is turned on for your deployment, a **Demand Gen channels** box appears in the Google section of a Demand Gen campaign. It is off by default, and Google serves the ads on all Demand Gen channels.
+
+- Tick **Choose the channels the ads serve on**. Every channel starts ticked: **YouTube in-stream**, **YouTube in-feed**, **YouTube Shorts**, **Discover**, **Gmail** and **Display**. Untick the ones to leave out. At least one must stay ticked.
+- The choice applies to every Demand Gen ad group in the campaign.
+- Image ads cannot serve on YouTube in-stream, so an image ad with **YouTube in-stream** as the only channel is refused. Tick another channel too, or use a video ad.
+- If you switch to another campaign type, the box disappears and the choice is not sent. It is kept, so switching back to Demand Gen restores it.
+- If a saved draft holds a channel choice that cannot be sent, for example because the option has been turned off, a notice says so and **Create Campaign** waits. Select **Serve on all channels** to create the campaign without one.
+
+## Excluded content (Display and Demand Gen)
+
+Once this option is turned on for your deployment, an **Excluded content** box appears on a Display or Demand Gen campaign (on Display, below the frequency cap). Every box is empty by default, and the campaign follows the content settings of the Google Ads account.
+
+- Tick each kind of content the campaign's ads should not appear beside, for example **Sexually suggestive**, **Death and tragedy**, **Sensitive social issues**, **Profanity and rough language**, a content rating such as **Content rated MA (mature audiences)**, or **Live streaming videos**.
+- The exclusions apply to the whole campaign.
+- Performance Max and Search do not offer them: Google does not take content exclusions on those campaigns. If you switch to another campaign type, the box disappears and nothing is sent. Your ticks are kept, so switching back restores them.
+- Brand lists and placement lists for brand safety are not offered here.
+- If a saved draft holds exclusions that cannot be sent, for example because the option has been turned off, a notice says so and **Create Campaign** waits. Select **Remove the excluded content** to create the campaign without them.
+
+## Advanced tracking
+
+Once this option is turned on for your deployment, an **Advanced tracking** box appears in the Google section, on every campaign type. All three fields are optional, and leaving them empty changes nothing.
+
+- **Tracking template**: where Google sends each click before the landing page. It must start with `{lpurl}` or `https://` and contain `{lpurl}`, which Google replaces with the landing page URL, for example `{lpurl}?source={_src}`. It can't use `{unescapedlpurl}` (use `{lpurl}` or `{escapedlpurl}`), and an `https://` address must name the host it redirects through (`https://?url={lpurl}` or `https://:443/r?url={lpurl}` has none) and can't carry a user name or password before it.
+- **Final URL suffix**: `key=value` pairs joined by `&` that Google adds to the landing page URL, for example `ref=lfx`. It can't use `{lpurl}` or another tag that inserts the landing page URL, or `{ignore}`.
+- **Custom parameters**: one `name=value` per line, up to 8. Use one in the template as `{_name}`. A name is 1 to 16 letters or digits; a value is 1 to 200 bytes, where a plain letter or digit counts as 1 and an accented letter such as `é` as 2, with no spaces, `&`, `=`, `?` or `#`. `utmcampaign` can't be used as a name.
+- LFX still adds `utm_source`, `utm_medium`, `utm_campaign`, `utm_term` and `utm_content` to every link, so the template and suffix can't set any of them. A parameter name in the template or suffix must be plain text: it can't hold a `{tag}` such as `{_name}` (use tags in values instead), and a `%` in a name must be a valid escape such as `%5F`. The box says what to fix, and **Create Campaign** waits until it is fixed.
+- If a saved draft holds tracking that cannot be sent, for example because the option has been turned off, a notice says so and **Create Campaign** waits. Select **Clear advanced tracking** to create the campaign without it.
+
 ## Display ad copy Google refuses
 
 Google refuses some Display ad text under its editorial policy, and LFX One checks the headlines, long headline, descriptions and business name before you create the campaign. If a line breaks a rule, a message under the creative names the field, such as "Display headline 2", and **Create Campaign** stays unavailable until you change it. With named Display ad groups, the message names the ad group too. The rules:
@@ -188,6 +219,10 @@ A Demand Gen campaign can bid with **Maximize Clicks**, the default, or with **M
 Under a conversion strategy, a Demand Gen campaign bids toward the [conversion actions](#conversion-actions) you pick, or toward the account's own conversion goals if you leave them blank.
 
 You can also pick the languages a Demand Gen campaign serves in, as on the other campaign types. Every Google campaign starts with **English**; remove it to serve in every language, or add others.
+
+## Change the bid strategy after launch
+
+Where your deployment allows it, a Google Ads campaign on **Optimize** has **Bid strategy**. It shows the campaign's current bid strategy and target, read from Google Ads. To change them, choose a **Strategy** from the ones the campaign type offers (the same ones as when you create it), enter its target if it has one, and select **Save**. **Target CPA** needs a target CPA in the account currency, and **Maximize Conversions** takes one optionally. **Target ROAS** needs a target ROAS as a ratio (4 means 400%), and **Maximize Conversion Value** takes one optionally. Maximize Conversions with a target CPA is shown as Target CPA, and Maximize Conversion Value with a target ROAS as Target ROAS, as Google Ads reports them. Leaving an optional target empty removes the campaign's target. Only the bidding changes; status, budget and targeting stay as they are. A campaign created outside LFX One, a removed campaign, or one governed by a portfolio bid strategy can't be changed here, and the card says so. If the change can't be confirmed, check the campaign's bidding in Google Ads before you save again.
 
 ## Sitelinks and other ad extensions
 
@@ -290,6 +325,8 @@ The lists apply to the whole campaign, including any ad group added later, for e
 
 **Shared negative keyword lists** are lists of negative keywords kept once in the Google Ads account and attached to many campaigns. On a Search campaign, a **Shared negative keyword lists** picker below the negative keywords lets you attach lists the account already has. The lists themselves are built and edited in Google Ads.
 
+Where your deployment allows it, a live Search campaign also has **Negatives** on **Optimize**. It reads the campaign's negative keywords and attached shared negative keyword lists from Google Ads. Select **Remove** beside a negative keyword or **Detach** beside a list and confirm; ads can then show for the searches it blocked. To attach more lists, pick them in the **Shared negative keyword lists** picker and select **Attach lists**. Only marketing operations staff see the picker, and only they can attach or detach lists: **Detach** is shown to everyone, but Google Ads changes are refused for anyone else. One change to a campaign's keywords runs at a time, and the panel reads the negatives again after each. A change that shows as unconfirmed may or may not have been made, so check the negatives before trying it again.
+
 - The picker appears only for the LF marketing team, because every foundation shares one Google Ads account. For everyone else, or when the lists cannot be read, nothing is shown and the campaign is created without them.
 - Each list shows its name and how many keywords it holds.
 - You can attach up to 20 lists. They are attached when the campaign is created, and only to a Search campaign.
@@ -367,6 +404,16 @@ Typing an address into **Registration URL** on the **Implement** tab does not ch
 ## HubSpot UTM token
 
 Every ad's link carries the brief's **HubSpot UTM token** as its `utm_campaign`, so HubSpot can report on the traffic. This applies to every platform the brief creates campaigns on, not only Google Ads. The **Plan** tab looks the token up in HubSpot from the event name. The lookup searches the event name without its year, so it can offer the campaigns of several editions, such as `KubeCon-EU-2026` and `KubeCon-EU-2027`. When exactly one of them names the year of the edition you picked or generated, it is selected for you and the status says **Matched this edition**. The others stay listed under **Other matches**, so you can pick another one. A page opened from a link or a reload takes the year from the saved brief it offers for the event. When the lookup does not find the campaign, or finds one without a token, type the token as HubSpot shows it into the box under **HubSpot UTM token**, then select **Use this token**. You can also paste a link that carries `utm_campaign`, and its value is used. A link without one, such as the registration page, is refused. A token can't contain spaces or `|`, and it can be up to 256 characters long. Changing the event URL starts a new lookup and clears the token you entered. Generating the brief uses the token selected here, and its log says **Using the HubSpot campaign you picked**. It looks the event up again only when no token is selected.
+
+## Total budget for the flight
+
+Once this option is turned on for your deployment, a **Spend this as a total for the whole flight** box appears under the Google Ads budget on a Search, Performance Max or Demand Gen campaign. It is off by default, and the budget is an average daily amount.
+
+- Tick it to make the budget the total Google may spend over the whole flight. The field is then called **Google Ads Total Budget**.
+- A total budget needs a start date and an end date, and a flight of 3 to 90 days, start and end days included. Demand Gen allows up to 365 days. Otherwise a message under the budget says why, and **Create Campaign** waits.
+- Google doesn't let a campaign switch between a daily and a total budget after it is created.
+- Ticking or clearing the box converts the amount for you once the dates are set: a daily budget becomes the total over the flight's days, and a total becomes the daily amount that spends it, rounded down to the cent. Check the amount after switching.
+- Display campaigns and creates with several campaign types take only a daily budget. If a total is ticked there, or the option is turned off for your deployment, a notice says so and **Create Campaign** waits. Select **Use a daily budget** to go on with a daily budget.
 
 ## Copy, dates and budget filled in from the brief
 
@@ -567,6 +614,7 @@ While the campaign is split, the single Display ad you entered is kept but not s
 A Display ad group can target existing audiences from the Google Ads account: user lists, custom audiences, custom affinity segments and interests (Google's affinity and in-market categories). The audiences picked for an ad group are its targeting. Optimized targeting is off unless you tick it (see Optimized targeting above), so Google Ads shows the ads only to these audiences; ticked, Google may also reach people beyond them. The audiences themselves are built in Google Ads; here you pick ones the account already has. The campaign can also exclude user lists. Only the LF marketing team sees these pickers, because every foundation shares one Google Ads account.
 
 - In the **Display Creative** section, the campaign's single ad group has four pickers: **User lists**, **Custom audiences**, **Custom affinity segments** and **Interests**. When the campaign is split into named ad groups, each ad group has its own four pickers instead.
+- Where your deployment supports it, there is also a **Combined audiences** picker, for combined audiences already built in Google Ads, on the single ad group and on each named ad group. If a saved brief holds combined audiences but your deployment can't send them, Create waits until you remove them.
 - **Excluded user lists** keeps the campaign's ads away from people on those lists. It covers the whole campaign, every ad group included, whether or not the campaign is split. A user list cannot be both targeted and excluded.
 - Each picker lists the account's entries by name. Type part of a name to narrow the list, then choose one. Each pick is shown by name with a remove button. Google Ads takes up to 20 in each list; with more, a message says so and **Create Campaign** stays unavailable.
 - When the user lists still left to pick in a **User lists** or **Excluded user lists** picker fall into more than one group, a **List type** filter above it narrows that picker to **Customer lists (CRM, HubSpot)**, **Website and app visitors**, **Combined lists** or **Other**, the same groups as the Search audience segment picker. Each picker has its own filter. It starts on **All types**, only changes what that picker shows, and keeps the lists you have already added.

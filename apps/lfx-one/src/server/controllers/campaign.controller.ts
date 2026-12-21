@@ -73,6 +73,7 @@ import { linkedInConfigIsDocument, linkedInDocumentRefusal } from '@lfx-one/shar
 import { linkedInTargetCostRefusal } from '@lfx-one/shared/utils/campaign-linkedin-target-cost.utils';
 import { linkedInEngagementRefusal } from '@lfx-one/shared/utils/campaign-linkedin-engagement.utils';
 import { linkedInLocationFacetRefusal } from '@lfx-one/shared/utils/campaign-linkedin-location-facet.utils';
+import { linkedInCreativeSelectionRefusal } from '@lfx-one/shared/utils/campaign-linkedin-creative-rotation.utils';
 import { isCreativeAssetRole } from '@lfx-one/shared/utils/campaign-creative-asset-role.utils';
 import {
   googleAdScheduleRefusal,
@@ -114,8 +115,13 @@ import {
 import { googleDemandGenAdGroupsRefusal, googleDemandGenAdsRefusal } from '@lfx-one/shared/utils/campaign-google-demand-gen-ad-groups.utils';
 import { googleDisplayAdGroupsRefusal } from '@lfx-one/shared/utils/campaign-google-display-ad-groups.utils';
 import { googleChannelSettingsFields, googleChannelSettingsRefusal } from '@lfx-one/shared/utils/campaign-google-channel-settings.utils';
+import { googleDemandGenChannelsField, googleDemandGenChannelsRefusal } from '@lfx-one/shared/utils/campaign-google-demand-gen-channels.utils';
 import { googleFrequencyCapField, googleFrequencyCapRefusal } from '@lfx-one/shared/utils/campaign-google-frequency-cap.utils';
+import { googleContentLabelsField, googleContentLabelsRefusal } from '@lfx-one/shared/utils/campaign-google-content-suitability.utils';
+import { googleTrackingFields, googleTrackingRefusal } from '@lfx-one/shared/utils/campaign-google-tracking.utils';
+import { googleTotalBudgetField, googleTotalBudgetRefusal } from '@lfx-one/shared/utils/campaign-google-total-budget.utils';
 import {
+  googleCombinedAudiencesRefusal,
   googleDisplayAudiencesCarried,
   googleDisplayAudiencesRefusal,
   googleDisplayAudiencesTypeRefusal,
@@ -141,6 +147,7 @@ import {
   compactMetaAdOptions,
   metaAdOptionOffMessage,
   metaAdOptionsRefusal,
+  metaAdOptionsToSend,
   metaConfigKeyVariant,
   metaConfigRecord,
 } from '@lfx-one/shared/utils/campaign-meta-ad-options.utils';
@@ -294,6 +301,7 @@ import type {
 } from '@lfx-one/shared/interfaces';
 import {
   CAMPAIGN_CONVERSION_PERFORMANCE_NOT_SERVED_CODE,
+  CAMPAIGN_GOOGLE_CONVERSIONS_BY_ACTION_NOT_SERVED_CODE,
   EMAIL_SECONDARY_LINK_LIMIT,
   ACCOUNT_MONITOR_DEFAULT_DAYS,
   ACCOUNT_MONITOR_MAX_DAYS,
@@ -588,6 +596,7 @@ import {
   canSetLinkedInTrafficManualBid,
   canSetLinkedInEngagement,
   canSetLinkedInLocationFacet,
+  canSetLinkedInCreativeRotation,
   canSetLinkedInDocument,
   canSetLinkedInConversions,
   canSetLinkedInLeadGen,
@@ -604,7 +613,12 @@ import {
   canSearchGoogleGeoTargets,
   canSetGoogleGeoTargetType,
   canSetGoogleCountdown,
+  canSetGoogleDemandGenChannels,
+  canSetGoogleCombinedAudiences,
   canSetGoogleFrequencyCap,
+  canSetGoogleContentSuitability,
+  canSetGoogleTracking,
+  canSetGoogleTotalBudget,
   canSetMetaAudienceTargeting,
   canSetMetaCallToAction,
   canSetMetaConversionEvent,
@@ -628,6 +642,7 @@ import {
   canSetMetaCarousel,
   canSetMetaVideo,
   canSetMetaOptimizationGoal,
+  canSetMetaAttributionSetting,
   canSetRedditConversionEvent,
   canSetRedditCustomAudiences,
   canCreateRedditRetargetingAudience,
@@ -1278,8 +1293,8 @@ export class CampaignController {
           return;
         }
       }
-      // Display audiences (#5262) on the same terms: a user list, custom audience or custom affinity
-      // segment targeted by the single ad group (`displayAudiences`) or a named one (`displayAdGroups`), or a
+      // Display audiences (#5262) on the same terms: a user list, custom audience, custom affinity segment or
+      // combined audience (#7603) targeted by the single ad group (`displayAudiences`) or a named one (`displayAdGroups`), or a
       // user list the campaign excludes, names a resource on the shared account, so campaign-service creates
       // with one only for `global_marketing_ops` on the path project (`GoogleAdsMarketingOpsInputs`,
       // linuxfoundation/lfx-v2-campaign-service#505). Counted as upstream counts it, whatever the channel; a
@@ -1309,13 +1324,25 @@ export class CampaignController {
       }
       // Then, for any caller, a raw Display audience list Go cannot decode, or a named group's own exclusions,
       // which this application does not send, is refused by name: the normalizer reads only lists of strings
-      // and the four targeting lists of a group, so nothing after it would see either, and the create would
+      // and the five targeting lists of a group, so nothing after it would see either, and the create would
       // go out without what was asked for. Asked of every caller because user interests need no access.
       if (googleImplied) {
         const malformedDisplayAudiences = googleDisplayAudiencesTypeRefusal(rawDisplayAudiences, rawDisplayAdGroups);
         if (malformedDisplayAudiences !== null) {
           next(
             ServiceValidationError.forField(GOOGLE_DISPLAY_AUDIENCES_REQUEST_KEY, malformedDisplayAudiences, {
+              operation: 'campaign_create',
+              service: 'campaign_controller',
+            })
+          );
+          return;
+        }
+        // Combined audiences (#7603): refused, never dropped, while this deployment cannot send them, at either level.
+        // Every other rule of the list is the shared Display audience judge's, below.
+        const combinedAudiencesRefused = googleCombinedAudiencesRefusal(rawDisplayAudiences, rawDisplayAdGroups, canSetGoogleCombinedAudiences());
+        if (combinedAudiencesRefused !== null) {
+          next(
+            ServiceValidationError.forField(GOOGLE_DISPLAY_AUDIENCES_REQUEST_KEY, combinedAudiencesRefused, {
               operation: 'campaign_create',
               service: 'campaign_controller',
             })
@@ -1833,6 +1860,15 @@ export class CampaignController {
           service: 'campaign_controller',
         });
       }
+      // The LinkedIn creative rotation (campaign-service#963): refused, never dropped, while this deployment cannot send
+      // it, and held to campaign-service's two values. See `linkedInCreativeSelectionRefusal`.
+      const linkedInCreativeSelectionRefused = linkedInCreativeSelectionRefusal(body?.linkedInConfig, canSetLinkedInCreativeRotation());
+      if (linkedInCreativeSelectionRefused !== null) {
+        throw ServiceValidationError.forField(linkedInCreativeSelectionRefused.field, linkedInCreativeSelectionRefused.message, {
+          operation: 'campaign_create',
+          service: 'campaign_controller',
+        });
+      }
       // LinkedIn Lead Gen Form campaigns (campaign-service#664): refused, never dropped, while this deployment cannot send
       // them, and held to campaign-service's rules. See `linkedInLeadGenRefusal`.
       const linkedInLeadGenRefused = linkedInLeadGenRefusal(body?.linkedInConfig, canSetLinkedInLeadGen());
@@ -2052,6 +2088,23 @@ export class CampaignController {
         }
       }
 
+      // The Demand Gen channels (#7591), on the same terms: refused, never dropped, while this deployment cannot send
+      // them (dropping them would serve on channels the operator turned off), and off Demand Gen or malformed refused by
+      // name, as campaign-service's preflight refuses them. The rules are table rows in
+      // `campaign-google-demand-gen-channels.utils.spec.ts`.
+      if (googleImplied) {
+        const demandGenChannelsRefused = googleDemandGenChannelsRefusal(body?.googleDemandGenChannels, canSetGoogleDemandGenChannels(), googleChannel);
+        if (demandGenChannelsRefused !== null) {
+          next(
+            ServiceValidationError.forField('googleDemandGenChannels', demandGenChannelsRefused, {
+              operation: 'campaign_create',
+              service: 'campaign_controller',
+            })
+          );
+          return;
+        }
+      }
+
       // The Display frequency cap (#7531), on the same terms: refused, never dropped, while this deployment cannot send
       // it (dropping it would show the ads more often than asked), and a bad range, unit or channel refused by name, as
       // campaign-service's preflight refuses it. The rules are table rows in `campaign-google-frequency-cap.utils.spec.ts`.
@@ -2059,6 +2112,51 @@ export class CampaignController {
         const frequencyCapRefused = googleFrequencyCapRefusal(body?.googleFrequencyCap, canSetGoogleFrequencyCap(), googleChannel);
         if (frequencyCapRefused !== null) {
           next(ServiceValidationError.forField('googleFrequencyCap', frequencyCapRefused, { operation: 'campaign_create', service: 'campaign_controller' }));
+          return;
+        }
+      }
+
+      // Content exclusions (#7592), on the same terms: refused, never dropped, while this deployment cannot send them
+      // (dropping them would show the ads beside the excluded content), and an unknown label or another channel refused
+      // by name, as campaign-service's preflight refuses them. The rules are table rows in
+      // `campaign-google-content-suitability.utils.spec.ts`.
+      if (googleImplied) {
+        const contentLabelsRefused = googleContentLabelsRefusal(body?.googleExcludedContentLabels, canSetGoogleContentSuitability(), googleChannel);
+        if (contentLabelsRefused !== null) {
+          next(
+            ServiceValidationError.forField('googleExcludedContentLabels', contentLabelsRefused, {
+              operation: 'campaign_create',
+              service: 'campaign_controller',
+            })
+          );
+          return;
+        }
+      }
+
+      // Advanced tracking (#7571), on the same terms: refused, never dropped, while this deployment cannot send it, and a
+      // malformed template, suffix or custom parameter refused by name, as campaign-service's preflight refuses it. The
+      // rules are table rows in `campaign-google-tracking.utils.spec.ts`.
+      if (googleImplied) {
+        const trackingRefused = googleTrackingRefusal(body?.googleTracking, canSetGoogleTracking());
+        if (trackingRefused !== null) {
+          next(ServiceValidationError.forField('googleTracking', trackingRefused, { operation: 'campaign_create', service: 'campaign_controller' }));
+          return;
+        }
+      }
+
+      // The total budget (#7574), on the same terms: refused, never dropped, while this deployment cannot send it
+      // (dropping it would spend the total every day), and a channel or flight campaign-service would refuse named
+      // first. The rules are table rows in `campaign-google-total-budget.utils.spec.ts`.
+      if (googleImplied) {
+        const totalBudgetRefused = googleTotalBudgetRefusal(
+          body?.googleLifetimeBudget,
+          canSetGoogleTotalBudget(),
+          googleChannel,
+          body?.startDate,
+          body?.endDate
+        );
+        if (totalBudgetRefused !== null) {
+          next(ServiceValidationError.forField('googleLifetimeBudget', totalBudgetRefused, { operation: 'campaign_create', service: 'campaign_controller' }));
           return;
         }
       }
@@ -4635,6 +4733,87 @@ export class CampaignController {
   }
 
   /**
+   * Read ONE Google Ads campaign's conversions per conversion action on a brief (#7570, lfx-v2-campaign-service#952):
+   * the Optimize tab's conversions-by-action table asks for it per row, on demand, because every read reaches Google.
+   *
+   * Gated and validated exactly as `getCampaignSearchTerms`: behind `LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS`
+   * (404 while off), the campaign and `briefId` checked as UUIDs, `project` required, and an optional
+   * `?days=` a whole number from 7 to 90. A campaign-service that predates the route answers its router's
+   * plain 404, which becomes this route's not-served 404: the tab reads it as "not available yet".
+   */
+  public async getCampaignConversionsByAction(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_conversions_by_action_read';
+    if (!isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceBriefs)) {
+      next(
+        new ResourceNotFoundError('Route', undefined, {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+          code: CAMPAIGN_GOOGLE_CONVERSIONS_BY_ACTION_NOT_SERVED_CODE,
+        })
+      );
+      return;
+    }
+
+    const campaignId = req.params['campaignId'];
+    if (typeof campaignId !== 'string' || !isCampaignServiceJobId(campaignId)) {
+      next(ServiceValidationError.forField('campaignId', 'campaignId must be a campaign UUID', { operation, service: 'campaign_controller', path: req.path }));
+      return;
+    }
+
+    const briefId = typeof req.query['briefId'] === 'string' ? req.query['briefId'].trim() : '';
+    if (!isCampaignServiceJobId(briefId)) {
+      next(
+        ServiceValidationError.forField('briefId', "the brief UUID is required to read a campaign's conversions by action", {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+
+    const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
+    if (projectSlug.length === 0) {
+      next(
+        ServiceValidationError.forField('project', 'no foundation is selected; reload the campaigns page from the sidebar', {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+
+    // As on the search terms read: absent selects campaign-service's default, and anything PRESENT must be one
+    // whole number from 7 to 90; a repeated or bracketed `days` is refused, never read as absent.
+    const daysParam: unknown = req.query['days'];
+    const rawDays = typeof daysParam === 'string' ? daysParam.trim() : '';
+    if (daysParam !== undefined && (!/^\d{1,2}$/.test(rawDays) || Number(rawDays) < 7 || Number(rawDays) > 90)) {
+      next(ServiceValidationError.forField('days', 'days must be a whole number from 7 to 90', { operation, service: 'campaign_controller', path: req.path }));
+      return;
+    }
+    const days = rawDays === '' ? undefined : Number(rawDays);
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, projectSlug, days });
+    try {
+      const result = await this.campaignServiceClient.getCampaignConversionsByAction(req, projectSlug, briefId, campaignId, days);
+      // `actions` is required upstream; an empty body or one without the list is an unreadable answer, never
+      // "no conversions", which only a real empty list may say.
+      if (!Array.isArray(result?.actions)) {
+        throw new MicroserviceError('campaign-service returned an unreadable conversions-by-action read.', 502, 'BAD_GATEWAY', {
+          operation,
+          service: 'campaign_controller',
+        });
+      }
+      logger.success(req, operation, startTime, { campaignId, briefId, projectSlug, actions: result.actions.length });
+      res.json(result);
+    } catch (error) {
+      next(notServedOr(error, operation, req, CAMPAIGN_GOOGLE_CONVERSIONS_BY_ACTION_NOT_SERVED_CODE));
+    }
+  }
+
+  /**
    * Read ONE Google Ads campaign's search terms on a brief (#7555, lfx-v2-campaign-service#935): the Optimize
    * tab's search terms table asks for it per row, on demand, because every read reaches Google.
    *
@@ -6672,8 +6851,9 @@ export class CampaignController {
    * `?type=` picks it (`GOOGLE_ADS_AUDIENCE_READ_TYPES`): `audience`, the default, for the Demand Gen
    * audience picker (#5244) and the Performance Max audience signal picker (#5262), the enabled,
    * account-scoped Audience resources `demandGenAudience`, a group's `audience` and
-   * `performanceMaxAudienceSignal` take; `custom_audience`, `custom_interest` or `user_interest` for the
-   * Display audience pickers (#5262), the kinds `customAudiences`, `customAffinities` and `userInterests` take.
+   * `performanceMaxAudienceSignal` take; `custom_audience`, `custom_interest`, `user_interest` or
+   * `combined_audience` for the Display audience pickers (#5262, #7603), the kinds `customAudiences`,
+   * `customAffinities`, `userInterests` and `combinedAudiences` take.
    * `?q=` is passed on trimmed, and left out when blank: campaign-service keeps entries whose name contains
    * it, which is how the user interest taxonomy, larger than its 500-entry cap, is searched. Any other
    * type, or a `q` over 100 characters, is a 400 before any upstream call.
@@ -9964,8 +10144,16 @@ export class CampaignController {
         // Display optimized targeting and Performance Max final URL expansion (#7421): only `true`, only on
         // their own channel; omitted is today's behaviour.
         ...googleChannelSettingsFields(selectedChannels[0], body),
+        // The Demand Gen channels (#7591): only on Demand Gen; `createCampaign` names every refusal first.
+        ...googleDemandGenChannelsField(selectedChannels[0], body?.googleDemandGenChannels),
         // The Display frequency cap (#7531): only on Display; `createCampaign` names every refusal first.
         ...googleFrequencyCapField(selectedChannels[0], body?.googleFrequencyCap),
+        // Content exclusions (#7592): only on Display and Demand Gen; `createCampaign` names every refusal first.
+        ...googleContentLabelsField(selectedChannels[0], body?.googleExcludedContentLabels),
+        // Advanced tracking (#7571): every channel; `createCampaign` names every refusal first.
+        ...googleTrackingFields(body?.googleTracking),
+        // The total budget (#7574): only on a channel that takes one; `createCampaign` names every refusal first.
+        ...googleTotalBudgetField(selectedChannels[0], body?.googleLifetimeBudget),
       };
     }
 
@@ -10037,6 +10225,8 @@ export class CampaignController {
       // The convention campaign name (#6508), as on every other channel above.
       ...this.googleCampaignName(body, 'search'),
       ...this.googleFlightWindow(body),
+      // The total budget (#7574), as on every other channel above.
+      ...googleTotalBudgetField('search', body?.googleLifetimeBudget),
       ...this.googleBidding(body),
       headlines: body.headlines ?? [],
       descriptions: body.descriptions ?? [],
@@ -10081,6 +10271,8 @@ export class CampaignController {
       ...structuredSnippets,
       ...assetExtensions,
       ...searchAssets,
+      // Advanced tracking (#7571), as on every other channel above.
+      ...googleTrackingFields(body?.googleTracking),
     };
   }
 
@@ -10271,7 +10463,7 @@ export class CampaignController {
 
   /**
    * The Display audience lists of one raw object, normalized as {@link googleDisplayAudiences} says: the
-   * four targeting lists, and the campaign's `excludedAudienceSegments` when `withExclusions`.
+   * five targeting lists, and the campaign's `excludedAudienceSegments` when `withExclusions`.
    */
   private googleDisplayAudienceLists(raw: unknown, withExclusions: boolean): GoogleDisplayCampaignAudiences {
     if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return {};
@@ -11465,7 +11657,7 @@ export class CampaignController {
    * create without it is byte-identical to one made before it existed. Each group keeps its position; an
    * entry that is not an object, or a name that is not a string, becomes a blank name the refusal names.
    * The name is trimmed as Go trims; the ad is normalized as the campaign-level one is, and omitted when
-   * it empties out; the group's four audience lists (#5262) as {@link googleDisplayAudiences} normalizes them.
+   * it empties out; the group's five audience lists (#5262) as {@link googleDisplayAudiences} normalizes them.
    */
   private googleDisplayAdGroups(body: CampaignCreateRequest): Record<string, unknown> {
     const list: unknown = (body as unknown as Record<string, unknown>)[GOOGLE_DISPLAY_AD_GROUPS_REQUEST_KEY];
@@ -12221,6 +12413,9 @@ export class CampaignController {
    *
    * 13. The `engagement` objective (campaign-service #836) goes out as it came, once `linkedInEngagementRefusal` passed it,
    *    and `locationFacet` (campaign-service #837) once `linkedInLocationFacetRefusal` passed it.
+   *
+   * 14. `creativeSelection` (campaign-service #963) goes out as it came, once `linkedInCreativeSelectionRefusal` passed it:
+   *    campaign-service reads `null` and `""` as omitted.
    */
   private buildLinkedInConfig(body: CampaignCreateRequest, adAccountId: string | null = null): Record<string, unknown> | null {
     if (!body?.linkedInConfig) return null;
@@ -12356,7 +12551,7 @@ export class CampaignController {
       ...rest,
       budget: budgetUsd,
       ...(targeting ? { targeting } : {}),
-      ...adOptions,
+      ...metaAdOptionsToSend(adOptions),
       ...(leadFormId !== null ? { leadFormId } : {}),
       ...delivery,
       ...(format !== null ? { format } : {}),
@@ -12410,7 +12605,8 @@ export class CampaignController {
   }
 
   /**
-   * The `metaConfig.callToAction`, `conversionEvent` and `optimizationGoal` a create sends (#5934):
+   * The `metaConfig.callToAction`, `conversionEvent`, `optimizationGoal` (#5934) and `attributionSetting` (#7590) a create
+   * sends (`buildMetaConfig` sends the attribution setting as its windows object, `metaAdOptionsToSend`):
    *
    * - a field present (anything but absent or null) while its flag is off (`canSetMetaCallToAction`, ...):
    *   400, never a silent drop. The form never sends it in that state, so it comes from a tab opened while
@@ -12426,6 +12622,7 @@ export class CampaignController {
     const enabled: Record<MetaAdOptionKey, () => boolean> = {
       callToAction: canSetMetaCallToAction,
       conversionEvent: canSetMetaConversionEvent,
+      attributionSetting: canSetMetaAttributionSetting,
       optimizationGoal: canSetMetaOptimizationGoal,
     };
     for (const field of META_AD_OPTION_FIELDS) {

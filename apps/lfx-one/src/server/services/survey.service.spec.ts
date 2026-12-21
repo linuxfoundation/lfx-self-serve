@@ -373,7 +373,26 @@ describe('SurveyService.getSurveys — caller-scoped committee writer grants', (
       project_uid: 'project-1',
     });
     expect(rows[1].committee_writer).toBe(false);
+    expect(rows[1].response_status).toBe('CLOSED');
     expect(proxyRequestMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('SurveyService.getMySurveys — committee entry', () => {
+  const req = { path: '/api/surveys/my-surveys', bearerToken: 'caller-token' } as Request;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resolveUserIdentityMock.mockReset().mockResolvedValue({ username: 'caller' });
+    enrichWithProjectDataMock.mockReset().mockImplementation(async (_req: Request, surveys: Survey[]) => surveys);
+  });
+
+  it('keeps the committee when the index has its UID but not its name', async () => {
+    fetchAllQueryResourcesMock.mockReset().mockResolvedValue([{ uid: 'r-1', survey_uid: 's-1', committee_uid: 'c-1' }]);
+
+    const [row] = await new SurveyService().getMySurveys(req);
+
+    expect(row.committees).toEqual([expect.objectContaining({ committee_uid: 'c-1', committee_name: '' })]);
   });
 });
 

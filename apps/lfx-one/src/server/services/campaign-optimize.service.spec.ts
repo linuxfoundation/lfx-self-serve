@@ -47,7 +47,12 @@ import {
   REDDIT_KEYWORD_ADD_UNCONFIRMED_CODE,
   REDDIT_AD_CREATIVE_UNCONFIRMED_CODE,
 } from '@lfx-one/shared/constants';
+import {
+  GOOGLE_BID_STRATEGY_OUTCOME_UNCONFIRMED,
+  GOOGLE_BID_STRATEGY_UNCONFIRMED_CODE,
+} from '@lfx-one/shared/constants/campaign-google-bid-strategy.constants';
 import { GOOGLE_KEYWORD_ADD_OUTCOME_UNCONFIRMED, GOOGLE_KEYWORD_ADD_UNCONFIRMED_CODE } from '@lfx-one/shared/constants/campaign-google-keyword-add.constants';
+import { GOOGLE_NEGATIVE_EDIT_OUTCOME_UNCONFIRMED, GOOGLE_NEGATIVE_EDIT_UNCONFIRMED_CODE } from '@lfx-one/shared/constants/campaign-google-negatives.constants';
 import {
   REDDIT_ENTITIES_READ_FAILURES,
   REDDIT_ENTITY_PAUSE_RECORD_UNCONFIRMED_CODE,
@@ -896,6 +901,68 @@ describe('CampaignOptimizeService.addGoogleKeywords', () => {
   });
 });
 
+describe('CampaignOptimizeService Google negatives (G29)', () => {
+  const list = 'customers/123/sharedSets/55';
+
+  beforeEach(() => {
+    proxyRequestWithResponse.mockResolvedValue(apiResponse({ id: 'c-1', platform: 'google-ads' }));
+  });
+
+  it('refuses a campaign on another platform before the write', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse({ id: 'c-1', platform: 'reddit-ads' }));
+
+    await expect(new CampaignOptimizeService().removeGoogleNegativeKeywords(req, { ...ref, criterionIds: ['11'] })).rejects.toBeInstanceOf(
+      ServiceValidationError
+    );
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+
+  it('posts the criterion ids and the list changes, and returns positional answers', async () => {
+    const removal = { campaign_id: 'c-1', results: [{ criterion_id: '11', outcome: 'APPLIED' }], removed_count: 1 };
+    proxyRequest.mockResolvedValueOnce(removal);
+    await expect(new CampaignOptimizeService().removeGoogleNegativeKeywords(req, { ...ref, criterionIds: ['11'] })).resolves.toEqual(removal);
+    expect(proxyRequest).toHaveBeenLastCalledWith(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      '/projects/tlf/briefs/b-1/campaigns/c-1/negative-keywords/removals',
+      'POST',
+      undefined,
+      {
+        criterion_ids: ['11'],
+      }
+    );
+
+    const change = { campaign_id: 'c-1', results: [{ resource_name: list, action: 'detach', outcome: 'APPLIED' }], applied_count: 1 };
+    proxyRequest.mockResolvedValueOnce(change);
+    await expect(new CampaignOptimizeService().changeGoogleSharedNegativeLists(req, { ...ref, attach: [], detach: [list] })).resolves.toEqual(change);
+    expect(proxyRequest).toHaveBeenLastCalledWith(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      '/projects/tlf/briefs/b-1/campaigns/c-1/shared-negative-lists',
+      'POST',
+      undefined,
+      {
+        attach: [],
+        detach: [list],
+      }
+    );
+  });
+
+  it('refuses an unreadable answer as unconfirmed, and words an unconfirmed 503', async () => {
+    proxyRequest.mockResolvedValueOnce({ campaign_id: 'c-1', results: [{ criterion_id: '12', outcome: 'APPLIED' }], removed_count: 1 });
+    const mismatched = (await new CampaignOptimizeService()
+      .removeGoogleNegativeKeywords(req, { ...ref, criterionIds: ['11'] })
+      .catch((e: unknown) => e)) as MicroserviceError;
+    expect(mismatched.toResponse()).toMatchObject({ code: GOOGLE_NEGATIVE_EDIT_UNCONFIRMED_CODE, error: GOOGLE_NEGATIVE_EDIT_OUTCOME_UNCONFIRMED });
+
+    proxyRequest.mockRejectedValueOnce(upstreamError(503, 'the change is unconfirmed — it may or may not have been applied in Google Ads'));
+    const unconfirmed = (await new CampaignOptimizeService()
+      .changeGoogleSharedNegativeLists(req, { ...ref, attach: [list], detach: [] })
+      .catch((e: unknown) => e)) as MicroserviceError;
+    expect(unconfirmed.toResponse()['code']).toBe(GOOGLE_NEGATIVE_EDIT_UNCONFIRMED_CODE);
+  });
+});
+
 describe('CampaignOptimizeService.getCampaign', () => {
   it('GETs the campaign row and takes the ETag from the header', async () => {
     proxyRequestWithResponse.mockResolvedValueOnce(
@@ -957,5 +1024,42 @@ describe('CampaignOptimizeService.listAdoptableBriefs', () => {
   it('refuses an empty project without calling the Query Service', async () => {
     await expect(new CampaignOptimizeService().listAdoptableBriefs(req, '')).rejects.toBeInstanceOf(ServiceValidationError);
     expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignOptimizeService.updateGoogleBidStrategy', () => {
+  const change = { ...ref, strategy: 'target-cpa' as const, targetCpa: 25 };
+
+  beforeEach(() => {
+    proxyRequestWithResponse.mockResolvedValue(apiResponse({ id: 'c-1', platform: 'google-ads' }));
+  });
+
+  it('refuses a campaign on another platform before the write', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse({ id: 'c-1', platform: 'reddit-ads' }));
+
+    await expect(new CampaignOptimizeService().updateGoogleBidStrategy(req, change)).rejects.toBeInstanceOf(ServiceValidationError);
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+
+  it('patches the strategy with its target, and words an unconfirmed 503', async () => {
+    const answer = { campaign_id: 'c-1', strategy: 'target-cpa', target_cpa: 25, portfolio: false, allowed_strategies: ['target-cpa'] };
+    proxyRequest.mockResolvedValueOnce(answer);
+
+    await expect(new CampaignOptimizeService().updateGoogleBidStrategy(req, change)).resolves.toEqual(answer);
+    expect(proxyRequest).toHaveBeenCalledWith(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      '/projects/tlf/briefs/b-1/campaigns/c-1/google-bid-strategy',
+      'PATCH',
+      undefined,
+      {
+        strategy: 'target-cpa',
+        target_cpa: 25,
+      }
+    );
+
+    proxyRequest.mockRejectedValueOnce(upstreamError(503, 'the bid strategy change is unconfirmed; re-read the campaign before retrying'));
+    const unconfirmed = (await new CampaignOptimizeService().updateGoogleBidStrategy(req, change).catch((e: unknown) => e)) as MicroserviceError;
+    expect(unconfirmed.toResponse()).toMatchObject({ code: GOOGLE_BID_STRATEGY_UNCONFIRMED_CODE, error: GOOGLE_BID_STRATEGY_OUTCOME_UNCONFIRMED });
   });
 });

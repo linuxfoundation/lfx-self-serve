@@ -2,6 +2,57 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
+<div class="flex flex-wrap gap-[8px]" data-testid="group-detail-info-actions">
+  @if (charterUrl(); as url) {
+    <lfx-ui-button
+      class="min-w-0 flex-1"
+      fullWidth
+      size="small"
+      variant="secondary"
+      icon="fa-light fa-file-contract"
+      [href]="url"
+      [lfxUiTooltip]="charterUpdated()"
+      [lfxUiTooltipDisabled]="!charterUpdated()"
+      data-testid="group-detail-info-charter"
+      >Charter</lfx-ui-button
+    >
+  }
+  @if (canEdit()) {
+    @if (charterUrl()) {
+      <lfx-ui-button
+        size="small"
+        variant="secondary"
+        icon="fa-light fa-pen-to-square"
+        iconOnly
+        ariaLabel="Edit charter"
+        lfxUiTooltip="Edit charter"
+        (click)="editCharterRequested.emit()"
+        data-testid="group-detail-info-edit-charter" />
+    } @else {
+      <lfx-ui-button
+        class="min-w-0 flex-1"
+        fullWidth
+        size="small"
+        variant="secondary"
+        icon="fa-light fa-plus"
+        (click)="editCharterRequested.emit()"
+        data-testid="group-detail-info-edit-charter"
+        >Add charter</lfx-ui-button
+      >
+    }
+  }
+  <lfx-ui-button
+    class="w-full"
+    fullWidth
+    size="small"
+    variant="secondary"
+    icon="fa-light fa-calendar-arrow-down"
+    (click)="subscribeRequested.emit()"
+    data-testid="group-detail-info-subscribe"
+    >Subscribe to calendar</lfx-ui-button
+  >
+</div>
+
 @if (channels().length || canEdit()) {
   <section class="flex flex-col gap-[12px]" [attr.aria-labelledby]="idPrefix + '-channels'" data-testid="group-detail-info-channels">
     <h3 [id]="idPrefix + '-channels'" class="gd-info-title">Channels</h3>
@@ -10,7 +61,8 @@
         @for (channel of channels(); track channel.key) {
           <ng-template #channelBody>
             <span
-              class="flex size-[32px] flex-none items-center justify-center rounded-[6px] bg-white text-gray-600 shadow-[0_0_0_1px_var(--ui-neutral-alpha-200)]">
+              class="flex size-[32px] flex-none items-center justify-center rounded-[6px] shadow-[0_0_0_1px_var(--ui-neutral-alpha-200)]"
+              [class]="channel.tileClass ?? 'bg-white text-gray-600'">
               <i [class]="channel.icon + ' text-[15px]'" aria-hidden="true"></i>
             </span>
             <span class="flex min-w-0 flex-1 flex-col gap-[1px]">
