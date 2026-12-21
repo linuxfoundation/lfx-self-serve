@@ -614,6 +614,8 @@ describe('UserSearchComponent', () => {
       expect(linked.lfAccount).toBe(true);
       expect(unlinked.lfAccount).toBe(false);
       expect(linkedRow.querySelector('[data-testid="user-search-test-option-lf-account"]')?.textContent?.trim()).toBe('LF Account');
+      // The shared LF Account badge (#7612), not a picker-local marker.
+      expect(linkedRow.querySelector('[data-testid="user-search-test-option-lf-account"] [data-testid="ui-badge"]')).not.toBeNull();
       expect(linkedRow.querySelector('[data-testid="user-search-test-option-unlinked"]')).toBeNull();
       expect(unlinkedRow.querySelector('[data-testid="user-search-test-option-unlinked"]')?.textContent?.trim()).toBe(
         'Not linked to an LF account. Add them by their account email to link it.'

@@ -215,6 +215,8 @@ describe('ComposerDetailsAccessRedesignComponent', () => {
       const option = (uid: string, marker: string): string | undefined =>
         document.querySelector(`[data-testid="composer-organizer-option-${marker}-${uid}"]`)?.textContent?.trim();
       expect(option('u-1', 'lf-account')).toBe('LF Account');
+      // The shared LF Account badge (#7612), not a picker-local marker.
+      expect(document.querySelector('[data-testid="composer-organizer-option-lf-account-u-1"] [data-testid="ui-badge"]')).not.toBeNull();
       expect(option('u-1', 'unlinked')).toBeUndefined();
       // No add-by-email path here, so the row carries the marker without the remedy.
       expect(option('u-2', 'unlinked')).toBe('Not linked to an LF account.');

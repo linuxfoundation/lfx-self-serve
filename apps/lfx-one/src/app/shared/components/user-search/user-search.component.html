@@ -48,11 +48,7 @@
         <!-- Directory rows only: a local candidate list says what it needs through its own note. -->
         @if (candidates() === null) {
           @if (user.lfAccount) {
-            <span
-              class="self-start inline-flex items-center gap-1 text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200 rounded px-1.5 py-0.5"
-              [attr.data-testid]="dataTestId() + '-option-lf-account'">
-              <i class="fa-light fa-shield-check text-[10px]" aria-hidden="true"></i> {{ lfAccountLabel }}
-            </span>
+            <lfx-lf-account-badge class="self-start" [attr.data-testid]="dataTestId() + '-option-lf-account'" />
           } @else {
             <span class="text-xs text-gray-500" [attr.data-testid]="dataTestId() + '-option-unlinked'">{{ unlinkedNote() }}</span>
           }
