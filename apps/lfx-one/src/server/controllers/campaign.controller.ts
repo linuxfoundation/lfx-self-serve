@@ -115,6 +115,7 @@ import { googleDemandGenAdGroupsRefusal, googleDemandGenAdsRefusal } from '@lfx-
 import { googleDisplayAdGroupsRefusal } from '@lfx-one/shared/utils/campaign-google-display-ad-groups.utils';
 import { googleChannelSettingsFields, googleChannelSettingsRefusal } from '@lfx-one/shared/utils/campaign-google-channel-settings.utils';
 import { googleFrequencyCapField, googleFrequencyCapRefusal } from '@lfx-one/shared/utils/campaign-google-frequency-cap.utils';
+import { googleTrackingFields, googleTrackingRefusal } from '@lfx-one/shared/utils/campaign-google-tracking.utils';
 import { googleTotalBudgetField, googleTotalBudgetRefusal } from '@lfx-one/shared/utils/campaign-google-total-budget.utils';
 import {
   googleDisplayAudiencesCarried,
@@ -607,6 +608,7 @@ import {
   canSetGoogleGeoTargetType,
   canSetGoogleCountdown,
   canSetGoogleFrequencyCap,
+  canSetGoogleTracking,
   canSetGoogleTotalBudget,
   canSetMetaAudienceTargeting,
   canSetMetaCallToAction,
@@ -2062,6 +2064,17 @@ export class CampaignController {
         const frequencyCapRefused = googleFrequencyCapRefusal(body?.googleFrequencyCap, canSetGoogleFrequencyCap(), googleChannel);
         if (frequencyCapRefused !== null) {
           next(ServiceValidationError.forField('googleFrequencyCap', frequencyCapRefused, { operation: 'campaign_create', service: 'campaign_controller' }));
+          return;
+        }
+      }
+
+      // Advanced tracking (#7571), on the same terms: refused, never dropped, while this deployment cannot send it, and a
+      // malformed template, suffix or custom parameter refused by name, as campaign-service's preflight refuses it. The
+      // rules are table rows in `campaign-google-tracking.utils.spec.ts`.
+      if (googleImplied) {
+        const trackingRefused = googleTrackingRefusal(body?.googleTracking, canSetGoogleTracking());
+        if (trackingRefused !== null) {
+          next(ServiceValidationError.forField('googleTracking', trackingRefused, { operation: 'campaign_create', service: 'campaign_controller' }));
           return;
         }
       }
@@ -10067,6 +10080,8 @@ export class CampaignController {
         ...googleChannelSettingsFields(selectedChannels[0], body),
         // The Display frequency cap (#7531): only on Display; `createCampaign` names every refusal first.
         ...googleFrequencyCapField(selectedChannels[0], body?.googleFrequencyCap),
+        // Advanced tracking (#7571): every channel; `createCampaign` names every refusal first.
+        ...googleTrackingFields(body?.googleTracking),
         // The total budget (#7574): only on a channel that takes one; `createCampaign` names every refusal first.
         ...googleTotalBudgetField(selectedChannels[0], body?.googleLifetimeBudget),
       };
@@ -10186,6 +10201,8 @@ export class CampaignController {
       ...structuredSnippets,
       ...assetExtensions,
       ...searchAssets,
+      // Advanced tracking (#7571), as on every other channel above.
+      ...googleTrackingFields(body?.googleTracking),
     };
   }
 

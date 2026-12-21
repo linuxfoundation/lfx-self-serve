@@ -807,6 +807,16 @@ export function canSetGoogleFrequencyCap(): boolean {
 }
 
 /**
+ * Whether a Google create may carry `googleTracking` (#7571). Needs the campaign-service create path AND
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TRACKING`, which says the deployed campaign-service includes
+ * linuxfoundation/lfx-v2-campaign-service#960 with `GOOGLE_ADS_TRACKING_ENABLED` on: otherwise it refuses the fields,
+ * and the legacy creator ignores them.
+ */
+export function canSetGoogleTracking(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleTracking);
+}
+
+/**
  * Whether a Reddit create may reference an uploaded image by `imageAssetId` (decision D3).
  *
  * Needs the campaign-service create path to serve the create AND the Reddit-assets flag, which
@@ -1879,6 +1889,7 @@ export class CampaignServiceClient {
         googleGeoTargetTypeEnabled: canSetGoogleGeoTargetType(),
         googleCountdownEnabled: canSetGoogleCountdown(),
         googleFrequencyCapEnabled: canSetGoogleFrequencyCap(),
+        googleTrackingEnabled: canSetGoogleTracking(),
         googleTotalBudgetEnabled: canSetGoogleTotalBudget(),
         redditTargetingResolutionEnabled: canResolveRedditTargeting(),
         redditPlacementsEnabled: canSetRedditPlacements(),
@@ -2026,6 +2037,7 @@ export class CampaignServiceClient {
       googleGeoTargetTypeEnabled: canSetGoogleGeoTargetType(),
       googleCountdownEnabled: canSetGoogleCountdown(),
       googleFrequencyCapEnabled: canSetGoogleFrequencyCap(),
+      googleTrackingEnabled: canSetGoogleTracking(),
       googleTotalBudgetEnabled: canSetGoogleTotalBudget(),
       redditTargetingResolutionEnabled: canResolveRedditTargeting(),
       redditPlacementsEnabled: canSetRedditPlacements(),

@@ -251,6 +251,7 @@ import {
   isCanonicalGoogleAdsResourceId,
   isGoogleAdsServableUrl,
   DEFAULT_META_AUDIENCE_TARGETING,
+  EMPTY_GOOGLE_TRACKING_DRAFT,
 } from '@lfx-one/shared/constants';
 import { CampaignService } from '@services/campaign.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
@@ -374,6 +375,7 @@ import type {
   GoogleConversionActionPickerOption,
   GoogleAdsGender,
   GoogleAdsFrequencyCap,
+  GoogleAdsTrackingDraft,
   GoogleAdsGeoTargetType,
   GoogleAdsIncomeRange,
   GoogleAdsObservedDemographic,
@@ -953,6 +955,10 @@ import {
   googleSharedNegativeKeywordListsPayload,
   utf8ByteLength,
   googleSearchKeywordGroups,
+  googleTrackingDraftFromStored,
+  googleTrackingFromDraft,
+  googleTrackingHeldMessage,
+  googleTrackingInputError,
 } from '@lfx-one/shared/utils';
 import {
   redditAdGroupBudgetsConflict,
@@ -1051,6 +1057,7 @@ import { MetaCarouselEditorComponent } from '../meta-carousel-editor/meta-carous
 import { CampaignGoogleDemographicsPanelComponent } from '../campaign-google-demographics-panel/campaign-google-demographics-panel.component';
 import { CampaignGoogleExclusionsPanelComponent } from '../campaign-google-exclusions-panel/campaign-google-exclusions-panel.component';
 import { CampaignGoogleFrequencyCapComponent } from '../campaign-google-frequency-cap/campaign-google-frequency-cap.component';
+import { CampaignGoogleTrackingComponent } from '../campaign-google-tracking/campaign-google-tracking.component';
 import { CampaignGoogleGeoTargetTypeComponent } from '../campaign-google-geo-target-type/campaign-google-geo-target-type.component';
 import { CampaignGoogleLeadFormEditorComponent } from '../campaign-google-lead-form-editor/campaign-google-lead-form-editor.component';
 import { CampaignGoogleSearchAdsPanelComponent } from '../campaign-google-search-ads-panel/campaign-google-search-ads-panel.component';
@@ -1178,6 +1185,7 @@ let linkedInVariantKeySequence = 0;
     CampaignGoogleDemographicsPanelComponent,
     CampaignGoogleExclusionsPanelComponent,
     CampaignGoogleFrequencyCapComponent,
+    CampaignGoogleTrackingComponent,
     CampaignGoogleGeoTargetTypeComponent,
     CampaignGoogleLeadFormEditorComponent,
     CampaignGoogleSearchAdsPanelComponent,
@@ -2084,6 +2092,13 @@ export class ImplementationTabComponent implements OnInit {
    * none, because the create route refuses the field while the flag is off.
    */
   public readonly googleFrequencyCapEnabled = input<boolean | null>(null);
+
+  /**
+   * Whether this deployment sends Google campaign tracking (`CampaignListResult.googleTrackingEnabled`, behind
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TRACKING`, #7571). `null` (unanswered) and `false` offer no Advanced tracking
+   * and send none, because the create route refuses the field while the flag is off.
+   */
+  public readonly googleTrackingEnabled = input<boolean | null>(null);
 
   /**
    * Where the create-capability read stands — what tells "still checking" from "the check failed"
@@ -3964,6 +3979,21 @@ export class ImplementationTabComponent implements OnInit {
       : ''
   );
   protected readonly googlePerformanceMaxFinalUrlExpansionAvailable = computed(() => this.googleChannelIn(['performance-max']));
+  /**
+   * Advanced tracking (#7571), edited in `lfx-campaign-google-tracking`: the tracking template, final URL suffix and
+   * custom parameters as typed, on every Google channel. Offered and sent only on the capability's explicit yes; typed
+   * tracking that cannot be sent holds Create (`googleTrackingHeldWarning`), since leaving it out would create the
+   * campaign without the tracking asked for.
+   */
+  protected readonly googleTracking = signal<GoogleAdsTrackingDraft>({ ...EMPTY_GOOGLE_TRACKING_DRAFT });
+  protected readonly emptyGoogleTracking: GoogleAdsTrackingDraft = { ...EMPTY_GOOGLE_TRACKING_DRAFT };
+  protected readonly googleTrackingAvailable = computed(() => this.googleTrackingEnabled() === true);
+  /** Why the tracking as typed cannot be sent, or `null`; only while the inputs show. */
+  protected readonly googleTrackingError = computed(() => (this.googleTrackingAvailable() ? googleTrackingInputError(this.googleTracking()) : null));
+  /** Why typed tracking cannot be sent, or `''`. */
+  protected readonly googleTrackingHeldWarning = computed(
+    () => googleTrackingHeldMessage(this.googleTracking(), this.googleTrackingEnabled(), this.googleTrackingAvailable()) ?? ''
+  );
   /**
    * The account's shared negative keyword lists picked for the Search campaign (#6837), as resource names. The picker
    * (`lfx-google-shared-negative-lists-picker`) owns the read and the rules of a pick; the tab only holds the lists and
@@ -6142,6 +6172,9 @@ export class ImplementationTabComponent implements OnInit {
     // A held Display frequency cap the request cannot carry, or one as edited that campaign-service would refuse (#7531).
     if (googleSelected && this.googleFrequencyCapHeldWarning() !== '') return 'Google Ads: resolve the frequency cap notice.';
     if (googleSelected && this.googleFrequencyCapError() !== null) return 'Google Ads: fix the frequency cap.';
+    // Typed Advanced tracking the request cannot carry, or that campaign-service would refuse (#7571).
+    if (googleSelected && this.googleTrackingHeldWarning() !== '') return 'Google Ads: resolve the advanced tracking notice.';
+    if (googleSelected && this.googleTrackingError() !== null) return 'Google Ads: fix the advanced tracking.';
     // Countries and postal ids together over upstream's cap (`GOOGLE_ADS_MAX_GEO_TARGETS`) — see `googleGeoTargetsOverCap`.
     if (googleSelected && this.googleGeoTargetsOverCap()) return 'Google Ads: too many locations are targeted. Remove some.';
     // An end date before the start, which Google refuses (#4848); the message is under End Date.
@@ -9470,6 +9503,11 @@ export class ImplementationTabComponent implements OnInit {
 
   protected onGoogleFrequencyCapChange(cap: GoogleAdsFrequencyCap | null): void {
     this.googleFrequencyCap.set(cap);
+    this.emitDraft();
+  }
+
+  protected onGoogleTrackingChange(tracking: GoogleAdsTrackingDraft): void {
+    this.googleTracking.set(tracking);
     this.emitDraft();
   }
 
@@ -12851,6 +12889,8 @@ export class ImplementationTabComponent implements OnInit {
     if (draft.googleDisplayOptimizedTargeting !== undefined) this.googleDisplayOptimizedTargeting.set(draft.googleDisplayOptimizedTargeting === true);
     // A stored draft is not trusted to hold a cap: anything not a cap's shape is none; a half-typed one is kept with its error (#7531).
     if (draft.googleFrequencyCap !== undefined) this.googleFrequencyCap.set(googleFrequencyCapFromDraft(draft.googleFrequencyCap));
+    // A stored draft is not trusted: a non-text field reads as empty (#7571).
+    if (draft.googleTracking !== undefined) this.googleTracking.set(googleTrackingDraftFromStored(draft.googleTracking) ?? { ...EMPTY_GOOGLE_TRACKING_DRAFT });
     if (draft.googlePerformanceMaxFinalUrlExpansion !== undefined) {
       this.googlePerformanceMaxFinalUrlExpansion.set(draft.googlePerformanceMaxFinalUrlExpansion === true);
     }
@@ -13604,6 +13644,7 @@ export class ImplementationTabComponent implements OnInit {
       googleLifetimeBudget: this.googleLifetimeBudget(),
       googleDisplayOptimizedTargeting: this.googleDisplayOptimizedTargeting(),
       googleFrequencyCap: this.googleFrequencyCap(),
+      googleTracking: { ...this.googleTracking() },
       googlePerformanceMaxFinalUrlExpansion: this.googlePerformanceMaxFinalUrlExpansion(),
       googleNegativeKeywordsText: this.googleNegativeKeywordsText(),
       googleNegativeKeywordMatchType: this.googleNegativeKeywordMatchType(),
@@ -14333,6 +14374,7 @@ export class ImplementationTabComponent implements OnInit {
     this.googleLifetimeBudget.set(false);
     this.googleDisplayOptimizedTargeting.set(false);
     this.googleFrequencyCap.set(null);
+    this.googleTracking.set({ ...EMPTY_GOOGLE_TRACKING_DRAFT });
     this.googlePerformanceMaxFinalUrlExpansion.set(false);
     this.googleNegativeKeywordsText.set('');
     this.googleNegativeKeywordMatchType.set(CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES['google-ads'].defaultMatchType);
@@ -17039,6 +17081,9 @@ export class ImplementationTabComponent implements OnInit {
     // The Display frequency cap (#7531), only while the input shows; the BFF sends it as `googleAdsConfig.frequencyCap`.
     const frequencyCap = this.googleFrequencyCap();
     if (this.googleFrequencyCapAvailable() && frequencyCap !== null) payload.googleFrequencyCap = { ...frequencyCap };
+    // Advanced tracking (#7571), only while the inputs show; the BFF sends it as googleAdsConfig's tracking fields.
+    const tracking = googleTrackingFromDraft(this.googleTracking());
+    if (this.googleTrackingAvailable() && tracking !== null) payload.googleTracking = tracking;
     return payload;
   }
 

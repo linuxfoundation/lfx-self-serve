@@ -1650,6 +1650,26 @@
             data-testid="implementation-google-frequency-cap-remove" />
         </div>
       }
+      <!-- Advanced tracking (#7571, campaign-service #960): empty sends nothing; shown only on the capability's explicit yes. -->
+      @if (googleTrackingAvailable()) {
+        <div class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-5" data-testid="implementation-google-tracking-section">
+          <p class="text-xs font-medium text-gray-700">Advanced tracking</p>
+          <lfx-campaign-google-tracking [tracking]="googleTracking()" (trackingChange)="onGoogleTrackingChange($event)" />
+        </div>
+      }
+      <!-- Advanced tracking typed while the request cannot carry it (#7571): Create waits until it can be sent or is cleared. -->
+      @if (googleTrackingHeldWarning(); as warning) {
+        <div class="flex flex-col items-start gap-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800" data-testid="implementation-google-tracking-held">
+          <p>{{ warning }}</p>
+          <lfx-button
+            label="Clear advanced tracking"
+            size="small"
+            severity="secondary"
+            [outlined]="true"
+            (onClick)="onGoogleTrackingChange(emptyGoogleTracking)"
+            data-testid="implementation-google-tracking-clear" />
+        </div>
+      }
       @if (googleExcludedPlacementsHeldMessage(); as warning) {
         <p class="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800" data-testid="implementation-google-excluded-placements-held">
           <i class="fa-light fa-triangle-exclamation mr-1.5" aria-hidden="true"></i>{{ warning }}

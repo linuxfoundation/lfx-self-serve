@@ -384,6 +384,18 @@ export enum ServerFeatureFlag {
   CampaignServiceGoogleFrequencyCap = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_FREQUENCY_CAP',
 
   /**
+   * Google campaign tracking (G34, #7571, linuxfoundation/lfx-v2-campaign-service#960): accept `googleTracking`, sent as
+   * `googleAdsConfig.trackingUrlTemplate`, `finalUrlSuffix` and `urlCustomParameters`, on every Google channel.
+   *
+   * A CAPABILITY flag, like `CampaignServiceGoogleFrequencyCap`: it says the DEPLOYED campaign-service includes #960
+   * with `GOOGLE_ADS_TRACKING_ENABLED` on. Otherwise campaign-service refuses the fields, so every create that carries
+   * them would fail. Only meaningful on the campaign-service create path (`cutoverOwnsCreate`). Off (the default), the
+   * Implement tab offers no Advanced tracking and the create route refuses the field with a 400, never dropping it. A
+   * request field only, so flipping it back strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceGoogleTracking = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TRACKING',
+
+  /**
    * Offers an image UPLOAD in the Reddit section of the create flow, sent as
    * `redditConfig.imageAssetId` instead of a pasted `imageUrl` (decision D3).
    *

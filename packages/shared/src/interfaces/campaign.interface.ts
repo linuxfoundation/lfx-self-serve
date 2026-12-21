@@ -2758,6 +2758,11 @@ export interface CampaignImplementationDraft {
    * it (`CampaignListResult.googleFrequencyCapEnabled`), and restored only when `isGoogleFrequencyCap` accepts it.
    */
   googleFrequencyCap?: GoogleAdsFrequencyCap | null;
+  /**
+   * The campaign tracking fields as the operator typed them (#7571). Held while the deployment does not send them
+   * (`CampaignListResult.googleTrackingEnabled`), and restored through `googleTrackingDraftFromStored`.
+   */
+  googleTracking?: GoogleAdsTrackingDraft | null;
   googlePerformanceMaxFinalUrlExpansion?: boolean;
   /**
    * The create-time negative keywords as TYPED — the editor's raw text, one keyword per line — and
@@ -7930,6 +7935,30 @@ export interface GoogleAdsFrequencyCap {
 /** A frequency cap's time unit. Derived from {@link GOOGLE_FREQUENCY_CAP_TIME_UNITS}. */
 export type GoogleAdsFrequencyCapTimeUnit = (typeof GOOGLE_FREQUENCY_CAP_TIME_UNITS)[number];
 
+/** One Google campaign custom parameter (#7571), used in a tracking template as `{_key}`. */
+export interface GoogleAdsCustomParameter {
+  key: string;
+  value: string;
+}
+
+/**
+ * A Google campaign's tracking (#7571, campaign-service `googleAdsConfig.trackingUrlTemplate`, `finalUrlSuffix` and
+ * `urlCustomParameters`) as a create request carries it. Each field is optional; the automatic UTMs stay on every
+ * final URL either way.
+ */
+export interface GoogleAdsTracking {
+  trackingUrlTemplate?: string;
+  finalUrlSuffix?: string;
+  urlCustomParameters?: GoogleAdsCustomParameter[];
+}
+
+/** The tracking inputs as typed on the Implement tab (#7571): `customParameters` is one `key=value` per line. */
+export interface GoogleAdsTrackingDraft {
+  trackingUrlTemplate: string;
+  finalUrlSuffix: string;
+  customParameters: string;
+}
+
 /** A household income range the Implementation tab offers. Derived from {@link GOOGLE_ADS_INCOME_RANGES}. */
 export type GoogleAdsIncomeRange = (typeof GOOGLE_ADS_INCOME_RANGES)[number];
 
@@ -8442,6 +8471,12 @@ export interface CampaignCreateRequest {
    * and refuses a bad range, unit or channel by name (`googleFrequencyCapRefusal`).
    */
   googleFrequencyCap?: GoogleAdsFrequencyCap;
+  /**
+   * The Google campaign's tracking template, final URL suffix and custom parameters (#7571, lfx-v2-campaign-service
+   * #960), on every Google channel. Only while `CampaignListResult.googleTrackingEnabled`: the create route refuses it
+   * otherwise, never dropping it, and refuses a malformed value by name (`googleTrackingRefusal`).
+   */
+  googleTracking?: GoogleAdsTracking;
   /**
    * Websites a Display campaign must never appear on, as bare domains (`example.com`), attached
    * upstream as campaign-level negative placement criteria (campaign-service v1.0.31,
@@ -11987,6 +12022,13 @@ export interface CampaignListResult {
    * explicit yes. Optional, so a BFF that predates it reads as unanswered.
    */
   googleFrequencyCapEnabled?: boolean;
+  /**
+   * Whether a Google create may carry campaign tracking (#7571): the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_TRACKING`, which says the deployed campaign-service accepts it with
+   * `GOOGLE_ADS_TRACKING_ENABLED` on (lfx-v2-campaign-service#960). The Implement tab offers the inputs only on an
+   * explicit yes. Optional, so a BFF that predates it reads as unanswered.
+   */
+  googleTrackingEnabled?: boolean;
   /**
    * Whether campaign-service resolves a Reddit create's `subreddits` and `interests` before creating anything (#6108 row 4):
    * the campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_RESOLUTION`, which follows
