@@ -47,7 +47,7 @@ tags:
     utm,
     targeting,
   ]
-last_updated: '2026-12-19'
+last_updated: '2026-12-21'
 intercom_collection: Dashboards
 ---
 
@@ -188,6 +188,10 @@ A Demand Gen campaign can bid with **Maximize Clicks**, the default, or with **M
 Under a conversion strategy, a Demand Gen campaign bids toward the [conversion actions](#conversion-actions) you pick, or toward the account's own conversion goals if you leave them blank.
 
 You can also pick the languages a Demand Gen campaign serves in, as on the other campaign types. Every Google campaign starts with **English**; remove it to serve in every language, or add others.
+
+## Change the bid strategy after launch
+
+Where your deployment allows it, a Google Ads campaign on **Optimize** has **Bid strategy**. It shows the campaign's current bid strategy and target, read from Google Ads. To change them, choose a **Strategy** from the ones the campaign type offers (the same ones as when you create it), enter its target if it has one, and select **Save**. **Target CPA** needs a target CPA in the account currency, and **Maximize Conversions** takes one optionally. **Target ROAS** needs a target ROAS as a ratio (4 means 400%), and **Maximize Conversion Value** takes one optionally. Maximize Conversions with a target CPA is shown as Target CPA, and Maximize Conversion Value with a target ROAS as Target ROAS, as Google Ads reports them. Leaving an optional target empty removes the campaign's target. Only the bidding changes; status, budget and targeting stay as they are. A campaign created outside LFX One, a removed campaign, or one governed by a portfolio bid strategy can't be changed here, and the card says so. If the change can't be confirmed, check the campaign's bidding in Google Ads before you save again.
 
 ## Sitelinks and other ad extensions
 
