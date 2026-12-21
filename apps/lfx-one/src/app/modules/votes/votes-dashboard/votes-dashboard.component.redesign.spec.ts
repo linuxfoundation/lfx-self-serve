@@ -797,6 +797,20 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       expect(read<VoteNextStep | null>('nextStep')?.kind).toBe(VOTE_NEXT_STEP_KIND.ME_PENDING);
     });
 
+    it('claims no caught-up state while filters show only responded open votes and hide one that needs the ballot', async () => {
+      myFeed = [vote('budget', 2, { name: 'Alpha budget', response_status: VoteResponseStatus.RESPONDED }), vote('charter', 3, { name: 'Beta charter' })];
+      await setup({ stateOnly: STATE_ONLY });
+      expect(read<VoteNextStep | null>('nextStep')?.kind).toBe(VOTE_NEXT_STEP_KIND.ME_PENDING);
+
+      call('onRedesignFiltersChange', { search: 'budget' });
+      expect(tabCounts()['active']).toBe(1);
+      expect(tabCounts()['needs-vote']).toBe(0);
+      expect(read<VoteNextStep | null>('nextStep')).toBeNull();
+
+      call('clearRedesignFilters');
+      expect(read<VoteNextStep | null>('nextStep')?.kind).toBe(VOTE_NEXT_STEP_KIND.ME_PENDING);
+    });
+
     it('shows no banner with an unknown open response', async () => {
       myFeed = [vote('unknown', 2, { response_status: undefined })];
       await setup({ stateOnly: STATE_ONLY });

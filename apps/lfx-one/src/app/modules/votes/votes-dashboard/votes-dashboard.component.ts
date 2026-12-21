@@ -1427,7 +1427,7 @@ export class VotesDashboardComponent {
   /**
    * Next-step banner state (#6223), redesigned shell only.
    * @description Me lens: hidden until the tab counts are known, then N and M are the Needs your vote and Open counts, from the same
-   * rows; never caught up while filters hide every open vote. Project and Foundation lenses: vote managers in scope only; hidden until the summary of the current scope first loads (a same-scope reload keeps the last one), a retry when it failed, otherwise
+   * rows; never caught up while a filter is active. Project and Foundation lenses: vote managers in scope only; hidden until the summary of the current scope first loads (a same-scope reload keeps the last one), a retry when it failed, otherwise
    * the most urgent manager state, with extended deadlines applied and evaluated on the list's minute clock.
    */
   private initNextStep(): Signal<VoteNextStep | null> {
@@ -1440,8 +1440,8 @@ export class VotesDashboardComponent {
         const nowMs = this.myVotesNowMs();
         const needsVote = this.filterMyVotesForTab(scope, 'needs-vote', nowMs);
         const openVotes = this.filterMyVotesForTab(scope, PollStatus.ACTIVE, nowMs);
-        // As in the caught-up empty state: filters that hide every open vote cannot confirm the viewer is caught up.
-        if (needsVote.length === 0 && openVotes.length === 0 && this.redesignFiltersActive()) return null;
+        // Filters can hide an open vote that still needs the ballot, so a filtered view never claims the viewer is caught up.
+        if (needsVote.length === 0 && this.redesignFiltersActive()) return null;
         return buildVoteMeNextStep({ needsVote, openVotes, openCount: counts.active });
       }
       if (!this.isManagementVotesLens() || !this.managesVotesInScope()) return null;
