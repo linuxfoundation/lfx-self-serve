@@ -3,8 +3,8 @@ title: Trainings FAQ
 description: Frequently asked questions about training enrollments in LFX Self Serve.
 audience: [all]
 product_area: Trainings
-tags: [trainings, faq, certifications, enrollments, exams, vouchers, refunds, invoices, certificate, name, name change]
-last_updated: 2026-12-07
+tags: [trainings, faq, certifications, enrollments, exams, vouchers, refunds, invoices, receipts, thrive-one, certificate, name change]
+last_updated: 2026-12-21
 intercom_collection: Trainings
 ---
 
@@ -25,13 +25,17 @@ You schedule and reschedule your own exam in the LF Training Portal at [training
 
 If **Schedule** still isn't active after 30 minutes, or you have a question about attempts or retakes, contact the LF Education support team at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org).
 
-## How do I get a refund or invoice for a training or certification purchase?
+## How do I get a receipt, invoice, or refund for a training or certification purchase?
 
-Refunds, invoices, and receipts for training courses, certification exams, bundles, and subscriptions are handled by the LF Education team. Contact them at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org) and include your order ID from the **Transactions** page in Account & Settings (`/account/transactions`).
+Download receipts and invoices for your training and certification purchases from the LF Training Portal at [trainingportal.linuxfoundation.org](https://trainingportal.linuxfoundation.org).
 
-## Who do I ask about THRIVE, CARE, or Kubestronaut benefits?
+For refunds for training courses, certification exams, bundles, and subscriptions, contact the LF Education team at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org) and include your order ID from the **Transactions** page in Account & Settings (`/account/transactions`).
 
-These are LF Education programs. Contact the LF Education support team at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org).
+## How do I cancel a THRIVE-ONE subscription, or who do I ask about THRIVE-ONE, CARE, or Kubestronaut benefits?
+
+THRIVE-ONE is an LF Education training subscription. It is not an LFX Individual Enrollment or a recurring donation, so it isn't managed in LFX Self Serve. You can cancel your THRIVE-ONE subscription yourself in the LF Training Portal at [trainingportal.linuxfoundation.org](https://trainingportal.linuxfoundation.org).
+
+For other questions about THRIVE-ONE, CARE, or Kubestronaut benefits, contact the LF Education support team at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org).
 
 ## How do I enroll in a training course?
 
@@ -45,7 +49,7 @@ A certification exam you are enrolled in appears on the **Enrolled Trainings** t
 
 ## How do I see my training completion certificates?
 
-Certificates of completion for Linux Foundation training courses appear under **Certificates of Completion** on the **Enrolled Trainings** tab in LFX Self Serve. Certifications you earn by passing an exam appear on the **Certifications** tab. You can also access both directly from the LF Training Portal. See [Manage Trainings](../manage-trainings/).
+Certificates of completion for Linux Foundation training courses appear under **Certificates of Completion** on the **Enrolled Trainings** tab in LFX Self Serve. Certifications you earn by passing an exam appear on the **Certifications** tab. You can also access both directly from the LF Training Portal at [trainingportal.linuxfoundation.org](https://trainingportal.linuxfoundation.org). See [Manage Trainings](../manage-trainings/).
 
 ## The name on my certificate is wrong. How do I change it?
 
@@ -70,6 +74,10 @@ You earn reward points on eligible Linux Foundation training and certification p
 ## Why do my reward points show 0?
 
 New points can take up to 72 hours to appear after an eligible purchase. Tux Rewards points and unredeemed coupons expire one year after your last eligible purchase. If your last eligible purchase was more than a year ago and you didn't redeem a coupon, your points have expired.
+
+## Why does the Rewards tab say "Reward points are unavailable"?
+
+This warning appears in place of your **Total Reward Points** when your points, progress, and program dates could not be verified. Tux Rewards points and unredeemed coupons expire one year after your last eligible purchase, so if your last eligible purchase was more than a year ago and you didn't redeem a coupon, your points have expired. See [Training Rewards and Coupons](../rewards/).
 
 ## How do I redeem a training coupon?
 
