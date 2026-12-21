@@ -4,7 +4,7 @@ description: How to find meetings, filter the list, answer pending RSVPs, and su
 audience: [all]
 product_area: Meetings
 tags: [meetings, dashboard, filters, rsvp, calendar, subscribe, upcoming, past]
-last_updated: 2026-12-19
+last_updated: 2026-12-21
 intercom_collection: Meetings
 ---
 
@@ -109,7 +109,7 @@ Select a row, or its title, to open the meeting's details next to the list. To o
 The details panel shows:
 
 - The meeting's project, title, visibility, type, groups, enabled features, and organizers. Select a group's name to open the group.
-- **Copy Meeting Link**, and a **⋯** menu with the actions you can take. See [Manage Meetings](../manage-meetings/).
+- **Copy link**, which copies the meeting's link, and a **⋯** menu with the actions you can take. See [Manage Meetings](../manage-meetings/).
 - For a recurring meeting, arrows to step between dates, and the date itself, which opens a list of **Upcoming** and **Past** dates to jump to. A cancelled date shows **Cancelled**, and the next date shows **Next**.
 - The date and time, with **Join Meeting**, your RSVP, or **Register for Meeting**. See [Join a Meeting](../join-meeting/).
 - The host key, for organizers and Meeting Hosts while the meeting is joinable.

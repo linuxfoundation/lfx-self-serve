@@ -31,7 +31,7 @@ For a past meeting, the details show:
 - The **Agenda & Materials** tab, with the agenda and the files and links of that date.
 - The **Participants** tab, when you can see who attended.
 
-At the top, **Copy Meeting Link** sits next to a **⋯** menu, which offers organizers **Duplicate Meeting** and **Delete Meeting**. Deleting removes the whole meeting, every date of a recurring series included. See [Duplicate a meeting](../manage-meetings/#duplicate-a-meeting) and [Delete a meeting](../manage-meetings/#delete-a-meeting).
+At the top, **Copy link** sits next to a **⋯** menu, which offers organizers **Duplicate Meeting** and **Delete Meeting**. Deleting removes the whole meeting, every date of a recurring series included. See [Duplicate a meeting](../manage-meetings/#duplicate-a-meeting) and [Delete a meeting](../manage-meetings/#delete-a-meeting).
 
 ## Participants
 
