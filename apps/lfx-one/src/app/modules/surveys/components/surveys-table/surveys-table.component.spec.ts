@@ -252,6 +252,13 @@ describe('SurveysTableComponent — row-scoped draft edit access', () => {
       expect(labels).not.toContain('Unknown (1)');
     });
 
+    it('renders a dash as plain text when the committee has a UID but no name', () => {
+      render([survey('s1', [], { committees: [{ committee_uid: 'c-1', committee_name: '' }] as Survey['committees'] })]);
+
+      expect(groupLink('s1')).toBeNull();
+      expect((fixture.nativeElement.querySelector('[data-testid="surveys-group-text-s1"]') as HTMLElement | null)?.textContent?.trim()).toBe('-');
+    });
+
     it('renders a dash as plain text, without a link or chip, when the survey has no committee', () => {
       render([survey('s1', [])]);
 
