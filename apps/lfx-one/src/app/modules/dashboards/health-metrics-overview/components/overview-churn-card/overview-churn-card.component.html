@@ -14,7 +14,7 @@
 
     <div class="flex flex-col overflow-x-auto" role="table" aria-label="Churn by membership tier" data-testid="overview-churn-tiers">
       <div
-        class="grid min-w-[520px] grid-cols-[minmax(90px,0.8fr)_minmax(200px,2fr)_minmax(90px,0.8fr)_minmax(90px,0.8fr)] gap-[16px] border-b border-gray-200 pb-[8px] text-[12px] text-gray-500"
+        class="grid min-w-[520px] grid-cols-[minmax(90px,0.8fr)_minmax(200px,2fr)_minmax(90px,0.8fr)_minmax(90px,0.8fr)] gap-[16px] hm-th-band px-[6px]"
         role="row">
         <span role="columnheader" [attr.aria-sort]="table.headers().tier.ariaSort">
           <lfx-health-metrics-th label="Tier" [sort]="table.headers().tier.state" (sorted)="table.toggle('tier')" data-testid="overview-churn-sort-tier" />
@@ -43,7 +43,7 @@
       </div>
       @for (tier of tiers(); track tier.key) {
         <div
-          class="grid min-w-[520px] grid-cols-[minmax(90px,0.8fr)_minmax(200px,2fr)_minmax(90px,0.8fr)_minmax(90px,0.8fr)] items-center gap-[16px] border-b border-gray-100 py-[10px] text-[13px] text-gray-900"
+          class="grid min-w-[520px] grid-cols-[minmax(90px,0.8fr)_minmax(200px,2fr)_minmax(90px,0.8fr)_minmax(90px,0.8fr)] items-center gap-[16px] border-b border-gray-100 px-[6px] py-[10px] text-[13px] text-gray-900"
           role="row"
           [attr.data-testid]="'overview-churn-tier-' + tier.key">
           <!-- A reserved tier leads with its icon; the name stays neutral-900 at 500. -->

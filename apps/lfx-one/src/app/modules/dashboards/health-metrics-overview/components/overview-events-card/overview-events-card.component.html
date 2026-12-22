@@ -94,7 +94,7 @@
         <div #table class="@container/evtbl min-w-0" data-testid="overview-events-table">
           <div class="flex min-w-0 flex-col" role="table" [attr.aria-label]="view.listTitle">
             <div
-              class="border-b border-gray-200 pb-[8px] text-[12px] text-gray-500 whitespace-nowrap"
+              class="hm-th-band -mx-[12px] px-[12px] whitespace-nowrap @[912px]/evtbl:mx-0 @[912px]/evtbl:px-[6px]"
               [class]="gridClasses + ' hidden @[561px]/evtbl:grid'"
               role="row">
               <span role="columnheader" [attr.aria-sort]="sorting.headers().event.ariaSort">
@@ -127,7 +127,7 @@
             </div>
             @for (row of visibleRows(); track row.eventId) {
               <div
-                class="relative -mx-[12px] cursor-pointer items-stretch border-b border-gray-100 px-[12px] py-[16px] transition-colors @[561px]/evtbl:items-center @[561px]/evtbl:py-[12px] hover:bg-[var(--ui-neutral-alpha-50)] @[912px]/evtbl:mx-0 @[912px]/evtbl:cursor-auto @[912px]/evtbl:px-0 @[912px]/evtbl:hover:bg-transparent"
+                class="relative -mx-[12px] cursor-pointer items-stretch border-b border-gray-100 px-[12px] py-[16px] transition-colors @[561px]/evtbl:items-center @[561px]/evtbl:py-[12px] hover:bg-[var(--ui-neutral-alpha-50)] @[912px]/evtbl:mx-0 @[912px]/evtbl:cursor-auto @[912px]/evtbl:px-[6px] @[912px]/evtbl:hover:bg-transparent"
                 [class]="gridClasses"
                 role="row"
                 [attr.data-testid]="'overview-events-row-' + row.eventId">
