@@ -5,12 +5,14 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, NO_ERRORS_SCHEMA, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ActivatedRoute, convertToParamMap, NavigationExtras, ParamMap, Params, Router } from '@angular/router';
 import { UserService } from '@app/shared/services/user.service';
 import {
   MY_EVENTS_SALESFORCE_ERROR_TOAST_KEY,
   MY_EVENTS_SALESFORCE_ID_MISSING_MESSAGE,
+  MY_EVENTS_TABS,
   TRAVEL_FUND_PENDING_APPLICATION_KEY,
   TRAVEL_FUND_PENDING_APPLICATION_TTL_MS,
 } from '@lfx-one/shared/constants';
@@ -209,5 +211,100 @@ describe('MyEventsDashboardComponent — Salesforce ID toast (#6983)', () => {
     messageService.add(missingSalesforceId);
     fixture.detectChanges();
     expect(supportButtons()).toHaveLength(1);
+  });
+});
+
+/** Stands in for the list: the page reads only these signals from it, and found it by the class token. */
+@Component({ selector: 'lfx-events-list', template: '', providers: [{ provide: EventsListComponent, useExisting: EventsListStubComponent }] })
+class EventsListStubComponent {
+  public readonly registeredCount = signal(0);
+  public readonly hasNoUpcomingRegistrations = signal(false);
+  public readonly attendedCount = signal(0);
+  public readonly nextEventName = signal('');
+  public readonly eventsStatsLoading = signal(false);
+  public readonly showFiltersBar = signal(false);
+  public readonly upcomingRegisteredOnly = signal(true);
+}
+
+@Component({ selector: 'lfx-recommended-events-card', template: '' })
+class RecommendedEventsCardStubComponent {}
+
+describe('MyEventsDashboardComponent — layout follows your registrations (#7701)', () => {
+  async function renderPage(query: Params = {}) {
+    const params = new BehaviorSubject<ParamMap>(convertToParamMap(query));
+    TestBed.configureTestingModule({
+      imports: [MyEventsDashboardComponent],
+      providers: [
+        { provide: ActivatedRoute, useValue: { queryParamMap: params, snapshot: { queryParamMap: params.value } } },
+        { provide: Router, useValue: { navigate: vi.fn(() => Promise.resolve(true)) } },
+        { provide: UserService, useValue: { user: signal({ sub: OWNER }), impersonating: signal(false) } },
+        { provide: IntercomService, useValue: {} },
+        MessageService,
+        provideNoopAnimations(),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+      ],
+    });
+    TestBed.overrideComponent(MyEventsDashboardComponent, {
+      remove: { imports: [EventsListComponent, RecommendedEventsCardComponent, EventsTopBarComponent] },
+      add: { imports: [EventsListStubComponent, RecommendedEventsCardStubComponent], schemas: [NO_ERRORS_SCHEMA] },
+    });
+
+    const fixture = TestBed.createComponent(MyEventsDashboardComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const root = fixture.nativeElement as HTMLElement;
+    const find = (testId: string) => root.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+    const list = fixture.debugElement.query(By.directive(EventsListStubComponent)).componentInstance as EventsListStubComponent;
+    /** True when the registrations card comes before Recommended in the DOM, and so in focus order. */
+    const registrationsFirst = () =>
+      !!(find('events-main-card')!.compareDocumentPosition(find('recommended-events-section')!) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const settle = async () => {
+      fixture.detectChanges();
+      await fixture.whenStable();
+    };
+    return { find, list, registrationsFirst, settle };
+  }
+
+  it('leads with Recommended and one line about registrations when there are none', async () => {
+    const { find, list, registrationsFirst, settle } = await renderPage();
+    list.hasNoUpcomingRegistrations.set(true);
+    await settle();
+
+    expect(registrationsFirst()).toBe(false);
+    expect(find('my-events-registrations-hint')?.textContent).toContain('Events you register for will appear here.');
+    expect(find('my-events-upcoming-title')).toBeNull();
+  });
+
+  it('puts your upcoming events above Recommended once you have one', async () => {
+    const { find, list, registrationsFirst, settle } = await renderPage();
+    list.registeredCount.set(2);
+    await settle();
+
+    expect(registrationsFirst()).toBe(true);
+    expect(find('my-events-upcoming-title')?.textContent).toContain('Your upcoming events');
+    expect(find('my-events-registrations-hint')).toBeNull();
+  });
+
+  it('claims nothing about registrations while the count is unknown', async () => {
+    const { find, registrationsFirst } = await renderPage();
+
+    expect(registrationsFirst()).toBe(false);
+    expect(find('my-events-registrations-hint')).toBeNull();
+    expect(find('my-events-upcoming-title')).toBeNull();
+  });
+
+  it('keeps the order on another tab and hides Recommended and the heading there', async () => {
+    const { find, list, registrationsFirst, settle } = await renderPage({ tab: 'past' });
+    list.registeredCount.set(2);
+    await settle();
+
+    expect(registrationsFirst()).toBe(true);
+    expect(find('recommended-events-section')?.classList).toContain('hidden');
+    expect(find('my-events-upcoming-title')).toBeNull();
+  });
+
+  it('names the default tab Registered', () => {
+    expect(MY_EVENTS_TABS.find((tab) => tab.id === 'upcoming')?.label).toBe('Registered');
   });
 });

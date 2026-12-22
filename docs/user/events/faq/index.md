@@ -4,7 +4,7 @@ description: Frequently asked questions about LFX events.
 audience: [all]
 product_area: Events
 tags: [events, faq, attendance]
-last_updated: 2026-12-17
+last_updated: 2026-12-22
 intercom_collection: Events
 ---
 
@@ -14,7 +14,7 @@ intercom_collection: Events
 
 ## Why don't I see any events?
 
-Your own events are on the **Events** page in the **Me** lens. If you just registered, the event can take 24 to 48 hours to appear. If you have no upcoming registrations, the **Recommended for you** card above the list shows up to three upcoming events from projects you contribute to, and **Discover events** opens the Events page in the Foundation lens, or events.linuxfoundation.org in a new tab if you cannot open that lens.
+Your own events are on the **Events** page in the **Me** lens. If you just registered, the event can take 24 to 48 hours to appear. If you have no upcoming registrations, the **Recommended for you** card comes first on the **Registered** tab and shows up to three upcoming events from projects you contribute to, and **Discover events** opens the Events page in the Foundation lens, or events.linuxfoundation.org in a new tab if you cannot open that lens.
 
 ## Can I register for events from LFX Self Serve?
 
@@ -22,7 +22,7 @@ You start from LFX Self Serve and finish on the event's own site. On the **Recom
 
 ## Can I filter events by project or date?
 
-No. You can't filter by project or by date. Filter by **Foundation**, **Role**, and **Status**, search by name with **Search events...**, and sort by event name, foundation, date, or location. Tabs include **Upcoming**, **Past**, [**Visa Letters**](../visa-letters/), and [**Travel Funding**](../travel-funding/). The **Status** filter appears on the **Past** tab and the request tabs, and **Foundation** and **Role** aren't shown on the request tabs. See [Filter and search](../browse-events/#filter-and-search).
+No. You can't filter by project or by date. Filter by **Foundation**, **Role**, and **Status**, search by name with **Search events...**, and sort by event name, foundation, date, or location. Tabs include **Registered**, **Past**, [**Visa Letters**](../visa-letters/), and [**Travel Funding**](../travel-funding/). The **Status** filter appears on the **Past** tab and the request tabs, and **Foundation** and **Role** aren't shown on the request tabs. See [Filter and search](../browse-events/#filter-and-search).
 
 ## Can I see events I attended in the past?
 

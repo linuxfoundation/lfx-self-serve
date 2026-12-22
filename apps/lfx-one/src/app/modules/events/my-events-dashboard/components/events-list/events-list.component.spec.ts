@@ -68,16 +68,27 @@ describe('EventsListComponent upcoming list (#6536)', () => {
     expect(messages.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' }));
   });
 
-  it('shows the registrations empty state, not a discovery prompt, when nothing is registered', async () => {
-    const { fixture, registeredStats } = await render({ upcomingResponse: { data: [], total: 0, offset: 0, pageSize: 10 } });
+  it('renders no empty box when the user has no registrations at all (#7701)', async () => {
+    const { fixture, registeredStats, upcomingCalls } = await render({ upcomingResponse: { data: [], total: 0, offset: 0, pageSize: 10 } });
     registeredStats.next({ data: [], total: 0, offset: 0, pageSize: 1 });
     registeredStats.complete();
     await fixture.whenStable();
 
+    await vi.waitFor(() => expect(upcomingCalls()).toHaveLength(1));
     await vi.waitFor(() => {
       fixture.detectChanges();
-      expect((fixture.nativeElement as HTMLElement).textContent).toContain('No upcoming registrations');
+      expect(fixture.componentInstance.hasNoUpcomingRegistrations()).toBe(true);
+      expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="events-upcoming-table"]')).toBeNull();
     });
-    expect((fixture.nativeElement as HTMLElement).textContent).not.toContain('All Events');
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="events-upcoming-empty-state"]')).toBeNull();
+  });
+
+  it('never claims there are no registrations when the count read fails', async () => {
+    const { fixture, upcomingCalls } = await render({ synchronousError: true, upcomingResponse: { data: [], total: 0, offset: 0, pageSize: 10 } });
+    await fixture.whenStable();
+    await vi.waitFor(() => expect(upcomingCalls()).toHaveLength(1));
+    await fixture.whenStable();
+
+    expect(fixture.componentInstance.hasNoUpcomingRegistrations()).toBe(false);
   });
 });

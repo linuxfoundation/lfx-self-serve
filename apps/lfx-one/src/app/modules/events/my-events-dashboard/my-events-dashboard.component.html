@@ -73,58 +73,69 @@
       </lfx-card>
     </div>
 
-    <!-- Discovery lives here, not in the table (#6536) -->
-    <!-- Kept mounted and hidden off the Upcoming tab, so switching tabs does not refetch the recommendations -->
-    <div [class.hidden]="!isUpcomingTab()" data-testid="recommended-events-section">
-      <lfx-recommended-events-card />
-    </div>
-
-    <!-- Events Card: tabs + search + list all in one -->
-    <lfx-card styleClass="[&_.p-card-body]:p-0 [&_.p-card-content]:p-0" data-testid="events-main-card">
-      <!-- Tab Pills Bar -->
-      <lfx-card-tabs-bar [options]="tabOptions" [selectedFilter]="activeTab()" (filterChange)="onActiveTabChange($event)" data-testid="events-tab-pills">
-        @if (isRequestTab()) {
-          <lfx-button
-            [label]="requestButtonLabel()"
-            icon="fa-light fa-plus"
-            severity="primary"
-            size="small"
-            (onClick)="onNewRequestClick()"
-            data-testid="events-new-request-button" />
-        }
-      </lfx-card-tabs-bar>
-
-      <!-- Search and Filters (hidden on true empty state — no data and no active filters) -->
-      @if (showFiltersBar()) {
-        <div class="px-5 pt-4 pb-3">
-          <lfx-events-top-bar
-            [isFoundationFilter]="!isRequestTab()"
-            [showRoleFilter]="!isRequestTab()"
-            [isPast]="isPast()"
-            [registeredOnly]="upcomingRegisteredOnly()"
-            [foundation]="selectedFoundation()"
-            [showStatusFilter]="showStatusFilter()"
-            [searchPlaceholder]="searchPlaceholder()"
-            [statusOptions]="currentStatusOptions()"
-            [searchQuery]="selectedSearchQuery()"
-            (searchQueryChange)="onSearchQueryChange($event)"
-            (foundationChange)="onFoundationChange($event)"
-            (roleChange)="onRoleChange($event)"
-            (statusChange)="onStatusChange($event)" />
+    <!-- Order follows the user's registrations (#7701). Tracked by id, so a reorder moves the blocks without remounting or refetching. -->
+    @for (section of sections(); track section) {
+      @if (section === 'recommended') {
+        <!-- Discovery lives here, not in the table (#6536). Kept mounted and hidden off the Registered tab, so switching tabs does not refetch -->
+        <div class="flex-col gap-2" [class.flex]="isUpcomingTab()" [class.hidden]="!isUpcomingTab()" data-testid="recommended-events-section">
+          <lfx-recommended-events-card />
+          @if (hasNoUpcomingRegistrations()) {
+            <p class="text-sm text-gray-500" data-testid="my-events-registrations-hint">Events you register for will appear here.</p>
+          }
         </div>
-      }
+      } @else {
+        <!-- Events Card: tabs + search + list all in one -->
+        <lfx-card styleClass="[&_.p-card-body]:p-0 [&_.p-card-content]:p-0" data-testid="events-main-card">
+          @if (showUpcomingHeading()) {
+            <h2 class="px-5 pt-4 text-base font-medium text-gray-900" data-testid="my-events-upcoming-title">Your upcoming events</h2>
+          }
 
-      <!-- Events List -->
-      <div class="px-5 pb-5">
-        <lfx-events-list
-          [activeTab]="activeTab()"
-          [foundation]="selectedFoundation()"
-          [searchQuery]="selectedSearchQuery()"
-          [role]="selectedRole()"
-          [status]="selectedStatus()"
-          [initialEventId]="activeEventId()"
-          (resetFilters)="resetFilters()" />
-      </div>
-    </lfx-card>
+          <!-- Tab Pills Bar -->
+          <lfx-card-tabs-bar [options]="tabOptions" [selectedFilter]="activeTab()" (filterChange)="onActiveTabChange($event)" data-testid="events-tab-pills">
+            @if (isRequestTab()) {
+              <lfx-button
+                [label]="requestButtonLabel()"
+                icon="fa-light fa-plus"
+                severity="primary"
+                size="small"
+                (onClick)="onNewRequestClick()"
+                data-testid="events-new-request-button" />
+            }
+          </lfx-card-tabs-bar>
+
+          <!-- Search and Filters (hidden on true empty state — no data and no active filters) -->
+          @if (showFiltersBar()) {
+            <div class="px-5 pt-4 pb-3">
+              <lfx-events-top-bar
+                [isFoundationFilter]="!isRequestTab()"
+                [showRoleFilter]="!isRequestTab()"
+                [isPast]="isPast()"
+                [registeredOnly]="upcomingRegisteredOnly()"
+                [foundation]="selectedFoundation()"
+                [showStatusFilter]="showStatusFilter()"
+                [searchPlaceholder]="searchPlaceholder()"
+                [statusOptions]="currentStatusOptions()"
+                [searchQuery]="selectedSearchQuery()"
+                (searchQueryChange)="onSearchQueryChange($event)"
+                (foundationChange)="onFoundationChange($event)"
+                (roleChange)="onRoleChange($event)"
+                (statusChange)="onStatusChange($event)" />
+            </div>
+          }
+
+          <!-- Events List -->
+          <div class="px-5" [class.pb-5]="!isEventsBodyEmpty()">
+            <lfx-events-list
+              [activeTab]="activeTab()"
+              [foundation]="selectedFoundation()"
+              [searchQuery]="selectedSearchQuery()"
+              [role]="selectedRole()"
+              [status]="selectedStatus()"
+              [initialEventId]="activeEventId()"
+              (resetFilters)="resetFilters()" />
+          </div>
+        </lfx-card>
+      }
+    }
   </div>
 </div>

@@ -4,7 +4,7 @@ description: How to find and view LFX events in LFX Self Serve.
 audience: [all]
 product_area: Events
 tags: [events, browse, attendance]
-last_updated: 2026-12-18
+last_updated: 2026-12-22
 intercom_collection: Events
 ---
 
@@ -14,7 +14,7 @@ Use the Events section to find Linux Foundation events relevant to your projects
 
 1. Sign in to [app.lfx.dev](https://app.lfx.dev).
 2. Select **Events** from the left navigation sidebar in the Me lens (`/events`).
-3. Browse your upcoming and past events on the **Upcoming** and **Past** tabs.
+3. Browse your upcoming and past events on the **Registered** and **Past** tabs.
 4. Select an event to open its event page in a new tab. There is no separate event detail page in LFX Self Serve.
 
 ## What an event listing shows
@@ -30,24 +30,24 @@ The events table shows the following columns:
 
 Select **Event Name**, **Foundation**, **Date**, or **Location** to sort by that column.
 
-The **Upcoming** tab lists only events you are registered for; events you could join appear in the **Recommended for you** card above it (see below). On the **Past** tab, events you attended show **Download Certificate** — see [Download an Attendance Certificate](../attendance-certificates/).
+The **Registered** tab lists only upcoming events you are registered for; events you could join appear in the **Recommended for you** card (see below). On the **Past** tab, events you attended show **Download Certificate** — see [Download an Attendance Certificate](../attendance-certificates/).
 
 ## Filter and search
 
-Use the tabs to switch between **Upcoming**, **Past**, [**Visa Letters**](../visa-letters/), and [**Travel Funding**](../travel-funding/).
+Use the tabs to switch between **Registered**, **Past**, [**Visa Letters**](../visa-letters/), and [**Travel Funding**](../travel-funding/).
 
 Narrow the list with:
 
 - **Search events...** — find an event by name. On the request tabs the box reads **Search visa letters...** or **Search travel funding...**.
 - **Foundation** — **All Foundations** or one foundation.
 - **Role** — **All Roles**, **Attendee**, **Registered**, **Speaker**, or **Sponsor**.
-- **Status** — **All Statuses**, **Registered**, **Attended**, or **Not Registered** on the **Past** tab. It isn't shown on the **Upcoming** tab. On the request tabs it filters by request status instead.
+- **Status** — **All Statuses**, **Registered**, **Attended**, or **Not Registered** on the **Past** tab. It isn't shown on the **Registered** tab. On the request tabs it filters by request status instead.
 
 The **Foundation** and **Role** filters aren't shown on the **Visa Letters** and **Travel Funding** tabs.
 
 ## Recommended for you
 
-Above the list, the card shows up to three upcoming events from projects you contribute to that you have not registered for. Each event shows **Register in LFX**, **Register on Cvent**, **Register** or **View event**, depending on where the event takes registrations. **Register in LFX** appears only for events that take registrations in LFX; the button reflects what the event supports. **Discover events** opens the Events page in the Foundation lens if you can open that lens, and otherwise opens [events.linuxfoundation.org](https://events.linuxfoundation.org/) in a new tab.
+On the **Registered** tab, below your upcoming events (or first, if you have none), the card shows up to three upcoming events from projects you contribute to that you have not registered for. Each event shows **Register in LFX**, **Register on Cvent**, **Register** or **View event**, depending on where the event takes registrations. **Register in LFX** appears only for events that take registrations in LFX; the button reflects what the event supports. **Discover events** opens the Events page in the Foundation lens if you can open that lens, and otherwise opens [events.linuxfoundation.org](https://events.linuxfoundation.org/) in a new tab.
 
 If the card cannot load, it says **Recommendations are unavailable right now.** Reload the page to try again; **Discover events** still works.
 
@@ -73,7 +73,7 @@ If the event site takes a moment to confirm the cancellation, the page says so; 
 
 ## Empty states
 
-- **No upcoming registrations** — _Events you register for will appear here._ Look in the **Recommended for you** card above the list for events to join.
+- **Nothing under the Registered tab** — you have no upcoming registrations. The **Recommended for you** card is first, with the line _Events you register for will appear here._ under it; look there for events to join.
 - **No past events** — _Events you've attended will appear here._
 - **No results found** — _Try adjusting your filter criteria_. Select **Reset filters** to clear them.
 

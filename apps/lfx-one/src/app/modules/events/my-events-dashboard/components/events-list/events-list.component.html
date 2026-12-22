@@ -15,7 +15,8 @@
           ctaIcon="fa-light fa-arrow-rotate-left"
           (ctaClick)="resetFilters.emit()"
           data-testid="events-upcoming-empty-state" />
-      } @else {
+      } @else if (!hasNoUpcomingRegistrations()) {
+        <!-- With no registrations at all the page renders no box; the line under Recommended covers it (#7701) -->
         <lfx-empty-state
           [withCard]="false"
           icon="fa-light fa-ticket"

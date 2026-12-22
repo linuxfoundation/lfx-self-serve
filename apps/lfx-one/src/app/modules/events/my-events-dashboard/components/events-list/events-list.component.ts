@@ -57,6 +57,8 @@ export class EventsListComponent {
   public readonly registeredCount = computed(() => this.statsUpcomingRegistered()?.total ?? 0);
   public readonly attendedCount = computed(() => this.statsPast().total);
   public readonly nextEventName = computed(() => this.statsUpcomingRegistered()?.data[0]?.name ?? '');
+  /** True only once the count has loaded as zero; a loading or failed count never claims the user has none. */
+  public readonly hasNoUpcomingRegistrations = computed(() => !this.statsUpcomingRegisteredLoading() && this.statsUpcomingRegistered()?.total === 0);
   public readonly tabCounts = computed(() => ({
     upcoming: this.registeredCount(),
     past: this.statsPast().total,
@@ -150,7 +152,7 @@ export class EventsListComponent {
           this.messageService.add({
             severity: 'error',
             summary: 'Error',
-            detail: 'Failed to load registration totals. Upcoming defaults to My Registrations.',
+            detail: 'Failed to load registration totals.',
           });
           return of(null);
         }),
