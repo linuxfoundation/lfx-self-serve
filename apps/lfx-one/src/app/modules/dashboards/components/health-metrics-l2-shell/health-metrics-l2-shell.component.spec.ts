@@ -715,6 +715,50 @@ describe('HealthMetricsL2ShellComponent', () => {
     expect(activeKey()).toBe('gamma');
   });
 
+  it('lights the first section again when the tab shows it while the reader is at the top', () => {
+    fixture.componentInstance.hiddenSections.set(['alpha']);
+    fixture.detectChanges();
+    const start = startObserver();
+    start.fire(start.observed[0], true);
+    fixture.detectChanges();
+    expect(activeKey()).toBe('beta');
+
+    fixture.componentInstance.hiddenSections.set([]);
+    fixture.detectChanges();
+    expect(activeKey()).toBe('alpha');
+  });
+
+  it('moves to the section now last when the tab hides the last one while the reader is at the bottom', () => {
+    endObserver().fire(fixture.nativeElement.querySelector('[data-testid="test-scroll-end-sentinel"]'), true);
+    fixture.detectChanges();
+    expect(activeKey()).toBe('gamma');
+
+    fixture.componentInstance.hiddenSections.set(['gamma']);
+    fixture.detectChanges();
+    expect(activeKey()).toBe('beta');
+  });
+
+  it('drops a held deep link when the tab hides its section before the next read settles', async () => {
+    await resetup('gamma');
+    expect(activeKey()).toBe('gamma');
+
+    fixture.componentInstance.hiddenSections.set(['gamma']);
+    fixture.detectChanges();
+    scrollIntoView().mockClear();
+    child('beta').settled.emit(false);
+    await flush();
+
+    expect(scrollIntoView()).not.toHaveBeenCalled();
+    expect(activeKey()).toBe('alpha');
+
+    // Released, so showing the section again and settling the last read does not jump back to it.
+    fixture.componentInstance.hiddenSections.set([]);
+    child('alpha').settled.emit(false);
+    await flush();
+    expect(scrollIntoView()).not.toHaveBeenCalled();
+    expect(activeKey()).toBe('alpha');
+  });
+
   // The page can still scroll here, on the footer alone; the sentinels are skipped all the same.
   it('skips the sentinels while the sections end above the fold', async () => {
     stubEndSentinelTop(window.innerHeight - 100);
