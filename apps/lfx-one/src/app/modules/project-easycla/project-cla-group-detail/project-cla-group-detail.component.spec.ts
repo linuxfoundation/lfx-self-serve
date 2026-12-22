@@ -12,6 +12,7 @@ import type { ProjectClaAccess, ProjectClaGroupDetail, ProjectClaPermissions } f
 import { ProjectContextService } from '@services/project-context.service';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { UserService } from '@services/user.service';
+import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
 import { NEVER, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -67,6 +68,7 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
   let getAccess: ReturnType<typeof vi.fn>;
   let getClaGroup: ReturnType<typeof vi.fn>;
   let refreshAccess: ReturnType<typeof vi.fn>;
+  let listIclaSignatures: ReturnType<typeof vi.fn>;
   let harness: RouterTestingHarness;
 
   const query = (id: string): HTMLElement | null => harness.routeNativeElement?.querySelector(`[data-testid="${id}"]`) ?? null;
@@ -89,6 +91,7 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
     getAccess = vi.fn(() => of(access(true)));
     getClaGroup = vi.fn(() => of(detail()));
     refreshAccess = vi.fn();
+    listIclaSignatures = vi.fn(() => of({ projectUid: PROJECT_UID, claGroupId: GROUP_ID, signatures: [], nextKey: null }));
 
     await TestBed.configureTestingModule({
       providers: [
@@ -97,7 +100,20 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
           provide: ProjectContextService,
           useValue: { activeProject, activeContextUid, activeProjectStageResolved, activeProjectStage, refreshActiveProject },
         },
-        { provide: ProjectEasyclaService, useValue: { getAccess, getClaGroup, refreshAccess, githubWriteRevision: () => 0 } },
+        {
+          provide: ProjectEasyclaService,
+          useValue: {
+            getAccess,
+            getClaGroup,
+            refreshAccess,
+            listIclaSignatures,
+            iclaCsvUrl: () => '/csv',
+            githubWriteRevision: () => 0,
+            iclaInvalidationsInFlight: () => new Set<string>(),
+            withIclaInvalidations: (_claGroupId: string, signatures: unknown[]) => signatures,
+          },
+        },
+        { provide: MessageService, useValue: { add: vi.fn() } },
         { provide: UserService, useValue: { impersonating: signal(false) } },
         { provide: DialogService, useValue: { open: vi.fn() } },
         { provide: PLATFORM_ID, useValue: 'browser' },
@@ -208,8 +224,20 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
     expect(query('project-cla-group-detail-tab-template')?.getAttribute('aria-selected')).toBe('true');
   });
 
-  it('falls back to the Projects tab for an unknown tab in the address', async () => {
+  it('opens the Signatures tab with the ICLA list for this CLA Group', async () => {
+    const allowed = access(true);
+    getAccess.mockReturnValue(of({ ...allowed, permissions: { ...allowed.permissions, projectSignaturesView: true } }));
+
     await render(`${DETAIL_URL}?tab=signatures`);
+
+    expect(query('project-cla-group-detail-tab-signatures')?.getAttribute('aria-selected')).toBe('true');
+    expect(query('project-cla-group-detail-panel-signatures')).not.toBeNull();
+    expect(query('project-icla-signatures')).not.toBeNull();
+    expect(listIclaSignatures).toHaveBeenCalledWith(PROJECT_UID, GROUP_ID, { searchTerm: undefined });
+  });
+
+  it('falls back to the Projects tab for an unknown tab in the address', async () => {
+    await render(`${DETAIL_URL}?tab=unknown`);
 
     expect(query('project-cla-group-detail-panel-projects')).not.toBeNull();
   });
@@ -227,7 +255,7 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
     await render();
 
     const labels = Array.from(harness.routeNativeElement?.querySelectorAll('button') ?? []).map((button) => button.textContent?.replace(/\s+/g, ' ').trim());
-    expect(labels).toEqual(['Projects 2', 'Template', 'Repositories']);
+    expect(labels).toEqual(['Projects 2', 'Template', 'Repositories', 'Signatures']);
   });
 
   it('opens the Repositories tab with the project’s GitHub organizations, and keeps it in the address (#6711)', async () => {
