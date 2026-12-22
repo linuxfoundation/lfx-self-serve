@@ -51,20 +51,26 @@ export function isInMailingListMaterialsWindow(arrivalIso: string | undefined, w
  *
  * An artifact records the first time it was emailed (`created_at`) and the latest (`last_posted_at`), and counts for a
  * window holding either, so something sent again shows with the meeting it was first sent for and the one it was most
- * recently sent for. Sends in between are not recorded on the artifact. An imported artifact's `created_at` is the
- * import date, so only `last_posted_at` counts, and without one its date is unknown.
+ * recently sent for. When the window holds both, the latest is the one reported. Sends in between are not recorded on
+ * the artifact.
+ *
+ * An imported artifact's `created_at` is when it was imported, not when it was sent, so only `last_posted_at` counts,
+ * and without one its date is unknown. It is recognized by a `created_at` in the first import, or later than the latest
+ * send.
  */
 export function matchMailingListArtifact(
   artifact: Pick<GroupsIOArtifactQueryResult, 'created_at' | 'last_posted_at'>,
   window: MailingListMaterialsWindow
 ): MailingListArtifactMatch | null {
-  const created = Date.parse(artifact.created_at);
-  const imported = created >= Date.parse(MAILING_LIST_ARTIFACT_IMPORT_START) && created < Date.parse(MAILING_LIST_ARTIFACT_IMPORT_END);
-  if (!imported && isInMailingListMaterialsWindow(artifact.created_at, window)) {
-    return { received_at: artifact.created_at, latest_send: false };
+  const { created_at: createdAt, last_posted_at: lastPosted } = artifact;
+  if (lastPosted && isInMailingListMaterialsWindow(lastPosted, window)) {
+    return { received_at: lastPosted, latest_send: true };
   }
-  const { last_posted_at: lastPosted } = artifact;
-  return lastPosted && isInMailingListMaterialsWindow(lastPosted, window) ? { received_at: lastPosted, latest_send: true } : null;
+  const created = Date.parse(createdAt);
+  const imported =
+    (created >= Date.parse(MAILING_LIST_ARTIFACT_IMPORT_START) && created < Date.parse(MAILING_LIST_ARTIFACT_IMPORT_END)) ||
+    (!!lastPosted && created > Date.parse(lastPosted));
+  return !imported && isInMailingListMaterialsWindow(createdAt, window) ? { received_at: createdAt, latest_send: false } : null;
 }
 
 /**

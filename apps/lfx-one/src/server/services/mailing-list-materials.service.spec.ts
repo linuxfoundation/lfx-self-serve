@@ -308,6 +308,23 @@ describe('MailingListMaterialsService', () => {
       expect(material).toMatchObject({ received_at: '2099-01-22T09:00:00Z', email: { subject: 'Agenda' } });
     });
 
+    it('links a resend to the last message recorded when the latest one is not named', async () => {
+      fetchArtifactsMock.mockResolvedValue([
+        artifact('resent', '2099-01-02T09:00:00Z', { last_posted_at: '2099-01-22T09:00:00Z', message_ids: [900, 1001], last_posted_message_id: undefined }),
+      ]);
+
+      messagesMock.mockResolvedValue([
+        { message_id: '900', subject: 'First send' },
+        { message_id: '1001', subject: 'Latest send' },
+      ]);
+
+      const {
+        materials: [material],
+      } = await service.getForMeeting(req, 'meeting-1', OCC.feb);
+
+      expect(material.email).toMatchObject({ subject: 'Latest send' });
+    });
+
     it('shows at most 25 and says how many it left out', async () => {
       fetchArtifactsMock.mockResolvedValue(Array.from({ length: 30 }, (_, i) => artifact(`f${i}`, '2099-01-20T09:00:00Z')));
 

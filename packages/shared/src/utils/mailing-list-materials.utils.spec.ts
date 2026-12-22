@@ -110,6 +110,15 @@ describe('matchMailingListArtifact', () => {
     expect(matchMailingListArtifact({ created_at: before, last_posted_at: inside }, window)).toEqual({ received_at: inside, latest_send: true });
   });
 
+  it('reports the latest send when the window holds both', () => {
+    const resent = '2026-12-10T09:00:00Z';
+    expect(matchMailingListArtifact({ created_at: inside, last_posted_at: resent }, window)).toEqual({ received_at: resent, latest_send: true });
+  });
+
+  it('ignores a created time later than the latest send, which is when the artifact was imported', () => {
+    expect(matchMailingListArtifact({ created_at: inside, last_posted_at: before }, window)).toBeNull();
+  });
+
   it('matches neither when both sends are outside', () => {
     expect(matchMailingListArtifact({ created_at: before, last_posted_at: after }, window)).toBeNull();
   });

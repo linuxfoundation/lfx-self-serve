@@ -290,8 +290,8 @@ export class MailingListMaterialsService {
   /** The message of the send that matched. v1 appends message ids, so the first one is the original. */
   private messageId(artifact: GroupsIOArtifactQueryResult, match: MailingListArtifactMatch): string {
     const first = artifact.message_ids?.[0];
-    const latest = artifact.last_posted_message_id;
-    const id = match.latest_send ? (latest ?? first) : (first ?? latest);
+    const latest = artifact.last_posted_message_id ?? artifact.message_ids?.at(-1);
+    const id = match.latest_send ? latest : (first ?? latest);
     return id ? String(id) : '';
   }
 
