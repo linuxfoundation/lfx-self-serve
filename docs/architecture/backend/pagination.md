@@ -115,8 +115,8 @@ status-counts. Other keys and a repeated `parent` are rejected. Accepted Group n
 then `buildVoteGroupFilterClauses` scopes the caller-authorized indexed scan: one name sends `filters`
 (`committee_name:<group>`), several send `filters_or`, the same clauses as a multi-group list.
 The endpoint returns `{ active_votes, closing_soon, as_of, below_quorum_closing_soon, closing_soon_awaiting_votes,
-closing_soon_unknown_counts, closing_soon_unmanaged, open_turnout, next_close_time }`. No invitation lookup or
-project enrichment is needed. Search, status, Voting Type, and pagination never affect these totals; foundation
+closing_soon_unknown_counts, closing_soon_unmanaged, open_turnout, next_close_time, draft_votes,
+recently_closed_votes }`. No invitation lookup or project enrichment is needed. Search, status, Voting Type, and pagination never affect these totals; foundation
 scope is the selected foundation's project UID, not an expansion into descendants.
 
 `below_quorum_closing_soon` (#6781) lists the open Majority votes with a quorum whose indexed turnout is below it and
@@ -124,13 +124,14 @@ whose `end_time` is less than `VOTE_DEADLINE_SOON_DAYS` (a rolling 72 hours) aft
 included. Each entry is `{ uid, name, end_time, quorum_percentage, votes_needed, not_responded }`, closing soonest first.
 The rule is the shared `isVoteBelowQuorumClosingSoon`, which the redesigned list also uses to turn rows amber, and
 `votes_needed` is the detail page's `computeMajorityQuorumStatus` count. Only votes the caller can manage are listed:
-one batched `addAccessToResources(req, candidates, 'vote')` writer check runs on the candidates of both named lists
+one batched `addAccessToResources(req, candidates, 'vote')` writer check runs on the candidates of every named list
 below (none when there are none), and a failed check counts as no access. Votes whose index rows lack a valid
 whole-number `quorum_percentage` from 1 to 100 never appear; the redesigned row falls back to plain turnout. Index
 rows can lack the field before voting-service v0.4.0 or until they are reindexed.
 
-The redesigned list's next-step banner (#6223) reads five more fields from the same scan. The Node-safe
-`collectVoteSummaryAttention` collects four of them; `closing_soon_unmanaged` comes from the writer check:
+The redesigned list's next-step banner (#6223, #7445) reads seven more fields from the same scan. The Node-safe
+`collectVoteSummaryAttention` collects four of them, `collectVoteSummaryFollowUps` collects `draft_votes` and
+`recently_closed_votes`, and `closing_soon_unmanaged` comes from the writer check:
 
 - `closing_soon_awaiting_votes` lists open votes of **every** voting type whose `end_time` is after `as_of` and less
   than `VOTE_DEADLINE_SOON_DAYS` after it (a passed deadline is excluded, because reminders are rejected then),
@@ -147,6 +148,24 @@ The redesigned list's next-step banner (#6223) reads five more fields from the s
 - `open_turnout` is `{ responses, invited }` summed over every open vote with known counts, and `next_close_time` is
   the earliest `end_time` after `as_of` among open votes (or `null`). These and the unknown and unmanaged tallies are
   anonymous aggregates over the caller-visible scope, so they are not writer-filtered.
+- `draft_votes` (#7445) lists the drafts the caller manages as `{ uid, name, saved_at }`, oldest save first. `saved_at` is
+  the draft's `last_modified_time`, else its `creation_time`, else `null` (sorted last).
+- `recently_closed_votes` (#7445) lists the votes the caller manages that closed within `VOTE_RESULTS_READY_DAYS` (a rolling
+  7 × 24 hours) before `as_of` as `{ uid, name, closed_at }`, newest first. `closed_at` is `voteActualClosureMs`, the Closed
+  tab's own rule: the early close when there is one, else a passed `end_time`; a vote with neither is left out.
+
+`buildVoteManagerNextStep` shows the first state that applies: closing soon, drafts, results ready, all quiet. Two guards
+apply: while `closing_soon_unmanaged` is above 0 nothing after closing soon is shown, and while
+`closing_soon_unknown_counts` is above 0 only all quiet is held back. Drafts need write access to the project in scope, like
+the Drafts tab, so a writer of a group only goes on to results. A vote opened in this browser session
+(`VoteService.openedVoteUids`) is never counted as a draft, even while the index still lists it as one. The page re-applies the
+7-day window on its minute clock, and adds a vote closed on the page to the results before the index lists it, when it belongs
+to the summary's project and Group.
+While results show, the browser asks `GET /api/votes/outcomes` for the one or two named votes, once per summary read and set of
+named votes (a vote closed on the page can change that set without a new summary), and never again for a final outcome. The heading
+says results are ready only when there are at most two votes and each has a final outcome; until then, and with more votes, it says
+they closed recently. A held vote reads "(results pending)"; an outcome that is loading, unavailable or failed leaves the vote
+named without one.
 
 The redesigned page requests the summary only for vote managers in scope (project writers or writers of a group in
 scope, the same rule as the Lowest turnout sort), with its Group selection sent as repeated `group` params; other

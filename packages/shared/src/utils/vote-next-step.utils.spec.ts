@@ -5,7 +5,14 @@ import { describe, expect, it } from 'vitest';
 
 import { VOTE_NEXT_STEP_KIND } from '../constants/vote.constants';
 import { PollStatus, PollType, VoteResponseStatus } from '../enums/poll.enum';
-import type { Vote, VoteAwaitingVotesSummary, VoteSummary } from '../interfaces/poll.interface';
+import type {
+  Vote,
+  VoteAwaitingVotesSummary,
+  VoteManagerNextStepInput,
+  VoteNextStep,
+  VoteRecentlyClosedSummary,
+  VoteSummary,
+} from '../interfaces/poll.interface';
 import {
   buildVoteManagerNextStep,
   buildVoteMeNextStep,
@@ -49,6 +56,8 @@ function summary(overrides: Partial<VoteSummary> = {}): VoteSummary {
     closing_soon_unmanaged: 0,
     open_turnout: { responses: 29, invited: 50 },
     next_close_time: at(5 * DAY),
+    draft_votes: [],
+    recently_closed_votes: [],
     ...overrides,
   };
 }
@@ -358,6 +367,86 @@ describe('buildVoteManagerNextStep (#6223)', () => {
         unconfirmedClosedDeadlines: [],
       })
     ).toBeNull();
+  });
+});
+
+describe('buildVoteManagerNextStep, drafts and results (#7445)', () => {
+  const draft = { uid: 'd1', name: 'Q1 roadmap priorities', saved_at: at(-6 * DAY) };
+  const closed = (uid: string, offsetMs: number, name = uid): VoteRecentlyClosedSummary => ({ uid, name, closed_at: at(offsetMs) });
+  const everything: Partial<VoteSummary> = {
+    closing_soon_awaiting_votes: [entry()],
+    draft_votes: [draft, { ...draft, uid: 'd2' }],
+    recently_closed_votes: [closed('r1', -DAY)],
+  };
+  const build = (overrides: Partial<VoteSummary>, input: Partial<VoteManagerNextStepInput> = {}): VoteNextStep | null =>
+    buildVoteManagerNextStep({
+      summary: summary(overrides),
+      nowMs: NOW,
+      extendedEndTimes: new Map(),
+      closedVoteUids: new Set(),
+      unconfirmedClosedDeadlines: [],
+      includeDrafts: true,
+      ...input,
+    });
+  const resultUids = (step: VoteNextStep | null): string[] | null =>
+    step?.kind === VOTE_NEXT_STEP_KIND.RESULTS_READY ? step.votes.map((vote) => vote.uid) : null;
+
+  it.each<[string, Partial<VoteSummary>, Partial<VoteManagerNextStepInput>, string | null]>([
+    ['closing soon before everything', {}, {}, VOTE_NEXT_STEP_KIND.CLOSING_SOON],
+    ['drafts next', { closing_soon_awaiting_votes: [] }, {}, VOTE_NEXT_STEP_KIND.DRAFTS],
+    ['results without drafts', { closing_soon_awaiting_votes: [], draft_votes: [] }, {}, VOTE_NEXT_STEP_KIND.RESULTS_READY],
+    ['results for a viewer without the Drafts tab', { closing_soon_awaiting_votes: [] }, { includeDrafts: undefined }, VOTE_NEXT_STEP_KIND.RESULTS_READY],
+    ['all quiet last', { closing_soon_awaiting_votes: [], draft_votes: [], recently_closed_votes: [] }, {}, VOTE_NEXT_STEP_KIND.ALL_QUIET],
+    ['closing soon despite an unmanaged vote', { closing_soon_unmanaged: 1 }, {}, VOTE_NEXT_STEP_KIND.CLOSING_SOON],
+    ['nothing over drafts with an unmanaged vote', { closing_soon_awaiting_votes: [], closing_soon_unmanaged: 1 }, {}, null],
+    ['nothing over results with an unmanaged vote', { closing_soon_awaiting_votes: [], draft_votes: [], closing_soon_unmanaged: 1 }, {}, null],
+    ['drafts despite unknown counts', { closing_soon_awaiting_votes: [], closing_soon_unknown_counts: 1 }, {}, VOTE_NEXT_STEP_KIND.DRAFTS],
+    [
+      'results despite unknown counts',
+      { closing_soon_awaiting_votes: [], draft_votes: [], closing_soon_unknown_counts: 1 },
+      {},
+      VOTE_NEXT_STEP_KIND.RESULTS_READY,
+    ],
+    ['drafts with no open votes', { closing_soon_awaiting_votes: [], active_votes: 0 }, {}, VOTE_NEXT_STEP_KIND.DRAFTS],
+    ['results with no open votes', { closing_soon_awaiting_votes: [], draft_votes: [], active_votes: 0 }, {}, VOTE_NEXT_STEP_KIND.RESULTS_READY],
+  ])('shows %s', (_case, overrides, input, kind) => {
+    expect(build({ ...everything, ...overrides }, input)?.kind ?? null).toBe(kind);
+  });
+
+  it('counts the drafts and names the oldest', () => {
+    expect(build({ draft_votes: [draft, { ...draft, uid: 'd2' }] })).toEqual({ kind: VOTE_NEXT_STEP_KIND.DRAFTS, count: 2, oldest: draft });
+  });
+
+  it('leaves out votes opened in this session while the summary still lists them as drafts', () => {
+    const draft_votes = [draft, { ...draft, uid: 'd2' }];
+    expect(build({ draft_votes }, { openedVoteUids: new Set(['d1']) })).toEqual({
+      kind: VOTE_NEXT_STEP_KIND.DRAFTS,
+      count: 1,
+      oldest: { ...draft, uid: 'd2' },
+    });
+    expect(build({ draft_votes }, { openedVoteUids: new Set(['d1', 'd2']) })?.kind).toBe(VOTE_NEXT_STEP_KIND.ALL_QUIET);
+  });
+
+  it('reads the drafts and results an older server does not send as empty', () => {
+    const olderServer = { draft_votes: undefined, recently_closed_votes: undefined };
+    expect(build(olderServer)?.kind).toBe(VOTE_NEXT_STEP_KIND.ALL_QUIET);
+    expect(resultUids(build(olderServer, { closedHere: [closed('here', 0)] }))).toEqual(['here']);
+  });
+
+  it('drops a result once 7 days have passed on the list clock', () => {
+    const recently_closed_votes = [closed('new', -DAY), closed('old', -7 * DAY + HOUR)];
+    expect(resultUids(build({ recently_closed_votes }))).toEqual(['new', 'old']);
+    expect(resultUids(build({ recently_closed_votes }, { nowMs: NOW + HOUR }))).toEqual(['new']);
+    expect(build({ recently_closed_votes }, { nowMs: NOW + 6 * DAY })?.kind).toBe(VOTE_NEXT_STEP_KIND.ALL_QUIET);
+  });
+
+  it("adds votes closed here, newest first, and prefers the summary's entry once it lists them", () => {
+    const step = build(
+      { recently_closed_votes: [closed('listed', -DAY, 'From the summary')] },
+      { closedHere: [closed('listed', -2 * DAY, 'From the page'), closed('here', 0)] }
+    );
+    expect(resultUids(step)).toEqual(['here', 'listed']);
+    expect(step?.kind === VOTE_NEXT_STEP_KIND.RESULTS_READY && step.votes[1]).toEqual(closed('listed', -DAY, 'From the summary'));
   });
 });
 

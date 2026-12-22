@@ -5,15 +5,28 @@ import { provideHttpClient } from '@angular/common/http';
 import { Component, NO_ERRORS_SCHEMA, PLATFORM_ID, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import {
+  VOTE_LIST_OUTCOME_STATE,
+  VOTE_LIST_OUTCOME_TAG,
   VOTE_NEXT_STEP_EXTEND_SETTLE_MS,
   VOTE_NEXT_STEP_KIND,
   VOTE_NEXT_STEP_SUMMARY_REFRESH_MS,
   VOTE_STATUS_COUNT_TRACK_MAX,
 } from '@lfx-one/shared/constants';
 import { PollStatus, PollType, VoteResponseStatus, VoteSort } from '@lfx-one/shared/enums';
-import { Committee, Lens, ProjectContext, Vote, VoteAwaitingVotesSummary, VoteNextStep, VoteSummary } from '@lfx-one/shared/interfaces';
+import {
+  Committee,
+  Lens,
+  ProjectContext,
+  Vote,
+  VoteAwaitingVotesSummary,
+  VoteDraftSummary,
+  VoteListOutcomeEntry,
+  VoteNextStep,
+  VoteRecentlyClosedSummary,
+  VoteSummary,
+} from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
 import { LensService } from '@services/lens.service';
 import { MailingListService } from '@services/mailing-list.service';
@@ -48,7 +61,19 @@ const managerSummary = (overrides: Partial<VoteSummary> = {}): VoteSummary => ({
   closing_soon_unmanaged: 0,
   open_turnout: { responses: 6, invited: 10 },
   next_close_time: new Date(NOW + 2 * DAY_MS).toISOString(),
+  draft_votes: [],
+  recently_closed_votes: [],
   ...overrides,
+});
+const draftVote = (uid: string, daysAgo: number): VoteDraftSummary => ({
+  uid,
+  name: `Ballot ${uid}`,
+  saved_at: new Date(NOW - daysAgo * DAY_MS).toISOString(),
+});
+const closedVote = (uid: string, daysAgo: number): VoteRecentlyClosedSummary => ({
+  uid,
+  name: `Ballot ${uid}`,
+  closed_at: new Date(NOW - daysAgo * DAY_MS).toISOString(),
 });
 const awaiting = (uid: string, days: number): VoteAwaitingVotesSummary => ({
   uid,
@@ -112,6 +137,7 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
     complete = true;
     voteService = {
       cancellingVoteUids: signal(new Set<string>()),
+      openedVoteUids: signal<ReadonlySet<string>>(new Set()),
       voteCancellationCompleted$: of(),
       getMyVotes: vi.fn(() => of({ votes: myFeed, complete })),
       mergeRecentlyOpenedVotes: (votes: Vote[]) => votes,
@@ -773,6 +799,199 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
     });
   });
 
+  describe('state, drafts and results next steps (#7445)', () => {
+    const nextStep = (): VoteNextStep | null => read<VoteNextStep | null>('nextStep');
+    const resultUids = (): string[] | null => {
+      const step = nextStep();
+      return step?.kind === VOTE_NEXT_STEP_KIND.RESULTS_READY ? step.votes.map((entry) => entry.uid) : null;
+    };
+    const summaryOf = (overrides: Partial<VoteSummary>): void => {
+      voteService['getVotesSummaryByProject'] = vi.fn(() => of(managerSummary(overrides)));
+    };
+
+    describe('on the server', () => {
+      beforeEach(async () => setup({ stateOnly: STATE_ONLY }));
+
+      it('shows drafts to a project writer, and goes straight to results for a writer of a group only', async () => {
+        vi.mocked(TestBed.inject(CommitteeService).getCommitteesByProject).mockReturnValue(
+          of([{ uid: 'group-a', name: 'Alpha Group', writer: true } as Committee])
+        );
+        summaryOf({ draft_votes: [draftVote('old', 6), draftVote('new', 1)], recently_closed_votes: [closedVote('done', 1)] });
+        await management();
+        expect(resultUids()).toEqual(['done']);
+
+        canWrite.set(true);
+        await settle();
+        expect(nextStep()).toEqual({ kind: VOTE_NEXT_STEP_KIND.DRAFTS, count: 2, oldest: draftVote('old', 6) });
+      });
+
+      it('stops calling a vote opened in this session a draft while the summary still lists it', async () => {
+        summaryOf({ draft_votes: [draftVote('sent', 6), draftVote('unsent', 1)] });
+        canWrite.set(true);
+        await management();
+        expect(nextStep()).toMatchObject({ count: 2, oldest: { uid: 'sent' } });
+
+        (voteService['openedVoteUids'] as WritableSignal<ReadonlySet<string>>).set(new Set(['sent']));
+        expect(nextStep()).toEqual({ kind: VOTE_NEXT_STEP_KIND.DRAFTS, count: 1, oldest: draftVote('unsent', 1) });
+      });
+
+      it('never asks for outcomes', async () => {
+        summaryOf({ recently_closed_votes: [closedVote('done', 1)] });
+        canWrite.set(true);
+        await management();
+        expect(resultUids()).toEqual(['done']);
+        expect(voteService['getVoteOutcomes']).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['onNextStepReviewDrafts', 'disabled'],
+        ['onNextStepSeeResults', 'ended'],
+      ])('%s opens the %s tab with search and Voting Type cleared and Group kept', async (handler, tab) => {
+        canWrite.set(true);
+        await management();
+        call('onRedesignFiltersChange', { groups: ['Alpha Group'], search: 'budget', pollType: PollType.GENERIC });
+        await settle();
+
+        call(handler, null);
+        await settle();
+
+        expect(read<string>('redesignTab')).toBe(tab);
+        expect(read('filters')).toMatchObject({ status: tab, search: '', pollType: null, groups: ['Alpha Group'] });
+      });
+
+      it.each([
+        ['onNextStepReviewDrafts', 'disabled'],
+        ['onNextStepSeeResults', 'ended'],
+      ])('%s reloads the first page when the %s tab is already open on a later one', async (handler, tab) => {
+        const list = vi.fn(() => of({ data: [vote('managed', 1)], page_token: 'page-2-cursor' }));
+        voteService['getVotesByProjectPaginated'] = list;
+        canWrite.set(true);
+        await management();
+        call('onRedesignTabChange', tab);
+        await settle();
+        call('onPageChange', { first: 10, rows: 10 });
+        await settle();
+        expect((list.mock.lastCall as unknown[] | undefined)?.[2]).toBe('page-2-cursor');
+        list.mockClear();
+
+        call(handler, null);
+        await settle();
+
+        expect(read<number>('currentFirst')).toBe(0);
+        expect(list).toHaveBeenCalledTimes(1);
+        const [, , cursor, , filters] = list.mock.lastCall as unknown as unknown[];
+        expect(cursor).toBeUndefined();
+        expect(filters).toContain(`status:${tab}`);
+      });
+
+      it('requests the list once when Review drafts leaves a later page of another tab', async () => {
+        const list = vi.fn(() => of({ data: [vote('managed', 1)], page_token: 'page-2-cursor' }));
+        voteService['getVotesByProjectPaginated'] = list;
+        canWrite.set(true);
+        await management();
+        call('onPageChange', { first: 10, rows: 10 });
+        await settle();
+        list.mockClear();
+
+        call('onNextStepReviewDrafts');
+        await settle();
+
+        expect(list).toHaveBeenCalledTimes(1);
+        expect((list.mock.lastCall as unknown as unknown[])[2]).toBeUndefined();
+      });
+
+      it("opens the vote's results when only one vote closed, leaving the list alone", async () => {
+        const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+        canWrite.set(true);
+        await management();
+        call('onNextStepSeeResults', 'done');
+        expect(navigate).toHaveBeenCalledWith(['/votes', 'done'], { queryParams: { tab: 'results' } });
+        expect(read<string>('redesignTab')).toBe('active');
+      });
+
+      it("adds a vote closed here at once, only in the summary's project and Group", async () => {
+        const early = { status: PollStatus.ENDED, early_end_time: new Date(NOW).toISOString() };
+        summaryOf({ recently_closed_votes: [closedVote('done', 1)] });
+        canWrite.set(true);
+        await management();
+        call('onRedesignFiltersChange', { groups: ['Alpha Group'] });
+        await settle();
+
+        call('onVoteClosed', vote('here', 5, early));
+        call('onVoteClosed', vote('other-group', 5, { ...early, committee_name: 'Beta Group' }));
+        call('onVoteClosed', vote('other-project', 5, { ...early, project_uid: 'project-b' }));
+        // A close response may omit the group, which is no proof the vote belongs to the selected one.
+        call('onVoteClosed', vote('no-group', 5, { ...early, committee_name: undefined }));
+        await settle();
+        expect(resultUids()).toEqual(['here', 'done']);
+
+        call('onRedesignFiltersChange', { groups: [] });
+        await settle();
+        expect(resultUids()).toEqual(['here', 'no-group', 'other-group', 'done']);
+      });
+    });
+
+    describe('outcomes in the browser', () => {
+      const outcome = (uid: string, state: VoteListOutcomeEntry['state']): VoteListOutcomeEntry => ({
+        uid,
+        state,
+        tag: state === VOTE_LIST_OUTCOME_STATE.FINAL ? VOTE_LIST_OUTCOME_TAG.PASSED : null,
+        tally: null,
+      });
+      const outcomeCalls = (): unknown[][] => (voteService['getVoteOutcomes'] as ReturnType<typeof vi.fn>).mock.calls;
+
+      beforeEach(async () => {
+        TestBed.overrideProvider(PLATFORM_ID, { useValue: 'browser' });
+        canWrite.set(true);
+      });
+
+      it('asks once per summary read for the two named votes, and never again for a final one', async () => {
+        voteService['getVoteOutcomes'] = vi.fn(() =>
+          of({ outcomes: [outcome('a', VOTE_LIST_OUTCOME_STATE.FINAL), outcome('b', VOTE_LIST_OUTCOME_STATE.HELD)] })
+        );
+        // A new summary object per read, as over HTTP.
+        summaryOf({ recently_closed_votes: [closedVote('a', 1), closedVote('b', 2), closedVote('c', 3)] });
+        await setup({ stateOnly: STATE_ONLY });
+        await management();
+        expect(outcomeCalls()).toEqual([[['a', 'b']]]);
+        expect(read<ReadonlyMap<string, VoteListOutcomeEntry>>('nextStepOutcomes').get('a')?.tag).toBe(VOTE_LIST_OUTCOME_TAG.PASSED);
+
+        // The list's minute clock moves on without a new request.
+        await vi.advanceTimersByTimeAsync(2 * 60_000);
+        await settle();
+        expect(outcomeCalls()).toHaveLength(1);
+
+        call('retryManagementSummary');
+        await settle();
+        expect(outcomeCalls()).toEqual([[['a', 'b']], [['b']]]);
+      });
+
+      it('keeps naming the votes when the request fails, and asks again with the next summary', async () => {
+        voteService['getVoteOutcomes'] = vi.fn(() => throwError(() => new Error('outcomes failed')));
+        summaryOf({ recently_closed_votes: [closedVote('a', 1)] });
+        await setup({ stateOnly: STATE_ONLY });
+        await management();
+        expect(resultUids()).toEqual(['a']);
+        expect(read<ReadonlyMap<string, VoteListOutcomeEntry>>('nextStepOutcomes').size).toBe(0);
+
+        call('retryManagementSummary');
+        await settle();
+        expect(outcomeCalls()).toHaveLength(2);
+      });
+
+      it.each([
+        ['another state shows', true, { draft_votes: [draftVote('old', 6)] }],
+        ['the redesign is off', false, {}],
+      ])('asks for nothing while %s', async (_case, redesign, overrides) => {
+        summaryOf({ recently_closed_votes: [closedVote('a', 1)], ...overrides });
+        await setup({ stateOnly: STATE_ONLY, redesign });
+        await management();
+        expect(voteService['getVotesSummaryByProject']).toHaveBeenCalled();
+        expect(outcomeCalls()).toHaveLength(0);
+      });
+    });
+  });
+
   describe('state, Me lens next-step banner (#6223)', () => {
     it('counts N and M exactly as the Needs your vote and Open badges, naming the vote that closes soonest', async () => {
       await setup({ stateOnly: STATE_ONLY });
@@ -1104,6 +1323,23 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
 
       expect(remind).toHaveBeenCalledWith({ uid: 'soon' });
       expect(extend).toHaveBeenCalledWith(awaiting('soon', 1));
+    });
+
+    it('opens the Drafts tab from the banner and empties the search field (#7445)', async () => {
+      voteService['getVotesSummaryByProject'] = vi.fn(() => of(managerSummary({ draft_votes: [draftVote('old', 6)] })));
+      canWrite.set(true);
+      await setup();
+      await management();
+      call('onRedesignFiltersChange', { search: 'budget' });
+      await settle();
+      const search = (): string | undefined => (fixture.nativeElement.querySelector('lfx-votes-toolbar input') as HTMLInputElement | null)?.value;
+      expect(search()).toBe('budget');
+
+      (element('votes-next-step-review-drafts') as HTMLElement).click();
+      await settle();
+
+      expect(read<string>('redesignTab')).toBe('disabled');
+      expect(search()).toBe('');
     });
 
     it('keeps the rows when the summary fails, with Retry on the banner (#6223)', async () => {

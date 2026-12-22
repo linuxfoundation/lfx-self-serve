@@ -53,6 +53,7 @@ export * from './vote-list.utils';
 export * from './vote-list-outcome.utils';
 export * from './vote-quorum.utils';
 export * from './vote-next-step.utils';
+export * from './vote-pending-changes.utils';
 export * from './vote-majority.utils';
 export * from './condorcet-results.utils';
 export * from './irv-rounds.utils';

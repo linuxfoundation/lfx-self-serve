@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { VOTE_NEXT_STEP_KIND } from '@lfx-one/shared/constants';
+import { VOTE_LIST_OUTCOME_STATE, VOTE_LIST_OUTCOME_TAG, VOTE_NEXT_STEP_KIND } from '@lfx-one/shared/constants';
 import { PollStatus } from '@lfx-one/shared/enums';
-import type { Vote, VoteAwaitingVotesSummary, VoteNextStep, VoteNextStepRemindMenuRow } from '@lfx-one/shared/interfaces';
+import type { Vote, VoteAwaitingVotesSummary, VoteListOutcomeEntry, VoteNextStep, VoteNextStepRemindMenuRow } from '@lfx-one/shared/interfaces';
 import type { MenuItem } from 'primeng/api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -32,6 +32,22 @@ const closingSoon = (votes: VoteAwaitingVotesSummary[]): VoteNextStep => ({
   notResponded: votes.reduce((sum, vote) => sum + vote.not_responded, 0),
 });
 
+const drafts = (count: number, savedAt: string | null): VoteNextStep => ({
+  kind: VOTE_NEXT_STEP_KIND.DRAFTS,
+  count,
+  oldest: { uid: 'draft', name: 'Q1 roadmap priorities', saved_at: savedAt },
+});
+
+/** Votes closed one, two, ... days ago, named A, B, ... */
+const resultsReady = (count: number): VoteNextStep => ({
+  kind: VOTE_NEXT_STEP_KIND.RESULTS_READY,
+  votes: Array.from({ length: count }, (_, index) => ({
+    uid: `closed-${index}`,
+    name: `Vote ${String.fromCharCode(65 + index)}`,
+    closed_at: at(-(index + 1) * DAY),
+  })),
+});
+
 const nextVote: Vote = {
   uid: 'next',
   name: 'Approve the operating budget',
@@ -42,7 +58,14 @@ const nextVote: Vote = {
 
 describe('VotesNextStepBannerComponent (#6223)', () => {
   let fixture: ComponentFixture<VotesNextStepBannerComponent>;
-  let emitted: { startVoting: string[]; remind: string[]; extend: VoteAwaitingVotesSummary[]; retry: number };
+  let emitted: {
+    startVoting: string[];
+    remind: string[];
+    extend: VoteAwaitingVotesSummary[];
+    retry: number;
+    reviewDrafts: number;
+    seeResults: (string | null)[];
+  };
 
   const el = (testId: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
   const text = (testId: string): string => (el(testId)?.textContent ?? '').replace(/\s+/g, ' ').trim();
@@ -57,11 +80,13 @@ describe('VotesNextStepBannerComponent (#6223)', () => {
     fixture = TestBed.createComponent(VotesNextStepBannerComponent);
     fixture.componentRef.setInput('nowMs', NOW);
     fixture.componentRef.setInput('timeZone', 'UTC');
-    emitted = { startVoting: [], remind: [], extend: [], retry: 0 };
+    emitted = { startVoting: [], remind: [], extend: [], retry: 0, reviewDrafts: 0, seeResults: [] };
     fixture.componentInstance.startVoting.subscribe((uid) => emitted.startVoting.push(uid));
     fixture.componentInstance.remind.subscribe((uid) => emitted.remind.push(uid));
     fixture.componentInstance.extend.subscribe((vote) => emitted.extend.push(vote));
     fixture.componentInstance.retry.subscribe(() => emitted.retry++);
+    fixture.componentInstance.reviewDrafts.subscribe(() => emitted.reviewDrafts++);
+    fixture.componentInstance.seeResults.subscribe((uid) => emitted.seeResults.push(uid));
   });
 
   afterEach(() => vi.restoreAllMocks());
@@ -191,6 +216,96 @@ describe('VotesNextStepBannerComponent (#6223)', () => {
     it('joins exactly two names with "and"', async () => {
       await render(closingSoon([entry('a', 'Vote A', HOUR, 1, 4), entry('b', 'Vote B', 2 * HOUR, 1, 4)]));
       expect(text('votes-next-step-detail')).toBe("Vote A and Vote B · 6 voters haven't voted");
+    });
+  });
+
+  describe('drafts (#7445)', () => {
+    it.each([
+      [1, at(-6 * DAY), "1 draft hasn't been sent to voters", 'Oldest: Q1 roadmap priorities · saved 6 days ago'],
+      [3, at(-HOUR), "3 drafts haven't been sent to voters", 'Oldest: Q1 roadmap priorities · saved today'],
+      [2, null, "2 drafts haven't been sent to voters", 'Oldest: Q1 roadmap priorities'],
+    ])('counts %i with the oldest saved at %s, and offers Review drafts', async (count, savedAt, heading, detail) => {
+      await render(drafts(count, savedAt));
+
+      expect(text('votes-next-step-heading')).toBe(heading);
+      expect(text('votes-next-step-detail')).toBe(detail);
+      expect(el('votes-next-step-detail')?.querySelector('.font-medium')?.textContent).toBe('Q1 roadmap priorities');
+      expect(el('votes-next-step-ring')).toBeNull();
+      expect(el('votes-next-step-icon')?.getAttribute('aria-hidden')).toBe('true');
+
+      expect(text('votes-next-step-review-drafts')).toBe('Review drafts');
+      el('votes-next-step-review-drafts')?.click();
+      expect(emitted.reviewDrafts).toBe(1);
+    });
+  });
+
+  describe('results ready (#7445)', () => {
+    const { FINAL, HELD, UNAVAILABLE } = VOTE_LIST_OUTCOME_STATE;
+    const { PASSED, DID_NOT_PASS, DECIDED } = VOTE_LIST_OUTCOME_TAG;
+    const setOutcomes = (...entries: [VoteListOutcomeEntry['state'], VoteListOutcomeEntry['tag']][]): void =>
+      fixture.componentRef.setInput(
+        'outcomes',
+        new Map(entries.map(([state, tag], index) => [`closed-${index}`, { uid: `closed-${index}`, state, tag, tally: null }]))
+      );
+
+    it.each([
+      [FINAL, PASSED, 'Results are ready for 1 vote', 'Vote A passed · closed 1 day ago'],
+      [FINAL, DID_NOT_PASS, 'Results are ready for 1 vote', 'Vote A did not pass · closed 1 day ago'],
+      [FINAL, DECIDED, 'Results are ready for 1 vote', 'Vote A decided · closed 1 day ago'],
+      [FINAL, null, 'Results are ready for 1 vote', 'Vote A · closed 1 day ago'],
+      [UNAVAILABLE, null, '1 vote closed recently', 'Vote A · closed 1 day ago'],
+    ])('names one vote with a %s outcome tagged %s, and See results opens it', async (state, tag, heading, detail) => {
+      setOutcomes([state, tag]);
+      await render(resultsReady(1));
+
+      expect(text('votes-next-step-heading')).toBe(heading);
+      expect(text('votes-next-step-detail')).toBe(detail);
+      expect(el('votes-next-step-icon')).not.toBeNull();
+      expect(text('votes-next-step-see-results')).toBe('See results');
+      el('votes-next-step-see-results')?.click();
+      expect(emitted.seeResults).toEqual(['closed-0']);
+    });
+
+    it.each([
+      [2, 'Results are ready for 2 votes', 'Vote A passed and Vote B did not pass'],
+      [4, '4 votes closed recently', 'Vote A passed, Vote B did not pass and 2 more'],
+    ])('names the first two of %i votes, claims results only when all are named, and See results opens the Closed tab', async (count, heading, detail) => {
+      setOutcomes([FINAL, PASSED], [FINAL, DID_NOT_PASS]);
+      await render(resultsReady(count));
+
+      expect(text('votes-next-step-heading')).toBe(heading);
+      expect(text('votes-next-step-detail')).toBe(detail);
+      el('votes-next-step-see-results')?.click();
+      expect(emitted.seeResults).toEqual([null]);
+    });
+
+    it.each([
+      [1, [HELD], '1 vote closed recently', 'Vote A (results pending) · closed 1 day ago'],
+      [2, [FINAL, HELD], '2 votes closed recently', 'Vote A passed and Vote B (results pending)'],
+      [3, [HELD, FINAL], '3 votes closed recently', 'Vote A (results pending), Vote B passed and 1 more'],
+    ])('does not call the results of %i votes ready while a named one is held (%s)', async (count, states, heading, detail) => {
+      setOutcomes(...states.map((state): [VoteListOutcomeEntry['state'], VoteListOutcomeEntry['tag']] => [state, state === FINAL ? PASSED : null]));
+      await render(resultsReady(count));
+
+      expect(text('votes-next-step-heading')).toBe(heading);
+      expect(text('votes-next-step-detail')).toBe(detail);
+      expect(text('votes-next-step-see-results')).toBe('See results');
+    });
+
+    it('names votes alone and does not call results ready until every outcome is final', async () => {
+      await render(resultsReady(2));
+      expect(text('votes-next-step-heading')).toBe('2 votes closed recently');
+      expect(text('votes-next-step-detail')).toBe('Vote A and Vote B');
+
+      setOutcomes([FINAL, PASSED]);
+      await fixture.whenStable();
+      expect(text('votes-next-step-heading')).toBe('2 votes closed recently');
+      expect(text('votes-next-step-detail')).toBe('Vote A passed and Vote B');
+
+      setOutcomes([FINAL, PASSED], [FINAL, DID_NOT_PASS]);
+      await fixture.whenStable();
+      expect(text('votes-next-step-heading')).toBe('Results are ready for 2 votes');
+      expect(text('votes-next-step-detail')).toBe('Vote A passed and Vote B did not pass');
     });
   });
 
