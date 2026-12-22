@@ -4,7 +4,7 @@ description: Frequently asked questions about crowdfunding initiatives and donat
 audience: [all]
 product_area: Crowdfunding
 tags: [crowdfunding, faq, initiatives, donations, recurring, refunds]
-last_updated: 2026-12-07
+last_updated: 2026-12-22
 intercom_collection: Crowdfunding
 ---
 
@@ -32,6 +32,8 @@ Archiving an initiative stops it from accepting new donations and cancels all ac
 ## How do I cancel a recurring donation I made?
 
 To cancel a recurring donation, go to **Crowdfunding → Donations** in LFX Self Serve and find the donation in the **Recurring Donations** list. Open its detail page and select **Cancel**, or select the **More options** menu (⋯) on its entry and choose **Cancel**. Then select **Cancel Donation** to confirm. Cancellation stops all future charges immediately. Past charges are not refunded, and the subscription stays in the list marked **Canceled**. See [Manage Recurring Donations](../manage-recurring-donations/) for full steps.
+
+If the repeating charge isn't a donation, it may be a THRIVE-ONE training subscription or an Individual Supporter membership. Those are cancelled elsewhere: see the [Trainings FAQ](../../trainings/faq/).
 
 ## Can I hide my name on a donation?
 
