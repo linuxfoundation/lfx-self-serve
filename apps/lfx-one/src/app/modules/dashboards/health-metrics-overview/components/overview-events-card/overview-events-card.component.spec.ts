@@ -142,8 +142,9 @@ describe('OverviewEventsCardComponent', () => {
     await render();
 
     const table = fixture.nativeElement.querySelector('[role="table"]') as HTMLElement;
-    const [header, firstRow] = [...table.querySelectorAll(':scope > [role="row"], :scope [role="row"]')] as HTMLElement[];
-    expect(header.className).toContain('hm-th-band');
+    const [header, firstRow] = [...table.querySelectorAll('[role="row"]')] as HTMLElement[];
+    expect(header.className).toContain('bg-gray-50');
+    expect(header.className).toContain('min-h-[32px]');
     expect(header.className).not.toContain('border-b');
     expect(firstRow.className).toMatch(/px-\[6px\]/);
   });

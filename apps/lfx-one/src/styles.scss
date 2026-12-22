@@ -273,19 +273,6 @@
   border-bottom: 1px solid #f1f5f9; /* slate-100 */
 }
 
-/* The Overview's div tables take the same header band as `.hm-table`: 32px, gray-50, an inset rule and 12px medium
-   gray-600 labels. Their rows pad 6px at the ends to keep the columns under the band's labels. */
-.hm-th-band {
-  min-height: 32px;
-  align-items: center;
-  background: theme('colors.gray.50');
-  box-shadow: inset 0 -1px 0 theme('colors.gray.200');
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 500;
-  color: theme('colors.gray.600');
-}
-
 /* Health Metrics tables (the design's tables), in exact px: a 32px gray-50 header with an inset rule and
    12px medium labels, 14px cells with column 1 at 500, 16px between columns and 6px at the row's ends. */
 .p-datatable.hm-table .p-datatable-thead > tr > th {

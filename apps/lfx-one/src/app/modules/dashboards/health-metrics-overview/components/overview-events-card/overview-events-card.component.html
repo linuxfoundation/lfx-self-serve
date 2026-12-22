@@ -93,8 +93,9 @@
         -->
         <div #table class="@container/evtbl min-w-0" data-testid="overview-events-table">
           <div class="flex min-w-0 flex-col" role="table" [attr.aria-label]="view.listTitle">
+            <!-- Exact px, not rem: the design's 32px header band with 12px labels, as on the Events tab, and 6px at the row ends. -->
             <div
-              class="hm-th-band -mx-[12px] px-[12px] whitespace-nowrap @[912px]/evtbl:mx-0 @[912px]/evtbl:px-[6px]"
+              class="min-h-[32px] items-center bg-gray-50 text-[12px] leading-[16px] font-medium text-gray-600 shadow-[inset_0_-1px_0_theme(colors.gray.200)] -mx-[12px] px-[12px] whitespace-nowrap @[912px]/evtbl:mx-0 @[912px]/evtbl:px-[6px]"
               [class]="gridClasses + ' hidden @[561px]/evtbl:grid'"
               role="row">
               <span role="columnheader" [attr.aria-sort]="sorting.headers().event.ariaSort">
