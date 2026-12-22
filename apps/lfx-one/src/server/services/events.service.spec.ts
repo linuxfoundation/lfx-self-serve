@@ -21,6 +21,9 @@ vi.mock('@lfx-one/shared/constants', async () => {
   const actual = await vi.importActual<typeof import('../../../../../packages/shared/src/constants/events.constants')>(
     '../../../../../packages/shared/src/constants/events.constants'
   );
+  const { getCountryByCode } = await vi.importActual<typeof import('../../../../../packages/shared/src/constants/countries.constants')>(
+    '../../../../../packages/shared/src/constants/countries.constants'
+  );
   const { EVENT_REQUEST_SOURCE_TABLES, TRAVEL_FUND_EVENTS_TABLE } = actual;
 
   return {
@@ -49,6 +52,7 @@ vi.mock('@lfx-one/shared/constants', async () => {
     VALID_VISA_REQUEST_SORT_FIELDS: new Set(['EVENT_NAME', 'EVENT_CITY', 'APPLICATION_DATE']),
     VIRTUAL_REGISTRATION_COLUMN: actual.VIRTUAL_REGISTRATION_COLUMN,
     WHOLE_NUMBER_PATTERN: /^\d+$/,
+    getCountryByCode,
   };
 });
 vi.mock('@lfx-one/shared/utils', async () => {
@@ -1314,7 +1318,7 @@ describe('EventsService.getVisaRequests event-ended gate', () => {
 
 // #6052: user-service keeps only the UTC day of the value it gets, so the picked calendar day must go
 // out as UTC midnight rather than the applicant's local midnight.
-describe('EventsService.submitVisaRequestApplication dates', () => {
+describe('EventsService.submitVisaRequestApplication', () => {
   let service: InstanceType<typeof EventsService>;
   const fetchMock = vi.fn();
 
@@ -1334,20 +1338,28 @@ describe('EventsService.submitVisaRequestApplication dates', () => {
     vi.unstubAllGlobals();
   });
 
-  async function submit(dates: { birthDate: string | null; passportExpiryDate: string | null }): Promise<Record<string, unknown>> {
+  async function submit(overrides: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
     const applicantInfo = {
       firstName: 'Ada',
       lastName: 'Example',
       email: USER_EMAIL,
+      nameAsPerPassport: 'Ada Middle Example',
       passportNumber: 'X0000000',
-      citizenshipCountry: 'Example Country',
-      embassyCity: 'Example City',
+      birthDate: '1990-05-10',
+      birthCountry: 'India',
+      phone: '+1 555 0100',
+      jobTitle: 'Engineer',
       organizationID: 'org-1',
       company: 'Example Account',
-      mailingAddress: '1 Example Street',
+      addressLine1: '1 Example Street',
+      addressLine2: 'Unit 2',
+      city: 'Example City',
+      state: 'Example State',
+      zip: '00000',
+      addressCountry: 'Canada',
       attendeeAccommodationPaidBy: 'delegate',
       attendeeType: 'attendee',
-      ...dates,
+      ...overrides,
     };
     await service.submitVisaRequestApplication(
       { apiGatewayToken: 'token' } as never,
@@ -1364,36 +1376,62 @@ describe('EventsService.submitVisaRequestApplication dates', () => {
   }
 
   it('sends the server-resolved event ID, not the client event ID', async () => {
-    const body = await submit({ birthDate: '1990-05-10', passportExpiryDate: null });
+    const body = await submit();
 
     expect(body['eventID']).toBe('platform-1');
   });
 
-  it('sends calendar dates as UTC midnight', async () => {
-    const body = await submit({ birthDate: '1990-05-10', passportExpiryDate: '2030-01-31' });
+  it('sends the birth date as UTC midnight', async () => {
+    const body = await submit();
 
     expect(body['birthDate']).toBe('1990-05-10T00:00:00.000Z');
-    expect(body['passportExpiryDate']).toBe('2030-01-31T00:00:00.000Z');
     expect(logger.warning).not.toHaveBeenCalled();
   });
 
   it('rejects an impossible birth date instead of rolling it into the next month', async () => {
-    await expect(submit({ birthDate: '1990-02-31', passportExpiryDate: null })).rejects.toMatchObject({ code: 'INVALID_REQUEST_FIELDS' });
+    await expect(submit({ birthDate: '1990-02-31' })).rejects.toMatchObject({ code: 'INVALID_REQUEST_FIELDS' });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('rejects an impossible passport expiry instead of sending it as null', async () => {
-    await expect(submit({ birthDate: '1990-05-10', passportExpiryDate: '2030-02-31' })).rejects.toMatchObject({
-      code: 'INVALID_REQUEST_FIELDS',
+  it('sends each letter detail from its own form field', async () => {
+    const body = await submit({ jobTitle: '  Engineer ' });
+
+    expect(body).toMatchObject({
+      nameAsPerPassport: 'Ada Middle Example',
+      jobTitle: 'Engineer',
+      contactNumber: '+1 555 0100',
+      birthCountry: 'India',
+      addressLine01: '1 Example Street',
+      addressLine02: 'Unit 2',
+      City: 'Example City',
+      State: 'Example State',
+      PostalCode: '00000',
+      Country: 'Canada',
     });
-    expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it('sends a country code as its full name', async () => {
+    expect(await submit({ birthCountry: 'IN', addressCountry: 'CA' })).toMatchObject({ birthCountry: 'India', Country: 'Canada' });
+  });
+
+  it('leaves out an empty address line 2', async () => {
+    expect(await submit({ addressLine2: ' ' })).not.toHaveProperty('addressLine02');
+  });
+
+  it.each(['nameAsPerPassport', 'birthCountry', 'phone', 'jobTitle', 'addressLine1', 'city', 'state', 'zip', 'addressCountry'])(
+    'rejects a missing, blank or non-text %s',
+    async (field) => {
+      for (const value of [undefined, '  ', 42]) {
+        await expect(submit({ [field]: value })).rejects.toMatchObject({ code: 'INVALID_REQUEST_FIELDS', errorBody: { missingFields: [field] } });
+      }
+      expect(fetchMock).not.toHaveBeenCalled();
+    }
+  );
 
   it('still accepts a full timestamp from an older client and warns without logging the value', async () => {
-    const body = await submit({ birthDate: '1990-05-09T23:00:00.000Z', passportExpiryDate: null });
+    const body = await submit({ birthDate: '1990-05-09T23:00:00.000Z' });
 
     expect(body['birthDate']).toBe('1990-05-09T23:00:00.000Z');
-    expect(body).not.toHaveProperty('passportExpiryDate');
     expect(logger.warning).toHaveBeenCalledWith(expect.anything(), 'submit_visa_request_application', expect.any(String), { field: 'birthDate' });
   });
 });

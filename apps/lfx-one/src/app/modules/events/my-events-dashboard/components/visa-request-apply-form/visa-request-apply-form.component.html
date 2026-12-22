@@ -4,7 +4,7 @@
 <form [formGroup]="form" class="flex flex-col gap-4" data-testid="visa-request-apply-form">
   <h3 class="text-base font-semibold text-gray-900" data-testid="visa-request-apply-form-title">Applicant Information</h3>
 
-  <!-- Row 1: First Name | Last Name -->
+  <!-- First Name | Last Name -->
   <div class="grid grid-cols-2 gap-4">
     <div class="flex flex-col gap-1">
       <label for="visa-first-name" class="text-sm font-medium text-gray-700">First Name <span class="text-red-500">*</span></label>
@@ -36,7 +36,23 @@
     </div>
   </div>
 
-  <!-- Row 2: Email | Passport Number -->
+  <!-- Name as per passport (full width) -->
+  <div class="flex flex-col gap-1">
+    <label for="visa-name-as-per-passport" class="text-sm font-medium text-gray-700">Name as per passport <span class="text-red-500">*</span></label>
+    <lfx-input-text
+      [form]="form"
+      control="nameAsPerPassport"
+      inputId="visa-name-as-per-passport"
+      size="small"
+      placeholder="Full name as printed on your passport"
+      styleClass="w-full"
+      dataTest="visa-apply-name-as-per-passport" />
+    @if (form.get('nameAsPerPassport')?.invalid && form.get('nameAsPerPassport')?.touched) {
+      <span class="text-xs text-red-500" data-testid="visa-apply-name-as-per-passport-error">Name as per passport is required</span>
+    }
+  </div>
+
+  <!-- Email | Passport Number -->
   <div class="grid grid-cols-2 gap-4">
     <div class="flex flex-col gap-1">
       <label for="visa-email" class="text-sm font-medium text-gray-700">Email</label>
@@ -59,38 +75,7 @@
     </div>
   </div>
 
-  <!-- Row 3: Country of Citizenship | Passport Expiry Date -->
-  <div class="grid grid-cols-2 gap-4">
-    <div class="flex flex-col gap-1">
-      <label class="text-sm font-medium text-gray-700">Country of Citizenship <span class="text-red-500">*</span></label>
-      <lfx-select
-        [form]="form"
-        control="citizenshipCountry"
-        [options]="countryOptions"
-        placeholder="Select country"
-        [filter]="true"
-        styleClass="w-full"
-        dataTest="visa-apply-citizenship-country" />
-      @if (form.get('citizenshipCountry')?.invalid && form.get('citizenshipCountry')?.touched) {
-        <span class="text-xs text-red-500" data-testid="visa-apply-citizenship-country-error">Country of citizenship is required</span>
-      }
-    </div>
-    <div class="flex flex-col gap-1">
-      <label class="text-sm font-medium text-gray-700">Passport Expiry Date <span class="text-red-500">*</span></label>
-      <lfx-calendar [form]="form" control="passportExpiryDate" placeholder="MM/DD/YYYY" styleClass="w-full" [minDate]="today" />
-      @if (form.get('passportExpiryDate')?.invalid && form.get('passportExpiryDate')?.touched) {
-        <span class="text-xs text-red-500" data-testid="visa-apply-passport-expiry-error">
-          @if (form.get('passportExpiryDate')?.hasError('pastDate')) {
-            Passport expiry date cannot be in the past
-          } @else {
-            Passport expiry date is required
-          }
-        </span>
-      }
-    </div>
-  </div>
-
-  <!-- Row 3b: Date of Birth | Attendee Type -->
+  <!-- Date of Birth | Country of Birth -->
   <div class="grid grid-cols-2 gap-4">
     <div class="flex flex-col gap-1">
       <label class="text-sm font-medium text-gray-700">Date of Birth <span class="text-red-500">*</span></label>
@@ -106,6 +91,59 @@
       }
     </div>
     <div class="flex flex-col gap-1">
+      <label for="visa-birth-country" class="text-sm font-medium text-gray-700">Country of Birth <span class="text-red-500">*</span></label>
+      <lfx-select
+        [form]="form"
+        control="birthCountry"
+        inputId="visa-birth-country"
+        [options]="countryOptions"
+        placeholder="Select country"
+        [filter]="true"
+        styleClass="w-full"
+        dataTest="visa-apply-birth-country" />
+      @if (form.get('birthCountry')?.invalid && form.get('birthCountry')?.touched) {
+        <span class="text-xs text-red-500" data-testid="visa-apply-birth-country-error">Country of birth is required</span>
+      }
+    </div>
+  </div>
+
+  <!-- Phone Number | Job Title -->
+  <div class="grid grid-cols-2 gap-4">
+    <div class="flex flex-col gap-1">
+      <label for="visa-phone" class="text-sm font-medium text-gray-700">Phone Number <span class="text-red-500">*</span></label>
+      <lfx-input-text
+        [form]="form"
+        control="phone"
+        inputId="visa-phone"
+        size="small"
+        placeholder="+1 555 010 0000"
+        styleClass="w-full"
+        type="tel"
+        dataTest="visa-apply-phone" />
+      @if (form.get('phone')?.invalid && form.get('phone')?.touched) {
+        <span class="text-xs text-red-500" data-testid="visa-apply-phone-error">Phone number is required</span>
+      }
+    </div>
+    <div class="flex flex-col gap-1">
+      <label for="visa-job-title" class="text-sm font-medium text-gray-700">Job Title <span class="text-red-500">*</span></label>
+      <lfx-input-text
+        [form]="form"
+        control="jobTitle"
+        inputId="visa-job-title"
+        size="small"
+        placeholder="Software Engineer"
+        styleClass="w-full"
+        dataTest="visa-apply-job-title" />
+      @if (form.get('jobTitle')?.invalid && form.get('jobTitle')?.touched) {
+        <span class="text-xs text-red-500" data-testid="visa-apply-job-title-error">Job title is required</span>
+      }
+    </div>
+  </div>
+
+  <!-- Company | Attendee Type -->
+  <div class="grid grid-cols-2 gap-4">
+    <lfx-org-search-field [form]="form" />
+    <div class="flex flex-col gap-1">
       <label class="text-sm font-medium text-gray-700">Attendee Type <span class="text-red-500">*</span></label>
       <lfx-select
         [form]="form"
@@ -120,7 +158,7 @@
     </div>
   </div>
 
-  <!-- Row 3c: Accommodation Paid By (full width) -->
+  <!-- Accommodation Paid By (full width) -->
   <div class="flex flex-col gap-1">
     <label class="text-sm font-medium text-gray-700">Accommodation Paid By <span class="text-red-500">*</span></label>
     <lfx-select
@@ -135,37 +173,92 @@
     }
   </div>
 
-  <!-- Row 4: Embassy / Consulate City | Company / Organization -->
+  <h4 class="text-sm font-semibold text-gray-900" data-testid="visa-apply-mailing-address-title">Mailing Address</h4>
+
+  <!-- Address Line 1 | Address Line 2 -->
   <div class="grid grid-cols-2 gap-4">
     <div class="flex flex-col gap-1">
-      <label for="visa-embassy-city" class="text-sm font-medium text-gray-700">Embassy / Consulate City <span class="text-red-500">*</span></label>
+      <label for="visa-address-line-1" class="text-sm font-medium text-gray-700">Address Line 1 <span class="text-red-500">*</span></label>
       <lfx-input-text
         [form]="form"
-        control="embassyCity"
-        id="visa-embassy-city"
+        control="addressLine1"
+        inputId="visa-address-line-1"
         size="small"
-        placeholder="City where you'll apply for visa"
+        placeholder="Street address"
         styleClass="w-full"
-        dataTest="visa-apply-embassy-city" />
-      @if (form.get('embassyCity')?.invalid && form.get('embassyCity')?.touched) {
-        <span class="text-xs text-red-500" data-testid="visa-apply-embassy-city-error">Embassy city is required</span>
+        dataTest="visa-apply-address-line-1" />
+      @if (form.get('addressLine1')?.invalid && form.get('addressLine1')?.touched) {
+        <span class="text-xs text-red-500" data-testid="visa-apply-address-line-1-error">Address line 1 is required</span>
       }
     </div>
-    <lfx-org-search-field [form]="form" />
+    <div class="flex flex-col gap-1">
+      <label for="visa-address-line-2" class="text-sm font-medium text-gray-700">Address Line 2</label>
+      <lfx-input-text
+        [form]="form"
+        control="addressLine2"
+        inputId="visa-address-line-2"
+        size="small"
+        placeholder="Apartment, suite or unit"
+        styleClass="w-full"
+        dataTest="visa-apply-address-line-2" />
+    </div>
   </div>
 
-  <!-- Row 5: Mailing Address (full width) -->
-  <div class="flex flex-col gap-1">
-    <label class="text-sm font-medium text-gray-700">Mailing Address <span class="text-red-500">*</span></label>
-    <lfx-textarea
-      [form]="form"
-      control="mailingAddress"
-      [rows]="4"
-      placeholder="Full address for the invitation letter"
-      styleClass="w-full"
-      dataTest="visa-apply-mailing-address" />
-    @if (form.get('mailingAddress')?.invalid && form.get('mailingAddress')?.touched) {
-      <span class="text-xs text-red-500" data-testid="visa-apply-mailing-address-error">Mailing address is required</span>
-    }
+  <!-- City | State / Province / Region -->
+  <div class="grid grid-cols-2 gap-4">
+    <div class="flex flex-col gap-1">
+      <label for="visa-city" class="text-sm font-medium text-gray-700">City <span class="text-red-500">*</span></label>
+      <lfx-input-text [form]="form" control="city" inputId="visa-city" size="small" placeholder="City" styleClass="w-full" dataTest="visa-apply-city" />
+      @if (form.get('city')?.invalid && form.get('city')?.touched) {
+        <span class="text-xs text-red-500" data-testid="visa-apply-city-error">City is required</span>
+      }
+    </div>
+    <div class="flex flex-col gap-1">
+      <label for="visa-state" class="text-sm font-medium text-gray-700">State / Province / Region <span class="text-red-500">*</span></label>
+      <lfx-input-text
+        [form]="form"
+        control="state"
+        inputId="visa-state"
+        size="small"
+        placeholder="State, province or region"
+        styleClass="w-full"
+        dataTest="visa-apply-state" />
+      @if (form.get('state')?.invalid && form.get('state')?.touched) {
+        <span class="text-xs text-red-500" data-testid="visa-apply-state-error">State, province or region is required</span>
+      }
+    </div>
+  </div>
+
+  <!-- Zip / Postal Code | Country -->
+  <div class="grid grid-cols-2 gap-4">
+    <div class="flex flex-col gap-1">
+      <label for="visa-zip" class="text-sm font-medium text-gray-700">Zip / Postal Code <span class="text-red-500">*</span></label>
+      <lfx-input-text
+        [form]="form"
+        control="zip"
+        inputId="visa-zip"
+        size="small"
+        placeholder="Zip or postal code"
+        styleClass="w-full"
+        dataTest="visa-apply-zip" />
+      @if (form.get('zip')?.invalid && form.get('zip')?.touched) {
+        <span class="text-xs text-red-500" data-testid="visa-apply-zip-error">Zip or postal code is required</span>
+      }
+    </div>
+    <div class="flex flex-col gap-1">
+      <label for="visa-address-country" class="text-sm font-medium text-gray-700">Country <span class="text-red-500">*</span></label>
+      <lfx-select
+        [form]="form"
+        control="addressCountry"
+        inputId="visa-address-country"
+        [options]="countryOptions"
+        placeholder="Select country"
+        [filter]="true"
+        styleClass="w-full"
+        dataTest="visa-apply-address-country" />
+      @if (form.get('addressCountry')?.invalid && form.get('addressCountry')?.touched) {
+        <span class="text-xs text-red-500" data-testid="visa-apply-address-country-error">Country is required</span>
+      }
+    </div>
   </div>
 </form>

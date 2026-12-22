@@ -875,16 +875,24 @@ export interface VisaRequestApplicantInfo {
   firstName: string;
   lastName: string;
   email: string;
+  /** Full name exactly as printed on the passport; the letter prints it as the delegate's name */
+  nameAsPerPassport: string;
   passportNumber: string;
-  /** Country of citizenship — maps to birthCountry in the user-service API */
-  citizenshipCountry: string;
-  /** Passport expiry as a `YYYY-MM-DD` calendar date */
-  passportExpiryDate: string | null;
-  embassyCity: string;
+  /** Full country name, not an ISO code: the letter prints it as stored */
+  birthCountry: string;
+  /** Maps to contactNumber in the user-service API */
+  phone: string;
+  jobTitle: string;
   /** Organization ID — selected from the autocomplete component */
   organizationID: string;
   company: string;
-  mailingAddress: string;
+  addressLine1: string;
+  addressLine2: string;
+  city: string;
+  state: string;
+  zip: string;
+  /** Full country name of the mailing address, not an ISO code */
+  addressCountry: string;
   /** Who pays for the attendee's accommodation */
   attendeeAccommodationPaidBy: AttendeeAccommodationPaidBy;
   /** Attendee role at the event */
