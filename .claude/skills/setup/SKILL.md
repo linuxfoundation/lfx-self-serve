@@ -56,6 +56,8 @@ The project requires environment variables to connect to backend services. All v
 
 3. **Validate critical env vars are populated:**
 
+   `.claude/settings.json` blocks agents from reading `.env` files, including with `grep`. Ask the contributor to run this check in their own terminal and tell you the result. It prints variable names only, never values.
+
    ```bash
    missing=()
    for key in PCC_AUTH0_CLIENT_ID PCC_AUTH0_CLIENT_SECRET PCC_AUTH0_ISSUER_BASE_URL PCC_AUTH0_AUDIENCE PCC_AUTH0_SECRET PCC_BASE_URL LFX_V2_SERVICE; do
