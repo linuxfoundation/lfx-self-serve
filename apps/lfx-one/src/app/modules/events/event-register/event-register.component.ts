@@ -7,6 +7,7 @@ import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, PLATF
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { AccountCardComponent } from '@app/shared/components/account-card/account-card.component';
 import { CheckboxComponent } from '@app/shared/components/checkbox/checkbox.component';
 import { InputTextComponent } from '@app/shared/components/input-text/input-text.component';
 import { QrCodeComponent } from '@app/shared/components/qr-code/qr-code.component';
@@ -14,6 +15,7 @@ import { RadioButtonComponent } from '@app/shared/components/radio-button/radio-
 import { TextareaComponent } from '@app/shared/components/textarea/textarea.component';
 import {
   COUNTRIES,
+  EVENT_REGISTER_ADDRESS_FIELD_KEYS,
   EVENT_REGISTER_ANSWER_MAX_LENGTH,
   EVENT_REGISTER_ATTRIBUTION_MAX_ENTRIES,
   EVENT_REGISTER_ATTRIBUTION_MAX_KEY_LENGTH,
@@ -58,7 +60,16 @@ import { EventRegisterDiscountService } from './event-register-discount.service'
  */
 @Component({
   selector: 'lfx-event-register',
-  imports: [CheckboxComponent, DiscountCodeComponent, InputTextComponent, QrCodeComponent, RadioButtonComponent, RouterLink, TextareaComponent],
+  imports: [
+    AccountCardComponent,
+    CheckboxComponent,
+    DiscountCodeComponent,
+    InputTextComponent,
+    QrCodeComponent,
+    RadioButtonComponent,
+    RouterLink,
+    TextareaComponent,
+  ],
   providers: [EventRegisterDiscountService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './event-register.component.html',
@@ -96,7 +107,9 @@ export class EventRegisterComponent {
   protected readonly cancelling = signal(false);
   /** What happened to a cancellation that did not end in the cancelled view: still being confirmed, or refused. */
   protected readonly cancelNotice = signal<string | null>(null);
-  protected readonly contactFields = EVENT_REGISTER_CONTACT_FIELDS;
+  /** The contact values the setup filled in from the LFX profile, and what the fields hold now: a field says it came from the profile while the two match. */
+  private readonly profileContact = signal<Record<string, string>>({});
+  private readonly contactValues = signal<Record<string, string>>({});
 
   /**
    * The page's form. `ticket` holds the selected ticket key, `contact` the "Your details" fields shown on screen (only these are submitted) and
@@ -119,10 +132,27 @@ export class EventRegisterComponent {
     consentGroup: this.consentGroup,
   });
 
-  /** Ticket choices with their label computed once per form, not on every change-detection pass. */
+  /** Ticket choices with their price computed once per form, not on every change-detection pass. */
   protected readonly ticketOptions = computed(() =>
-    (this.form()?.tickets ?? []).map((ticket) => ({ key: this.ticketKey(ticket), label: `${ticket.name} (${this.feeLabel(ticket)})`, ticket }))
+    (this.form()?.tickets ?? []).map((ticket) => ({ key: this.ticketKey(ticket), price: this.feeLabel(ticket), ticket }))
   );
+  /** The form view (submitting included) is the one laid out as a card; the other states stay a narrow column. */
+  protected readonly showsForm = computed(() => ['form', 'submitting'].includes(this.view()) && !!this.form());
+  /** "Your details", in its two groups. */
+  protected readonly contactGroups = computed(() => {
+    const profile = this.profileContact();
+    const values = this.contactValues();
+    const fields = EVENT_REGISTER_CONTACT_FIELDS.map((field) => {
+      const invalid = this.fieldErrors().has(field.key);
+      const fromProfile = !!profile[field.key] && values[field.key] === profile[field.key];
+      const describedBy = [fromProfile ? `contact-profile-${field.key}` : '', invalid ? `contact-error-${field.key}` : ''].filter(Boolean).join(' ');
+      return { ...field, invalid, fromProfile, describedBy: describedBy || null, wide: field.key === 'address1' || field.key === 'address2' };
+    });
+    return [
+      { id: 'personal', heading: '', fields: fields.filter((f) => !EVENT_REGISTER_ADDRESS_FIELD_KEYS.includes(f.key)) },
+      { id: 'address', heading: 'Address', fields: fields.filter((f) => EVENT_REGISTER_ADDRESS_FIELD_KEYS.includes(f.key)) },
+    ];
+  });
   protected readonly selectedTicket = computed<EventServiceFormTicket | null>(() => {
     const id = this.selectedTicketId();
     return this.ticketOptions().find((o) => o.key === id)?.ticket ?? null;
@@ -142,7 +172,6 @@ export class EventRegisterComponent {
   );
   /** The confirmation is of a registration with a code, and whether it has waited long enough to say the code is still being applied. */
   protected readonly applyingCode = signal(false);
-  protected readonly singleTicket = computed(() => (this.ticketOptions().length === 1 ? this.ticketOptions()[0] : null));
   /** Everything the question markup reads, built once per form or validation pass instead of calling methods during change detection. */
   protected readonly questionViews = computed(() =>
     (this.form()?.questions ?? [])
@@ -215,6 +244,7 @@ export class EventRegisterComponent {
     // Any edit starts a new attempt (a new Idempotency-Key). While a submit is in flight the controls are disabled, and a programmatic change
     // must not drop the key of the request that is on the wire.
     this.registration.valueChanges.pipe(takeUntilDestroyed(destroyRef)).subscribe(() => {
+      this.contactValues.set(this.contactGroup.getRawValue());
       if (this.view() === 'submitting') {
         return;
       }
@@ -580,6 +610,8 @@ export class EventRegisterComponent {
       for (const field of EVENT_REGISTER_CONTACT_FIELDS) {
         this.contactGroup.controls[field.key].setValue(next.contact?.[field.key] ?? '', { emitEvent: false });
       }
+      this.profileContact.set(this.contactGroup.getRawValue());
+      this.contactValues.set(this.contactGroup.getRawValue());
     }
 
     this.form.set(next);

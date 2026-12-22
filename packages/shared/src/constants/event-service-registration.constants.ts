@@ -61,6 +61,9 @@ export const EVENT_REGISTER_CONTACT_FIELDS: EventRegisterContactField[] = [
   { key: 'country_code', label: 'Country code (2 letters, e.g. US)', max: 2 },
 ];
 
+/** The contact fields the register page groups under "Address". */
+export const EVENT_REGISTER_ADDRESS_FIELD_KEYS: string[] = ['address1', 'address2', 'city', 'region_code', 'postal_code', 'country_code'];
+
 /** Text for a use_fallback outcome, by the service's error_code. */
 export const EVENT_REGISTER_USE_FALLBACK_MESSAGES: Record<string, string> = {
   already_registered: 'You are already registered for this event.',
