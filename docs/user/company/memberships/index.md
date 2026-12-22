@@ -4,7 +4,7 @@ description: How to read the Memberships list for the selected company, open a f
 audience: [all]
 product_area: Company
 tags: [company, org, org-lens, memberships, membership, key-contacts, board, committee, agreements, roll-up, company-family]
-last_updated: 2026-12-18
+last_updated: 2026-12-22
 intercom_collection: Company
 ---
 
@@ -17,6 +17,15 @@ The Memberships page lists the selected company's foundation memberships: which 
 The page heading is **Membership —** followed by the company's name. The sidebar item that opens it is **Memberships**. For a single company, the page has three tabs: **Active**, **Expired**, and **Discover**. For a company family, it has no **Discover** tab; see [What does the Memberships page show for a company family?](#what-does-the-memberships-page-show-for-a-company-family).
 
 From the [Company Overview dashboard](../company-overview/), **View all on Memberships page ›** also opens this list.
+
+## Why don't I see a membership my company just signed?
+
+A new membership doesn't appear in LFX Self Serve as soon as its agreement is signed. It starts on its start date, which depends on when in the month the Linux Foundation finalized it:
+
+- Finalized on or before the 14th of the month: the start date is usually the 1st of that month.
+- Finalized after the 14th: the start date is the 1st of the following month.
+
+For example, a membership finalized on December 17 starts on January 1. If the membership is still missing after its start date, first check that the right company is selected (see [Choose and switch a company](../choose-a-company/)), then contact LFX support with the company name and the foundation.
 
 ## How do I open Memberships?
 
