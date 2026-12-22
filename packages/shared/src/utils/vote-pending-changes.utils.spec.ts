@@ -23,7 +23,11 @@ const closedVote = (overrides: Partial<Vote> = {}): Vote => ({
 
 /** A landed summary listing one closing-soon vote per `[uid, deadline]`. */
 function settlement(listed: [string, string][] = [], overrides: Partial<VoteSummarySettlement> = {}): VoteSummarySettlement {
-  const summary: Partial<VoteSummary> = {
+  const summary: VoteSummary = {
+    active_votes: 0,
+    closing_soon: 0,
+    as_of: at(0),
+    below_quorum_closing_soon: [],
     closing_soon_awaiting_votes: listed.map(([uid, endTime]) => ({
       uid,
       name: uid,
@@ -33,8 +37,14 @@ function settlement(listed: [string, string][] = [], overrides: Partial<VoteSumm
       not_responded: 1,
       votes_needed_for_quorum: null,
     })),
+    closing_soon_unknown_counts: 0,
+    closing_soon_unmanaged: 0,
+    open_turnout: { responses: 0, invited: 0 },
+    next_close_time: null,
+    draft_votes: [],
+    recently_closed_votes: [],
   };
-  return { scope: {}, summary: summary as VoteSummary, requestedAtMs: NOW, nowMs: NOW, ...overrides };
+  return { scope: {}, summary, requestedAtMs: NOW, nowMs: NOW, ...overrides };
 }
 
 describe('recordVoteExtended (#7445)', () => {

@@ -17,6 +17,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   VOTE_DELETE_ENDED,
   VOTE_DELETE_ENDED_MESSAGE,
+  VOTE_LIST_OUTCOME_READ_BUDGET_MS,
+  VOTE_LIST_OUTCOMES_BUDGET_MS,
+  VOTE_LIST_OUTCOMES_CONCURRENCY,
   VOTE_REMINDER_INACTIVE,
   VOTE_REMINDER_PRECHECK_FAILED,
   VOTE_REMINDER_SELECTION_STALE,
@@ -29,6 +32,7 @@ import {
 } from '@lfx-one/shared/constants';
 import { IndexedVoteResponseStatus, PollStatus, PollType, VoteResponseStatus, VoteVoterStatus } from '@lfx-one/shared/enums';
 import type {
+  ApiRequestOptions,
   CreateVoteResponseRequest,
   IndexedVote,
   IndexedVoteResponse,
@@ -1416,12 +1420,12 @@ describe('VoteService', () => {
       const response = await service.getVoteOutcomes(req, [VOTER_UID, WRITER_UID]);
 
       expect(getVoteWriteAccess).toHaveBeenCalledTimes(1);
-      expect(getVoteWriteAccess).toHaveBeenCalledWith(req, [VOTER_UID, WRITER_UID], 'get_vote_outcomes');
+      expect(getVoteWriteAccess).toHaveBeenCalledWith(req, [VOTER_UID, WRITER_UID], 'get_vote_outcomes', { deadlineAt: expect.any(Number) });
       expect(response).toEqual({ outcomes: [finalEntry(VOTER_UID), finalEntry(WRITER_UID)] });
       expect(JSON.stringify(response)).not.toContain('Synthetic comment');
       // Only the non-writer goes through the invitation gate.
       expect(service.getMyVoteResponse).toHaveBeenCalledTimes(1);
-      expect(service.getMyVoteResponse).toHaveBeenCalledWith(req, VOTER_UID);
+      expect(service.getMyVoteResponse).toHaveBeenCalledWith(req, VOTER_UID, { deadlineAt: expect.any(Number) });
     });
 
     it('reads held pseudo-anonymous results as held', async () => {
@@ -1476,6 +1480,104 @@ describe('VoteService', () => {
 
       await expect(service.getVoteOutcomes(req, [WRITER_UID])).rejects.toMatchObject({ statusCode: 503, code: 'ACCESS_CHECK_UNAVAILABLE' });
       expect(proxyRequest).not.toHaveBeenCalled();
+    });
+
+    describe('time budget (#7344)', () => {
+      const START = new Date('2026-12-22T12:00:00Z').getTime();
+      /** An upstream read that never answers: like the API client, it is aborted at the deadline it was given, and hangs for good without one. */
+      const hang = (options?: ApiRequestOptions) =>
+        new Promise<never>((_resolve, reject) => {
+          const { deadlineAt } = options ?? {};
+          if (deadlineAt === undefined) return;
+          setTimeout(() => reject(new MicroserviceError('Request timed out', 408, 'TIMEOUT')), Math.max(0, deadlineAt - Date.now()));
+        });
+      /** The request options (eighth `proxyRequest` argument) of every upstream call so far. */
+      const sentOptions = () => proxyRequest.mock.calls.map((call) => call[7] as ApiRequestOptions | undefined);
+
+      beforeEach(() => {
+        vi.useFakeTimers();
+        vi.setSystemTime(START);
+      });
+      afterEach(() => vi.useRealTimers());
+
+      it('answers at the deadline with every vote unavailable, in order, when every read hangs', async () => {
+        const uids = Array.from({ length: 50 }, (_, i) => `v-hung-${i}`);
+        getVoteWriteAccess.mockResolvedValue(new Map(uids.map((uid) => [uid, true])));
+        proxyRequest.mockImplementation((...args: unknown[]) => hang(args[7] as ApiRequestOptions));
+        let settledAt = 0;
+        const pending = service.getVoteOutcomes(req, uids).finally(() => {
+          settledAt = Date.now();
+        });
+
+        await vi.advanceTimersByTimeAsync(VOTE_LIST_OUTCOMES_BUDGET_MS);
+
+        expect(settledAt).toBe(START + VOTE_LIST_OUTCOMES_BUDGET_MS);
+        expect(await pending).toEqual({ outcomes: uids.map(unavailable) });
+        const attempted = VOTE_LIST_OUTCOMES_CONCURRENCY * (VOTE_LIST_OUTCOMES_BUDGET_MS / VOTE_LIST_OUTCOME_READ_BUDGET_MS);
+        const skippedLogs = vi.mocked(logger.warning).mock.calls.filter(([, , , metadata]) => metadata && 'skipped_count' in metadata);
+        expect(skippedLogs.map(([, , , metadata]) => metadata)).toEqual([
+          { budget_ms: VOTE_LIST_OUTCOMES_BUDGET_MS, vote_count: 50, skipped_count: 50 - attempted },
+        ]);
+        // One line per attempted vote plus the skipped-count line, never one per skipped vote.
+        expect(logger.warning).toHaveBeenCalledTimes(attempted + 1);
+      });
+
+      it('gives up on one hung vote without holding up the others', async () => {
+        const uids = Array.from({ length: 12 }, (_, i) => `v-page-${i}`);
+        const [hungUid, ...healthyUids] = uids;
+        getVoteWriteAccess.mockResolvedValue(new Map(uids.map((uid) => [uid, true])));
+        proxyRequest.mockImplementation(async (...args: unknown[]) => {
+          const path = String(args[2]);
+          const uid = path.split('/')[2];
+          if (uid === hungUid) return hang(args[7] as ApiRequestOptions);
+          return path.endsWith('/results') ? countResults() : endedVote(uid);
+        });
+        const pending = service.getVoteOutcomes(req, uids);
+
+        await vi.advanceTimersByTimeAsync(0);
+        // Every other vote is read while the first one is still hanging.
+        const readPaths = proxyRequest.mock.calls.map(([, , path]) => path);
+        expect(readPaths).toEqual(expect.arrayContaining(healthyUids.map((uid) => `/votes/${uid}/results`)));
+
+        await vi.advanceTimersByTimeAsync(VOTE_LIST_OUTCOME_READ_BUDGET_MS);
+        expect(await pending).toEqual({ outcomes: [unavailable(hungUid), ...healthyUids.map(finalEntry)] });
+      });
+
+      it("bounds every upstream call of a writer's and a voter's vote by the per-vote and request deadlines", async () => {
+        vi.mocked(service.getMyVoteResponse).mockRestore();
+        getUsernameFromAuth.mockResolvedValue('spec-user');
+        getEffectiveEmail.mockReturnValue('spec-user@example.org');
+        fetchAllQueryResources.mockImplementation(async (_req: unknown, fetchPage: () => Promise<QueryServiceResponse<unknown>>) =>
+          (await fetchPage()).resources.map((resource) => resource.data)
+        );
+        getVoteWriteAccess.mockResolvedValue(writers(WRITER_UID));
+        proxyRequest.mockImplementation(async (_req: unknown, _service: unknown, path: string, _method: unknown, query?: { filters: string[] }) => {
+          // Only the legacy `poll_id` lookup finds the invitation, so both index reads run.
+          if (path === '/query/resources') {
+            return { resources: query?.filters.includes(`poll_id:${VOTER_UID}`) ? [{ data: { uid: 'vr-1', poll_id: VOTER_UID, username: 'spec-user' } }] : [] };
+          }
+          return path.endsWith('/results') ? countResults() : endedVote(path.split('/')[2]);
+        });
+
+        expect(await service.getVoteOutcomes(req, [WRITER_UID, VOTER_UID])).toEqual({ outcomes: [finalEntry(WRITER_UID), finalEntry(VOTER_UID)] });
+
+        expect(getVoteWriteAccess).toHaveBeenCalledWith(req, [WRITER_UID, VOTER_UID], 'get_vote_outcomes', {
+          deadlineAt: START + VOTE_LIST_OUTCOMES_BUDGET_MS,
+        });
+        // Writer: vote and results. Voter: vote, two index reads, results.
+        expect(sentOptions()).toEqual(Array.from({ length: 6 }, () => ({ deadlineAt: START + VOTE_LIST_OUTCOME_READ_BUDGET_MS })));
+      });
+
+      it('counts a slow access check against the same request deadline', async () => {
+        getVoteWriteAccess.mockImplementation(async () => {
+          vi.setSystemTime(START + VOTE_LIST_OUTCOMES_BUDGET_MS - 1000);
+          return writers(WRITER_UID);
+        });
+        mockVotes({ [WRITER_UID]: { vote: endedVote(WRITER_UID), results: countResults() } });
+
+        expect(await service.getVoteOutcomes(req, [WRITER_UID])).toEqual({ outcomes: [finalEntry(WRITER_UID)] });
+        expect(sentOptions()).toEqual(Array.from({ length: 2 }, () => ({ deadlineAt: START + VOTE_LIST_OUTCOMES_BUDGET_MS })));
+      });
     });
   });
 

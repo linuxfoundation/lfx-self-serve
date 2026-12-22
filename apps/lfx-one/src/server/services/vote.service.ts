@@ -15,7 +15,9 @@ import {
   VOTE_SUMMARY_PRECHECK_FAILED,
   VOTE_DELETE_ENDED,
   VOTE_DELETE_ENDED_MESSAGE,
+  VOTE_LIST_OUTCOME_READ_BUDGET_MS,
   VOTE_LIST_OUTCOME_STATE,
+  VOTE_LIST_OUTCOMES_BUDGET_MS,
   VOTE_LIST_OUTCOMES_CONCURRENCY,
   VOTE_SUMMARY_SEND_FAILED,
   VOTE_VOTER_REMOVED_ERROR_CODE,
@@ -23,6 +25,7 @@ import {
 } from '@lfx-one/shared/constants';
 import { IndexedVoteResponseStatus, PollStatus, PollType, VoteResponseStatus, VoteSort, VoteVoterStatus } from '@lfx-one/shared/enums';
 import {
+  ApiRequestOptions,
   CreateVoteRequest,
   CreateVoteResponseRequest,
   EnableVoteResponse,
@@ -92,7 +95,8 @@ import { AuthorizationError, BaseApiError, ConflictError, MicroserviceError, Res
 import { fetchEntityProject, toEntityProjectFields } from '../helpers/entity-project-enrichment.helper';
 import { pollEndpoint } from '../helpers/poll-endpoint.helper';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
-import { settleInBatches } from '../helpers/settle-in-batches.helper';
+import { BatchDeadlineExceededError, settleInBatches } from '../helpers/settle-in-batches.helper';
+import { settleWithConcurrency } from '../helpers/settle-with-concurrency.helper';
 import { fetchCurrentUserVoteResponses, getParentVoteId } from '../helpers/vote-response.helper';
 import { renderVoteSummaryEmail } from '../helpers/vote-summary-email.helper';
 import { assertVoteWrite, getVoteWriteAccess } from '../helpers/vote-write-access.helper';
@@ -511,13 +515,14 @@ export class VoteService {
    * Fetches a single vote by UID. `includeProject` enriches the payload with the vote's project fields
    * (slug/name/is_foundation) so clients can reconcile project context from the vote itself.
    * `onEtag` receives the vote's ETag (its revision) when upstream sends one; response headers are read only then.
+   * `requestOptions` (e.g. a shared `deadlineAt`, #7344) applies to the plain vote read; no caller combines it with the other options.
    */
   public async getVoteById(
     req: Request,
     voteUid: string,
-    options: { includeProject?: boolean; includeWriter?: boolean; onEtag?: (etag: string) => void } = {}
+    options: { includeProject?: boolean; includeWriter?: boolean; onEtag?: (etag: string) => void; requestOptions?: ApiRequestOptions } = {}
   ): Promise<Vote> {
-    const { includeProject = false, includeWriter = false, onEtag } = options;
+    const { includeProject = false, includeWriter = false, onEtag, requestOptions } = options;
     logger.debug(req, 'get_vote_by_id', 'Fetching vote by ID', {
       vote_uid: voteUid,
     });
@@ -532,7 +537,7 @@ export class VoteService {
         onEtag(etag);
       }
     } else {
-      vote = await this.microserviceProxy.proxyRequest<Vote>(req, 'LFX_V2_SERVICE', votePath, 'GET');
+      vote = await this.getUpstream<Vote>(req, votePath, requestOptions);
     }
 
     if (!vote || !vote.uid) {
@@ -741,28 +746,52 @@ export class VoteService {
    * `VOTE_LIST_OUTCOMES_CONCURRENCY` at a time, and is reduced by the shared `buildVoteListOutcome`, so neither comments nor raw
    * tallies leave the server. A vote that has not ended, that the gate refuses (403/404) or whose read fails is `unavailable`
    * without failing the batch.
+   *
+   * The whole request, access check included, shares one `VOTE_LIST_OUTCOMES_BUDGET_MS` deadline and each vote gets at most
+   * `VOTE_LIST_OUTCOME_READ_BUDGET_MS` of it (#7344). Upstream calls past either limit are aborted; votes not read in time are
+   * `unavailable`, and an access check that runs out of time is the 503 above.
    * @param voteUids - Unique, validated vote uids
    */
   public async getVoteOutcomes(req: Request, voteUids: readonly string[]): Promise<VoteListOutcomesResponse> {
-    const writerAccess = await getVoteWriteAccess(req, voteUids, 'get_vote_outcomes');
+    const deadlineAt = Date.now() + VOTE_LIST_OUTCOMES_BUDGET_MS;
+    const writerAccess = await getVoteWriteAccess(req, voteUids, 'get_vote_outcomes', { deadlineAt });
 
-    const settled = await settleInBatches(voteUids, VOTE_LIST_OUTCOMES_CONCURRENCY, async (uid): Promise<VoteListOutcomeEntry> => {
-      const { vote, results } = await this.readVoteResults(req, uid, { canWrite: writerAccess.get(uid) === true });
-      if (normalizePollStatus(vote.status) !== PollStatus.ENDED) return { uid, state: VOTE_LIST_OUTCOME_STATE.UNAVAILABLE, tag: null, tally: null };
-      return { uid, ...buildVoteListOutcome(vote, results) };
-    });
+    const settled = await settleWithConcurrency(
+      voteUids,
+      VOTE_LIST_OUTCOMES_CONCURRENCY,
+      async (uid): Promise<VoteListOutcomeEntry> => {
+        const requestOptions: ApiRequestOptions = { deadlineAt: Math.min(deadlineAt, Date.now() + VOTE_LIST_OUTCOME_READ_BUDGET_MS) };
+        const { vote, results } = await this.readVoteResults(req, uid, { canWrite: writerAccess.get(uid) === true, requestOptions });
+        if (normalizePollStatus(vote.status) !== PollStatus.ENDED) return { uid, state: VOTE_LIST_OUTCOME_STATE.UNAVAILABLE, tag: null, tally: null };
+        return { uid, ...buildVoteListOutcome(vote, results) };
+      },
+      { deadlineAt }
+    );
+
+    let skippedCount = 0;
 
     const outcomes = settled.map((result, index): VoteListOutcomeEntry => {
       if (result.status === 'fulfilled') return result.value;
       const uid = voteUids[index];
       const reason: unknown = result.reason;
-      if (reason instanceof BaseApiError && (reason.statusCode === 403 || reason.statusCode === 404)) {
+      if (reason instanceof BatchDeadlineExceededError) {
+        // Never started: counted here and logged once below rather than once per vote.
+        skippedCount += 1;
+      } else if (reason instanceof BaseApiError && (reason.statusCode === 403 || reason.statusCode === 404)) {
         logger.debug(req, 'get_vote_outcomes', 'Vote results not readable by this viewer', { vote_uid: uid, status_code: reason.statusCode });
       } else {
         logger.warning(req, 'get_vote_outcomes', 'Failed to read vote results for the list outcome', { vote_uid: uid, err: reason });
       }
       return { uid, state: VOTE_LIST_OUTCOME_STATE.UNAVAILABLE, tag: null, tally: null };
     });
+
+    if (skippedCount > 0) {
+      logger.warning(req, 'get_vote_outcomes', 'Ran out of time before reading every vote; the rest are unavailable', {
+        budget_ms: VOTE_LIST_OUTCOMES_BUDGET_MS,
+        vote_count: voteUids.length,
+        skipped_count: skippedCount,
+      });
+    }
 
     logger.debug(req, 'get_vote_outcomes', 'Built vote list outcomes', {
       vote_count: outcomes.length,
@@ -1377,8 +1406,11 @@ export class VoteService {
     return { votes: await this.enrichWithProjectMetadata(req, sorted), complete };
   }
 
-  /** POST /vote_responses requires the pre-allocated invitation row's UID — a fresh UUID returns 404 upstream. */
-  public async getMyVoteResponse(req: Request, voteUid: string): Promise<MyVoteResponse | null> {
+  /**
+   * POST /vote_responses requires the pre-allocated invitation row's UID — a fresh UUID returns 404 upstream.
+   * `requestOptions` (e.g. a shared `deadlineAt`, #7344) applies to every index read.
+   */
+  public async getMyVoteResponse(req: Request, voteUid: string, requestOptions?: ApiRequestOptions): Promise<MyVoteResponse | null> {
     // Apply the shared parent-key rule and require a usable row id. Prefer a submitted current
     // owned row, matching My Votes; any current invitation still wins over historical removed rows.
     const findMatch = (rows: IndexedVoteResponse[]): IndexedVoteResponse | undefined => {
@@ -1390,7 +1422,9 @@ export class VoteService {
     // `filters` narrows on vote_uid at the index, avoiding a full-history scan per drawer open;
     // the helper's identity `filters_or` then disjuncts the user match. Both AND together.
     // Never classify a partial prefix as missing/removed: a current re-invitation may be on an unread page.
-    let match = findMatch(await fetchCurrentUserVoteResponses(req, this.microserviceProxy, { filters: [`vote_uid:${voteUid}`], failOnPartial: true }));
+    let match = findMatch(
+      await fetchCurrentUserVoteResponses(req, this.microserviceProxy, { filters: [`vote_uid:${voteUid}`], failOnPartial: true, requestOptions })
+    );
 
     // Legacy poll_id-only rows carry no `vote_uid` (GH #2985): fall back to a poll_id-scoped
     // query so a vote that surfaces in My Votes via the `getParentVoteId` fallback also resolves
@@ -1400,7 +1434,11 @@ export class VoteService {
     // submitted legacy ballot. Apply the same current/submitted precedence across both scopes,
     // retaining the canonical match on ties and never preferring a removed submission.
     if (!match || match.voter_removed || this.toMyVoteResponseStatus(match) !== VoteResponseStatus.RESPONDED) {
-      const legacyRows = await fetchCurrentUserVoteResponses(req, this.microserviceProxy, { filters: [`poll_id:${voteUid}`], failOnPartial: true });
+      const legacyRows = await fetchCurrentUserVoteResponses(req, this.microserviceProxy, {
+        filters: [`poll_id:${voteUid}`],
+        failOnPartial: true,
+        requestOptions,
+      });
       match = findMatch(match ? [match, ...legacyRows] : legacyRows);
     }
 
@@ -1590,8 +1628,20 @@ export class VoteService {
     };
   }
 
+  /** GETs a voting-service path, passing request options only when the caller set them. */
+  private getUpstream<T>(req: Request, path: string, requestOptions?: ApiRequestOptions): Promise<T> {
+    return requestOptions
+      ? this.microserviceProxy.proxyRequest<T>(req, 'LFX_V2_SERVICE', path, 'GET', undefined, undefined, undefined, requestOptions)
+      : this.microserviceProxy.proxyRequest<T>(req, 'LFX_V2_SERVICE', path, 'GET');
+  }
+
   /** Reads a vote and its results through the results gate described on {@link getVoteResults}. */
-  private async readVoteResults(req: Request, voteUid: string, options: { canWrite: boolean }): Promise<{ vote: Vote; results: VoteResultsResponse }> {
+  private async readVoteResults(
+    req: Request,
+    voteUid: string,
+    options: { canWrite: boolean; requestOptions?: ApiRequestOptions }
+  ): Promise<{ vote: Vote; results: VoteResultsResponse }> {
+    const { requestOptions } = options;
     logger.debug(req, 'get_vote_results', 'Fetching vote results', { vote_uid: voteUid, can_write: options.canWrite });
 
     const path = `/votes/${this.encodeVoteUid(voteUid)}/results`;
@@ -1599,13 +1649,13 @@ export class VoteService {
     let results: VoteResultsResponse;
     if (options.canWrite) {
       [vote, results] = await Promise.all([
-        this.getVoteById(req, voteUid),
-        this.microserviceProxy.proxyRequest<VoteResultsResponse>(req, 'LFX_V2_SERVICE', path, 'GET'),
+        this.getVoteById(req, voteUid, { requestOptions }),
+        this.getUpstream<VoteResultsResponse>(req, path, requestOptions),
       ]);
     } else {
-      vote = await this.getVoteById(req, voteUid);
-      await this.assertVoterCanReadResults(req, voteUid, vote);
-      results = await this.microserviceProxy.proxyRequest<VoteResultsResponse>(req, 'LFX_V2_SERVICE', path, 'GET');
+      vote = await this.getVoteById(req, voteUid, { requestOptions });
+      await this.assertVoterCanReadResults(req, voteUid, vote, requestOptions);
+      results = await this.getUpstream<VoteResultsResponse>(req, path, requestOptions);
     }
 
     // The API client maps an empty response body to null; a 200 with no payload is anomalous
@@ -1681,7 +1731,7 @@ export class VoteService {
    * never reaches the data. Mirrors the browser's `canVoterFetchVoteResults`, which never asks for
    * results outside these conditions, so a 403 here is only visible to direct API callers.
    */
-  private async assertVoterCanReadResults(req: Request, voteUid: string, vote: Vote): Promise<void> {
+  private async assertVoterCanReadResults(req: Request, voteUid: string, vote: Vote, requestOptions?: ApiRequestOptions): Promise<void> {
     if (normalizePollStatus(vote.status) !== PollStatus.ENDED) {
       throw new MicroserviceError('Results are available after the vote closes.', 403, 'FORBIDDEN', {
         operation: 'get_vote_results',
@@ -1690,7 +1740,7 @@ export class VoteService {
       });
     }
 
-    const mine = await this.getMyVoteResponse(req, voteUid);
+    const mine = await this.getMyVoteResponse(req, voteUid, requestOptions);
     if (!mine || mine.voter_removed) {
       throw new MicroserviceError("You do not have access to this vote's results.", 403, 'FORBIDDEN', {
         operation: 'get_vote_results',
