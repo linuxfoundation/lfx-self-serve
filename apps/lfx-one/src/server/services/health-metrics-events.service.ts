@@ -979,7 +979,7 @@ export class HealthMetricsEventsService {
 
   /** Each period's sponsorship revenue, goal, package and add-on counts and tier breakdown, with the revenue change beside it. */
   public async getSponsorship(req: Request, query: HealthMetricsEventsSponsorshipQuery): Promise<HealthMetricsEventsSponsorship> {
-    const [summary, changes] = await Promise.all([this.getSponsorshipSummary(req, query), this.getSponsorshipChanges(req, query)]);
+    const summary = await this.getSponsorshipSummary(req, query);
     const scope = summary.find((row) => row.IS_ALL_TIERS === true);
     if (!scope) {
       logger.debug(req, 'get_events_sponsorship', 'No sponsorship scope row for the foundation', { foundation_slug: query.foundationSlug });
@@ -987,7 +987,7 @@ export class HealthMetricsEventsService {
     }
 
     const tierRows = summary.filter((row) => row.IS_ALL_TIERS !== true && row.NORMALIZED_TIER_NAME);
-    return { periods: HEALTH_METRICS_L2_RANGES.map((range) => mapSponsorshipPeriod(scope, tierRows, changes, range)) };
+    return { periods: HEALTH_METRICS_L2_RANGES.map((range) => mapSponsorshipPeriod(scope, tierRows, range)) };
   }
 
   /** Each period's countries represented, from the rollup, and every country's registrations, most first. */
@@ -1090,7 +1090,7 @@ export class HealthMetricsEventsService {
     });
   }
 
-  /** The foundation's all-tiers row and one row per tier, with every period's figures on each. */
+  /** The foundation's all-tiers row and one row per tier, with every period's figures, and the compared periods' revenue change, on each. */
   private async getSponsorshipSummary(req: Request, query: HealthMetricsEventsSponsorshipQuery): Promise<SponsorshipSummaryRow[]> {
     // Suffixes come from constants, never from the request, so interpolating them is safe.
     const periodColumns = HEALTH_METRICS_L2_RANGES.flatMap((range) => {
@@ -1102,7 +1102,9 @@ export class HealthMetricsEventsService {
         `add_on_count_${suffix}`,
         `sort_rank_${suffix}`,
       ];
-      return HEALTH_METRICS_EVENTS_SPONSORSHIP_PROGRESS_RANGES.includes(range) ? [...columns, `progress_to_goal_pct_${suffix}`] : columns;
+      if (HEALTH_METRICS_EVENTS_SPONSORSHIP_PROGRESS_RANGES.includes(range)) columns.push(`progress_to_goal_pct_${suffix}`);
+      if (HEALTH_METRICS_EVENTS_REVENUE_COMPARED_RANGES.includes(range)) columns.push(`sponsorship_revenue_change_pct_${suffix}`);
+      return columns;
     }).join(',\n        ');
 
     const sql = `
@@ -1121,30 +1123,6 @@ export class HealthMetricsEventsService {
       clientMessage: 'Sponsorship is unavailable right now.',
     });
     return result.rows;
-  }
-
-  /** The foundation's sponsorship revenue change per compared period, which repeats on every revenue row; `undefined` without one. */
-  private async getSponsorshipChanges(req: Request, query: HealthMetricsEventsSponsorshipQuery): Promise<Record<string, unknown> | undefined> {
-    // Suffixes come from constants, never from the request, so interpolating them is safe.
-    const changeColumns = HEALTH_METRICS_EVENTS_REVENUE_COMPARED_RANGES.map(
-      (range) => `foundation_sponsorship_revenue_change_pct_${HEALTH_METRICS_L2_RANGE_COLUMN_SUFFIX[range]}`
-    ).join(',\n        ');
-
-    const sql = `
-      SELECT
-        ${changeColumns}
-      FROM ${REVENUE_VIEW}
-      WHERE foundation_slug = ?
-      ORDER BY event_id ASC
-      LIMIT 1
-    `;
-
-    const result = await executeSnowflakeViewRead<Record<string, unknown>>(this.snowflakeService, req, sql, [query.foundationSlug], {
-      view: REVENUE_VIEW,
-      operation: 'get_events_sponsorship',
-      clientMessage: 'Sponsorship is unavailable right now.',
-    });
-    return result.rows[0];
   }
 
   /** The foundation's all-projects rollup row: countries represented per period, and its id for the country read. */
@@ -1561,7 +1539,6 @@ function mapSpeakersPeriod(row: SpeakersDrilldownRow, range: HealthMetricsL2Rang
 function mapSponsorshipPeriod(
   scope: SponsorshipSummaryRow,
   tierRows: SponsorshipSummaryRow[],
-  changes: Record<string, unknown> | undefined,
   range: HealthMetricsL2Range
 ): HealthMetricsEventsSponsorshipPeriod {
   // The view ranks the tiers; the name breaks ties so the order is stable.
@@ -1587,7 +1564,7 @@ function mapSponsorshipPeriod(
         ? toNullableNumber(scope[periodColumn('progress_to_goal_pct', range)])
         : null,
     changes: HEALTH_METRICS_EVENTS_REVENUE_COMPARED_RANGES.includes(range)
-      ? { revenue: toNullableNumber(changes?.[periodColumn('foundation_sponsorship_revenue_change_pct', range)]) }
+      ? { revenue: toNullableNumber(scope[periodColumn('sponsorship_revenue_change_pct', range)]) }
       : null,
     tiers,
   };
