@@ -138,14 +138,15 @@ export class HealthMetricsL2ShellComponent implements OnInit {
   private readonly firstVisibleKey = computed(() => this.sections().find((section) => !this.hiddenKeys().has(section.key))?.key ?? '');
   private readonly lastVisibleKey = computed(() => [...this.sections()].reverse().find((section) => !this.hiddenKeys().has(section.key))?.key ?? '');
   /**
-   * Starts on the first visible section. When the sections hidden change, a reader at the top or the bottom of the page
-   * gets the section now first or last there; anywhere else the active one stays, unless it was hidden.
+   * Starts on the first visible section. When the sections hidden change the first or last one on the page, a reader at
+   * that end gets the new one; otherwise the active section stays, unless it was hidden.
    */
   protected readonly activeSection = linkedSignal<{ first: string; last: string; hidden: ReadonlySet<string> }, string>({
     source: () => ({ first: this.firstVisibleKey(), last: this.lastVisibleKey(), hidden: this.hiddenKeys() }),
     computation: (source, previous) => {
-      if (this.atPageStart) return source.first;
-      if (this.atPageEnd) return source.last;
+      // A sentinel can stay in view after the heading spy lit another section, so only a change at that end moves the nav.
+      if (this.atPageStart && previous && previous.source.first !== source.first) return source.first;
+      if (this.atPageEnd && previous && previous.source.last !== source.last) return source.last;
       return previous?.value && !source.hidden.has(previous.value) ? previous.value : source.first;
     },
   });

@@ -738,6 +738,30 @@ describe('HealthMetricsL2ShellComponent', () => {
     expect(activeKey()).toBe('beta');
   });
 
+  // A sentinel can stay in view after the heading spy has moved the nav on.
+  it('keeps the section the heading spy lit while the end sentinel is in view and the tab hides the first one', () => {
+    endObserver().fire(fixture.nativeElement.querySelector('[data-testid="test-scroll-end-sentinel"]'), true);
+    spyObserver().fire(headingOf('beta'), true);
+    fixture.detectChanges();
+    expect(activeKey()).toBe('beta');
+
+    fixture.componentInstance.hiddenSections.set(['alpha']);
+    fixture.detectChanges();
+    expect(activeKey()).toBe('beta');
+  });
+
+  it('keeps the section the heading spy lit while the start sentinel is in view and the tab hides the last one', () => {
+    const start = startObserver();
+    start.fire(start.observed[0], true);
+    spyObserver().fire(headingOf('beta'), true);
+    fixture.detectChanges();
+    expect(activeKey()).toBe('beta');
+
+    fixture.componentInstance.hiddenSections.set(['gamma']);
+    fixture.detectChanges();
+    expect(activeKey()).toBe('beta');
+  });
+
   it('drops a held deep link when the tab hides its section before the next read settles', async () => {
     await resetup('gamma');
     expect(activeKey()).toBe('gamma');
