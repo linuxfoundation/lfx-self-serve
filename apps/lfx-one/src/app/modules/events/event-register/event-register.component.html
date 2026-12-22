@@ -115,6 +115,7 @@
     }
     @default {
       @if (form(); as f) {
+        <!-- Exact [Npx] values match the Account & Settings cards: rem undershoots at the 14px root. -->
         <!-- The card's title is an h2, so the page keeps its h1 for assistive tech. -->
         <h1 class="sr-only">Register</h1>
         <lfx-account-card heading="Register" subtitle="Complete your details to register for this event." testId="event-register-card">

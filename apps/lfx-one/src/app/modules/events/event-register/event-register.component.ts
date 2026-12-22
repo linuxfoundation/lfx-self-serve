@@ -139,20 +139,7 @@ export class EventRegisterComponent {
   /** The form view (submitting included) is the one laid out as a card; the other states stay a narrow column. */
   protected readonly showsForm = computed(() => ['form', 'submitting'].includes(this.view()) && !!this.form());
   /** "Your details", in its two groups. */
-  protected readonly contactGroups = computed(() => {
-    const profile = this.profileContact();
-    const values = this.contactValues();
-    const fields = EVENT_REGISTER_CONTACT_FIELDS.map((field) => {
-      const invalid = this.fieldErrors().has(field.key);
-      const fromProfile = !!profile[field.key] && values[field.key] === profile[field.key];
-      const describedBy = [fromProfile ? `contact-profile-${field.key}` : '', invalid ? `contact-error-${field.key}` : ''].filter(Boolean).join(' ');
-      return { ...field, invalid, fromProfile, describedBy: describedBy || null, wide: field.key === 'address1' || field.key === 'address2' };
-    });
-    return [
-      { id: 'personal', heading: '', fields: fields.filter((f) => !EVENT_REGISTER_ADDRESS_FIELD_KEYS.includes(f.key)) },
-      { id: 'address', heading: 'Address', fields: fields.filter((f) => EVENT_REGISTER_ADDRESS_FIELD_KEYS.includes(f.key)) },
-    ];
-  });
+  protected readonly contactGroups = this.initContactGroups();
   protected readonly selectedTicket = computed<EventServiceFormTicket | null>(() => {
     const id = this.selectedTicketId();
     return this.ticketOptions().find((o) => o.key === id)?.ticket ?? null;
@@ -444,6 +431,23 @@ export class EventRegisterComponent {
         this.handleSubmitError(error, !!discountCode);
       }
     }
+  }
+
+  private initContactGroups() {
+    return computed(() => {
+      const profile = this.profileContact();
+      const values = this.contactValues();
+      const fields = EVENT_REGISTER_CONTACT_FIELDS.map((field) => {
+        const invalid = this.fieldErrors().has(field.key);
+        const fromProfile = !!profile[field.key] && values[field.key] === profile[field.key];
+        const describedBy = [fromProfile ? `contact-profile-${field.key}` : '', invalid ? `contact-error-${field.key}` : ''].filter(Boolean).join(' ');
+        return { ...field, invalid, fromProfile, describedBy: describedBy || null, wide: field.key === 'address1' || field.key === 'address2' };
+      });
+      return [
+        { id: 'personal', heading: '', fields: fields.filter((f) => !EVENT_REGISTER_ADDRESS_FIELD_KEYS.includes(f.key)) },
+        { id: 'address', heading: 'Address', fields: fields.filter((f) => EVENT_REGISTER_ADDRESS_FIELD_KEYS.includes(f.key)) },
+      ];
+    });
   }
 
   private feeLabel(ticket: EventServiceFormTicket): string {
