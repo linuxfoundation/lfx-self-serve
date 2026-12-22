@@ -22,7 +22,7 @@ Everything is mounted at `/api/project-applications` (`routes/project-applicatio
 
 ## Why create uses M2M
 
-This is a deliberate, approved exception, not an instance of the existing "explicit privileged upstream call" case in `.claude/rules/development-rules.md`. That case requires an in-app authorization check first; here there is none beyond "has a session", because any signed-in user may propose.
+This is a deliberate, approved exception, not an instance of the existing "explicit privileged upstream call" case in `.claude/rules/server-rules.md`. That case requires an in-app authorization check first; here there is none beyond "has a session", because any signed-in user may propose.
 
 The formation-service contract has the UI authenticate **as itself** on create. The gateway admits only `team:global_project_application_admin`, and the self-serve M2M principal is the member of that team. That way any signed-in user can propose a project without needing a per-user grant.
 

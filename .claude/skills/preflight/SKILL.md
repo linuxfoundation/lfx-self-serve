@@ -1,8 +1,8 @@
 ---
 name: preflight
 description: >
-  Mechanical pre-PR pipeline, license headers, format, lint, build, protected
-  file check, commit verification, and PR change summary. Named in the
+  Mechanical pre-PR pipeline — license headers, format, lint, type check,
+  company copy, tests, build, protected file check, commit verification, and PR change summary. Named in the
   `Preflight` value of `AGENTS.md`'s **Pre-PR review** section, after
   `/lfx-self-serve-pr-readiness`. Review protocol and
   pattern/convention auditing are not owned by this skill.
@@ -80,7 +80,26 @@ yarn lint
 
 If lint still fails, fix and repeat until clean.
 
-## Check 4: Build Verification
+## Check 4: Types, Company Copy, and Tests
+
+```bash
+yarn check-types
+yarn check:company-copy
+```
+
+Then run the tests for the halves the branch touched. Skip a suite that already passed on this exact commit, and say so in the report:
+
+| Changed files                              | Run                                                                         |
+| ------------------------------------------ | --------------------------------------------------------------------------- |
+| `packages/shared/**`                       | `yarn workspace @lfx-one/shared test`, plus both below                      |
+| `apps/lfx-one/src/server/**`, `scripts/**` | `yarn workspace lfx-one-ui test:server`                                     |
+| `apps/lfx-one/src/app/**`                  | `NODE_OPTIONS=--max-old-space-size=8192 yarn workspace lfx-one-ui test:app` |
+| `apps/lfx-one/e2e/**`                      | `yarn workspace lfx-one-ui e2e:check-collection`                            |
+| Docs or agent guidance only                | none                                                                        |
+
+On a clean checkout, run `yarn workspace @lfx-one/shared build` and `yarn workspace lfx-one-ui docs:build` first; the app specs need both. Report a failure with its output. Never report a skipped suite as passed.
+
+## Check 5: Build Verification
 
 ```bash
 yarn build
@@ -92,7 +111,7 @@ The build must succeed. If it fails:
 - Verify shared package exports are correct
 - Check for circular dependencies
 
-## Check 5: Protected Files Check
+## Check 6: Protected Files Check
 
 The canonical protected-file list is the `.claude/hooks/guard-protected-files.sh` hook — it owns every protected path and the reason text. Extract the list from the hook rather than maintaining a duplicate:
 
@@ -102,15 +121,15 @@ git diff --name-only origin/main...HEAD > /tmp/preflight-changed.txt
 
 # pipe each changed file through the guard hook (simulates the PreToolUse hook)
 while IFS= read -r f; do
-  printf '{"file_path":"%s"}' "$f" | bash .claude/hooks/guard-protected-files.sh
+  printf '{"file_path":"%s"}' "$f" | bash .claude/hooks/guard-protected-files.sh >/dev/null
 done < /tmp/preflight-changed.txt
 ```
 
-Any warning the hook prints to stderr identifies a protected file in the diff. Flag every match and ask the contributor to revert those changes or get code owner approval.
+The hook also prints JSON for Claude Code on stdout, which this loop discards. Any warning it prints to stderr identifies a protected file in the diff. Flag every match and ask the contributor to revert those changes or get code owner approval.
 
 (The same `/lfx-self-serve-pr-readiness` skill already parses this hook the same way — keep them in sync by editing the hook, not by adding new inline lists.)
 
-## Check 6: Commit Verification
+## Check 7: Commit Verification
 
 Before the final report, verify all changes are properly committed:
 
@@ -124,7 +143,7 @@ git log --format="%h %s%n%b" origin/main...HEAD
 - **`--signoff` on all commits?** — Every commit must have `Signed-off-by:` (check in the full body output above).
 - **Ticket referenced?** — Commit messages should include `#XXX` (GitHub Issue) or the fully-qualified `org/repo#XXX` form (e.g. `linuxfoundation/lfx-self-serve#1331`).
 
-## Check 7: Change Summary
+## Check 8: Change Summary
 
 Generate a summary of all changes for the PR description:
 
@@ -151,6 +170,8 @@ PREFLIGHT RESULTS
 ✓ License headers     — All files have headers
 ✓ Formatting          — Applied
 ✓ Linting             — No errors
+✓ Types and copy      — No errors
+✓ Tests               — server suite passed (app: not touched)
 ✓ Build               — Succeeded
 ✓ Protected files     — None modified
 ✓ Commits             — Conventions followed, signed off
@@ -167,6 +188,8 @@ PREFLIGHT RESULTS
 ✓ License headers     — All files have headers
 ✓ Formatting          — Applied
 ✗ Linting             — 3 errors (see above)
+✓ Types and copy      — No errors
+✓ Tests               — server suite passed (app: not touched)
 ✗ Build               — Failed (see above)
 ✓ Protected files     — None modified
 ✓ Commits             — Conventions followed, signed off

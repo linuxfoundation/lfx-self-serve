@@ -43,8 +43,9 @@ it. They live in:
   replacements), `logging-patterns.md` (the Pino `LoggerService`, operation
   lifecycle, controller-vs-service logging responsibility), `styling.md`
   (Tailwind, `lfxColors`, `flex + flex-col + gap-*` not `space-y-*`),
-  `ssr-safety.md`, and `development-rules.md` (the shared package, M2M-vs-user
-  tokens, upstream-contract verification, code-quality rules).
+  `ssr-safety.md`, `development-rules.md` (the shared package, testing),
+  `server-rules.md` (M2M-vs-user tokens, upstream-contract verification, the AI
+  service), and `user-docs.md` (when a change must update `docs/user/`).
 - **The four `docs/reviews/` checklists** — `frontend-checklist.md` (PrimeNG
   wrapper strategy: prefer the LFX wrapper over a raw `<p-*>` in feature
   templates unless a documented exception applies, no function calls in

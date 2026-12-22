@@ -1,20 +1,18 @@
 # AGENTS.md
 
-This file provides guidance to AI coding agents when working with code in this repository.
+Guidance for AI coding agents working in this repository.
 
-> Auto-loaded by Claude Code and other AGENTS.md-aware agents at session start. Read this first.
->
-> **Important: invoke `/lfx-skills:lfx` for any cross-repo task or "where does X live" question.** Routes to owning repos and pulls in their CLAUDE.md, skills, and rules. If `/lfx-skills:lfx` is not found, install with `/plugin marketplace add linuxfoundation/lfx-skills` then `/plugin install lfx-skills@lfx-skills`.
+> For a cross-repo task or a "where does X live" question, invoke `/lfx-skills:lfx`. It routes to the owning repo and its guidance. If it is not installed: `/plugin marketplace add linuxfoundation/lfx-skills`, then `/plugin install lfx-skills@lfx-skills`.
 
-## Project Overview
+LFX One is a Turborepo monorepo: an Angular 20 SSR app with stable zoneless change detection, and the Express.js server behind it.
 
-LFX One is a Turborepo monorepo containing an Angular 20 SSR application with stable zoneless change detection and Express.js server.
+- `apps/lfx-one/src/app/` — the Angular app. Feature code in `modules/`, shared code in `shared/`, PrimeNG-free components in `shared/uikit/`
+- `apps/lfx-one/src/server/` — the Express SSR server, a thin proxy to the upstream microservices
+- `apps/lfx-one/e2e/` — Playwright specs
+- `packages/shared/` — types, constants, enums, utilities and validators, imported as `@lfx-one/shared/*`
+- `docs/architecture/` — how things work ([index](docs/architecture/README.md)); `docs/user/` — the published user docs
 
-## Working mode
-
-You have full file-edit authority in this session — different from a Cowork session where you generate prompts for someone else to execute. For pre-edit hygiene checks (re-read files, type-check after multi-file changes, etc.) invoke the `/self-serve-dev` skill.
-
-**Lean on subagents.** Use the `Agent` tool for broad searches (`Explore`), independent parallel investigations (multiple Agent calls in one message), and context-heavy reads that would bloat the main thread. For the local review of a branch, follow **Pre-PR review** below — once, before the PR is opened. This repo's local `AGENTS.md`, `.claude/rules/`, `.claude/skills/`, architecture docs, review checklists, and KB remain the review source of truth. Default to delegating when the task is wide, parallel, or read-heavy.
+Where new code goes: [`docs/architecture/placement.md`](docs/architecture/placement.md).
 
 ## Domain language
 
@@ -31,167 +29,57 @@ When a feature affects multiple personas differently, flag it explicitly.
 
 **User-facing copy says "company", never "organization" or "Org Lens"** (foundations, universities and LF itself included). Glossary: `.claude/rules/copy-terminology.md`; enforced in CI by `check-company-copy.mjs`.
 
-## Quick Start
-
-**Prerequisites:** Node.js 22.13+ (or 23.4+; `node:sqlite` is unflagged from those releases) and Yarn 4.x (via corepack). Docker or OrbStack is only needed when running the optional local microservice stack; normal app development uses the shared dev environment.
-
-For first-time setup (1Password env vars, microservice stack, etc.) invoke the `/setup` skill — it handles prerequisites, clone, install, env vars, and the dev server.
-
 ## Commands
 
-All commands run from the repo root via Turborepo:
+Run from the repo root. Use `yarn`, not `npx`: the repo pins Yarn 4.x, and `npx` can resolve the wrong binary. Node.js 22.13+ (or 23.4+). First-time setup, env vars and local auth problems: `/setup`.
 
-| Command                                           | Purpose                                                                        |
-| ------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `yarn start`                                      | Angular dev server with hot reload (via Turbo)                                 |
-| `yarn build`                                      | Production build (all packages)                                                |
-| `yarn lint`                                       | Lint + auto-fix across the monorepo                                            |
-| `yarn lint:check`                                 | Lint without auto-fix (CI mode)                                                |
-| `yarn check-types`                                | TypeScript type-check only (no emit)                                           |
-| `yarn format`                                     | Prettier write across the repo                                                 |
-| `yarn format:check`                               | Prettier check (CI mode)                                                       |
-| `yarn storybook`                                  | Storybook for `shared/uikit` on :6006 (via Turbo)                              |
-| `yarn build-storybook`                            | Static Storybook build (not run in CI)                                         |
-| `yarn e2e`                                        | Playwright E2E suite (headless)                                                |
-| `yarn e2e:ui`                                     | Playwright in interactive UI mode                                              |
-| `yarn e2e:headed`                                 | Playwright headed, visible browser                                             |
-| `yarn e2e:check-collection` (from `apps/lfx-one`) | Collection-only guard — fails if any spec fails to load or collects zero tests |
-| `yarn commitlint`                                 | Validate commit message against Angular conventions                            |
+| Command                   | Purpose                                                        |
+| ------------------------- | -------------------------------------------------------------- |
+| `yarn start`              | Dev server on :4200. It hot-reloads, so don't restart it       |
+| `yarn check-types`        | Type-check only                                                |
+| `yarn lint`               | Lint and auto-fix (`lint:check` for no fixes)                  |
+| `yarn format`             | Prettier (`format:check` for no writes)                        |
+| `yarn build`              | Production build; the only local check that catches SSR errors |
+| `yarn test`               | All unit tests                                                 |
+| `yarn e2e`                | Playwright, all browsers                                       |
+| `yarn check:company-copy` | User-facing copy check                                         |
 
-> For manual commands, prefer `yarn` over `npx` — the repo pins Yarn 4.x through `packageManager`, so `npx` can resolve to the wrong binary. Repo-managed tooling (e.g. `.husky/pre-commit` invokes `npx lint-staged`) may still use `npx` where already configured.
+While working, run the narrowest test that covers the change, then the wider suite once at the end. `/verify` has single-file commands and how to prove a change in the running app.
 
-### Reset / cleanup
+## Conventions
 
-```bash
-yarn ng cache clean        # Angular CLI cache (uses the workspace-local ng)
-yarn turbo clean           # Turborepo build cache (turbo is a local devDep)
-rm -rf node_modules && yarn install   # nuclear
-```
+Path-scoped rules in `.claude/rules/` load when you open a matching file. If your tool does not load them, read the ones that match your change.
 
-Hot reload silent? Likely `inotify` watcher limit — `sudo sysctl fs.inotify.max_user_watches=524288`.
+### Code
 
-## Monorepo Structure
+- Every source file needs the MIT license header (`./check-headers.sh`).
+- Shared interfaces, reusable constants and enums live in `@lfx-one/shared`: types in `interfaces/`, runtime values in `constants/`. Don't declare them inside `apps/lfx-one/`.
+- PrimeNG is used only through the LFX wrapper components, and wrapper types follow PrimeNG's own component interface.
+- Import standalone components directly, not through barrels.
+- Reference `lfxColors` scales, never brand hex values.
+- Guard browser-only APIs with `isPlatformBrowser`.
+- Never nest ternaries. Stack vertically with `flex + flex-col + gap-*`, not `space-y-*`.
+- When you fully replace a component, delete the old file and create the new one. Otherwise edit in place.
+- **User-facing copy says "company", never "organization" or "Org Lens"**, foundations, universities and LF itself included. Glossary: `.claude/rules/copy-terminology.md`.
+- When a feature affects personas differently, say so explicitly.
 
-```text
-lfx-self-serve/
-├── apps/
-│   └── lfx-one/              # Angular 20 SSR application with stable zoneless change detection
-│       ├── src/app/
-│       │   ├── layouts/      # Layout components (main-layout, profile-layout)
-│       │   ├── modules/      # Feature modules (see Feature Modules section)
-│       │   └── shared/       # Shared application code
-│       │       ├── components/   # UI components (PrimeNG wrappers + LFX primitives)
-│       │       ├── uikit/        # PrimeNG-free lfx-ui-* components (Storybook stories + specs)
-│       │       ├── directives/   # Custom directives (on-render, scroll-shadow)
-│       │       ├── guards/       # Route guards (auth, writer, executive-director)
-│       │       ├── interceptors/ # HTTP interceptors (authentication)
-│       │       ├── pipes/        # Custom pipes
-│       │       ├── providers/    # App providers (datadog-rum, feature-flag, runtime-config)
-│       │       ├── services/     # Frontend services
-│       │       ├── strategies/   # Routing strategies (custom-preloading)
-│       │       └── utils/        # App utilities (console-override, download-card, http-error, etc.)
-│       ├── .storybook/       # Storybook config (uikit stories only)
-│       ├── src/server/       # Express.js SSR server
-│       │   ├── constants/    # Server-only constants
-│       │   ├── controllers/  # Route controllers
-│       │   ├── errors/       # Custom error classes (base, authentication, microservice, service-validation)
-│       │   ├── helpers/      # Server helpers (api-gateway, error-serializer, http-status, ics, meeting, poll-endpoint, query-service, url-validation, validation)
-│       │   ├── middleware/   # Express middleware (auth, error-handler, rate-limit, require-executive-director)
-│       │   ├── pdf-templates/ # PDF generation templates (e.g., visa-letter-manual)
-│       │   ├── routes/       # API route definitions
-│       │   ├── services/     # Backend services (api-client, microservice-proxy, nats, snowflake, etc.)
-│       │   ├── utils/        # Server utilities (auth-helper, lock-manager, m2m-token, persona-helper, security)
-│       │   ├── server.ts     # Express server entry point
-│       │   ├── server-logger.ts # Pino logger configuration
-│       │   └── server-tracer.ts # OpenTelemetry tracer configuration
-│       ├── e2e/              # Playwright E2E tests (dual architecture: content + structural)
-│       ├── playwright/       # Playwright helpers and fixtures
-│       ├── eslint.config.js  # Angular-specific ESLint rules
-│       ├── .prettierrc.js    # Prettier configuration with Tailwind integration
-│       ├── ecosystem.config.js # PM2 production configuration
-│       ├── otel.mjs          # OpenTelemetry instrumentation bootstrap
-│       ├── postcss.config.js # PostCSS configuration (Tailwind + autoprefixer)
-│       └── tailwind.config.js # Tailwind with PrimeUI plugin and LFX colors
-├── packages/
-│   └── shared/               # Shared types, interfaces, constants, utilities, and validators
-│       ├── src/
-│       │   ├── interfaces/   # TypeScript interface files (meetings, committees, auth, projects, etc.)
-│       │   ├── constants/    # Constant files (design tokens, API config, domain constants)
-│       │   ├── enums/        # Shared enumerations (committee, meeting, poll, survey, etc.)
-│       │   ├── utils/        # Utility modules (date, string, url, meeting, poll, survey, project, etc.)
-│       │   └── validators/   # Form validators (meeting, mailing-list, vote)
-│       ├── package.json      # Package configuration with proper exports
-│       └── tsconfig.json     # TypeScript configuration
-├── docs/                     # Architecture and deployment documentation
-├── turbo.json               # Turborepo pipeline configuration
-└── package.json             # Root workspace configuration
-```
+### Server and auth
 
-## Feature Modules
+- Use the user's bearer token (`req.bearerToken`). M2M tokens are only for requests with no session, or a single privileged upstream call after the route has authorized the user. Never assign to `req.bearerToken`. Rules: `.claude/rules/server-rules.md`.
+- `apps/lfx-one/src/server/middleware/auth.middleware.ts` is the authoritative list of which routes are public, optional-auth or protected. Read it rather than assuming.
+- Check the upstream service's API contract before writing a proxy call. Never ship mock data or placeholder endpoints.
 
-The application is organized into feature modules under `apps/lfx-one/src/app/modules/`:
+### Commits and PRs
 
-| Module            | Description                                                                      |
-| ----------------- | -------------------------------------------------------------------------------- |
-| **badges**        | LFX badges — view and manage credentialing badges earned across projects         |
-| **committees**    | Committee management — view, create, and manage project committees               |
-| **dashboards**    | Lens-based dashboards (Me, Foundation, Project, Org) and supporting drawers      |
-| **documents**     | Document management — browse and manage project documents                        |
-| **events**        | Events — browse LFX events and manage attendance                                 |
-| **invite**        | Invite acceptance — token-based invite landing and error pages                   |
-| **mailing-lists** | Mailing list management — subscribe, unsubscribe, and manage lists               |
-| **meetings**      | Meeting scheduling — create, manage, and join meetings with calendar integration |
-| **newsletters**   | Newsletter management — list, manage, and view newsletter analytics              |
-| **profile**       | User profile — profile management and account settings                           |
-| **settings**      | Application settings — preferences and configuration                             |
-| **surveys**       | Survey management — create surveys, collect responses, view NPS analytics        |
-| **trainings**     | Training enrollments — view and manage training programs                         |
-| **transactions**  | Transactions — view billing / purchase history                                   |
-| **votes**         | Voting system — create polls, cast votes, and view results                       |
+Read `.claude/rules/commit-workflow.md` before creating a branch, commit, issue or PR. The essentials:
 
-## Shared Package
-
-The `@lfx-one/shared` package centralizes types, constants, enums, utilities, and form validators consumed by both the Angular app and the Express server. The path alias `@lfx-one/shared/*` resolves directly to `packages/shared/src/*` during development (hot-reloadable, no rebuild needed).
-
-Common import patterns:
-
-```typescript
-import { formatDate, getRelativeDate, normalizeToUrl } from '@lfx-one/shared/utils';
-import { User, AuthContext } from '@lfx-one/shared/interfaces';
-import { futureDateTimeValidator } from '@lfx-one/shared/validators';
-```
-
-Utilities split into **generic** helpers (date/time, string, url, file, form, html, color) and **domain** helpers (meeting, poll, survey, vote, rsvp-calculator, project, committee, badge, rewards, insights, etc.). See [Package Architecture docs](docs/architecture/shared/package-architecture.md) for conventions, import patterns, and the full how-to for adding new items.
-
-## Gotchas & Conventions
-
-### Commits & PRs
-
-- Follow Angular commit format: `type(scope): description`. Valid types: `feat, fix, docs, style, refactor, perf, test, build, ci, revert` — **`chore` is not allowed** by commitlint.
-- Commit header targets **≤72 characters** as a team style. Commitlint hard-fails at >100 (`@commitlint/config-angular` default; the repo doesn't override `header-max-length`). 73–100 will land but is a SHOULD_FIX in the PR-shape check.
-- Always use `git commit --signoff -S` — both DCO sign-off (`--signoff`) and GPG signing (`-S`) are enforced by repo policy. See `.claude/rules/commit-workflow.md` for setup.
-- Pre-commit runs `./check-headers.sh`, `npx lint-staged` (prettier + lint on staged files), then repo-wide `yarn format:check`, `yarn lint:check`, and `yarn check-types`. Only `lint-staged` is scoped to staged files — the rest run on the whole repo. You don't need to run `yarn format` manually; `lint-staged` already prettifies staged files. If a commit fails, fix the reported issue and retry.
-- See `.claude/rules/commit-workflow.md` for PR title / sizing / ticket-tracking (JIRA or GitHub Issue) details.
-
-For missing sign-off recovery (single-commit amend, or older commits / cherry-picks / rebases), invoke the `/dco` skill.
-
-### Source hygiene
-
-- Every source file needs the MIT license header — `./check-headers.sh` validates and the pre-commit hook enforces.
-- Never nest ternary expressions.
-- Use `flex + flex-col + gap-*`, not `space-y-*`, for vertical stacking.
-- All shared constants and interfaces live in `@lfx-one/shared` — no module-level consts or local `interface Foo {}` inside `apps/lfx-one/`.
-- Within `@lfx-one/shared`, types live in `interfaces/` and values live in `constants/`: `export type` (including derived aliases like `(typeof CONST)[keyof typeof CONST]`) belongs in a `.interface.ts`; constants files export runtime values only.
-
-### Architecture
-
-- Always reference PrimeNG's component interface when defining types — all PrimeNG components are wrapped in LFX components for UI library independence.
-- Use direct imports for standalone components (no barrel exports).
-- Authentication is selective: public routes (`/meetings/` SSR pages, `/public/api`) allow anonymous access (optional auth), protected routes require it. Auth0/Authelia via express-openid-connect; custom `/login` handler with URL validation. Prefer user bearer tokens over M2M tokens except in genuinely public endpoints — see `.claude/rules/development-rules.md` for the M2M usage rules.
-
-### Dev server
-
-- Don't restart the dev server on code changes — hot reload handles it. Check logs instead.
+- Header: `type(scope): description`, lowercase, **at most 72 characters** (commitlint rejects longer). Types: `feat, fix, docs, style, refactor, perf, test, build, ci, revert`. `chore` is not allowed.
+- Commit with `git commit --signoff -S`; DCO sign-off and GPG signature are both required. Missing sign-off: `/dco`.
+- No AI co-author trailers.
+- Track work in a GitHub Issue, never Jira. Branch as `<type>/issue-<number>` or `<type>/<repo>-<number>`, and reference the issue in the commit and PR body, not the PR title.
+- One concern per PR, under about 1000 changed lines.
+- Pre-commit checks headers, fixture data, formatting, lint and types across the repo. If it fails, fix the cause and retry.
+- `.claude/hooks/guard-protected-files.sh` lists the protected files (this one included). Changing one needs code-owner review.
 
 ## Design source of truth
 
@@ -212,24 +100,6 @@ When implementing from a design:
 The HTML is the **visual** spec. Behavior needs explicit input.
 
 For local auth issues (Authelia at `auth.k8s.orb.local`, broken cookies, client-secret fetch, session inspection), invoke the `/setup` skill.
-
-## Source of truth, in order
-
-1. **Code on disk** — re-view; don't trust history
-2. **`apps/lfx-one/src/app/`** — the running app
-3. **`packages/shared/`** — types and contracts shared with backend
-4. **The design repo** — for visual spec
-5. **This file + `.claude/rules/`** — for conventions
-
-## Rule Files
-
-Detailed patterns are in `.claude/rules/` and loaded contextually based on the `paths:` frontmatter in each file. The full table of rule files, paths, and topics lives in `.claude/rules/skill-guidance.md`.
-
-## Architecture Documentation
-
-The full index of architecture docs (frontend, backend, shared, testing, deployment routing) lives in [`docs/architecture/README.md`](docs/architecture/README.md). Reviewers and skill workflows load these conditionally by changed-file path.
-
-Placement decision trees ("where does my component go?", "do I need a new module?", "new service or extend existing?", "user token vs M2M?") live in [`docs/architecture/placement.md`](docs/architecture/placement.md).
 
 ## Pre-PR review
 
@@ -265,28 +135,12 @@ Once the PR exists, never run a local review of any kind (see **Pre-PR review** 
 6. Group compatible fixes into one signed/DCO commit, push, wait for reviews on the new head, and repeat until no unresolved actionable threads remain and required checks are green.
 7. Do not merge as part of this automated iteration. Merge only after a separate explicit human instruction.
 
+**A PR you did not author:** no local review and no writes. Summarise its open review threads and CI state. Don't commit, push, comment or resolve anything unless the user explicitly asks.
+
 ## Documentation currency
 
-Before treating the implementation as complete (and so before the single **Pre-PR review** above), confirm the change leaves this repo's documentation accurate:
+Before treating the implementation as complete (and so before the single **Pre-PR review** above):
 
-- `docs/reviews/docs-checklist.md` — the documentation review checklist.
-- `.claude/rules/development-rules.md` § Documentation Maintenance — what to keep, trim, and never let go stale when editing `docs/`.
-- When a convention, contract, or workflow changes, update `AGENTS.md`, `.claude/rules/`, and the affected architecture docs in the same PR.
-- **User-facing docs under `docs/user/` must stay in sync with the app.** Whenever you add a feature, remove a feature, or make a UI change that affects something a doc describes (renamed buttons or tabs, a changed flow, new permissions, a redesigned page), update the matching `docs/user/` article in the same PR — e.g. restyling the meeting details page means re-checking `docs/user/meetings/`, and changing the committee wizard means re-checking `docs/user/committees/`. The module-to-section table is in the rule below. Pure internal changes are exempt. See `.claude/rules/development-rules.md` § User Documentation Maintenance.
-
-After `/compact`, re-invoke `/self-serve-dev` if continuing work that depends on its conventions.
-
-## What NOT to do
-
-- ❌ Edit a file without re-reading it if 5+ turns have passed
-- ❌ Replace components in place — for full component replacements use DELETE → CREATE (in-place edits remain fine for non-breaking changes; see `.claude/rules/component-organization.md`)
-- ❌ Hard-code brand hex values (reference `lfxColors` scales)
-- ❌ Reference browser-only APIs without `isPlatformBrowser`
-- ❌ Mix module concerns in one change
-- ❌ Deviate from or bypass the **Pre-PR review** section above — including any local review once the PR is open
-- ❌ Open a PR without running `/lfx-self-serve-pr-readiness`, clearing every CRITICAL finding, and addressing or documenting every SHOULD_FIX — also non-negotiable
-- ❌ Open a PR without DCO sign-off + GPG (`--signoff -S`)
-- ❌ Commit and claim "done" before `yarn build` passes
-- ❌ Add, remove, or visibly change a feature without updating the affected `docs/user/` articles (or stating "No user docs impact" in the PR)
-- ❌ Re-introduce Figma references — design source is HTML/GitHub
-- ❌ Edit `AGENTS.md` or other preflight-protected files without code-owner review
+- **User docs:** if the change adds, removes or visibly changes a feature, update the matching `docs/user/` articles in the same PR. Read `.claude/rules/user-docs.md` for how, and for the module-to-section table. Otherwise state "No user docs impact" in the PR.
+- **Internal docs:** if a convention, contract or workflow changed, update this file, `.claude/rules/` and the affected architecture docs in the same PR. Checklist: `docs/reviews/docs-checklist.md`.
+- **Build:** `yarn build` passes. Don't call the work done before it does.

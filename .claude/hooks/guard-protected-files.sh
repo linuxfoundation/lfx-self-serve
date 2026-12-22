@@ -4,7 +4,9 @@
 #
 # Guard hook: warns when editing protected infrastructure files.
 # Used by Claude Code PreToolUse hook on Edit and Write operations.
-# Exit code 0 = allow (with warning message printed to stderr).
+# Never blocks. A match is reported twice:
+#   stdout - additionalContext JSON, the only output Claude sees from a hook that exits 0
+#   stderr - plain text, read by /preflight and by people running the script by hand
 
 set -euo pipefail
 
@@ -22,8 +24,14 @@ fi
 # Normalize: strip leading ./ if present
 FILE_PATH="${FILE_PATH#./}"
 
-# Also handle absolute paths by stripping the repo root
-REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo "")
+# Also handle absolute paths by stripping the repo root. Resolve it from the file, not the
+# working directory, so an edit in another worktree of this repo is still recognised. The marker
+# check keeps same-named files in unrelated repos (AGENTS.md, package.json) from matching.
+REPO_ROOT=""
+if [[ "$FILE_PATH" == /* ]]; then
+  REPO_ROOT=$(git -C "$(dirname "$FILE_PATH")" rev-parse --show-toplevel 2>/dev/null || true)
+  [ -f "$REPO_ROOT/.claude/hooks/guard-protected-files.sh" ] || REPO_ROOT=""
+fi
 if [ -n "$REPO_ROOT" ] && [[ "$FILE_PATH" == "$REPO_ROOT"/* ]]; then
   FILE_PATH="${FILE_PATH#$REPO_ROOT/}"
 fi
@@ -37,6 +45,9 @@ warn() {
   echo "Reason: $reason" >&2
   echo "Ensure this change is intentional and reviewed by a code owner." >&2
   echo "" >&2
+  # FILE_PATH was cut from the JSON input without decoding, so it is already JSON-escaped.
+  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}\n' \
+    "Protected file: $FILE_PATH. $reason Keep the change minimal and intentional, and tell the user it needs code-owner review."
   exit 0
 }
 

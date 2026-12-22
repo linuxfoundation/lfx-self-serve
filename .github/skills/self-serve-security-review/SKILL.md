@@ -22,8 +22,9 @@ LFX One is the **authenticated front door** for every persona. It holds the
 user's OIDC session and brokers each authenticated business request to the
 microservice mesh **with that user's identity and bearer token**. It also
 exposes a deliberately **public surface** — the data-bearing `/meetings/` join
-pages and `/public/api`, plus `/docs`, health, and a few non-data utility
-routes — reachable without a user session, where handlers use M2M credentials
+pages and `/public/api`, plus vote, group, newsletter, project-calendar and
+event share-kit pages, public profiles (`/u/`), `/docs`, health, the Stripe
+webhook, and a few non-data utility routes — reachable without a user session, where handlers use M2M credentials
 for the upstream calls that need them (optional-auth routes may still carry a
 user token). `auth.middleware.ts` is the authoritative inventory for routes that
 reach the auth middleware (the OIDC login/logout/callback routes mount earlier
@@ -105,19 +106,21 @@ the concrete mechanism in the code each time.
   including in test fixtures, e2e configs, and workflow files. A committed
   secret is always a finding, even when the code path that reads it is dead.
 - **User token vs M2M token.** The single most important rule here, documented in
-  `.claude/rules/development-rules.md`. Endpoints must act with the authenticated
+  `.claude/rules/server-rules.md`. Endpoints must act with the authenticated
   user's bearer token; an M2M token is the *application's* identity and erases
   user identity, per-user authorization, and the audit trail. M2M is legitimate
-  when an upstream call genuinely needs application credentials and the user's
-  token/context is preserved and restored around it: on the public surface where
+  when an upstream call genuinely needs application credentials and the M2M token
+  is scoped to that one call through `ApiRequestOptions.bearerToken`, leaving
+  `req.bearerToken` untouched: on the public surface where
   there is no session, or as a scoped sub-call from an authenticated route —
   including an optional-auth handler that still carries a user token for its
   user-specific work. What matters is what the upstream call is authorized to do
-  and that the user token is preserved, not the mere absence of a session. Flag: an M2M token on a
+  and that the user token is never overwritten, not the mere absence of a session. Flag: an M2M token on a
   new or existing `/api` route to do normal work, M2M used to skip a per-user
   authorization check, an M2M call whose scope is wider than the one upstream
-  request that needs it, or a privileged call that never restores the user
-  context.
+  request that needs it, or any assignment to `req.bearerToken` to make a
+  privileged call — even one that restores it afterwards, because the swap races
+  other work on the same request and can be left behind by an exception.
 - **The route classification (selective auth).** `auth.middleware.ts` maps each
   route to `public` / `optional` / `required` (and whether a token is required).
   This mapping *is* the public-vs-protected boundary. Flag: a new route that
