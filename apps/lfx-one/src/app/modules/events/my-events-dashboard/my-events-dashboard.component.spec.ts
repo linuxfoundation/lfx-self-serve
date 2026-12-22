@@ -223,7 +223,7 @@ class EventsListStubComponent {
   public readonly nextEventName = signal('');
   public readonly eventsStatsLoading = signal(false);
   public readonly showFiltersBar = signal(false);
-  public readonly upcomingRegisteredOnly = signal(true);
+  public readonly upcomingRegisteredOnly = signal<boolean | null>(true);
 }
 
 @Component({ selector: 'lfx-recommended-events-card', template: '' })
@@ -286,7 +286,18 @@ describe('MyEventsDashboardComponent — layout follows your registrations (#770
     expect(find('my-events-registrations-hint')).toBeNull();
   });
 
-  it('claims nothing about registrations while the count is unknown', async () => {
+  it('hides the reorderable blocks until the registration count settles', async () => {
+    const { find, list, settle } = await renderPage();
+    list.upcomingRegisteredOnly.set(null);
+    await settle();
+    expect(find('my-events-sections')?.classList).toContain('invisible');
+
+    list.upcomingRegisteredOnly.set(true);
+    await settle();
+    expect(find('my-events-sections')?.classList).not.toContain('invisible');
+  });
+
+  it('claims nothing about registrations when the count is not known to be zero', async () => {
     const { find, registrationsFirst } = await renderPage();
 
     expect(registrationsFirst()).toBe(false);

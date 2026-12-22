@@ -111,6 +111,8 @@ export class MyEventsDashboardComponent {
   protected readonly isUpcomingTab = computed(() => this.activeTab() === 'upcoming');
 
   protected readonly hasNoUpcomingRegistrations = computed(() => this.eventsListRef()?.hasNoUpcomingRegistrations() ?? false);
+  /** True until the registration count settles, so the blocks are not shown in one order and then swapped. */
+  protected readonly isOrderPending = computed(() => this.isUpcomingTab() && (this.eventsListRef()?.upcomingRegisteredOnly() ?? null) === null);
   /** Depends on the registrations only, never on the tab, so switching tabs moves nothing. */
   protected readonly sections = computed(() => (this.registeredCount() > 0 ? MY_EVENTS_SECTIONS_REGISTERED_FIRST : MY_EVENTS_SECTIONS_RECOMMENDED_FIRST));
   protected readonly showUpcomingHeading = computed(() => this.isUpcomingTab() && this.registeredCount() > 0);
