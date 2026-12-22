@@ -7,19 +7,27 @@
   <div class="-mx-[20px] h-px bg-gray-200" aria-hidden="true"></div>
 }
 @if (!context.guestsRequested() && context.canViewGuests()) {
-  <lfx-ui-button
-    variant="tertiary-accent"
-    size="large"
-    icon="fa-light fa-users"
-    fullWidth
-    (click)="context.tab.set('guests')"
-    data-testid="meeting-details-guests-summary">
-    @if (context.meeting().registrant_count !== undefined) {
-      {{ context.meeting().registrant_count }} invited
-    } @else {
-      View guests
-    }
-  </lfx-ui-button>
+  @if (context.guestTotalLoading()) {
+    <!-- The button's height keeps the card from shifting. No aria-busy: it can hold back the announcement (#7451). -->
+    <div class="flex h-ui-medium items-center justify-center" role="status" data-testid="meeting-details-guests-summary-loading">
+      <span class="sr-only">Loading invited total</span>
+      <lfx-ui-skeleton width="40%" height="16px" />
+    </div>
+  } @else {
+    <lfx-ui-button
+      variant="tertiary-accent"
+      size="large"
+      icon="fa-light fa-users"
+      fullWidth
+      (click)="context.tab.set('guests')"
+      data-testid="meeting-details-guests-summary">
+      @if (context.meeting().registrant_count !== undefined) {
+        {{ context.meeting().registrant_count }} invited
+      } @else {
+        View guests
+      }
+    </lfx-ui-button>
+  }
 } @else if (!context.guestsRequested()) {
   <!-- Without guest-list access the total is information, not an action, as on the meeting page (#7197). -->
   <!-- The button's height keeps the card from shifting; neutral gray keeps it from reading as a link. -->
