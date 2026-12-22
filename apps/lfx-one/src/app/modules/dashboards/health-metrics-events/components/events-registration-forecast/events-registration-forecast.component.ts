@@ -88,7 +88,7 @@ export class EventsRegistrationForecastComponent {
   public readonly pickerChange = output<HealthMetricsEventsForecastPicker>();
   /**
    * Fires once the section settles, `true` when the foundation has no upcoming event; its height changes, moving
-   * every anchor below. A closed period gives no verdict, so its own note stands and the tab can go blank without it.
+   * every anchor below. A closed period gives no verdict: the tab hides the section then, and can still go blank without it.
    */
   public readonly settled = output<boolean | null>();
   /** Fires as a read starts, so the L2 shell knows this section's height is about to move again. */

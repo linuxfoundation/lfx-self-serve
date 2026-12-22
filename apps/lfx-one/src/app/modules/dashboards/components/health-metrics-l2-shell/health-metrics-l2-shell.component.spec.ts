@@ -685,6 +685,36 @@ describe('HealthMetricsL2ShellComponent', () => {
     expect(activeKey()).toBe('alpha');
   });
 
+  // A tab can hide its first or last section for a period (Events hides its forecast, its first section, in a past year).
+  it('starts on, and returns to, the first and last sections still on the page, never a hidden one', () => {
+    fixture.componentInstance.hiddenSections.set(['alpha']);
+    fixture.detectChanges();
+    expect(activeKey()).toBe('beta');
+
+    fixture.componentInstance.hiddenSections.set(['alpha', 'gamma']);
+    fixture.detectChanges();
+    endObserver().fire(fixture.nativeElement.querySelector('[data-testid="test-scroll-end-sentinel"]'), true);
+    fixture.detectChanges();
+    expect(activeKey()).toBe('beta');
+
+    fixture.componentInstance.hiddenSections.set(['alpha']);
+    fixture.detectChanges();
+    const start = startObserver();
+    start.fire(start.observed[0], true);
+    fixture.detectChanges();
+    expect(activeKey()).toBe('beta');
+  });
+
+  it('keeps the active section when another one is hidden', () => {
+    endObserver().fire(fixture.nativeElement.querySelector('[data-testid="test-scroll-end-sentinel"]'), true);
+    fixture.detectChanges();
+    expect(activeKey()).toBe('gamma');
+
+    fixture.componentInstance.hiddenSections.set(['alpha']);
+    fixture.detectChanges();
+    expect(activeKey()).toBe('gamma');
+  });
+
   // The page can still scroll here, on the footer alone; the sentinels are skipped all the same.
   it('skips the sentinels while the sections end above the fold', async () => {
     stubEndSentinelTop(window.innerHeight - 100);

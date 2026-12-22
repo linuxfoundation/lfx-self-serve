@@ -133,7 +133,15 @@ export class HealthMetricsL2ShellComponent implements OnInit {
   // Held until the sections exist, then again until every async section has settled: a deep link
   // re-scrolls once per read that lands, because each one moves the anchors below it.
   private readonly pendingSection = signal<string | null>(null);
-  protected readonly activeSection = linkedSignal(() => this.sections()[0]?.key ?? '');
+  protected readonly hiddenKeys = computed(() => new Set(this.hiddenSections()));
+  /** The first and last sections on the page, skipping hidden ones: where the nav starts, and where the sentinels land. */
+  private readonly firstVisibleKey = computed(() => this.sections().find((section) => !this.hiddenKeys().has(section.key))?.key ?? '');
+  private readonly lastVisibleKey = computed(() => [...this.sections()].reverse().find((section) => !this.hiddenKeys().has(section.key))?.key ?? '');
+  /** Starts on the first visible section; hiding the active one moves it there, and any other change keeps it. */
+  protected readonly activeSection = linkedSignal<{ first: string; hidden: ReadonlySet<string> }, string>({
+    source: () => ({ first: this.firstVisibleKey(), hidden: this.hiddenKeys() }),
+    computation: (source, previous) => (previous?.value && !source.hidden.has(previous.value) ? previous.value : source.first),
+  });
   /** The design pins the nav 24px below the header, 8px lower than a section's scroll margin. */
   protected readonly subNavTopPx = computed(() => this.chrome.stickyTopPx() + 8);
 
@@ -144,7 +152,6 @@ export class HealthMetricsL2ShellComponent implements OnInit {
     () => new Map<string, TemplateRef<unknown>>(this.controls().map((controls) => [controls.key(), controls.template]))
   );
   protected readonly provisionalBadge = HEALTH_METRICS_PROVISIONAL_BADGE;
-  protected readonly hiddenKeys = computed(() => new Set(this.hiddenSections()));
 
   /** Read key → whether its last settle found nothing for the period; `null` gives no verdict. Absent while reading. */
   private readonly readEmpty = signal<ReadonlyMap<string, boolean | null>>(new Map());
@@ -588,10 +595,10 @@ export class HealthMetricsL2ShellComponent implements OnInit {
     // band, so a sentinel at the column's top edge re-entering below the header lights it instead.
     const start = this.startSentinel()?.nativeElement;
     if (start) {
-      const firstKey = keys[0];
       const startObserver = new IntersectionObserver(
         ([entry]) => {
-          if (entry.isIntersecting) this.activeSection.set(firstKey);
+          // Read when it fires, so a section hidden since setup is skipped.
+          if (entry.isIntersecting) this.activeSection.set(this.firstVisibleKey());
         },
         { rootMargin: `-${Math.round(offsetPx)}px 0px 0px 0px`, threshold: 0 }
       );
@@ -602,12 +609,11 @@ export class HealthMetricsL2ShellComponent implements OnInit {
     const sentinel = this.endSentinel()?.nativeElement;
     if (!sentinel) return;
 
-    const lastKey = keys[keys.length - 1];
     const endObserver = new IntersectionObserver(
       // Reaching a sentinel that sits below a full screen of content means the user scrolled there —
       // it is only observed at all once it starts below the first screen.
       ([entry]) => {
-        if (entry.isIntersecting) this.activeSection.set(lastKey);
+        if (entry.isIntersecting) this.activeSection.set(this.lastVisibleKey());
       },
       { threshold: 0 }
     );

@@ -250,7 +250,7 @@ describe('EventsRegistrationForecastComponent', () => {
     expect(getEventsRegistrationForecast).toHaveBeenCalledTimes(1);
     expect(notes.at(-1)).toBe('');
     expect(lifecycle.at(-1)).toBe('settled');
-    // A closed period keeps its own note, so it gives the shell no verdict.
+    // The tab hides the section for a closed period, so it gives the shell no verdict.
     expect(verdicts.at(-1)).toBeNull();
   });
 
