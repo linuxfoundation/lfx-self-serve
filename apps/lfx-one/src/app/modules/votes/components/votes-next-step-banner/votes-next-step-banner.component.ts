@@ -234,9 +234,9 @@ export class VotesNextStepBannerComponent {
           return `${rows.length} ${this.votesWord(rows.length)} close within ${VOTE_DEADLINE_SOON_DAYS} days and ${VOTE_NEXT_STEP_COPY.CLOSING_SOON_MISSING_VOTERS}`;
         }
         case VOTE_NEXT_STEP_KIND.DRAFTS:
-          return step.count === 1 ? "1 draft hasn't been sent to voters" : `${step.count} drafts haven't been sent to voters`;
+          return step.count === 1 ? VOTE_NEXT_STEP_COPY.DRAFTS_HEADING_ONE : `${step.count} ${VOTE_NEXT_STEP_COPY.DRAFTS_HEADING_MANY_SUFFIX}`;
         case VOTE_NEXT_STEP_KIND.RESULTS_READY:
-          return `Results are ready for ${step.votes.length} ${this.votesWord(step.votes.length)}`;
+          return `${VOTE_NEXT_STEP_COPY.RESULTS_READY_HEADING_PREFIX} ${step.votes.length} ${this.votesWord(step.votes.length)}`;
         case VOTE_NEXT_STEP_KIND.ALL_QUIET:
           return VOTE_NEXT_STEP_COPY.ALL_QUIET_HEADING;
         default:

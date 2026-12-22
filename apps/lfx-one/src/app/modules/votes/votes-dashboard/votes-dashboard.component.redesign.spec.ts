@@ -909,8 +909,14 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
         call('onVoteClosed', vote('here', 5, early));
         call('onVoteClosed', vote('other-group', 5, { ...early, committee_name: 'Beta Group' }));
         call('onVoteClosed', vote('other-project', 5, { ...early, project_uid: 'project-b' }));
+        // A close response may omit the group, which is no proof the vote belongs to the selected one.
+        call('onVoteClosed', vote('no-group', 5, { ...early, committee_name: undefined }));
         await settle();
         expect(resultUids()).toEqual(['here', 'done']);
+
+        call('onRedesignFiltersChange', { groups: [] });
+        await settle();
+        expect(resultUids()).toEqual(['here', 'no-group', 'other-group', 'done']);
       });
     });
 

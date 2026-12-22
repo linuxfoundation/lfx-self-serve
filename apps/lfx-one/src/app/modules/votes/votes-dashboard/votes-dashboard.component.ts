@@ -1467,8 +1467,9 @@ export class VotesDashboardComponent {
         closedVoteUids: new Set(pending.closedVotes.keys()),
         unconfirmedClosedDeadlines: [...this.unconfirmedClosedDeadlines(), ...pending.closedDeadlinesSinceSummary],
         includeDrafts: this.writesProjectInScope(),
+        // Naming a vote needs a known Group match, unlike the deadline checks above, where an unknown Group still counts.
         closedHere: [...pending.closedVotes.values()]
-          .filter((vote) => this.isInSummaryScope(vote, scope))
+          .filter((vote) => this.isInSummaryScope(vote, scope) && matchesVoteGroupFilter(vote, scope.groups))
           .flatMap((vote) => toVoteRecentlyClosedSummary({ ...vote, status: PollStatus.ENDED }, nowMs) ?? []),
       });
       // Until an extend here settles, the summary's next close may be the extended vote's old deadline.
