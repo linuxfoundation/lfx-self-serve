@@ -29,6 +29,7 @@ import {
   VIRTUAL_REGISTRATION_COLUMN,
   WHOLE_NUMBER_PATTERN,
   YES_NO_OPTIONS,
+  getCountryByCode,
 } from '@lfx-one/shared/constants';
 import {
   EventRegistrantIdentity,
@@ -1004,20 +1005,35 @@ export class EventsService {
 
     const targetUrl = `${apiGwAudience.replace(/\/+$/, '')}/user-service/v1/users/${serverUserId}/visaletterrequests`;
 
+    // The body is client JSON, so a non-string or blank value counts as missing.
+    const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+    // user-service requires few of these; the rest are required here, as in myprofile, so the letter is complete.
+    const letterFields = {
+      firstName: text(applicantInfo.firstName),
+      lastName: text(applicantInfo.lastName),
+      nameAsPerPassport: text(applicantInfo.nameAsPerPassport),
+      passportNumber: text(applicantInfo.passportNumber),
+      birthCountry: text(applicantInfo.birthCountry),
+      phone: text(applicantInfo.phone),
+      jobTitle: text(applicantInfo.jobTitle),
+      addressLine1: text(applicantInfo.addressLine1),
+      city: text(applicantInfo.city),
+      state: text(applicantInfo.state),
+      zip: text(applicantInfo.zip),
+      addressCountry: text(applicantInfo.addressCountry),
+    };
+    const addressLine2 = text(applicantInfo.addressLine2);
+
     // Converted up front so an impossible date (e.g. 1990-02-31) fails here instead of reaching user-service as null.
     const birthDate = this.toUpstreamCalendarDate(req, 'birthDate', applicantInfo.birthDate);
-    const passportExpiryDate = this.toUpstreamCalendarDate(req, 'passportExpiryDate', applicantInfo.passportExpiryDate);
 
-    const missingFields: string[] = [];
+    const missingFields: string[] = Object.entries(letterFields)
+      .filter(([, value]) => !value)
+      .map(([field]) => field);
     if (!applicantInfo.attendeeType) missingFields.push('attendeeType');
     if (!applicantInfo.attendeeAccommodationPaidBy) missingFields.push('attendeeAccommodationPaidBy');
     if (!birthDate) missingFields.push('birthDate');
-    if (!applicantInfo.citizenshipCountry) missingFields.push('citizenshipCountry');
-    if (!applicantInfo.passportNumber) missingFields.push('passportNumber');
     if (!applicantInfo.organizationID) missingFields.push('organizationID');
-    if (!applicantInfo.embassyCity) missingFields.push('embassyCity');
-    // Optional, but a supplied value that doesn't convert is rejected rather than sent as null.
-    if (applicantInfo.passportExpiryDate && !passportExpiryDate) missingFields.push('passportExpiryDate');
     if (missingFields.length > 0) {
       throw new MicroserviceError(`Missing or invalid visa request fields: ${missingFields.join(', ')}`, 422, 'INVALID_REQUEST_FIELDS', {
         operation: 'submit_visa_request_application',
@@ -1039,22 +1055,27 @@ export class EventsService {
       onBehalfRequest: false, // We're not including this in the form so we just default it
       attendeeAccommodationPaidBy: applicantInfo.attendeeAccommodationPaidBy,
       attendeeType: applicantInfo.attendeeType,
-      birthCountry: applicantInfo.citizenshipCountry,
+      // user-service stores countries as submitted, so a code is sent as its full name.
+      birthCountry: getCountryByCode(letterFields.birthCountry),
       birthDate,
       email: applicantInfo.email,
       eventID: eventID,
-      firstName: applicantInfo.firstName,
-      lastName: applicantInfo.lastName,
-      nameAsPerPassport: `${applicantInfo.firstName} ${applicantInfo.lastName}`,
+      firstName: letterFields.firstName,
+      lastName: letterFields.lastName,
+      nameAsPerPassport: letterFields.nameAsPerPassport,
+      contactNumber: letterFields.phone,
+      jobTitle: letterFields.jobTitle,
       organizationID: applicantInfo.organizationID,
-      passportNumber: applicantInfo.passportNumber,
+      passportNumber: letterFields.passportNumber,
       requestingUserID: serverUserId,
       userID: serverUserId,
       username: applicantInfo.email,
-      City: applicantInfo.embassyCity,
-      ...(applicantInfo.company && { jobTitle: applicantInfo.company }),
-      ...(applicantInfo.mailingAddress && { addressLine01: applicantInfo.mailingAddress }),
-      ...(passportExpiryDate && { passportExpiryDate }),
+      addressLine01: letterFields.addressLine1,
+      ...(addressLine2 && { addressLine02: addressLine2 }),
+      City: letterFields.city,
+      State: letterFields.state,
+      PostalCode: letterFields.zip,
+      Country: getCountryByCode(letterFields.addressCountry),
     };
 
     logger.info(req, 'submit_visa_request_application', 'Calling API Gateway visa endpoint', {
