@@ -506,6 +506,55 @@ describe('MeetingDetailsContext', () => {
         expect(context.guestTotalLoading()).toBe(false);
       });
 
+      it('keeps the row total when the meeting detail carries another count', () => {
+        publicMeeting$ = FAILED;
+        const context = create(buildRow({ ...SHARED, registrant_count: 2 }), of({ ...SHARED, registrant_count: 5 }));
+
+        expect(context.meeting().registrant_count).toBe(2);
+      });
+
+      it('stays true when the meeting detail lands first with its own count, until the guest facts bring the total', () => {
+        const opening$ = new Subject<PublicMeetingResponse>();
+        publicMeeting$ = opening$;
+        const context = create(buildRow(SHARED), of({ ...SHARED, title: 'Renamed', registrant_count: 2 }));
+        expect(context.meeting().title).toBe('Renamed');
+        expect(context.meeting().registrant_count).toBeUndefined();
+        expect(context.guestTotalLoading()).toBe(true);
+
+        opening$.next(answer({ ...SHARED, registrant_count: 1, can_view_guests: true }));
+        expect(context.meeting().registrant_count).toBe(1);
+        expect(context.guestTotalLoading()).toBe(false);
+      });
+
+      it('leaves the total unknown when the meeting detail lands with its own count after the guest facts fail', () => {
+        const detail$ = new Subject<Meeting>();
+        publicMeeting$ = FAILED;
+        const context = create(buildRow(SHARED), detail$);
+        expect(context.guestTotalLoading()).toBe(false);
+
+        detail$.next({ ...SHARED, title: 'Renamed', registrant_count: 2 });
+        expect(context.meeting().title).toBe('Renamed');
+        expect(context.meeting().registrant_count).toBeUndefined();
+        expect(context.guestTotalLoading()).toBe(false);
+      });
+
+      it('stays true after a recent save whose opening read fails, until the added read brings a total', () => {
+        vi.useFakeTimers();
+        lastSave = { mode: 'edit', meetingUid: 'mtg-1' };
+        publicMeeting$ = FAILED;
+        const context = create(buildRow(SHARED));
+        publicMeeting.mockReturnValue(respondWith({ ...SHARED, registrant_count: 5, can_view_guests: true }));
+
+        vi.advanceTimersByTime(999);
+        expect(publicMeeting).toHaveBeenCalledTimes(1);
+        expect(context.guestTotalLoading()).toBe(true);
+
+        vi.advanceTimersByTime(1);
+        expect(publicMeeting).toHaveBeenCalledTimes(2);
+        expect(context.meeting().registrant_count).toBe(5);
+        expect(context.guestTotalLoading()).toBe(false);
+      });
+
       it.each([
         { name: 'the row carries the guest-list flag', signedIn: true, row: { can_view_guests: true } },
         { name: 'the visitor is signed out', signedIn: false, row: {} },
@@ -1128,7 +1177,8 @@ describe('MeetingDetailsContext', () => {
     expect(open).toHaveBeenCalledWith(listed);
 
     upcomingRows.set([]);
-    detail.mockReturnValue(of(MEETING));
+    // The detail's own guest count is dropped, so the reopened details show the guest facts' total only (#7451).
+    detail.mockReturnValue(of({ ...MEETING, registrant_count: 2 }));
     const later = { ...NEXT, occurrence_id: '2525850000', start_time: '2050-01-15T09:00:00.000Z' };
     context.showUpcoming(later);
     expect(detail).toHaveBeenLastCalledWith('mtg-1');

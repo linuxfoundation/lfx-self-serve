@@ -252,7 +252,10 @@ export class MeetingDetailsContext {
     // Without a session or full access the detail is denied, so the date's own page loads the series instead.
     const pageSeries = of({ id: seriesId, title: row.meeting.title } as Meeting);
     let live$ = listed.length ? of(listed[0].meeting) : pageSeries;
-    if (!listed.length && this.userService.authenticated() && this.source.fullAccess !== false) live$ = this.meetingService.getMeetingDetail(seriesId);
+    if (!listed.length && this.userService.authenticated() && this.source.fullAccess !== false) {
+      // Without the detail's own guest count, as in `initMeeting`; the reopened details read the total (#7451).
+      live$ = this.meetingService.getMeetingDetail(seriesId).pipe(map((detail): Meeting => ({ ...detail, registrant_count: undefined })));
+    }
     const shown = this.occurrence();
     this.upcomingLoad = live$.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (meeting) => {
@@ -310,8 +313,9 @@ export class MeetingDetailsContext {
       startWith(undefined),
       switchMap(() =>
         this.meetingService.getMeetingDetail(row.meeting.id, { skipCache: row.meeting.organizer === true }).pipe(
-          // The detail has no feed-only fields (the viewer's RSVP, registrations, counts), so they stay from the row.
-          map((detail): Meeting => ({ ...row.meeting, ...detail })),
+          // The detail has no feed-only fields (the viewer's RSVP, registrations), so they stay from the row. Its own guest count can
+          // differ from the guest facts' total, so only the row and those facts supply it (#7451).
+          map((detail): Meeting => ({ ...row.meeting, ...detail, registrant_count: row.meeting.registrant_count })),
           // Cleared on settle, not finalize: a retry cancelled by a newer one must not clear the newer one's spinner.
           tap(() => {
             this.loadErrorState.set(false);
