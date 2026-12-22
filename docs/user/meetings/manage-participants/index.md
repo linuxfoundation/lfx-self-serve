@@ -4,7 +4,7 @@ description: How to invite guests, add a group, message guests, resend invitatio
 audience: [all]
 product_area: Meetings
 tags: [meetings, participants, guests, invite, registrants, groups, resend invite, add myself, message guests, email guests]
-last_updated: 2026-12-20
+last_updated: 2026-12-22
 intercom_collection: Meetings
 ---
 
@@ -147,7 +147,7 @@ Select the **×** next to the guest to remove them from the list. On a phone, op
 
 The redesigned Meetings view is in preview and isn't available to everyone yet. If you see it, organizers of an upcoming meeting can email its guests and resend invitations to many guests at once. Neither option appears for past meetings or for a cancelled date.
 
-In this preview, the guest list loads when you first open **Guests** in the meeting's details, not when you open the meeting. Before then, the page shows the invited total when available; select that total or **View guests** in the side card to open the list. Invited guests who can't see the guest list still see the invited total in the side card, but can't select it to open the list. If you register for a meeting from its details, the total updates to include you within a moment. The RSVP breakdown and guest avatars load after you open it. For a meeting that doesn't collect RSVPs, the invited total stays in the side card after you open the list, instead of the RSVP breakdown. Switching back to **Agenda & Materials** and then **Guests** keeps the list and its filters for the same date.
+In this preview, the guest list loads when you first open **Guests** in the meeting's details, not when you open the meeting. Before then, the page shows the invited total when available; select that total or **View guests** in the side card to open the list. Invited guests who can't see the guest list still see the invited total in the side card, but can't select it to open the list. If you register for a meeting from its details, add or remove guests, or remove yourself, the total updates within a moment. The RSVP breakdown and guest avatars load after you open it. For a meeting that doesn't collect RSVPs, the invited total stays in the side card after you open the list, instead of the RSVP breakdown. Switching back to **Agenda & Materials** and then **Guests** keeps the list and its filters for the same date.
 
 Open them from:
 
