@@ -878,7 +878,7 @@ export interface VisaRequestApplicantInfo {
   /** Full name exactly as printed on the passport; the letter prints it as the delegate's name */
   nameAsPerPassport: string;
   passportNumber: string;
-  /** Full country name, not an ISO code: the letter prints it as stored */
+  /** Full country name, not an ISO code: user-service stores it as submitted */
   birthCountry: string;
   /** Maps to contactNumber in the user-service API */
   phone: string;

@@ -1,7 +1,15 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<form [formGroup]="form" class="flex flex-col gap-4" data-testid="visa-request-apply-form">
+<!-- data-dd-privacy="mask": passport, birth and address details; keep them out of Session Replay.
+     data-dd-action-name: RUM names clicks from element text regardless of the privacy level, so every click in the form gets this name.
+     The country panels render in <body>, outside the form, so they carry their own hidden class and option name. -->
+<form
+  [formGroup]="form"
+  class="flex flex-col gap-4"
+  data-dd-privacy="mask"
+  data-dd-action-name="Visa letter applicant form"
+  data-testid="visa-request-apply-form">
   <h3 class="text-base font-semibold text-gray-900" data-testid="visa-request-apply-form-title">Applicant Information</h3>
 
   <!-- First Name | Last Name -->
@@ -100,6 +108,8 @@
         placeholder="Select country"
         [filter]="true"
         styleClass="w-full"
+        panelStyleClass="dd-privacy-hidden"
+        optionActionName="Country of birth option"
         dataTest="visa-apply-birth-country" />
       @if (form.get('birthCountry')?.invalid && form.get('birthCountry')?.touched) {
         <span class="text-xs text-red-500" data-testid="visa-apply-birth-country-error">Country of birth is required</span>
@@ -255,6 +265,8 @@
         placeholder="Select country"
         [filter]="true"
         styleClass="w-full"
+        panelStyleClass="dd-privacy-hidden"
+        optionActionName="Mailing address country option"
         dataTest="visa-apply-address-country" />
       @if (form.get('addressCountry')?.invalid && form.get('addressCountry')?.touched) {
         <span class="text-xs text-red-500" data-testid="visa-apply-address-country-error">Country is required</span>

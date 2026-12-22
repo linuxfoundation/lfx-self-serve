@@ -52,7 +52,7 @@ export class VisaRequestApplyFormComponent {
     attendeeAccommodationPaidBy: ['' as AttendeeAccommodationPaidBy, Validators.required],
   });
 
-  /** Valued by name, not ISO code: the letter prints the submitted country as is */
+  /** Valued by name, not ISO code: user-service and the events team's ticket keep the country as submitted */
   public readonly countryOptions = COUNTRIES.map(({ label }) => ({ label, value: label }));
   public readonly attendeeTypeOptions = ATTENDEE_TYPE_OPTIONS;
   public readonly accommodationOptions = ACCOMMODATION_PAID_BY_OPTIONS;

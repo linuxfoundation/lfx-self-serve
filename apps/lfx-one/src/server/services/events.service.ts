@@ -1007,7 +1007,7 @@ export class EventsService {
 
     // The body is client JSON, so a non-string or blank value counts as missing.
     const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
-    // user-service requires few of these, but the letter prints them all.
+    // user-service requires few of these; the rest are required here, as in myprofile, so the letter is complete.
     const letterFields = {
       firstName: text(applicantInfo.firstName),
       lastName: text(applicantInfo.lastName),
@@ -1055,7 +1055,7 @@ export class EventsService {
       onBehalfRequest: false, // We're not including this in the form so we just default it
       attendeeAccommodationPaidBy: applicantInfo.attendeeAccommodationPaidBy,
       attendeeType: applicantInfo.attendeeType,
-      // The letter prints countries as stored, so a code is sent as its full name.
+      // user-service stores countries as submitted, so a code is sent as its full name.
       birthCountry: getCountryByCode(letterFields.birthCountry),
       birthDate,
       email: applicantInfo.email,

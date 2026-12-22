@@ -3,8 +3,12 @@
 
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { EventsService } from '@app/shared/services/events.service';
 import { UserService } from '@app/shared/services/user.service';
+import { SelectComponent } from '@components/select/select.component';
 import type { VisaRequestApplicantInfo } from '@lfx-one/shared/interfaces';
+import { MessageService } from 'primeng/api';
+import { DialogService } from 'primeng/dynamicdialog';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { VisaRequestApplyFormComponent } from './visa-request-apply-form.component';
@@ -68,5 +72,33 @@ describe('VisaRequestApplyFormComponent', () => {
     component.form.controls.jobTitle.setValue('Architect');
 
     expect(emitted).toMatchObject({ birthDate: '1990-05-10', jobTitle: 'Architect', birthCountry: 'India' });
+  });
+});
+
+describe('VisaRequestApplyFormComponent rendered', () => {
+  it('keeps the applicant details out of Session Replay and RUM action names', () => {
+    TestBed.configureTestingModule({
+      imports: [VisaRequestApplyFormComponent],
+      providers: [
+        { provide: UserService, useValue: { user: () => null } },
+        { provide: EventsService, useValue: {} },
+        { provide: DialogService, useValue: {} },
+        { provide: MessageService, useValue: {} },
+      ],
+    });
+    const fixture = TestBed.createComponent(VisaRequestApplyFormComponent);
+    fixture.detectChanges();
+
+    const form = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="visa-request-apply-form"]');
+    expect(form?.getAttribute('data-dd-privacy')).toBe('mask');
+    expect(form?.getAttribute('data-dd-action-name')).toBeTruthy();
+
+    // The panels render in <body>, outside the masked form.
+    for (const control of ['birthCountry', 'addressCountry']) {
+      const select = fixture.debugElement.query((el) => el.componentInstance instanceof SelectComponent && el.componentInstance.control() === control)
+        .componentInstance as SelectComponent;
+      expect(select.panelStyleClass(), control).toBe('dd-privacy-hidden');
+      expect(select.optionActionName(), control).toBeTruthy();
+    }
   });
 });
