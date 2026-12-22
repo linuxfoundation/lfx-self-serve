@@ -15,35 +15,22 @@ import { logger } from './logger.service';
 
 const SERVICE = 'project_cla_access_service';
 
+// The download routes check the role in middleware and again in the service; one ACS read serves both.
+const lfStaffByRequest = new WeakMap<Request, Promise<boolean>>();
+
 export class ProjectClaAccessService {
   public async getAccess(req: Request, projectUid: string, projectSfid: string): Promise<ProjectClaAccess> {
     const [permissions, isLfStaff] = await Promise.all([this.checkPermissions(req, projectSfid), this.isLfStaff(req)]);
     return { projectUid, permissions, isLfStaff };
   }
 
-  public async isLfStaff(req: Request): Promise<boolean> {
-    const operation = 'check_project_cla_lf_staff';
-    try {
-      if (isImpersonating(req) && !req.bearerToken) {
-        throw new Error('No target token while impersonating');
-      }
-      const payload = await gatewayFetch<UserServiceMePermissions>(
-        req,
-        `${getUserServiceBaseUrl(operation, SERVICE)}/me/permissions?role=${encodeURIComponent(ACS_LF_STAFF_ROLE)}`,
-        {
-          operation,
-          service: SERVICE,
-          errorMessage: 'Failed to read the lf-staff role',
-          errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
-          redactResponseBody: true,
-          bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
-        }
-      );
-      return Array.isArray(payload?.Permissions) && payload.Permissions.length > 0;
-    } catch (error: unknown) {
-      logger.warning(req, operation, 'lf-staff role read failed closed', { reason: (error as Error)?.message ?? 'unknown' });
-      return false;
+  public isLfStaff(req: Request): Promise<boolean> {
+    let pending = lfStaffByRequest.get(req);
+    if (!pending) {
+      pending = this.readLfStaff(req);
+      lfStaffByRequest.set(req, pending);
     }
+    return pending;
   }
 
   public async canConnectGitlabGroups(req: Request, projectSfid: string): Promise<boolean> {
@@ -59,6 +46,10 @@ export class ProjectClaAccessService {
   public async gerritInstancePermissions(req: Request, projectSfid: string): Promise<{ view: boolean; remove: boolean }> {
     const permissions = await this.checkPermissions(req, projectSfid);
     return { view: permissions.gerritsView === true, remove: permissions.gerritRemove === true };
+  }
+
+  public async canViewSignatures(req: Request, projectSfid: string): Promise<boolean> {
+    return (await this.checkPermissions(req, projectSfid)).projectSignaturesView === true;
   }
 
   public async hasGitlabPermission(
@@ -93,6 +84,31 @@ export class ProjectClaAccessService {
         clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
         transportFailure: error instanceof MicroserviceError ? error.transportFailure : undefined,
       });
+    }
+  }
+
+  private async readLfStaff(req: Request): Promise<boolean> {
+    const operation = 'check_project_cla_lf_staff';
+    try {
+      if (isImpersonating(req) && !req.bearerToken) {
+        throw new Error('No target token while impersonating');
+      }
+      const payload = await gatewayFetch<UserServiceMePermissions>(
+        req,
+        `${getUserServiceBaseUrl(operation, SERVICE)}/me/permissions?role=${encodeURIComponent(ACS_LF_STAFF_ROLE)}`,
+        {
+          operation,
+          service: SERVICE,
+          errorMessage: 'Failed to read the lf-staff role',
+          errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+          redactResponseBody: true,
+          bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
+        }
+      );
+      return Array.isArray(payload?.Permissions) && payload.Permissions.length > 0;
+    } catch (error: unknown) {
+      logger.warning(req, operation, 'lf-staff role read failed closed', { reason: (error as Error)?.message ?? 'unknown' });
+      return false;
     }
   }
 }

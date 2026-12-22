@@ -8,10 +8,12 @@ import { describe, expect, it } from 'vitest';
 // Without OTEL_EXPORTER_OTLP_ENDPOINT the module only logs that tracing is disabled, so importing it here is side-effect free.
 const {
   CVENT_CONTACT_SEARCH_UPSTREAM_PATH_PATTERN,
+  ICLA_SIGNATURE_SEARCH_UPSTREAM_PATH_PATTERN,
   MENTOR_CANDIDATES_UPSTREAM_PATH_PATTERN,
   MENTOR_INVITE_UPSTREAM_PATH,
   redactCredentialUrl,
   isUpstreamPeopleSearch,
+  isUpstreamIclaSignatureSearch,
 } = await import('../../otel.mjs');
 
 describe('otel.mjs invite-token redaction', () => {
@@ -135,6 +137,34 @@ describe('otel.mjs invite-token redaction', () => {
     expect(isUpstreamPeopleSearch(new URL('/query/resources?type=committee&name=example', base))).toBe(false);
     expect(isUpstreamPeopleSearch(new URL('/search?type=committee_member&name=Ada', base))).toBe(false);
     expect(readFileSync(new URL('../../otel.mjs', import.meta.url), 'utf8')).toMatch(/ignoreRequestHook:[\s\S]*?isUpstreamPeopleSearch\(url\)/);
+  });
+
+  describe('Project Lens ICLA search spans (#6713)', () => {
+    const GROUP = '00000000-0000-4000-8000-0000000000c1';
+
+    it('redacts the search term from the inbound span URL and keeps the next key', () => {
+      expect(redactCredentialUrl(`/api/projects/p1/easycla/cla-groups/${GROUP}/icla/signatures?searchTerm=a%40example.org&nextKey=k1`)).toBe(
+        `/api/projects/p1/easycla/cla-groups/${GROUP}/icla/signatures?searchTerm=redacted&nextKey=k1`
+      );
+      expect(redactCredentialUrl('/api/projects/p1/easycla/cla-groups?searchTerm=keep')).toBe('/api/projects/p1/easycla/cla-groups?searchTerm=keep');
+    });
+
+    it('suppresses the outgoing EasyCLA span only when it carries a search term', () => {
+      const base = 'https://api-gw.example.org/cla-service';
+      expect(isUpstreamIclaSignatureSearch(new URL(`${base}/v4/cla-group/${GROUP}/icla/signatures?signed=true&searchTerm=a%40example.org`))).toBe(true);
+      expect(isUpstreamIclaSignatureSearch(new URL(`${base}/v4/cla-group/${GROUP}/icla/signatures?signed=true&pageSize=25`))).toBe(false);
+      expect(isUpstreamIclaSignatureSearch(new URL(`${base}/v4/cla-group/${GROUP}/ccla/signatures?searchTerm=a`))).toBe(false);
+    });
+
+    it('matches the path ProjectClaService requests, inside ignoreRequestHook', () => {
+      const service = readFileSync(new URL('./services/project-cla.service.ts', import.meta.url), 'utf8');
+      const otel = readFileSync(new URL('../../otel.mjs', import.meta.url), 'utf8');
+
+      expect(service).toContain('`${this.claGroupUrl(claGroupId)}/icla/signatures?${params.toString()}`');
+      expect(service).toContain('`${claServiceBaseUrl(SERVICE)}/v4/cla-group/${encodeURIComponent(claGroupId)}`');
+      expect(ICLA_SIGNATURE_SEARCH_UPSTREAM_PATH_PATTERN.test(`/v4/cla-group/${GROUP}/icla/signatures`)).toBe(true);
+      expect(otel).toMatch(/ignoreRequestHook:[\s\S]*?isUpstreamIclaSignatureSearch\(url\)/);
+    });
   });
 
   it('suppresses outgoing spans for the upstream mentor-invite path the BFF calls', () => {

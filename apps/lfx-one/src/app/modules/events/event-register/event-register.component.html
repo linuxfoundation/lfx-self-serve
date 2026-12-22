@@ -2,7 +2,9 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <section
-  class="mx-auto flex max-w-xl flex-col gap-6 px-4 py-8 sm:px-6"
+  class="mx-auto flex flex-col gap-6 px-4 py-8 sm:px-6 [&_lfx-checkbox>div]:items-start [&_lfx-radio-button>div]:items-start [&_p-checkbox]:shrink-0 [&_p-radiobutton]:shrink-0"
+  [class.max-w-3xl]="showsForm()"
+  [class.max-w-xl]="!showsForm()"
   data-testid="event-register"
   data-dd-privacy="mask"
   data-dd-action-name="Event registration">
@@ -113,179 +115,251 @@
     }
     @default {
       @if (form(); as f) {
-        <h1 class="text-2xl font-semibold text-gray-900">Register</h1>
-
-        @if (ticketOptions().length > 1) {
-          <fieldset class="flex flex-col gap-2" data-testid="event-register-tickets">
-            <legend class="text-sm font-medium text-gray-900">Ticket</legend>
-            @for (option of ticketOptions(); track option.key) {
-              <lfx-radio-button
-                [form]="ticketGroup"
-                control="ticket"
-                name="ticket"
-                [value]="option.key"
-                [label]="option.label"
-                [inputId]="'ticket-' + $index" />
+        <!-- Exact [Npx] values match the Account & Settings cards: rem undershoots at the 14px root. -->
+        <!-- The card's title is an h2, so the page keeps its h1 for assistive tech. -->
+        <h1 class="sr-only">Register</h1>
+        <lfx-account-card heading="Register" subtitle="Complete your details to register for this event." testId="event-register-card">
+          <div class="flex min-w-0 flex-col gap-[24px]">
+            @if (ticketOptions().length > 0) {
+              <fieldset class="m-0 min-w-0 border-0 p-0" data-testid="event-register-tickets">
+                <legend class="mb-[12px] p-0"><h3 class="m-0 text-[14px] font-semibold leading-[20px] text-ui-neutral-900">Ticket</h3></legend>
+                <div class="flex flex-col gap-[12px]">
+                  @for (option of ticketOptions(); track option.key) {
+                    @let selected = option.key === selectedTicketId();
+                    <div
+                      class="flex min-w-0 flex-col rounded-lg border has-[input[type=radio]:focus-visible]:ring-2 has-[input[type=radio]:focus-visible]:ring-blue-500"
+                      [class.border-blue-600]="selected"
+                      [class.bg-blue-50]="selected"
+                      [class.border-gray-200]="!selected"
+                      [attr.data-selected]="selected"
+                      [attr.data-testid]="'event-register-ticket-card-' + $index">
+                      <!-- The label's ::after covers this row, so a click anywhere on it picks the ticket; the code box sits below it. -->
+                      <div class="relative flex min-h-[44px] items-start gap-3 p-[16px]">
+                        @if (ticketOptions().length > 1) {
+                          <lfx-radio-button [form]="ticketGroup" control="ticket" name="ticket" [value]="option.key" [inputId]="'ticket-' + $index" />
+                          <label
+                            class="flex min-w-0 flex-1 cursor-pointer flex-wrap justify-between gap-x-3 text-sm font-medium leading-5 text-gray-900 after:absolute after:inset-0"
+                            [for]="'ticket-' + $index">
+                            <span class="min-w-0 break-words">{{ option.ticket.name }}</span>
+                            <span class="text-gray-700">{{ option.price }}</span>
+                          </label>
+                        } @else {
+                          <p
+                            class="m-0 flex min-w-0 flex-1 flex-wrap justify-between gap-x-3 text-sm font-medium leading-5 text-gray-900"
+                            data-testid="event-register-ticket">
+                            <span class="min-w-0 break-words">{{ option.ticket.name }}</span>
+                            <span class="text-gray-700">{{ option.price }}</span>
+                          </p>
+                        }
+                      </div>
+                      @if (selected && showDiscount() && isPaidTicket()) {
+                        <div class="min-w-0 px-[16px] pb-[16px]">
+                          <lfx-event-register-discount-code [view]="discountView()" [submitting]="view() === 'submitting'" (applyRequested)="applyDiscount()" />
+                        </div>
+                      }
+                    </div>
+                  }
+                </div>
+              </fieldset>
             }
-          </fieldset>
-        } @else if (singleTicket(); as only) {
-          <p class="text-sm text-gray-700" data-testid="event-register-ticket">{{ only.label }}</p>
-        }
 
-        @if (showDiscount()) {
-          <lfx-event-register-discount-code [view]="discountView()" [submitting]="view() === 'submitting'" (applyRequested)="applyDiscount()" />
-        }
+            <!-- With a free ticket selected the box stays under the cards: a code can still be entered, or has something to say. -->
+            @if (showDiscount() && !isPaidTicket()) {
+              <lfx-event-register-discount-code [view]="discountView()" [submitting]="view() === 'submitting'" (applyRequested)="applyDiscount()" />
+            }
 
-        @if (needsPayment()) {
-          <!-- A code that leaves money owed has its own "Finish on Cvent" above. -->
-          @if (discountView().kind !== 'pay_on_cvent') {
-            <div class="flex flex-col gap-3" data-testid="event-register-paid">
-              <p class="text-sm text-gray-700">This ticket is paid. Payment is completed on the event's registration site.</p>
-              <!-- STRIPE_PAYMENT_STEP (#7025): paid checkout inside LFX lands here in a separate PR. No payment code in this component. -->
-              @if (paidHandoffUrl(); as url) {
-                <a
-                  [href]="url"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="inline-flex w-fit rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white"
-                  data-testid="event-register-paid-continue"
-                  >Continue to registration and payment</a
-                >
-              } @else {
-                <p class="text-sm text-red-700" role="alert" data-testid="event-register-paid-unavailable">
-                  The payment page is not available right now. Please try again later.
-                </p>
-              }
-            </div>
-          }
-        } @else {
-          <form class="flex flex-col gap-4" (submit)="$event.preventDefault(); submit()" novalidate>
-            <fieldset class="flex flex-col gap-3" data-testid="event-register-contact">
-              <legend class="text-sm font-medium text-gray-900">Your details</legend>
-              @for (field of contactFields; track field.key) {
-                <div class="flex flex-col gap-1">
-                  <label class="text-sm text-gray-700" [for]="'contact-' + field.key">{{ field.label }}{{ field.required ? ' *' : '' }}</label>
-                  <lfx-input-text
-                    [form]="contactGroup"
-                    [control]="field.key"
-                    [inputId]="'contact-' + field.key"
-                    [maxlength]="field.max"
-                    [required]="!!field.required"
-                    [invalid]="fieldErrors().has(field.key)"
-                    [describedBy]="fieldErrors().has(field.key) ? 'contact-error-' + field.key : null"
-                    [dataTest]="'event-register-contact-' + field.key" />
-                  @if (fieldErrors().has(field.key)) {
-                    <p class="text-xs text-red-700" [id]="'contact-error-' + field.key" role="alert">
-                      {{ fieldMessages()[field.key] }}
+            @if (needsPayment()) {
+              <!-- A code that leaves money owed has its own "Finish on Cvent" above. -->
+              @if (discountView().kind !== 'pay_on_cvent') {
+                <div class="flex flex-col gap-3" data-testid="event-register-paid">
+                  <p class="text-sm text-gray-700">This ticket is paid. Payment is completed on the event's registration site.</p>
+                  <!-- STRIPE_PAYMENT_STEP (#7025): paid checkout inside LFX lands here in a separate PR. No payment code in this component. -->
+                  @if (paidHandoffUrl(); as url) {
+                    <a
+                      [href]="url"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="inline-flex w-fit rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white"
+                      data-testid="event-register-paid-continue"
+                      >Continue to registration and payment</a
+                    >
+                  } @else {
+                    <p class="text-sm text-red-700" role="alert" data-testid="event-register-paid-unavailable">
+                      The payment page is not available right now. Please try again later.
                     </p>
                   }
                 </div>
               }
-            </fieldset>
-
-            @for (view of questionViews(); track view.trackId) {
-              <div class="flex flex-col gap-1" [attr.data-testid]="'event-register-question-' + view.question.id">
-                @switch (view.question.type) {
-                  @case ('OpenEndedTextOneLine') {
-                    <label class="text-sm text-gray-900" [class.text-red-700]="view.invalid" [for]="view.key">{{ view.label }}</label>
-                    <lfx-input-text
-                      [form]="answersGroup"
-                      [control]="view.key"
-                      [inputId]="view.key"
-                      [required]="view.question.required"
-                      [invalid]="view.invalid" />
-                  }
-                  @case ('OpenEndedTextCommentBox') {
-                    <label class="text-sm text-gray-900" [class.text-red-700]="view.invalid" [for]="view.key">{{ view.label }}</label>
-                    <lfx-textarea
-                      [form]="answersGroup"
-                      [control]="view.key"
-                      [inputId]="view.key"
-                      [required]="view.question.required"
-                      [invalid]="view.invalid" />
-                  }
-                  @default {
-                    <fieldset
-                      class="flex flex-col gap-1"
-                      [attr.aria-describedby]="view.invalid ? view.errorId : null"
-                      [attr.aria-required]="view.question.required">
-                      <legend class="text-sm text-gray-900" [class.text-red-700]="view.invalid">{{ view.label }}</legend>
-                      @for (choice of view.choices; track choice.text) {
-                        @if (view.question.type === 'SingleChoice') {
-                          <lfx-radio-button
-                            [form]="answersGroup"
-                            [control]="view.key"
-                            [name]="view.key"
-                            [value]="choice.text"
-                            [label]="choice.text"
-                            [inputId]="choice.key" />
-                        } @else {
-                          <lfx-checkbox [form]="answersGroup" [control]="choice.key" [label]="choice.text" [inputId]="choice.key" />
+            } @else {
+              <form class="flex flex-col gap-[24px]" (submit)="$event.preventDefault(); submit()" novalidate>
+                <fieldset class="m-0 min-w-0 border-0 p-0" data-testid="event-register-contact">
+                  <legend class="mb-[12px] p-0"><h3 class="m-0 text-[14px] font-semibold leading-[20px] text-ui-neutral-900">Your details</h3></legend>
+                  <div class="flex flex-col gap-[16px]">
+                    @for (group of contactGroups(); track group.id) {
+                      <div class="flex flex-col gap-[8px]">
+                        @if (group.heading) {
+                          <h4 class="m-0 text-[13px] font-medium leading-[18px] text-ui-neutral-500">{{ group.heading }}</h4>
                         }
+                        <div class="grid grid-cols-1 gap-[16px] md:grid-cols-2" [attr.data-testid]="'event-register-contact-group-' + group.id">
+                          @for (field of group.fields; track field.key) {
+                            <div class="flex min-w-0 flex-col gap-[8px]" [class.md:col-span-2]="field.wide">
+                              <label class="label-13 font-medium text-ui-neutral-900" [for]="'contact-' + field.key"
+                                >{{ field.label }}{{ field.required ? ' *' : '' }}</label
+                              >
+                              <lfx-input-text
+                                [form]="contactGroup"
+                                [control]="field.key"
+                                [inputId]="'contact-' + field.key"
+                                [maxlength]="field.max"
+                                [required]="!!field.required"
+                                [invalid]="field.invalid"
+                                [describedBy]="field.describedBy"
+                                [dataTest]="'event-register-contact-' + field.key" />
+                              @if (field.fromProfile) {
+                                <p
+                                  class="m-0 text-[12px] leading-[16px] text-ui-neutral-500"
+                                  [id]="'contact-profile-' + field.key"
+                                  [attr.data-testid]="'event-register-profile-hint-' + field.key">
+                                  From your LFX profile
+                                </p>
+                              }
+                              @if (field.invalid) {
+                                <p class="m-0 text-xs text-red-700" [id]="'contact-error-' + field.key" role="alert">{{ fieldMessages()[field.key] }}</p>
+                              }
+                            </div>
+                          }
+                        </div>
+                      </div>
+                    }
+                  </div>
+                </fieldset>
+
+                @if (questionViews().length > 0) {
+                  <section class="flex flex-col gap-[16px]" aria-labelledby="event-register-questions-heading" data-testid="event-register-questions">
+                    <h3 class="m-0 text-[14px] font-semibold leading-[20px] text-ui-neutral-900" id="event-register-questions-heading">Questions</h3>
+                    @for (view of questionViews(); track view.trackId) {
+                      <div class="flex min-w-0 flex-col gap-[8px]" [attr.data-testid]="'event-register-question-' + view.question.id">
+                        @switch (view.question.type) {
+                          @case ('OpenEndedTextOneLine') {
+                            <label class="label-13 font-medium" [class]="view.invalid ? 'text-red-700' : 'text-ui-neutral-900'" [for]="view.key">{{
+                              view.label
+                            }}</label>
+                            <lfx-input-text
+                              [form]="answersGroup"
+                              [control]="view.key"
+                              [inputId]="view.key"
+                              [required]="view.question.required"
+                              [invalid]="view.invalid" />
+                          }
+                          @case ('OpenEndedTextCommentBox') {
+                            <label class="label-13 font-medium" [class]="view.invalid ? 'text-red-700' : 'text-ui-neutral-900'" [for]="view.key">{{
+                              view.label
+                            }}</label>
+                            <lfx-textarea
+                              styleClass="w-full"
+                              [form]="answersGroup"
+                              [control]="view.key"
+                              [inputId]="view.key"
+                              [required]="view.question.required"
+                              [invalid]="view.invalid" />
+                          }
+                          @default {
+                            <fieldset
+                              class="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
+                              [attr.aria-describedby]="view.invalid ? view.errorId : null"
+                              [attr.aria-required]="view.question.required">
+                              <legend class="label-13 mb-[8px] p-0 font-medium" [class]="view.invalid ? 'text-red-700' : 'text-ui-neutral-900'">
+                                {{ view.label }}
+                              </legend>
+                              @for (choice of view.choices; track choice.text) {
+                                @if (view.question.type === 'SingleChoice') {
+                                  <lfx-radio-button
+                                    [form]="answersGroup"
+                                    [control]="view.key"
+                                    [name]="view.key"
+                                    [value]="choice.text"
+                                    [label]="choice.text"
+                                    [inputId]="choice.key" />
+                                } @else {
+                                  <lfx-checkbox
+                                    [form]="answersGroup"
+                                    [control]="choice.key"
+                                    [label]="choice.text"
+                                    [inputId]="choice.key"
+                                    labelClass="min-w-0 cursor-pointer break-words text-sm font-medium leading-5 text-gray-700" />
+                                }
+                              }
+                              @if (view.question.type === 'SingleChoice' && !view.question.required) {
+                                <button
+                                  type="button"
+                                  class="w-fit text-xs text-blue-600 hover:underline"
+                                  [disabled]="view.submitting"
+                                  (click)="clearChoice(view.index)"
+                                  [attr.data-testid]="'event-register-clear-' + view.question.id">
+                                  Clear selection
+                                </button>
+                              }
+                            </fieldset>
+                          }
+                        }
+                        @if (view.invalid) {
+                          <p class="text-xs text-red-700" [id]="view.errorId" role="alert">{{ view.errorText }}</p>
+                        }
+                        @if (view.link) {
+                          <a [href]="view.link" target="_blank" rel="noopener noreferrer" class="text-xs text-blue-600 hover:underline">Read more</a>
+                        }
+                      </div>
+                    }
+                  </section>
+                }
+
+                @if (consentView(); as consent) {
+                  <section class="flex flex-col gap-[16px]" aria-labelledby="event-register-consents-heading" data-testid="event-register-consents">
+                    <h3 class="m-0 text-[14px] font-semibold leading-[20px] text-ui-neutral-900" id="event-register-consents-heading">Consents</h3>
+                    <div class="flex flex-col gap-1" data-testid="event-register-consent">
+                      <div [class.text-red-700]="consent.invalid">
+                        <lfx-checkbox
+                          [form]="consentGroup"
+                          control="agree"
+                          inputId="event-register-consent-agree"
+                          [ariaDescribedBy]="consent.invalid ? 'event-register-consent-error' : undefined"
+                          label="I agree to this event's terms and policies. *"
+                          labelClass="min-w-0 cursor-pointer break-words text-sm font-medium leading-5 text-gray-700" />
+                      </div>
+                      @if (consent.invalid) {
+                        <p class="text-xs text-red-700" id="event-register-consent-error" role="alert">{{ consent.errorText }}</p>
                       }
-                      @if (view.question.type === 'SingleChoice' && !view.question.required) {
-                        <button
-                          type="button"
+                      @for (item of consent.links; track item.id) {
+                        <a
+                          [href]="item.link"
+                          target="_blank"
+                          rel="noopener noreferrer"
                           class="w-fit text-xs text-blue-600 hover:underline"
-                          [disabled]="view.submitting"
-                          (click)="clearChoice(view.index)"
-                          [attr.data-testid]="'event-register-clear-' + view.question.id">
-                          Clear selection
-                        </button>
+                          [attr.data-testid]="'event-register-consent-link-' + item.id"
+                          >{{ item.text }}</a
+                        >
                       }
-                    </fieldset>
-                  }
+                    </div>
+                  </section>
                 }
-                @if (view.invalid) {
-                  <p class="text-xs text-red-700" [id]="view.errorId" role="alert">{{ view.errorText }}</p>
-                }
-                @if (view.link) {
-                  <a [href]="view.link" target="_blank" rel="noopener noreferrer" class="text-xs text-blue-600 hover:underline">Read more</a>
-                }
-              </div>
-            }
 
-            @if (consentView(); as consent) {
-              <div class="flex flex-col gap-1" data-testid="event-register-consent">
-                <div [class.text-red-700]="consent.invalid">
-                  <lfx-checkbox
-                    [form]="consentGroup"
-                    control="agree"
-                    inputId="event-register-consent-agree"
-                    [ariaDescribedBy]="consent.invalid ? 'event-register-consent-error' : undefined"
-                    label="I agree to this event's terms and policies. *" />
-                </div>
-                @if (consent.invalid) {
-                  <p class="text-xs text-red-700" id="event-register-consent-error" role="alert">{{ consent.errorText }}</p>
+                @if (errorMessage()) {
+                  <p class="text-sm text-red-700" role="alert" data-testid="event-register-error">{{ errorMessage() }}</p>
                 }
-                @for (item of consent.links; track item.id) {
-                  <a
-                    [href]="item.link"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="w-fit text-xs text-blue-600 hover:underline"
-                    [attr.data-testid]="'event-register-consent-link-' + item.id"
-                    >{{ item.text }}</a
-                  >
+                @if (fallbackUrl(); as url) {
+                  <a [href]="url" target="_blank" rel="noopener noreferrer" class="text-sm text-blue-600 hover:underline">Register on the event site</a>
                 }
-              </div>
+                <button
+                  type="submit"
+                  class="w-fit rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+                  [disabled]="view() === 'submitting' || cooldown() || locked()"
+                  data-testid="event-register-submit">
+                  {{ view() === 'submitting' ? 'Registering…' : 'Register' }}
+                </button>
+              </form>
             }
-
-            @if (errorMessage()) {
-              <p class="text-sm text-red-700" role="alert" data-testid="event-register-error">{{ errorMessage() }}</p>
-            }
-            @if (fallbackUrl(); as url) {
-              <a [href]="url" target="_blank" rel="noopener noreferrer" class="text-sm text-blue-600 hover:underline">Register on the event site</a>
-            }
-            <button
-              type="submit"
-              class="w-fit rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-              [disabled]="view() === 'submitting' || cooldown() || locked()"
-              data-testid="event-register-submit">
-              {{ view() === 'submitting' ? 'Registering…' : 'Register' }}
-            </button>
-          </form>
-        }
+          </div>
+        </lfx-account-card>
       }
     }
   }

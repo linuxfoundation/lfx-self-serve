@@ -84,6 +84,15 @@ describe('ProjectClaAccessService', () => {
     expect((await service.getAccess(req, PROJECT_UID, PROJECT_SFID)).isLfStaff).toBe(false);
   });
 
+  it('reads the lf-staff role once per request', async () => {
+    answer({}, { Permissions: [{ Resource: 'lf' }] });
+
+    expect(await service.isLfStaff(req)).toBe(true);
+    expect(await service.isLfStaff(req)).toBe(true);
+
+    expect(gatewayFetch.mock.calls.filter(([, url]) => url === STAFF_ROLE_URL)).toHaveLength(1);
+  });
+
   it('treats a failed lf-staff read as not LF staff and still returns the permissions', async () => {
     answer({ [VIEW]: true }, new MicroserviceError('down', 503, 'X'));
 

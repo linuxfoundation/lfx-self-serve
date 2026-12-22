@@ -7,9 +7,12 @@ import {
   PROJECT_CLA_ERROR_MESSAGES,
   PROJECT_GERRIT_INSTANCE_COPY,
   PROJECT_GITLAB_GROUP_COPY,
+  PROJECT_ICLA_SIGNATURE_ERRORS,
+  PROJECT_ICLA_SIGNATURES_PAGE_SIZE,
   SALESFORCE_ID_PATTERN,
 } from '@lfx-one/shared/constants';
 import type {
+  ProjectClaDownloadLink,
   ProjectClaGroup,
   ProjectClaGroupDetail,
   ProjectClaGroupProject,
@@ -21,13 +24,18 @@ import type {
   ProjectGithubRepositoryOwnership,
   ProjectGitlabGroup,
   ProjectGitlabRepository,
+  ProjectIclaSignature,
+  ProjectIclaSignaturePage,
+  ProjectIclaSignatureQuery,
 } from '@lfx-one/shared/interfaces';
 import {
   githubOrgDisassociateBlock,
   githubRepoLockReason,
   gitlabGroupRejectionCopy,
   gitlabGroupUrl,
+  iclaInvalidationReasonText,
   isHttpsUrl,
+  isSameClaGroup,
   isSameGitlabGroupPath,
   toGitlabInstallUrl,
 } from '@lfx-one/shared/utils';
@@ -40,18 +48,24 @@ import type {
   EasyClaGroupProject,
   EasyClaGroupSummary,
   EasyClaGroupSummaryList,
+  EasyClaIclaSignature,
+  EasyClaIclaSignatureList,
   EasyClaProjectGithubOrganization,
   EasyClaProjectGithubOrganizationList,
   EasyClaProjectGithubRepository,
   EasyClaProjectGitlabOrganization,
   EasyClaProjectGitlabOrganizationList,
   EasyClaProjectGitlabRepository,
+  EasyClaSignatureRecord,
+  EasyClaSignedDocument,
   EasyClaTemplate,
+  EasyClaUrlObject,
 } from '../types/cla.types';
 import { PROJECT_CLA_RELAYED_REJECTION_STATUSES } from '../constants';
 import { MicroserviceError, ResourceNotFoundError } from '../errors';
 import { claServiceBaseUrl } from '../helpers/cla-service-url.helper';
 import { gatewayFetch } from '../helpers/gateway-fetch.helper';
+import { gatewayFetchBinary } from '../helpers/gateway-fetch-binary.helper';
 import { isImpersonating } from '../utils/auth-helper';
 import { producerMessageFrom } from './cla.service';
 import { logger } from './logger.service';
@@ -308,6 +322,43 @@ function isWellFormedGerritList(upstream: unknown): upstream is EasyClaGerritLis
     const repos = repoList['repos'];
     return repos === undefined || repos === null || (Array.isArray(repos) && repos.every(isRecord));
   });
+}
+
+export function toProjectIclaSignature(row: EasyClaIclaSignature): ProjectIclaSignature {
+  const invalidated = row.signatureApproved === false || !!row.invalidatedAt;
+  return {
+    signatureId: row.signature_id ?? '',
+    userId: row.user_id ?? '',
+    lfUsername: row.lf_username ?? '',
+    githubUsername: row.github_username ?? '',
+    gitlabUsername: row.gitlab_username ?? '',
+    name: row.user_name ?? '',
+    docusignName: row.userDocusignName ?? '',
+    email: row.user_email ?? '',
+    signedOn: row.signed_on || row.userDocusignDateSigned || '',
+    status: invalidated ? 'invalidated' : 'active',
+    invalidatedAt: invalidated ? row.invalidatedAt || null : null,
+    invalidatedBy: invalidated ? row.invalidatedBy || null : null,
+    invalidationReason: invalidated ? iclaInvalidationReasonText(row.invalidationNote, row.invalidationReason) : null,
+  };
+}
+
+function isWellFormedIclaSignatureList(upstream: unknown): upstream is EasyClaIclaSignatureList {
+  if (!isRecord(upstream)) return false;
+  const list = upstream['list'];
+  const lastKey = upstream['lastKeyScanned'];
+  return (list === undefined || list === null || (Array.isArray(list) && list.every(isRecord))) && (lastKey === undefined || typeof lastKey === 'string');
+}
+
+function httpsDownloadUrl(url: unknown, operation: string): ProjectClaDownloadLink {
+  if (typeof url !== 'string' || !isHttpsUrl(url)) {
+    throw new MicroserviceError('Failed to fetch the signed CLA download: malformed response from upstream', 502, PROJECT_CLA_ERROR_CODES.unavailable, {
+      operation,
+      service: SERVICE,
+      clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+    });
+  }
+  return { url };
 }
 
 export class ProjectClaService {
@@ -713,6 +764,134 @@ export class ProjectClaService {
     );
   }
 
+  public async listIclaSignatures(
+    req: Request,
+    projectSfid: string,
+    claGroupId: string,
+    query: ProjectIclaSignatureQuery
+  ): Promise<Pick<ProjectIclaSignaturePage, 'signatures' | 'nextKey'>> {
+    const operation = 'list_project_icla_signatures';
+    if (!(await this.projectClaAccessService.canViewSignatures(req, projectSfid))) {
+      throw acsForbidden(operation, 'Failed to fetch project ICLA signatures: ACS does not allow viewing project signatures');
+    }
+
+    // signed=true alone keeps invalidated ICLAs; with neither flag EasyCLA returns active ones only.
+    const params = new URLSearchParams({ signed: 'true', pageSize: String(PROJECT_ICLA_SIGNATURES_PAGE_SIZE) });
+    if (query.searchTerm) params.set('searchTerm', query.searchTerm);
+    if (query.nextKey) params.set('nextKey', query.nextKey);
+
+    let upstream: unknown;
+    try {
+      upstream = await gatewayFetch<unknown>(req, `${this.claGroupUrl(claGroupId)}/icla/signatures?${params.toString()}`, {
+        operation,
+        service: SERVICE,
+        errorMessage: 'Failed to fetch project ICLA signatures',
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+        bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
+        bypassCache: true,
+      });
+    } catch (error: unknown) {
+      throw toProjectClaError(error, operation);
+    }
+
+    if (!isWellFormedIclaSignatureList(upstream)) {
+      throw new MicroserviceError('Failed to fetch project ICLA signatures: malformed response from upstream', 502, PROJECT_CLA_ERROR_CODES.unavailable, {
+        operation,
+        service: SERVICE,
+        clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+      });
+    }
+
+    const signatures = (upstream.list ?? []).map(toProjectIclaSignature).filter((signature) => signature.signatureId !== '' && signature.userId !== '');
+    return { signatures, nextKey: upstream.lastKeyScanned || null };
+  }
+
+  public async invalidateIcla(req: Request, projectSfid: string, claGroupId: string, userId: string, reason: string): Promise<void> {
+    const operation = 'invalidate_project_icla';
+    if (!(await this.projectClaAccessService.canViewSignatures(req, projectSfid))) {
+      throw acsForbidden(operation, 'Failed to invalidate project ICLA: ACS does not allow viewing project signatures');
+    }
+
+    try {
+      await gatewayFetch<unknown>(req, `${this.claGroupUrl(claGroupId)}/user/${encodeURIComponent(userId)}/icla`, {
+        operation,
+        service: SERVICE,
+        method: 'PUT',
+        body: { note: reason },
+        errorMessage: 'Failed to invalidate project ICLA',
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+        acceptEmptyBody: true,
+      });
+    } catch (error: unknown) {
+      const mapped = toProjectClaError(error, operation);
+      // EasyCLA answers every refusal with a generic 400, including an ICLA that is already invalidated.
+      if (mapped instanceof MicroserviceError && mapped.code === PROJECT_CLA_ERROR_CODES.rejected) {
+        throw new MicroserviceError(mapped.message, mapped.statusCode, mapped.code, {
+          operation,
+          service: SERVICE,
+          clientMessage: PROJECT_ICLA_SIGNATURE_ERRORS.invalidateRejected,
+        });
+      }
+      throw mapped;
+    }
+  }
+
+  public async getIclaSignedDocument(req: Request, claGroupId: string, signatureId: string): Promise<ProjectClaDownloadLink> {
+    const operation = 'get_project_icla_signed_document';
+    await this.requireLfStaff(req, operation);
+    const signature = await this.fetchDownload<EasyClaSignatureRecord>(
+      req,
+      operation,
+      `${claServiceBaseUrl(SERVICE)}/v4/signatures/id/${encodeURIComponent(signatureId)}`
+    );
+    if (!isSameClaGroup(signature?.projectID, claGroupId)) {
+      throw new ResourceNotFoundError('ICLA signature in this CLA Group', signatureId, { operation, service: SERVICE, code: PROJECT_CLA_ERROR_CODES.notFound });
+    }
+    const upstream = await this.fetchDownload<EasyClaSignedDocument>(
+      req,
+      operation,
+      `${claServiceBaseUrl(SERVICE)}/v4/signatures/${encodeURIComponent(signatureId)}/signed-document`
+    );
+    return httpsDownloadUrl(upstream?.signed_cla_url, operation);
+  }
+
+  public async getIclaSignedPdfsZip(req: Request, claGroupId: string): Promise<ProjectClaDownloadLink> {
+    const operation = 'get_project_icla_signed_pdfs';
+    await this.requireLfStaff(req, operation);
+    const upstream = await this.fetchDownload<EasyClaUrlObject>(req, operation, `${this.signaturesProjectUrl(claGroupId)}/icla/pdfs`);
+    return httpsDownloadUrl(upstream?.url, operation);
+  }
+
+  public async getIclaSignaturesCsv(req: Request, claGroupId: string): Promise<Buffer> {
+    const operation = 'get_project_icla_signatures_csv';
+    await this.requireLfStaff(req, operation);
+    try {
+      return await gatewayFetchBinary(req, `${this.signaturesProjectUrl(claGroupId)}/icla/csv`, {
+        operation,
+        service: SERVICE,
+        errorMessage: 'Failed to export project ICLA signatures',
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+        bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
+        bypassCache: true,
+      });
+    } catch (error: unknown) {
+      throw toProjectClaError(error, operation);
+    }
+  }
+
+  public async requireLfStaff(req: Request, operation: string): Promise<void> {
+    if (!(await this.projectClaAccessService.isLfStaff(req))) {
+      throw new MicroserviceError(`${operation}: signed CLA downloads are limited to LF staff`, 403, PROJECT_CLA_ERROR_CODES.forbidden, {
+        operation,
+        service: SERVICE,
+        clientMessage: PROJECT_ICLA_SIGNATURE_ERRORS.staffOnly,
+      });
+    }
+  }
+
   private async findOwnedGitlabGroup(req: Request, projectSfid: string, groupId: number, operation: string): Promise<ProjectGitlabGroup> {
     const org = (await this.fetchGitlabOrganizations(req, projectSfid, operation)).find(
       (candidate) => candidate.project_sfid === projectSfid && candidate.organization_external_id === groupId
@@ -829,6 +1008,30 @@ export class ProjectClaService {
 
   private githubOrganizationsUrl(projectSfid: string): string {
     return `${this.githubProjectUrl(projectSfid)}/organizations`;
+  }
+
+  private async fetchDownload<T>(req: Request, operation: string, url: string): Promise<T | null> {
+    try {
+      return await gatewayFetch<T>(req, url, {
+        operation,
+        service: SERVICE,
+        errorMessage: 'Failed to fetch the signed CLA download',
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+        bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
+        bypassCache: true,
+      });
+    } catch (error: unknown) {
+      throw toProjectClaError(error, operation);
+    }
+  }
+
+  private claGroupUrl(claGroupId: string): string {
+    return `${claServiceBaseUrl(SERVICE)}/v4/cla-group/${encodeURIComponent(claGroupId)}`;
+  }
+
+  private signaturesProjectUrl(claGroupId: string): string {
+    return `${claServiceBaseUrl(SERVICE)}/v4/signatures/project/${encodeURIComponent(claGroupId)}`;
   }
 
   private async getTemplateName(req: Request, templateId: string): Promise<string> {

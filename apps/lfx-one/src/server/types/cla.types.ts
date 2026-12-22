@@ -852,3 +852,39 @@ export interface EasyClaGerrit {
 export interface EasyClaGerritList {
   list?: EasyClaGerrit[] | null;
 }
+
+export interface EasyClaIclaSignature {
+  signature_id?: string;
+  user_id?: string;
+  github_username?: string;
+  gitlab_username?: string;
+  lf_username?: string;
+  user_name?: string;
+  user_email?: string;
+  signed_on?: string;
+  userDocusignName?: string;
+  userDocusignDateSigned?: string;
+  signatureApproved?: boolean;
+  signatureSigned?: boolean;
+  invalidatedAt?: string;
+  invalidatedBy?: string;
+  invalidationReason?: string;
+  invalidationNote?: string;
+}
+
+export interface EasyClaIclaSignatureList {
+  lastKeyScanned?: string;
+  pageSize?: number;
+  resultCount?: number;
+  list?: EasyClaIclaSignature[] | null;
+}
+
+/** The fields the lens reads from EasyCLA `GET /v4/signatures/id/{signatureID}`; `projectID` is the CLA Group id. */
+export interface EasyClaSignatureRecord {
+  signatureID?: string;
+  projectID?: string;
+}
+
+export interface EasyClaUrlObject {
+  url?: string;
+}
