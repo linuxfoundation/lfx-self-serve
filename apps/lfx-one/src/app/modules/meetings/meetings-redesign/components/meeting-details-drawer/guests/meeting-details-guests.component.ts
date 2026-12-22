@@ -842,6 +842,7 @@ export class MeetingDetailsGuestsComponent {
             this.context.removedRegistrantUids.update((uids) => this.withUid(uids, uid, true));
             this.shareChanges();
             this.showSuccess(`${this.registrantLabel(registrant, 'The guest')} removed from the meeting`);
+            this.context.refreshGuestTotal();
             this.context.refreshList();
           } else {
             this.showError(response.failures[0]?.error?.message || 'Failed to remove guest');

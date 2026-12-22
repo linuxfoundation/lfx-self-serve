@@ -1182,6 +1182,9 @@ export const NOTES_ATTACHMENT_CATEGORY: AttachmentCategory = 'Notes';
 /** How often the meeting page re-reads the wall clock so time-gated UI (join window, ended) updates without a reload. */
 export const MEETING_CLOCK_TICK_MS = 5_000;
 
+/** How long after a composer save the meeting details read the invited total once more, since newly added guests index shortly after (#7452). */
+export const MEETING_RECENTLY_SAVED_WINDOW_MS = 15_000;
+
 /** Router navigation state that sends a `/meetings/:id` visit to the legacy page when the redesigned one can't serve it. */
 export const MEETING_PAGE_LEGACY_STATE = 'meetingPageLegacy';
 

@@ -117,6 +117,8 @@ export class MeetingDetailsOwnActionsComponent {
       .subscribe({
         next: (result) => {
           // The drawer stays open as the meeting page did; the service marks the meeting removed or refreshes the list.
+          // A partial removal can still have ended some registrations, so both outcomes read the invited total again (#7452).
+          this.context.refreshGuestTotal();
           if (result.remaining_registrant_ids.length > 0) {
             this.context.refreshList();
             this.showError('Removal incomplete', 'Some of your registrations could not be removed. You are still invited to this meeting. Please try again.');
