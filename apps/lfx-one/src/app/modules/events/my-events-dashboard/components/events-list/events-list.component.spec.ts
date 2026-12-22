@@ -101,6 +101,19 @@ describe('EventsListComponent upcoming list (#6536)', () => {
     expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="events-upcoming-table"]')).toBeNull();
   });
 
+  it('shows rows the list returns even though the count read zero', async () => {
+    const row = { id: 'evt-late', name: 'Late Registration 2027' } as MyEventsResponse['data'][number];
+    const { fixture, registeredStats } = await render({ upcomingResponse: { data: [row], total: 1, offset: 0, pageSize: 10 } });
+    registeredStats.next({ data: [], total: 0, offset: 0, pageSize: 1 });
+    registeredStats.complete();
+
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="events-upcoming-table"]')).not.toBeNull();
+    });
+    expect(fixture.componentInstance.hasNoUpcomingRegistrations()).toBe(false);
+  });
+
   it('never claims there are no registrations when the count read fails', async () => {
     const { fixture, upcomingCalls } = await render({ synchronousError: true, upcomingResponse: { data: [], total: 0, offset: 0, pageSize: 10 } });
     await fixture.whenStable();

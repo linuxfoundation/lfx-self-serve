@@ -57,8 +57,13 @@ export class EventsListComponent {
   public readonly registeredCount = computed(() => this.statsUpcomingRegistered()?.total ?? 0);
   public readonly attendedCount = computed(() => this.statsPast().total);
   public readonly nextEventName = computed(() => this.statsUpcomingRegistered()?.data[0]?.name ?? '');
-  /** True only once the count has loaded as zero; a loading or failed count never claims the user has none. */
-  public readonly hasNoUpcomingRegistrations = computed(() => !this.statsUpcomingRegisteredLoading() && this.statsUpcomingRegistered()?.total === 0);
+  /**
+   * True only once the count has loaded as zero; a loading or failed count never claims the user has none. The count is read once,
+   * so rows the list returns override it.
+   */
+  public readonly hasNoUpcomingRegistrations = computed(
+    () => !this.statsUpcomingRegisteredLoading() && this.statsUpcomingRegistered()?.total === 0 && this.upcomingEvents().data.length === 0
+  );
   public readonly tabCounts = computed(() => ({
     upcoming: this.registeredCount(),
     past: this.statsPast().total,
