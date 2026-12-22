@@ -1154,13 +1154,18 @@ describe('EventRegisterComponent', () => {
     });
 
     it("keeps a later code's reload in place when an earlier code's reload fails", async () => {
-      await openPaid({ code: 'x' });
+      const query: Record<string, string> = { code: 'x' };
+      await openPaid(query);
       const changed = { valid: false, reason: 'not_needed', route: 'native', price_before: usd(0), price_after: usd(0) } as const;
       await answer(changed);
       const earlier = http.expectOne(SETUP);
+      query['code'] = 'late'; // the router updates the snapshot before it publishes
       query$.next({ get: () => 'late' });
       await settle();
-      await answer(changed);
+      const second = http.expectOne(CHECK);
+      expect(second.request.body.discountCode).toBe('LATE');
+      second.flush(changed);
+      await settle();
       const later = http.expectOne(SETUP);
       earlier.flush({}, { status: 503, statusText: 'Service Unavailable' });
       await settle();
