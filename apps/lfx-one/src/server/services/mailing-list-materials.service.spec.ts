@@ -138,7 +138,7 @@ describe('MailingListMaterialsService', () => {
           email: { subject: 'Agenda', sender_name: 'The ED', sent_at: '2099-01-20T08:59:00Z', url: 'https://lists.example/g/acme+board/message/77' },
         },
       ]);
-      expect(fetchArtifactsMock).toHaveBeenCalledWith(req, ['group_id:42']);
+      expect(fetchArtifactsMock).toHaveBeenCalledWith(req, ['group_id:42'], { strict: true, pageSize: 1000 });
     });
 
     it('uses the next upcoming held occurrence when none is given, and a cancelled date does not end the window before it', async () => {
@@ -288,6 +288,12 @@ describe('MailingListMaterialsService', () => {
       fetchListsMock.mockRejectedValueOnce(new Error('query service down'));
       expect(await service.getForMeeting(req, 'meeting-1', OCC.feb)).toEqual(NONE);
       expect(fetchArtifactsMock).not.toHaveBeenCalled();
+    });
+
+    it('answers an empty list when the artifacts cannot all be read, rather than count a partial set', async () => {
+      fetchArtifactsMock.mockRejectedValue(new Error('page 2 failed'));
+
+      expect(await service.getForMeeting(req, 'meeting-1', OCC.feb)).toEqual(NONE);
     });
 
     it('dates something sent again by the send that matched, and links that email', async () => {

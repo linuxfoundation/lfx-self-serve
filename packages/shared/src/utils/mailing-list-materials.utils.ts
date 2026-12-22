@@ -50,8 +50,9 @@ export function isInMailingListMaterialsWindow(arrivalIso: string | undefined, w
  * The email that puts an artifact in a window, or null when none does.
  *
  * An artifact records the first time it was emailed (`created_at`) and the latest (`last_posted_at`), and counts for a
- * window holding either, so something sent again shows with the newer meeting without leaving the older one. An imported
- * artifact's `created_at` is the import date, so only `last_posted_at` counts, and without one its date is unknown.
+ * window holding either, so something sent again shows with the meeting it was first sent for and the one it was most
+ * recently sent for. Sends in between are not recorded on the artifact. An imported artifact's `created_at` is the
+ * import date, so only `last_posted_at` counts, and without one its date is unknown.
  */
 export function matchMailingListArtifact(
   artifact: Pick<GroupsIOArtifactQueryResult, 'created_at' | 'last_posted_at'>,

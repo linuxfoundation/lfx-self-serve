@@ -6,6 +6,7 @@ import {
   BOARD_MAILING_LIST_MATERIALS_FLAG,
   MAILING_LIST_MATERIALS_MAX,
   QUERY_SERVICE_FILTERS_OR_BATCH_SIZE,
+  QUERY_SERVICE_MAX_PAGE_SIZE,
 } from '@lfx-one/shared/constants';
 import type {
   GroupsIOArtifactQueryResult,
@@ -234,18 +235,34 @@ export class MailingListMaterialsService {
       if (!isUnsatisfiableFilterError(error)) {
         logger.warning(req, 'get_mailing_list_materials', 'Failed to read the board mailing lists, showing no mailing list materials', {
           committee_count: boardUids.length,
-          error: error instanceof Error ? error.message : 'Unknown error',
+          err: error,
         });
       }
       return new Map();
     }
   }
 
+  /**
+   * The live artifacts of the lists. All or nothing: the limit's choice and its count of what was left out are only true
+   * of a complete read, so a failed one gives none.
+   */
   private async listArtifacts(req: Request, groupIds: number[]): Promise<GroupsIOArtifactQueryResult[]> {
     const artifacts: GroupsIOArtifactQueryResult[] = [];
-    for (let i = 0; i < groupIds.length; i += QUERY_SERVICE_FILTERS_OR_BATCH_SIZE) {
-      const tags = groupIds.slice(i, i + QUERY_SERVICE_FILTERS_OR_BATCH_SIZE).map((id) => `group_id:${id}`);
-      artifacts.push(...(await this.documentService.fetchLiveGroupsIOArtifacts(req, tags)));
+    try {
+      for (let i = 0; i < groupIds.length; i += QUERY_SERVICE_FILTERS_OR_BATCH_SIZE) {
+        const tags = groupIds.slice(i, i + QUERY_SERVICE_FILTERS_OR_BATCH_SIZE).map((id) => `group_id:${id}`);
+        // The largest page keeps a list with a long history within the query service's page limit.
+        const batch = await this.documentService.fetchLiveGroupsIOArtifacts(req, tags, { strict: true, pageSize: QUERY_SERVICE_MAX_PAGE_SIZE });
+        for (const artifact of batch) {
+          artifacts.push(artifact);
+        }
+      }
+    } catch (error) {
+      logger.warning(req, 'get_mailing_list_materials', 'Failed to read the mailing list artifacts, showing no mailing list materials', {
+        mailing_list_count: groupIds.length,
+        err: error,
+      });
+      return [];
     }
     return artifacts;
   }
