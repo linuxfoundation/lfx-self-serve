@@ -89,13 +89,13 @@ yarn check:company-copy
 
 Then run the tests for the halves the branch touched. Skip a suite that already passed on this exact commit, and say so in the report:
 
-| Changed files                              | Run                                                                         |
-| ------------------------------------------ | --------------------------------------------------------------------------- |
-| `packages/shared/**`                       | `yarn workspace @lfx-one/shared test`, plus both below                      |
-| `apps/lfx-one/src/server/**`, `scripts/**` | `yarn workspace lfx-one-ui test:server`                                     |
-| `apps/lfx-one/src/app/**`                  | `NODE_OPTIONS=--max-old-space-size=8192 yarn workspace lfx-one-ui test:app` |
-| `apps/lfx-one/e2e/**`                      | `yarn workspace lfx-one-ui e2e:check-collection`, plus the changed specs    |
-| Docs or agent guidance only                | none                                                                        |
+| Changed files                                           | Run                                                                         |
+| ------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `packages/shared/**`                                    | `yarn workspace @lfx-one/shared test`, plus both below                      |
+| `apps/lfx-one/src/server/**`, `apps/lfx-one/scripts/**` | `yarn workspace lfx-one-ui test:server`                                     |
+| `apps/lfx-one/src/app/**`                               | `NODE_OPTIONS=--max-old-space-size=8192 yarn workspace lfx-one-ui test:app` |
+| `apps/lfx-one/e2e/**`                                   | `yarn workspace lfx-one-ui e2e:check-collection`, plus the changed specs    |
+| Docs or agent guidance only                             | none                                                                        |
 
 On a clean checkout, run `yarn workspace @lfx-one/shared build` and `yarn workspace lfx-one-ui docs:build` first; the app specs need both. Report a failure with its output. Never report a skipped suite as passed.
 

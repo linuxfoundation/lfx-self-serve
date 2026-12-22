@@ -65,7 +65,7 @@ For feature and bug-fix work, follow the `/self-serve-dev` skill (`.claude/skill
 
 ### Server and auth
 
-- Use the user's bearer token (`req.bearerToken`). M2M tokens are only for requests with no session, or a single privileged upstream call after the route has authorized the user. Never assign to `req.bearerToken`. Rules: `.claude/rules/server-rules.md`.
+- Use the user's bearer token (`req.bearerToken`). M2M tokens are only for requests with no session, or a single privileged upstream call after the route has authorized the user. Never overwrite `req.bearerToken` with an M2M token; pass it as a per-call override. Rules: `.claude/rules/server-rules.md`.
 - `apps/lfx-one/src/server/middleware/auth.middleware.ts` is the authoritative list of which routes are public, optional-auth or protected. Read it rather than assuming.
 - Check the upstream service's API contract before writing a proxy call. Never ship mock data or placeholder endpoints.
 

@@ -45,7 +45,7 @@ The app talks to the **shared dev environment**. Don't create, edit, delete, ema
 yarn workspace lfx-one-ui e2e e2e/<name>.spec.ts --project=chromium --reporter=list
 ```
 
-This signs in with `TEST_USERNAME` and `TEST_PASSWORD` from `apps/lfx-one/.env`, and starts the dev server if none is running. After adding or renaming a spec, run `yarn workspace lfx-one-ui e2e:check-collection`, which needs no browser or secrets.
+This starts the dev server if none is running, and signs in with `TEST_USERNAME` and `TEST_PASSWORD` from `apps/lfx-one/.env`. With neither set, specs that need a login are skipped and the run still exits green, so check the skipped count before calling it a pass. With only one set, the run fails. After adding or renaming a spec, run `yarn workspace lfx-one-ui e2e:check-collection`, which needs no browser or secrets.
 
 ## 4. SSR
 
