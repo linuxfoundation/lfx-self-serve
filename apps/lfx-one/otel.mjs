@@ -62,6 +62,22 @@ export function isUpstreamPeopleSearch(url) {
 // packages/shared/src/utils/credential-redaction.utils.ts.
 const REGISTER_PAGE_PATH_PATTERN = /^\/events\/[^/]+\/register\/?$/i;
 
+// `pathname` as the Angular router matches it: matrix parameters dropped, each segment percent-decoded. Mirrors routedPath in
+// packages/shared/src/utils/credential-redaction.utils.ts.
+function routedPath(pathname) {
+  return pathname
+    .split('/')
+    .map((segment) => {
+      const bare = segment.split(';')[0];
+      try {
+        return decodeURIComponent(bare);
+      } catch {
+        return bare;
+      }
+    })
+    .join('/');
+}
+
 /**
  * Redacts invite credentials and people-search terms from inbound span URLs,
  * including nested URLs. A URL nested more than {@link MAX_RETURN_TO_DEPTH} levels deep loses its query string.
@@ -81,7 +97,7 @@ function redactCredentialUrlAt(rawUrl, depth) {
       if (
         (isCredentialPath && key === 'token') ||
         (PEOPLE_SEARCH_PATH.test(path) && (key === 'name' || key === 'tags')) ||
-        (REGISTER_PAGE_PATH_PATTERN.test(url.pathname) && key.toLowerCase() === 'code')
+        (REGISTER_PAGE_PATH_PATTERN.test(routedPath(url.pathname)) && key.toLowerCase() === 'code')
       ) {
         redacted = true;
         return [key, 'redacted'];

@@ -83,6 +83,7 @@ describe('EventRegisterComponent', () => {
   /** The route's `:slug`, as the router publishes it; emitting a new value is a navigation that reuses the component. */
   let slug$: BehaviorSubject<{ get: (key: string) => string | null }>;
   const params = (slug: string) => ({ get: (key: string) => (key === 'slug' ? slug : null) });
+  let query$: BehaviorSubject<{ get: (key: string) => string | null }>;
 
   let fixture: ComponentFixture<EventRegisterComponent>;
 
@@ -96,7 +97,11 @@ describe('EventRegisterComponent', () => {
           provide: ActivatedRoute,
           useValue: {
             paramMap: slug$,
+            queryParamMap: (query$ = new BehaviorSubject<{ get: (key: string) => string | null }>({ get: (key: string) => query[key] ?? null })),
             snapshot: {
+              get paramMap() {
+                return slug$.value;
+              },
               queryParamMap: {
                 keys: Object.keys(query),
                 get: (key: string) => query[key] ?? null,
@@ -1035,6 +1040,46 @@ describe('EventRegisterComponent', () => {
       await settle();
       http.expectNone(CHECK);
       expect(element('event-register-discount-free')).not.toBeNull();
+    });
+
+    it('applies a new ?code= that arrives on the page already open', async () => {
+      const query: Record<string, string> = {};
+      await openPaid(query);
+      query['code'] = 'late'; // the router updates the snapshot before it publishes
+      query$.next({ get: () => 'late' });
+      await settle();
+      const request = http.expectOne(CHECK);
+      expect(request.request.body.discountCode).toBe('LATE');
+      request.flush(free);
+    });
+
+    it('reloads the form once when the check says the paid ticket is free now', async () => {
+      await openPaid({ code: 'x' });
+      const freed = { valid: false, reason: 'not_needed', route: 'native', price_before: usd(0), price_after: usd(0) };
+      await answer(freed);
+      http.expectOne(SETUP).flush({ kind: 'form', form: baseForm(), discountCodes: true });
+      await settle();
+      expect(element('event-register-submit')).not.toBeNull();
+      http.expectNone(CHECK);
+    });
+
+    it('leaves a submission alone when a form reload asked for by a check fails late', async () => {
+      const native = { ...paid('f', 0), registration: 'native' as const };
+      const page = await openPaid({}, [paid('a'), native] as never);
+      page.ticketGroup.controls['ticket'].setValue('rt:a');
+      await settle();
+      await typeCode('x');
+      await answer({ code: 'form_changed' }, { status: 409, statusText: 'Conflict' });
+      const reload = http.expectOne(SETUP);
+      page.ticketGroup.controls['ticket'].setValue('rt:f');
+      const submit = page.submit();
+      await settle();
+      const post = http.expectOne(SUBMIT);
+      reload.flush({}, { status: 503, statusText: 'Unavailable' });
+      await settle();
+      expect(page.view()).toBe('submitting');
+      post.flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' });
+      await submit;
     });
 
     it('says a free ticket needs no code, without checking', async () => {

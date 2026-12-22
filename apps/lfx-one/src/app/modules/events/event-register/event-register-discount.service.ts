@@ -81,7 +81,10 @@ export class EventRegisterDiscountService {
     this.appliedCode.set(code);
   }
 
-  /** Asks about the applied code for this ticket, unless there is already an answer. Returns `form_changed` when the page must reload the form. */
+  /**
+   * Asks about the applied code for this ticket, unless there is already an answer. Returns `form_changed` when the page must reload the form:
+   * the service says so, or it says a ticket the form still prices is free now.
+   */
   public async check(ticket: EventServiceFormTicket | null): Promise<'form_changed' | void> {
     const code = this.appliedCode();
     // The check is a POST with the person's own token and a per-person limit: never from the server render.
@@ -110,6 +113,9 @@ export class EventRegisterDiscountService {
       );
       if (epoch === this.epoch) {
         this.setOutcome(key, { result });
+        if (result.reason === 'not_needed') {
+          return 'form_changed';
+        }
       }
     } catch (error) {
       if (epoch === this.epoch) {

@@ -46,7 +46,7 @@ import {
   EventServiceRegistrationStatus,
 } from '@lfx-one/shared/interfaces';
 import { mergeRegistrationTracking, toSafeHttpsUrl } from '@lfx-one/shared/utils';
-import { distinctUntilChanged, firstValueFrom, map } from 'rxjs';
+import { distinctUntilChanged, filter, firstValueFrom, map, skip } from 'rxjs';
 
 import { DiscountCodeComponent } from './components/discount-code/discount-code.component';
 import { EventRegisterDiscountService } from './event-register-discount.service';
@@ -223,7 +223,6 @@ export class EventRegisterComponent {
         void this.checkDiscount();
       }
     });
-    const linkCode = this.takeLinkCode();
     // Re-read the slug from the route params so a reused component (`/events/a/register` -> `/events/b/register`) loads the new event.
     this.route.paramMap
       .pipe(
@@ -232,8 +231,24 @@ export class EventRegisterComponent {
         takeUntilDestroyed(destroyRef)
       )
       .subscribe((slug) => this.openEvent(slug));
-    // After the first `openEvent`, which starts the box empty; the form has not arrived yet, so the code is checked when it does.
-    this.discount.prefill(linkCode);
+    // A new `?code=` on the event already open. One that comes with another event is read by `openEvent`: the router publishes query
+    // parameters before path parameters, and the snapshot already names the new event.
+    this.route.queryParamMap
+      .pipe(
+        map((params) => params.get(EVENT_REGISTER_DISCOUNT_CODE_PARAM)),
+        distinctUntilChanged(),
+        skip(1),
+        filter((code) => !!code && this.route.snapshot.paramMap.get('slug') === this.slug()),
+        takeUntilDestroyed(destroyRef)
+      )
+      .subscribe(() => {
+        this.reloadedForDiscount = false;
+        this.discount.forget();
+        this.discount.prefill(this.takeLinkCode());
+        if (this.view() === 'form') {
+          void this.checkDiscount();
+        }
+      });
   }
 
   /** The service keys a ticket by the registration type AND admission item pair; an admission item alone is not unique. */
@@ -473,6 +488,8 @@ export class EventRegisterComponent {
     this.applyingCode.set(false);
     this.reloadedForDiscount = false;
     this.discount.reset(slug);
+    // The form has not arrived yet, so the code is checked when it does.
+    this.discount.prefill(this.takeLinkCode());
     this.setView('loading');
     void this.load(this.generation);
   }
@@ -804,7 +821,7 @@ export class EventRegisterComponent {
         this.applyState(state);
       }
     } catch (error) {
-      if (generation !== this.generation) {
+      if (generation !== this.generation || !stillWanted()) {
         return;
       }
       // Keep the filled form and the old revision: the person can submit again, which re-reads the form server-side.

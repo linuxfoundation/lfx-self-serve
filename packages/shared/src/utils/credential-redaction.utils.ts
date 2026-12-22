@@ -277,6 +277,21 @@ function redactSearchTextUrl(url: string, base: string, depth = 0): string {
 // The register page takes `?code=` to pre-fill a discount code (#6555). Scoped to that page: `/callback?code=` is the sign-in exchange.
 const REGISTER_PAGE_PATH_PATTERN = /^\/events\/[^/]+\/register\/?$/i;
 
+/** `pathname` as the Angular router matches it: matrix parameters dropped, each segment percent-decoded. */
+function routedPath(pathname: string): string {
+  return pathname
+    .split('/')
+    .map((segment) => {
+      const bare = segment.split(';')[0];
+      try {
+        return decodeURIComponent(bare);
+      } catch {
+        return bare;
+      }
+    })
+    .join('/');
+}
+
 /**
  * Returns `url` with the register page's discount `code` query param replaced by a marker, or unchanged otherwise. A nested URL (the login
  * redirect's `returnTo`, for one) is followed up to {@link CREDENTIAL_REDACTION_MAX_URL_DEPTH} levels and a deeper one loses its query.
@@ -288,7 +303,7 @@ export function redactDiscountCode(url: string, base?: string): string {
 function redactDiscountCodeAt(url: string, base: string | undefined, depth: number): string {
   try {
     const parsed = new URL(url, base);
-    const isRegisterPage = REGISTER_PAGE_PATH_PATTERN.test(parsed.pathname);
+    const isRegisterPage = REGISTER_PAGE_PATH_PATTERN.test(routedPath(parsed.pathname));
     const redacted = redactQueryValues(parsed, (key, value) => {
       if (isRegisterPage && key.toLowerCase() === EVENT_REGISTER_DISCOUNT_CODE_PARAM) {
         return CREDENTIAL_REDACTION_MARKER;
