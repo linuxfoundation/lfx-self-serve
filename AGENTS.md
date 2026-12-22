@@ -50,6 +50,8 @@ While working, run the narrowest test that covers the change, then the wider sui
 
 Path-scoped rules in `.claude/rules/` load when you open a matching file. If your tool does not load them, read the ones that match your change.
 
+For feature and bug-fix work, follow the `/self-serve-dev` skill (`.claude/skills/self-serve-dev/SKILL.md`): check the upstream API first, then build shared types, backend and frontend in that order.
+
 ### Code
 
 - Every source file needs the MIT license header (`./check-headers.sh`).
