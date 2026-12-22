@@ -312,11 +312,14 @@ export class VotesNextStepBannerComponent {
     return [strong(rows[0].name), plain(', '), strong(rows[1].name), plain(` and ${rows.length - 2} more`), missing];
   }
 
-  /** Never says results are ready while a named vote's are still held; outcomes are known for the named votes only. */
+  /**
+   * Says results are ready only when every vote's outcome is known to be final. Outcomes are requested for the named votes only and load after
+   * this state shows, so an outcome still loading, failed, unavailable or held, or a vote the banner does not name, reads as closed recently.
+   */
   private resultsHeading(votes: readonly VoteRecentlyClosedSummary[]): string {
     const count = `${votes.length} ${this.votesWord(votes.length)}`;
-    const held = votes.slice(0, VOTE_NEXT_STEP_NAMED_RESULTS).some((vote) => this.outcomes().get(vote.uid)?.state === VOTE_LIST_OUTCOME_STATE.HELD);
-    return held ? `${count} ${VOTE_NEXT_STEP_COPY.RESULTS_HELD_HEADING_SUFFIX}` : `${VOTE_NEXT_STEP_COPY.RESULTS_READY_HEADING_PREFIX} ${count}`;
+    const ready = votes.length <= VOTE_NEXT_STEP_NAMED_RESULTS && votes.every((vote) => this.outcomes().get(vote.uid)?.state === VOTE_LIST_OUTCOME_STATE.FINAL);
+    return ready ? `${VOTE_NEXT_STEP_COPY.RESULTS_READY_HEADING_PREFIX} ${count}` : `${count} ${VOTE_NEXT_STEP_COPY.RESULTS_CLOSED_HEADING_SUFFIX}`;
   }
 
   /** One vote: its outcome and when it closed. Several: the first two with their outcomes, and how many more. */

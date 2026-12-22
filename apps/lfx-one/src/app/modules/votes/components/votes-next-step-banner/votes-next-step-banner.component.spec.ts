@@ -249,16 +249,16 @@ describe('VotesNextStepBannerComponent (#6223)', () => {
       );
 
     it.each([
-      [FINAL, PASSED, 'Vote A passed · closed 1 day ago'],
-      [FINAL, DID_NOT_PASS, 'Vote A did not pass · closed 1 day ago'],
-      [FINAL, DECIDED, 'Vote A decided · closed 1 day ago'],
-      [FINAL, null, 'Vote A · closed 1 day ago'],
-      [UNAVAILABLE, null, 'Vote A · closed 1 day ago'],
-    ])('names one vote with a %s outcome tagged %s, and See results opens it', async (state, tag, detail) => {
+      [FINAL, PASSED, 'Results are ready for 1 vote', 'Vote A passed · closed 1 day ago'],
+      [FINAL, DID_NOT_PASS, 'Results are ready for 1 vote', 'Vote A did not pass · closed 1 day ago'],
+      [FINAL, DECIDED, 'Results are ready for 1 vote', 'Vote A decided · closed 1 day ago'],
+      [FINAL, null, 'Results are ready for 1 vote', 'Vote A · closed 1 day ago'],
+      [UNAVAILABLE, null, '1 vote closed recently', 'Vote A · closed 1 day ago'],
+    ])('names one vote with a %s outcome tagged %s, and See results opens it', async (state, tag, heading, detail) => {
       setOutcomes([state, tag]);
       await render(resultsReady(1));
 
-      expect(text('votes-next-step-heading')).toBe('Results are ready for 1 vote');
+      expect(text('votes-next-step-heading')).toBe(heading);
       expect(text('votes-next-step-detail')).toBe(detail);
       expect(el('votes-next-step-icon')).not.toBeNull();
       expect(text('votes-next-step-see-results')).toBe('See results');
@@ -267,13 +267,13 @@ describe('VotesNextStepBannerComponent (#6223)', () => {
     });
 
     it.each([
-      [2, 'Vote A passed and Vote B did not pass'],
-      [4, 'Vote A passed, Vote B did not pass and 2 more'],
-    ])('names the first two of %i votes, and See results opens the Closed tab', async (count, detail) => {
+      [2, 'Results are ready for 2 votes', 'Vote A passed and Vote B did not pass'],
+      [4, '4 votes closed recently', 'Vote A passed, Vote B did not pass and 2 more'],
+    ])('names the first two of %i votes, claims results only when all are named, and See results opens the Closed tab', async (count, heading, detail) => {
       setOutcomes([FINAL, PASSED], [FINAL, DID_NOT_PASS]);
       await render(resultsReady(count));
 
-      expect(text('votes-next-step-heading')).toBe(`Results are ready for ${count} votes`);
+      expect(text('votes-next-step-heading')).toBe(heading);
       expect(text('votes-next-step-detail')).toBe(detail);
       el('votes-next-step-see-results')?.click();
       expect(emitted.seeResults).toEqual([null]);
@@ -292,13 +292,20 @@ describe('VotesNextStepBannerComponent (#6223)', () => {
       expect(text('votes-next-step-see-results')).toBe('See results');
     });
 
-    it('names votes alone until their outcomes load', async () => {
+    it('names votes alone and does not call results ready until every outcome is final', async () => {
       await render(resultsReady(2));
+      expect(text('votes-next-step-heading')).toBe('2 votes closed recently');
       expect(text('votes-next-step-detail')).toBe('Vote A and Vote B');
 
       setOutcomes([FINAL, PASSED]);
       await fixture.whenStable();
+      expect(text('votes-next-step-heading')).toBe('2 votes closed recently');
       expect(text('votes-next-step-detail')).toBe('Vote A passed and Vote B');
+
+      setOutcomes([FINAL, PASSED], [FINAL, DID_NOT_PASS]);
+      await fixture.whenStable();
+      expect(text('votes-next-step-heading')).toBe('Results are ready for 2 votes');
+      expect(text('votes-next-step-detail')).toBe('Vote A passed and Vote B did not pass');
     });
   });
 

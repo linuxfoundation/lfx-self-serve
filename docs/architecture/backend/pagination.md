@@ -162,9 +162,10 @@ the Drafts tab, so a writer of a group only goes on to results. A vote opened in
 7-day window on its minute clock, and adds a vote closed on the page to the results before the index lists it, when it belongs
 to the summary's project and Group.
 While results show, the browser asks `GET /api/votes/outcomes` for the one or two named votes, once per summary read and set of
-named votes (a vote closed on the page can change that set without a new summary), and never again for a final outcome. While a
-named vote's results are held, the heading says the votes closed recently instead of that results are ready, and that vote reads
-"(results pending)"; an unavailable or failed outcome leaves the vote named without one.
+named votes (a vote closed on the page can change that set without a new summary), and never again for a final outcome. The heading
+says results are ready only when there are at most two votes and each has a final outcome; until then, and with more votes, it says
+they closed recently. A held vote reads "(results pending)"; an outcome that is loading, unavailable or failed leaves the vote
+named without one.
 
 The redesigned page requests the summary only for vote managers in scope (project writers or writers of a group in
 scope, the same rule as the Lowest turnout sort), with its Group selection sent as repeated `group` params; other
