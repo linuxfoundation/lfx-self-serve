@@ -437,8 +437,11 @@ export class EventRegisterComponent {
       this.reloadedForDiscount = true;
       if (await this.reloadFormKeepingAnswers(stillWanted)) {
         this.errorMessage.set('The event form changed. Please review your answers and submit again.');
-      } else {
+      } else if (generation === this.generation) {
         this.reloadedForDiscount = false; // the person moved on, or the read failed: it may be asked for again
+        if (this.view() === 'form' && !stillWanted()) {
+          void this.checkDiscount(); // the ticket picked meanwhile may have asked while this reload was in flight
+        }
       }
     }
   }

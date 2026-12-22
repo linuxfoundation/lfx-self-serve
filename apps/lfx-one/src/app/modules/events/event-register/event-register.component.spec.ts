@@ -1137,6 +1137,22 @@ describe('EventRegisterComponent', () => {
       expect(element('event-register-submit')).not.toBeNull();
     });
 
+    it('reloads for the ticket picked while an earlier reload was in flight', async () => {
+      const page = await openPaid({ code: 'x' }, [paid('a'), paid('b')]);
+      const changed = { valid: false, reason: 'not_needed', route: 'native', price_before: usd(0), price_after: usd(0) } as const;
+      await answer(changed);
+      const discarded = http.expectOne(SETUP);
+      page.ticketGroup.controls['ticket'].setValue('rt:b');
+      await settle();
+      await answer(changed);
+      discarded.flush({ kind: 'form', form: baseForm(), discountCodes: true });
+      await settle();
+      // The ticket now selected gets its reload, from its cached answer.
+      http.expectOne(SETUP).flush({ kind: 'form', form: baseForm(), discountCodes: true });
+      await settle();
+      expect(element('event-register-submit')).not.toBeNull();
+    });
+
     it('says a free ticket needs no code, without checking', async () => {
       const native = { ...paid('f', 0), registration: 'native' as const };
       await openPaid({ code: 'x' }, [native, paid('a')] as never);
