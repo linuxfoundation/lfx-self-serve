@@ -2391,7 +2391,8 @@ export class CommitteeService {
       formData.append('folder_uid', uploadData.folder_uid);
     }
 
-    // X-Sync=true blocks until the upstream indexer ACKs the publish, preventing stale list reads.
+    // X-Sync is sent, but the committee service publishes the index update without waiting for the indexer, so a list
+    // read straight after can still miss the new file.
     const result = await this.microserviceProxy.proxyRequest<CommitteeDocumentUpstreamResponse>(
       req,
       'LFX_V2_SERVICE',
@@ -2535,9 +2536,10 @@ export class CommitteeService {
   /**
    * Renames and/or moves a committee folder, link or uploaded file. The upstream update replaces every editable field, so
    * the record is read first, with its ETag, and what is not changing is carried over; the ETag makes the write fail with a
-   * conflict if the record changed in between. `X-Sync` makes the write wait for the indexer, which is what uploaded files
-   * are listed from, so a refresh straight after shows the change. A name another record holds, or a folder that is not
-   * the committee's, is refused upstream and passed on as it is.
+   * conflict if the record changed in between. `X-Sync` is sent, but the committee service publishes the index update
+   * without waiting for the indexer that uploaded files are listed from, so a list read straight after can still show the
+   * old name or folder. A name another record holds, or a folder that is not the committee's, is refused upstream and
+   * passed on as it is.
    * @param documentType 'folder', 'link' or 'file' — determines which upstream endpoint to call
    */
   public async updateCommitteeDocument(
