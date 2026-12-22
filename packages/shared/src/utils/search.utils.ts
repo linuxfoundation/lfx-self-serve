@@ -4,6 +4,7 @@
 import { PEOPLE_SEARCH_EMPTY_PREFIX, USER_SEARCH_CHARACTER_FOLDS } from '../constants/search.constants';
 import { UserSearchRelevance } from '../enums';
 import { UserSearchResult } from '../interfaces';
+import { stripDiacritics } from './string.utils';
 
 /** Minimal user shape needed to rank a search result. */
 type RankableUser = Pick<UserSearchResult, 'first_name' | 'last_name' | 'email' | 'username'>;
@@ -20,10 +21,7 @@ function normalize(value: string | null | undefined): string {
  * an accent.
  */
 function fold(value: string | null | undefined): string {
-  return normalize(value)
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .replace(/\P{ASCII}/gu, (character) => USER_SEARCH_CHARACTER_FOLDS[character] ?? character);
+  return stripDiacritics(normalize(value)).replace(/\P{ASCII}/gu, (character) => USER_SEARCH_CHARACTER_FOLDS[character] ?? character);
 }
 
 /**
