@@ -4,7 +4,7 @@ description: How to add, organize, and find files and links for a meeting in LFX
 audience: [all]
 product_area: Meetings
 tags: [meetings, materials, files, links, documents, attachments, agenda]
-last_updated: 2026-12-18
+last_updated: 2026-12-21
 intercom_collection: Meetings
 ---
 
@@ -82,7 +82,8 @@ On a recurring meeting, materials apply to **one occurrence** or to **all occurr
 
 When a meeting belongs to a governing board whose mailing list receives attachments, the meeting can also show a **From the mailing list** section, below its own materials. It lists the files and links that were emailed to the board's list, so you don't have to look for them in your inbox. This section is being rolled out gradually, so you may not see it yet.
 
-- **What appears.** A file or link shows on a meeting date if it arrived after the previous meeting started and up to the start of this one. For the first meeting of a series, it looks back 60 days. A cancelled date doesn't count as a meeting, so what arrived before it shows on the next date that is held.
+- **What appears.** A file or link shows on a meeting date if it arrived after the previous meeting started and up to the start of this one. For the first meeting of a series, it looks back 60 days. A cancelled date doesn't count as a meeting, so what arrived before it shows on the next date that is held. Something emailed again also shows with the meeting it was re-sent for. For files already on the list when they were first imported into LFX, only the most recent time they were sent counts.
+- **How many.** A meeting date shows at most 25, with files ahead of links and the most recent first in line. The section says when there are more; find the rest on the mailing list.
 - **What each row shows.** The file or link, the mailing list it came from, the date it was emailed, and the email's subject and sender. Select the subject to open the original message on Groups.io.
 - **Where you see it.** On a meeting's details drawer and on a past meeting's details page, for governing boards only.
 - **Who sees it.** Only people who can see the mailing list. Being invited to the meeting isn't enough: a guest who isn't on the list doesn't see these files, even though they see the meeting's own materials. The mailing list's own permissions decide, not the meeting's.
