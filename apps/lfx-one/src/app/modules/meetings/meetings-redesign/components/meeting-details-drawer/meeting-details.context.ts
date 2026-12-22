@@ -40,6 +40,7 @@ import {
   filter,
   fromEvent,
   interval,
+  ignoreElements,
   map,
   merge,
   Observable,
@@ -334,11 +335,13 @@ export class MeetingDetailsContext {
         )
       )
     );
+    const openingFacts$ = this.guestFacts(row.meeting).pipe(shareReplay({ bufferSize: 1, refCount: true }));
     // Guests invited in Edit meeting can index after these details open, so a recent save reads the total once more (#7452).
-    // A change made here reads it again itself, so it ends these reads.
-    const initialFacts$ = this.composer.savedRecently(row.meeting.id)
-      ? concat(this.guestFacts(row.meeting), timer(1000).pipe(switchMap(() => this.readGuestFacts(row.meeting.id)))).pipe(takeUntil(this.guestFactsRefresh$))
-      : this.guestFacts(row.meeting);
+    // A change made here reads it again itself, so it ends that read; the opening one still fills in what a failed re-read lacks.
+    const delayedFacts$ = concat(openingFacts$.pipe(ignoreElements()), timer(1000).pipe(switchMap(() => this.readGuestFacts(row.meeting.id)))).pipe(
+      takeUntil(this.guestFactsRefresh$)
+    );
+    const initialFacts$ = this.composer.savedRecently(row.meeting.id) ? merge(openingFacts$, delayedFacts$) : openingFacts$;
     // A later read that omits a fact keeps the earlier one.
     const overlay = (reads$: Observable<Partial<Meeting>>): Observable<Partial<Meeting>> =>
       reads$.pipe(

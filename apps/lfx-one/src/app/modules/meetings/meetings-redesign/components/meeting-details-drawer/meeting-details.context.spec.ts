@@ -422,6 +422,25 @@ describe('MeetingDetailsContext', () => {
       expect(context.meeting().roster_hosts).toEqual([HOST]);
     });
 
+    it('still takes a slow opening read after a recent save when the reads after a guest change fail', () => {
+      vi.useFakeTimers();
+      lastSave = { mode: 'edit', meetingUid: 'mtg-1' };
+      const opening$ = new Subject<PublicMeetingResponse>();
+      publicMeeting$ = opening$;
+      const context = create(buildRow(SHARED));
+      publicMeeting.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+
+      context.refreshGuestTotal();
+      vi.advanceTimersByTime(1000);
+      respondWith({ ...SHARED, registrant_count: 4, roster_hosts: [HOST], can_view_guests: true }).subscribe(opening$);
+      vi.advanceTimersByTime(5000);
+
+      expect(context.meeting().registrant_count).toBe(4);
+      expect(context.meeting().roster_hosts).toEqual([HOST]);
+      // The opening read and the change's two, with no delayed one.
+      expect(publicMeeting).toHaveBeenCalledTimes(3);
+    });
+
     it('keeps the earlier facts when a refreshed read returns fewer of them', () => {
       vi.useFakeTimers();
       publicMeeting$ = respondWith({ ...SHARED, registrant_count: 4, roster_hosts: [HOST], can_view_guests: true });
