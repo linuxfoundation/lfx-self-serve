@@ -117,13 +117,14 @@ export class MeetingDetailsOwnActionsComponent {
       .subscribe({
         next: (result) => {
           // The drawer stays open as the meeting page did; the service marks the meeting removed or refreshes the list.
-          // A partial removal can still have ended some registrations, so both outcomes read the invited total again (#7452).
-          this.context.refreshGuestTotal();
           if (result.remaining_registrant_ids.length > 0) {
-            this.context.refreshList();
+            // An opened guest list keeps its own count, so drop the ended registrations from it and reload it with the invited total (#7452).
+            this.context.removedRegistrantUids.update((uids) => new Set([...uids, ...result.removed_registrant_ids]));
+            this.context.refreshParticipants();
             this.showError('Removal incomplete', 'Some of your registrations could not be removed. You are still invited to this meeting. Please try again.');
             return;
           }
+          this.context.refreshGuestTotal();
           this.toast.show({ variant: 'dark', message: 'Removed from meeting' });
         },
         error: (error: unknown) => this.showError('Error', this.selfRemoval.describeFailure(error)),

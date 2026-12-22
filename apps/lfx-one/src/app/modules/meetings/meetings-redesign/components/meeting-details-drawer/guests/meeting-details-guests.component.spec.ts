@@ -271,6 +271,18 @@ describe('MeetingDetailsGuestsComponent', () => {
     expect(query('meeting-details-guests-search')?.querySelector('input')?.getAttribute('placeholder')).toBe('Search participants');
   });
 
+  it('drops a registration removed elsewhere in the details from the count on reload, even while the list still carries it', async () => {
+    await render();
+    expect(guestCount()).toBe(3);
+
+    removedUids.set(new Set(['r-3']));
+    participantsVersion.update((version) => version + 1);
+    await fixture.whenStable();
+
+    expect(names()).not.toContain('Cy Ng');
+    expect(guestCount()).toBe(2);
+  });
+
   it('reloads the participants in place when they change, keeping the rows and count until the new list lands', async () => {
     state.set('ended');
     await render();

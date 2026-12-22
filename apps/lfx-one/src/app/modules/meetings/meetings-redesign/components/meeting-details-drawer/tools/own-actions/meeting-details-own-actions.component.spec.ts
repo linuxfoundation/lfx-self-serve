@@ -29,8 +29,9 @@ describe('MeetingDetailsOwnActionsComponent', () => {
   let state: WritableSignal<MeetingDetailsState>;
   let meetingService: Record<string, ReturnType<typeof vi.fn>>;
   let toastShow: ReturnType<typeof vi.fn>;
-  let refreshList: ReturnType<typeof vi.fn>;
   let refreshGuestTotal: ReturnType<typeof vi.fn>;
+  let refreshParticipants: ReturnType<typeof vi.fn>;
+  let removedRegistrantUids: WritableSignal<ReadonlySet<string>>;
   let selfInvite: WritableSignal<readonly string[] | undefined>;
   const listedSelfRegistrantUids = signal<readonly string[]>([]);
 
@@ -67,8 +68,9 @@ describe('MeetingDetailsOwnActionsComponent', () => {
       rememberRemovedRegistrants: vi.fn(),
     };
     toastShow = vi.fn();
-    refreshList = vi.fn();
     refreshGuestTotal = vi.fn();
+    refreshParticipants = vi.fn();
+    removedRegistrantUids = signal<ReadonlySet<string>>(new Set());
     const row = computed(() => ({ key: meeting().id, meeting: meeting(), title: meeting().title, occurrenceId: 'occ-1' }) as MeetingHomeRow);
     const context = {
       row,
@@ -78,8 +80,9 @@ describe('MeetingDetailsOwnActionsComponent', () => {
       organizer: computed(() => meeting().organizer === true),
       invited: computed(() => !!meeting().invited),
       listedSelfRegistrantUids,
-      refreshList,
       refreshGuestTotal,
+      refreshParticipants,
+      removedRegistrantUids,
     };
 
     TestBed.configureTestingModule({
@@ -189,6 +192,7 @@ describe('MeetingDetailsOwnActionsComponent', () => {
     expect(meetingService['markRegistrationRemoved']).toHaveBeenCalledWith('synthetic-meeting', ['reg-me']);
     expect(toastShow).toHaveBeenCalledWith(expect.objectContaining({ message: 'Removed from meeting' }));
     expect(refreshGuestTotal).toHaveBeenCalledTimes(1);
+    expect(refreshParticipants).not.toHaveBeenCalled();
   });
 
   it('leaves the invited total alone when the removal fails', async () => {
@@ -198,15 +202,17 @@ describe('MeetingDetailsOwnActionsComponent', () => {
 
     expect(toastShow).toHaveBeenCalledWith(expect.objectContaining({ variant: 'error' }));
     expect(refreshGuestTotal).not.toHaveBeenCalled();
+    expect(refreshParticipants).not.toHaveBeenCalled();
   });
 
-  it('says so when some registrations survive the removal', async () => {
-    meetingService['removeMyMeetingRegistration'].mockReturnValue(of({ removed_registrant_ids: [], remaining_registrant_ids: ['reg-me'] }));
+  it('says so when some registrations survive the removal, and drops the ended ones from an opened guest list', async () => {
+    removedRegistrantUids.set(new Set(['reg-guest']));
+    meetingService['removeMyMeetingRegistration'].mockReturnValue(of({ removed_registrant_ids: ['reg-old'], remaining_registrant_ids: ['reg-me'] }));
     await render();
     await removeConfirmed();
 
-    expect(refreshList).toHaveBeenCalled();
-    expect(refreshGuestTotal).toHaveBeenCalledTimes(1);
+    expect([...removedRegistrantUids()]).toEqual(['reg-guest', 'reg-old']);
+    expect(refreshParticipants).toHaveBeenCalledTimes(1);
     expect(toastShow).toHaveBeenCalledWith(
       expect.objectContaining({
         variant: 'error',
