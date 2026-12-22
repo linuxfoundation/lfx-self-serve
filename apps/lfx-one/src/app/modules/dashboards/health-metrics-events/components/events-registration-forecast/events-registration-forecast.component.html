@@ -42,7 +42,7 @@
     <lfx-table
       styleClass="hm-table"
       [rowHover]="false"
-      [value]="pageRows()"
+      [value]="rowViews()"
       [paginator]="false"
       [tableStyle]="{ 'min-width': '520px' }"
       data-testid="events-registration-forecast-table">
@@ -92,6 +92,5 @@
         </tr>
       </ng-template>
     </lfx-table>
-    <lfx-ui-pagination [total]="rowViews().length" [pageSize]="pageSize" [(page)]="page" />
   }
 </div>

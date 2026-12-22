@@ -168,7 +168,7 @@ export const HEALTH_METRICS_EVENTS_FORECAST_WITHHELD_GOAL_RATIO = 10;
 /** Words in an event's city or location that dbt reads as a virtual event; such a city names no place. */
 export const HEALTH_METRICS_EVENTS_VIRTUAL_PLACE_TERMS: readonly string[] = ['online', 'virtual'];
 
-/** Rows per page of the forecast's upcoming events, past events and revenue by event. */
+/** Rows per page of the Events tab's past events and revenue by event. */
 export const HEALTH_METRICS_EVENTS_TABLE_PAGE_SIZE = 10;
 
 /** The at-a-glance tooltip on Participating companies. */
