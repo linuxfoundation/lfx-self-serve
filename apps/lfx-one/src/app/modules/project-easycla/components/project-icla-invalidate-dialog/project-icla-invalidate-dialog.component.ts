@@ -1,13 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup } from '@angular/forms';
 import { PROJECT_ICLA_INVALIDATE_DIALOG_COPY, PROJECT_ICLA_INVALIDATION_REASON_MAX_LENGTH, PROJECT_ICLA_SIGNATURES_COPY } from '@lfx-one/shared/constants';
 import type { ProjectIclaInvalidateDialogData, ProjectIclaInvalidateDialogResult } from '@lfx-one/shared/interfaces';
-import { iclaInvalidationReasonFrom } from '@lfx-one/shared/utils';
+import { formatClaSignedOn, iclaInvalidationReasonFrom } from '@lfx-one/shared/utils';
 import { ButtonComponent } from '@components/button/button.component';
 import { TextareaComponent } from '@components/textarea/textarea.component';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
@@ -18,7 +17,7 @@ import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
  */
 @Component({
   selector: 'lfx-project-icla-invalidate-dialog',
-  imports: [ButtonComponent, DatePipe, TextareaComponent],
+  imports: [ButtonComponent, TextareaComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './project-icla-invalidate-dialog.component.html',
 })
@@ -27,6 +26,8 @@ export class ProjectIclaInvalidateDialogComponent {
 
   private readonly dialogRef = inject(DynamicDialogRef);
   protected readonly signature = inject<DynamicDialogConfig<ProjectIclaInvalidateDialogData>>(DynamicDialogConfig).data?.signature ?? null;
+
+  protected readonly signedOnLabel = this.signature ? formatClaSignedOn(this.signature.signedOn) : '—';
 
   protected readonly copy = PROJECT_ICLA_INVALIDATE_DIALOG_COPY;
   protected readonly columns = PROJECT_ICLA_SIGNATURES_COPY;

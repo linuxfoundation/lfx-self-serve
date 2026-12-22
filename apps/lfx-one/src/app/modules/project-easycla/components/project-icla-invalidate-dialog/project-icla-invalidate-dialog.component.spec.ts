@@ -142,6 +142,14 @@ describe('ProjectIclaInvalidateDialogComponent (#6713)', () => {
     expect(element.querySelector('[data-testid="project-icla-invalidate-dialog-count"]')?.textContent?.trim()).toBe('15/500');
   });
 
+  it('shows a date-only signed date on its calendar day', () => {
+    TestBed.configureTestingModule({ providers: providers({ ...SIGNATURE, signedOn: '2026-03-02' }) });
+    const fixture = TestBed.createComponent(ProjectIclaInvalidateDialogComponent);
+    fixture.detectChanges();
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="project-icla-invalidate-dialog-record"]')?.textContent).toContain('Mar 2, 2026');
+  });
+
   it('keeps the dialog out of Session Replay', () => {
     TestBed.configureTestingModule({ providers: providers(SIGNATURE) });
     const fixture = TestBed.createComponent(ProjectIclaInvalidateDialogComponent);

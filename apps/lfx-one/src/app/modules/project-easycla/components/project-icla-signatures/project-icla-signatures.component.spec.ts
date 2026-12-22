@@ -121,8 +121,8 @@ describe('ProjectIclaSignaturesComponent (#6713)', () => {
     invalidations.set([]);
     inFlight.set(new Set());
     // Stands in for the service's record of confirmed invalidations, which outlives the component.
-    invalidateIcla = vi.fn((_projectUid: string, _claGroupId: string, userId: string, reason: string) =>
-      of(undefined).pipe(tap(() => invalidations.update((list) => [...list, { userId, reason, invalidatedAt: '2026-05-01T00:00:00Z' }])))
+    invalidateIcla = vi.fn((_projectUid: string, _claGroupId: string, { signatureId }: Pick<ProjectIclaSignature, 'signatureId'>, reason: string) =>
+      of(undefined).pipe(tap(() => invalidations.update((list) => [...list, { signatureId, reason, invalidatedAt: '2026-05-01T00:00:00Z' }])))
     );
     getIclaSignedPdfs = vi.fn(() => of({ url: 'https://files.example.org/icla.zip' }));
     dialogClose = new Subject();
@@ -143,7 +143,7 @@ describe('ProjectIclaSignaturesComponent (#6713)', () => {
             iclaCsvUrl: () => '/csv',
             iclaInvalidationsInFlight: () => inFlight(),
             withIclaInvalidations: (_claGroupId: string, rows: ProjectIclaSignature[]) =>
-              invalidations().reduce((list, { userId, reason, invalidatedAt }) => withIclaInvalidated(list, userId, reason, invalidatedAt), rows),
+              invalidations().reduce((list, { signatureId, reason, invalidatedAt }) => withIclaInvalidated(list, signatureId, reason, invalidatedAt), rows),
           },
         },
         { provide: UserService, useValue: { impersonating } },
@@ -283,7 +283,7 @@ describe('ProjectIclaSignaturesComponent (#6713)', () => {
     });
 
     it('keeps a confirmed invalidation over a list that was loaded before it, or after the tab is reopened', () => {
-      invalidations.set([{ userId: 'user-a', reason: 'Covered by the company CCLA', invalidatedAt: '2026-05-01T00:00:00Z' }]);
+      invalidations.set([{ signatureId: 'sig-a', reason: 'Covered by the company CCLA', invalidatedAt: '2026-05-01T00:00:00Z' }]);
 
       expect(create().statusOf('sig-a')).toMatchObject({ status: 'invalidated', invalidationReason: 'Covered by the company CCLA' });
     });
@@ -304,7 +304,12 @@ describe('ProjectIclaSignaturesComponent (#6713)', () => {
       list.invalidate(row('a'));
       dialogClose.next({ reason: 'Covered by the company CCLA' });
 
-      expect(invalidateIcla).toHaveBeenCalledWith(PROJECT_UID, GROUP_ID, 'user-a', 'Covered by the company CCLA');
+      expect(invalidateIcla).toHaveBeenCalledWith(
+        PROJECT_UID,
+        GROUP_ID,
+        expect.objectContaining({ userId: 'user-a', signatureId: 'sig-a' }),
+        'Covered by the company CCLA'
+      );
       expect(list.statusOf('sig-a')).toMatchObject({ status: 'invalidated', invalidationReason: 'Covered by the company CCLA' });
       expect(list.view.rows).toEqual(['sig-a', 'sig-b']);
       expect(listIclaSignatures).not.toHaveBeenCalled();

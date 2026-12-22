@@ -102,7 +102,16 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
         },
         {
           provide: ProjectEasyclaService,
-          useValue: { getAccess, getClaGroup, refreshAccess, listIclaSignatures, iclaCsvUrl: () => '/csv', githubWriteRevision: () => 0 },
+          useValue: {
+            getAccess,
+            getClaGroup,
+            refreshAccess,
+            listIclaSignatures,
+            iclaCsvUrl: () => '/csv',
+            githubWriteRevision: () => 0,
+            iclaInvalidationsInFlight: () => new Set<string>(),
+            withIclaInvalidations: (_claGroupId: string, signatures: unknown[]) => signatures,
+          },
         },
         { provide: MessageService, useValue: { add: vi.fn() } },
         { provide: UserService, useValue: { impersonating: signal(false) } },

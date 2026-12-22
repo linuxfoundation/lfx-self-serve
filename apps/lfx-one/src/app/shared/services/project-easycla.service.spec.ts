@@ -180,7 +180,7 @@ describe('ProjectEasyclaService', () => {
 
     it('invalidates with the reason in the body only', () => {
       const service = setUp();
-      service.invalidateIcla('project/1 a', 'group/1', 'user/1', 'Covered by the company CCLA').subscribe();
+      service.invalidateIcla('project/1 a', 'group/1', { userId: 'user/1', signatureId: 'sig-1' }, 'Covered by the company CCLA').subscribe();
 
       const request = http.expectOne(`${ICLA_URL}/users/user%2F1/invalidate`).request;
       expect(request.method).toBe('PUT');
@@ -198,7 +198,7 @@ describe('ProjectEasyclaService', () => {
       const service = setUp();
       const listed = { signatureId: 'sig-1', userId: 'user/1', status: 'active' } as ProjectIclaSignature;
 
-      service.invalidateIcla('project/1 a', 'group/1', 'user/1', 'Covered by the company CCLA').subscribe();
+      service.invalidateIcla('project/1 a', 'group/1', { userId: 'user/1', signatureId: 'sig-1' }, 'Covered by the company CCLA').subscribe();
       expect([...service.iclaInvalidationsInFlight('group/1')]).toEqual(['user/1']);
       expect(service.withIclaInvalidations('group/1', [listed])[0].status).toBe('active');
 
@@ -209,11 +209,23 @@ describe('ProjectEasyclaService', () => {
       expect(service.withIclaInvalidations('group/2', [listed])[0]).toBe(listed);
     });
 
+    it('leaves an ICLA the contributor signs after the invalidation active', () => {
+      const service = setUp();
+      const resigned = { signatureId: 'sig-2', userId: 'user/1', status: 'active' } as ProjectIclaSignature;
+
+      service.invalidateIcla('project/1 a', 'group/1', { userId: 'user/1', signatureId: 'sig-1' }, 'Covered by the company CCLA').subscribe();
+      http.expectOne(`${ICLA_URL}/users/user%2F1/invalidate`).flush(null);
+
+      expect(service.withIclaInvalidations('group/1', [resigned])[0]).toBe(resigned);
+    });
+
     it('records nothing when the invalidation fails', () => {
       const service = setUp();
       const listed = { signatureId: 'sig-1', userId: 'user/1', status: 'active' } as ProjectIclaSignature;
 
-      service.invalidateIcla('project/1 a', 'group/1', 'user/1', 'Covered by the company CCLA').subscribe({ error: () => undefined });
+      service
+        .invalidateIcla('project/1 a', 'group/1', { userId: 'user/1', signatureId: 'sig-1' }, 'Covered by the company CCLA')
+        .subscribe({ error: () => undefined });
       http.expectOne(`${ICLA_URL}/users/user%2F1/invalidate`).flush({}, { status: 400, statusText: 'Bad Request' });
 
       expect(service.iclaInvalidationsInFlight('group/1').size).toBe(0);

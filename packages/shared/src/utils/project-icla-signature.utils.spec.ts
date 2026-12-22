@@ -74,10 +74,10 @@ describe('withIclaInvalidated', () => {
     invalidationReason: status === 'invalidated' ? 'Earlier reason' : null,
   });
 
-  it("marks only that contributor's active ICLA and keeps every other row and its order", () => {
+  it('marks only that active ICLA and keeps every other row and its order', () => {
     const rows = [row('a'), row('b'), row('c')];
 
-    const next = withIclaInvalidated(rows, 'b', 'Covered by the company CCLA', '2026-05-01T00:00:00Z');
+    const next = withIclaInvalidated(rows, 'sig-b', 'Covered by the company CCLA', '2026-05-01T00:00:00Z');
 
     expect(next.map((signature) => signature.userId)).toEqual(['a', 'b', 'c']);
     expect(next[1]).toMatchObject({ status: 'invalidated', invalidatedAt: '2026-05-01T00:00:00Z', invalidationReason: 'Covered by the company CCLA' });
@@ -88,6 +88,12 @@ describe('withIclaInvalidated', () => {
   it('leaves an ICLA that is already invalidated as it was', () => {
     const rows = [row('a', 'invalidated')];
 
-    expect(withIclaInvalidated(rows, 'a', 'New reason', '2026-05-01')[0]).toBe(rows[0]);
+    expect(withIclaInvalidated(rows, 'sig-a', 'New reason', '2026-05-01')[0]).toBe(rows[0]);
+  });
+
+  it('leaves an ICLA the same contributor signed afterwards active', () => {
+    const rows = [{ ...row('a'), signatureId: 'sig-a-new' }];
+
+    expect(withIclaInvalidated(rows, 'sig-a', 'Covered by the company CCLA', '2026-05-01')[0]).toBe(rows[0]);
   });
 });

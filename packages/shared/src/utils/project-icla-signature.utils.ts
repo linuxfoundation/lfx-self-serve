@@ -31,13 +31,14 @@ export function iclaSignatureHandle(signature: Pick<ProjectIclaSignature, 'githu
 }
 
 /**
- * The rows with one contributor's ICLA marked invalidated, in place, so pages already loaded stay.
+ * The rows with one ICLA marked invalidated, in place, so pages already loaded stay.
+ * Matched by signature, not contributor, so an ICLA the contributor signs afterwards stays active.
  * EasyCLA fills in who invalidated it on the next load.
  */
-export function withIclaInvalidated(signatures: readonly ProjectIclaSignature[], userId: string, reason: string, at: string): ProjectIclaSignature[] {
+export function withIclaInvalidated(signatures: readonly ProjectIclaSignature[], signatureId: string, reason: string, at: string): ProjectIclaSignature[] {
   return signatures.map(
     (signature): ProjectIclaSignature =>
-      signature.userId === userId && signature.status === 'active'
+      signature.signatureId === signatureId && signature.status === 'active'
         ? { ...signature, status: 'invalidated', invalidatedAt: at, invalidatedBy: null, invalidationReason: reason }
         : signature
   );

@@ -1789,11 +1789,12 @@ export interface ProjectIclaFirstPage {
 export interface ProjectIclaSignatureRow {
   signature: ProjectIclaSignature;
   handle: string;
+  signedOnLabel: string;
 }
 
 /** An invalidation confirmed in this session, applied over list pages that EasyCLA may not have caught up with. */
 export interface ProjectIclaInvalidation {
-  userId: string;
+  signatureId: string;
   reason: string;
   invalidatedAt: string;
 }

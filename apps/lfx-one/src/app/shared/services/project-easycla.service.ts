@@ -239,13 +239,18 @@ export class ProjectEasyclaService {
     return this.http.get<ProjectIclaSignaturePage>(`${this.iclaUrl(projectUid, claGroupId)}/signatures`, { params });
   }
 
-  public invalidateIcla(projectUid: string, claGroupId: string, userId: string, reason: string): Observable<void> {
+  public invalidateIcla(
+    projectUid: string,
+    claGroupId: string,
+    { userId, signatureId }: Pick<ProjectIclaSignature, 'userId' | 'signatureId'>,
+    reason: string
+  ): Observable<void> {
     const body: ProjectIclaInvalidate = { reason };
     return defer(() => {
       this.iclaInvalidationsPending.update((pending) => this.withSetEntry(pending, claGroupId, userId, true));
       return this.http.put<void>(`${this.iclaUrl(projectUid, claGroupId)}/users/${encodeURIComponent(userId)}/invalidate`, body).pipe(
         tap(() => {
-          const invalidation: ProjectIclaInvalidation = { userId, reason, invalidatedAt: new Date().toISOString() };
+          const invalidation: ProjectIclaInvalidation = { signatureId, reason, invalidatedAt: new Date().toISOString() };
           this.iclaInvalidations.update((byGroup) => new Map(byGroup).set(claGroupId, [...(byGroup.get(claGroupId) ?? []), invalidation]));
         }),
         finalize(() => this.iclaInvalidationsPending.update((pending) => this.withSetEntry(pending, claGroupId, userId, false)))
@@ -261,7 +266,7 @@ export class ProjectEasyclaService {
   /** Applies the invalidations confirmed in this session, which a list page loaded earlier or from a lagging read may not show yet. */
   public withIclaInvalidations(claGroupId: string, signatures: ProjectIclaSignature[]): ProjectIclaSignature[] {
     return (this.iclaInvalidations().get(claGroupId) ?? []).reduce(
-      (rows, { userId, reason, invalidatedAt }) => withIclaInvalidated(rows, userId, reason, invalidatedAt),
+      (rows, { signatureId, reason, invalidatedAt }) => withIclaInvalidated(rows, signatureId, reason, invalidatedAt),
       signatures
     );
   }

@@ -20,7 +20,7 @@
           <tr class="border-t border-gray-100">
             <td class="px-3 py-2 text-gray-900">{{ record.name || record.docusignName }}</td>
             <td class="px-3 py-2 text-gray-700">{{ record.email }}</td>
-            <td class="px-3 py-2 text-gray-700">{{ record.signedOn | date: 'mediumDate' : 'UTC' }}</td>
+            <td class="px-3 py-2 text-gray-700">{{ signedOnLabel }}</td>
           </tr>
         </tbody>
       </table>

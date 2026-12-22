@@ -23,7 +23,7 @@ import type {
   ProjectIclaSignatureRow,
   ProjectIclaSignaturesStatus,
 } from '@lfx-one/shared/interfaces';
-import { iclaSignatureHandle, isHttpsUrl } from '@lfx-one/shared/utils';
+import { formatClaSignedOn, iclaSignatureHandle, isHttpsUrl } from '@lfx-one/shared/utils';
 import { ButtonComponent } from '@components/button/button.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
 import { TagComponent } from '@components/tag/tag.component';
@@ -74,7 +74,9 @@ export class ProjectIclaSignaturesComponent {
   protected readonly rows = computed((): ProjectIclaSignatureRow[] =>
     this.projectEasycla
       .withIclaInvalidations(this.claGroupId(), this.signatures())
-      .map((signature): ProjectIclaSignatureRow => ({ signature, handle: iclaSignatureHandle(signature) }))
+      .map(
+        (signature): ProjectIclaSignatureRow => ({ signature, handle: iclaSignatureHandle(signature), signedOnLabel: formatClaSignedOn(signature.signedOn) })
+      )
   );
   protected readonly csvUrl = computed((): string => this.projectEasycla.iclaCsvUrl(this.projectUid(), this.claGroupId()));
 
@@ -134,7 +136,7 @@ export class ProjectIclaSignaturesComponent {
     dialogRef.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((result: ProjectIclaInvalidateDialogResult | null | undefined) => {
       if (this.invalidateDialog === dialogRef) this.invalidateDialog = null;
       if (!result || projectUid !== this.projectUid() || claGroupId !== this.claGroupId()) return;
-      this.runInvalidate(projectUid, claGroupId, signature.userId, result.reason);
+      this.runInvalidate(projectUid, claGroupId, signature, result.reason);
     });
   }
 
@@ -146,9 +148,9 @@ export class ProjectIclaSignaturesComponent {
     this.openDownload(signature.signatureId, () => this.projectEasycla.getIclaSignedDocument(this.projectUid(), this.claGroupId(), signature.signatureId));
   }
 
-  private runInvalidate(projectUid: string, claGroupId: string, userId: string, reason: string): void {
+  private runInvalidate(projectUid: string, claGroupId: string, signature: ProjectIclaSignature, reason: string): void {
     this.projectEasycla
-      .invalidateIcla(projectUid, claGroupId, userId, reason)
+      .invalidateIcla(projectUid, claGroupId, signature, reason)
       // No takeUntilDestroyed: a confirmed invalidation reports its result even if the user leaves the tab.
       .pipe(take(1))
       .subscribe({

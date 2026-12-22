@@ -110,7 +110,7 @@
                     <td class="px-4 py-2 text-gray-900">{{ signature.name }}</td>
                     <td class="px-4 py-2 text-gray-700">{{ signature.docusignName }}</td>
                     <td class="px-4 py-2 text-gray-700">{{ signature.email }}</td>
-                    <td class="px-4 py-2 text-gray-700">{{ signature.signedOn | date: 'mediumDate' : 'UTC' }}</td>
+                    <td class="px-4 py-2 text-gray-700">{{ row.signedOnLabel }}</td>
                     <td class="px-4 py-2" [attr.data-testid]="'project-icla-signature-status-' + signature.signatureId">
                       @if (signature.status === 'active') {
                         <lfx-tag [value]="copy.active" severity="success" [rounded]="true" />
