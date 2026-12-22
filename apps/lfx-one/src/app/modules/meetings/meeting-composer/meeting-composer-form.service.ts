@@ -85,6 +85,7 @@ import {
   sanitizeMeetingCommittees,
   syncShowMeetingAttendeesLock,
   toZonedDateCarrier,
+  withLiveMeetingSettings,
   wallTimeExistsInTimezone,
 } from '@lfx-one/shared/utils';
 import {
@@ -282,6 +283,13 @@ export class MeetingComposerFormService {
   public readonly guests = signal<MeetingRegistrantWithState[]>([]);
   public readonly guestsLoading = signal<boolean>(false);
   public readonly guestsLoadFailed = signal<boolean>(false);
+  /**
+   * Duplicate-of-a-past-meeting only: the original's recurrence, AI-summary and YouTube settings could not be confirmed.
+   * @description The past-meeting record omits them, so they are read from the live meeting. When that lookup is
+   * impossible (no `meeting_id`, or it failed), the form opens with those settings off and this is `true`, so the
+   * composer can say so rather than let an organizer duplicate a recurring meeting and get a one-off.
+   */
+  public readonly duplicateSettingsUnverified = signal<boolean>(false);
   /**
    * Whether a picked group's members are buffered because the guest list isn't trustworthy yet.
    * @description Blocks save. `syncCommitteeMembers` holds the snapshot back rather than reconciling it
@@ -537,6 +545,7 @@ export class MeetingComposerFormService {
     this.occurrenceId.set(context.mode === 'edit' ? (context.occurrenceId ?? null) : null);
     this.duplicateSource.set(context.mode === 'duplicate' ? { meetingUid: context.meetingUid, sourcePastMeetingUid: context.sourcePastMeetingUid } : null);
     this.duplicateOccurrenceId = null;
+    this.duplicateSettingsUnverified.set(false);
     this.occurrence.set(null);
     this.savedSnapshot.set(null);
     this.meeting.set(null);
@@ -1737,9 +1746,10 @@ export class MeetingComposerFormService {
   private loadDuplicateSource(source: { meetingUid?: string; sourcePastMeetingUid?: string }): void {
     this.loading.set(true);
     this.meetingLoadFailure.set(null);
+    this.duplicateSettingsUnverified.set(false);
 
     const source$: Observable<Meeting | PastMeeting> = source.sourcePastMeetingUid
-      ? this.meetingService.getPastMeetingById(source.sourcePastMeetingUid)
+      ? this.loadPastDuplicateSource(source.sourcePastMeetingUid)
       : this.meetingService.getMeeting(source.meetingUid ?? '');
 
     source$
@@ -1785,6 +1795,32 @@ export class MeetingComposerFormService {
           this.meetingLoadFailure.set(status === 403 ? 'denied' : 'retryable');
         },
       });
+  }
+
+  /**
+   * Loads a past meeting for duplication, with the settings its record omits restored from the live meeting.
+   * @description Recurrence, AI-summary and YouTube-upload settings are dropped by the upstream past-meeting
+   * converter, so hydrating from the past record alone would silently turn a recurring meeting into a one-off
+   * (#6996). The live meeting is looked up by `meeting_id`; when it can't be (no id, deleted series, request
+   * failed) the past record is used as is and {@link duplicateSettingsUnverified} is raised.
+   */
+  private loadPastDuplicateSource(pastMeetingUid: string): Observable<PastMeeting> {
+    return this.meetingService.getPastMeetingById(pastMeetingUid).pipe(
+      switchMap((past) => {
+        if (!past.meeting_id) {
+          this.duplicateSettingsUnverified.set(true);
+          return of(past);
+        }
+
+        return this.meetingService.getMeeting(past.meeting_id).pipe(
+          map((live) => withLiveMeetingSettings(past, live)),
+          catchError(() => {
+            this.duplicateSettingsUnverified.set(true);
+            return of(past);
+          })
+        );
+      })
+    );
   }
 
   /** Clears the start date/time a duplicate inherited from its source, so saving requires a new one (#6847). */

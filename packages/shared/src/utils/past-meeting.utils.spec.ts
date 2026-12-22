@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { EnrichedPastMeetingParticipant, PastMeetingRecording, RecordingSession } from '../interfaces';
+import { EnrichedPastMeetingParticipant, Meeting, PastMeeting, PastMeetingRecording, RecordingSession } from '../interfaces';
 import {
   filterPastMeetingParticipants,
   getLargestSessionShareUrl,
@@ -13,6 +13,7 @@ import {
   getTranscriptSpeakerPhotos,
   isPastMeetingCalendarRow,
   toPastMeetingHosts,
+  withLiveMeetingSettings,
 } from './past-meeting.utils';
 
 /** Builds an EnrichedPastMeetingParticipant fixture, defaulting every field so tests set only what they assert on. */
@@ -309,5 +310,55 @@ describe('getTranscriptSpeakerPhoto', () => {
     ['empty speaker', '', ''],
   ])('%s', (_case, speaker, expected) => {
     expect(getTranscriptSpeakerPhoto(photos, speaker)).toBe(expected);
+  });
+});
+
+describe('withLiveMeetingSettings', () => {
+  const recurrence = { type: 2, repeat_interval: 1, weekly_days: '2' } as unknown as Meeting['recurrence'];
+  const live = {
+    recurrence,
+    recording_enabled: true,
+    youtube_upload_enabled: true,
+    ai_summary_enabled: true,
+    require_ai_summary_approval: true,
+  } as Meeting;
+
+  it('restores the settings the past record omits from the live meeting', () => {
+    const past = { title: 'Weekly sync' } as PastMeeting;
+
+    expect(withLiveMeetingSettings(past, live)).toMatchObject({
+      title: 'Weekly sync',
+      recurrence,
+      recording_enabled: true,
+      youtube_upload_enabled: true,
+      ai_summary_enabled: true,
+      require_ai_summary_approval: true,
+    });
+  });
+
+  it('treats null like absent', () => {
+    const past = { recurrence: null, youtube_upload_enabled: null } as unknown as PastMeeting;
+
+    const result = withLiveMeetingSettings(past, live);
+
+    expect(result.recurrence).toBe(recurrence);
+    expect(result.youtube_upload_enabled).toBe(true);
+  });
+
+  it('keeps a value the past record does carry, including an explicit false', () => {
+    const past = { recording_enabled: false, ai_summary_enabled: false, youtube_upload_enabled: false } as PastMeeting;
+
+    const result = withLiveMeetingSettings(past, live);
+
+    expect(result.recording_enabled).toBe(false);
+    expect(result.ai_summary_enabled).toBe(false);
+    expect(result.youtube_upload_enabled).toBe(false);
+  });
+
+  it('returns the past record untouched when there is no live meeting', () => {
+    const past = { title: 'Weekly sync' } as PastMeeting;
+
+    expect(withLiveMeetingSettings(past, null)).toBe(past);
+    expect(withLiveMeetingSettings(past, undefined)).toBe(past);
   });
 });

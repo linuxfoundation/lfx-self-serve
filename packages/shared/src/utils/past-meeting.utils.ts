@@ -140,3 +140,25 @@ export function getTranscriptSpeakerPhoto(photos: Map<string, string>, speaker: 
 function toSpeakerKey(name: string | undefined): string {
   return (name ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 }
+
+/**
+ * A past meeting with the series settings its record omits filled in from the live meeting.
+ * @description The upstream past-meeting converter drops recurrence, AI-summary and YouTube-upload
+ * settings, so a past record alone reads as "never configured". The live meeting (looked up by the past
+ * meeting's `meeting_id`) keeps them. A value the past record does carry always wins; only absent
+ * (`undefined`/`null`) ones are taken from `live`. Returns `past` unchanged when there is no live meeting.
+ */
+export function withLiveMeetingSettings(past: PastMeeting, live: Meeting | null | undefined): PastMeeting {
+  if (!live) {
+    return past;
+  }
+
+  return {
+    ...past,
+    recurrence: past.recurrence ?? live.recurrence,
+    recording_enabled: past.recording_enabled ?? live.recording_enabled,
+    youtube_upload_enabled: past.youtube_upload_enabled ?? live.youtube_upload_enabled,
+    ai_summary_enabled: past.ai_summary_enabled ?? live.ai_summary_enabled,
+    require_ai_summary_approval: past.require_ai_summary_approval ?? live.require_ai_summary_approval,
+  };
+}
