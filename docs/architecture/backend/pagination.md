@@ -192,7 +192,8 @@ values, so the parser sets no useful limit and the BFF applies its own: each gro
 upstream query-service URL, and the votes toolbar stops at the same number. An object-shaped `group` is a 400 rather than
 scoping wrongly. `closed_vote_uid` may repeat up to `VOTE_STATUS_COUNT_TRACK_MAX` (20) times. These IDs only confirm that
 just-closed votes have reached the index and never change the totals, and the dashboard skips the counts request while it
-tracks more closes than that. Other keys,
+tracks more closes than that. When they are sent, the response also carries `indexed_statuses`, which maps each ID to its
+normalized status, or `null` when the vote is absent from the scoped index rows or its status is unknown. Other keys,
 repeated values of any other key, a blank or non-string `group`, more than 20 distinct groups and
 unknown or differently cased voting types are rejected; accepted name/group values are trimmed and
 duplicate groups collapse. Unlike the summary, search and Voting Type apply here, because each tab
@@ -203,7 +204,9 @@ count must equal its tab's list total. One caller-authorized scan (`failOnPartia
 the rest), applies the shared `matchesVotePollTypeFilter` locally, then
 buckets rows with the shared `countVotesByStatus`. `all` counts every row, including statuses that are
 unrecognized after normalization; those rows fall into no per-status bucket. Status, quick
-filters, and pagination never affect these counts.
+filters, and pagination never affect these counts. A second scan runs only when `name` is set and a
+`closed_vote_uid` is missing from the filtered rows: it drops `name`, keeps the parent, group and Voting Type scope,
+and only fills in the missing `indexed_statuses`. If it fails, the whole request fails.
 
 `GET /api/votes/outcomes` returns `{ outcomes: [{ uid, state, tag, tally }] }` for the closed rows
 of the redesigned votes list (#6221; the rows that render these outcomes land in #7338). It accepts only `uid`, once or repeated, with 1 to
