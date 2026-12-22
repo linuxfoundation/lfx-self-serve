@@ -399,5 +399,6 @@ describe('redactDiscountCode', () => {
     // The router matches these as the register page too.
     expect(redactDiscountCode('/events/test-summit/%72egister?code=SECRET', 'http://localhost')).not.toContain('SECRET');
     expect(redactDiscountCode('/events/test-summit/register;source=email?code=SECRET', 'http://localhost')).not.toContain('SECRET');
+    expect(redactDiscountCode('/events/test%2Fsummit/register?code=SECRET', 'http://localhost')).not.toContain('SECRET');
   });
 });

@@ -204,6 +204,8 @@ export class EventRegisterComponent {
   private contactSeeded = false;
   /** A discount check saying the form changed reloads it once per applied code, so a check that keeps saying so cannot loop. */
   private reloadedForDiscount = false;
+  /** A new link code arrived while the form was not editable: it is checked when the form returns. */
+  private lateLinkCode = false;
   /** Bumped each time the page opens an event; a response or poll that belongs to an earlier one is dropped. */
   private generation = 0;
 
@@ -247,6 +249,8 @@ export class EventRegisterComponent {
         this.discount.prefill(this.takeLinkCode());
         if (this.view() === 'form') {
           void this.checkDiscount();
+        } else {
+          this.lateLinkCode = true;
         }
       });
   }
@@ -462,6 +466,10 @@ export class EventRegisterComponent {
     } else {
       this.registration.enable({ emitEvent: false });
     }
+    if (view === 'form' && this.lateLinkCode) {
+      this.lateLinkCode = false;
+      void this.checkDiscount();
+    }
   }
 
   /** Starts over for an event: nothing from the previous one (form, answers, errors, a registration, a pending poll) may show on this one. */
@@ -487,6 +495,7 @@ export class EventRegisterComponent {
     this.idempotencyCode = null;
     this.applyingCode.set(false);
     this.reloadedForDiscount = false;
+    this.lateLinkCode = false;
     this.discount.reset(slug);
     // The form has not arrived yet, so the code is checked when it does.
     this.discount.prefill(this.takeLinkCode());

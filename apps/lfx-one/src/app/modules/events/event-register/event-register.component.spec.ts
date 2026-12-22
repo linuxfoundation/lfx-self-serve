@@ -1082,6 +1082,45 @@ describe('EventRegisterComponent', () => {
       await submit;
     });
 
+    it('checks a code that arrived during a submit once the form returns', async () => {
+      const query: Record<string, string> = {};
+      const native = { ...paid('f', 0), registration: 'native' as const };
+      const page = await openPaid(query, [native, paid('a')] as never);
+      page.ticketGroup.controls['ticket'].setValue('rt:a');
+      page.ticketGroup.controls['ticket'].setValue('rt:f');
+      const submit = page.submit();
+      await settle();
+      query['code'] = 'late';
+      query$.next({ get: () => 'late' });
+      page.ticketGroup.controls['ticket'].setValue('rt:a', { emitEvent: false });
+      (page as unknown as { selectedTicketId: { set: (id: string) => void } }).selectedTicketId.set('rt:a');
+      http.expectNone(CHECK);
+      http.expectOne(SUBMIT).flush({ code: 'upstream_unavailable' }, { status: 503, statusText: 'Unavailable' });
+      await submit;
+      await settle();
+      await answer(free);
+      expect(element('event-register-discount-free')).not.toBeNull();
+    });
+
+    it('reloads for a freed ticket when the person comes back to it', async () => {
+      const page = await openPaid({ code: 'x' }, [paid('a'), paid('b')]);
+      const first = http.expectOne(CHECK);
+      page.ticketGroup.controls['ticket'].setValue('rt:b');
+      await settle();
+      await (async () => {
+        const second = http.expectOne(CHECK);
+        first.flush({ valid: false, reason: 'not_needed', route: 'native', price_before: usd(0), price_after: usd(0) });
+        second.flush(owes);
+        await settle();
+      })();
+      http.expectNone(SETUP);
+      page.ticketGroup.controls['ticket'].setValue('rt:a');
+      await settle();
+      http.expectOne(SETUP).flush({ kind: 'form', form: baseForm(), discountCodes: true });
+      await settle();
+      expect(element('event-register-submit')).not.toBeNull();
+    });
+
     it('says a free ticket needs no code, without checking', async () => {
       const native = { ...paid('f', 0), registration: 'native' as const };
       await openPaid({ code: 'x' }, [native, paid('a')] as never);

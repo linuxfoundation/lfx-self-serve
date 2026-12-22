@@ -11,11 +11,8 @@ import {
   EVENT_REGISTER_DISCOUNT_RATE_LIMITED_MESSAGE,
   EVENT_REGISTER_DISCOUNT_UNAVAILABLE_MESSAGE,
 } from '@lfx-one/shared/constants';
-import { EventRegisterDiscountView, EventServiceDiscountCheckResult, EventServiceFormTicket } from '@lfx-one/shared/interfaces';
+import { EventRegisterDiscountOutcome, EventRegisterDiscountView, EventServiceDiscountCheckResult, EventServiceFormTicket } from '@lfx-one/shared/interfaces';
 import { firstValueFrom } from 'rxjs';
-
-/** What a check said about one ticket: the service's answer, or why there is none. */
-type DiscountOutcome = { result: EventServiceDiscountCheckResult } | { problem: string; fallbackUrl: string | null };
 
 /**
  * The discount code of one register page (#6555): the code applied, and what the event service said about it for each ticket. Provided by the
@@ -31,7 +28,7 @@ export class EventRegisterDiscountService {
   public readonly open = signal(false);
   public readonly cooldown = signal(false);
   public readonly appliedCode = signal('');
-  private readonly outcomes = signal<ReadonlyMap<string, DiscountOutcome>>(new Map());
+  private readonly outcomes = signal<ReadonlyMap<string, EventRegisterDiscountOutcome>>(new Map());
   private readonly pending = signal<ReadonlySet<string>>(new Set());
   private slug = '';
   /** Bumped whenever the code or the event changes: an answer for an earlier one is dropped. */
@@ -93,7 +90,11 @@ export class EventRegisterDiscountService {
     }
     const key = this.keyOf(ticket);
     const known = this.outcomes().get(key);
-    if (this.pending().has(key) || (known && 'result' in known)) {
+    if (known && 'result' in known) {
+      // A reload this answer asked for may have been skipped, the person having moved on: ask for it again.
+      return known.result.reason === 'not_needed' ? 'form_changed' : undefined;
+    }
+    if (this.pending().has(key)) {
       return;
     }
     if (this.cooldown()) {
@@ -205,7 +206,7 @@ export class EventRegisterDiscountService {
     this.setOutcome(key, { problem: EVENT_REGISTER_DISCOUNT_UNAVAILABLE_MESSAGE, fallbackUrl });
   }
 
-  private setOutcome(key: string, outcome: DiscountOutcome | null): void {
+  private setOutcome(key: string, outcome: EventRegisterDiscountOutcome | null): void {
     this.outcomes.update((map) => {
       const next = new Map(map);
       if (outcome) {

@@ -140,6 +140,9 @@ export interface EventRegisterDiscountCheckRequest {
   discountCode: string;
 }
 
+/** What a discount check said about one ticket: the service's answer, or why there is none. */
+export type EventRegisterDiscountOutcome = { result: EventServiceDiscountCheckResult } | { problem: string; fallbackUrl: string | null };
+
 /** What the discount code box currently says about the selected ticket. */
 export type EventRegisterDiscountView =
   | { kind: 'none' }

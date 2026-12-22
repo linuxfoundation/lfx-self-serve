@@ -52,6 +52,7 @@
           <button type="button" class="text-sm text-blue-600 hover:underline" (click)="copy(state.code)" data-testid="event-register-discount-copy">
             {{ copiedCode() === state.code ? 'Copied' : 'Copy code' }}
           </button>
+          <span class="sr-only" role="status">{{ copiedCode() === state.code ? 'Code copied' : '' }}</span>
         </div>
         @if (state.url; as url) {
           <a

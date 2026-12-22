@@ -284,7 +284,8 @@ function routedPath(pathname: string): string {
     .map((segment) => {
       const bare = segment.split(';')[0];
       try {
-        return decodeURIComponent(bare);
+        // An encoded slash stays inside its segment, as the router keeps it.
+        return decodeURIComponent(bare).replace(/\//g, '%2F');
       } catch {
         return bare;
       }
