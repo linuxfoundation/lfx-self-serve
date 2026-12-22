@@ -35,6 +35,7 @@ import {
   gitlabGroupUrl,
   iclaInvalidationReasonText,
   isHttpsUrl,
+  isSameClaGroup,
   isSameGitlabGroupPath,
   toGitlabInstallUrl,
 } from '@lfx-one/shared/utils';
@@ -55,6 +56,7 @@ import type {
   EasyClaProjectGitlabOrganization,
   EasyClaProjectGitlabOrganizationList,
   EasyClaProjectGitlabRepository,
+  EasyClaSignatureRecord,
   EasyClaSignedDocument,
   EasyClaTemplate,
   EasyClaUrlObject,
@@ -954,9 +956,17 @@ export class ProjectClaService {
     }
   }
 
-  public async getIclaSignedDocument(req: Request, signatureId: string): Promise<ProjectClaDownloadLink> {
+  public async getIclaSignedDocument(req: Request, claGroupId: string, signatureId: string): Promise<ProjectClaDownloadLink> {
     const operation = 'get_project_icla_signed_document';
     await this.requireLfStaff(req, operation);
+    const signature = await this.fetchDownload<EasyClaSignatureRecord>(
+      req,
+      operation,
+      `${claServiceBaseUrl(SERVICE)}/v4/signatures/id/${encodeURIComponent(signatureId)}`
+    );
+    if (!isSameClaGroup(signature?.projectID, claGroupId)) {
+      throw new ResourceNotFoundError('ICLA signature in this CLA Group', signatureId, { operation, service: SERVICE, code: PROJECT_CLA_ERROR_CODES.notFound });
+    }
     const upstream = await this.fetchDownload<EasyClaSignedDocument>(
       req,
       operation,

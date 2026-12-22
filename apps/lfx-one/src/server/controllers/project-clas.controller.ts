@@ -502,7 +502,8 @@ export class ProjectClasController {
 
     try {
       const signatureId = uuidParamFrom(req.params['signatureId'], 'signatureId', operation);
-      const link: ProjectClaDownloadLink = await this.projectClaService.getIclaSignedDocument(req, signatureId);
+      const claGroupId = (res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary).cla_group_id ?? '';
+      const link: ProjectClaDownloadLink = await this.projectClaService.getIclaSignedDocument(req, claGroupId, signatureId);
 
       logger.success(req, operation, startTime, { project_uid: req.params['projectUid'], cla_group_id: req.params['claGroupId'], signature_id: signatureId });
       res.setHeader('Cache-Control', 'no-store');

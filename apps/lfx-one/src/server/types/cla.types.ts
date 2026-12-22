@@ -879,9 +879,10 @@ export interface EasyClaIclaSignatureList {
   list?: EasyClaIclaSignature[] | null;
 }
 
-export interface EasyClaSignedDocument {
-  signature_id?: string;
-  signed_cla_url?: string;
+/** The fields the lens reads from EasyCLA `GET /v4/signatures/id/{signatureID}`; `projectID` is the CLA Group id. */
+export interface EasyClaSignatureRecord {
+  signatureID?: string;
+  projectID?: string;
 }
 
 export interface EasyClaUrlObject {

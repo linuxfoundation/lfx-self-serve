@@ -725,7 +725,7 @@ describe('project lens EasyCLA routes (#6709)', () => {
 
       expect(status).toBe(200);
       expect(body).toEqual({ url: 'https://files.example.org/icla-signed.pdf' });
-      expect(getIclaSignedDocument).toHaveBeenCalledWith(expect.anything(), SIGNATURE_ID);
+      expect(getIclaSignedDocument).toHaveBeenCalledWith(expect.anything(), GROUP_ID, SIGNATURE_ID);
     });
 
     it('rejects a signature id that is not a UUID without asking EasyCLA', async () => {

@@ -1503,7 +1503,7 @@ describe('ProjectClaService', () => {
 
     describe('signed CLA downloads', () => {
       it.each([
-        ['getIclaSignedDocument', () => service.getIclaSignedDocument(req(), SIGNATURE_ID)],
+        ['getIclaSignedDocument', () => service.getIclaSignedDocument(req(), CLA_GROUP_ID, SIGNATURE_ID)],
         ['getIclaSignedPdfsZip', () => service.getIclaSignedPdfsZip(req(), CLA_GROUP_ID)],
         ['getIclaSignaturesCsv', () => service.getIclaSignaturesCsv(req(), CLA_GROUP_ID)],
       ])('%s answers 403 with fixed copy, without asking EasyCLA, for a caller who is not LF staff', async (_name, call) => {
@@ -1514,12 +1514,31 @@ describe('ProjectClaService', () => {
         expect(gatewayFetchBinary).not.toHaveBeenCalled();
       });
 
-      it('returns the signed document URL for LF staff', async () => {
+      it('returns the signed document URL for LF staff when the signature belongs to the CLA Group', async () => {
         isLfStaff.mockResolvedValue(true);
-        gatewayFetch.mockResolvedValue({ signature_id: SIGNATURE_ID, signed_cla_url: 'https://files.example.org/icla-signed.pdf' });
+        gatewayFetch
+          .mockResolvedValueOnce({ signatureID: SIGNATURE_ID, projectID: CLA_GROUP_ID.toUpperCase() })
+          .mockResolvedValueOnce({ signature_id: SIGNATURE_ID, signed_cla_url: 'https://files.example.org/icla-signed.pdf' });
 
-        await expect(service.getIclaSignedDocument(req(), SIGNATURE_ID)).resolves.toEqual({ url: 'https://files.example.org/icla-signed.pdf' });
-        expect(gatewayFetch.mock.calls[0][1]).toBe(`https://gw.example.org/cla-service/v4/signatures/${SIGNATURE_ID}/signed-document`);
+        await expect(service.getIclaSignedDocument(req(), CLA_GROUP_ID, SIGNATURE_ID)).resolves.toEqual({ url: 'https://files.example.org/icla-signed.pdf' });
+        expect(gatewayFetch.mock.calls[0][1]).toBe(`https://gw.example.org/cla-service/v4/signatures/id/${SIGNATURE_ID}`);
+        expect(gatewayFetch.mock.calls[1][1]).toBe(`https://gw.example.org/cla-service/v4/signatures/${SIGNATURE_ID}/signed-document`);
+      });
+
+      it.each([
+        ['another CLA Group', { signatureID: SIGNATURE_ID, projectID: '00000000-0000-4000-8000-0000000000c2' }],
+        ['no CLA Group', { signatureID: SIGNATURE_ID }],
+        ['an empty body', null],
+      ])('answers 404 without fetching the document when the signature belongs to %s', async (_case, signature) => {
+        isLfStaff.mockResolvedValue(true);
+        gatewayFetch.mockResolvedValueOnce(signature);
+
+        await expect(service.getIclaSignedDocument(req(), CLA_GROUP_ID, SIGNATURE_ID)).rejects.toMatchObject({
+          statusCode: 404,
+          code: PROJECT_CLA_ERROR_CODES.notFound,
+        });
+        expect(gatewayFetch).toHaveBeenCalledTimes(1);
+        expect(gatewayFetch.mock.calls[0][1]).toBe(`https://gw.example.org/cla-service/v4/signatures/id/${SIGNATURE_ID}`);
       });
 
       it('returns the signed PDFs zip URL for LF staff', async () => {
