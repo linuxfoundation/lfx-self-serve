@@ -5,8 +5,6 @@ import {
   GITHUB_REPOSITORY_ENFORCE_MAX,
   GITHUB_REPOSITORY_ID_PATTERN,
   GITLAB_GROUP_PATH_MAX_LENGTH,
-  PROJECT_ICLA_INVALIDATION_REASON_MAX_LENGTH,
-  PROJECT_ICLA_INVALIDATION_REASON_MIN_LENGTH,
   PROJECT_ICLA_SEARCH_TERM_MAX_LENGTH,
 } from '@lfx-one/shared/constants';
 import type {
@@ -21,15 +19,14 @@ import type {
   ProjectGitlabGroupCreate,
   ProjectGitlabGroupList,
   ProjectGitlabRepositoriesEnforce,
-  ProjectIclaInvalidate,
   ProjectIclaSignaturePage,
   ProjectIclaSignatureQuery,
 } from '@lfx-one/shared/interfaces';
-import { gitlabGroupPathFromUrl, iclaInvalidationReasonFrom, isUuid, isValidGithubOrgName } from '@lfx-one/shared/utils';
+import { gitlabGroupPathFromUrl, isUuid, isValidGithubOrgName } from '@lfx-one/shared/utils';
 import type { NextFunction, Request, Response } from 'express';
 
 import type { EasyClaGroupSummary } from '../types/cla.types';
-import { PROJECT_CLA_GROUP_LOCALS_KEY, PROJECT_CLA_SFID_LOCALS_KEY } from '../constants';
+import { PROJECT_CLA_GROUP_LOCALS_KEY, PROJECT_CLA_SFID_LOCALS_KEY, PROJECT_ICLA_INVALIDATION_REASON_LOCALS_KEY } from '../constants';
 import { ServiceValidationError } from '../errors';
 import { contentDispositionAttachment } from '../helpers/content-disposition.helper';
 import { logger } from '../services/logger.service';
@@ -478,14 +475,7 @@ export class ProjectClasController {
       const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
       const claGroupId = (res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary).cla_group_id ?? '';
       const userId = uuidParamFrom(req.params['userId'], 'userId', operation);
-      const reason = iclaInvalidationReasonFrom((req.body as Partial<ProjectIclaInvalidate> | undefined)?.reason);
-      if (reason === null) {
-        throw ServiceValidationError.forField(
-          'reason',
-          `reason must be ${PROJECT_ICLA_INVALIDATION_REASON_MIN_LENGTH} to ${PROJECT_ICLA_INVALIDATION_REASON_MAX_LENGTH} characters`,
-          { operation }
-        );
-      }
+      const reason = res.locals[PROJECT_ICLA_INVALIDATION_REASON_LOCALS_KEY] as string;
 
       await this.projectClaService.invalidateIcla(req, projectSfid, claGroupId, userId, reason);
 
@@ -505,7 +495,7 @@ export class ProjectClasController {
       const claGroupId = (res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary).cla_group_id ?? '';
       const link: ProjectClaDownloadLink = await this.projectClaService.getIclaSignedDocument(req, claGroupId, signatureId);
 
-      logger.success(req, operation, startTime, { project_uid: req.params['projectUid'], cla_group_id: req.params['claGroupId'], signature_id: signatureId });
+      logger.success(req, operation, startTime, { project_uid: req.params['projectUid'], cla_group_id: claGroupId, signature_id: signatureId });
       res.setHeader('Cache-Control', 'no-store');
       res.json(link);
     } catch (error: unknown) {

@@ -31,6 +31,7 @@ const {
   getIclaSignedDocument,
   getIclaSignedPdfsZip,
   getIclaSignaturesCsv,
+  requireLfStaff,
   isImpersonating,
   getEffectiveUsername,
   getEffectiveEmail,
@@ -59,6 +60,7 @@ const {
   getIclaSignedDocument: vi.fn(),
   getIclaSignedPdfsZip: vi.fn(),
   getIclaSignaturesCsv: vi.fn(),
+  requireLfStaff: vi.fn(),
   isImpersonating: vi.fn(),
   getEffectiveUsername: vi.fn(),
   getEffectiveEmail: vi.fn(),
@@ -90,6 +92,7 @@ vi.mock('../services/project-cla.service', () => ({
     public getIclaSignedDocument = getIclaSignedDocument;
     public getIclaSignedPdfsZip = getIclaSignedPdfsZip;
     public getIclaSignaturesCsv = getIclaSignaturesCsv;
+    public requireLfStaff = requireLfStaff;
   },
 }));
 vi.mock('../services/project-cla-access.service', () => ({
@@ -271,6 +274,7 @@ describe('project lens EasyCLA routes (#6709)', () => {
     getIclaSignedDocument.mockResolvedValue({ url: 'https://files.example.org/icla-signed.pdf' });
     getIclaSignedPdfsZip.mockResolvedValue({ url: 'https://files.example.org/icla.zip' });
     getIclaSignaturesCsv.mockResolvedValue(Buffer.from('name,email\n'));
+    requireLfStaff.mockResolvedValue(undefined);
   });
 
   describe('feature flag (#6710)', () => {
@@ -703,6 +707,7 @@ describe('project lens EasyCLA routes (#6709)', () => {
       const { status } = await call(`/cla-groups/${GROUP_ID}/icla/users/${USER_ID}/invalidate`, 'PUT', PROJECT_UID, payload);
 
       expect(status).toBe(400);
+      expect(listClaGroupSummaries).not.toHaveBeenCalled();
       expect(invalidateIcla).not.toHaveBeenCalled();
     });
 
@@ -752,6 +757,22 @@ describe('project lens EasyCLA routes (#6709)', () => {
       expect(response.headers.get('cache-control')).toBe('no-store');
       expect(await response.text()).toBe('name,email\n');
       expect(getIclaSignaturesCsv).toHaveBeenCalledWith(expect.anything(), GROUP_ID);
+    });
+
+    it.each([
+      ['the signed document', `/cla-groups/${GROUP_ID}/icla/signatures/${SIGNATURE_ID}/document`],
+      ['the signed PDFs zip', `/cla-groups/${GROUP_ID}/icla/pdfs`],
+      ['the CSV export', `/cla-groups/${GROUP_ID}/icla/csv`],
+    ])('answers 403 for %s to a caller who is not LF staff, before the CLA Group lookup', async (_label, path) => {
+      requireLfStaff.mockRejectedValue(new MicroserviceError('staff only', 403, PROJECT_CLA_ERROR_CODES.forbidden, {}));
+
+      const { status } = await call(path);
+
+      expect(status).toBe(403);
+      expect(listClaGroupSummaries).not.toHaveBeenCalled();
+      expect(getIclaSignedDocument).not.toHaveBeenCalled();
+      expect(getIclaSignedPdfsZip).not.toHaveBeenCalled();
+      expect(getIclaSignaturesCsv).not.toHaveBeenCalled();
     });
   });
 

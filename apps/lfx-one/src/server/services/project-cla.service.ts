@@ -764,124 +764,6 @@ export class ProjectClaService {
     );
   }
 
-  private async findOwnedGitlabGroup(req: Request, projectSfid: string, groupId: number, operation: string): Promise<ProjectGitlabGroup> {
-    const org = (await this.fetchGitlabOrganizations(req, projectSfid, operation)).find(
-      (candidate) => candidate.project_sfid === projectSfid && candidate.organization_external_id === groupId
-    );
-    if (!org) {
-      throw new ResourceNotFoundError('GitLab group in this project', String(groupId), { operation, service: SERVICE, code: PROJECT_CLA_ERROR_CODES.notFound });
-    }
-    return toProjectGitlabGroup(org, projectSfid, false);
-  }
-
-  private async writeGitlab(
-    req: Request,
-    operation: string,
-    errorMessage: string,
-    url: string,
-    request: { method: 'PUT' | 'DELETE'; body?: unknown }
-  ): Promise<void> {
-    try {
-      await gatewayFetch<unknown>(req, url, {
-        operation,
-        service: SERVICE,
-        method: request.method,
-        body: request.body,
-        errorMessage,
-        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
-        redactResponseBodyFromLogs: true,
-        acceptEmptyBody: true,
-      });
-    } catch (error: unknown) {
-      throw toGitlabGroupError(error, operation);
-    }
-  }
-
-  private gerritsUrl(projectSfid: string, claGroupId: string): string {
-    return `${claServiceBaseUrl(SERVICE)}/v4/cla-group/${encodeURIComponent(claGroupId)}/project/${encodeURIComponent(projectSfid)}/gerrits`;
-  }
-
-  private async fetchGitlabOrganizations(req: Request, projectSfid: string, operation: string): Promise<EasyClaProjectGitlabOrganization[]> {
-    let upstream: unknown;
-    try {
-      upstream = await gatewayFetch<unknown>(req, this.gitlabOrganizationsUrl(projectSfid), {
-        operation,
-        service: SERVICE,
-        errorMessage: 'Failed to fetch project GitLab groups',
-        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
-        redactResponseBodyFromLogs: true,
-        bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
-        bypassCache: true,
-      });
-    } catch (error: unknown) {
-      throw toGitlabGroupError(error, operation);
-    }
-    return this.gitlabListFrom(upstream, operation);
-  }
-
-  private gitlabListFrom(upstream: unknown, operation: string): EasyClaProjectGitlabOrganization[] {
-    if (!isWellFormedGitlabOrganizationList(upstream)) {
-      throw new MicroserviceError('Failed to read project GitLab groups: malformed response from upstream', 502, PROJECT_CLA_ERROR_CODES.unavailable, {
-        operation,
-        service: SERVICE,
-        clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
-      });
-    }
-    return (upstream?.list ?? []).filter((org) => !!org.organization_full_path);
-  }
-
-  private gitlabProjectUrl(projectSfid: string): string {
-    return `${claServiceBaseUrl(SERVICE)}/v4/project/${encodeURIComponent(projectSfid)}/gitlab`;
-  }
-
-  private gitlabOrganizationsUrl(projectSfid: string): string {
-    return `${this.gitlabProjectUrl(projectSfid)}/organizations`;
-  }
-
-  private async findGithubOrganization(req: Request, projectSfid: string, organizationName: string, operation: string): Promise<ProjectGithubOrganization> {
-    const lower = organizationName.toLowerCase();
-    const organization = (await this.listGithubOrganizations(req, projectSfid)).find((candidate) => candidate.organizationName.toLowerCase() === lower);
-    if (!organization) {
-      throw new ResourceNotFoundError('GitHub organization in this project', organizationName, {
-        operation,
-        service: SERVICE,
-        code: PROJECT_CLA_ERROR_CODES.notFound,
-      });
-    }
-    return organization;
-  }
-
-  private async writeGithub(
-    req: Request,
-    operation: string,
-    errorMessage: string,
-    url: string,
-    request: { method: 'POST' | 'PUT' | 'DELETE'; body?: unknown }
-  ): Promise<void> {
-    try {
-      await gatewayFetch<unknown>(req, url, {
-        operation,
-        service: SERVICE,
-        method: request.method,
-        body: request.body,
-        errorMessage,
-        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
-        redactResponseBodyFromLogs: true,
-        acceptEmptyBody: true,
-      });
-    } catch (error: unknown) {
-      throw toProjectClaError(error, operation);
-    }
-  }
-
-  private githubProjectUrl(projectSfid: string): string {
-    return `${claServiceBaseUrl(SERVICE)}/v4/project/${encodeURIComponent(projectSfid)}/github`;
-  }
-
-  private githubOrganizationsUrl(projectSfid: string): string {
-    return `${this.githubProjectUrl(projectSfid)}/organizations`;
-  }
-
   public async listIclaSignatures(
     req: Request,
     projectSfid: string,
@@ -1000,7 +882,7 @@ export class ProjectClaService {
     }
   }
 
-  private async requireLfStaff(req: Request, operation: string): Promise<void> {
+  public async requireLfStaff(req: Request, operation: string): Promise<void> {
     if (!(await this.projectClaAccessService.isLfStaff(req))) {
       throw new MicroserviceError(`${operation}: signed CLA downloads are limited to LF staff`, 403, PROJECT_CLA_ERROR_CODES.forbidden, {
         operation,
@@ -1008,6 +890,124 @@ export class ProjectClaService {
         clientMessage: PROJECT_ICLA_SIGNATURE_ERRORS.staffOnly,
       });
     }
+  }
+
+  private async findOwnedGitlabGroup(req: Request, projectSfid: string, groupId: number, operation: string): Promise<ProjectGitlabGroup> {
+    const org = (await this.fetchGitlabOrganizations(req, projectSfid, operation)).find(
+      (candidate) => candidate.project_sfid === projectSfid && candidate.organization_external_id === groupId
+    );
+    if (!org) {
+      throw new ResourceNotFoundError('GitLab group in this project', String(groupId), { operation, service: SERVICE, code: PROJECT_CLA_ERROR_CODES.notFound });
+    }
+    return toProjectGitlabGroup(org, projectSfid, false);
+  }
+
+  private async writeGitlab(
+    req: Request,
+    operation: string,
+    errorMessage: string,
+    url: string,
+    request: { method: 'PUT' | 'DELETE'; body?: unknown }
+  ): Promise<void> {
+    try {
+      await gatewayFetch<unknown>(req, url, {
+        operation,
+        service: SERVICE,
+        method: request.method,
+        body: request.body,
+        errorMessage,
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+        acceptEmptyBody: true,
+      });
+    } catch (error: unknown) {
+      throw toGitlabGroupError(error, operation);
+    }
+  }
+
+  private gerritsUrl(projectSfid: string, claGroupId: string): string {
+    return `${claServiceBaseUrl(SERVICE)}/v4/cla-group/${encodeURIComponent(claGroupId)}/project/${encodeURIComponent(projectSfid)}/gerrits`;
+  }
+
+  private async fetchGitlabOrganizations(req: Request, projectSfid: string, operation: string): Promise<EasyClaProjectGitlabOrganization[]> {
+    let upstream: unknown;
+    try {
+      upstream = await gatewayFetch<unknown>(req, this.gitlabOrganizationsUrl(projectSfid), {
+        operation,
+        service: SERVICE,
+        errorMessage: 'Failed to fetch project GitLab groups',
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+        bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
+        bypassCache: true,
+      });
+    } catch (error: unknown) {
+      throw toGitlabGroupError(error, operation);
+    }
+    return this.gitlabListFrom(upstream, operation);
+  }
+
+  private gitlabListFrom(upstream: unknown, operation: string): EasyClaProjectGitlabOrganization[] {
+    if (!isWellFormedGitlabOrganizationList(upstream)) {
+      throw new MicroserviceError('Failed to read project GitLab groups: malformed response from upstream', 502, PROJECT_CLA_ERROR_CODES.unavailable, {
+        operation,
+        service: SERVICE,
+        clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+      });
+    }
+    return (upstream?.list ?? []).filter((org) => !!org.organization_full_path);
+  }
+
+  private gitlabProjectUrl(projectSfid: string): string {
+    return `${claServiceBaseUrl(SERVICE)}/v4/project/${encodeURIComponent(projectSfid)}/gitlab`;
+  }
+
+  private gitlabOrganizationsUrl(projectSfid: string): string {
+    return `${this.gitlabProjectUrl(projectSfid)}/organizations`;
+  }
+
+  private async findGithubOrganization(req: Request, projectSfid: string, organizationName: string, operation: string): Promise<ProjectGithubOrganization> {
+    const lower = organizationName.toLowerCase();
+    const organization = (await this.listGithubOrganizations(req, projectSfid)).find((candidate) => candidate.organizationName.toLowerCase() === lower);
+    if (!organization) {
+      throw new ResourceNotFoundError('GitHub organization in this project', organizationName, {
+        operation,
+        service: SERVICE,
+        code: PROJECT_CLA_ERROR_CODES.notFound,
+      });
+    }
+    return organization;
+  }
+
+  private async writeGithub(
+    req: Request,
+    operation: string,
+    errorMessage: string,
+    url: string,
+    request: { method: 'POST' | 'PUT' | 'DELETE'; body?: unknown }
+  ): Promise<void> {
+    try {
+      await gatewayFetch<unknown>(req, url, {
+        operation,
+        service: SERVICE,
+        method: request.method,
+        body: request.body,
+        errorMessage,
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+        acceptEmptyBody: true,
+      });
+    } catch (error: unknown) {
+      throw toProjectClaError(error, operation);
+    }
+  }
+
+  private githubProjectUrl(projectSfid: string): string {
+    return `${claServiceBaseUrl(SERVICE)}/v4/project/${encodeURIComponent(projectSfid)}/github`;
+  }
+
+  private githubOrganizationsUrl(projectSfid: string): string {
+    return `${this.githubProjectUrl(projectSfid)}/organizations`;
   }
 
   private async fetchDownload<T>(req: Request, operation: string, url: string): Promise<T | null> {
