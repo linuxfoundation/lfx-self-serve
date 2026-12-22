@@ -3,7 +3,7 @@
 
 <!-- data-dd-privacy="mask": passport, birth and address details; keep them out of Session Replay.
      data-dd-action-name: RUM names clicks from element text regardless of the privacy level, so every click in the form gets this name.
-     The country panels render in <body>, outside the form, so they carry their own hidden class and option name. -->
+     The select panels render in <body>, outside the form, so each carries its own hidden class and option name. -->
 <form
   [formGroup]="form"
   class="flex flex-col gap-4"
@@ -161,6 +161,8 @@
         [options]="attendeeTypeOptions"
         placeholder="Select attendee type"
         styleClass="w-full"
+        panelStyleClass="dd-privacy-hidden"
+        optionActionName="Attendee type option"
         dataTest="visa-apply-attendee-type" />
       @if (form.get('attendeeType')?.invalid && form.get('attendeeType')?.touched) {
         <span class="text-xs text-red-500" data-testid="visa-apply-attendee-type-error">Attendee type is required</span>
@@ -177,6 +179,8 @@
       [options]="accommodationOptions"
       placeholder="Select who pays for accommodation"
       styleClass="w-full"
+      panelStyleClass="dd-privacy-hidden"
+      optionActionName="Accommodation paid by option"
       dataTest="visa-apply-accommodation-paid-by" />
     @if (form.get('attendeeAccommodationPaidBy')?.invalid && form.get('attendeeAccommodationPaidBy')?.touched) {
       <span class="text-xs text-red-500" data-testid="visa-apply-accommodation-paid-by-error">Accommodation paid by is required</span>

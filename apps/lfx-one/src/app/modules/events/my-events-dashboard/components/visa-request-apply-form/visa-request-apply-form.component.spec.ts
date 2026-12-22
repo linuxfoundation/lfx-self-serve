@@ -94,7 +94,7 @@ describe('VisaRequestApplyFormComponent rendered', () => {
     expect(form?.getAttribute('data-dd-action-name')).toBeTruthy();
 
     // The panels render in <body>, outside the masked form.
-    for (const control of ['birthCountry', 'addressCountry']) {
+    for (const control of ['birthCountry', 'addressCountry', 'attendeeType', 'attendeeAccommodationPaidBy']) {
       const select = fixture.debugElement.query((el) => el.componentInstance instanceof SelectComponent && el.componentInstance.control() === control)
         .componentInstance as SelectComponent;
       expect(select.panelStyleClass(), control).toBe('dd-privacy-hidden');

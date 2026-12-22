@@ -44,6 +44,8 @@ export class AutocompleteComponent {
   public styleClass = input<string>();
   public inputStyleClass = input<string>();
   public panelStyleClass = input<string>();
+  /** Fixed Datadog RUM action name for every suggestion row, as on `lfx-select`: keeps a sensitive answer out of the action name. */
+  public optionActionName = input<string>();
   public delay = input<number>(300);
   public minLength = input<number>(1);
   public dataTestId = input<string>();
@@ -90,6 +92,9 @@ export class AutocompleteComponent {
   public readonly computedStyleClass: Signal<string> = this.initComputedStyleClass();
   // The caller's overlay options, with baseZIndex added when it is set
   public readonly computedOverlayOptions: Signal<OverlayOptions | undefined> = this.initComputedOverlayOptions();
+
+  // PrimeNG pass-through that puts the action name on the row, the element it takes the click on
+  protected readonly optionPt: Signal<{ option: Record<string, string> } | undefined> = this.initOptionPt();
 
   public constructor() {
     // PrimeNG styles an invalid autocomplete (`[invalid]`, below) but sets neither aria attribute
@@ -173,6 +178,13 @@ export class AutocompleteComponent {
       }
 
       return classes.join(' ');
+    });
+  }
+
+  private initOptionPt(): Signal<{ option: Record<string, string> } | undefined> {
+    return computed(() => {
+      const name = this.optionActionName();
+      return name ? { option: { 'data-dd-action-name': name } } : undefined;
     });
   }
 

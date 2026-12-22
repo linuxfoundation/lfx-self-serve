@@ -17,11 +17,13 @@
       data-testid="org-search-company-info"></i>
   </div>
   <!-- The list opens over the page, not inside the dialog's scrolling form: there the form's edge cut it off, and
-       scrolling the form to see the rest closed it. Wheeling past its last option doesn't scroll the dialog either. -->
+       scrolling the form to see the rest closed it. Wheeling past its last option doesn't scroll the dialog either.
+       dd-privacy-hidden and optionActionName keep the applicant's company out of Session Replay and RUM action names. -->
   <lfx-autocomplete
     [form]="orgForm"
     appendTo="body"
-    panelStyleClass="[&_.p-autocomplete-list-container]:overscroll-contain"
+    panelStyleClass="dd-privacy-hidden [&_.p-autocomplete-list-container]:overscroll-contain"
+    optionActionName="Company option"
     control="company"
     [inputId]="inputId()"
     [suggestions]="orgSuggestions()"
