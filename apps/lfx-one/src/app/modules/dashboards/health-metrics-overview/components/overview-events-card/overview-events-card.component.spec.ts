@@ -138,6 +138,17 @@ describe('OverviewEventsCardComponent', () => {
     expect(text('overview-events-sponsorship-progress')).toBe('86% reached · $500K to goal');
   });
 
+  it('heads its table with the grey header band, its rows padded to match', async () => {
+    await render();
+
+    const table = fixture.nativeElement.querySelector('[role="table"]') as HTMLElement;
+    const [header, firstRow] = [...table.querySelectorAll('[role="row"]')] as HTMLElement[];
+    expect(header.className).toContain('bg-gray-50');
+    expect(header.className).toContain('min-h-[32px]');
+    expect(header.className).not.toContain('border-b');
+    expect(firstRow.className).toMatch(/px-\[6px\]/);
+  });
+
   it('opens on five upcoming events and shows the rest with View all', async () => {
     await render();
     expect(rows()).toHaveLength(5);

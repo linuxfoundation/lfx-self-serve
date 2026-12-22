@@ -67,6 +67,17 @@ describe('OverviewChurnCardComponent', () => {
     return fixture.nativeElement.querySelector(`[data-testid="${testId}"]`)?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
   }
 
+  it('heads its table with the grey header band, its rows padded to match', async () => {
+    await render();
+
+    const table = fixture.nativeElement.querySelector('[role="table"]') as HTMLElement;
+    const [header, firstRow] = [...table.querySelectorAll('[role="row"]')] as HTMLElement[];
+    expect(header.className).toContain('bg-gray-50');
+    expect(header.className).toContain('min-h-[32px]');
+    expect(header.className).not.toContain('border-b');
+    expect(firstRow.className).toMatch(/px-\[6px\]/);
+  });
+
   it('colours each change by whether it is good news', async () => {
     await render();
 
