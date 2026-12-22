@@ -53,7 +53,7 @@ function personDrawerStub() {
   };
 }
 
-async function render() {
+async function render(detail = detailResponse(), drawer = personDrawerStub()) {
   const pageState = signal<OrgLensEmptyStateName | null>(null);
   const selectedAccount = signal<Account>({ accountId: 'acc-1', accountName: 'Acme Motors, Inc.', membershipTier: '', uid: 'org-uid-1', slug: 'acme' });
 
@@ -81,8 +81,8 @@ async function render() {
           retry: vi.fn(),
         },
       },
-      { provide: OrgLensMembershipsService, useValue: { getMembershipDetail: () => of(detailResponse()) } },
-      { provide: PersonDetailDrawerService, useValue: personDrawerStub() },
+      { provide: OrgLensMembershipsService, useValue: { getMembershipDetail: () => of(detail) } },
+      { provide: PersonDetailDrawerService, useValue: drawer },
     ],
   }).compileComponents();
 
@@ -97,6 +97,26 @@ function has(fixture: ComponentFixture<OrgMembershipDetailComponent>, testid: st
 }
 
 describe('OrgMembershipDetailComponent', () => {
+  it('opens a key contact with no LF username with their record id, so the drawer can look up its email', async () => {
+    const drawer = personDrawerStub();
+    const person = {
+      personId: 'a0F000000000001AAA',
+      firstName: 'Accounts',
+      lastName: 'Desk',
+      fullName: 'Accounts Desk',
+      email: 'ap@acme.example',
+      jobTitle: null,
+      initials: 'AD',
+      username: null,
+    };
+    const billing = { contactType: 'billing' as const, contactTypeLabel: 'Billing Contact', minContacts: 1, maxContacts: 1, people: [person] };
+    const { fixture } = await render({ ...detailResponse(), keyContacts: [billing] }, drawer);
+
+    fixture.nativeElement.querySelector(`[data-testid="membership-detail-key-contacts-person-${person.personId}"]`).click();
+
+    expect(drawer.open).toHaveBeenCalledWith(expect.objectContaining({ keyContactIds: [person.personId] }));
+  });
+
   it('replaces the membership detail with the contractor-no-grant state', async () => {
     const { fixture, pageState } = await render();
     expect(has(fixture, 'membership-detail-foundation-name')).toBe(true);

@@ -204,6 +204,7 @@ export class OrgMembershipDetailComponent {
       initials: person.initials,
       avatarUrl: person.avatarUrl,
       username: person.username,
+      keyContactIds: [person.personId],
     });
   }
 

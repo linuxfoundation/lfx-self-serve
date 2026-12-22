@@ -128,8 +128,8 @@ export interface OrgMembershipKeyContactPerson {
   initials: string;
   avatarUrl?: string | null;
   /**
-   * LF username, the only key the drawer may look company addresses up on; `email` is display-only.
-   * Null means the drawer has nothing to look an address up on, not "no company address".
+   * LF username, one of the drawer's company-address lookup keys alongside `personId` (the key-contact record id);
+   * `email` is display-only. Null means this key is missing, not "no company address".
    */
   username?: string | null;
 }
