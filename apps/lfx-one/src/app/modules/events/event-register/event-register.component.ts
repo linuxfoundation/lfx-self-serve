@@ -202,8 +202,11 @@ export class EventRegisterComponent {
   /** The code the key above was first sent with: the service refuses a key repeated with another one. */
   private idempotencyCode: string | null = null;
   private contactSeeded = false;
-  /** A discount check saying the form changed reloads it once per applied code, so a check that keeps saying so cannot loop. */
-  private reloadedForDiscount = false;
+  /**
+   * The reload a discount check asked for, held so a check that keeps saying the form changed reloads it once per applied code. A new code drops it,
+   * so an earlier code's late reload cannot release a later one's.
+   */
+  private discountReload: object | null = null;
   /** A new link code arrived while the form was not editable: it is checked when the form returns. */
   private lateLinkCode = false;
   /** Bumped each time the page opens an event; a response or poll that belongs to an earlier one is dropped. */
@@ -244,7 +247,7 @@ export class EventRegisterComponent {
         takeUntilDestroyed(destroyRef)
       )
       .subscribe(() => {
-        this.reloadedForDiscount = false;
+        this.discountReload = null;
         this.discount.forget();
         this.discount.prefill(this.takeLinkCode());
         if (this.view() === 'form') {
@@ -343,7 +346,7 @@ export class EventRegisterComponent {
       return;
     }
     this.errorMessage.set(null);
-    this.reloadedForDiscount = false;
+    this.discountReload = null;
     this.discount.apply();
     void this.checkDiscount();
   }
@@ -433,12 +436,13 @@ export class EventRegisterComponent {
     const answer = await this.discount.check(ticket);
     // A late answer never pulls the page out of a submission, or speaks for a ticket the person has left.
     const stillWanted = (): boolean => this.view() === 'form' && this.selectedTicket() === ticket;
-    if (answer === 'form_changed' && generation === this.generation && stillWanted() && !this.reloadedForDiscount) {
-      this.reloadedForDiscount = true;
+    if (answer === 'form_changed' && generation === this.generation && stillWanted() && !this.discountReload) {
+      const reload = {};
+      this.discountReload = reload;
       if (await this.reloadFormKeepingAnswers(stillWanted)) {
         this.errorMessage.set('The event form changed. Please review your answers and submit again.');
-      } else if (generation === this.generation) {
-        this.reloadedForDiscount = false; // the person moved on, or the read failed: it may be asked for again
+      } else if (this.discountReload === reload) {
+        this.discountReload = null; // the person moved on, or the read failed: it may be asked for again
         if (this.view() === 'form' && !stillWanted()) {
           void this.checkDiscount(); // the ticket picked meanwhile may have asked while this reload was in flight
         }
@@ -500,7 +504,7 @@ export class EventRegisterComponent {
     this.idempotencyKey = null;
     this.idempotencyCode = null;
     this.applyingCode.set(false);
-    this.reloadedForDiscount = false;
+    this.discountReload = null;
     this.lateLinkCode = false;
     this.discount.reset(slug);
     // The form has not arrived yet, so the code is checked when it does.

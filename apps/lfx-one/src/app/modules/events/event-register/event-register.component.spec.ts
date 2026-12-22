@@ -1153,6 +1153,24 @@ describe('EventRegisterComponent', () => {
       expect(element('event-register-submit')).not.toBeNull();
     });
 
+    it("keeps a later code's reload in place when an earlier code's reload fails", async () => {
+      await openPaid({ code: 'x' });
+      const changed = { valid: false, reason: 'not_needed', route: 'native', price_before: usd(0), price_after: usd(0) } as const;
+      await answer(changed);
+      const earlier = http.expectOne(SETUP);
+      query$.next({ get: () => 'late' });
+      await settle();
+      await answer(changed);
+      const later = http.expectOne(SETUP);
+      earlier.flush({}, { status: 503, statusText: 'Service Unavailable' });
+      await settle();
+      later.flush({ kind: 'form', form: baseForm({ tickets: [paid('a')] }), discountCodes: true });
+      await settle();
+      await answer(changed);
+      // The later code already had its one reload.
+      http.expectNone(SETUP);
+    });
+
     it('says a free ticket needs no code, without checking', async () => {
       const native = { ...paid('f', 0), registration: 'native' as const };
       await openPaid({ code: 'x' }, [native, paid('a')] as never);
