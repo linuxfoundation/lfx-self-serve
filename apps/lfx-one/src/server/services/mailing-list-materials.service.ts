@@ -1,13 +1,21 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { BOARD_MAILING_LIST_MATERIALS_DEFAULT, BOARD_MAILING_LIST_MATERIALS_FLAG, QUERY_SERVICE_FILTERS_OR_BATCH_SIZE } from '@lfx-one/shared/constants';
+import {
+  BOARD_MAILING_LIST_MATERIALS_DEFAULT,
+  BOARD_MAILING_LIST_MATERIALS_FLAG,
+  MAILING_LIST_MATERIALS_MAX,
+  QUERY_SERVICE_FILTERS_OR_BATCH_SIZE,
+} from '@lfx-one/shared/constants';
 import type {
   GroupsIOArtifactQueryResult,
+  GroupsIOMailingList,
   GroupsIOMessageQueryResult,
   Meeting,
+  MailingListArtifactMatch,
   MailingListMaterialEmail,
   MailingListMeetingMaterial,
+  MailingListMeetingMaterials,
   MeetingCommittee,
   QueryServiceResponse,
 } from '@lfx-one/shared/interfaces';
@@ -15,10 +23,12 @@ import { isGoverningBoard } from '@lfx-one/shared/utils/committee.utils';
 import { firstValidTimestamp } from '@lfx-one/shared/utils/iso-timestamp.utils';
 import {
   buildGroupsIoMessageUrl,
+  capMailingListMaterials,
   getMailingListMaterialsWindow,
-  isInMailingListMaterialsWindow,
+  matchMailingListArtifact,
   toHttpUrl,
 } from '@lfx-one/shared/utils/mailing-list-materials.utils';
+import { getMailingListDisplayName } from '@lfx-one/shared/utils/mailing-list.utils';
 import { isSameOccurrenceId } from '@lfx-one/shared/utils/rsvp-calculator.util';
 import { Request } from 'express';
 
@@ -34,8 +44,9 @@ import { MicroserviceProxyService } from './microservice-proxy.service';
 /**
  * Files and links emailed to a governing board's mailing lists, shown with the meeting occurrence they arrived for.
  *
- * Nothing is copied or stored: each call reads the board committees' `groupsio_artifact` records and keeps those that
- * arrived after the previous occurrence of the series and up to this one. Access is the query service's: an artifact is
+ * Nothing is copied or stored: each call reads the `groupsio_artifact` records of the mailing lists the board committees
+ * have now, and keeps those emailed after the previous occurrence of the series and up to this one. The lists are what
+ * is asked because an artifact's own committee is set when it is created and does not follow the list. Access is the query service's: an artifact is
  * returned only to someone who can view its mailing list, and the caller has already been allowed to read the meeting
  * by the meeting read that supplies the committees and dates. Every failure to learn something degrades to less data
  * (no email details, no materials), never to more.
@@ -47,21 +58,21 @@ export class MailingListMaterialsService {
   private readonly meetingService = new MeetingService();
 
   /** The emailed materials of one occurrence of a scheduled meeting; without `occurrenceId`, of its next upcoming one. */
-  public async getForMeeting(req: Request, meetingUid: string, occurrenceId?: string): Promise<MailingListMeetingMaterial[]> {
+  public async getForMeeting(req: Request, meetingUid: string, occurrenceId?: string): Promise<MailingListMeetingMaterials> {
     if (!(await this.isEnabled(req))) {
-      return [];
+      return this.none();
     }
 
     const [meeting, pastStarts] = await Promise.all([this.meetingService.getMeetingById(req, meetingUid), this.pastOccurrenceStarts(req, meetingUid)]);
     // Without the series' history the previous occurrence is unknown and the window would reach back too far.
     if (!pastStarts) {
-      return [];
+      return this.none();
     }
 
     const occurrences = meeting.occurrences ?? [];
     const startIso = this.resolveStart(meeting, occurrences, occurrenceId);
     if (!startIso) {
-      return [];
+      return this.none();
     }
 
     // A cancelled date never happened, so it does not end the previous window: what arrived before it belongs to the next held one.
@@ -70,16 +81,16 @@ export class MailingListMaterialsService {
   }
 
   /** The emailed materials of one past meeting occurrence. */
-  public async getForPastMeeting(req: Request, pastMeetingUid: string): Promise<MailingListMeetingMaterial[]> {
+  public async getForPastMeeting(req: Request, pastMeetingUid: string): Promise<MailingListMeetingMaterials> {
     if (!(await this.isEnabled(req))) {
-      return [];
+      return this.none();
     }
 
     const pastMeeting = await this.meetingService.getPastMeetingById(req, pastMeetingUid);
     // A past meeting can carry a zero-date scheduled start; the first real timestamp is the one that places it.
     const startIso = firstValidTimestamp(pastMeeting.scheduled_start_time, pastMeeting.start_time);
     if (!startIso) {
-      return [];
+      return this.none();
     }
 
     // The series may be gone; its past occurrences alone still place this one in the timeline.
@@ -88,7 +99,7 @@ export class MailingListMaterialsService {
       this.meetingService.getMeetingById(req, pastMeeting.meeting_id).catch((): Meeting | null => null),
     ]);
     if (!pastStarts) {
-      return [];
+      return this.none();
     }
 
     const starts = [...pastStarts, ...(liveMeeting?.occurrences ?? []).filter((o) => !this.isCancelled(o)).map((o) => o.start_time)];
@@ -160,46 +171,83 @@ export class MailingListMaterialsService {
     committees: MeetingCommittee[] | undefined,
     startIso: string,
     occurrenceStarts: string[]
-  ): Promise<MailingListMeetingMaterial[]> {
+  ): Promise<MailingListMeetingMaterials> {
     const window = getMailingListMaterialsWindow(startIso, occurrenceStarts);
     const boardUids = await this.governingBoardUids(req, committees);
     if (!window || boardUids.length === 0) {
-      return [];
+      return this.none();
     }
 
-    const perCommittee = await Promise.all(boardUids.map((uid) => this.documentService.fetchLiveGroupsIOArtifacts(req, `committee_uid:${uid}`)));
-    const byId = new Map<string, GroupsIOArtifactQueryResult>();
-    for (const artifact of perCommittee.flat()) {
-      if (isInMailingListMaterialsWindow(artifact.created_at, window)) {
-        byId.set(artifact.artifact_id, artifact);
+    const mailingLists = await this.boardMailingLists(req, boardUids);
+    const matched = new Map<string, MailingListArtifactMatch & { type?: string; artifact: GroupsIOArtifactQueryResult }>();
+    for (const artifact of await this.listArtifacts(req, [...mailingLists.keys()])) {
+      const match = matchMailingListArtifact(artifact, window);
+      if (match) {
+        matched.set(artifact.artifact_id, { ...match, type: artifact.type, artifact });
       }
     }
-    const artifacts = [...byId.values()];
-    if (artifacts.length === 0) {
-      return [];
+    const shown = capMailingListMaterials([...matched.values()], MAILING_LIST_MATERIALS_MAX);
+    if (shown.length === 0) {
+      return this.none();
     }
 
-    const [messages, mailingLists] = await Promise.all([
-      this.fetchMessages(req, artifacts),
-      this.documentService.fetchMailingLists(req, artifacts).catch(() => new Map<number, { title: string; uid: string }>()),
-    ]);
+    const messageIds = shown.map((entry) => this.messageId(entry.artifact, entry));
+    const messages = await this.fetchMessages(req, messageIds);
+    const materials = shown.map((entry, index): MailingListMeetingMaterial => {
+      const { artifact } = entry;
+      const isLink = artifact.type === 'link';
+      return {
+        artifact_id: artifact.artifact_id,
+        name: getArtifactDisplayName(artifact, artifact.artifact_id),
+        type: isLink ? 'link' : 'file',
+        url: toHttpUrl(isLink ? artifact.link_url : (artifact.download_url ?? artifact.link_url)),
+        media_type: artifact.media_type,
+        mailing_list_name: mailingLists.get(artifact.group_id),
+        received_at: entry.received_at,
+        email: this.toEmail(messages.get(messageIds[index])),
+      };
+    });
+    return { materials, omitted_count: matched.size - shown.length };
+  }
 
-    return artifacts
-      .map((artifact): MailingListMeetingMaterial => {
-        const mailingListName = artifact.group_id ? mailingLists.get(artifact.group_id)?.title : undefined;
-        const isLink = artifact.type === 'link';
-        return {
-          artifact_id: artifact.artifact_id,
-          name: getArtifactDisplayName(artifact, artifact.artifact_id),
-          type: isLink ? 'link' : 'file',
-          url: toHttpUrl(isLink ? artifact.link_url : (artifact.download_url ?? artifact.link_url)),
-          media_type: artifact.media_type,
-          mailing_list_name: mailingListName,
-          received_at: artifact.created_at,
-          email: this.toEmail(messages.get(this.originalMessageId(artifact))),
-        };
-      })
-      .sort((a, b) => Date.parse(a.received_at) - Date.parse(b.received_at));
+  private none(): MailingListMeetingMaterials {
+    return { materials: [], omitted_count: 0 };
+  }
+
+  /** Display names, keyed by Groups.io group id, of the mailing lists linked to the boards. A failed read gives none. */
+  private async boardMailingLists(req: Request, boardUids: string[]): Promise<Map<number, string | undefined>> {
+    try {
+      const lists = await fetchAllQueryResources<GroupsIOMailingList>(
+        req,
+        (pageToken) =>
+          this.microserviceProxy.proxyRequest<QueryServiceResponse<GroupsIOMailingList>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+            type: 'groupsio_mailing_list',
+            tags: boardUids.map((uid) => `committee_uid:${uid}`),
+            ...(pageToken && { page_token: pageToken }),
+          }),
+        { failOnPartial: true }
+      );
+      return new Map(
+        lists.flatMap((list): [number, string | undefined][] => (list.group_id == null ? [] : [[list.group_id, getMailingListDisplayName(list) || undefined]]))
+      );
+    } catch (error) {
+      if (!isUnsatisfiableFilterError(error)) {
+        logger.warning(req, 'get_mailing_list_materials', 'Failed to read the board mailing lists, showing no mailing list materials', {
+          committee_count: boardUids.length,
+          error: error instanceof Error ? error.message : 'Unknown error',
+        });
+      }
+      return new Map();
+    }
+  }
+
+  private async listArtifacts(req: Request, groupIds: number[]): Promise<GroupsIOArtifactQueryResult[]> {
+    const artifacts: GroupsIOArtifactQueryResult[] = [];
+    for (let i = 0; i < groupIds.length; i += QUERY_SERVICE_FILTERS_OR_BATCH_SIZE) {
+      const tags = groupIds.slice(i, i + QUERY_SERVICE_FILTERS_OR_BATCH_SIZE).map((id) => `group_id:${id}`);
+      artifacts.push(...(await this.documentService.fetchLiveGroupsIOArtifacts(req, tags)));
+    }
+    return artifacts;
   }
 
   /** The committees of the meeting that are governing boards. A committee that cannot be read is left out. */
@@ -222,15 +270,17 @@ export class MailingListMaterialsService {
     return resolved.filter((uid): uid is string => uid !== null);
   }
 
-  /** The message an artifact first arrived in; v1 appends message ids, so that is the first one. */
-  private originalMessageId(artifact: GroupsIOArtifactQueryResult): string {
-    const id = artifact.message_ids?.[0] ?? artifact.last_posted_message_id;
+  /** The message of the send that matched. v1 appends message ids, so the first one is the original. */
+  private messageId(artifact: GroupsIOArtifactQueryResult, match: MailingListArtifactMatch): string {
+    const first = artifact.message_ids?.[0];
+    const latest = artifact.last_posted_message_id;
+    const id = match.latest_send ? (latest ?? first) : (first ?? latest);
     return id ? String(id) : '';
   }
 
   /** Message records keyed by `message_id`. A failed lookup gives no records, so the materials show without email details. */
-  private async fetchMessages(req: Request, artifacts: GroupsIOArtifactQueryResult[]): Promise<Map<string, GroupsIOMessageQueryResult>> {
-    const ids = [...new Set(artifacts.map((a) => this.originalMessageId(a)).filter(Boolean))];
+  private async fetchMessages(req: Request, messageIds: string[]): Promise<Map<string, GroupsIOMessageQueryResult>> {
+    const ids = [...new Set(messageIds.filter(Boolean))];
     const found = new Map<string, GroupsIOMessageQueryResult>();
 
     for (let i = 0; i < ids.length; i += QUERY_SERVICE_FILTERS_OR_BATCH_SIZE) {

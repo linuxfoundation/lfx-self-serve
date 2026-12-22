@@ -61,6 +61,7 @@ export * from './cla.constants';
 export * from './cookie.constants';
 export * from './footer.constants';
 export * from './impersonation.constants';
+export * from './mailing-list-materials.constants';
 export * from './mailing-list.constants';
 export * from './primeng-theme.constants';
 export * from './poll.constants';

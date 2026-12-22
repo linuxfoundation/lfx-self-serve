@@ -893,7 +893,8 @@ export class PastMeetingController {
 
       logger.success(req, 'get_past_meeting_mailing_list_materials', startTime, {
         past_meeting_id: uid,
-        material_count: materials.length,
+        material_count: materials.materials.length,
+        omitted_count: materials.omitted_count,
       });
 
       res.json(materials);

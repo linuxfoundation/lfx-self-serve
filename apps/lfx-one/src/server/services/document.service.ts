@@ -235,7 +235,7 @@ export class DocumentService {
    * for a caller that can show its own error and must not present a truncated list as complete. A filter no artifact
    * satisfies (nothing is indexed under the tag yet) is an empty list either way.
    */
-  public async fetchLiveGroupsIOArtifacts(req: Request, tags: string, options: { strict?: boolean } = {}): Promise<GroupsIOArtifactQueryResult[]> {
+  public async fetchLiveGroupsIOArtifacts(req: Request, tags: string | string[], options: { strict?: boolean } = {}): Promise<GroupsIOArtifactQueryResult[]> {
     const { strict = false } = options;
     logger.debug(req, 'get_my_documents', 'Fetching groupsio artifacts', { tags });
 

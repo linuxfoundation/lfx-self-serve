@@ -70,5 +70,10 @@
         </li>
       }
     </ul>
+    @if (omittedCount()) {
+      <p class="text-[12px] leading-[16px] text-gray-500" data-testid="mailing-list-materials-omitted">
+        Showing {{ rows().length }} of {{ rows().length + omittedCount() }}. The rest are on the mailing list.
+      </p>
+    }
   </section>
 }
