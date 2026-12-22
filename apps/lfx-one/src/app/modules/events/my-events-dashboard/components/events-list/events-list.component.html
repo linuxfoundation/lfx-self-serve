@@ -4,7 +4,9 @@
 <div data-testid="events-list">
   <!-- Tab Content -->
   @if (activeTab() === 'upcoming') {
-    @if (!upcomingEventsLoading() && upcomingEvents().data.length === 0) {
+    @if (hasNoUpcomingRegistrations() && !isFiltered()) {
+      <!-- With no registrations the page renders no table or box, even while the list request is pending; the line under Recommended covers it (#7701) -->
+    } @else if (!upcomingEventsLoading() && upcomingEvents().data.length === 0) {
       @if (isFiltered()) {
         <lfx-empty-state
           [withCard]="false"
@@ -15,8 +17,7 @@
           ctaIcon="fa-light fa-arrow-rotate-left"
           (ctaClick)="resetFilters.emit()"
           data-testid="events-upcoming-empty-state" />
-      } @else if (!hasNoUpcomingRegistrations()) {
-        <!-- With no registrations at all the page renders no box; the line under Recommended covers it (#7701) -->
+      } @else {
         <lfx-empty-state
           [withCard]="false"
           icon="fa-light fa-ticket"

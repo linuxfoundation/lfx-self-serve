@@ -6,18 +6,25 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { EventsService } from '@app/shared/services/events.service';
 import type { GetMyEventsParams, MyEventsResponse } from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
-import { of, Subject, throwError } from 'rxjs';
+import { NEVER, of, Subject, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { EventsListComponent } from './events-list.component';
 
-async function render({ synchronousError = false, upcomingResponse }: { synchronousError?: boolean; upcomingResponse?: MyEventsResponse } = {}) {
+async function render({
+  synchronousError = false,
+  upcomingResponse,
+  upcomingPending = false,
+}: { synchronousError?: boolean; upcomingResponse?: MyEventsResponse; upcomingPending?: boolean } = {}) {
   const registeredStats = new Subject<MyEventsResponse>();
   const messages = { add: vi.fn() };
   const eventsService = {
     getMyEvents: vi.fn((params: GetMyEventsParams) => {
       if (params.pageSize === 1 && params.registeredOnly) {
         return synchronousError ? throwError(() => new Error('Count unavailable')) : registeredStats;
+      }
+      if (!params.isPast && upcomingPending) {
+        return NEVER;
       }
       if (!params.isPast && upcomingResponse) {
         return of(upcomingResponse);
@@ -81,6 +88,17 @@ describe('EventsListComponent upcoming list (#6536)', () => {
       expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="events-upcoming-table"]')).toBeNull();
     });
     expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="events-upcoming-empty-state"]')).toBeNull();
+  });
+
+  it('shows no filter bar or loading table while the list is still pending for a user with no registrations', async () => {
+    const { fixture, registeredStats, upcomingCalls } = await render({ upcomingPending: true });
+    registeredStats.next({ data: [], total: 0, offset: 0, pageSize: 1 });
+    registeredStats.complete();
+    await vi.waitFor(() => expect(upcomingCalls()).toHaveLength(1));
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.showFiltersBar()).toBe(false);
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="events-upcoming-table"]')).toBeNull();
   });
 
   it('never claims there are no registrations when the count read fails', async () => {

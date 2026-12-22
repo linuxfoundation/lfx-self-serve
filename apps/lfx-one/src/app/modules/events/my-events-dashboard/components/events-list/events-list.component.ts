@@ -75,7 +75,7 @@ export class EventsListComponent {
     const tab = this.activeTab();
     const hasFilters = !!(this.foundation() || this.searchQuery() || this.role() || this.status());
     if (hasFilters) return true;
-    if (tab === 'upcoming') return this.upcomingEventsLoading() || this.upcomingEvents().data.length > 0;
+    if (tab === 'upcoming') return !this.hasNoUpcomingRegistrations() && (this.upcomingEventsLoading() || this.upcomingEvents().data.length > 0);
     if (tab === 'past') return this.pastEventsLoading() || this.pastEvents().data.length > 0;
     // For visa-letters / travel-funding tabs — delegate to the rendered request list
     return this.requestListRef()?.hasData() ?? true;
