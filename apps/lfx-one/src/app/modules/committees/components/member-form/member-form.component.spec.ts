@@ -79,7 +79,7 @@ describe('MemberFormComponent no company (#7730)', () => {
   const committee = { uid: 'committee-1', business_email_required: true };
   const person = { email: 'first.last@example.com', first_name: 'First', last_name: 'Last' };
 
-  it('blocks a blank company in a group that requires one, until No company is checked', () => {
+  it('blocks a blank company in a group that requires one, until Individual is checked', () => {
     const { component, close } = setup({ wizardMode: true, committee, prefill: person });
     component.onSubmit();
     expect(close).not.toHaveBeenCalled();
@@ -114,7 +114,7 @@ describe('MemberFormComponent no company (#7730)', () => {
     expect(close).toHaveBeenCalledWith(expect.objectContaining({ organization: NO_COMPANY_ORGANIZATION }));
   });
 
-  it('requires a company once Appointed By is Membership Entitlement, and offers No company again otherwise', () => {
+  it('requires a company once Appointed By is Membership Entitlement, and offers Individual again otherwise', () => {
     const { component, close } = setup({ wizardMode: true, committee: { uid: 'committee-1', enable_voting: true }, prefill: person });
     const form = component.form();
     form.patchValue({ role: CommitteeMemberRole.NONE, voting_status: CommitteeMemberVotingStatus.OBSERVER, no_company: true });

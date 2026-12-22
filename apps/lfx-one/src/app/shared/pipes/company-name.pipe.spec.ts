@@ -10,7 +10,7 @@ describe('CompanyNamePipe', () => {
 
   it.each([
     [{ name: 'Example Company' }, 'Example Company'],
-    [{ name: 'Individual - No Account' }, 'No company'],
+    [{ name: 'Individual - No Account' }, 'Individual'],
     [{ name: '' }, ''],
     [null, ''],
     [undefined, ''],

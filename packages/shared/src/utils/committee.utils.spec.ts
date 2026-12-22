@@ -1278,10 +1278,10 @@ describe('toGroupRosterRow', () => {
     });
   });
 
-  it('shows a member with no company as "No company" with no link (#7730)', () => {
+  it('shows a member with no company as "Individual" with no link (#7730)', () => {
     const organization = { name: 'Individual - No Account', website: 'http://placeholder.example' };
     const row = toGroupRosterRow(committee(), member({ organization } as Partial<CommitteeMember>), engagement, true);
-    expect(row).toMatchObject({ company: 'No company', companyUrl: null });
+    expect(row).toMatchObject({ company: 'Individual', companyUrl: null });
   });
 
   it('explains an inherited manager grant in the permission tooltip (#7277)', () => {

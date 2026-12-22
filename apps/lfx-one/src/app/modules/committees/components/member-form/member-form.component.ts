@@ -76,10 +76,10 @@ export class MemberFormComponent {
   public appointedByOptions = APPOINTED_BY_OPTIONS;
   public permissionOptions = [...COMMITTEE_PERMISSION_OPTIONS];
   protected readonly noCompanyLabel = NO_COMPANY_LABEL;
-  /** Mirrors the "No company" checkbox; the company search is hidden while it is on. */
+  /** Mirrors the "Individual" checkbox; the company search is disabled while it is on. */
   protected readonly noCompany = signal<boolean>(false);
   protected readonly membershipSeatNote = MEMBERSHIP_SEAT_COMPANY_NOTE;
-  /** The seat comes from a company's membership in a group that requires a company, so "No company" isn't offered. */
+  /** The seat comes from a company's membership in a group that requires a company, so "Individual" isn't offered. */
   protected readonly membershipSeat = signal<boolean>(false);
 
   private resolvedOrganizationName: string | null = null;
@@ -356,7 +356,7 @@ export class MemberFormComponent {
     return formValue.no_company ? { ...NO_COMPANY_ORGANIZATION } : buildCommitteeOrganizationPayload(formValue);
   }
 
-  /** Disabling the company controls drops their validators while "No company" is on and keeps what was entered. */
+  /** Disabling the company controls drops their validators while "Individual" is on and keeps what was entered. */
   private applyNoCompany(noCompany: boolean): void {
     this.noCompany.set(noCompany);
     for (const name of ['organization', 'organization_url']) {
@@ -369,7 +369,7 @@ export class MemberFormComponent {
     }
   }
 
-  /** Where a company is required, a membership seat needs one, so it clears "No company" and brings the company fields back. */
+  /** Where a company is required, a membership seat needs one, so it clears "Individual" and brings the company fields back. */
   private applyMembershipSeat(appointedBy: CommitteeMemberAppointedBy | '' | null): void {
     const companyRequired = !!(this.committee?.business_email_required || this.committee?.enable_voting);
     const membershipSeat = companyRequired && isMembershipSeat({ appointed_by: appointedBy || null });

@@ -555,7 +555,7 @@ export function isMembershipSeat(member: Pick<CreateCommitteeMemberRequest, 'app
   return member.appointed_by === CommitteeMemberAppointedBy.MEMBERSHIP_ENTITLEMENT;
 }
 
-/** Whether a staged member still needs a company: none given where one is required, or "No company" on a membership seat. */
+/** Whether a staged member still needs a company: none given where one is required, or "Individual" on a membership seat. */
 export function isCommitteeMemberCompanyMissing(
   member: Pick<CreateCommitteeMemberRequest, 'organization' | 'appointed_by'>,
   requirements: Pick<Committee, 'business_email_required' | 'enable_voting'>

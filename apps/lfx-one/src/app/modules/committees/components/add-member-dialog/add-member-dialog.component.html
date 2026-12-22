@@ -255,14 +255,26 @@
 
     @if (showOrganizationField()) {
       <div class="flex w-full flex-col gap-2">
-        <label class="block text-sm font-medium text-gray-700">
-          Company
+        <div class="flex items-center justify-between gap-3">
+          <label class="block text-sm font-medium text-gray-700">
+            Company
+            @if (organizationRequiredForDirectAdd()) {
+              @if (!noCompany()) {
+                <span class="text-red-600" aria-hidden="true" data-testid="add-member-company-required">*</span>
+              }
+            } @else {
+              <span class="text-gray-400 font-normal">(optional)</span>
+            }
+          </label>
           @if (organizationRequiredForDirectAdd()) {
-            <span class="text-red-600" aria-hidden="true">*</span>
-          } @else {
-            <span class="text-gray-400 font-normal">(optional)</span>
+            <lfx-checkbox
+              [form]="form"
+              control="no_company"
+              inputId="add-member-no-company"
+              [label]="noCompanyLabel"
+              data-testid="add-member-no-company"></lfx-checkbox>
           }
-        </label>
+        </div>
         @if (isDirectAdd()) {
           <p class="text-xs text-gray-500">
             @if (organizationRequiredForDirectAdd()) {
@@ -278,9 +290,8 @@
             you select an existing user above, this will auto-populate from their profile.
           </p>
         }
-        <!-- Hidden, not removed: the search owns its manual-entry state and the website validators. -->
         <lfx-organization-search
-          [class.hidden]="noCompany()"
+          [disabled]="noCompany()"
           [form]="form"
           nameControl="organization"
           domainControl="organization_url"
@@ -299,14 +310,6 @@
             <i class="fa-light fa-circle-exclamation" aria-hidden="true"></i>
             {{ orgError }}
           </p>
-        }
-        @if (organizationRequiredForDirectAdd()) {
-          <lfx-checkbox
-            [form]="form"
-            control="no_company"
-            inputId="add-member-no-company"
-            [label]="noCompanyLabel"
-            data-testid="add-member-no-company"></lfx-checkbox>
         }
         @if (directAddRequiresSingleEmail()) {
           <p class="text-xs text-amber-600" role="alert" data-testid="add-member-single-email-required">

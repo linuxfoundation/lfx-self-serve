@@ -6,7 +6,7 @@
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, signal } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ADD_MEMBER_NAME_LOOKUP_DEBOUNCE_MS, NO_COMPANY_ORGANIZATION } from '@lfx-one/shared/constants';
 import {
@@ -1170,6 +1170,10 @@ describe('AddMemberDialogComponent name lookup for typed emails (#7799)', () => 
 describe('AddMemberDialogComponent no company (#7730)', () => {
   afterEach(() => TestBed.resetTestingModule());
 
+  function companyInput(fixture: ComponentFixture<AddMemberDialogComponent>): HTMLInputElement {
+    return fixture.nativeElement.querySelector('[data-testid="add-member-organization-search"] input');
+  }
+
   async function setup(mode: AddMemberDialogMode, businessEmailRequired: boolean) {
     const committeeService = {
       createCommitteeMember: vi.fn(() => of({} as CommitteeMember)),
@@ -1206,7 +1210,8 @@ describe('AddMemberDialogComponent no company (#7730)', () => {
   }
 
   it('adds a person with no company to a group that requires one', async () => {
-    const { component, fixture, committeeService } = await setup('direct-add', true);
+    const { component, fixture, committeeService, query } = await setup('direct-add', true);
+    expect(query('add-member-company-required')).not.toBeNull();
     component.form.controls.emails.setValue('first.last@example.com');
     component.memberNamesForm.at(0).patchValue({ first_name: 'First', last_name: 'Last' });
     component.onSubmit();
@@ -1214,13 +1219,30 @@ describe('AddMemberDialogComponent no company (#7730)', () => {
 
     component.form.controls.no_company.setValue(true);
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('lfx-organization-search').classList).toContain('hidden');
+    expect(companyInput(fixture).disabled).toBe(true);
+    expect(query('add-member-company-required')).toBeNull();
     component.onSubmit();
     expect(committeeService.createCommitteeMember).toHaveBeenCalledWith(
       'committee-1',
       expect.objectContaining({ email: 'first.last@example.com', organization: NO_COMPANY_ORGANIZATION }),
       expect.anything()
     );
+  });
+
+  it('keeps the company entered before Individual was checked, and restores it when unchecked', async () => {
+    const { component, fixture } = await setup('direct-add', true);
+    component.form.patchValue({ organization: 'Example Company' });
+    component.form.patchValue({ organization_url: 'https://company.example' });
+
+    component.form.controls.no_company.setValue(true);
+    fixture.detectChanges();
+    expect(companyInput(fixture).disabled).toBe(true);
+
+    component.form.controls.no_company.setValue(false);
+    fixture.detectChanges();
+    expect(companyInput(fixture).disabled).toBe(false);
+    expect(component.form.getRawValue()).toMatchObject({ organization: 'Example Company', organization_url: 'https://company.example' });
+    expect(component.orgInvalid()).toBe(false);
   });
 
   it.each([

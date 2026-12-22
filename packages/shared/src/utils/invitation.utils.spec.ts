@@ -268,8 +268,8 @@ describe('no-company members (#7730)', () => {
     expect(isNoCompanyOrganization(organization)).toBe(expected);
   });
 
-  it('shows "No company", a real name, or nothing when the company is unknown', () => {
-    expect(getCommitteeCompanyName(NO_COMPANY_ORGANIZATION)).toBe('No company');
+  it('shows "Individual", a real name, or nothing when the company is unknown', () => {
+    expect(getCommitteeCompanyName(NO_COMPANY_ORGANIZATION)).toBe('Individual');
     expect(getCommitteeCompanyName({ name: 'Example Company' })).toBe('Example Company');
     expect(getCommitteeCompanyName(undefined)).toBe('');
   });

@@ -120,7 +120,7 @@ export function isNoCompanyOrganization(organization: CommitteeOrganizationRefer
   return name ? name === NO_COMPANY_ORGANIZATION_NAME.toLowerCase() : !!id;
 }
 
-/** The company to show for a member: its name, "No company" when explicitly none, or `''` when unknown. */
+/** The company to show for a member: its name, "Individual" when explicitly none, or `''` when unknown. */
 export function getCommitteeCompanyName(organization: CommitteeOrganizationReference | null | undefined): string {
   return isNoCompanyOrganization(organization) ? NO_COMPANY_LABEL : (organization?.name ?? '');
 }

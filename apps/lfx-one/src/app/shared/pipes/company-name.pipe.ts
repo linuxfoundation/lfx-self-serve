@@ -5,7 +5,7 @@ import { Pipe, PipeTransform } from '@angular/core';
 import { CommitteeOrganizationReference } from '@lfx-one/shared/interfaces';
 import { getCommitteeCompanyName } from '@lfx-one/shared/utils';
 
-/** A group member's company name, or "No company" when the member explicitly has none. */
+/** A group member's company name, or "Individual" when the member explicitly has none. */
 @Pipe({
   name: 'companyName',
 })

@@ -1150,8 +1150,8 @@ export const NO_COMPANY_ORGANIZATION: Readonly<CommitteeOrganizationReference> =
   website: null,
 };
 
-/** Member form note replacing the "No company" checkbox when the seat comes from a company's membership (#7730). */
+/** Member form note replacing the "Individual" checkbox when the seat comes from a company's membership (#7730). */
 export const MEMBERSHIP_SEAT_COMPANY_NOTE = 'Members appointed by Membership Entitlement must have a company.';
 
 /** Checkbox label, and what lists show in place of a company name, for a member with no company (#7730). */
-export const NO_COMPANY_LABEL = 'No company';
+export const NO_COMPANY_LABEL = 'Individual';
