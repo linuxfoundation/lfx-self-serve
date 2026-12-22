@@ -128,10 +128,16 @@ export interface OrgMembershipKeyContactPerson {
   initials: string;
   avatarUrl?: string | null;
   /**
-   * LF username, one of the drawer's company-address lookup keys alongside `personId` (the key-contact record id);
-   * `email` is display-only. Null means this key is missing, not "no company address".
+   * LF username, a company-address lookup key for the drawer; `email` is display-only. Key-contact rows can also be
+   * looked up by `personId` (the key-contact record id). On board and committee seats `personId` is the committee-member
+   * uid, so this is their only key. Null means this key is missing, not "no company address".
    */
   username?: string | null;
+  /**
+   * Set on a key-contact row taken from a write response. The key-contact index may still hold the previous person
+   * under this `personId`, so the drawer must not look addresses up by it until the page reloads.
+   */
+  awaitingIndex?: boolean;
 }
 
 /**

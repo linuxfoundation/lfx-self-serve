@@ -3,6 +3,7 @@
 
 import { computed, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import type { Account, OrgLensEmptyStateName, OrgMembershipDetailResponse } from '@lfx-one/shared/interfaces';
 import { AccountContextService } from '@services/account-context.service';
@@ -53,7 +54,7 @@ function personDrawerStub() {
   };
 }
 
-async function render(detail = detailResponse(), drawer = personDrawerStub()) {
+async function render(detail = detailResponse(), drawer = personDrawerStub(), writes: Partial<OrgLensMembershipsService> = {}) {
   const pageState = signal<OrgLensEmptyStateName | null>(null);
   const selectedAccount = signal<Account>({ accountId: 'acc-1', accountName: 'Acme Motors, Inc.', membershipTier: '', uid: 'org-uid-1', slug: 'acme' });
 
@@ -62,6 +63,7 @@ async function render(detail = detailResponse(), drawer = personDrawerStub()) {
     imports: [OrgMembershipDetailComponent],
     providers: [
       provideRouter([]),
+      provideNoopAnimations(),
       {
         provide: ActivatedRoute,
         useValue: { snapshot: { fragment: null }, fragment: of(null), paramMap: of(convertToParamMap({ foundationSlug: 'cncf' })) },
@@ -81,7 +83,7 @@ async function render(detail = detailResponse(), drawer = personDrawerStub()) {
           retry: vi.fn(),
         },
       },
-      { provide: OrgLensMembershipsService, useValue: { getMembershipDetail: () => of(detail) } },
+      { provide: OrgLensMembershipsService, useValue: { getMembershipDetail: () => of(detail), ...writes } },
       { provide: PersonDetailDrawerService, useValue: drawer },
     ],
   }).compileComponents();
@@ -115,6 +117,34 @@ describe('OrgMembershipDetailComponent', () => {
     fixture.nativeElement.querySelector(`[data-testid="membership-detail-key-contacts-person-${person.personId}"]`).click();
 
     expect(drawer.open).toHaveBeenCalledWith(expect.objectContaining({ keyContactIds: [person.personId] }));
+  });
+
+  it('does not look up a just-replaced contact by record id, which the index may still map to the previous person', async () => {
+    const drawer = personDrawerStub();
+    const before = {
+      personId: 'a0F000000000001AAA',
+      firstName: 'Old',
+      lastName: 'Holder',
+      fullName: 'Old Holder',
+      email: 'old@acme.example',
+      jobTitle: null,
+      initials: 'OH',
+      username: 'old-holder',
+    };
+    const after = { ...before, firstName: 'New', lastName: 'Holder', fullName: 'New Holder', email: 'new@acme.example', username: null };
+    const billing = { contactType: 'billing' as const, contactTypeLabel: 'Billing Contact', minContacts: 1, maxContacts: 1, people: [before] };
+    const { fixture } = await render({ ...detailResponse(), keyContacts: [billing] }, drawer, {
+      replaceKeyContact: () => of({ contact: { ...billing, people: [after] } }),
+    });
+
+    await fixture.componentInstance['performWrite']({
+      kind: 'replace',
+      event: { contactType: 'billing', contactTypeLabel: 'Billing Contact', editingPersonId: before.personId, person: after },
+    });
+    fixture.detectChanges();
+    fixture.nativeElement.querySelector(`[data-testid="membership-detail-key-contacts-person-${after.personId}"]`).click();
+
+    expect(drawer.open).toHaveBeenCalledWith(expect.objectContaining({ name: 'New Holder', keyContactIds: [] }));
   });
 
   it('replaces the membership detail with the contractor-no-grant state', async () => {

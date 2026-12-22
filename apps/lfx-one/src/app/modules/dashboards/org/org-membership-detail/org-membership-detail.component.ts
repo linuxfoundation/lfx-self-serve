@@ -204,7 +204,7 @@ export class OrgMembershipDetailComponent {
       initials: person.initials,
       avatarUrl: person.avatarUrl,
       username: person.username,
-      keyContactIds: [person.personId],
+      keyContactIds: person.awaitingIndex ? [] : [person.personId],
     });
   }
 
@@ -306,7 +306,16 @@ export class OrgMembershipDetailComponent {
   }
 
   private reconcileRow(contact: OrgMembershipKeyContact): void {
-    this.keyContacts.update((rows) => rows.map((r) => (r.contactType === contact.contactType ? contact : r)));
+    this.keyContacts.update((rows) => rows.map((r) => (r.contactType === contact.contactType ? this.markAwaitingIndex(r, contact) : r)));
+  }
+
+  // A person who is new to the row, or whose email changed, may not be in the key-contact index yet.
+  private markAwaitingIndex(previous: OrgMembershipKeyContact, next: OrgMembershipKeyContact): OrgMembershipKeyContact {
+    const people = next.people.map((person) => {
+      const known = previous.people.find((p) => p.personId === person.personId && p.email === person.email);
+      return known && !known.awaitingIndex ? person : { ...person, awaitingIndex: true };
+    });
+    return { ...next, people };
   }
 
   private cleanErrorMessage(err: unknown): string {
