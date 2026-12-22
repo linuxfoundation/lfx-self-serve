@@ -992,13 +992,36 @@ describe('EventRegisterComponent', () => {
       const page = await openPaid({ code: 'half' });
       await answer(owes);
 
-      expect(text('event-register-discount-cvent')).toContain('This code leaves $5.00 to pay. Finish on Cvent');
+      expect(text('event-register-discount-cvent').replace(/\s+/g, ' ')).toContain(
+        'This code leaves $5.00 to pay. On Cvent, choose the Pass a registration type and enter this code in the payment section.'
+      );
       expect(text('event-register-discount-code')).toBe('HALF');
       expect(element('event-register-discount-continue')?.getAttribute('href')).toContain('https://cvent.example/code?utm_source=');
       expect(element('event-register-discount-copy')).not.toBeNull();
       expect(element('event-register-paid')).toBeNull();
       await page.submit();
       http.expectNone(SUBMIT);
+    });
+
+    it('hands off to the chosen ticket, on both paths, with nothing but tracking in the link', async () => {
+      const chosen = { ...paid('b'), registration_url: 'https://cvent.example/ticket-b' };
+      const page = await openPaid({}, [paid('a'), chosen]);
+      page.ticketGroup.controls['ticket'].setValue('rt:b');
+      await settle();
+
+      const hrefOf = (testId: string) => new URL(element(testId)?.getAttribute('href') ?? '');
+      const plain = hrefOf('event-register-paid-continue');
+      expect(plain.pathname).toBe('/ticket-b');
+      expect(text('event-register-paid-type')).toBe('On Cvent, choose the Pass b registration type.');
+
+      await typeCode('half');
+      await answer({ ...owes, fallback_url: chosen.registration_url });
+      const withCode = hrefOf('event-register-discount-continue');
+      expect(withCode.pathname).toBe('/ticket-b');
+      for (const url of [plain, withCode]) {
+        expect([...url.searchParams.keys()].filter((key) => !key.startsWith('utm_'))).toEqual([]);
+        expect(url.toString().toLowerCase()).not.toContain('half');
+      }
     });
 
     it('says an invalid code is not valid and keeps the paid handoff', async () => {
