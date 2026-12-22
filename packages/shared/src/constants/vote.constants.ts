@@ -237,7 +237,7 @@ export const VOTE_LIST_OUTCOMES_MAX = Math.max(...VOTE_LIST_ROWS_PER_PAGE_OPTION
 /** Time budget of one whole `GET /api/votes/outcomes` request (#7344): about twice the estimated time to read a healthy full page. */
 export const VOTE_LIST_OUTCOMES_BUDGET_MS = 10_000;
 
-/** Time budget of one vote's reads inside an outcomes request (#7344): above the p99 of a vote read, so only a stuck vote is given up on. */
+/** Time budget of one vote's reads inside an outcomes request (#7344): above the p99 of the vote read alone. A voter's reads run one after another (the vote, one or two invitation lookups, the results), so a slow but healthy vote can also run out of time. */
 export const VOTE_LIST_OUTCOME_READ_BUDGET_MS = 5_000;
 
 /** How many `GET /api/votes/outcomes` batches the votes list keeps in flight at once (#6221), so a long Me-lens history doesn't burst. */

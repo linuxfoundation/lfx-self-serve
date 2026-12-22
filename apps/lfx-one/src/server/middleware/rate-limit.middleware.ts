@@ -183,9 +183,10 @@ export const voteWriteRateLimiter = rateLimit({
  *
  * Applied per-route to `GET /api/votes/outcomes`. One request carries up to `VOTE_LIST_OUTCOMES_MAX` ids and each id costs
  * about three upstream calls (vote read, voter-response lookup, results read) plus one batched access check, so the global
- * 500/min/IP `apiRateLimiter` would still allow 25,000+ upstream calls per minute from one session. A list page needs one
- * request, so 30/min per user is far above human paging. Keyed on the authenticated user with the /56-masked IP as the
- * fallback. Per-pod MemoryStore, like `voteWriteRateLimiter`.
+ * 500/min/IP `apiRateLimiter` would still allow about 75,000 upstream calls per minute from one session. A server-paged list
+ * needs one request per page, the Me lens one per `VOTE_LIST_OUTCOMES_MAX` closed votes and the next-step banner one more, so
+ * 30/min per user is far above human paging. Keyed on the authenticated user with the /56-masked IP as the fallback. Per-pod
+ * MemoryStore, like `voteWriteRateLimiter`.
  */
 export const voteOutcomesRateLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute window
