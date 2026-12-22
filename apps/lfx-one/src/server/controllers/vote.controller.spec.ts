@@ -81,7 +81,7 @@ vi.mock('@lfx-one/shared/utils', async () => {
   return { codePointLength: (value: string) => [...value].length, countVoteListOutcomeStates, normalizeVoteGroupNames };
 });
 
-import { VOTE_VOTERS_DRAFT } from '@lfx-one/shared/constants';
+import { VOTE_LIST_OUTCOMES_MAX, VOTE_VOTERS_DRAFT } from '@lfx-one/shared/constants';
 import { VoteVoterStatus } from '@lfx-one/shared/enums';
 
 import { ConflictError, MicroserviceError, ResourceNotFoundError, ServiceValidationError } from '../errors';
@@ -391,7 +391,7 @@ describe('VoteController list outcomes (#6221)', () => {
     { uid: [] },
     { uid: ['valid', ' '] },
     { uid: { 0: 'valid' } },
-    { uid: Array.from({ length: 51 }, (_, i) => `vote-${i}`) },
+    { uid: Array.from({ length: VOTE_LIST_OUTCOMES_MAX + 1 }, (_, i) => `vote-${i}`) },
     { uid: 'valid', status: 'ended' },
     { uids: 'valid' },
   ])('rejects a malformed or unsupported outcomes query %j', async (query) => {
@@ -404,7 +404,11 @@ describe('VoteController list outcomes (#6221)', () => {
   it.each([
     ['one id', 'vote-a', ['vote-a']],
     ['repeated ids, deduplicated in order', ['vote-b', 'vote-a', 'vote-b'], ['vote-b', 'vote-a']],
-    ['the most ids allowed', Array.from({ length: 50 }, (_, i) => `vote-${i}`), Array.from({ length: 50 }, (_, i) => `vote-${i}`)],
+    [
+      'the most ids allowed',
+      Array.from({ length: VOTE_LIST_OUTCOMES_MAX }, (_, i) => `vote-${i}`),
+      Array.from({ length: VOTE_LIST_OUTCOMES_MAX }, (_, i) => `vote-${i}`),
+    ],
   ])('forwards %s and returns the outcomes', async (_case, uid, expected) => {
     const response = { outcomes: [{ uid: 'vote-a', state: 'final', tag: 'passed', tally: '3 Yes' }] };
     getVoteOutcomes.mockResolvedValue(response);
@@ -421,7 +425,7 @@ describe('VoteController list outcomes (#6221)', () => {
     expect(next).not.toHaveBeenCalled();
   });
 
-  it.each([21, 25, 50])('accepts %i repeated uid keys as parsed by the real Express query parser', async (count) => {
+  it.each([21, 25, VOTE_LIST_OUTCOMES_MAX])('accepts %i repeated uid keys as parsed by the real Express query parser', async (count) => {
     const ids = Array.from({ length: count }, (_, i) => `vote-${i}`);
     getVoteOutcomes.mockResolvedValue({ outcomes: [] });
     const app = express();

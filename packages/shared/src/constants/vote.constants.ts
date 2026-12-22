@@ -228,8 +228,17 @@ export const VOTE_LIST_YOU_VOTED_SUFFIX = 'you voted';
 /** After-tally suffix of a closed Me-lens votes-list row whose viewer did not vote (#6221). */
 export const VOTE_LIST_YOU_DIDNT_VOTE_SUFFIX = "you didn't vote";
 
+/** Rows-per-page options of the votes list. The largest one also sets {@link VOTE_LIST_OUTCOMES_MAX}, so a full page always fits one outcomes request (#7344). */
+export const VOTE_LIST_ROWS_PER_PAGE_OPTIONS: number[] = [10, 25, 50];
+
 /** Most vote ids one `GET /api/votes/outcomes` request accepts (#6221): the largest rows-per-page option of the votes list. */
-export const VOTE_LIST_OUTCOMES_MAX = 50;
+export const VOTE_LIST_OUTCOMES_MAX = Math.max(...VOTE_LIST_ROWS_PER_PAGE_OPTIONS);
+
+/** Time budget of one whole `GET /api/votes/outcomes` request (#7344): about twice the estimated time to read a healthy full page. */
+export const VOTE_LIST_OUTCOMES_BUDGET_MS = 10_000;
+
+/** Time budget of one vote's reads inside an outcomes request (#7344): above the p99 of a vote read, so only a stuck vote is given up on. */
+export const VOTE_LIST_OUTCOME_READ_BUDGET_MS = 5_000;
 
 /** How many `GET /api/votes/outcomes` batches the votes list keeps in flight at once (#6221), so a long Me-lens history doesn't burst. */
 export const VOTE_LIST_OUTCOMES_BATCH_CONCURRENCY = 2;

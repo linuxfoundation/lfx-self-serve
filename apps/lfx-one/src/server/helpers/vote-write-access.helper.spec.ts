@@ -121,4 +121,15 @@ describe('getVoteWriteAccess', () => {
     });
     expect(warning).toHaveBeenCalledOnce();
   });
+
+  it('passes the caller deadline to the lookup, and a timeout is the same 503 (#7344)', async () => {
+    const timeout = Object.assign(new Error('Request timed out'), { statusCode: 408, code: 'TIMEOUT' });
+    checkAccessStrict.mockRejectedValueOnce(timeout);
+
+    await expect(getVoteWriteAccess(req, ['vote-1'], 'get_vote_outcomes', { deadlineAt: 1234 })).rejects.toMatchObject({
+      statusCode: 503,
+      code: 'ACCESS_CHECK_UNAVAILABLE',
+    });
+    expect(checkAccessStrict).toHaveBeenCalledWith(req, [{ resource: 'vote', id: 'vote-1', access: 'writer' }], { deadlineAt: 1234 });
+  });
 });

@@ -203,20 +203,32 @@ filters, and pagination never affect these counts.
 
 `GET /api/votes/outcomes` returns `{ outcomes: [{ uid, state, tag, tally }] }` for the closed rows
 of the redesigned votes list (#6221; the rows that render these outcomes land in #7338). It accepts only `uid`, once or repeated, with 1 to
-`VOTE_LIST_OUTCOMES_MAX` (50, the largest rows-per-page option) ids matching
+`VOTE_LIST_OUTCOMES_MAX` (50) ids matching
 `/^[A-Za-z0-9_-]{1,128}$/`; duplicates collapse, every other key is a 400, and the response is
 `Cache-Control: private, no-store`. One strict `vote#writer` access check covers every id; a failed
 check is the results route's 503 `ACCESS_CHECK_UNAVAILABLE`. Each vote then goes through the exact
 read and gate of `GET /api/votes/:uid/results` (`VoteService.readVoteResults`: writers read
 directly, everyone else only an ended vote they were invited to and not removed from),
-`VOTE_LIST_OUTCOMES_CONCURRENCY` (5) at a time through `settleInBatches`, and the shared Node-safe
+`VOTE_LIST_OUTCOMES_CONCURRENCY` (5) at a time through `settleWithConcurrency`, and the shared Node-safe
 `buildVoteListOutcome` reduces the payload with the vote detail page's own builders, so comments and
 raw tallies never leave the server. The list rows show only `tally`, never `tag` (#7338), so a single-question
 Majority Yes/No tally without a winner leads with "No winner" or "Tied: Yes and No" before its counts
 ("No winner · 6 Yes · 4 No"). `state` is `final` (tag and tally set), `held` (pseudo-anonymous
-results still held) or `unavailable` (not ended, refused by the gate, or any other per-vote failure,
+results still held) or `unavailable` (not ended, refused by the gate, not read in time, or any other per-vote failure,
 which is logged — 403/404 at DEBUG, the rest at WARN — without failing the batch); `held` and
 `unavailable` carry null tag and tally. Entries follow request order.
+
+An outcomes request has a fixed time budget (#7344). One deadline, `VOTE_LIST_OUTCOMES_BUDGET_MS` (10 s), covers the access
+check and every read, and each vote gets at most `VOTE_LIST_OUTCOME_READ_BUDGET_MS` (5 s) of it. Both reach upstream calls as
+`ApiRequestOptions.deadlineAt`, so a late call is aborted rather than left running. The pool starts the next vote as soon as one
+finishes, so a slow vote does not hold up the others. Votes not read in time are `unavailable` in a normal 200; votes never
+started are logged as one WARN with `skipped_count`. An access check that times out is the same 503
+`ACCESS_CHECK_UNAVAILABLE`, because no vote may be read before access is known.
+
+`VOTE_LIST_OUTCOMES_MAX` is the largest value of `VOTE_LIST_ROWS_PER_PAGE_OPTIONS`, the votes list's page sizes, so changing the
+page sizes moves the cap with them and a full page always fits one request. While a release that raises the largest page size
+rolls out, a new browser bundle can reach an old pod with the smaller cap and get a 400; those rows keep their turnout line
+until the rollout finishes.
 
 `GET /api/votes` and `GET /api/votes/count` narrow to several groups with the same clauses: one
 repeated `filters_or=committee_name:<group>` per group, which the BFF already forwards upstream

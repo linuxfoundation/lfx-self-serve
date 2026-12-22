@@ -44,6 +44,7 @@ import {
   VOTE_LIST_OUTCOMES_BATCH_CONCURRENCY,
   VOTE_LIST_OUTCOMES_MAX,
   VOTE_LIST_ROW_ACTION,
+  VOTE_LIST_ROWS_PER_PAGE_OPTIONS,
   VOTE_POLL_TYPE_FILTER_OPTIONS,
   VOTE_SORT_DEFAULT_BY_TAB,
   VOTE_SORT_OPTIONS,
@@ -358,7 +359,7 @@ export class VotesTableComponent {
 
   protected readonly rppOptions = computed<number[] | undefined>(() => {
     const count = this.lazy() ? this.totalRecords() : this.displayedVotes().length;
-    return count > 10 ? [10, 25, 50] : undefined;
+    return count > 10 ? VOTE_LIST_ROWS_PER_PAGE_OPTIONS : undefined;
   });
 
   // Resolved once per browser session — SSR has no `Intl` zone to resolve, so
