@@ -68,6 +68,12 @@ export class MeetingCommitteeManagerComponent {
   public readonly form: InputSignal<FormGroup> = input.required<FormGroup>();
   public readonly committeeContext = input<Committee | null>(null);
   /**
+   * Project whose groups the picker offers. Overrides the globally active project context, so a composer
+   * opened on a meeting from another project (edit, duplicate, cross-project Meetings view) lists that
+   * project's groups. Falls back to the active context when unset or empty.
+   */
+  public readonly projectUid = input<string | null>(null);
+  /**
    * Whether the caller is still resolving the {@link committeeContext} it is going to pass.
    * @description Renders the loading block rather than the picker. Without it the unlocked
    * multiselect shows for the length of that lookup, so a group picked in the gap is overwritten
@@ -494,7 +500,7 @@ export class MeetingCommitteeManagerComponent {
     // A fresh object per recompute, so a retry that leaves the project untouched still reaches the
     // pipe: `computed` settles on `Object.is`, and the uid would be the very same reference.
     const fetchTrigger = computed(() => ({
-      uid: this.projectContextService.activeContextUid(),
+      uid: this.projectUid() || this.projectContextService.activeContextUid(),
       attempt: this.optionsRetryToken(),
     }));
 

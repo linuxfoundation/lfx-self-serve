@@ -73,7 +73,7 @@ describe('ComposerGuestsComponent', () => {
         ConfirmationService,
         { provide: MessageService, useValue: { add: vi.fn() } },
         { provide: DialogService, useValue: { open: vi.fn() } },
-        { provide: CommitteeService, useValue: {} },
+        { provide: CommitteeService, useValue: { getCommitteesByProjectOrThrow: () => of([]) } },
         { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
         { provide: UserService, useValue: { getMeetingSelfGuest: () => selfGuest$ } },
         {
@@ -1059,7 +1059,7 @@ describe('ComposerGuestsComponent — guest search copy', () => {
         ConfirmationService,
         { provide: MessageService, useValue: { add: vi.fn() } },
         { provide: DialogService, useValue: { open: vi.fn() } },
-        { provide: CommitteeService, useValue: {} },
+        { provide: CommitteeService, useValue: { getCommitteesByProjectOrThrow: () => of([]) } },
         { provide: SearchService, useValue: { searchUsers: () => of([]) } },
         { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
         { provide: UserService, useValue: { getMeetingSelfGuest: () => of(null) } },
