@@ -100,6 +100,9 @@ vi.mock('@lfx-one/shared/utils', async () => {
   const { collectVoteSummaryAttention, toVoteAwaitingVotesSummary } = await vi.importActual<typeof import('@lfx-one/shared/utils/vote-next-step.utils')>(
     '@lfx-one/shared/utils/vote-next-step.utils'
   );
+  // The real #7445 follow-ups collector, so the summary's drafts and recent closes follow the banner's rules.
+  const { collectVoteSummaryFollowUps } =
+    await vi.importActual<typeof import('@lfx-one/shared/utils/vote-list.utils')>('@lfx-one/shared/utils/vote-list.utils');
   const { maskIdentifierForLogs } = await vi.importActual<typeof import('@lfx-one/shared/utils/email.utils')>('@lfx-one/shared/utils/email.utils');
   const { escapeHtml } = await vi.importActual<typeof import('@lfx-one/shared/utils/html-utils')>('@lfx-one/shared/utils/html-utils');
   // The real #6221 list-outcome builder, so the outcomes route is tested against the rule the list shows.
@@ -110,6 +113,7 @@ vi.mock('@lfx-one/shared/utils', async () => {
     buildVoteGroupFilterClauses,
     buildVoteListOutcome,
     collectVoteSummaryAttention,
+    collectVoteSummaryFollowUps,
     computeIsFoundation,
     compareVotesByRecency,
     sortVotesBySort,
@@ -1553,6 +1557,9 @@ describe('VoteService', () => {
           closing_soon_unmanaged: 0,
           open_turnout: { responses: 0, invited: 0 },
           next_close_time: '2026-10-10T12:00:00Z',
+          // The draft fails the writer check, and the ended vote's future deadline is no trusted closure (#7445).
+          draft_votes: [],
+          recently_closed_votes: [],
         });
         expect(proxyRequest).toHaveBeenNthCalledWith(2, req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
           parent: `project:${PROJECT_UID}`,
@@ -1614,7 +1621,7 @@ describe('VoteService', () => {
         try {
           const summary = await service.getVotesSummary(req, `project:${PROJECT_UID}`);
 
-          // One writer check, on the union of the below-quorum and closing-soon (#6223) candidates, in drained order.
+          // One writer check, on the union of the below-quorum, closing-soon (#6223) and recently closed (#7445) candidates, in drained order.
           expect(addAccessToResources).toHaveBeenCalledTimes(1);
           expect(addAccessToResources.mock.calls[0][1].map((row) => (row as { uid: string }).uid)).toEqual([
             'later-risk',
@@ -1623,6 +1630,7 @@ describe('VoteService', () => {
             'viewer-risk',
             'no-quorum',
             'plurality',
+            'ended',
           ]);
           expect((addAccessToResources.mock.calls[0] as unknown[])[2]).toBe('vote');
           expect(summary.below_quorum_closing_soon).toEqual([
@@ -1689,6 +1697,7 @@ describe('VoteService', () => {
             'plurality',
             'viewer',
             'passed',
+            'draft',
           ]);
           const entry = (uid: string, offsetMs: number, responses: number, invited: number, needed: number | null) => ({
             uid,
@@ -1712,6 +1721,56 @@ describe('VoteService', () => {
           expect(summary.closing_soon_unknown_counts).toBe(1);
           // 'viewer' closes soon with missing voters but fails the writer check: unnamed, yet tallied so the banner never says all quiet.
           expect(summary.closing_soon_unmanaged).toBe(1);
+        } finally {
+          vi.restoreAllMocks();
+        }
+      });
+
+      it('lists managed drafts and votes closed in the last 7 days from the one writer check, counting early closes from their close (#7445)', async () => {
+        vi.spyOn(Date, 'now').mockReturnValue(NOW_MS);
+        const DAY_MS = 24 * HOUR_MS;
+        const draft = (uid: string, extra: Partial<IndexedVote>) => majority(uid, 30 * DAY_MS, 0, 0, { status: PollStatus.DISABLED, ...extra });
+        const ended = (uid: string, offsetMs: number, extra: Partial<IndexedVote> = {}) =>
+          majority(uid, offsetMs, 5, 10, { status: PollStatus.ENDED, ...extra });
+        const rows = [
+          draft('draft-new', { last_modified_time: at(-DAY_MS), creation_time: at(-20 * DAY_MS) }),
+          draft('draft-old', { creation_time: at(-6 * DAY_MS) }),
+          draft('viewer-draft', { creation_time: at(-9 * DAY_MS) }),
+          ended('scheduled', -3 * DAY_MS),
+          ended('early', 10 * DAY_MS, { early_end_time: at(-DAY_MS) }),
+          ended('early-expired', -DAY_MS, { early_end_time: at(-8 * DAY_MS) }),
+          ended('expired', -7 * DAY_MS),
+          ended('viewer-closed', -HOUR_MS),
+        ];
+        try {
+          scan(rows);
+          addAccessToResources.mockImplementationOnce(async (_req, resources) =>
+            resources.map((row) => ({ ...(row as object), writer: !(row as { uid: string }).uid.startsWith('viewer') }))
+          );
+          const summary = await service.getVotesSummary(req, `project:${PROJECT_UID}`);
+
+          expect(addAccessToResources).toHaveBeenCalledTimes(1);
+          expect(addAccessToResources.mock.calls[0][1].map((row) => (row as { uid: string }).uid)).toEqual([
+            'draft-new',
+            'draft-old',
+            'viewer-draft',
+            'scheduled',
+            'early',
+            'viewer-closed',
+          ]);
+          expect(summary.draft_votes).toEqual([
+            { uid: 'draft-old', name: 'Steering Election', saved_at: at(-6 * DAY_MS) },
+            { uid: 'draft-new', name: 'Steering Election', saved_at: at(-DAY_MS) },
+          ]);
+          expect(summary.recently_closed_votes).toEqual([
+            { uid: 'early', name: 'Steering Election', closed_at: at(-DAY_MS) },
+            { uid: 'scheduled', name: 'Steering Election', closed_at: at(-3 * DAY_MS) },
+          ]);
+
+          // A failed check marks every row unwritable, so nothing is named.
+          scan(rows);
+          addAccessToResources.mockImplementationOnce(async (_req, resources) => resources.map((row) => ({ ...(row as object), writer: false })));
+          expect(await service.getVotesSummary(req, 'project:synthetic')).toMatchObject({ draft_votes: [], recently_closed_votes: [] });
         } finally {
           vi.restoreAllMocks();
         }

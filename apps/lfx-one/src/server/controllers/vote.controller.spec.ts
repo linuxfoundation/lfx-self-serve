@@ -182,6 +182,8 @@ describe('VoteController management reads', () => {
       closing_soon_unmanaged: 0,
       open_turnout: { responses: 0, invited: 0 },
       next_close_time: null,
+      draft_votes: [],
+      recently_closed_votes: [],
     };
     getVotesSummary.mockResolvedValue(summary);
     const req = request({ parent: 'project:synthetic', ...(group && { group }) });
@@ -191,7 +193,7 @@ describe('VoteController management reads', () => {
     expect(next).not.toHaveBeenCalled();
   });
 
-  it('logs the below-quorum and closing-soon counts, never the names (#6781, #6223)', async () => {
+  it('logs how many votes each list names, never the names (#6781, #6223, #7445)', async () => {
     const summary = {
       active_votes: 3,
       closing_soon: 1,
@@ -215,6 +217,11 @@ describe('VoteController management reads', () => {
       closing_soon_unmanaged: 0,
       open_turnout: { responses: 7, invited: 13 },
       next_close_time: '2026-10-10T12:00:00Z',
+      draft_votes: [{ uid: 'draft', name: 'Synthetic draft', saved_at: null }],
+      recently_closed_votes: [
+        { uid: 'closed-a', name: 'Synthetic result A', closed_at: '2026-10-08T12:00:00Z' },
+        { uid: 'closed-b', name: 'Synthetic result B', closed_at: '2026-10-07T12:00:00Z' },
+      ],
     };
     getVotesSummary.mockResolvedValue(summary);
     const req = request({ parent: 'project:synthetic' });
@@ -224,6 +231,8 @@ describe('VoteController management reads', () => {
       closing_soon: 1,
       below_quorum_closing_soon: 1,
       closing_soon_awaiting_votes: 2,
+      draft_votes: 1,
+      recently_closed_votes: 2,
     });
   });
 

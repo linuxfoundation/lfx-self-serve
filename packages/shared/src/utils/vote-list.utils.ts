@@ -28,6 +28,7 @@ import {
   VOTE_LIST_YOU_DIDNT_VOTE_SUFFIX,
   VOTE_LIST_YOU_VOTED_LABEL,
   VOTE_LIST_YOU_VOTED_SUFFIX,
+  VOTE_RESULTS_READY_DAYS,
   VOTE_STATUS_GROUP,
   VOTES_STATS_WINDOW_DAYS,
 } from '../constants/vote.constants';
@@ -36,6 +37,7 @@ import type {
   Vote,
   VoteDeadlineGroupKey,
   VoteDeadlineLabel,
+  VoteDraftSummary,
   VoteListGroup,
   VoteListGroupingContext,
   VoteListGroupKey,
@@ -46,7 +48,9 @@ import type {
   VoteListRowOutcome,
   VoteListRowQuorum,
   VoteQuorumProgress,
+  VoteRecentlyClosedSummary,
   VoteRowParticipation,
+  VoteSummaryFollowUps,
 } from '../interfaces/poll.interface';
 import { getStartOfNextDayInTimezone } from './date-time.utils';
 import { normalizePollStatus } from './poll.utils';
@@ -285,6 +289,42 @@ export function formatVoteListBallotDate(iso: string | undefined, timeZone: stri
   return Number.isFinite(ms) ? formatInZone(ms, timeZone, VOTE_LIST_BALLOT_DATE_FORMAT) : null;
 }
 
+/**
+ * A closed vote's `recently_closed_votes` entry (#7445), or null when it is not one: it must have ended, with a trusted closure
+ * (`voteActualClosureMs`, the rule of the Closed tab) later than `VOTE_RESULTS_READY_DAYS` before `nowMs`.
+ */
+export function toVoteRecentlyClosedSummary(vote: Vote, nowMs: number): VoteRecentlyClosedSummary | null {
+  if (normalizePollStatus(vote.status) !== PollStatus.ENDED) return null;
+  const closedMs = voteActualClosureMs(vote, nowMs);
+  if (closedMs === null || closedMs <= nowMs - VOTE_RESULTS_READY_DAYS * MS_IN_DAY) return null;
+  return { uid: vote.uid, name: vote.name, closed_at: new Date(closedMs).toISOString() };
+}
+
+/** A draft's `draft_votes` entry (#7445): saved at its last change, else its creation, else unknown. */
+export function toVoteDraftSummary(vote: Vote): VoteDraftSummary {
+  // Upstream can store an unset time as year 1, which parses to a negative epoch.
+  const savedAt = [vote.last_modified_time, vote.creation_time].find((value) => Date.parse(value ?? '') > 0);
+  return { uid: vote.uid, name: vote.name, saved_at: savedAt ?? null };
+}
+
+/** Drafts and recently closed votes of the votes summary's scope (#7445), sorted for the next-step banner; uid breaks ties. */
+export function collectVoteSummaryFollowUps(votes: readonly Vote[], nowMs: number): VoteSummaryFollowUps {
+  const drafts = votes.filter((vote) => normalizePollStatus(vote.status) === PollStatus.DISABLED).map(toVoteDraftSummary);
+  const recentlyClosed = votes.flatMap((vote) => toVoteRecentlyClosedSummary(vote, nowMs) ?? []);
+  const savedMs = (draft: VoteDraftSummary): number => (draft.saved_at === null ? Number.MAX_SAFE_INTEGER : Date.parse(draft.saved_at));
+  drafts.sort((a, b) => savedMs(a) - savedMs(b) || compareUids(a, b));
+  recentlyClosed.sort((a, b) => Date.parse(b.closed_at) - Date.parse(a.closed_at) || compareUids(a, b));
+  return { drafts, recentlyClosed };
+}
+
+/** How long ago a draft was saved (#7445): "saved today" on the viewer's local day in `timeZone`, else "saved N days ago"; null when unknown. */
+export function getVoteSavedLabel(savedAt: string | null, nowMs: number, timeZone: string): string | null {
+  const savedMs = Date.parse(savedAt ?? '');
+  if (!Number.isFinite(savedMs)) return null;
+  if (savedMs >= nowMs || getStartOfNextDayInTimezone(savedMs, timeZone) === getStartOfNextDayInTimezone(nowMs, timeZone)) return 'saved today';
+  return `saved ${formatDays(Math.max(1, Math.round((nowMs - savedMs) / MS_IN_DAY)))} ago`;
+}
+
 /** The turnout bar's quorum label, tone and marker (#6781). */
 function getVoteListRowQuorum(progress: VoteQuorumProgress): VoteListRowQuorum {
   let tone: VoteListRowQuorum['tone'] = VOTE_LIST_QUORUM_TONE.DEFAULT;
@@ -347,6 +387,10 @@ function votedSecondaryLine(vote: Vote, timeZone: string, ballotReadOnly: boolea
   if (date) return date;
   if (changeAllowed) return VOTE_LIST_CHECK_BALLOT_EDIT_LABEL.charAt(0).toUpperCase() + VOTE_LIST_CHECK_BALLOT_EDIT_LABEL.slice(1);
   return null;
+}
+
+function compareUids(a: { uid: string }, b: { uid: string }): number {
+  return a.uid < b.uid ? -1 : Number(a.uid > b.uid);
 }
 
 function formatDays(days: number): string {

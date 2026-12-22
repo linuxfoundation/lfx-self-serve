@@ -60,6 +60,37 @@ export interface VoteSummary {
   open_turnout: VoteTurnoutTotals;
   /** Earliest deadline after `as_of` among the open votes in scope (#6223), or null when none has one. */
   next_close_time: string | null;
+  /** Drafts not sent to voters yet (#7445), oldest save first, undated ones last. Only votes the caller can manage (per-vote writer access) are listed. */
+  draft_votes: VoteDraftSummary[];
+  /**
+   * Votes whose trusted closure is less than `VOTE_RESULTS_READY_DAYS` before `as_of` (#7445), newest first; a vote closed early counts
+   * from the day it was closed. Only votes the caller can manage (per-vote writer access) are listed.
+   */
+  recently_closed_votes: VoteRecentlyClosedSummary[];
+}
+
+/** One draft (#7445), as listed by `GET /api/votes/summary`. */
+export interface VoteDraftSummary {
+  uid: string;
+  name: string;
+  /** When the draft was last saved (RFC3339), else when it was created; null when neither is known */
+  saved_at: string | null;
+}
+
+/** One recently closed vote (#7445), as listed by `GET /api/votes/summary`. */
+export interface VoteRecentlyClosedSummary {
+  uid: string;
+  name: string;
+  /** When the vote really closed (RFC3339), early closes included */
+  closed_at: string;
+}
+
+/** The votes summary's drafts and recent closes (#7445), before the writer check. */
+export interface VoteSummaryFollowUps {
+  /** Oldest save first, undated ones last */
+  drafts: VoteDraftSummary[];
+  /** Newest first */
+  recentlyClosed: VoteRecentlyClosedSummary[];
 }
 
 /** One open vote below its quorum that closes soon (#6781), as listed by `GET /api/votes/summary`. */
@@ -143,6 +174,20 @@ export interface VoteClosingSoonNextStep {
   notResponded: number;
 }
 
+/** Managers: drafts have not been sent to voters yet (#7445). */
+export interface VoteDraftsNextStep {
+  kind: typeof VOTE_NEXT_STEP_KIND.DRAFTS;
+  count: number;
+  oldest: VoteDraftSummary;
+}
+
+/** Managers: votes closed in the last `VOTE_RESULTS_READY_DAYS` days (#7445). */
+export interface VoteResultsReadyNextStep {
+  kind: typeof VOTE_NEXT_STEP_KIND.RESULTS_READY;
+  /** Newest first; never empty */
+  votes: VoteRecentlyClosedSummary[];
+}
+
 /** Managers: open votes exist and none needs attention (#6223). */
 export interface VoteAllQuietNextStep {
   kind: typeof VOTE_NEXT_STEP_KIND.ALL_QUIET;
@@ -158,7 +203,22 @@ export interface VoteSummaryErrorNextStep {
 }
 
 /** One state of the votes list's next-step banner (#6223). */
-export type VoteNextStep = VoteMePendingNextStep | VoteMeCaughtUpNextStep | VoteClosingSoonNextStep | VoteAllQuietNextStep | VoteSummaryErrorNextStep;
+export type VoteNextStep =
+  | VoteMePendingNextStep
+  | VoteMeCaughtUpNextStep
+  | VoteClosingSoonNextStep
+  | VoteDraftsNextStep
+  | VoteResultsReadyNextStep
+  | VoteAllQuietNextStep
+  | VoteSummaryErrorNextStep;
+
+/** Round icon the next-step banner draws where a state has no ring (#7445). */
+export interface VoteNextStepIcon {
+  /** Font Awesome classes */
+  icon: string;
+  /** Background and text colour classes of the circle */
+  toneClass: string;
+}
 
 /** Ring drawn by the next-step banner (#6223): a turnout or progress gauge. */
 export interface VoteNextStepRing {
@@ -202,6 +262,10 @@ export interface VoteManagerNextStepInput {
   closedVoteUids: ReadonlySet<string>;
   /** Indexed deadlines of votes closed on this page that the index has not confirmed as ended yet, in the current scope and filters */
   unconfirmedClosedDeadlines: readonly string[];
+  /** Whether the viewer can see the Drafts tab (#7445); without it drafts are skipped */
+  includeDrafts?: boolean;
+  /** Votes closed on this page, in the summary's scope, that the summary may not list yet (#7445) */
+  closedHere?: readonly VoteRecentlyClosedSummary[];
 }
 
 /**

@@ -98,6 +98,8 @@ describe('VotesDashboardComponent personal summary', () => {
                 closing_soon_unmanaged: 0,
                 open_turnout: { responses: 0, invited: 0 },
                 next_close_time: null,
+                draft_votes: [],
+                recently_closed_votes: [],
               })
             ),
             getVoteStatusCountsByProject: vi.fn(() => of({ all: 9, active: 4, disabled: 2, ended: 3 })),

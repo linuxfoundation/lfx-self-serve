@@ -9,6 +9,7 @@ import type {
   VoteDetailTab,
   VoteDetailTabOption,
   VoteListGroupKey,
+  VoteListOutcomeResultTag,
   VoteParticipationStatusFilter,
   VotePendingChanges,
   VotePollTypeFilterOption,
@@ -72,13 +73,15 @@ export const VOTE_DEADLINE_URGENT_HOURS = 24;
 export const VOTE_DEADLINE_SOON_DAYS = 3;
 
 /**
- * States of the votes list's next-step banner (#6223). The manager states are ordered: closing soon first, all quiet last
- * (#7445 inserts drafts and results between them). The Me lens uses the two ME_ states only.
+ * States of the votes list's next-step banner (#6223). The manager states are ordered: closing soon, drafts, results ready (#7445),
+ * then all quiet. The Me lens uses the two ME_ states only.
  */
 export const VOTE_NEXT_STEP_KIND = {
   ME_PENDING: 'me-pending',
   ME_CAUGHT_UP: 'me-caught-up',
   CLOSING_SOON: 'closing-soon',
+  DRAFTS: 'drafts',
+  RESULTS_READY: 'results-ready',
   ALL_QUIET: 'all-quiet',
   SUMMARY_ERROR: 'summary-error',
 } as const;
@@ -93,11 +96,20 @@ export const VOTE_NEXT_STEP_COPY = {
   NOT_VOTED: "haven't voted",
   REMIND_VOTERS: 'Remind voters',
   EXTEND: 'Extend',
+  DRAFTS_OLDEST_PREFIX: 'Oldest:',
+  REVIEW_DRAFTS: 'Review drafts',
+  SEE_RESULTS: 'See results',
   ALL_QUIET_HEADING: 'No open vote needs attention',
   SUMMARY_ERROR_HEADING: "We couldn't load what needs your attention",
   SUMMARY_ERROR_DETAIL: 'The list below still works.',
   RETRY: 'Retry',
 } as const;
+
+/** A closed vote's results stay on a manager's next-step banner for this many days after it closed (#7445), as a rolling window. */
+export const VOTE_RESULTS_READY_DAYS = 7;
+
+/** How many recently closed votes the next-step banner names, and asks outcomes for (#7445). */
+export const VOTE_NEXT_STEP_NAMED_RESULTS = 2;
 
 /** A vote awaiting the viewer's ballot reads as New for this many hours after it was created (#6220). */
 export const VOTE_LIST_NEW_WINDOW_HOURS = 24;
@@ -190,6 +202,13 @@ export const VOTE_LIST_OUTCOME_TAG = {
   DECIDED: 'decided',
   PENDING: 'pending',
 } as const;
+
+/** How the next-step banner words a closed vote's outcome after its name (#7445). */
+export const VOTE_NEXT_STEP_OUTCOME_TEXT: Readonly<Record<VoteListOutcomeResultTag, string>> = {
+  [VOTE_LIST_OUTCOME_TAG.PASSED]: 'passed',
+  [VOTE_LIST_OUTCOME_TAG.DID_NOT_PASS]: 'did not pass',
+  [VOTE_LIST_OUTCOME_TAG.DECIDED]: 'decided',
+};
 
 /** Pill label of a closed votes-list row whose results are still held (#6221). Final results show no verdict pill (#7338). */
 export const VOTE_LIST_RESULTS_PENDING_LABEL = 'Results pending';

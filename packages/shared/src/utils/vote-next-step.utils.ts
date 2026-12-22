@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { MS_IN_DAY } from '../constants/meeting.constants';
-import { VOTE_DEADLINE_SOON_DAYS, VOTE_NEXT_STEP_KIND } from '../constants/vote.constants';
+import { VOTE_DEADLINE_SOON_DAYS, VOTE_NEXT_STEP_KIND, VOTE_RESULTS_READY_DAYS } from '../constants/vote.constants';
 import { PollStatus, VoteResponseStatus, VoteRowParticipationState } from '../enums/poll.enum';
 import type {
   Vote,
@@ -10,6 +10,7 @@ import type {
   VoteManagerNextStepInput,
   VoteMeNextStepInput,
   VoteNextStep,
+  VoteRecentlyClosedSummary,
   VoteSummaryAttention,
   VoteTurnoutTotals,
 } from '../interfaces/poll.interface';
@@ -83,13 +84,16 @@ export function toVoteAwaitingVotesSummary(vote: Vote, nowMs: number): VoteAwait
 }
 
 /**
- * The manager banner's state (#6223): the first of closing soon, then all quiet, that applies; null when there is no open vote
- * @description Deadlines in `extendedEndTimes` replace the summary's, so a vote extended beyond the window leaves the banner before
+ * The manager banner's state (#6223, #7445): the first of closing soon, drafts, results ready and all quiet that applies, or null
+ * @description While a vote in the window is one the caller cannot manage (`closing_soon_unmanaged`), nothing after closing soon is shown.
+ * Drafts need `includeDrafts`, the Drafts tab's own gate. Results are the summary's recent closes merged with `closedHere` (the summary's
+ * entry wins), kept while they closed less than `VOTE_RESULTS_READY_DAYS` before `nowMs`. Neither needs an open vote; all quiet does.
+ * Deadlines in `extendedEndTimes` replace the summary's, so a vote extended beyond the window leaves the banner before
  * the index catches up; votes in `closedVoteUids` leave it at once, and a closed vote the summary still lists leaves the all-quiet count
  * and turnout too. Entries whose deadline has passed are dropped too. All quiet is never claimed while a vote in the window has unknown
- * counts or is one the caller cannot manage (`closing_soon_unmanaged`), and its next close time is left out while it is the stale deadline of a vote extended or closed here: a listed entry's, or one of
+ * counts, and its next close time is left out while it is the stale deadline of a vote extended or closed here: a listed entry's, or one of
  * `unconfirmedClosedDeadlines` (closes the index has not confirmed yet). A closed vote the summary does not list may still be in its open
- * count until the index catches up: nothing says whether it already left. #7445 inserts drafts and results between the two states.
+ * count until the index catches up: nothing says whether it already left.
  */
 export function buildVoteManagerNextStep({
   summary,
@@ -97,6 +101,8 @@ export function buildVoteManagerNextStep({
   extendedEndTimes,
   closedVoteUids,
   unconfirmedClosedDeadlines,
+  includeDrafts = false,
+  closedHere = [],
 }: VoteManagerNextStepInput): VoteNextStep | null {
   const windowEndMs = nowMs + VOTE_DEADLINE_SOON_DAYS * MS_IN_DAY;
   const closedListed = summary.closing_soon_awaiting_votes.filter((entry) => closedVoteUids.has(entry.uid));
@@ -121,8 +127,15 @@ export function buildVoteManagerNextStep({
     return { kind: VOTE_NEXT_STEP_KIND.CLOSING_SOON, votes, turnout, notResponded };
   }
 
+  if (summary.closing_soon_unmanaged > 0) return null;
+  if (includeDrafts && summary.draft_votes.length > 0) {
+    return { kind: VOTE_NEXT_STEP_KIND.DRAFTS, count: summary.draft_votes.length, oldest: summary.draft_votes[0] };
+  }
+  const results = mergeRecentlyClosed(summary.recently_closed_votes, closedHere, nowMs);
+  if (results.length > 0) return { kind: VOTE_NEXT_STEP_KIND.RESULTS_READY, votes: results };
+
   const openCount = summary.active_votes - closedListed.length;
-  if (openCount <= 0 || summary.closing_soon_unknown_counts > 0 || summary.closing_soon_unmanaged > 0) return null;
+  if (openCount <= 0 || summary.closing_soon_unknown_counts > 0) return null;
   // The summary's next close may be the old deadline of a vote extended or closed here, which the index has not caught up with yet.
   const staleDeadline =
     unconfirmedClosedDeadlines.includes(summary.next_close_time ?? '') ||
@@ -170,6 +183,19 @@ const UNKNOWN_COUNT_STATES: ReadonlySet<VoteRowParticipationState> = new Set([
   VoteRowParticipationState.UNAVAILABLE,
   VoteRowParticipationState.COUNT_ONLY,
 ]);
+
+/** Recent closes of the summary and of this page, one per uid with the summary's entry first, still in the results window, newest first. */
+function mergeRecentlyClosed(
+  listed: readonly VoteRecentlyClosedSummary[],
+  closedHere: readonly VoteRecentlyClosedSummary[],
+  nowMs: number
+): VoteRecentlyClosedSummary[] {
+  const windowStartMs = nowMs - VOTE_RESULTS_READY_DAYS * MS_IN_DAY;
+  const byUid = new Map([...closedHere, ...listed].map((entry) => [entry.uid, entry]));
+  return [...byUid.values()]
+    .filter((entry) => Date.parse(entry.closed_at) > windowStartMs)
+    .sort((a, b) => Date.parse(b.closed_at) - Date.parse(a.closed_at) || (a.uid < b.uid ? -1 : Number(a.uid > b.uid)));
+}
 
 /** Soonest deadline first, then uid, so equal deadlines keep a stable order. */
 function compareByDeadline(a: Pick<Vote, 'uid' | 'end_time'>, b: Pick<Vote, 'uid' | 'end_time'>): number {

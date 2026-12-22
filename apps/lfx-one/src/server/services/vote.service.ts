@@ -72,6 +72,7 @@ import {
   computeResultPercentage,
   countVotesByStatus,
   collectVoteSummaryAttention,
+  collectVoteSummaryFollowUps,
   getVoteQuorumProgress,
   isVoteBelowQuorumClosingSoon,
   isVoteClosingSoon,
@@ -313,9 +314,10 @@ export class VoteService {
    * @description `below_quorum_closing_soon` (#6781) lists the open votes below quorum that close within `VOTE_DEADLINE_SOON_DAYS` of
    * the snapshot (`isVoteBelowQuorumClosingSoon`, the rule the list's amber rows use). `closing_soon_awaiting_votes` (#6223) lists open
    * votes of every type that close within that window and still miss voters (`collectVoteSummaryAttention`). Only votes the caller can
-   * manage are named: one batched writer check runs on the union of both lists' candidates, skipped when there are none; a failed check
-   * counts as no access. `closing_soon_unmanaged` counts the closing-soon candidates that check dropped, so a partial manager is never told
-   * all is quiet about votes they cannot act on. It, `closing_soon_unknown_counts`, `open_turnout` and `next_close_time` are anonymous
+   * manage are named: one batched writer check runs on the union of every list's candidates, skipped when there are none; a failed check
+   * counts as no access. `draft_votes` and `recently_closed_votes` (#7445, `collectVoteSummaryFollowUps`) list the drafts, oldest save
+   * first, and the votes closed within `VOTE_RESULTS_READY_DAYS`, newest first, from that same check. `closing_soon_unmanaged` counts
+   * the closing-soon candidates that check dropped, so a partial manager is never told all is quiet about votes they cannot act on. It, `closing_soon_unknown_counts`, `open_turnout` and `next_close_time` are anonymous
    * aggregates over every open vote in scope.
    */
   public async getVotesSummary(req: Request, parent: string, groups: readonly string[] = []): Promise<VoteSummary> {
@@ -323,9 +325,15 @@ export class VoteService {
     const votes = await this.fetchScopedIndexedVotes(req, { parent, ...(filters && { filters }), ...(filtersOr && { filters_or: filtersOr }) });
     const nowMs = Date.now();
     const attention = collectVoteSummaryAttention(votes, nowMs);
-    // One writer check over every vote either list could name (#6223): below quorum (#6781) or closing soon and missing voters.
+    const followUps = collectVoteSummaryFollowUps(votes, nowMs);
+    // One writer check over every vote a list could name (#6223): below quorum (#6781), closing soon and missing voters, drafts or recent closes (#7445).
     const candidateUids = new Set(
-      [...votes.filter((vote) => isVoteBelowQuorumClosingSoon(vote, nowMs)), ...attention.closingSoonCandidates].map((vote) => vote.uid)
+      [
+        ...votes.filter((vote) => isVoteBelowQuorumClosingSoon(vote, nowMs)),
+        ...attention.closingSoonCandidates,
+        ...followUps.drafts,
+        ...followUps.recentlyClosed,
+      ].map((vote) => vote.uid)
     );
     const candidates = votes.filter((vote) => candidateUids.has(vote.uid));
     const managed = candidates.length
@@ -355,12 +363,16 @@ export class VoteService {
       return entry ? [entry] : [];
     });
     const closingSoonUnmanaged = attention.closingSoonCandidates.filter((vote) => !managedUids.has(vote.uid)).length;
+    const draftVotes = followUps.drafts.filter((vote) => managedUids.has(vote.uid));
+    const recentlyClosedVotes = followUps.recentlyClosed.filter((vote) => managedUids.has(vote.uid));
 
-    logger.debug(req, 'get_votes_summary', 'Collected below-quorum and closing-soon votes', {
+    logger.debug(req, 'get_votes_summary', 'Collected the votes the next-step banner can name', {
       candidate_count: candidates.length,
       managed_count: belowQuorum.length,
       closing_soon_awaiting_count: closingSoonAwaiting.length,
       closing_soon_unmanaged_count: closingSoonUnmanaged,
+      draft_count: draftVotes.length,
+      recently_closed_count: recentlyClosedVotes.length,
     });
 
     return {
@@ -373,6 +385,8 @@ export class VoteService {
       closing_soon_unmanaged: closingSoonUnmanaged,
       open_turnout: attention.openTurnout,
       next_close_time: attention.nextCloseTime,
+      draft_votes: draftVotes,
+      recently_closed_votes: recentlyClosedVotes,
     };
   }
 

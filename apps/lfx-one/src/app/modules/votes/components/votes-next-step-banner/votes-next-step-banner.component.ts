@@ -4,20 +4,31 @@
 import { isPlatformBrowser } from '@angular/common';
 import { Component, computed, inject, input, output, PLATFORM_ID, Signal, signal, viewChild } from '@angular/core';
 import { MenuComponent } from '@components/menu/menu.component';
-import { VOTE_DEADLINE_SOON_DAYS, VOTE_LABEL, VOTE_NEXT_STEP_COPY, VOTE_NEXT_STEP_KIND } from '@lfx-one/shared/constants';
+import {
+  VOTE_DEADLINE_SOON_DAYS,
+  VOTE_LABEL,
+  VOTE_LIST_OUTCOME_STATE,
+  VOTE_NEXT_STEP_COPY,
+  VOTE_NEXT_STEP_KIND,
+  VOTE_NEXT_STEP_NAMED_RESULTS,
+  VOTE_NEXT_STEP_OUTCOME_TEXT,
+} from '@lfx-one/shared/constants';
 import { PollStatus } from '@lfx-one/shared/enums';
 import {
   Vote,
   VoteAwaitingVotesSummary,
   VoteClosingSoonNextStep,
+  VoteListOutcomeEntry,
   VoteMePendingNextStep,
   VoteNextStep,
   VoteNextStepClosingRow,
+  VoteNextStepIcon,
   VoteNextStepRemindMenuRow,
   VoteNextStepRing,
   VoteNextStepTextPart,
+  VoteRecentlyClosedSummary,
 } from '@lfx-one/shared/interfaces';
-import { getVoteDeadlineLabel, getVoteTurnoutPercent } from '@lfx-one/shared/utils';
+import { getVoteDeadlineLabel, getVoteSavedLabel, getVoteTurnoutPercent } from '@lfx-one/shared/utils';
 import { computeParticipationPercent } from '@lfx-one/shared/utils/vote-participation.utils';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiGaugeComponent } from '@shared/uikit/gauge/gauge.component';
@@ -26,8 +37,8 @@ import { MenuItem } from 'primeng/api';
 /**
  * The redesigned votes list's next-step banner (#6223): one state, chosen by the dashboard, above the toolbar.
  * @description Presentational: it only emits intents. Voters see what still needs their ballot and Start voting; vote managers see
- * the most urgent next step (votes closing soon and missing voters, else all quiet), or a retry when the summary failed. With several
- * closing-soon votes, Remind voters opens a menu that asks which vote (mirrors `VoteCreateMenuComponent`).
+ * the most urgent next step (votes closing soon and missing voters, else unsent drafts, else results of recently closed votes (#7445), else
+ * all quiet), or a retry when the summary failed. With several closing-soon votes, Remind voters opens a menu that asks which vote (mirrors `VoteCreateMenuComponent`).
  */
 @Component({
   selector: 'lfx-votes-next-step-banner',
@@ -43,6 +54,8 @@ export class VotesNextStepBannerComponent {
   public readonly nowMs = input<number>(Date.now());
   /** Viewer time zone for deadline text */
   public readonly timeZone = input<string>('UTC');
+  /** Outcomes of the recently closed votes by uid (#7445); a vote without a final one is named alone */
+  public readonly outcomes = input<ReadonlyMap<string, VoteListOutcomeEntry>>(new Map());
 
   /** Start voting: the uid of the vote that closes soonest among those needing the viewer's ballot */
   public readonly startVoting = output<string>();
@@ -50,6 +63,10 @@ export class VotesNextStepBannerComponent {
   public readonly remind = output<string>();
   /** Extend the deadline of the single closing-soon vote */
   public readonly extend = output<VoteAwaitingVotesSummary>();
+  /** Review drafts: open the Drafts tab (#7445) */
+  public readonly reviewDrafts = output<void>();
+  /** See results (#7445): the uid when exactly one vote closed, else null for the Closed tab */
+  public readonly seeResults = output<string | null>();
   /** Reload the votes summary */
   public readonly retry = output<void>();
 
@@ -70,6 +87,8 @@ export class VotesNextStepBannerComponent {
   protected readonly containerClass: Signal<string> = this.initContainerClass();
   protected readonly closingRows: Signal<VoteNextStepClosingRow[]> = this.initClosingRows();
   protected readonly ring: Signal<VoteNextStepRing | null> = this.initRing();
+  /** The round icon of a state that never has a ring */
+  protected readonly icon: Signal<VoteNextStepIcon | null> = this.initIcon();
   protected readonly heading: Signal<string> = this.initHeading();
   /** The line under the heading, split into runs so vote names can be bold; empty when there is none */
   protected readonly detailParts: Signal<VoteNextStepTextPart[]> = this.initDetailParts();
@@ -121,6 +140,12 @@ export class VotesNextStepBannerComponent {
     if (vote) this.extend.emit(vote);
   }
 
+  protected onSeeResults(): void {
+    const step = this.step();
+    if (step.kind !== VOTE_NEXT_STEP_KIND.RESULTS_READY) return;
+    this.seeResults.emit(step.votes.length === 1 ? step.votes[0].uid : null);
+  }
+
   /**
    * PrimeNG returns focus to the clicked element, here the button's non-focusable host, so Escape would leave focus on the page. When the
    * menu closes with focus on the page or still in its own panel, it goes back to the Remind button (as `VotesPageHeaderComponent` does
@@ -140,6 +165,8 @@ export class VotesNextStepBannerComponent {
       const tones: Record<VoteNextStep['kind'], string> = {
         [VOTE_NEXT_STEP_KIND.ME_PENDING]: 'border-blue-200 bg-gradient-to-r from-blue-100 via-blue-50 to-white',
         [VOTE_NEXT_STEP_KIND.CLOSING_SOON]: 'border-amber-200 bg-gradient-to-r from-amber-50 to-white',
+        [VOTE_NEXT_STEP_KIND.DRAFTS]: 'border-blue-200 bg-gradient-to-r from-blue-100 via-blue-50 to-white',
+        [VOTE_NEXT_STEP_KIND.RESULTS_READY]: 'border-emerald-200 bg-gradient-to-r from-emerald-50 to-white',
         [VOTE_NEXT_STEP_KIND.ME_CAUGHT_UP]: 'border-emerald-200 bg-gradient-to-r from-emerald-50 to-white',
         [VOTE_NEXT_STEP_KIND.ALL_QUIET]: 'border-emerald-200 bg-gradient-to-r from-emerald-50 to-white',
         [VOTE_NEXT_STEP_KIND.SUMMARY_ERROR]: 'border-gray-200 bg-gradient-to-r from-gray-50 to-white',
@@ -178,6 +205,21 @@ export class VotesNextStepBannerComponent {
     });
   }
 
+  private initIcon(): Signal<VoteNextStepIcon | null> {
+    return computed(() => {
+      switch (this.step().kind) {
+        case VOTE_NEXT_STEP_KIND.DRAFTS:
+          return { icon: 'fa-light fa-pen-to-square', toneClass: 'bg-white text-blue-600' };
+        case VOTE_NEXT_STEP_KIND.RESULTS_READY:
+          return { icon: 'fa-light fa-chart-bar', toneClass: 'bg-emerald-100 text-emerald-600' };
+        case VOTE_NEXT_STEP_KIND.SUMMARY_ERROR:
+          return { icon: 'fa-light fa-triangle-exclamation', toneClass: 'bg-gray-100 text-gray-600' };
+        default:
+          return null;
+      }
+    });
+  }
+
   private initHeading(): Signal<string> {
     return computed(() => {
       const step = this.step();
@@ -191,6 +233,10 @@ export class VotesNextStepBannerComponent {
           if (rows.length === 1) return `${rows[0].name} ${rows[0].deadline}`;
           return `${rows.length} ${this.votesWord(rows.length)} close within ${VOTE_DEADLINE_SOON_DAYS} days and ${VOTE_NEXT_STEP_COPY.CLOSING_SOON_MISSING_VOTERS}`;
         }
+        case VOTE_NEXT_STEP_KIND.DRAFTS:
+          return step.count === 1 ? "1 draft hasn't been sent to voters" : `${step.count} drafts haven't been sent to voters`;
+        case VOTE_NEXT_STEP_KIND.RESULTS_READY:
+          return `Results are ready for ${step.votes.length} ${this.votesWord(step.votes.length)}`;
         case VOTE_NEXT_STEP_KIND.ALL_QUIET:
           return VOTE_NEXT_STEP_COPY.ALL_QUIET_HEADING;
         default:
@@ -214,6 +260,12 @@ export class VotesNextStepBannerComponent {
           return [plain(VOTE_NEXT_STEP_COPY.CAUGHT_UP_DETAIL)];
         case VOTE_NEXT_STEP_KIND.CLOSING_SOON:
           return this.closingDetailParts(step, plain, strong);
+        case VOTE_NEXT_STEP_KIND.DRAFTS: {
+          const saved = getVoteSavedLabel(step.oldest.saved_at, this.nowMs(), this.timeZone());
+          return [plain(`${VOTE_NEXT_STEP_COPY.DRAFTS_OLDEST_PREFIX} `), strong(step.oldest.name), ...(saved ? [plain(` · ${saved}`)] : [])];
+        }
+        case VOTE_NEXT_STEP_KIND.RESULTS_READY:
+          return this.resultsDetailParts(step.votes, plain, strong);
         case VOTE_NEXT_STEP_KIND.ALL_QUIET: {
           const parts = [`${step.openCount} open ${this.votesWord(step.openCount)}`];
           const percent = getVoteTurnoutPercent(step.turnout);
@@ -258,6 +310,36 @@ export class VotesNextStepBannerComponent {
     const missing = plain(` · ${step.notResponded} voters ${notVoted}`);
     if (rows.length === 2) return [strong(rows[0].name), plain(' and '), strong(rows[1].name), missing];
     return [strong(rows[0].name), plain(', '), strong(rows[1].name), plain(` and ${rows.length - 2} more`), missing];
+  }
+
+  /** One vote: its outcome and when it closed. Several: the first two with their outcomes, and how many more. */
+  private resultsDetailParts(
+    votes: readonly VoteRecentlyClosedSummary[],
+    plain: (text: string) => VoteNextStepTextPart,
+    strong: (text: string) => VoteNextStepTextPart
+  ): VoteNextStepTextPart[] {
+    const named = votes.slice(0, VOTE_NEXT_STEP_NAMED_RESULTS).map((vote) => {
+      const outcome = this.outcomeText(vote.uid);
+      return outcome ? [strong(vote.name), plain(` ${outcome}`)] : [strong(vote.name)];
+    });
+    if (votes.length === 1) {
+      const closed = this.closedText(votes[0].closed_at);
+      return [...named[0], ...(closed ? [plain(` · ${closed}`)] : [])];
+    }
+    const more = votes.length - named.length;
+    return [...named[0], plain(more ? ', ' : ' and '), ...named[1], ...(more ? [plain(` and ${more} more`)] : [])];
+  }
+
+  /** "passed", "did not pass" or "decided" for a final outcome; null while it is held, unavailable or not loaded. */
+  private outcomeText(uid: string): string | null {
+    const entry = this.outcomes().get(uid);
+    return entry?.state === VOTE_LIST_OUTCOME_STATE.FINAL && entry.tag ? (VOTE_NEXT_STEP_OUTCOME_TEXT[entry.tag] ?? null) : null;
+  }
+
+  /** When a vote closed, in lower case ("closed 2 days ago"). */
+  private closedText(closedAt: string): string {
+    const closedVote = { end_time: closedAt, early_end_time: closedAt, status: PollStatus.ENDED } as Vote;
+    return getVoteDeadlineLabel(closedVote, this.nowMs(), this.timeZone())?.text.toLowerCase() ?? '';
   }
 
   /** Turnout of the closing-soon votes, rounded like the rows' participation labels. */
