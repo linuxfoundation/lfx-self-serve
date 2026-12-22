@@ -238,13 +238,13 @@ describe('EventsRegistrationForecastComponent', () => {
     expect(query('events-registration-forecast-table')).toBeNull();
   });
 
-  it('shows only the closed-period empty state for a completed year, reading nothing and offering no events', async () => {
+  it('renders nothing for a completed year, which the tab hides, reading nothing and offering no events', async () => {
     await render({ events: [event({ goal: 700 })] });
     TestBed.inject(HealthMetricsChromeService).selectedRange.set('COMPLETED_YEAR');
     await settle();
 
-    expect(text('events-registration-forecast-closed')).toContain('is a closed period');
-    expect(text('events-registration-forecast-closed')).not.toContain('Past events');
+    expect(query('events-registration-forecast')?.children.length).toBe(0);
+    expect(query('events-registration-forecast-closed')).toBeNull();
     expect(query('events-registration-forecast-metrics')).toBeNull();
     expect(pickers.at(-1)).toEqual({ options: [], eventId: null });
     expect(getEventsRegistrationForecast).toHaveBeenCalledTimes(1);

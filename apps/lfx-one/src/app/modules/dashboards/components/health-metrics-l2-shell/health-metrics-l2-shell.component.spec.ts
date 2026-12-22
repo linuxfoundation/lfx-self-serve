@@ -78,6 +78,7 @@ const HOST_TEMPLATE = `
     idPrefix="sec-test-"
     [dataSections]="dataSections"
     [subNavItems]="items"
+    [hiddenSections]="hiddenSections()"
     [blank]="blank"
     navLabel="Test sections"
     testIdPrefix="test">
@@ -103,6 +104,8 @@ class TestHostComponent {
   public dataSections: readonly string[] = DATA_SECTIONS;
   protected readonly items = ITEMS;
   protected readonly blank = BLANK;
+  // Writable so a test can hide a section the way a tab does for a period.
+  public readonly hiddenSections = signal<readonly string[]>([]);
 }
 
 // Captures every observer the component builds so a test can fire entries at it directly; the real
@@ -607,6 +610,30 @@ describe('HealthMetricsL2ShellComponent', () => {
     fixture.detectChanges();
     expect(activeKey()).toBe('beta');
     expect(scrollIntoViewSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides a section the tab hides, drops its sub-nav item, ignores a link to it, and shows it again', () => {
+    const scrollIntoViewSpy = vi.fn();
+    vi.spyOn(document, 'getElementById').mockReturnValue({ scrollIntoView: scrollIntoViewSpy } as unknown as HTMLElement);
+
+    fixture.componentInstance.hiddenSections.set(['gamma']);
+    fixture.detectChanges();
+    // Kept mounted, so it can still report and the scroll spy keeps its heading.
+    expect(byTestId('test-section-gamma')?.classList).toContain('hidden');
+    expect(byTestId('test-section-gamma')?.classList).not.toContain('flex');
+    expect(byTestId('test-sub-nav-gamma')).toBeNull();
+    expect(byTestId('test-sub-nav-beta')).not.toBeNull();
+
+    fragment.next('gamma');
+    fixture.detectChanges();
+    expect(activeKey()).toBe('alpha');
+    expect(scrollIntoViewSpy).not.toHaveBeenCalled();
+
+    fixture.componentInstance.hiddenSections.set([]);
+    fixture.detectChanges();
+    expect(byTestId('test-section-gamma')?.classList).toContain('flex');
+    expect(byTestId('test-section-gamma')?.classList).not.toContain('hidden');
+    expect(byTestId('test-sub-nav-gamma')).not.toBeNull();
   });
 
   it('scrolls to the section the sub-nav emits', () => {

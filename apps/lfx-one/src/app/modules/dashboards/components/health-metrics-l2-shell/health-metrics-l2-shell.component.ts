@@ -114,6 +114,11 @@ export class HealthMetricsL2ShellComponent implements OnInit {
    */
   public readonly dataSections = input.required<readonly string[]>();
   public readonly subNavItems = input.required<readonly HealthMetricsL2SubNavItem[]>();
+  /**
+   * Sections the tab hides for now, such as one that only applies in year to date. A hidden section stays mounted, so it
+   * keeps reporting and the scroll spy keeps its heading, but it leaves the page and the sub-nav, and a link to it is ignored.
+   */
+  public readonly hiddenSections = input<readonly string[]>([]);
   public readonly navLabel = input.required<string>();
   /** Prefixes every `data-testid`, so each tab keeps its own test ids. */
   public readonly testIdPrefix = input.required<string>();
@@ -139,6 +144,7 @@ export class HealthMetricsL2ShellComponent implements OnInit {
     () => new Map<string, TemplateRef<unknown>>(this.controls().map((controls) => [controls.key(), controls.template]))
   );
   protected readonly provisionalBadge = HEALTH_METRICS_PROVISIONAL_BADGE;
+  protected readonly hiddenKeys = computed(() => new Set(this.hiddenSections()));
 
   /** Read key → whether its last settle found nothing for the period; `null` gives no verdict. Absent while reading. */
   private readonly readEmpty = signal<ReadonlyMap<string, boolean | null>>(new Map());
@@ -149,7 +155,10 @@ export class HealthMetricsL2ShellComponent implements OnInit {
   /** An empty section has nothing to warn about, so the rail drops its note. */
   protected readonly visibleSubNavItems = computed<HealthMetricsL2SubNavItem[]>(() => {
     const empty = this.emptySections();
-    return this.subNavItems().map((item) => (empty.has(item.key) ? { ...item, note: '' } : item));
+    const hidden = this.hiddenKeys();
+    return this.subNavItems()
+      .filter((item) => !hidden.has(item.key))
+      .map((item) => (empty.has(item.key) ? { ...item, note: '' } : item));
   });
 
   /**
@@ -226,6 +235,7 @@ export class HealthMetricsL2ShellComponent implements OnInit {
     this.route.fragment
       .pipe(
         filter((fragment) => isHealthMetricsL2SectionKey(this.sections(), fragment)),
+        filter((key) => !this.hiddenKeys().has(key)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe((key) => {

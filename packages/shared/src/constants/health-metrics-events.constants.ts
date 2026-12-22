@@ -124,6 +124,9 @@ export const HEALTH_METRICS_EVENTS_BLANK: HealthMetricsL2Blank = {
 /** Prefix for a section's DOM id; the fragment is the bare section key. */
 export const HEALTH_METRICS_EVENTS_SECTION_ID_PREFIX = 'sec-evt-';
 
+/** Sections that only apply in year to date: the tab hides them, and their sub-nav entries, for a completed year. */
+export const HEALTH_METRICS_EVENTS_YTD_ONLY_SECTIONS: readonly HealthMetricsEventsSectionKey[] = ['forecast'];
+
 /** Sections whose body reads data, so a deep link waits for them. Each section's issue adds its key. */
 export const HEALTH_METRICS_EVENTS_DATA_SECTIONS = [
   'kpi',

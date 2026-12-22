@@ -8,7 +8,6 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
 import { TableComponent } from '@components/table/table.component';
 import {
-  getYearForRange,
   HEALTH_METRICS_EVENTS_FORECAST_CURVE_UNMEASURED,
   HEALTH_METRICS_EVENTS_FORECAST_DEFAULT_SORT,
   HEALTH_METRICS_EVENTS_FORECAST_SORT_COLUMNS,
@@ -112,8 +111,6 @@ export class EventsRegistrationForecastComponent {
   /** No upcoming event to forecast; the shell shows the section's empty state instead. */
   protected readonly empty = computed(() => !this.closedPeriod() && !this.loading() && !this.loadFailed() && this.response().events.length === 0);
   protected readonly response: Signal<HealthMetricsEventsForecast> = this.initResponse();
-
-  protected readonly closedTitle = computed(() => `${getYearForRange(this.chrome.selectedRange())} is a closed period`);
 
   /** A picked or linked event that is no longer upcoming falls back to the soonest one. */
   protected readonly selectedEvent = computed<HealthMetricsEventsForecastEvent | null>(() => {
