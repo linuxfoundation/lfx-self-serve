@@ -808,9 +808,16 @@ describe('ProjectGitlabGroupsComponent (#6712)', () => {
       expect(component['locked']()).toBe(false);
     });
 
-    it('disables the settings button and Disassociate while locked', () => {
+    it('disables the settings button and Disassociate while locked', async () => {
       gitlabWriteInFlight.set(true);
-      const fixture = mountFixture([repo()]);
+      listGitlabGroups.mockReturnValue(of({ projectUid: PROJECT_UID, groups: [group({ repositories: [repo()], repositoryCount: 1 })] }));
+      const fixture = TestBed.createComponent(ProjectGitlabGroupsComponent);
+      fixture.componentRef.setInput('projectUid', PROJECT_UID);
+      fixture.componentRef.setInput('projectName', 'Synthetic Project');
+      fixture.componentRef.setInput('claGroupId', CLA_GROUP_ID);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
 
       const host = fixture.nativeElement as HTMLElement;
       const disabled = (testId: string): boolean | undefined =>
