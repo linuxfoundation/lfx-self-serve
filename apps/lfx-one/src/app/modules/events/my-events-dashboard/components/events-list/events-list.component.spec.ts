@@ -27,7 +27,7 @@ async function render({
         return NEVER;
       }
       if (!params.isPast && upcomingResponse) {
-        return of(upcomingResponse);
+        return of(params.searchQuery ? { data: [], total: 0, offset: 0, pageSize: 10 } : upcomingResponse);
       }
       return of({ data: [], total: 0, offset: 0, pageSize: params.pageSize ?? 10 });
     }),
@@ -111,6 +111,22 @@ describe('EventsListComponent upcoming list (#6536)', () => {
       fixture.detectChanges();
       expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="events-upcoming-table"]')).not.toBeNull();
     });
+    expect(fixture.componentInstance.hasNoUpcomingRegistrations()).toBe(false);
+  });
+
+  it('still knows about listed rows after a search that matches nothing', async () => {
+    const row = { id: 'evt-late', name: 'Late Registration 2027' } as MyEventsResponse['data'][number];
+    const { fixture, registeredStats, upcomingCalls } = await render({ upcomingResponse: { data: [row], total: 1, offset: 0, pageSize: 10 } });
+    registeredStats.next({ data: [], total: 0, offset: 0, pageSize: 1 });
+    registeredStats.complete();
+    await vi.waitFor(() => expect(upcomingCalls()).toHaveLength(1));
+
+    fixture.componentRef.setInput('searchQuery', 'nothing');
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(upcomingCalls()).toHaveLength(2);
+    });
+
     expect(fixture.componentInstance.hasNoUpcomingRegistrations()).toBe(false);
   });
 

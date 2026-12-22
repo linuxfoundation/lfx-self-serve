@@ -37,6 +37,8 @@ export class EventsListComponent {
   private readonly statsUpcomingRegisteredLoading = signal(true);
   private readonly statsPastLoading = signal(true);
 
+  private readonly hasListedUpcomingRows = signal(false);
+
   protected readonly upcomingEventsPage = signal<PageChangeEvent>({ offset: 0, pageSize: DEFAULT_EVENTS_PAGE_SIZE });
   protected readonly pastEventsPage = signal<PageChangeEvent>({ offset: 0, pageSize: DEFAULT_EVENTS_PAGE_SIZE });
 
@@ -59,10 +61,10 @@ export class EventsListComponent {
   public readonly nextEventName = computed(() => this.statsUpcomingRegistered()?.data[0]?.name ?? '');
   /**
    * True only once the count has loaded as zero; a loading or failed count never claims the user has none. The count is read once,
-   * so rows the list returns override it.
+   * so any row the upcoming list has returned overrides it for good, including after a filter that matches nothing.
    */
   public readonly hasNoUpcomingRegistrations = computed(
-    () => !this.statsUpcomingRegisteredLoading() && this.statsUpcomingRegistered()?.total === 0 && this.upcomingEvents().data.length === 0
+    () => !this.statsUpcomingRegisteredLoading() && this.statsUpcomingRegistered()?.total === 0 && !this.hasListedUpcomingRows()
   );
   public readonly tabCounts = computed(() => ({
     upcoming: this.registeredCount(),
@@ -204,6 +206,9 @@ export class EventsListComponent {
         tap(() => loadingSignal.set(true)),
         switchMap(({ offset, pageSize, projectName, searchQuery, role, status, sortField, sortOrder, registeredOnly }) =>
           this.eventsService.getMyEvents({ isPast, offset, pageSize, projectName, searchQuery, role, status, sortField, sortOrder, registeredOnly }).pipe(
+            tap(({ data }) => {
+              if (!isPast && data.length > 0) this.hasListedUpcomingRows.set(true);
+            }),
             catchError(() => {
               this.messageService.add({
                 severity: 'error',
