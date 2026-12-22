@@ -152,6 +152,14 @@ describe('SearchService (server)', () => {
     expect(response.results[0].organization).toBeNull();
   });
 
+  it('returns no company for a meeting registrant recorded as having none (#7730)', async () => {
+    proxyRequest.mockResolvedValue(upstream([registrant({ org_name: 'Individual - No Account' })]));
+
+    const response = await service.searchUsers(req, { name: 'rosa', type: 'v1_meeting_registrant', sort: 'best_match' });
+
+    expect(response.results[0].organization).toBeNull();
+  });
+
   it('drops committee-member rows that matched only on an indexed alias such as the committee name', async () => {
     proxyRequest.mockResolvedValue(
       upstream([member({}), member({ uid: 'member:2', username: 'gov.chair', email: 'gc@partner-corp.example', first_name: 'Governor', last_name: 'Chair' })])

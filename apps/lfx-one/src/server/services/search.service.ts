@@ -61,12 +61,13 @@ export class SearchService {
           first_name: registrant.first_name,
           last_name: registrant.last_name,
           job_title: registrant.job_title,
-          organization: registrant.org_name
-            ? {
-                name: registrant.org_name,
-                website: null,
-              }
-            : null,
+          organization:
+            registrant.org_name && !isNoCompanyOrganization({ name: registrant.org_name })
+              ? {
+                  name: registrant.org_name,
+                  website: null,
+                }
+              : null,
           committee: null,
           type: 'v1_meeting_registrant',
           username: registrant.username,

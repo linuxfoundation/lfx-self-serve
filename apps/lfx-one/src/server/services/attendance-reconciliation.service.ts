@@ -16,6 +16,7 @@ import {
   PastMeetingParticipant,
   ReconcilePastMeetingParticipantsResponse,
 } from '@lfx-one/shared/interfaces';
+import { isNoCompanyOrganization } from '@lfx-one/shared/utils/invitation.utils';
 import { Request } from 'express';
 
 import { AiService } from './ai.service';
@@ -153,7 +154,9 @@ export class AttendanceReconciliationService {
     const pool: AttendanceReconciliationCandidate[] = [];
     let nextId = 0;
 
-    const pushIfNew = (candidate: Omit<AttendanceReconciliationCandidate, 'candidate_id'>): void => {
+    const pushIfNew = (source: Omit<AttendanceReconciliationCandidate, 'candidate_id'>): void => {
+      // Every source can carry the stored "no company" marker; it is never a company to show or match on.
+      const candidate = isNoCompanyOrganization({ name: source.org_name }) ? { ...source, org_name: undefined } : source;
       if (!candidate.email && !candidate.username && !candidate.lf_user_id && !(candidate.first_name && candidate.last_name)) {
         return;
       }
