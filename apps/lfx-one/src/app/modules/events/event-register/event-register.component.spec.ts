@@ -1257,6 +1257,16 @@ describe('EventRegisterComponent', () => {
       expect(one('event-register-consents')).toBeNull();
     });
 
+    it('asks every checkbox and radio row to line up with the first line of its label', async () => {
+      await openWith(
+        baseForm({ tickets: [free, paid], questions: [choice('q1', ['A', 'B']), consent('q2', 'Opt in'), consent('c1', 'Code of Conduct', true)] })
+      );
+      const rows = Array.from(host().querySelectorAll('lfx-checkbox > div, lfx-radio-button > div'));
+
+      expect(rows).toHaveLength(6);
+      expect(rows.every((row) => row.classList.contains('items-start'))).toBe(true);
+    });
+
     it('groups the address fields apart from the personal ones, with both address lines full width', async () => {
       await openWith(baseForm());
       const group = (id: string): HTMLElement => one(`event-register-contact-group-${id}`) as HTMLElement;
