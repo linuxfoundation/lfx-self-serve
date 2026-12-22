@@ -49,11 +49,13 @@ export const PEOPLE_SEARCH_EMPTY_INVITE_BY_EMAIL = 'You can still invite them by
 export const USER_SEARCH_TYPES = ['committee_member', 'v1_meeting_registrant'] as const;
 
 /**
- * Lowercase Latin letters that Unicode does not decompose into a base letter plus an accent, so
- * stripping combining marks leaves them as they are. Each maps to the same plain letters as the
- * `asciifolding` filter on the search index, so the BFF keeps the rows the index matched (#7347).
+ * Lowercase letters and punctuation found in people's names that stripping combining marks leaves
+ * as they are. Each maps to the same plain characters as Lucene's `asciifolding` filter (#7347).
+ * This is a chosen subset, not the whole filter: a name spelled with any other character that only
+ * `asciifolding` folds still needs an entry here, or the BFF drops the row an accent-folding index
+ * returned.
  */
-export const USER_SEARCH_LETTER_FOLDS: Readonly<Record<string, string>> = {
+export const USER_SEARCH_CHARACTER_FOLDS: Readonly<Record<string, string>> = {
   ø: 'o',
   ł: 'l',
   đ: 'd',
@@ -67,4 +69,16 @@ export const USER_SEARCH_LETTER_FOLDS: Readonly<Record<string, string>> = {
   ŧ: 't',
   ŋ: 'n',
   ə: 'a',
+  ɔ: 'o',
+  ɛ: 'e',
+  ɓ: 'b',
+  ɗ: 'd',
+  ƙ: 'k',
+  ɲ: 'n',
+  ƴ: 'y',
+  '\u{2018}': "'", // left single quotation mark
+  '\u{2019}': "'", // right single quotation mark, the curly apostrophe
+  '\u{2010}': '-', // hyphen
+  '\u{2011}': '-', // non-breaking hyphen
+  '\u{2013}': '-', // en dash
 };

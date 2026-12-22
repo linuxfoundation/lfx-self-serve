@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { PEOPLE_SEARCH_EMPTY_PREFIX, USER_SEARCH_LETTER_FOLDS } from '../constants/search.constants';
+import { PEOPLE_SEARCH_EMPTY_PREFIX, USER_SEARCH_CHARACTER_FOLDS } from '../constants/search.constants';
 import { UserSearchRelevance } from '../enums';
 import { UserSearchResult } from '../interfaces';
 
@@ -14,15 +14,16 @@ function normalize(value: string | null | undefined): string {
 }
 
 /**
- * {@link normalize} plus accent folding, so `jose` compares equal to José and `soren` to Søren, as on
- * an accent-folding index. For matching names against a query only: identity comparisons use
- * {@link normalize}, because two accounts may differ by nothing but an accent.
+ * {@link normalize} plus accent and apostrophe folding, so `jose` compares equal to José, `soren` to
+ * Søren and `o'brien` to O’Brien, as on an accent-folding index. For matching names against a query
+ * only: identity comparisons use {@link normalize}, because two accounts may differ by nothing but
+ * an accent.
  */
 function fold(value: string | null | undefined): string {
   return normalize(value)
     .normalize('NFD')
     .replace(/\p{M}/gu, '')
-    .replace(/\p{L}/gu, (letter) => USER_SEARCH_LETTER_FOLDS[letter] ?? letter);
+    .replace(/\P{ASCII}/gu, (character) => USER_SEARCH_CHARACTER_FOLDS[character] ?? character);
 }
 
 /**

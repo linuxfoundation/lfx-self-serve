@@ -254,6 +254,18 @@ describe('matchesUserSearchQuery', () => {
     expect(matchesUserSearchQuery(user(name), accented)).toBe(true);
   });
 
+  it.each([
+    ['a curly apostrophe in the name', { last_name: 'O’Brien' }, "o'brien"],
+    ['a curly apostrophe in the query', { last_name: "O'Brien" }, 'o’brien'],
+    ['a typographic hyphen in the name', { first_name: 'Anne\u{2011}Marie' }, 'anne-marie'],
+    ['a typographic hyphen in the query', { first_name: 'Anne-Marie' }, 'anne\u{2010}marie'],
+    ['an open letter in the name', { first_name: 'Kɔfi' }, 'kofi'],
+    ['an open letter in the query', { first_name: 'Kofi' }, 'kɔfi'],
+    ['a capital hooked letter in the name', { first_name: 'Ɓala' }, 'bala'],
+  ])('matches %s against its plain spelling', (_label, name, query) => {
+    expect(matchesUserSearchQuery(user(name), query)).toBe(true);
+  });
+
   it('finds a plain-letter name from a query typed with ø', () => {
     expect(matchesUserSearchQuery(user({ first_name: 'Soren' }), 'Søren')).toBe(true);
   });
