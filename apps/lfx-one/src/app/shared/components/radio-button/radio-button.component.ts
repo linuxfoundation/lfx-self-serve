@@ -22,6 +22,8 @@ export class RadioButtonComponent {
   // Renders the row as a bordered card (tap-target phone layouts); `selected` drives its highlighted state.
   public readonly card = input<boolean>(false);
   public readonly selected = input<boolean>(false);
+  /** Lines the control up with the first line of a label that wraps, instead of centring it on the whole label. */
+  public readonly alignTop = input<boolean>(false);
 
   protected readonly rowClass: Signal<string> = computed(() => {
     const classes: string[] = [];
