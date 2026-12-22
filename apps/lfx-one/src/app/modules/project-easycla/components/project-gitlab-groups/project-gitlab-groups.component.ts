@@ -90,7 +90,6 @@ export class ProjectGitlabGroupsComponent {
   protected readonly canConfigure = computed((): boolean => this.readyAndNotImpersonating((state) => state.canConfigure && this.claGroupId() !== ''));
   protected readonly canDisassociate = computed((): boolean => this.readyAndNotImpersonating((state) => state.canDisassociate));
   private readonly writing = signal(false);
-  // Rows from before the post-write reload still show the pre-write enforcement, so nothing may act on them until a list requested after it arrives.
   protected readonly locked = computed(
     (): boolean =>
       this.writing() ||
