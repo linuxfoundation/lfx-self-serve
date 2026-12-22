@@ -290,16 +290,21 @@
               <!-- Organization -->
               <td>
                 @if (row.rowType === 'member') {
-                  @if (row.data.organization?.website) {
-                    <a
-                      [href]="row.data.organization.website"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="text-primary hover:text-primary-600 text-sm font-inter">
-                      {{ row.data.organization.name }}
-                    </a>
+                  @if (row.data.organization | companyName; as company) {
+                    <!-- Only a real company links out: a member with no company can carry a placeholder website. -->
+                    @if (row.data.organization?.website && company === row.data.organization?.name) {
+                      <a
+                        [href]="row.data.organization?.website"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="text-primary hover:text-primary-600 text-sm font-inter">
+                        {{ company }}
+                      </a>
+                    } @else {
+                      <span class="text-sm font-inter text-gray-500">{{ company }}</span>
+                    }
                   } @else {
-                    <span class="text-sm font-inter text-gray-500">{{ row.data.organization?.name || '-' }}</span>
+                    <span class="text-sm font-inter text-gray-500">-</span>
                   }
                 } @else {
                   <span class="text-sm font-inter text-gray-500">{{ row.data.organization?.name || '—' }}</span>

@@ -231,6 +231,8 @@ export interface MemberFormValue {
   organization: string;
   organization_url: string;
   organization_id: string | null;
+  /** The person explicitly has no company, so the company fields are ignored. */
+  no_company: boolean;
   role: CommitteeMemberRole | '';
   voting_status: CommitteeMemberVotingStatus | '';
   appointed_by: CommitteeMemberAppointedBy | '';

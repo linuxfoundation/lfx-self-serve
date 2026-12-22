@@ -4,6 +4,7 @@
 import { DatePipe, NgTemplateOutlet, TitleCasePipe } from '@angular/common';
 import { HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Component, computed, DestroyRef, inject, input, linkedSignal, OnInit, output, signal, Signal } from '@angular/core';
+import { CompanyNamePipe } from '@pipes/company-name.pipe';
 import { FullNamePipe } from '@pipes/full-name.pipe';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
@@ -61,6 +62,7 @@ import {
   formatCommitteeEngagementFreshness,
   formatCommitteeEngagementMeetings,
   formatInviteExpiry,
+  getCommitteeCompanyName,
   getCommitteeMemberPermissionLabel,
   getCommitteeMemberPermissionTooltip,
   isCommitteeEngagementRowAtRisk,
@@ -120,6 +122,7 @@ import { waitForMemberCount } from '../../utils/committee-member-poll.util';
     CardComponent,
     CardTabsBarComponent,
     FilterPillsComponent,
+    CompanyNamePipe,
     FullNamePipe,
     MenuComponent,
     ButtonComponent,
@@ -1227,8 +1230,9 @@ export class CommitteeMembersComponent implements OnInit {
       const orgSet = new Set<string>();
 
       members.forEach((member) => {
-        if (member.organization?.name) {
-          orgSet.add(member.organization.name);
+        const company = getCommitteeCompanyName(member.organization);
+        if (company) {
+          orgSet.add(company);
         }
       });
 
@@ -1255,7 +1259,7 @@ export class CommitteeMembersComponent implements OnInit {
             member.first_name?.toLowerCase().includes(searchTerm) ||
             member.last_name?.toLowerCase().includes(searchTerm) ||
             member.email?.toLowerCase().includes(searchTerm) ||
-            member.organization?.name?.toLowerCase().includes(searchTerm) ||
+            getCommitteeCompanyName(member.organization).toLowerCase().includes(searchTerm) ||
             member.job_title?.toLowerCase().includes(searchTerm)
         );
       }
@@ -1275,7 +1279,7 @@ export class CommitteeMembersComponent implements OnInit {
       // Apply organization filter
       const organizationFilter = this.organizationFilter();
       if (organizationFilter) {
-        filtered = filtered.filter((member) => member.organization?.name === organizationFilter);
+        filtered = filtered.filter((member) => getCommitteeCompanyName(member.organization) === organizationFilter);
       }
 
       return filtered;

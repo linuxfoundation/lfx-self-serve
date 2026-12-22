@@ -1,11 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { NO_COMPANY_LABEL, NO_COMPANY_ORGANIZATION_NAME } from '../constants/committees.constants';
 import { PENDING_ACTION_BUTTON_ICON, PENDING_ACTION_SEVERITY } from '../constants/pending-action.constants';
 import { PendingActionItem } from '../interfaces/components.interface';
 import type { CommitteeOrganizationFormValue, CommitteeOrganizationReference, PendingInvitation } from '../interfaces/committee.interface';
 import type { WorkExperienceEntry } from '../interfaces/profile.interface';
 import { committeeRouteIdMatches } from './committee.utils';
+import { isPlaceholderAccountId } from './formation-companies.utils';
 
 /**
  * Returns true when a committee requires organization on invite create/accept.
@@ -102,6 +104,33 @@ export function committeeOrganizationFormComplete(formValue: Pick<CommitteeOrgan
   } catch {
     return false;
   }
+}
+
+/**
+ * Whether a member is explicitly recorded as having no company, as opposed to the company being unknown.
+ * It is the placeholder name with no real account id, or the v1 placeholder id with no name. A real name next to the
+ * placeholder id is still that company, just without a linked account.
+ */
+export function isNoCompanyOrganization(organization: CommitteeOrganizationReference | null | undefined): boolean {
+  const id = organization?.id?.trim();
+  if (id && !isPlaceholderAccountId(id)) {
+    return false;
+  }
+  const name = organization?.name?.trim().toLowerCase() ?? '';
+  return name ? name === NO_COMPANY_ORGANIZATION_NAME.toLowerCase() : !!id;
+}
+
+/** The company to show for a member: its name, "No company" when explicitly none, or `''` when unknown. */
+export function getCommitteeCompanyName(organization: CommitteeOrganizationReference | null | undefined): string {
+  return isNoCompanyOrganization(organization) ? NO_COMPANY_LABEL : (organization?.name ?? '');
+}
+
+/** Whether a member's company satisfies a group that requires one: a name and https website, or explicitly no company. */
+export function committeeCompanyRequirementMet(organization: CommitteeOrganizationReference | null | undefined): boolean {
+  return (
+    isNoCompanyOrganization(organization) ||
+    committeeOrganizationFormComplete({ organization: organization?.name ?? '', organization_url: organization?.website ?? '' })
+  );
 }
 
 /**

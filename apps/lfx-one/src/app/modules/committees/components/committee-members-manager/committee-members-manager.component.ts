@@ -11,6 +11,7 @@ import { ButtonComponent } from '@components/button/button.component';
 import { CardComponent } from '@components/card/card.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
 import { SelectComponent } from '@components/select/select.component';
+import { CompanyNamePipe } from '@pipes/company-name.pipe';
 import { FullNamePipe } from '@pipes/full-name.pipe';
 import { COMMITTEE_LABEL, NO_VOTING_STATUS_LABEL } from '@lfx-one/shared/constants';
 import { CommitteeMemberVotingStatus } from '@lfx-one/shared/enums';
@@ -27,7 +28,7 @@ import {
   StagedCommitteeMemberRequest,
   SucceededMemberOperations,
 } from '@lfx-one/shared/interfaces';
-import { buildSelfMemberRequest, generateTempId, selfMemberNeedsDetails } from '@lfx-one/shared/utils';
+import { buildSelfMemberRequest, generateTempId, getCommitteeCompanyName, selfMemberNeedsDetails } from '@lfx-one/shared/utils';
 import { ClipboardShareService } from '@services/clipboard-share.service';
 import { CommitteeService } from '@services/committee.service';
 import { UserService } from '@services/user.service';
@@ -49,6 +50,7 @@ import { MemberFormComponent } from '../member-form/member-form.component';
     AvatarComponent,
     ButtonComponent,
     CardComponent,
+    CompanyNamePipe,
     FullNamePipe,
     InputTextComponent,
     SelectComponent,
@@ -717,7 +719,7 @@ export class CommitteeMembersManagerComponent implements OnInit {
             member.first_name?.toLowerCase().includes(search) ||
             member.last_name?.toLowerCase().includes(search) ||
             member.email?.toLowerCase().includes(search) ||
-            member.organization?.name?.toLowerCase().includes(search) ||
+            getCommitteeCompanyName(member.organization).toLowerCase().includes(search) ||
             member.job_title?.toLowerCase().includes(search)
         );
       }

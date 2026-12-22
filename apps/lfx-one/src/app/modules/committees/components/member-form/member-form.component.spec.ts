@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import { TestBed } from '@angular/core/testing';
+import { NO_COMPANY_ORGANIZATION, NO_COMPANY_ORGANIZATION_NAME } from '@lfx-one/shared/constants';
+import { CommitteeMemberAppointedBy, CommitteeMemberRole, CommitteeMemberVotingStatus } from '@lfx-one/shared/enums';
 import { CommitteeService } from '@services/committee.service';
 import { MessageService } from 'primeng/api';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
@@ -68,5 +70,62 @@ describe('MemberFormComponent prefill', () => {
       prefill: { email: 'self@example.com', first_name: 'Self', last_name: 'User' },
     });
     expect(component.form().value).toEqual(expect.objectContaining({ email: 'member@example.com', first_name: 'Existing', last_name: 'Member' }));
+  });
+});
+
+describe('MemberFormComponent no company (#7730)', () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  const committee = { uid: 'committee-1', business_email_required: true };
+  const person = { email: 'first.last@example.com', first_name: 'First', last_name: 'Last' };
+
+  it('blocks a blank company in a group that requires one, until No company is checked', () => {
+    const { component, close } = setup({ wizardMode: true, committee, prefill: person });
+    component.onSubmit();
+    expect(close).not.toHaveBeenCalled();
+
+    component.form().get('no_company')!.setValue(true);
+    component.onSubmit();
+    expect(close).toHaveBeenCalledWith(expect.objectContaining({ organization: NO_COMPANY_ORGANIZATION }));
+  });
+
+  it('ignores a company entered before the box was checked, and restores it when unchecked', () => {
+    const { component, close } = setup({ wizardMode: true, committee, prefill: person });
+    component.form().patchValue({ organization: 'Example Company', organization_url: 'https://company.example', no_company: true });
+    component.onSubmit();
+    expect(close).toHaveBeenLastCalledWith(expect.objectContaining({ organization: NO_COMPANY_ORGANIZATION }));
+
+    component.form().get('no_company')!.setValue(false);
+    component.onSubmit();
+    expect(close).toHaveBeenLastCalledWith(
+      expect.objectContaining({ organization: expect.objectContaining({ name: 'Example Company', website: 'https://company.example' }) })
+    );
+  });
+
+  it('opens a stored no-company member with the box checked and the company fields blank', () => {
+    const { component, close } = setup({
+      isEditing: true,
+      wizardMode: true,
+      committee,
+      member: { ...person, organization: { id: null, name: NO_COMPANY_ORGANIZATION_NAME, website: 'http://placeholder.example' } },
+    });
+    expect(component.form().getRawValue()).toEqual(expect.objectContaining({ no_company: true, organization: '', organization_url: '' }));
+    component.onSubmit();
+    expect(close).toHaveBeenCalledWith(expect.objectContaining({ organization: NO_COMPANY_ORGANIZATION }));
+  });
+
+  it('requires a company once Appointed By is Membership Entitlement, and offers No company again otherwise', () => {
+    const { component, close } = setup({ wizardMode: true, committee: { uid: 'committee-1', enable_voting: true }, prefill: person });
+    const form = component.form();
+    form.patchValue({ role: CommitteeMemberRole.NONE, voting_status: CommitteeMemberVotingStatus.OBSERVER, no_company: true });
+    form.get('appointed_by')!.setValue(CommitteeMemberAppointedBy.MEMBERSHIP_ENTITLEMENT);
+    expect(form.get('no_company')!.value).toBe(false);
+    component.onSubmit();
+    expect(close).not.toHaveBeenCalled();
+
+    form.get('appointed_by')!.setValue(CommitteeMemberAppointedBy.COMMUNITY);
+    form.get('no_company')!.setValue(true);
+    component.onSubmit();
+    expect(close).toHaveBeenCalledWith(expect.objectContaining({ organization: NO_COMPANY_ORGANIZATION }));
   });
 });

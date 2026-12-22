@@ -270,6 +270,14 @@ describe('FormationCompaniesService', () => {
     expect(getOrgLensAccountContext).not.toHaveBeenCalled();
   });
 
+  it('does not list committee members recorded as having no company (#7730)', async () => {
+    setUpstream({ committeeMembers: [{ organization: { name: 'Acme', id: ACCT_1 } }, { organization: { name: 'Individual - No Account' } }] });
+
+    const { rows } = await service.getCompanies(req, 'p1');
+
+    expect(rows.map((row) => row.name)).toEqual(['Acme']);
+  });
+
   it('keeps name-only evidence apart when two accounts share a name, in either order', async () => {
     setUpstream({
       committeeMembers: [{ organization: { name: 'Acme' } }, { organization: { name: 'Acme', id: ACCT_1 } }, { organization: { name: 'Acme', id: ACCT_2 } }],

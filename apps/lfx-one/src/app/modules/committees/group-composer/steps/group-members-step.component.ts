@@ -17,9 +17,10 @@ import type {
 import {
   avatarInitials,
   buildSelfMemberRequest,
-  committeeOrganizationFormComplete,
   composeFullName,
+  getCommitteeCompanyName,
   getMissingStagedMemberDetails,
+  isCommitteeMemberCompanyMissing,
 } from '@lfx-one/shared/utils';
 import { UserService } from '@services/user.service';
 import { UiAvatarComponent } from '@shared/uikit/avatar/avatar.component';
@@ -206,17 +207,10 @@ export class GroupMembersStepComponent {
           email,
           name,
           initials: avatarInitials(member.first_name, member.last_name, member.email),
-          subline: `${member.email} · ${member.organization?.name || 'External'}`,
+          subline: `${member.email} · ${getCommitteeCompanyName(member.organization) || 'External'}`,
           isSelf: email === selfEmail,
           missing,
-          needsDetails:
-            !member.first_name?.trim() ||
-            !member.last_name?.trim() ||
-            ((requirements.enable_voting || requirements.business_email_required) &&
-              !committeeOrganizationFormComplete({
-                organization: member.organization?.name ?? '',
-                organization_url: member.organization?.website ?? '',
-              })),
+          needsDetails: !member.first_name?.trim() || !member.last_name?.trim() || isCommitteeMemberCompanyMissing(member, requirements),
         };
       });
     });

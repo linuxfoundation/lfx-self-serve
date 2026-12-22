@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { CommitteeMemberVisibility } from '../enums/committee.enum';
-import { CommitteeMemberRole, CommitteeMemberVotingStatus } from '../enums/committee-member.enum';
+import { CommitteeMemberAppointedBy, CommitteeMemberRole, CommitteeMemberVotingStatus } from '../enums/committee-member.enum';
 import type {
   Committee,
   CommitteeFoundationGroup,
@@ -61,7 +61,7 @@ import { composeFullName } from './identity.utils';
 import { slugify } from './string.utils';
 import { isMailtoSafeEmail } from './email.utils';
 import { normalizeToUrl, toAppUrl } from './url.utils';
-import { committeeOrganizationFormComplete } from './invitation.utils';
+import { committeeCompanyRequirementMet, getCommitteeCompanyName, isNoCompanyOrganization } from './invitation.utils';
 
 /**
  * Determine the behavioral class for a given committee category.
@@ -504,7 +504,7 @@ function getCommitteeTableRowSortValue(row: CommitteeTableRow, field: CommitteeM
     case 'email':
       return member.email?.trim() ?? '';
     case 'organization':
-      return member.organization?.name?.trim() ?? '';
+      return getCommitteeCompanyName(member.organization).trim();
     case 'role':
       return member.role?.name && member.role.name !== CommitteeMemberRole.NONE ? member.role.name.trim() : '';
     case 'votingStatus':
@@ -547,16 +547,32 @@ export function selfMemberNeedsDetails(
   return !request.first_name?.trim() || !request.last_name?.trim() || !!requirements.business_email_required || !!requirements.enable_voting;
 }
 
+/**
+ * Whether a member's seat comes from a company's membership. Where a group requires a company, the holder of such a seat
+ * can't be recorded as having none (#7730). Mirrors committee-service and PCC.
+ */
+export function isMembershipSeat(member: Pick<CreateCommitteeMemberRequest, 'appointed_by'>): boolean {
+  return member.appointed_by === CommitteeMemberAppointedBy.MEMBERSHIP_ENTITLEMENT;
+}
+
+/** Whether a staged member still needs a company: none given where one is required, or "No company" on a membership seat. */
+export function isCommitteeMemberCompanyMissing(
+  member: Pick<CreateCommitteeMemberRequest, 'organization' | 'appointed_by'>,
+  requirements: Pick<Committee, 'business_email_required' | 'enable_voting'>
+): boolean {
+  if (!requirements.business_email_required && !requirements.enable_voting) {
+    return false;
+  }
+  return !committeeCompanyRequirementMet(member.organization) || (isNoCompanyOrganization(member.organization) && isMembershipSeat(member));
+}
+
 /** Required group details still missing from a staged addition under the settings being saved. */
 export function getMissingCommitteeMemberRequirements(
-  member: Pick<CreateCommitteeMemberRequest, 'organization' | 'role' | 'voting'>,
+  member: Pick<CreateCommitteeMemberRequest, 'organization' | 'role' | 'voting' | 'appointed_by'>,
   requirements: Pick<Committee, 'business_email_required' | 'enable_voting'>
 ): string[] {
   const missing: string[] = [];
-  if (
-    (requirements.business_email_required || requirements.enable_voting) &&
-    !committeeOrganizationFormComplete({ organization: member.organization?.name ?? '', organization_url: member.organization?.website ?? '' })
-  ) {
+  if (isCommitteeMemberCompanyMissing(member, requirements)) {
     missing.push('company name and HTTPS website');
   }
   if (requirements.enable_voting) {
@@ -568,7 +584,7 @@ export function getMissingCommitteeMemberRequirements(
 
 /** What a member staged before the group exists still needs: a first and last name, then what the group requires. */
 export function getMissingStagedMemberDetails(
-  member: Pick<CreateCommitteeMemberRequest, 'first_name' | 'last_name' | 'organization' | 'role' | 'voting'>,
+  member: Pick<CreateCommitteeMemberRequest, 'first_name' | 'last_name' | 'organization' | 'role' | 'voting' | 'appointed_by'>,
   requirements: Pick<Committee, 'business_email_required' | 'enable_voting'>
 ): string[] {
   const names = member.first_name?.trim() && member.last_name?.trim() ? [] : ['first and last name'];
@@ -993,13 +1009,13 @@ export function toGroupRosterRow(
   const role = member.role?.name ?? '';
   const status = member.voting?.status ?? '';
   const classification = dataAvailable ? (engagement?.row?.classification ?? null) : null;
-  const website = member.organization?.website ?? '';
+  const website = isNoCompanyOrganization(member.organization) ? '' : (member.organization?.website ?? '');
   return {
     uid: member.uid,
     member,
     name: composeFullName(member.first_name, member.last_name) || '-',
     email: member.email ?? '',
-    company: member.organization?.name ?? '',
+    company: getCommitteeCompanyName(member.organization),
     // Only web links: a stored javascript: or data: value never becomes an href.
     companyUrl: /^https?:\/\//i.test(website) ? website : null,
     role: role === CommitteeMemberRole.NONE ? '' : role,

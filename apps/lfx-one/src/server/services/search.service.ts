@@ -10,7 +10,7 @@ import {
   UserSearchResponse,
   UserSearchResult,
 } from '@lfx-one/shared/interfaces';
-import { dedupeUserSearchResults, matchesUserSearchQuery } from '@lfx-one/shared/utils';
+import { dedupeUserSearchResults, isNoCompanyOrganization, matchesUserSearchQuery } from '@lfx-one/shared/utils';
 import { Request } from 'express';
 
 import { MicroserviceProxyService } from './microservice-proxy.service';
@@ -79,12 +79,14 @@ export class SearchService {
         first_name: member.first_name,
         last_name: member.last_name,
         job_title: member.job_title || null,
-        organization: member.organization
-          ? {
-              name: member.organization.name,
-              website: member.organization.website || null,
-            }
-          : null,
+        // A person with no company has nothing to prefill or show; never offer the stored marker as a company.
+        organization:
+          member.organization && !isNoCompanyOrganization(member.organization)
+            ? {
+                name: member.organization.name,
+                website: member.organization.website || null,
+              }
+            : null,
         // Committee attribution is withheld: this is a people directory, and naming the committee
         // would disclose roster membership the committee's `member_visibility` may hide.
         committee: null,

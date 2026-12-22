@@ -10,10 +10,12 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { NO_COMPANY_ORGANIZATION } from '../constants/committees.constants';
 import { PendingInvitation } from '../interfaces/committee.interface';
 import type { WorkExperienceEntry } from '../interfaces/profile.interface';
 import {
   buildCommitteeOrganizationPayload,
+  committeeCompanyRequirementMet,
   committeeOrganizationFormComplete,
   buildInvitationActions,
   buildInvitationSubtext,
@@ -21,8 +23,10 @@ import {
   currentEmployerFromWorkExperiences,
   findPendingInvitationForCommittee,
   formatInviteExpiry,
+  getCommitteeCompanyName,
   invitationRequiresOrganization,
   isInviteExpired,
+  isNoCompanyOrganization,
 } from './invitation.utils';
 
 /**
@@ -246,6 +250,35 @@ describe('buildCommitteeOrganizationPayload', () => {
         organization_id: null,
       })
     ).toBeNull();
+  });
+});
+
+describe('no-company members (#7730)', () => {
+  it.each([
+    ['the value the forms send', NO_COMPANY_ORGANIZATION, true],
+    ['the placeholder id alone', { id: '0014100001NrJWnAAN' }, true],
+    ['the stored name with no id', { id: '', name: 'Individual - No Account' }, true],
+    ['the stored name in another case', { name: ' individual - no account ' }, true],
+    ['a real name next to the placeholder id', { id: '0014100001NrJWnAAN', name: 'Example Company' }, false],
+    ['that name on a real account', { id: '001000000000001AAA', name: 'Individual - No Account' }, false],
+    ['a real company', { name: 'Example Company', website: 'https://company.example' }, false],
+    ['an unknown company', { id: null, name: '', website: '' }, false],
+    ['nothing', null, false],
+  ])('recognises %s', (_description, organization, expected) => {
+    expect(isNoCompanyOrganization(organization)).toBe(expected);
+  });
+
+  it('shows "No company", a real name, or nothing when the company is unknown', () => {
+    expect(getCommitteeCompanyName(NO_COMPANY_ORGANIZATION)).toBe('No company');
+    expect(getCommitteeCompanyName({ name: 'Example Company' })).toBe('Example Company');
+    expect(getCommitteeCompanyName(undefined)).toBe('');
+  });
+
+  it('meets a company requirement with a full company or an explicit none, never with a blank', () => {
+    expect(committeeCompanyRequirementMet(NO_COMPANY_ORGANIZATION)).toBe(true);
+    expect(committeeCompanyRequirementMet({ name: 'Example Company', website: 'https://company.example' })).toBe(true);
+    expect(committeeCompanyRequirementMet({ name: 'Example Company' })).toBe(false);
+    expect(committeeCompanyRequirementMet(null)).toBe(false);
   });
 });
 
