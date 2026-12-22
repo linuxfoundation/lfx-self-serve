@@ -17,7 +17,7 @@ describe('orgAuditLogAccessGuard', () => {
   const ORG = '0014100000MgaAAAAA';
   const OTHER_ORG = '0014100000OtherOrg';
 
-  @Component({ template: '' })
+  @Component({ selector: 'lfx-audit-log-guard-page-stub', template: '' })
   class PageStubComponent {}
 
   const routes: Routes = [
