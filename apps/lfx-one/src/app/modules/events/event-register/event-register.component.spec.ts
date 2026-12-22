@@ -1121,6 +1121,61 @@ describe('EventRegisterComponent', () => {
       expect(element('event-register-submit')).not.toBeNull();
     });
 
+    it('asks for the reload again when the first one was discarded', async () => {
+      const page = await openPaid({ code: 'x' }, [paid('a'), paid('b')]);
+      await answer({ valid: false, reason: 'not_needed', route: 'native', price_before: usd(0), price_after: usd(0) });
+      const discarded = http.expectOne(SETUP);
+      page.ticketGroup.controls['ticket'].setValue('rt:b');
+      await settle();
+      await answer(owes);
+      discarded.flush({ kind: 'form', form: baseForm(), discountCodes: true });
+      await settle();
+      page.ticketGroup.controls['ticket'].setValue('rt:a');
+      await settle();
+      http.expectOne(SETUP).flush({ kind: 'form', form: baseForm(), discountCodes: true });
+      await settle();
+      expect(element('event-register-submit')).not.toBeNull();
+    });
+
+    it('reloads for the ticket picked while an earlier reload was in flight', async () => {
+      const page = await openPaid({ code: 'x' }, [paid('a'), paid('b')]);
+      const changed = { valid: false, reason: 'not_needed', route: 'native', price_before: usd(0), price_after: usd(0) } as const;
+      await answer(changed);
+      const discarded = http.expectOne(SETUP);
+      page.ticketGroup.controls['ticket'].setValue('rt:b');
+      await settle();
+      await answer(changed);
+      discarded.flush({ kind: 'form', form: baseForm(), discountCodes: true });
+      await settle();
+      // The ticket now selected gets its reload, from its cached answer.
+      http.expectOne(SETUP).flush({ kind: 'form', form: baseForm(), discountCodes: true });
+      await settle();
+      expect(element('event-register-submit')).not.toBeNull();
+    });
+
+    it("keeps a later code's reload in place when an earlier code's reload fails", async () => {
+      const query: Record<string, string> = { code: 'x' };
+      await openPaid(query);
+      const changed = { valid: false, reason: 'not_needed', route: 'native', price_before: usd(0), price_after: usd(0) } as const;
+      await answer(changed);
+      const earlier = http.expectOne(SETUP);
+      query['code'] = 'late'; // the router updates the snapshot before it publishes
+      query$.next({ get: () => 'late' });
+      await settle();
+      const second = http.expectOne(CHECK);
+      expect(second.request.body.discountCode).toBe('LATE');
+      second.flush(changed);
+      await settle();
+      const later = http.expectOne(SETUP);
+      earlier.flush({}, { status: 503, statusText: 'Service Unavailable' });
+      await settle();
+      later.flush({ kind: 'form', form: baseForm({ tickets: [paid('a')] }), discountCodes: true });
+      await settle();
+      await answer(changed);
+      // The later code already had its one reload.
+      http.expectNone(SETUP);
+    });
+
     it('says a free ticket needs no code, without checking', async () => {
       const native = { ...paid('f', 0), registration: 'native' as const };
       await openPaid({ code: 'x' }, [native, paid('a')] as never);
@@ -1255,6 +1310,42 @@ describe('EventRegisterComponent', () => {
       await openWith(baseForm());
       expect(one('event-register-questions')).toBeNull();
       expect(one('event-register-consents')).toBeNull();
+    });
+
+    it('asks every checkbox and radio row to line up with the first line of its label', async () => {
+      await openWith(
+        baseForm({ tickets: [free, paid], questions: [choice('q1', ['A', 'B']), consent('q2', 'Opt in'), consent('c1', 'Code of Conduct', true)] })
+      );
+      const rows = Array.from(host().querySelectorAll('lfx-checkbox > div, lfx-radio-button > div'));
+
+      expect(rows).toHaveLength(6);
+      expect(rows.every((row) => row.classList.contains('items-start'))).toBe(true);
+    });
+
+    it('groups the address fields apart from the personal ones, with both address lines full width', async () => {
+      await openWith(baseForm());
+      const group = (id: string): HTMLElement => one(`event-register-contact-group-${id}`) as HTMLElement;
+      const wide = (key: string): boolean => !!host().querySelector(`#contact-${key}`)?.closest('.md\\:col-span-2');
+
+      expect(group('personal').querySelector('#contact-first_name')).not.toBeNull();
+      expect(group('personal').querySelector('#contact-address1')).toBeNull();
+      expect(group('address').querySelector('#contact-address1')).not.toBeNull();
+      expect(group('address').querySelector('#contact-city')).not.toBeNull();
+      expect(group('address').previousElementSibling?.textContent?.trim()).toBe('Address');
+      expect([wide('address1'), wide('address2'), wide('city'), wide('first_name')]).toEqual([true, true, false, false]);
+    });
+
+    it('is wide while the form shows and narrow in the other states', async () => {
+      const page = create();
+      const section = (): DOMTokenList => (one('event-register') as HTMLElement).classList;
+      fixture.detectChanges();
+      expect([section().contains('max-w-xl'), section().contains('max-w-3xl')]).toEqual([true, false]);
+
+      http.expectOne(SETUP).flush({ kind: 'form', form: baseForm() });
+      await settle();
+      fixture.detectChanges();
+      expect(page.view()).toBe('form');
+      expect([section().contains('max-w-xl'), section().contains('max-w-3xl')]).toEqual([false, true]);
     });
 
     it('says a prefilled field came from the profile until the person changes it, and never on an empty one', async () => {
