@@ -44,6 +44,14 @@ export const MENTOR_CANDIDATES_UPSTREAM_PATH_PATTERN = /\/mentorship\/v1\/progra
 export const CVENT_CONTACT_SEARCH_UPSTREAM_PATH_PATTERN = /\/contacts\/?$/;
 // Mirrors the incoming route in credential-redaction.utils.ts and the query-service shape in SearchService.
 const PEOPLE_SEARCH_PATH = /^\/api\/search\/users\/?$/i;
+// Project Lens ICLA search: `searchTerm` is a name, email or username. Mirrors the incoming route in credential-redaction.utils.ts.
+const ICLA_SIGNATURE_SEARCH_PATH = /^\/api\/projects\/[^/]+\/easycla\/cla-groups\/[^/]+\/icla\/signatures\/?$/i;
+// The EasyCLA request ProjectClaService.listIclaSignatures makes carries the same term.
+export const ICLA_SIGNATURE_SEARCH_UPSTREAM_PATH_PATTERN = /\/v4\/cla-group\/[^/]+\/icla\/signatures\/?$/;
+
+export function isUpstreamIclaSignatureSearch(url) {
+  return ICLA_SIGNATURE_SEARCH_UPSTREAM_PATH_PATTERN.test(url.pathname) && url.searchParams.has('searchTerm');
+}
 
 // Only `name` and the `email:` / `username:` tags hold a typed term. Other `tags` values (e.g. `committee_uid:<uuid>` on the roster read) carry no
 // personal data, so those requests keep their outbound span.
@@ -98,6 +106,7 @@ function redactCredentialUrlAt(rawUrl, depth) {
       if (
         (isCredentialPath && key === 'token') ||
         (PEOPLE_SEARCH_PATH.test(path) && (key === 'name' || key === 'tags')) ||
+        (ICLA_SIGNATURE_SEARCH_PATH.test(path) && key === 'searchTerm') ||
         (REGISTER_PAGE_PATH_PATTERN.test(routedPath(url.pathname)) && key.toLowerCase() === 'code')
       ) {
         redacted = true;
@@ -338,7 +347,8 @@ if (!otlpEndpoint) {
               MENTOR_CANDIDATES_UPSTREAM_PATH_PATTERN.test(url.pathname) ||
               CVENT_CONTACT_SEARCH_UPSTREAM_PATH_PATTERN.test(url.pathname) ||
               // The query-service request URL carries the same search term as the inbound people search.
-              isUpstreamPeopleSearch(url)
+              isUpstreamPeopleSearch(url) ||
+              isUpstreamIclaSignatureSearch(url)
             );
           } catch {
             return false;

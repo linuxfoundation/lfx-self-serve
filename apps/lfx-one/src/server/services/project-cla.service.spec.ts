@@ -16,6 +16,8 @@ const {
   gitlabGroupPermissions,
   gerritInstancePermissions,
   hasGitlabPermission,
+  canViewSignatures,
+  gatewayFetchBinary,
 } = vi.hoisted(() => ({
   gatewayFetch: vi.fn(),
   isImpersonating: vi.fn(),
@@ -25,9 +27,12 @@ const {
   gitlabGroupPermissions: vi.fn(),
   gerritInstancePermissions: vi.fn(),
   hasGitlabPermission: vi.fn(),
+  canViewSignatures: vi.fn(),
+  gatewayFetchBinary: vi.fn(),
 }));
 
 vi.mock('../helpers/gateway-fetch.helper', () => ({ gatewayFetch }));
+vi.mock('../helpers/gateway-fetch-binary.helper', () => ({ gatewayFetchBinary }));
 vi.mock('../helpers/cla-service-url.helper', () => ({ claServiceBaseUrl: () => 'https://gw.example.org/cla-service' }));
 vi.mock('../utils/auth-helper', () => ({ isImpersonating }));
 vi.mock('./project.service', () => ({
@@ -42,17 +47,24 @@ vi.mock('./project-cla-access.service', () => ({
     public gitlabGroupPermissions = gitlabGroupPermissions;
     public gerritInstancePermissions = gerritInstancePermissions;
     public hasGitlabPermission = hasGitlabPermission;
+    public canViewSignatures = canViewSignatures;
   },
 }));
 vi.mock('./logger.service', () => ({
   logger: { info: vi.fn(), warning: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
-import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_ERROR_MESSAGES, PROJECT_GERRIT_INSTANCE_COPY, PROJECT_GITLAB_GROUP_COPY } from '@lfx-one/shared/constants';
+import {
+  PROJECT_CLA_ERROR_CODES,
+  PROJECT_CLA_ERROR_MESSAGES,
+  PROJECT_GERRIT_INSTANCE_COPY,
+  PROJECT_GITLAB_GROUP_COPY,
+  PROJECT_ICLA_SIGNATURE_ERRORS,
+} from '@lfx-one/shared/constants';
 
 import { MicroserviceError } from '../errors';
 import type { EasyClaGroupSummary } from '../types/cla.types';
-import { ProjectClaService, toProjectClaError } from './project-cla.service';
+import { ProjectClaService, toProjectClaError, toProjectIclaSignature } from './project-cla.service';
 
 const PROJECT_UID = '00000000-0000-4000-8000-000000000001';
 const PROJECT_SFID = 'a0900000000TestAAA';
@@ -100,6 +112,7 @@ describe('ProjectClaService', () => {
     gitlabGroupPermissions.mockResolvedValue({ view: true, create: true });
     gerritInstancePermissions.mockResolvedValue({ view: true, remove: true });
     hasGitlabPermission.mockResolvedValue(true);
+    canViewSignatures.mockResolvedValue(true);
     service = new ProjectClaService();
   });
 
@@ -1331,6 +1344,206 @@ describe('ProjectClaService', () => {
           code: PROJECT_CLA_ERROR_CODES.rejected,
           clientMessage: PROJECT_GERRIT_INSTANCE_COPY.unlinkFailed,
         });
+      });
+    });
+  });
+
+  describe('ICLA signatures (#6713)', () => {
+    const SIGNATURES_URL = `https://gw.example.org/cla-service/v4/cla-group/${CLA_GROUP_ID}/icla/signatures`;
+    const USER_ID = '00000000-0000-4000-8000-0000000000b1';
+    const SIGNATURE_ID = '00000000-0000-4000-8000-0000000000d1';
+    const ACTIVE_ROW = {
+      signature_id: SIGNATURE_ID,
+      user_id: USER_ID,
+      lf_username: 'contributor',
+      github_username: 'contributor-gh',
+      user_name: 'Sample Contributor',
+      userDocusignName: 'S. Contributor',
+      user_email: 'contributor@example.org',
+      signed_on: '2026-03-01T10:00:00Z',
+      signatureApproved: true,
+      signatureSigned: true,
+    };
+
+    describe('toProjectIclaSignature', () => {
+      it('maps an active ICLA with no invalidation fields', () => {
+        expect(toProjectIclaSignature(ACTIVE_ROW)).toEqual({
+          signatureId: SIGNATURE_ID,
+          userId: USER_ID,
+          lfUsername: 'contributor',
+          githubUsername: 'contributor-gh',
+          gitlabUsername: '',
+          name: 'Sample Contributor',
+          docusignName: 'S. Contributor',
+          email: 'contributor@example.org',
+          signedOn: '2026-03-01T10:00:00Z',
+          status: 'active',
+          invalidatedAt: null,
+          invalidatedBy: null,
+          invalidationReason: null,
+        });
+      });
+
+      it('maps an invalidated ICLA with who, when and the free-text note', () => {
+        expect(
+          toProjectIclaSignature({
+            ...ACTIVE_ROW,
+            signatureApproved: false,
+            invalidatedAt: '2026-04-02T09:00:00Z',
+            invalidatedBy: 'project-admin',
+            invalidationReason: 'should-be-corporate',
+            invalidationNote: 'Covered by the company CCLA',
+          })
+        ).toMatchObject({
+          status: 'invalidated',
+          invalidatedAt: '2026-04-02T09:00:00Z',
+          invalidatedBy: 'project-admin',
+          invalidationReason: 'Covered by the company CCLA',
+        });
+      });
+
+      it('treats a disapproved ICLA from before invalidation metadata as invalidated, with nothing to show', () => {
+        expect(toProjectIclaSignature({ ...ACTIVE_ROW, signatureApproved: false })).toMatchObject({
+          status: 'invalidated',
+          invalidatedAt: null,
+          invalidatedBy: null,
+          invalidationReason: null,
+        });
+      });
+
+      it('falls back to the DocuSign date when EasyCLA has no signed_on', () => {
+        expect(toProjectIclaSignature({ ...ACTIVE_ROW, signed_on: '', userDocusignDateSigned: '2026-03-02' }).signedOn).toBe('2026-03-02');
+      });
+    });
+
+    describe('listIclaSignatures', () => {
+      it('asks for signed ICLAs only, so active and invalidated rows come back and unsigned ones do not', async () => {
+        gatewayFetch.mockResolvedValue({ list: [ACTIVE_ROW], lastKeyScanned: '' });
+
+        const page = await service.listIclaSignatures(req(), PROJECT_SFID, CLA_GROUP_ID, {});
+
+        const url = new URL(gatewayFetch.mock.calls[0][1] as string);
+        expect(`${url.origin}${url.pathname}`).toBe(SIGNATURES_URL);
+        expect(url.searchParams.get('signed')).toBe('true');
+        expect(url.searchParams.has('approved')).toBe(false);
+        expect(url.searchParams.has('searchTerm')).toBe(false);
+        expect(gatewayFetch.mock.calls[0][2]).toMatchObject({ redactResponseBodyFromLogs: true, bypassCache: true });
+        expect(page).toEqual({ signatures: [toProjectIclaSignature(ACTIVE_ROW)], nextKey: null });
+      });
+
+      it('forwards the search term and next key, and returns the next page key', async () => {
+        gatewayFetch.mockResolvedValue({ list: [ACTIVE_ROW], lastKeyScanned: SIGNATURE_ID });
+
+        const page = await service.listIclaSignatures(req(), PROJECT_SFID, CLA_GROUP_ID, { searchTerm: 'contributor@example.org', nextKey: USER_ID });
+
+        const url = new URL(gatewayFetch.mock.calls[0][1] as string);
+        expect(url.searchParams.get('searchTerm')).toBe('contributor@example.org');
+        expect(url.searchParams.get('nextKey')).toBe(USER_ID);
+        expect(page.nextKey).toBe(SIGNATURE_ID);
+      });
+
+      it('drops rows without a signature or user id', async () => {
+        gatewayFetch.mockResolvedValue({ list: [ACTIVE_ROW, { ...ACTIVE_ROW, signature_id: '' }, { ...ACTIVE_ROW, user_id: undefined }] });
+
+        await expect(service.listIclaSignatures(req(), PROJECT_SFID, CLA_GROUP_ID, {})).resolves.toMatchObject({ signatures: [{ signatureId: SIGNATURE_ID }] });
+      });
+
+      it('answers 403, without asking EasyCLA, when ACS does not let the caller view project signatures', async () => {
+        canViewSignatures.mockResolvedValue(false);
+
+        await expect(service.listIclaSignatures(req(), PROJECT_SFID, CLA_GROUP_ID, {})).rejects.toMatchObject({
+          statusCode: 403,
+          code: PROJECT_CLA_ERROR_CODES.forbidden,
+        });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      });
+
+      it('answers 502 on a malformed response rather than an empty list', async () => {
+        gatewayFetch.mockResolvedValue({ list: 'nope' });
+
+        await expect(service.listIclaSignatures(req(), PROJECT_SFID, CLA_GROUP_ID, {})).rejects.toMatchObject({
+          statusCode: 502,
+          clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+        });
+      });
+    });
+
+    describe('invalidateIcla', () => {
+      it('sends the reason as the EasyCLA note, with no reason code', async () => {
+        gatewayFetch.mockResolvedValue(null);
+
+        await service.invalidateIcla(req(), PROJECT_SFID, CLA_GROUP_ID, USER_ID, 'Covered by the company CCLA');
+
+        expect(gatewayFetch).toHaveBeenCalledWith(
+          expect.anything(),
+          `https://gw.example.org/cla-service/v4/cla-group/${CLA_GROUP_ID}/user/${USER_ID}/icla`,
+          expect.objectContaining({ method: 'PUT', body: { note: 'Covered by the company CCLA' }, acceptEmptyBody: true })
+        );
+      });
+
+      it("replaces EasyCLA's generic rejection with fixed copy", async () => {
+        gatewayFetch.mockRejectedValue(upstreamError(400, JSON.stringify({ Message: 'unable to invalidate icla' })));
+
+        await expect(service.invalidateIcla(req(), PROJECT_SFID, CLA_GROUP_ID, USER_ID, 'Covered by the company CCLA')).rejects.toMatchObject({
+          statusCode: 400,
+          code: PROJECT_CLA_ERROR_CODES.rejected,
+          clientMessage: PROJECT_ICLA_SIGNATURE_ERRORS.invalidateRejected,
+        });
+      });
+
+      it('answers 403, without asking EasyCLA, when ACS does not let the caller view project signatures', async () => {
+        canViewSignatures.mockResolvedValue(false);
+
+        await expect(service.invalidateIcla(req(), PROJECT_SFID, CLA_GROUP_ID, USER_ID, 'Covered by the company CCLA')).rejects.toMatchObject({
+          statusCode: 403,
+        });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('signed CLA downloads', () => {
+      it.each([
+        ['getIclaSignedDocument', () => service.getIclaSignedDocument(req(), SIGNATURE_ID)],
+        ['getIclaSignedPdfsZip', () => service.getIclaSignedPdfsZip(req(), CLA_GROUP_ID)],
+        ['getIclaSignaturesCsv', () => service.getIclaSignaturesCsv(req(), CLA_GROUP_ID)],
+      ])('%s answers 403 with fixed copy, without asking EasyCLA, for a caller who is not LF staff', async (_name, call) => {
+        isLfStaff.mockResolvedValue(false);
+
+        await expect(call()).rejects.toMatchObject({ statusCode: 403, clientMessage: PROJECT_ICLA_SIGNATURE_ERRORS.staffOnly });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+        expect(gatewayFetchBinary).not.toHaveBeenCalled();
+      });
+
+      it('returns the signed document URL for LF staff', async () => {
+        isLfStaff.mockResolvedValue(true);
+        gatewayFetch.mockResolvedValue({ signature_id: SIGNATURE_ID, signed_cla_url: 'https://files.example.org/icla-signed.pdf' });
+
+        await expect(service.getIclaSignedDocument(req(), SIGNATURE_ID)).resolves.toEqual({ url: 'https://files.example.org/icla-signed.pdf' });
+        expect(gatewayFetch.mock.calls[0][1]).toBe(`https://gw.example.org/cla-service/v4/signatures/${SIGNATURE_ID}/signed-document`);
+      });
+
+      it('returns the signed PDFs zip URL for LF staff', async () => {
+        isLfStaff.mockResolvedValue(true);
+        gatewayFetch.mockResolvedValue({ url: 'https://files.example.org/icla.zip' });
+
+        await expect(service.getIclaSignedPdfsZip(req(), CLA_GROUP_ID)).resolves.toEqual({ url: 'https://files.example.org/icla.zip' });
+        expect(gatewayFetch.mock.calls[0][1]).toBe(`https://gw.example.org/cla-service/v4/signatures/project/${CLA_GROUP_ID}/icla/pdfs`);
+      });
+
+      it.each([['http://files.example.org/icla.zip'], ['javascript:alert(1)'], [''], [undefined]])('refuses a download URL of %s', async (url) => {
+        isLfStaff.mockResolvedValue(true);
+        gatewayFetch.mockResolvedValue({ url });
+
+        await expect(service.getIclaSignedPdfsZip(req(), CLA_GROUP_ID)).rejects.toMatchObject({ statusCode: 502 });
+      });
+
+      it('returns the CSV bytes for LF staff', async () => {
+        isLfStaff.mockResolvedValue(true);
+        const csv = Buffer.from('name,email\n');
+        gatewayFetchBinary.mockResolvedValue(csv);
+
+        await expect(service.getIclaSignaturesCsv(req(), CLA_GROUP_ID)).resolves.toBe(csv);
+        expect(gatewayFetchBinary.mock.calls[0][1]).toBe(`https://gw.example.org/cla-service/v4/signatures/project/${CLA_GROUP_ID}/icla/csv`);
       });
     });
   });

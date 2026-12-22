@@ -61,6 +61,10 @@ export class ProjectClaAccessService {
     return { view: permissions.gerritsView === true, remove: permissions.gerritRemove === true };
   }
 
+  public async canViewSignatures(req: Request, projectSfid: string): Promise<boolean> {
+    return (await this.checkPermissions(req, projectSfid)).projectSignaturesView === true;
+  }
+
   public async hasGitlabPermission(
     req: Request,
     projectSfid: string,

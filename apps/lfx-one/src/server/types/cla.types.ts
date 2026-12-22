@@ -852,3 +852,38 @@ export interface EasyClaGerrit {
 export interface EasyClaGerritList {
   list?: EasyClaGerrit[] | null;
 }
+
+export interface EasyClaIclaSignature {
+  signature_id?: string;
+  user_id?: string;
+  github_username?: string;
+  gitlab_username?: string;
+  lf_username?: string;
+  user_name?: string;
+  user_email?: string;
+  signed_on?: string;
+  userDocusignName?: string;
+  userDocusignDateSigned?: string;
+  signatureApproved?: boolean;
+  signatureSigned?: boolean;
+  invalidatedAt?: string;
+  invalidatedBy?: string;
+  invalidationReason?: string;
+  invalidationNote?: string;
+}
+
+export interface EasyClaIclaSignatureList {
+  lastKeyScanned?: string;
+  pageSize?: number;
+  resultCount?: number;
+  list?: EasyClaIclaSignature[] | null;
+}
+
+export interface EasyClaSignedDocument {
+  signature_id?: string;
+  signed_cla_url?: string;
+}
+
+export interface EasyClaUrlObject {
+  url?: string;
+}
