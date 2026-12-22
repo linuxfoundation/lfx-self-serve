@@ -53,8 +53,8 @@ import { EventRegisterDiscountService } from './event-register-discount.service'
 
 /**
  * Native registration page. Everything goes through the BFF to lfx-v2-event-service: setup (settings, "already registered", form),
- * submit (one Idempotency-Key per attempt, reused on retry) and a status poll. Paid tickets are not registered here: the page shows the price and
- * sends the person to the service's Cvent link. Answers, contact details and the confirmation number are never logged or sent to analytics.
+ * submit (one Idempotency-Key per attempt, reused on retry) and a status poll. A paid ticket is registered here only with a discount code that
+ * brings it to zero; otherwise the page shows the price and sends the person to the service's Cvent link. Answers, contact details and the confirmation number are never logged or sent to analytics.
  */
 @Component({
   selector: 'lfx-event-register',
@@ -410,11 +410,14 @@ export class EventRegisterComponent {
   /** Checks the applied code against the selected ticket; a form that changed underneath is reloaded. */
   private async checkDiscount(): Promise<void> {
     const generation = this.generation;
-    const answer = await this.discount.check(this.selectedTicket());
-    if (answer === 'form_changed' && generation === this.generation && !this.reloadedForDiscount) {
+    const ticket = this.selectedTicket();
+    const answer = await this.discount.check(ticket);
+    // A late answer never pulls the page out of a submission, or speaks for a ticket the person has left.
+    const stillWanted = (): boolean => this.view() === 'form' && this.selectedTicket() === ticket;
+    if (answer === 'form_changed' && generation === this.generation && stillWanted() && !this.reloadedForDiscount) {
       this.reloadedForDiscount = true;
       this.errorMessage.set('The event form changed. Please review your answers and submit again.');
-      await this.reloadFormKeepingAnswers();
+      await this.reloadFormKeepingAnswers(stillWanted);
     }
   }
 
@@ -428,7 +431,8 @@ export class EventRegisterComponent {
       const [path, query = ''] = this.location.path().split('?');
       const params = new URLSearchParams(query);
       params.delete(EVENT_REGISTER_DISCOUNT_CODE_PARAM);
-      this.location.replaceState(path, params.toString());
+      // The router keeps its navigation id in the history state.
+      this.location.replaceState(path, params.toString(), this.location.getState());
     }
     return code;
   }
@@ -786,17 +790,17 @@ export class EventRegisterComponent {
     const generation = this.generation;
     this.discount.forget();
     await this.checkDiscount();
-    if (generation !== this.generation || !this.coveringCode()) {
+    if (generation !== this.generation || (this.discount.enabled() && !this.coveringCode())) {
       return; // the box says why
     }
     this.errorMessage.set(code === 'registration_unavailable' ? EVENT_REGISTER_DISCOUNT_UNAVAILABLE_MESSAGE : this.messageFor(error));
   }
 
-  private async reloadFormKeepingAnswers(): Promise<void> {
+  private async reloadFormKeepingAnswers(stillWanted: () => boolean = () => true): Promise<void> {
     const generation = this.generation;
     try {
       const state = await firstValueFrom(this.http.get<EventRegisterPageState>(`/api/events/${encodeURIComponent(this.slug())}/register/setup`));
-      if (generation === this.generation) {
+      if (generation === this.generation && stillWanted()) {
         this.applyState(state);
       }
     } catch (error) {

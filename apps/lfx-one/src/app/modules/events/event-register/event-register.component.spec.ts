@@ -952,7 +952,7 @@ describe('EventRegisterComponent', () => {
 
     it('opens the input from "Have a code?", and a $0 code turns the paid ticket into the form with the price struck through', async () => {
       const page = await openPaid();
-      expect(element('event-register-discount-input')).toBeNull();
+      expect((fixture.nativeElement as HTMLElement).querySelector('#event-register-discount-code')).toBeNull();
       expect(element('event-register-submit')).toBeNull();
 
       await typeCode(' lfxtest100 ');
@@ -976,7 +976,7 @@ describe('EventRegisterComponent', () => {
       const replace = vi.spyOn(Location.prototype, 'replaceState');
       vi.spyOn(Location.prototype, 'path').mockReturnValue('/events/summit/register?code=lfxtest100&utm_source=x');
       await openPaid({ code: 'lfxtest100' });
-      expect(replace).toHaveBeenCalledWith('/events/summit/register', 'utm_source=x');
+      expect(replace.mock.calls[0]?.slice(0, 2)).toEqual(['/events/summit/register', 'utm_source=x']);
       const request = http.expectOne(CHECK);
       expect(request.request.body.discountCode).toBe('LFXTEST100');
       request.flush(free);
@@ -1035,6 +1035,33 @@ describe('EventRegisterComponent', () => {
       await settle();
       http.expectNone(CHECK);
       expect(element('event-register-discount-free')).not.toBeNull();
+    });
+
+    it('says a free ticket needs no code, without checking', async () => {
+      const native = { ...paid('f', 0), registration: 'native' as const };
+      await openPaid({ code: 'x' }, [native, paid('a')] as never);
+      http.expectNone(CHECK);
+      expect(text('event-register-discount-free-ticket')).toBe('This ticket is already free.');
+    });
+
+    it('keeps the paid handoff when discounts turn off after a code was accepted elsewhere', async () => {
+      const page = await openPaid({ code: 'x' }, [paid('a'), paid('b')]);
+      await answer(owes);
+      page.ticketGroup.controls['ticket'].setValue('rt:b');
+      await settle();
+      await answer({}, { status: 404, statusText: 'Not Found' });
+      page.ticketGroup.controls['ticket'].setValue('rt:a');
+      await settle();
+      expect(element('event-register-paid-continue')).not.toBeNull();
+    });
+
+    it('sends no further check while rate limited', async () => {
+      const page = await openPaid({ code: 'x' }, [paid('a'), paid('b')]);
+      await answer({ code: 'rate_limited' }, { status: 429, statusText: 'Too Many Requests' });
+      page.ticketGroup.controls['ticket'].setValue('rt:b');
+      await settle();
+      http.expectNone(CHECK);
+      expect(text('event-register-discount-message')).toBe('Too many tries, wait a minute.');
     });
 
     it('asks about the code again when a submit with it is refused, and lets that answer speak', async () => {

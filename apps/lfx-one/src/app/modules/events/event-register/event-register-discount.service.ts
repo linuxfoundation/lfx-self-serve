@@ -3,9 +3,10 @@
 
 import { isPlatformBrowser } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { inject, Injectable, PLATFORM_ID, signal } from '@angular/core';
+import { DestroyRef, inject, Injectable, PLATFORM_ID, signal } from '@angular/core';
 import { FormControl, FormGroup } from '@angular/forms';
 import {
+  EVENT_REGISTER_DISCOUNT_FREE_TICKET_MESSAGE,
   EVENT_REGISTER_DISCOUNT_INVALID_MESSAGE,
   EVENT_REGISTER_DISCOUNT_RATE_LIMITED_MESSAGE,
   EVENT_REGISTER_DISCOUNT_UNAVAILABLE_MESSAGE,
@@ -35,11 +36,17 @@ export class EventRegisterDiscountService {
   private slug = '';
   /** Bumped whenever the code or the event changes: an answer for an earlier one is dropped. */
   private epoch = 0;
+  private cooldownTimer: ReturnType<typeof setTimeout> | undefined;
+
+  public constructor() {
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.cooldownTimer));
+  }
 
   public reset(slug: string): void {
     this.slug = slug;
     this.enabled.set(false);
     this.open.set(false);
+    clearTimeout(this.cooldownTimer);
     this.cooldown.set(false);
     this.form.reset({ code: '' });
     this.appliedCode.set('');
@@ -86,6 +93,10 @@ export class EventRegisterDiscountService {
     if (this.pending().has(key) || (known && 'result' in known)) {
       return;
     }
+    if (this.cooldown()) {
+      this.setOutcome(key, { problem: EVENT_REGISTER_DISCOUNT_RATE_LIMITED_MESSAGE, fallbackUrl: null });
+      return;
+    }
     const epoch = this.epoch;
     this.pending.update((set) => new Set(set).add(key));
     this.setOutcome(key, null);
@@ -129,8 +140,11 @@ export class EventRegisterDiscountService {
     format: (fee: EventServiceFormTicket['fee']) => string,
     cventUrl: (url: string | undefined) => string | null
   ): EventRegisterDiscountView {
-    if (!ticket || ticket.registration !== 'cvent' || !this.appliedCode()) {
+    if (!ticket || !this.enabled() || !this.appliedCode()) {
       return { kind: 'none' };
+    }
+    if (ticket.registration !== 'cvent') {
+      return { kind: 'free_ticket', text: EVENT_REGISTER_DISCOUNT_FREE_TICKET_MESSAGE };
     }
     const key = this.keyOf(ticket);
     if (this.pending().has(key)) {
@@ -147,6 +161,9 @@ export class EventRegisterDiscountService {
     if (this.codeFor(ticket)) {
       return { kind: 'free_with_code', before: format(result.price_before) };
     }
+    if (result.reason === 'not_needed') {
+      return { kind: 'free_ticket', text: EVENT_REGISTER_DISCOUNT_FREE_TICKET_MESSAGE };
+    }
     if (result.reason === 'price_unknown') {
       return { kind: 'message', text: EVENT_REGISTER_DISCOUNT_UNAVAILABLE_MESSAGE, fallbackUrl: cventUrl(result.fallback_url) };
     }
@@ -160,8 +177,10 @@ export class EventRegisterDiscountService {
     const http = error instanceof HttpErrorResponse ? error : null;
     const body = http?.error && typeof http.error === 'object' ? (http.error as Record<string, unknown>) : {};
     if (http?.status === 404) {
-      // Discounts are off for this person or event: the box goes away.
+      // Discounts are off for this person or event: the box goes away, and with it everything the code said.
       this.enabled.set(false);
+      this.appliedCode.set('');
+      this.forget();
       return;
     }
     if (body['code'] === 'form_changed') {
@@ -193,8 +212,9 @@ export class EventRegisterDiscountService {
   }
 
   private startCooldown(seconds: number): void {
+    clearTimeout(this.cooldownTimer);
     this.cooldown.set(true);
-    setTimeout(() => this.cooldown.set(false), Math.min(Math.max(seconds, 1), 300) * 1000);
+    this.cooldownTimer = setTimeout(() => this.cooldown.set(false), Math.min(Math.max(seconds, 1), 300) * 1000);
   }
 
   private keyOf(ticket: EventServiceFormTicket): string {

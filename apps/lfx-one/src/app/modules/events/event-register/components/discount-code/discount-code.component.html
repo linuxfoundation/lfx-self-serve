@@ -36,6 +36,9 @@
     @case ('checking') {
       <p class="text-sm text-gray-600" role="status">Checking your code…</p>
     }
+    @case ('free_ticket') {
+      <p class="text-sm text-gray-600" role="status" data-testid="event-register-discount-free-ticket">{{ state.text }}</p>
+    }
     @case ('free_with_code') {
       <p class="text-sm text-emerald-700" role="status" data-testid="event-register-discount-free">
         <s class="text-gray-500">{{ state.before }}</s> → Free with code
