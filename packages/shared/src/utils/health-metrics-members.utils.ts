@@ -723,6 +723,8 @@ function buildChurnMetrics(
     },
     {
       key: 'dues',
+      // The label waits on design and product (#7698): the value is value lost, as on the Overview, while the tier
+      // table's "Dues lost" column stays on dues that did not renew, so the two need not add up.
       label: isCurrentYear ? 'Dues lost this year' : `Dues lost in ${year}`,
       value: formatUsd(current?.valueLostUsd ?? null),
       description: priorValueLost === null ? '' : `${formatUsd(priorValueLost)} ${isCurrentYear ? 'last year' : `in ${year - 1}`}`,
