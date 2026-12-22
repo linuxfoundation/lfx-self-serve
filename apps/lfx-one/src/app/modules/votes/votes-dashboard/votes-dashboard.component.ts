@@ -18,6 +18,7 @@ import {
   VOTE_NEXT_STEP_EXTEND_SETTLE_MS,
   VOTE_NEXT_STEP_KIND,
   VOTE_NEXT_STEP_SUMMARY_REFRESH_MS,
+  VOTE_PENDING_CHANGES_EMPTY,
   VOTE_SORT_DEFAULT_BY_TAB,
   VOTE_STATUS_COUNT_TRACK_MAX,
   VOTES_MANAGEMENT_LIST_TABS,
@@ -37,6 +38,7 @@ import {
   VoteFilterState,
   VoteListResponse,
   VoteNextStep,
+  VotePendingChanges,
   VotesListEmptyState,
   VotesListTab,
   VoteStatusCounts,
@@ -58,7 +60,10 @@ import {
   matchesVotePollTypeFilter,
   normalizeVoteGroupNames,
   recordPageToken,
+  recordVoteClosed,
+  recordVoteExtended,
   resolveCursorWalkOutcome,
+  settleVotePendingChanges,
   sortVotesBySort,
 } from '@lfx-one/shared/utils';
 import { CommitteeService } from '@services/committee.service';
@@ -197,25 +202,8 @@ export class VotesDashboardComponent {
   });
   /** Accepted ballots stay submitted for this dashboard's lifetime, even if a later indexed read still lags. */
   private readonly submittedVoteIds = signal<ReadonlySet<string>>(new Set());
-  /** New deadlines of votes extended here (#6223), by uid, applied to the next-step banner until the votes summary agrees. */
-  private readonly extendedEndTimes = signal<ReadonlyMap<string, string>>(new Map());
-  /**
-   * While set (epoch ms), a vote extended here may still have its old deadline as the votes summary's next close (#6223), so the manager
-   * banner leaves that time out. Cleared by the first summary requested at or after it, which the extend schedules as a silent re-read.
-   */
-  private readonly extendSettlesAtMs = signal(0);
-  /** Votes closed here (#6223), dropped from the next-step banner even while the votes summary still lists them as open; a close is final. */
-  private readonly closedVoteUids = signal<ReadonlySet<string>>(new Set());
-  /**
-   * Deadlines of votes closed here since the last votes summary landed (#6223). The status counts can confirm a close before the
-   * summary reload does, so a held summary must not show a closed vote's old deadline as the next close until it is replaced.
-   */
-  private readonly closedDeadlinesSinceSummary = signal<readonly string[]>([]);
-  /**
-   * The last votes summary read and the scope it was read for (#6223). A reload of the same scope (after an extend or close) keeps the
-   * manager banner on it instead of hiding the banner the manager just acted from; a scope change never reuses it.
-   */
-  private readonly lastManagementSummary = signal<{ scope: object; summary: VoteSummary } | null>(null);
+  /** Extends and closes made here that the index may not show yet, and the last votes summary read (#7445); pruned only when a summary lands. */
+  private readonly pendingChanges = signal<VotePendingChanges>(VOTE_PENDING_CHANGES_EMPTY);
   /** The redesigned rows' table, always rendered behind `[hidden]`, which owns the reminder and extend dialogs the banner reuses. */
   private readonly votesTable = viewChild(VotesTableComponent);
 
@@ -346,6 +334,8 @@ export class VotesDashboardComponent {
    * Retired with the tracked close.
    */
   private readonly unconfirmedClosedDeadlines: Signal<readonly string[]> = this.initUnconfirmedClosedDeadlines();
+  /** New deadlines of votes extended here (#6223), by uid, applied to the next-step banner until the votes summary agrees. */
+  private readonly extendedEndTimes: Signal<ReadonlyMap<string, string>> = computed(() => this.pendingChanges().extendedEndTimes);
   /** The redesign's next-step banner state (#6223), or null for no banner. */
   protected readonly nextStep: Signal<VoteNextStep | null> = this.initNextStep();
 
@@ -497,11 +487,9 @@ export class VotesDashboardComponent {
   protected onVoteExtended(vote?: Vote): void {
     // Keep an extended vote out of the next-step banner while the index still reports its old deadline (#6223).
     if (vote?.uid && vote.end_time) {
-      this.extendedEndTimes.update((times) => new Map(times).set(vote.uid, vote.end_time));
-      if (!this.isMeLens()) {
-        this.extendSettlesAtMs.set(Date.now() + VOTE_NEXT_STEP_EXTEND_SETTLE_MS);
-        this.extendSettle$.next();
-      }
+      const settlesAtMs = this.isMeLens() ? null : Date.now() + VOTE_NEXT_STEP_EXTEND_SETTLE_MS;
+      this.pendingChanges.update((pending) => recordVoteExtended(pending, vote.uid, vote.end_time, settlesAtMs));
+      if (settlesAtMs !== null) this.extendSettle$.next();
     }
     if (this.isMeLens()) {
       this.refresh$.next();
@@ -514,16 +502,10 @@ export class VotesDashboardComponent {
   /** votes-table's voteClosed output: the shared refresh, plus refresh$ so the status-tab counts and paginator total
    *  (which fetch$ does not drive in the project and foundation lenses) are re-read. Keeps the current page. */
   protected onVoteClosed(vote?: Vote): void {
-    if (vote?.uid) this.closedVoteUids.update((uids) => new Set(uids).add(vote.uid));
     const summaryScope = this.managementSummaryScope();
-    // Only a close in the summary's own project and Group can stale it; unknown membership is not proof of exclusion.
-    if (
-      vote?.end_time &&
-      summaryScope &&
-      (!vote.project_uid || vote.project_uid === summaryScope.uid) &&
-      (!vote.committee_name || matchesVoteGroupFilter(vote, summaryScope.groups.length ? summaryScope.groups : summaryScope.group))
-    ) {
-      this.closedDeadlinesSinceSummary.update((deadlines) => [...deadlines, vote.end_time]);
+    if (vote?.uid) {
+      const inSummaryScope = !!summaryScope && this.isInSummaryScope(vote, summaryScope);
+      this.pendingChanges.update((pending) => recordVoteClosed(pending, vote, inSummaryScope));
     }
     const scope = this.managementStatusCountsScope();
     // Keyed by the closed vote's own project, not the current selection: a close that finishes after an in-place
@@ -653,22 +635,12 @@ export class VotesDashboardComponent {
     return JSON.stringify([...normalizeVoteGroupNames(state.groups)].sort());
   }
 
-  /**
-   * Drops extend overrides the votes summary has caught up with (it lists the new deadline or a later one, e.g. another manager's further
-   * extend) or that have passed. A vote missing from the summary keeps its override: a Group selection that excludes it proves nothing
-   * about the index, and an unlisted vote is unaffected.
-   */
-  private pruneExtendedEndTimes(summary: VoteSummary): void {
-    const times = this.extendedEndTimes();
-    if (times.size === 0) return;
-    const nowMs = Date.now();
-    const listed = new Map(summary.closing_soon_awaiting_votes.map((vote) => [vote.uid, vote.end_time]));
-    const pending = [...times].filter(([uid, endTime]) => {
-      const endMs = Date.parse(endTime);
-      const listedMs = Date.parse(listed.get(uid) ?? '');
-      return endMs > nowMs && !(listedMs >= endMs);
-    });
-    if (pending.length !== times.size) this.extendedEndTimes.set(new Map(pending));
+  /** Whether a vote belongs to the votes summary's own project and Group; unknown membership is not proof of exclusion. */
+  private isInSummaryScope(vote: Vote, scope: { uid: string; group: string | null; groups: readonly string[] }): boolean {
+    return (
+      (!vote.project_uid || vote.project_uid === scope.uid) &&
+      (!vote.committee_name || matchesVoteGroupFilter(vote, scope.groups.length ? scope.groups : scope.group))
+    );
   }
 
   // === Private Initializers ===
@@ -703,11 +675,8 @@ export class VotesDashboardComponent {
             // A silent poll skips the reset above, so a success clears an earlier failure itself (GH-4078).
             tap((summary) => {
               if (this.managementSummaryScope() === scope) this.managementSummaryError.set(false);
-              this.lastManagementSummary.set({ scope, summary });
               // switchMap drops earlier reads, so this summary was requested after every close recorded so far.
-              this.closedDeadlinesSinceSummary.set([]);
-              this.pruneExtendedEndTimes(summary);
-              if (this.extendSettlesAtMs() && requestedAtMs >= this.extendSettlesAtMs()) this.extendSettlesAtMs.set(0);
+              this.pendingChanges.update((pending) => settleVotePendingChanges(pending, { scope, summary, requestedAtMs, nowMs: Date.now() }));
             }),
             catchError(() => {
               if (silent) return EMPTY;
@@ -1452,18 +1421,19 @@ export class VotesDashboardComponent {
       if (!this.isManagementVotesLens() || !this.managesVotesInScope()) return null;
       if (this.managementSummaryError()) return { kind: VOTE_NEXT_STEP_KIND.SUMMARY_ERROR };
       // A same-scope reload keeps the last summary, so only a scope's first read hides the banner.
-      const last = this.lastManagementSummary();
+      const pending = this.pendingChanges();
+      const last = pending.lastSummary;
       const summary = last && last.scope === this.managementSummaryScope() ? last.summary : null;
       if (!summary) return null;
       const step = buildVoteManagerNextStep({
         summary,
         nowMs: this.listNowMs(),
         extendedEndTimes: this.extendedEndTimes(),
-        closedVoteUids: this.closedVoteUids(),
-        unconfirmedClosedDeadlines: [...this.unconfirmedClosedDeadlines(), ...this.closedDeadlinesSinceSummary()],
+        closedVoteUids: new Set(pending.closedVotes.keys()),
+        unconfirmedClosedDeadlines: [...this.unconfirmedClosedDeadlines(), ...pending.closedDeadlinesSinceSummary],
       });
       // Until an extend here settles, the summary's next close may be the extended vote's old deadline.
-      return step?.kind === VOTE_NEXT_STEP_KIND.ALL_QUIET && this.extendSettlesAtMs() > 0 ? { ...step, nextCloseTime: null } : step;
+      return step?.kind === VOTE_NEXT_STEP_KIND.ALL_QUIET && pending.extendSettlesAtMs > 0 ? { ...step, nextCloseTime: null } : step;
     });
   }
 

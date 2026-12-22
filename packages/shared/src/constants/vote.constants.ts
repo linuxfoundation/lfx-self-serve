@@ -10,6 +10,7 @@ import type {
   VoteDetailTabOption,
   VoteListGroupKey,
   VoteParticipationStatusFilter,
+  VotePendingChanges,
   VotePollTypeFilterOption,
   VoteSortOption,
   VoteSummaryOutcomeDisplay,
@@ -320,6 +321,15 @@ export const VOTE_NEXT_STEP_SUMMARY_REFRESH_MS = 5 * 60 * 1000;
  * which vote that next close belongs to, so the banner shows none until a summary read this long after the extend lands.
  */
 export const VOTE_NEXT_STEP_EXTEND_SETTLE_MS = 10 * 1000;
+
+/** No extend or close made on the page yet, and no votes summary read (#7445). */
+export const VOTE_PENDING_CHANGES_EMPTY: VotePendingChanges = {
+  extendedEndTimes: new Map(),
+  extendSettlesAtMs: 0,
+  closedVotes: new Map(),
+  closedDeadlinesSinceSummary: [],
+  lastSummary: null,
+};
 
 /** Reminder reads/sends reject an inactive poll with this state-conflict code. */
 export const VOTE_REMINDER_INACTIVE = 'VOTE_REMINDER_INACTIVE';

@@ -204,6 +204,40 @@ export interface VoteManagerNextStepInput {
   unconfirmedClosedDeadlines: readonly string[];
 }
 
+/**
+ * Extends and closes made on this page that the search index may not show yet (#7445), beside the last votes summary read.
+ * @description Immutable: `recordVoteExtended`, `recordVoteClosed` and `settleVotePendingChanges` each return a new object.
+ */
+export interface VotePendingChanges {
+  /** New deadlines of votes extended here, by uid, applied to the next-step banner until the votes summary agrees */
+  readonly extendedEndTimes: ReadonlyMap<string, string>;
+  /**
+   * While above 0 (epoch ms), a vote extended here may still have its old deadline as the votes summary's next close, so the manager
+   * banner leaves that time out. Cleared by the first summary requested at or after it.
+   */
+  readonly extendSettlesAtMs: number;
+  /** Votes closed here, by uid, dropped from the next-step banner even while the votes summary still lists them as open; a close is final */
+  readonly closedVotes: ReadonlyMap<string, Vote>;
+  /**
+   * Deadlines of votes closed here since the last votes summary landed. The status counts can confirm a close before the summary
+   * reload does, so a held summary must not show a closed vote's old deadline as the next close until it is replaced.
+   */
+  readonly closedDeadlinesSinceSummary: readonly string[];
+  /** The last votes summary read and the scope it was read for, compared by identity: a same-scope reload keeps the banner on it */
+  readonly lastSummary: { readonly scope: object; readonly summary: VoteSummary } | null;
+}
+
+/** A votes summary that just landed, as `settleVotePendingChanges` reads it (#7445). */
+export interface VoteSummarySettlement {
+  /** Scope the summary was requested for */
+  scope: object;
+  summary: VoteSummary;
+  /** When the summary was requested, in epoch ms */
+  requestedAtMs: number;
+  /** Evaluation instant in epoch ms */
+  nowMs: number;
+}
+
 /** Input of `buildVoteMeNextStep` (#6223); every list comes from the same scope as the tab counts. */
 export interface VoteMeNextStepInput {
   /** Rows of the Needs your vote tab */
