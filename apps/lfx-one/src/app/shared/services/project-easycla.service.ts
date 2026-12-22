@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { isPlatformBrowser } from '@angular/common';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { computed, inject, Injectable, PLATFORM_ID, Signal, signal, WritableSignal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { PROJECT_CLA_ACCESS_CACHE_MS, PROJECT_LENS_CLA_M4_ENABLED_DEFAULT, PROJECT_LENS_CLA_M4_ENABLED_FLAG } from '@lfx-one/shared/constants';
@@ -10,6 +10,7 @@ import { ProjectStage } from '@lfx-one/shared/enums';
 import type {
   ProjectClaAccess,
   ProjectClaCachedAccess,
+  ProjectClaDownloadLink,
   ProjectClaGroupDetail,
   ProjectClaGroupList,
   ProjectGerritInstanceList,
@@ -22,6 +23,9 @@ import type {
   ProjectGitlabGroupCreate,
   ProjectGitlabGroupList,
   ProjectGitlabRepositoriesEnforce,
+  ProjectIclaInvalidate,
+  ProjectIclaSignaturePage,
+  ProjectIclaSignatureQuery,
 } from '@lfx-one/shared/interfaces';
 import { catchError, combineLatest, defer, distinctUntilChanged, finalize, map, Observable, of, shareReplay, startWith, switchMap, throwError } from 'rxjs';
 
@@ -204,6 +208,35 @@ export class ProjectEasyclaService {
         `/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}/gerrit/instances/${encodeURIComponent(gerritId)}`
       )
     );
+  }
+
+  public listIclaSignatures(projectUid: string, claGroupId: string, query: ProjectIclaSignatureQuery): Observable<ProjectIclaSignaturePage> {
+    let params = new HttpParams();
+    if (query.searchTerm) params = params.set('searchTerm', query.searchTerm);
+    if (query.nextKey) params = params.set('nextKey', query.nextKey);
+    return this.http.get<ProjectIclaSignaturePage>(`${this.iclaUrl(projectUid, claGroupId)}/signatures`, { params });
+  }
+
+  public invalidateIcla(projectUid: string, claGroupId: string, userId: string, reason: string): Observable<void> {
+    const body: ProjectIclaInvalidate = { reason };
+    return this.http.put<void>(`${this.iclaUrl(projectUid, claGroupId)}/users/${encodeURIComponent(userId)}/invalidate`, body);
+  }
+
+  public getIclaSignedDocument(projectUid: string, claGroupId: string, signatureId: string): Observable<ProjectClaDownloadLink> {
+    return this.http.get<ProjectClaDownloadLink>(`${this.iclaUrl(projectUid, claGroupId)}/signatures/${encodeURIComponent(signatureId)}/document`);
+  }
+
+  public getIclaSignedPdfs(projectUid: string, claGroupId: string): Observable<ProjectClaDownloadLink> {
+    return this.http.get<ProjectClaDownloadLink>(`${this.iclaUrl(projectUid, claGroupId)}/pdfs`);
+  }
+
+  /** Same-origin, so the browser downloads it from an ordinary link with the session cookie. */
+  public iclaCsvUrl(projectUid: string, claGroupId: string): string {
+    return `${this.iclaUrl(projectUid, claGroupId)}/csv`;
+  }
+
+  private iclaUrl(projectUid: string, claGroupId: string): string {
+    return `/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}/icla`;
   }
 
   private initMenuEntryVisible(): Signal<boolean> {

@@ -136,6 +136,20 @@
               <lfx-project-repositories [projectUid]="activeProject.uid" [projectName]="activeProject.name" [claGroupId]="view.group.claGroupId" />
             }
           </div>
+        } @else if (activeTab() === 'signatures') {
+          <div
+            id="project-cla-group-detail-panel-signatures"
+            role="tabpanel"
+            aria-labelledby="project-cla-group-detail-tab-signatures"
+            data-testid="project-cla-group-detail-panel-signatures">
+            @if (project(); as activeProject) {
+              <lfx-project-icla-signatures
+                [projectUid]="activeProject.uid"
+                [claGroupId]="view.group.claGroupId"
+                [iclaEnabled]="view.group.iclaEnabled"
+                [isLfStaff]="view.isLfStaff" />
+            }
+          </div>
         } @else {
           <div
             id="project-cla-group-detail-panel-template"

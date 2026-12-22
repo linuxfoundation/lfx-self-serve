@@ -27,12 +27,20 @@ import type { MenuItem } from 'primeng/api';
 import { catchError, combineLatest, map, Observable, of, startWith, switchMap } from 'rxjs';
 
 import { ProjectClaGroupTemplateComponent } from '../components/project-cla-group-template/project-cla-group-template.component';
+import { ProjectIclaSignaturesComponent } from '../components/project-icla-signatures/project-icla-signatures.component';
 import { ProjectRepositoriesComponent } from '../components/project-repositories/project-repositories.component';
 import { projectClaGroupDetailFailureState, projectNotActiveDetail } from '../project-easycla.utils';
 
 @Component({
   selector: 'lfx-project-cla-group-detail',
-  imports: [BreadcrumbComponent, EmptyStateComponent, TagComponent, ProjectClaGroupTemplateComponent, ProjectRepositoriesComponent],
+  imports: [
+    BreadcrumbComponent,
+    EmptyStateComponent,
+    TagComponent,
+    ProjectClaGroupTemplateComponent,
+    ProjectIclaSignaturesComponent,
+    ProjectRepositoriesComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './project-cla-group-detail.component.html',
 })

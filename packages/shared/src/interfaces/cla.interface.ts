@@ -1776,6 +1776,17 @@ export interface ProjectClaDownloadLink {
   url: string;
 }
 
+export type ProjectIclaSignaturesStatus = 'loading' | 'no-access' | 'unavailable' | 'ready';
+
+export interface ProjectIclaInvalidateDialogData {
+  signature: ProjectIclaSignature;
+}
+
+/** What the invalidate dialog closes with on confirm; it closes with `null` on cancel or dismiss. */
+export interface ProjectIclaInvalidateDialogResult {
+  reason: string;
+}
+
 export type ProjectClaPermissionKey =
   | 'claGroupView'
   | 'claGroupCreate'

@@ -158,6 +158,46 @@ describe('ProjectEasyclaService', () => {
     expect(http.expectOne('/api/projects/project%2F1%20a/easycla/cla-groups/group%2F1/gerrit/instances').request.method).toBe('GET');
   });
 
+  describe('ICLA signatures (#6713)', () => {
+    const ICLA_URL = '/api/projects/project%2F1%20a/easycla/cla-groups/group%2F1/icla';
+
+    it('lists a page with the search term and next key as query params', () => {
+      const service = setUp();
+      service.listIclaSignatures('project/1 a', 'group/1', { searchTerm: 'contributor@example.org', nextKey: 'k1' }).subscribe();
+
+      const request = http.expectOne((req) => req.url === `${ICLA_URL}/signatures`).request;
+      expect(request.method).toBe('GET');
+      expect(request.params.get('searchTerm')).toBe('contributor@example.org');
+      expect(request.params.get('nextKey')).toBe('k1');
+    });
+
+    it('sends no empty params for the first unsearched page', () => {
+      const service = setUp();
+      service.listIclaSignatures('project/1 a', 'group/1', {}).subscribe();
+
+      expect(http.expectOne((req) => req.url === `${ICLA_URL}/signatures`).request.params.keys()).toEqual([]);
+    });
+
+    it('invalidates with the reason in the body only', () => {
+      const service = setUp();
+      service.invalidateIcla('project/1 a', 'group/1', 'user/1', 'Covered by the company CCLA').subscribe();
+
+      const request = http.expectOne(`${ICLA_URL}/users/user%2F1/invalidate`).request;
+      expect(request.method).toBe('PUT');
+      expect(request.body).toEqual({ reason: 'Covered by the company CCLA' });
+    });
+
+    it('builds the download routes with each segment encoded', () => {
+      const service = setUp();
+      service.getIclaSignedDocument('project/1 a', 'group/1', 'sig/1').subscribe();
+      service.getIclaSignedPdfs('project/1 a', 'group/1').subscribe();
+
+      expect(http.expectOne(`${ICLA_URL}/signatures/sig%2F1/document`).request.method).toBe('GET');
+      expect(http.expectOne(`${ICLA_URL}/pdfs`).request.method).toBe('GET');
+      expect(service.iclaCsvUrl('project/1 a', 'group/1')).toBe(`${ICLA_URL}/csv`);
+    });
+  });
+
   it('unlinks a Gerrit instance by its id, counting it as in flight until it settles (#7435)', () => {
     const service = setUp();
     service.unlinkGerritInstance('project/1 a', 'group/1', 'gerrit/1 a').subscribe();

@@ -1187,6 +1187,7 @@ export const PROJECT_CLA_DETAIL_TABS = [
   { id: 'projects', label: 'Projects' },
   { id: 'template', label: 'Template' },
   { id: 'repositories', label: 'Repositories' },
+  { id: 'signatures', label: 'Signatures' },
 ] as const;
 
 export const PROJECT_CLA_DETAIL_COPY = {
@@ -1497,4 +1498,56 @@ export const PROJECT_ICLA_INVALIDATION_REASON_LABELS: Readonly<Record<string, st
 export const PROJECT_ICLA_SIGNATURE_ERRORS = {
   invalidateRejected: 'This ICLA could not be invalidated. It may already be invalidated.',
   staffOnly: 'Signed CLA downloads are available to LF staff only.',
+} as const;
+
+/** Wait after the last keystroke before the ICLA search asks the server. */
+export const PROJECT_ICLA_SEARCH_DEBOUNCE_MS = 300;
+
+export const PROJECT_ICLA_SIGNATURES_COPY = {
+  heading: 'Individual CLAs',
+  hint: 'Contributors who signed the Individual CLA for this CLA Group.',
+  iclaDisabled: 'This CLA Group does not use an Individual CLA.',
+  searchLabel: 'Search signed individual CLAs',
+  searchPlaceholder: 'Search by name, email or username',
+  downloadPdfs: 'Download Signed PDFs',
+  downloadPdfsHint: 'A newly signed CLA takes at least 15 minutes to appear in the download.',
+  exportCsv: 'Export Signed as CSV',
+  downloadFailed: 'The download could not be prepared. Please try again.',
+  downloadTitle: 'Download',
+  loading: 'Loading signed individual CLAs',
+  loadFailed: 'Signed individual CLAs could not be loaded.',
+  noViewAccess: "You don't have access to view signatures for this project.",
+  retry: 'Try again',
+  empty: 'No signed individual CLAs',
+  emptyDetail: 'No one has signed the Individual CLA for this CLA Group yet.',
+  noMatches: 'No matching signed individual CLAs',
+  noMatchesDetail: 'Try a different name, email or username.',
+  loadMore: 'Load more',
+  loadMoreFailed: 'More signed individual CLAs could not be loaded.',
+  idColumn: 'ID',
+  lfSsoColumn: 'LF SSO',
+  nameColumn: 'Name',
+  docusignNameColumn: 'DocuSign Name',
+  emailColumn: 'Email',
+  dateSignedColumn: 'Date Signed',
+  statusColumn: 'Status',
+  actionsColumn: 'Actions',
+  active: 'Active',
+  invalidated: 'Invalidated',
+  invalidatedBy: 'by',
+  invalidate: 'Invalidate',
+  downloadPdf: 'Download PDF',
+  invalidatedToast: 'Signature invalidated. The contributor was emailed.',
+} as const;
+
+export const PROJECT_ICLA_INVALIDATE_DIALOG_COPY = {
+  title: 'Invalidate Record',
+  prompt: 'Are you sure you want to invalidate the following record?',
+  reasonLabel: 'Reason for invalidating',
+  reasonHint:
+    "Saved on the signature record and in the Activity Log. It isn't sent to the contributor. The most common case: someone at a company with a CCLA signed an ICLA instead of being covered under the company's CCLA.",
+  reasonTooShort: `Enter at least ${PROJECT_ICLA_INVALIDATION_REASON_MIN_LENGTH} characters.`,
+  emailNotice: "EasyCLA automatically emails the contributor that their ICLA is no longer valid. You don't need to send anything. Your reason stays internal.",
+  cancel: 'Cancel',
+  confirm: 'Invalidate',
 } as const;
