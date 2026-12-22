@@ -435,8 +435,11 @@ export class EventRegisterComponent {
     const stillWanted = (): boolean => this.view() === 'form' && this.selectedTicket() === ticket;
     if (answer === 'form_changed' && generation === this.generation && stillWanted() && !this.reloadedForDiscount) {
       this.reloadedForDiscount = true;
-      this.errorMessage.set('The event form changed. Please review your answers and submit again.');
-      await this.reloadFormKeepingAnswers(stillWanted);
+      if (await this.reloadFormKeepingAnswers(stillWanted)) {
+        this.errorMessage.set('The event form changed. Please review your answers and submit again.');
+      } else {
+        this.reloadedForDiscount = false; // the person moved on, or the read failed: it may be asked for again
+      }
     }
   }
 
@@ -822,21 +825,24 @@ export class EventRegisterComponent {
     this.errorMessage.set(code === 'registration_unavailable' ? EVENT_REGISTER_DISCOUNT_UNAVAILABLE_MESSAGE : this.messageFor(error));
   }
 
-  private async reloadFormKeepingAnswers(stillWanted: () => boolean = () => true): Promise<void> {
+  /** Returns whether the reloaded form was applied. */
+  private async reloadFormKeepingAnswers(stillWanted: () => boolean = () => true): Promise<boolean> {
     const generation = this.generation;
     try {
       const state = await firstValueFrom(this.http.get<EventRegisterPageState>(`/api/events/${encodeURIComponent(this.slug())}/register/setup`));
       if (generation === this.generation && stillWanted()) {
         this.applyState(state);
+        return true;
       }
     } catch (error) {
       if (generation !== this.generation || !stillWanted()) {
-        return;
+        return false;
       }
       // Keep the filled form and the old revision: the person can submit again, which re-reads the form server-side.
       this.errorMessage.set(this.messageFor(error));
       this.setView('form');
     }
+    return false;
   }
 
   /** A blank country counts as the US (the profile default), so a prefilled state stays valid until the person picks another country. */
