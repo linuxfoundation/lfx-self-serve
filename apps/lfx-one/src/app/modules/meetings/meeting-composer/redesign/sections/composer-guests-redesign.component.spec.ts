@@ -18,6 +18,7 @@ import { BehaviorSubject, NEVER, of, Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingComposerFormService } from '../../meeting-composer-form.service';
+import { ComposerGroupPickerComponent } from './composer-group-picker.component';
 import { ComposerGuestsRedesignComponent } from './composer-guests-redesign.component';
 
 describe('ComposerGuestsRedesignComponent', () => {
@@ -116,6 +117,13 @@ describe('ComposerGuestsRedesignComponent', () => {
     expect(Array.from(el('composer-guests-tabs')?.classList ?? [])).toEqual(expect.arrayContaining(['min-w-0', 'flex-1']));
     expect(text('composer-guests-empty')).toContain('No guests yet');
     expect(el('composer-guests-filter')).toBeNull();
+  });
+
+  it("gives the group picker the draft's project, not the globally active one", () => {
+    const picker = fixture.debugElement.query(By.directive(ComposerGroupPickerComponent)).componentInstance as ComposerGroupPickerComponent;
+
+    expect(picker.projectUid()).toBe(formService.effectiveProjectUid());
+    expect(picker.projectUid()).toBe('project-1');
   });
 
   it('opens the manual guest dialog from Add manually', () => {
