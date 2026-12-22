@@ -1474,3 +1474,27 @@ export const PROJECT_GITLAB_GROUP_REJECTIONS = [
   { match: 'already taken by another project', copy: 'GitLab group already exists in another project' },
   { match: 'repositories are still enabled under the gitlab group', copy: PROJECT_GITLAB_GROUP_COPY.disassociateBlocked },
 ] as const;
+
+/** Rows per ICLA signature page. EasyCLA pages forward only, so the lens loads more on demand. */
+export const PROJECT_ICLA_SIGNATURES_PAGE_SIZE = 25;
+
+/** Longest search term the BFF forwards to EasyCLA's ICLA search. */
+export const PROJECT_ICLA_SEARCH_TERM_MAX_LENGTH = 100;
+
+export const PROJECT_ICLA_INVALIDATION_REASON_MIN_LENGTH = 5;
+
+/** The prototype caps the reason at 500; EasyCLA stores up to 2048 as the invalidation note. */
+export const PROJECT_ICLA_INVALIDATION_REASON_MAX_LENGTH = 500;
+
+/** Labels for EasyCLA's invalidation reason codes, shown only when an ICLA carries a code and no note. */
+export const PROJECT_ICLA_INVALIDATION_REASON_LABELS: Readonly<Record<string, string>> = {
+  'signed-in-error': 'Signed in error',
+  'should-be-corporate': 'Should be covered by a corporate CLA',
+  compliance: 'Compliance',
+  other: 'Other',
+};
+
+export const PROJECT_ICLA_SIGNATURE_ERRORS = {
+  invalidateRejected: 'This ICLA could not be invalidated. It may already be invalidated.',
+  staffOnly: 'Signed CLA downloads are available to LF staff only.',
+} as const;

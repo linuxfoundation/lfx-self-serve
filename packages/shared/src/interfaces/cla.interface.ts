@@ -1735,6 +1735,47 @@ export interface ProjectGerritInstancesReadyState {
 
 export type ProjectGerritInstancesState = { kind: 'loading' } | { kind: 'no-access' } | { kind: 'unavailable' } | ProjectGerritInstancesReadyState;
 
+export type ProjectIclaSignatureStatus = 'active' | 'invalidated';
+
+export interface ProjectIclaSignature {
+  signatureId: string;
+  userId: string;
+  lfUsername: string;
+  githubUsername: string;
+  gitlabUsername: string;
+  name: string;
+  docusignName: string;
+  email: string;
+  signedOn: string;
+  status: ProjectIclaSignatureStatus;
+  invalidatedAt: string | null;
+  /** LF username of whoever invalidated the ICLA, as EasyCLA stores it. */
+  invalidatedBy: string | null;
+  /** The free-text note given at the invalidation, else a label for EasyCLA's reason code. */
+  invalidationReason: string | null;
+}
+
+export interface ProjectIclaSignaturePage {
+  projectUid: string;
+  claGroupId: string;
+  signatures: ProjectIclaSignature[];
+  /** Pass back as `nextKey` for the following page; `null` on the last page. EasyCLA gives no total. */
+  nextKey: string | null;
+}
+
+export interface ProjectIclaSignatureQuery {
+  searchTerm?: string;
+  nextKey?: string;
+}
+
+export interface ProjectIclaInvalidate {
+  reason: string;
+}
+
+export interface ProjectClaDownloadLink {
+  url: string;
+}
+
 export type ProjectClaPermissionKey =
   | 'claGroupView'
   | 'claGroupCreate'

@@ -344,6 +344,20 @@ describe('campaign search URL redaction', () => {
       '/api/campaigns/keywords?project=tlf&q=keep&query=keep'
     );
   });
+
+  it('redacts the Project Lens ICLA search term, keeping the next key', () => {
+    const url = '/api/projects/a1b2c3/easycla/cla-groups/9f8e7d6c-5b4a-4321-8fed-cba987654321/icla/signatures?searchTerm=contributor%40example.org&nextKey=k1';
+
+    expect(redactLoggedUrl(url, 'http://localhost')).toBe(
+      '/api/projects/a1b2c3/easycla/cla-groups/9f8e7d6c-5b4a-4321-8fed-cba987654321/icla/signatures?searchTerm=redacted&nextKey=k1'
+    );
+  });
+
+  it('leaves searchTerm on other Project Lens routes untouched', () => {
+    expect(redactLoggedUrl('/api/projects/a1b2c3/easycla/cla-groups?searchTerm=keep', 'http://localhost')).toBe(
+      '/api/projects/a1b2c3/easycla/cla-groups?searchTerm=keep'
+    );
+  });
 });
 
 describe('redactWalletPassToken', () => {
