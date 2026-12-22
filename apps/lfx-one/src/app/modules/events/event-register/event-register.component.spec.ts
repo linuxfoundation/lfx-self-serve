@@ -1187,4 +1187,88 @@ describe('EventRegisterComponent', () => {
       expect(page.view()).toBe('confirmed');
     });
   });
+
+  describe('card layout (#7702)', () => {
+    const free = {
+      registration_type_id: 'rt',
+      admission_item_id: 'free',
+      name: 'Community',
+      fee: { amount_minor: 0, currency: 'USD' },
+      registration: 'native' as const,
+    };
+    const paid = {
+      registration_type_id: 'rt',
+      admission_item_id: 'paid',
+      name: 'Corporate',
+      fee: { amount_minor: 1000, currency: 'USD' },
+      registration: 'cvent' as const,
+      registration_url: 'https://cvent.example/register',
+    };
+
+    const host = (): HTMLElement => fixture.nativeElement as HTMLElement;
+    const all = (testId: string): HTMLElement[] => Array.from(host().querySelectorAll(`[data-testid="${testId}"]`));
+    const one = (testId: string): HTMLElement | null => all(testId)[0] ?? null;
+
+    async function openWith(form: EventServiceRegistrationForm, discountCodes = false): Promise<Page> {
+      const page = create();
+      http.expectOne(SETUP).flush({ kind: 'form', form, discountCodes });
+      await settle();
+      fixture.detectChanges();
+      return page;
+    }
+
+    it('shows one card per ticket with its name and price, and picks the ticket whose label is clicked', async () => {
+      const page = await openWith(baseForm({ tickets: [free, paid] }));
+
+      expect(one('event-register-ticket-card-0')?.textContent).toMatch(/Community\s*Free/);
+      expect(one('event-register-ticket-card-1')?.textContent).toMatch(/Corporate\s*\$10\.00/);
+      expect(one('event-register-ticket-card-0')?.getAttribute('data-selected')).toBe('true');
+
+      host().querySelector<HTMLLabelElement>('label[for="ticket-1"]')?.click();
+      fixture.detectChanges();
+
+      expect(page.ticketGroup.controls['ticket'].value).toBe('rt:paid');
+      expect(one('event-register-ticket-card-1')?.getAttribute('data-selected')).toBe('true');
+      expect(one('event-register-paid')).not.toBeNull();
+    });
+
+    it('puts the code box inside the selected paid card, and under the cards while a free ticket is selected', async () => {
+      const page = await openWith(baseForm({ tickets: [free, paid] }), true);
+      expect(all('event-register-discount')).toHaveLength(1);
+      expect(one('event-register-ticket-card-1')?.querySelector('[data-testid="event-register-discount"]')).toBeNull();
+      expect(one('event-register-ticket-card-0')?.querySelector('[data-testid="event-register-discount"]')).toBeNull();
+
+      page.ticketGroup.controls['ticket'].setValue('rt:paid');
+      fixture.detectChanges();
+
+      expect(all('event-register-discount')).toHaveLength(1);
+      expect(one('event-register-ticket-card-1')?.querySelector('[data-testid="event-register-discount"]')).not.toBeNull();
+    });
+
+    it('shows the four sections under their headings, and leaves out Questions and Consents when there is nothing in them', async () => {
+      await openWith(baseForm({ questions: [text('q1'), consent('c1', 'Code of Conduct', true)] }));
+      const headings = Array.from(host().querySelectorAll('h3')).map((h) => h.textContent?.trim());
+      expect(headings).toEqual(['Ticket', 'Your details', 'Questions', 'Consents']);
+      expect(one('event-register-consents')?.compareDocumentPosition(one('event-register-questions') as Node)).toBe(Node.DOCUMENT_POSITION_PRECEDING);
+
+      TestBed.resetTestingModule();
+      await openWith(baseForm());
+      expect(one('event-register-questions')).toBeNull();
+      expect(one('event-register-consents')).toBeNull();
+    });
+
+    it('says a prefilled field came from the profile until the person changes it, and never on an empty one', async () => {
+      const page = await openWith(baseForm({ contact: { first_name: 'Ada', company: 'Acme' } }));
+      expect(one('event-register-profile-hint-first_name')?.textContent?.trim()).toBe('From your LFX profile');
+      expect(one('event-register-profile-hint-company')).not.toBeNull();
+      expect(one('event-register-profile-hint-job_title')).toBeNull();
+      expect(host().querySelector('#contact-company')?.getAttribute('aria-describedby')).toBe('contact-profile-company');
+
+      page.contactGroup.controls['company'].setValue('Other');
+      fixture.detectChanges();
+
+      expect(one('event-register-profile-hint-company')).toBeNull();
+      expect(host().querySelector('#contact-company')?.getAttribute('aria-describedby')).toBeNull();
+    });
+  });
 });
