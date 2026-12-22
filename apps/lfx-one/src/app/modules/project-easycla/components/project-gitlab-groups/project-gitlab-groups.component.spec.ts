@@ -18,6 +18,7 @@ import type {
   ProjectClaPermissions,
   ProjectGithubOrgSettingsDialogData,
   ProjectGitlabGroup,
+  ProjectGitlabGroupList,
   ProjectGitlabGroupRow,
   ProjectGitlabRepository,
 } from '@lfx-one/shared/interfaces';
@@ -754,11 +755,75 @@ describe('ProjectGitlabGroupsComponent (#6712)', () => {
       gitlabWriteInFlight.set(true);
       const component = mount([repo()]);
 
-      expect(component['enforcing']()).toBe(true);
+      expect(component['locked']()).toBe(true);
       component['onToggleRepository'](firstRow(component).repositoryRows[0], true);
       component['disassociate'](firstRow(component));
 
       expect(confirm).not.toHaveBeenCalled();
+    });
+
+    it('locks Disassociate, the switches and settings after an enforce until the reload returns, then refuses from the reloaded rows', () => {
+      const reloaded = new Subject<ProjectGitlabGroupList>();
+      const component = mount([repo()]);
+      component['onToggleRepository'](firstRow(component).repositoryRows[0], true);
+      listGitlabGroups.mockReturnValue(reloaded);
+      lastConfirmation().accept?.();
+      gitlabWriteRevision.update((count) => count + 1);
+      TestBed.tick();
+      confirm.mockClear();
+
+      expect(component['locked']()).toBe(true);
+      component['disassociate'](firstRow(component));
+      component['openSettings'](firstRow(component));
+      component['onToggleRepository'](firstRow(component).repositoryRows[0], false);
+      expect(confirm).not.toHaveBeenCalled();
+      expect(open).not.toHaveBeenCalled();
+
+      const enforced = repo({ enforced: true, ownership: 'this-project', claGroupId: CLA_GROUP_ID });
+      reloaded.next({ projectUid: PROJECT_UID, groups: [group({ repositories: [enforced], repositoryCount: 1 })] });
+      TestBed.tick();
+
+      expect(component['locked']()).toBe(false);
+      component['disassociate'](firstRow(component));
+      expect(lastConfirmation()).toMatchObject({ message: PROJECT_GITLAB_GROUP_COPY.disassociateBlocked, rejectVisible: false });
+      expect(disassociateGitlabGroup).not.toHaveBeenCalled();
+    });
+
+    it('stays locked when a list requested before the write settled arrives after it', () => {
+      const [requestedBefore, requestedAfter] = [new Subject<ProjectGitlabGroupList>(), new Subject<ProjectGitlabGroupList>()];
+      const list: ProjectGitlabGroupList = { projectUid: PROJECT_UID, groups: [group({ repositories: [repo()], repositoryCount: 1 })] };
+      const component = mount([repo()]);
+      listGitlabGroups.mockReturnValueOnce(requestedBefore).mockReturnValueOnce(requestedAfter);
+      component['retry']();
+      TestBed.tick();
+      gitlabWriteRevision.update((count) => count + 1);
+      TestBed.tick();
+
+      requestedBefore.next(list);
+      TestBed.tick();
+      expect(component['locked']()).toBe(true);
+
+      requestedAfter.next(list);
+      TestBed.tick();
+      expect(component['locked']()).toBe(false);
+    });
+
+    it('disables the settings button and Disassociate while locked', async () => {
+      gitlabWriteInFlight.set(true);
+      listGitlabGroups.mockReturnValue(of({ projectUid: PROJECT_UID, groups: [group({ repositories: [repo()], repositoryCount: 1 })] }));
+      const fixture = TestBed.createComponent(ProjectGitlabGroupsComponent);
+      fixture.componentRef.setInput('projectUid', PROJECT_UID);
+      fixture.componentRef.setInput('projectName', 'Synthetic Project');
+      fixture.componentRef.setInput('claGroupId', CLA_GROUP_ID);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const host = fixture.nativeElement as HTMLElement;
+      const disabled = (testId: string): boolean | undefined =>
+        (host.querySelector(`[data-testid="${testId}"]`)?.querySelector('button') as HTMLButtonElement | null)?.disabled;
+      expect(disabled('project-gitlab-group-settings-synthetic-group')).toBe(true);
+      expect(disabled('project-gitlab-group-disassociate-synthetic-group')).toBe(true);
     });
 
     it('reports a failed settings save after the tab is left', () => {

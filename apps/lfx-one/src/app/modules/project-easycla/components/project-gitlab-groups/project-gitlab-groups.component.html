@@ -148,6 +148,7 @@
                         size="small"
                         severity="secondary"
                         [outlined]="true"
+                        [disabled]="locked()"
                         (onClick)="openSettings(row)"
                         [attr.data-testid]="'project-gitlab-group-settings-' + row.fullPath" />
                     }
@@ -208,7 +209,7 @@
                                   [checked]="repo.enforced"
                                   [disabled]="
                                     !canEnforce() ||
-                                    enforcing() ||
+                                    locked() ||
                                     repo.rowState === 'locked' ||
                                     !repo.gitlabId ||
                                     (repo.rowState === 'unreachable' && !repo.enforced)
@@ -244,7 +245,7 @@
                     size="small"
                     severity="danger"
                     [text]="true"
-                    [disabled]="enforcing()"
+                    [disabled]="locked()"
                     (onClick)="disassociate(row)"
                     [attr.data-testid]="'project-gitlab-group-disassociate-' + row.fullPath" />
                 </div>
