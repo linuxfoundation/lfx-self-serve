@@ -54,7 +54,7 @@ export class VotesNextStepBannerComponent {
   public readonly nowMs = input<number>(Date.now());
   /** Viewer time zone for deadline text */
   public readonly timeZone = input<string>('UTC');
-  /** Outcomes of the recently closed votes by uid (#7445); a vote without a final one is named alone */
+  /** Outcomes of the recently closed votes by uid (#7445); a held one reads as pending, a vote without one is named alone */
   public readonly outcomes = input<ReadonlyMap<string, VoteListOutcomeEntry>>(new Map());
 
   /** Start voting: the uid of the vote that closes soonest among those needing the viewer's ballot */
@@ -236,7 +236,7 @@ export class VotesNextStepBannerComponent {
         case VOTE_NEXT_STEP_KIND.DRAFTS:
           return step.count === 1 ? VOTE_NEXT_STEP_COPY.DRAFTS_HEADING_ONE : `${step.count} ${VOTE_NEXT_STEP_COPY.DRAFTS_HEADING_MANY_SUFFIX}`;
         case VOTE_NEXT_STEP_KIND.RESULTS_READY:
-          return `${VOTE_NEXT_STEP_COPY.RESULTS_READY_HEADING_PREFIX} ${step.votes.length} ${this.votesWord(step.votes.length)}`;
+          return this.resultsHeading(step.votes);
         case VOTE_NEXT_STEP_KIND.ALL_QUIET:
           return VOTE_NEXT_STEP_COPY.ALL_QUIET_HEADING;
         default:
@@ -312,6 +312,13 @@ export class VotesNextStepBannerComponent {
     return [strong(rows[0].name), plain(', '), strong(rows[1].name), plain(` and ${rows.length - 2} more`), missing];
   }
 
+  /** Never says results are ready while a named vote's are still held; outcomes are known for the named votes only. */
+  private resultsHeading(votes: readonly VoteRecentlyClosedSummary[]): string {
+    const count = `${votes.length} ${this.votesWord(votes.length)}`;
+    const held = votes.slice(0, VOTE_NEXT_STEP_NAMED_RESULTS).some((vote) => this.outcomes().get(vote.uid)?.state === VOTE_LIST_OUTCOME_STATE.HELD);
+    return held ? `${count} ${VOTE_NEXT_STEP_COPY.RESULTS_HELD_HEADING_SUFFIX}` : `${VOTE_NEXT_STEP_COPY.RESULTS_READY_HEADING_PREFIX} ${count}`;
+  }
+
   /** One vote: its outcome and when it closed. Several: the first two with their outcomes, and how many more. */
   private resultsDetailParts(
     votes: readonly VoteRecentlyClosedSummary[],
@@ -330,9 +337,10 @@ export class VotesNextStepBannerComponent {
     return [...named[0], plain(more ? ', ' : ' and '), ...named[1], ...(more ? [plain(` and ${more} more`)] : [])];
   }
 
-  /** "passed", "did not pass" or "decided" for a final outcome; null while it is held, unavailable or not loaded. */
+  /** "passed", "did not pass" or "decided" for a final outcome, "(results pending)" for a held one; null while unavailable or not loaded. */
   private outcomeText(uid: string): string | null {
     const entry = this.outcomes().get(uid);
+    if (entry?.state === VOTE_LIST_OUTCOME_STATE.HELD) return VOTE_NEXT_STEP_COPY.RESULTS_HELD_NOTE;
     return entry?.state === VOTE_LIST_OUTCOME_STATE.FINAL && entry.tag ? (VOTE_NEXT_STEP_OUTCOME_TEXT[entry.tag] ?? null) : null;
   }
 

@@ -417,6 +417,22 @@ describe('buildVoteManagerNextStep, drafts and results (#7445)', () => {
     expect(build({ draft_votes: [draft, { ...draft, uid: 'd2' }] })).toEqual({ kind: VOTE_NEXT_STEP_KIND.DRAFTS, count: 2, oldest: draft });
   });
 
+  it('leaves out votes opened in this session while the summary still lists them as drafts', () => {
+    const draft_votes = [draft, { ...draft, uid: 'd2' }];
+    expect(build({ draft_votes }, { openedVoteUids: new Set(['d1']) })).toEqual({
+      kind: VOTE_NEXT_STEP_KIND.DRAFTS,
+      count: 1,
+      oldest: { ...draft, uid: 'd2' },
+    });
+    expect(build({ draft_votes }, { openedVoteUids: new Set(['d1', 'd2']) })?.kind).toBe(VOTE_NEXT_STEP_KIND.ALL_QUIET);
+  });
+
+  it('reads the drafts and results an older server does not send as empty', () => {
+    const olderServer = { draft_votes: undefined, recently_closed_votes: undefined };
+    expect(build(olderServer)?.kind).toBe(VOTE_NEXT_STEP_KIND.ALL_QUIET);
+    expect(resultUids(build(olderServer, { closedHere: [closed('here', 0)] }))).toEqual(['here']);
+  });
+
   it('drops a result once 7 days have passed on the list clock', () => {
     const recently_closed_votes = [closed('new', -DAY), closed('old', -7 * DAY + HOUR)];
     expect(resultUids(build({ recently_closed_votes }))).toEqual(['new', 'old']);

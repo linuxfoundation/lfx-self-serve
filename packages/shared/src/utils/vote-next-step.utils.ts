@@ -88,6 +88,7 @@ export function toVoteAwaitingVotesSummary(vote: Vote, nowMs: number): VoteAwait
  * @description While a vote in the window is one the caller cannot manage (`closing_soon_unmanaged`), nothing after closing soon is shown.
  * Drafts need `includeDrafts`, the Drafts tab's own gate. Results are the summary's recent closes merged with `closedHere` (the summary's
  * entry wins), kept while they closed less than `VOTE_RESULTS_READY_DAYS` before `nowMs`. Neither needs an open vote; all quiet does.
+ * Votes in `openedVoteUids` are never drafts. A server older than #7445 sends neither list during a rollout, which reads as empty.
  * Deadlines in `extendedEndTimes` replace the summary's, so a vote extended beyond the window leaves the banner before
  * the index catches up; votes in `closedVoteUids` leave it at once, and a closed vote the summary still lists leaves the all-quiet count
  * and turnout too. Entries whose deadline has passed are dropped too. All quiet is never claimed while a vote in the window has unknown
@@ -103,6 +104,7 @@ export function buildVoteManagerNextStep({
   unconfirmedClosedDeadlines,
   includeDrafts = false,
   closedHere = [],
+  openedVoteUids,
 }: VoteManagerNextStepInput): VoteNextStep | null {
   const windowEndMs = nowMs + VOTE_DEADLINE_SOON_DAYS * MS_IN_DAY;
   const closedListed = summary.closing_soon_awaiting_votes.filter((entry) => closedVoteUids.has(entry.uid));
@@ -128,10 +130,9 @@ export function buildVoteManagerNextStep({
   }
 
   if (summary.closing_soon_unmanaged > 0) return null;
-  if (includeDrafts && summary.draft_votes.length > 0) {
-    return { kind: VOTE_NEXT_STEP_KIND.DRAFTS, count: summary.draft_votes.length, oldest: summary.draft_votes[0] };
-  }
-  const results = mergeRecentlyClosed(summary.recently_closed_votes, closedHere, nowMs);
+  const drafts = includeDrafts ? (summary.draft_votes ?? []).filter((draft) => !openedVoteUids?.has(draft.uid)) : [];
+  if (drafts.length > 0) return { kind: VOTE_NEXT_STEP_KIND.DRAFTS, count: drafts.length, oldest: drafts[0] };
+  const results = mergeRecentlyClosed(summary.recently_closed_votes ?? [], closedHere, nowMs);
   if (results.length > 0) return { kind: VOTE_NEXT_STEP_KIND.RESULTS_READY, votes: results };
 
   const openCount = summary.active_votes - closedListed.length;

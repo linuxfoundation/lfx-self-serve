@@ -253,7 +253,6 @@ describe('VotesNextStepBannerComponent (#6223)', () => {
       [FINAL, DID_NOT_PASS, 'Vote A did not pass · closed 1 day ago'],
       [FINAL, DECIDED, 'Vote A decided · closed 1 day ago'],
       [FINAL, null, 'Vote A · closed 1 day ago'],
-      [HELD, null, 'Vote A · closed 1 day ago'],
       [UNAVAILABLE, null, 'Vote A · closed 1 day ago'],
     ])('names one vote with a %s outcome tagged %s, and See results opens it', async (state, tag, detail) => {
       setOutcomes([state, tag]);
@@ -278,6 +277,19 @@ describe('VotesNextStepBannerComponent (#6223)', () => {
       expect(text('votes-next-step-detail')).toBe(detail);
       el('votes-next-step-see-results')?.click();
       expect(emitted.seeResults).toEqual([null]);
+    });
+
+    it.each([
+      [1, [HELD], '1 vote closed recently', 'Vote A (results pending) · closed 1 day ago'],
+      [2, [FINAL, HELD], '2 votes closed recently', 'Vote A passed and Vote B (results pending)'],
+      [3, [HELD, FINAL], '3 votes closed recently', 'Vote A (results pending), Vote B passed and 1 more'],
+    ])('does not call the results of %i votes ready while a named one is held (%s)', async (count, states, heading, detail) => {
+      setOutcomes(...states.map((state): [VoteListOutcomeEntry['state'], VoteListOutcomeEntry['tag']] => [state, state === FINAL ? PASSED : null]));
+      await render(resultsReady(count));
+
+      expect(text('votes-next-step-heading')).toBe(heading);
+      expect(text('votes-next-step-detail')).toBe(detail);
+      expect(text('votes-next-step-see-results')).toBe('See results');
     });
 
     it('names votes alone until their outcomes load', async () => {

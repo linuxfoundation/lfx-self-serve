@@ -266,6 +266,8 @@ export interface VoteManagerNextStepInput {
   includeDrafts?: boolean;
   /** Votes closed on this page, in the summary's scope, that the summary may not list yet (#7445) */
   closedHere?: readonly VoteRecentlyClosedSummary[];
+  /** Votes opened in this browser session (#7445): never counted as drafts, even while the summary still lists them as such */
+  openedVoteUids?: ReadonlySet<string>;
 }
 
 /**

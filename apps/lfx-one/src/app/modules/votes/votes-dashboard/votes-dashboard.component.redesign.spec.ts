@@ -137,6 +137,7 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
     complete = true;
     voteService = {
       cancellingVoteUids: signal(new Set<string>()),
+      openedVoteUids: signal<ReadonlySet<string>>(new Set()),
       voteCancellationCompleted$: of(),
       getMyVotes: vi.fn(() => of({ votes: myFeed, complete })),
       mergeRecentlyOpenedVotes: (votes: Vote[]) => votes,
@@ -822,6 +823,16 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
         canWrite.set(true);
         await settle();
         expect(nextStep()).toEqual({ kind: VOTE_NEXT_STEP_KIND.DRAFTS, count: 2, oldest: draftVote('old', 6) });
+      });
+
+      it('stops calling a vote opened in this session a draft while the summary still lists it', async () => {
+        summaryOf({ draft_votes: [draftVote('sent', 6), draftVote('unsent', 1)] });
+        canWrite.set(true);
+        await management();
+        expect(nextStep()).toMatchObject({ count: 2, oldest: { uid: 'sent' } });
+
+        (voteService['openedVoteUids'] as WritableSignal<ReadonlySet<string>>).set(new Set(['sent']));
+        expect(nextStep()).toEqual({ kind: VOTE_NEXT_STEP_KIND.DRAFTS, count: 1, oldest: draftVote('unsent', 1) });
       });
 
       it('never asks for outcomes', async () => {

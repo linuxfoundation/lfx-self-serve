@@ -80,6 +80,7 @@ describe('VotesDashboardComponent personal summary', () => {
           provide: VoteService,
           useValue: {
             cancellingVoteUids: signal(new Set<string>()),
+            openedVoteUids: signal<ReadonlySet<string>>(new Set()),
             voteCancellationCompleted$: cancellationCompleted,
             getMyVotes,
             mergeRecentlyOpenedVotes: (votes: Vote[]) => votes,

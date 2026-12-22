@@ -1467,6 +1467,7 @@ export class VotesDashboardComponent {
         closedVoteUids: new Set(pending.closedVotes.keys()),
         unconfirmedClosedDeadlines: [...this.unconfirmedClosedDeadlines(), ...pending.closedDeadlinesSinceSummary],
         includeDrafts: this.writesProjectInScope(),
+        openedVoteUids: this.voteService.openedVoteUids(),
         // Naming a vote needs a known Group match, unlike the deadline checks above, where an unknown Group still counts.
         closedHere: [...pending.closedVotes.values()]
           .filter((vote) => this.isInSummaryScope(vote, scope) && matchesVoteGroupFilter(vote, scope.groups))

@@ -157,11 +157,14 @@ The redesigned list's next-step banner (#6223, #7445) reads seven more fields fr
 `buildVoteManagerNextStep` shows the first state that applies: closing soon, drafts, results ready, all quiet. Two guards
 apply: while `closing_soon_unmanaged` is above 0 nothing after closing soon is shown, and while
 `closing_soon_unknown_counts` is above 0 only all quiet is held back. Drafts need write access to the project in scope, like
-the Drafts tab, so a writer of a group only goes on to results. The page re-applies the 7-day window on its minute clock, and
-adds a vote closed on the page to the results before the index lists it, when it belongs to the summary's project and Group.
+the Drafts tab, so a writer of a group only goes on to results. A vote opened in this browser session
+(`VoteService.openedVoteUids`) is never counted as a draft, even while the index still lists it as one. The page re-applies the
+7-day window on its minute clock, and adds a vote closed on the page to the results before the index lists it, when it belongs
+to the summary's project and Group.
 While results show, the browser asks `GET /api/votes/outcomes` for the one or two named votes, once per summary read and set of
-named votes (a vote closed on the page can change that set without a new summary), and never again for a final outcome; a held,
-unavailable or failed outcome leaves the vote named without one.
+named votes (a vote closed on the page can change that set without a new summary), and never again for a final outcome. While a
+named vote's results are held, the heading says the votes closed recently instead of that results are ready, and that vote reads
+"(results pending)"; an unavailable or failed outcome leaves the vote named without one.
 
 The redesigned page requests the summary only for vote managers in scope (project writers or writers of a group in
 scope, the same rule as the Lowest turnout sort), with its Group selection sent as repeated `group` params; other

@@ -101,6 +101,8 @@ export const VOTE_NEXT_STEP_COPY = {
   DRAFTS_OLDEST_PREFIX: 'Oldest:',
   REVIEW_DRAFTS: 'Review drafts',
   RESULTS_READY_HEADING_PREFIX: 'Results are ready for',
+  RESULTS_HELD_HEADING_SUFFIX: 'closed recently',
+  RESULTS_HELD_NOTE: '(results pending)',
   SEE_RESULTS: 'See results',
   ALL_QUIET_HEADING: 'No open vote needs attention',
   SUMMARY_ERROR_HEADING: "We couldn't load what needs your attention",

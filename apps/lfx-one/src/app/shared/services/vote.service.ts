@@ -84,6 +84,9 @@ export class VoteService {
   // Status a fetched row already confirmed past Draft for a just-opened vote still awaiting its invitation count
   // (GH-4078), so a later stale Draft row is overlaid with it (e.g. Ended) instead of being reopened as Active.
   private readonly recentlyOpenedConfirmedStatus = new Map<string, PollStatus>();
+  private readonly openedVotes = signal<ReadonlySet<string>>(new Set());
+  /** Every vote opened in this browser session (#7445). An opened vote is never a draft again, so unlike the carriers nothing expires. */
+  public readonly openedVoteUids = this.openedVotes.asReadonly();
   private readonly recentlyCreatedVotes: WritableSignal<Map<string, { vote: Vote; markedAt: number }>> = signal(new Map());
   private readonly confirmedEndedVotes = new Set<string>();
   // Both carrier merges run in sequence: our own ENDED copies are not proof of index convergence.
@@ -590,6 +593,7 @@ export class VoteService {
   public markVoteOpened(voteUid: string): void {
     this.recentlyOpenedConfirmedStatus.delete(voteUid);
     this.recentlyOpenedVotes.update((opened) => new Map(opened).set(voteUid, Date.now()));
+    this.openedVotes.update((opened) => new Set(opened).add(voteUid));
   }
 
   /**
