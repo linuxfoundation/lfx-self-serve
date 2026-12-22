@@ -115,7 +115,7 @@ export class EventsService {
   }
 
   /**
-   * "Recommended for you" (#6536): at most RECOMMENDED_EVENTS_LIMIT upcoming events, not yet registered, that belong to a project the user contributes to.
+   * "Recommended for you" (#6536): at most RECOMMENDED_EVENTS_LIMIT open upcoming Cvent events, not yet registered, that belong to a project the user contributes to.
    * Projects are matched on project id (the slug is resolved to `PROJECT_ID` through `EVENT_REGISTRATIONS`; `SILVER_DIM.EVENTS` carries no slug column), never on the project name.
    * One warehouse query. Each row's action is the #6530 resolver's `registration`; the list never decides it.
    */
@@ -135,10 +135,10 @@ export class EventsService {
           ]
         : []),
     ];
-    // Gatewaze/warehouse twins (same project, dates and city, one Gatewaze id and one not) are one event. The keys are nullable, so they
-    // are compared with EQUAL_NULL (two NULLs match) rather than `=`, which would never match a NULL city or project. A registration on either
-    // twin excludes the event (below); the collapse itself runs in QUALIFY, after the scope filter, so a Gatewaze row is dropped only when its
-    // warehouse twin is itself a candidate and not when the twin is out of scope.
+    // Only open Cvent events are recommended (#7701): a `Pending` Cvent event can repeat a live one with other dates, and no column flags test
+    // events, so other sources (Bevy community meetups, where sample rows live) stay out. Neither rule compares names.
+    // A registration can still sit on the Gatewaze twin of a Cvent event (same project, dates and city), so it excludes the event too. The keys are
+    // nullable, so they are compared with EQUAL_NULL (two NULLs match) rather than `=`, which would never match a NULL city or project.
     const twinMatch = (alias: string): string => `(
       ((${alias}.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!') <> (D.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!'))
       AND EQUAL_NULL(${alias}.PROJECT_NAME, D.PROJECT_NAME)
@@ -176,7 +176,8 @@ export class EventsService {
         NULL AS TRAVEL_FUND_END_TS,
         1 AS TOTAL_RECORDS
       FROM ANALYTICS.SILVER_DIM.EVENTS D
-      WHERE D.EVENT_STATUS IN ('Planned', 'Pending', 'Active')
+      WHERE D.EVENT_STATUS = 'Active'
+        AND D.SOURCE = 'cvent'
         AND D.EVENT_IS_PAST = FALSE
         AND (${sources.join(' OR ')})
         AND NOT EXISTS (
@@ -186,12 +187,6 @@ export class EventsService {
             AND (COALESCE(R.IS_COLOCATED_EVENT, FALSE) OR (${registrantFilter.sql} AND R.REGISTRATION_STATUS = 'Accepted'))
         )
       QUALIFY ROW_NUMBER() OVER (PARTITION BY D.EVENT_ID ORDER BY D.EVENT_START_DATE) = 1
-        AND NOT (
-          D.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!'
-          AND SUM(IFF(D.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!', 0, 1)) OVER (
-            PARTITION BY D.PROJECT_NAME, D.EVENT_START_DATE, D.EVENT_END_DATE, LOWER(D.EVENT_CITY)
-          ) > 0
-        )
       ORDER BY D.EVENT_START_DATE ASC, D.EVENT_ID ASC
       LIMIT ${RECOMMENDED_EVENTS_LIMIT}
     `;

@@ -2089,7 +2089,6 @@ describe('EventsService.getRecommendedEvents (#6536)', () => {
     // The user's projects are never matched by name; the twin check compares the two event rows' own PROJECT_NAME columns.
     expect(sqlOf()).not.toMatch(/PROJECT_NAME\s*(=\s*\?|IN\b)/);
     expect(sqlOf()).toContain('LIMIT 3');
-    expect(sqlOf()).toContain("D.EVENT_STATUS IN ('Planned', 'Pending', 'Active')");
     expect(sqlOf()).toContain('D.EVENT_IS_PAST = FALSE');
     expect(bindsOf()).toEqual(['example', USER_EMAIL]);
     expect(result.data).toHaveLength(1);
@@ -2106,22 +2105,26 @@ describe('EventsService.getRecommendedEvents (#6536)', () => {
     expect(bindsOf()).toEqual(['example', SALESFORCE_ID, USER_EMAIL]);
   });
 
-  it('collapses Gatewaze/warehouse twins after the scope filter and excludes an event registered through either twin', async () => {
+  // The warehouse is mocked, so these pin the predicates that drop a second `Pending` Cvent event and a Bevy sample event (#7701).
+  it('recommends only open Cvent events, without comparing names', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [] });
+
+    await service.getRecommendedEvents({} as never, REGISTRANT, ['example']);
+
+    expect(sqlOf()).toContain("D.EVENT_STATUS = 'Active'");
+    expect(sqlOf()).toContain("D.SOURCE = 'cvent'");
+    expect(sqlOf()).not.toContain("'Pending'");
+    expect(sqlOf()).not.toMatch(/EVENT_NAME\s*(=|<>|LIKE|ILIKE|NOT)/i);
+  });
+
+  it('excludes an event registered through its Gatewaze twin', async () => {
     snowflakeMocks.execute.mockResolvedValue({ rows: [] });
 
     await service.getRecommendedEvents({} as never, ID_REGISTRANT, ['example']);
 
-    const sql = sqlOf();
-    // The collapse runs in QUALIFY over the rows that already passed the scope filter, so a twin that is out of scope never hides an in-scope row.
-    const whereEnd = sql.indexOf('QUALIFY');
-    expect(whereEnd).toBeGreaterThan(sql.indexOf('D.PROJECT_ID IN ('));
-    expect(sql.slice(whereEnd)).toContain('PARTITION BY D.PROJECT_NAME, D.EVENT_START_DATE, D.EVENT_END_DATE, LOWER(D.EVENT_CITY)');
-    expect(sql.slice(whereEnd)).toContain("D.EVENT_ID LIKE 'gatewaze!_%' ESCAPE '!'");
-    expect(sql.slice(0, whereEnd)).not.toContain('W.EVENT_ID');
-    // A registration on either twin excludes the event.
-    expect(sql).toContain('JOIN ANALYTICS.SILVER_DIM.EVENTS T ON T.EVENT_ID = R.EVENT_ID');
-    expect(sql).toContain('(T.EVENT_ID = D.EVENT_ID OR (');
-    expect(sql).toContain('EQUAL_NULL(LOWER(T.EVENT_CITY), LOWER(D.EVENT_CITY))');
+    expect(sqlOf()).toContain('JOIN ANALYTICS.SILVER_DIM.EVENTS T ON T.EVENT_ID = R.EVENT_ID');
+    expect(sqlOf()).toContain('(T.EVENT_ID = D.EVENT_ID OR (');
+    expect(sqlOf()).toContain("T.EVENT_ID LIKE 'gatewaze!_%' ESCAPE '!'");
     expect(bindsOf()).toEqual(['example', SALESFORCE_ID, USER_EMAIL]);
   });
 

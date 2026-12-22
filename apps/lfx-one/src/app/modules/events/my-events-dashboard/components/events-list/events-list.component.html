@@ -4,7 +4,9 @@
 <div data-testid="events-list">
   <!-- Tab Content -->
   @if (activeTab() === 'upcoming') {
-    @if (!upcomingEventsLoading() && upcomingEvents().data.length === 0) {
+    @if (hasNoUpcomingRegistrations() && !isFiltered()) {
+      <!-- With no registrations the page renders no table or box, even while the list request is pending; the line under Recommended covers it (#7701) -->
+    } @else if (!upcomingEventsLoading() && upcomingEvents().data.length === 0) {
       @if (isFiltered()) {
         <lfx-empty-state
           [withCard]="false"

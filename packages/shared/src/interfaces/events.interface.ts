@@ -224,6 +224,9 @@ export interface PageChangeEvent {
  */
 export type EventTabId = 'upcoming' | 'registration-open' | 'past' | 'visa-letters' | 'travel-funding';
 
+/** The two reorderable blocks of the My Events page. */
+export type MyEventsSectionId = 'events' | 'recommended';
+
 /**
  * Tab definition for the events list component
  */

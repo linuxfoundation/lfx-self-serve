@@ -14,6 +14,8 @@ import {
   MY_EVENT_STATUS_OPTIONS,
   MY_EVENTS_REQUEST_TAB_IDS,
   MY_EVENTS_SALESFORCE_ERROR_TOAST_KEY,
+  MY_EVENTS_SECTIONS_RECOMMENDED_FIRST,
+  MY_EVENTS_SECTIONS_REGISTERED_FIRST,
   MY_EVENTS_TABS,
   VALID_MY_EVENTS_TAB_IDS,
   VISA_REQUEST_STATUS_OPTIONS,
@@ -107,6 +109,15 @@ export class MyEventsDashboardComponent {
   protected readonly attendedCount = computed(() => this.eventsListRef()?.attendedCount() ?? 0);
   protected readonly nextEventName = computed(() => this.eventsListRef()?.nextEventName() ?? '');
   protected readonly isUpcomingTab = computed(() => this.activeTab() === 'upcoming');
+
+  protected readonly hasNoUpcomingRegistrations = computed(() => this.eventsListRef()?.hasNoUpcomingRegistrations() ?? false);
+  /** True until the registration count settles, so the blocks are not shown in one order and then swapped. */
+  protected readonly isOrderPending = computed(() => this.isUpcomingTab() && (this.eventsListRef()?.upcomingRegisteredOnly() ?? null) === null);
+  /** Depends on the registrations only, never on the tab, so switching tabs moves nothing. */
+  protected readonly sections = computed(() => (this.registeredCount() > 0 ? MY_EVENTS_SECTIONS_REGISTERED_FIRST : MY_EVENTS_SECTIONS_RECOMMENDED_FIRST));
+  protected readonly showUpcomingHeading = computed(() => this.isUpcomingTab() && this.registeredCount() > 0);
+  /** With no registrations the Registered tab has nothing below the tab bar. */
+  protected readonly isEventsBodyEmpty = computed(() => this.isUpcomingTab() && this.hasNoUpcomingRegistrations());
 
   /** A travel fund application saved before the applicant left to connect GitHub, until its dialog reopens */
   private readonly pendingTravelFundApplication = signal<TravelFundRestoredApplication | null>(null);
