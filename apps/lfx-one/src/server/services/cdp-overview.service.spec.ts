@@ -42,21 +42,6 @@ const ALLOWED = {
   contributors: ['accountId', 'totalActiveContributors', 'monthlyData', 'monthlyLabels'],
   maintainers: ['accountId', 'maintainerRoles', 'monthlyData', 'monthlyLabels'],
   events: ['accountId', 'accountName', 'totalAttended', 'totalSpeakers', 'attendeesMonthlyData', 'speakersMonthlyData', 'monthlyLabels'],
-  training: [
-    'range',
-    'asOf',
-    'rosterMembers',
-    'rosterMembersAsOf',
-    'peopleWithTrainingActivity',
-    'learnersOutsidePeopleList',
-    'coursesTaken',
-    'certifications',
-    'certifiedPeople',
-    'trainingsCompleted',
-    'completionRatePct',
-    'coursesInProgress',
-    'peopleInTraining',
-  ],
   foundations: ['accountId', 'accountName', 'membership', 'statStrip', 'rows'],
   foundationRow: [
     'foundationId',
@@ -163,17 +148,6 @@ describe('CdpOverviewService answers the response types of the account Overview'
       CDP_OVERVIEW_EVENT_PARTICIPATION_MONTHLY: [
         { MONTH_START_DATE: new Date('2026-10-01'), ATTENDEES: 3, SPEAKERS: 1, TOTAL_ATTENDEES: 5, TOTAL_SPEAKERS: 1 },
       ],
-      CDP_OVERVIEW_TRAINING_STATS: [
-        {
-          PEOPLE_WITH_TRAINING_ACTIVITY: 4,
-          COURSES_TAKEN: 6,
-          CERTIFICATIONS: 1,
-          CERTIFIED_PEOPLE: 1,
-          TRAININGS_COMPLETED: 2,
-          PEOPLE_IN_TRAINING: 3,
-          AS_OF_TS: new Date('2026-12-01T00:00:00Z'),
-        },
-      ],
       CDP_OVERVIEW_FOUNDATIONS_AND_PROJECTS: [rawFoundationRow()],
     });
     viewableProjectSlugs.mockResolvedValue(new Set(['visible']));
@@ -182,7 +156,6 @@ describe('CdpOverviewService answers the response types of the account Overview'
     const contributors = await service.getContributorsMonthly(CDP_ID);
     const maintainers = await service.getMaintainersMonthly(CDP_ID);
     const events = await service.getEventAttendanceMonthly(CDP_ID, 'Acme');
-    const training = await service.getTrainingStats(CDP_ID);
     const foundations = await service.getFoundationsAndProjects(req, CDP_ID, 'Acme');
 
     expect(Object.keys(coverage).sort()).toEqual([...ALLOWED.coverage].sort());
@@ -190,13 +163,12 @@ describe('CdpOverviewService answers the response types of the account Overview'
     expect(Object.keys(contributors).sort()).toEqual([...ALLOWED.contributors].sort());
     expect(Object.keys(maintainers).sort()).toEqual([...ALLOWED.maintainers].sort());
     expect(Object.keys(events).sort()).toEqual([...ALLOWED.events].sort());
-    expect(training.ok && Object.keys(training.value).sort()).toEqual([...ALLOWED.training].sort());
     if (!foundations.ok) throw new Error('expected an ok foundations answer');
     expect(Object.keys(foundations.value).sort()).toEqual([...ALLOWED.foundations].sort());
     expect(Object.keys(foundations.value.rows[0]).sort()).toEqual([...ALLOWED.foundationRow].sort());
     expect(Object.keys(foundations.value.rows[0].projects[0]).sort()).toEqual([...ALLOWED.project].sort());
 
-    const everyKey = [coverage, contributors, maintainers, events, training.ok ? training.value : null, foundations.value].flatMap(keysOf);
+    const everyKey = [coverage, contributors, maintainers, events, foundations.value].flatMap(keysOf);
     expect(everyKey.filter((key) => PERSON_KEY_PATTERN.test(key) && !NOT_PERSON_KEYS.has(key))).toEqual([]);
   });
 
@@ -208,7 +180,6 @@ describe('CdpOverviewService answers the response types of the account Overview'
     await service.getContributorsMonthly(CDP_ID);
     await service.getMaintainersMonthly(CDP_ID);
     await service.getEventAttendanceMonthly(CDP_ID, 'Acme');
-    await service.getTrainingStats(CDP_ID);
     await service.getFoundationsAndProjects(req, CDP_ID, 'Acme');
 
     for (const [sql, binds] of execute.mock.calls) {
@@ -320,21 +291,6 @@ describe('CdpOverviewService answers the response types of the account Overview'
       expect(await service.getContributorsMonthly(CDP_ID)).toEqual({ accountId: CDP_ID, totalActiveContributors: 0, monthlyData: [], monthlyLabels: [] });
       expect(await service.getMaintainersMonthly(CDP_ID)).toEqual({ accountId: CDP_ID, maintainerRoles: 0, monthlyData: [], monthlyLabels: [] });
       expect(await service.getEventAttendanceMonthly(CDP_ID, 'Acme')).toMatchObject({ totalAttended: 0, totalSpeakers: 0 });
-    });
-
-    it.each(Object.entries(READS))(
-      'training stats answer 503 SECTION_COULD_NOT_LOAD on %s, so the Education tiles show their dash',
-      async (_label, failure) => {
-        stubWarehouse({ CDP_OVERVIEW_TRAINING_STATS: failure('CDP_OVERVIEW_TRAINING_STATS') });
-
-        expect(await service.getTrainingStats(CDP_ID)).toEqual({ ok: false, status: 503, code: 'SECTION_COULD_NOT_LOAD', outcome: 'could_not_load' });
-      }
-    );
-
-    it('training stats answer measured zeros when the read succeeds with no row', async () => {
-      stubWarehouse({ CDP_OVERVIEW_TRAINING_STATS: [] });
-
-      expect(await service.getTrainingStats(CDP_ID)).toMatchObject({ ok: true, value: { peopleWithTrainingActivity: 0, certifiedPeople: 0, coursesTaken: 0 } });
     });
 
     it('foundations answer 503 SECTION_COULD_NOT_LOAD while the table is missing, never an empty table', async () => {

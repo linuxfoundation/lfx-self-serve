@@ -181,17 +181,6 @@ export interface CdpOverviewEventsMonthlyRow {
   TOTAL_SPEAKERS: number | null;
 }
 
-/** The `CDP_OVERVIEW_TRAINING_STATS` row of a company. */
-export interface CdpOverviewTrainingStatsRow {
-  PEOPLE_WITH_TRAINING_ACTIVITY: number | null;
-  COURSES_TAKEN: number | null;
-  CERTIFICATIONS: number | null;
-  CERTIFIED_PEOPLE: number | null;
-  TRAININGS_COMPLETED: number | null;
-  PEOPLE_IN_TRAINING: number | null;
-  AS_OF_TS: Date | string | null;
-}
-
 /** The cached Foundations and Projects rows of a CDP company, unfiltered; `missing` (a table not built yet) is never stored. */
 export interface CdpOverviewFoundationsCacheEntry {
   rows: OrgLensFoundationsRawRow[];

@@ -201,7 +201,8 @@ export class OrgLensTrainingService {
   }
 
   /**
-   * The People → Trainees cards of a CDP company (lfx-self-serve#2092): the same stats over its own training pairs. It has
+   * The training stats of a CDP company (lfx-self-serve#2092), for the Overview, People → Trainees and Training &
+   * Certification: the same stats as an account's, over its own training pairs. It has
    * no LF Education roster, so roster members are unknown (`null`), never zero. The caller is LF staff behind the CDP
    * key resolver, so the entry is per CDP id.
    */
