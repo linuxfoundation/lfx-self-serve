@@ -335,14 +335,19 @@ export class MeetingDetailsContext {
       )
     );
     // Guests invited in Edit meeting can index after these details open, so a recent save reads the total once more (#7452).
-    // A change made here reads it again itself, so it ends these reads and no older total can land after its own.
+    // A change made here reads it again itself, so it ends these reads.
     const initialFacts$ = this.composer.savedRecently(row.meeting.id)
       ? concat(this.guestFacts(row.meeting), timer(1000).pipe(switchMap(() => this.readGuestFacts(row.meeting.id)))).pipe(takeUntil(this.guestFactsRefresh$))
       : this.guestFacts(row.meeting);
-    const facts$ = merge(initialFacts$, refreshedFacts$).pipe(
-      // A later read that omits a fact keeps the earlier one.
-      scan((facts: Partial<Meeting>, next: Partial<Meeting>): Partial<Meeting> => ({ ...facts, ...next }), {}),
-      startWith({})
+    // A later read that omits a fact keeps the earlier one.
+    const overlay = (reads$: Observable<Partial<Meeting>>): Observable<Partial<Meeting>> =>
+      reads$.pipe(
+        scan((facts: Partial<Meeting>, next: Partial<Meeting>): Partial<Meeting> => ({ ...facts, ...next }), {}),
+        startWith({})
+      );
+    // Refreshed facts win whichever read lands last: a slow opening read only fills in what they lack (#7452).
+    const facts$ = combineLatest([overlay(initialFacts$), overlay(refreshedFacts$)]).pipe(
+      map(([opening, refreshed]): Partial<Meeting> => ({ ...opening, ...refreshed }))
     );
     const fresh$ = combineLatest([detail$.pipe(startWith(row.meeting)), facts$]).pipe(
       // Keeps the same object when there is nothing to merge, so readers of the meeting do not re-run.

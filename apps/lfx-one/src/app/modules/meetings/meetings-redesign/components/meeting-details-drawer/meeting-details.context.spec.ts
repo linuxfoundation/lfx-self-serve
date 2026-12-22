@@ -389,6 +389,39 @@ describe('MeetingDetailsContext', () => {
       expect(context.meeting().registrant_count).toBe(3);
     });
 
+    it('keeps the refreshed total when a slow opening read lands after it, and takes only the facts it lacks', () => {
+      vi.useFakeTimers();
+      const opening$ = new Subject<PublicMeetingResponse>();
+      publicMeeting$ = opening$;
+      const context = create(buildRow(SHARED));
+      publicMeeting.mockReturnValue(respondWith({ ...SHARED, registrant_count: 3 }));
+
+      context.refreshGuestTotal();
+      vi.advanceTimersByTime(1000);
+      expect(publicMeeting).toHaveBeenCalledTimes(3);
+      expect(context.meeting().registrant_count).toBe(3);
+
+      respondWith({ ...SHARED, registrant_count: 4, roster_hosts: [HOST], can_view_guests: false }).subscribe(opening$);
+      expect(context.meeting().registrant_count).toBe(3);
+      expect(context.meeting().roster_hosts).toEqual([HOST]);
+      expect(context.canViewGuests()).toBe(false);
+    });
+
+    it('still takes a slow opening read when the reads after a guest change fail', () => {
+      vi.useFakeTimers();
+      const opening$ = new Subject<PublicMeetingResponse>();
+      publicMeeting$ = opening$;
+      const context = create(buildRow(SHARED));
+      publicMeeting.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+
+      context.refreshGuestTotal();
+      vi.advanceTimersByTime(1000);
+      respondWith({ ...SHARED, registrant_count: 4, roster_hosts: [HOST], can_view_guests: true }).subscribe(opening$);
+
+      expect(context.meeting().registrant_count).toBe(4);
+      expect(context.meeting().roster_hosts).toEqual([HOST]);
+    });
+
     it('keeps the earlier facts when a refreshed read returns fewer of them', () => {
       vi.useFakeTimers();
       publicMeeting$ = respondWith({ ...SHARED, registrant_count: 4, roster_hosts: [HOST], can_view_guests: true });
