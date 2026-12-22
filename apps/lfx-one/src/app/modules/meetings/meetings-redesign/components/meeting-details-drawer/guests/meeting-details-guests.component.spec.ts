@@ -106,6 +106,7 @@ describe('MeetingDetailsGuestsComponent', () => {
   let confirmedRsvps: WritableSignal<MeetingRsvp[]>;
   let toastShow: ReturnType<typeof vi.fn>;
   let refreshList: ReturnType<typeof vi.fn<() => void>>;
+  let refreshGuestTotal: ReturnType<typeof vi.fn>;
   let markSelfInvited: ReturnType<typeof vi.fn>;
   let selfGuest$: BehaviorSubject<MeetingSelfGuest | null>;
   let hostSelfInvite: WritableSignal<readonly string[] | undefined>;
@@ -169,6 +170,7 @@ describe('MeetingDetailsGuestsComponent', () => {
     confirmedRsvps = signal([]);
     toastShow = vi.fn();
     refreshList = vi.fn();
+    refreshGuestTotal = vi.fn();
     markSelfInvited = vi.fn();
     openMessage = vi.fn();
     openResend = vi.fn();
@@ -197,6 +199,7 @@ describe('MeetingDetailsGuestsComponent', () => {
             guestRoster: (id: string, rsvp: boolean, occurrenceId: string | undefined, allDatesOnly: boolean) =>
               (meetingService['getMyMeetingRegistrants'] as (...args: unknown[]) => unknown)(id, rsvp, occurrenceId, false, allDatesOnly),
             refreshList,
+            refreshGuestTotal,
             refreshParticipants: vi.fn(() => {
               participantsVersion.update((version) => version + 1);
               refreshList();
@@ -266,6 +269,18 @@ describe('MeetingDetailsGuestsComponent', () => {
     expect(all('meeting-details-guests-row')).toHaveLength(1);
     expect(query('meeting-details-guests-email')?.textContent?.trim()).toBe('ada@acme.example');
     expect(query('meeting-details-guests-search')?.querySelector('input')?.getAttribute('placeholder')).toBe('Search participants');
+  });
+
+  it('drops a registration removed elsewhere in the details from the count on reload, even while the list still carries it', async () => {
+    await render();
+    expect(guestCount()).toBe(3);
+
+    removedUids.set(new Set(['r-3']));
+    participantsVersion.update((version) => version + 1);
+    await fixture.whenStable();
+
+    expect(names()).not.toContain('Cy Ng');
+    expect(guestCount()).toBe(2);
   });
 
   it('reloads the participants in place when they change, keeping the rows and count until the new list lands', async () => {
@@ -711,6 +726,7 @@ describe('MeetingDetailsGuestsComponent', () => {
       expect(names()).toEqual(['Bo Kim (You)', 'Ada Lane']);
       expect(guestCount()).toBe(2);
       expect(refreshList).toHaveBeenCalled();
+      expect(refreshGuestTotal).toHaveBeenCalledTimes(1);
       expect(toastShow).toHaveBeenCalledWith({ variant: 'dark', message: 'Cy Ng removed from the meeting' });
     });
 
@@ -800,6 +816,7 @@ describe('MeetingDetailsGuestsComponent', () => {
       await fixture.whenStable();
 
       expect(all('meeting-details-guests-row')).toHaveLength(3);
+      expect(refreshGuestTotal).not.toHaveBeenCalled();
       expect(toastShow).toHaveBeenCalledWith(expect.objectContaining({ variant: 'error', description: 'Failed to remove guest. Please try again.' }));
     });
   });

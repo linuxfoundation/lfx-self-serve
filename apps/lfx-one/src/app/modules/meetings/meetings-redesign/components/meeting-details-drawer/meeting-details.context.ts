@@ -6,6 +6,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { computed, DestroyRef, inject, Injectable, linkedSignal, PLATFORM_ID, Signal, signal, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
+import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
 import { MEETING_CLOCK_TICK_MS, PUBLIC_MEETING_INCLUDE_GUEST_FACTS, PUBLIC_PAST_MEETING_INCLUDE_HOSTS } from '@lfx-one/shared/constants';
 import {
   Meeting,
@@ -32,12 +33,14 @@ import { UiToastService } from '@shared/uikit/toast/toast.service';
 import {
   catchError,
   combineLatest,
+  concat,
   concatMap,
   distinctUntilChanged,
   EMPTY,
   filter,
   fromEvent,
   interval,
+  ignoreElements,
   map,
   merge,
   Observable,
@@ -49,6 +52,7 @@ import {
   Subscription,
   switchMap,
   take,
+  takeUntil,
   tap,
   throwError,
   timer,
@@ -65,6 +69,7 @@ export class MeetingDetailsContext {
   private readonly source = inject(MeetingDetailsSource);
   private readonly meetingService = inject(MeetingService);
   private readonly userService = inject(UserService);
+  private readonly composer = inject(MeetingComposerService);
   private readonly toast = inject(UiToastService);
   private readonly document = inject(DOCUMENT);
   private readonly router = inject(Router);
@@ -77,7 +82,10 @@ export class MeetingDetailsContext {
   private readonly registered = signal(false);
   /** Emits on `retryLoad` to fetch the meeting again. */
   private readonly reload$ = new Subject<void>();
-  /** Emits on `markRegistered` to read the invited total again, now and after 1s while the registration indexes (#7197). */
+  /**
+   * Emits to read the invited total again, now and after 1s while the change indexes: on `markRegistered` (#7197), and on
+   * `refreshGuestTotal` after adding yourself, removing a guest or removing yourself (#7452).
+   */
   private readonly guestFactsRefresh$ = new Subject<void>();
   private readonly loadErrorState = signal(false);
   private readonly retryingState = signal(false);
@@ -204,7 +212,13 @@ export class MeetingDetailsContext {
     this.refreshList();
   }
 
-  /** Reloads the participants now and again after 1s, as the meeting page does while the change indexes, and the list behind the drawer. */
+  /** Reads the invited total again after guests change, without loading the guest list; an ended date counts participants instead (#7452). */
+  public refreshGuestTotal(): void {
+    if (this.state() === 'ended') return;
+    this.guestFactsRefresh$.next();
+  }
+
+  /** Reloads the participants now and again after 1s, as the meeting page does while the change indexes, the invited total and the list behind the drawer. */
   public refreshParticipants(): void {
     const pastMeetingId = this.pastMeetingId();
     if (pastMeetingId) this.meetingService.markPastMeetingParticipantsChanged(pastMeetingId);
@@ -212,6 +226,7 @@ export class MeetingDetailsContext {
     timer(1000)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.participantsVersion.update((version) => version + 1));
+    this.refreshGuestTotal();
     this.refreshList();
   }
 
@@ -309,7 +324,8 @@ export class MeetingDetailsContext {
         )
       )
     );
-    // A registration made here changes the total, so it is read again now and after 1s, as `refreshParticipants` does (#7197).
+    // Registering, adding yourself, removing a guest or removing yourself here changes the total, so it is read again now and
+    // after 1s, as `refreshParticipants` does (#7197, #7452).
     // The reads run in turn: a slow first read is not cancelled by the second, and cannot land after it (#7473).
     const refreshedFacts$ = this.guestFactsRefresh$.pipe(
       switchMap(() =>
@@ -319,10 +335,22 @@ export class MeetingDetailsContext {
         )
       )
     );
-    const facts$ = merge(this.guestFacts(row.meeting), refreshedFacts$).pipe(
-      // A later read that omits a fact keeps the earlier one.
-      scan((facts: Partial<Meeting>, next: Partial<Meeting>): Partial<Meeting> => ({ ...facts, ...next }), {}),
-      startWith({})
+    const openingFacts$ = this.guestFacts(row.meeting).pipe(shareReplay({ bufferSize: 1, refCount: true }));
+    // Guests invited in Edit meeting can index after these details open, so a recent save reads the total once more (#7452).
+    // A change made here reads it again itself, so it ends that read; the opening one still fills in what a failed re-read lacks.
+    const delayedFacts$ = concat(openingFacts$.pipe(ignoreElements()), timer(1000).pipe(switchMap(() => this.readGuestFacts(row.meeting.id)))).pipe(
+      takeUntil(this.guestFactsRefresh$)
+    );
+    const initialFacts$ = this.composer.savedRecently(row.meeting.id) ? merge(openingFacts$, delayedFacts$) : openingFacts$;
+    // A later read that omits a fact keeps the earlier one.
+    const overlay = (reads$: Observable<Partial<Meeting>>): Observable<Partial<Meeting>> =>
+      reads$.pipe(
+        scan((facts: Partial<Meeting>, next: Partial<Meeting>): Partial<Meeting> => ({ ...facts, ...next }), {}),
+        startWith({})
+      );
+    // Refreshed facts win whichever read lands last: a slow opening read only fills in what they lack (#7452).
+    const facts$ = combineLatest([overlay(initialFacts$), overlay(refreshedFacts$)]).pipe(
+      map(([opening, refreshed]): Partial<Meeting> => ({ ...opening, ...refreshed }))
     );
     const fresh$ = combineLatest([detail$.pipe(startWith(row.meeting)), facts$]).pipe(
       // Keeps the same object when there is nothing to merge, so readers of the meeting do not re-run.

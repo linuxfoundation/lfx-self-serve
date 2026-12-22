@@ -5,6 +5,7 @@ import { DialogRef } from '@angular/cdk/dialog';
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
 import {
   Meeting,
   MeetingHomeRow,
@@ -46,6 +47,8 @@ describe('MeetingDetailsContext', () => {
   const authenticated = signal(true);
   let sourceExtras: Partial<MeetingDetailsSource> = {};
   const now = signal(new Date('2049-12-31T09:00:00.000Z'));
+  /** A composer save made just before the drawer opens. */
+  let lastSave: Parameters<MeetingComposerService['notifySaved']>[0] = null;
   const confirmedRsvps = signal<MeetingRsvp[]>([]);
   let registrants: ReturnType<typeof vi.fn>;
   const changedPastMeetingIds = signal<ReadonlySet<string>>(new Set());
@@ -92,6 +95,7 @@ describe('MeetingDetailsContext', () => {
         { provide: UiToastService, useValue: { show: toast } },
       ],
     });
+    if (lastSave) TestBed.inject(MeetingComposerService).notifySaved(lastSave);
     return TestBed.inject(MeetingDetailsContext);
   };
 
@@ -102,6 +106,7 @@ describe('MeetingDetailsContext', () => {
     authenticated.set(true);
     changedPastMeetingIds.set(new Set());
     sourceExtras = {};
+    lastSave = null;
     confirmedRsvps.set([]);
     publicMeeting$ = EMPTY;
     publicPastMeeting$ = EMPTY;
@@ -283,6 +288,157 @@ describe('MeetingDetailsContext', () => {
 
       expect(context.meeting().registrant_count).toBe(4);
       expect(context.meeting().can_view_guests).toBe(true);
+    });
+
+    // #7452: removing a guest, removing yourself and adding yourself change the total too.
+    it.each(['refreshGuestTotal', 'refreshParticipants'] as const)(
+      'reads the total again now and after 1s on %s, without loading the guest list',
+      (trigger) => {
+        vi.useFakeTimers();
+        publicMeeting$ = respondWith({ ...SHARED, registrant_count: 4, can_view_guests: true });
+        const context = create(buildRow(SHARED));
+        expect(publicMeeting).toHaveBeenCalledTimes(1);
+        publicMeeting.mockReturnValueOnce(respondWith({ ...SHARED, registrant_count: 4, can_view_guests: true }));
+        publicMeeting.mockReturnValueOnce(respondWith({ ...SHARED, registrant_count: 3, can_view_guests: true }));
+
+        context[trigger]();
+        vi.advanceTimersByTime(0);
+        expect(publicMeeting).toHaveBeenCalledTimes(2);
+        expect(publicMeeting).toHaveBeenLastCalledWith('mtg-1', null, 'guest_facts');
+        expect(context.meeting().registrant_count).toBe(4);
+
+        vi.advanceTimersByTime(1000);
+        expect(context.meeting().registrant_count).toBe(3);
+        vi.advanceTimersByTime(5000);
+        expect(publicMeeting).toHaveBeenCalledTimes(3);
+        expect(registrants).not.toHaveBeenCalled();
+      }
+    );
+
+    it('keeps the total when the read after a guest change fails', () => {
+      vi.useFakeTimers();
+      publicMeeting$ = respondWith({ ...SHARED, registrant_count: 4, can_view_guests: true });
+      const context = create(buildRow(SHARED));
+      publicMeeting.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+
+      context.refreshGuestTotal();
+      vi.advanceTimersByTime(1000);
+
+      expect(publicMeeting).toHaveBeenCalledTimes(3);
+      expect(context.meeting().registrant_count).toBe(4);
+      expect(context.loadError()).toBe(false);
+    });
+
+    it.each(['refreshGuestTotal', 'refreshParticipants'] as const)('does not read the live total on %s once the date has ended', (trigger) => {
+      vi.useFakeTimers();
+      const context = create(buildRow({ ...SHARED, registrant_count: 4, can_view_guests: true }));
+      now.set(new Date('2050-01-02T09:00:00.000Z'));
+      expect(context.state()).toBe('ended');
+
+      context[trigger]();
+      vi.advanceTimersByTime(1000);
+
+      expect(publicMeeting).not.toHaveBeenCalled();
+    });
+
+    it('reads the total once more, 1s after opening, when the meeting was just saved in the composer', () => {
+      vi.useFakeTimers();
+      lastSave = { mode: 'edit', meetingUid: 'mtg-1' };
+      publicMeeting$ = respondWith({ ...SHARED, registrant_count: 5, can_view_guests: true });
+      const context = create(buildRow({ ...SHARED, registrant_count: 4, can_view_guests: true }));
+      vi.advanceTimersByTime(999);
+      expect(publicMeeting).not.toHaveBeenCalled();
+      expect(context.meeting().registrant_count).toBe(4);
+
+      vi.advanceTimersByTime(1);
+      expect(publicMeeting).toHaveBeenCalledWith('mtg-1', null, 'guest_facts');
+      expect(context.meeting().registrant_count).toBe(5);
+      vi.advanceTimersByTime(5000);
+      expect(publicMeeting).toHaveBeenCalledTimes(1);
+      expect(registrants).not.toHaveBeenCalled();
+    });
+
+    it('adds the delayed read to the opening one for a list row, and none without a recent save of this meeting', () => {
+      vi.useFakeTimers();
+      publicMeeting$ = respondWith({ ...SHARED, registrant_count: 4, can_view_guests: true });
+      lastSave = { mode: 'edit', meetingUid: 'mtg-1' };
+      create(buildRow(SHARED));
+      expect(publicMeeting).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(1000);
+      expect(publicMeeting).toHaveBeenCalledTimes(2);
+
+      TestBed.resetTestingModule();
+      lastSave = { mode: 'edit', meetingUid: 'mtg-other' };
+      create(buildRow(SHARED));
+      vi.advanceTimersByTime(5000);
+      expect(publicMeeting).toHaveBeenCalledTimes(1);
+    });
+
+    it('drops the delayed read once a guest change reads the total itself', () => {
+      vi.useFakeTimers();
+      lastSave = { mode: 'edit', meetingUid: 'mtg-1' };
+      publicMeeting$ = respondWith({ ...SHARED, registrant_count: 3, can_view_guests: true });
+      const context = create(buildRow({ ...SHARED, registrant_count: 4, can_view_guests: true }));
+      vi.advanceTimersByTime(500);
+
+      context.refreshGuestTotal();
+      vi.advanceTimersByTime(5000);
+
+      // Its own two reads only.
+      expect(publicMeeting).toHaveBeenCalledTimes(2);
+      expect(context.meeting().registrant_count).toBe(3);
+    });
+
+    it('keeps the refreshed total when a slow opening read lands after it, and takes only the facts it lacks', () => {
+      vi.useFakeTimers();
+      const opening$ = new Subject<PublicMeetingResponse>();
+      publicMeeting$ = opening$;
+      const context = create(buildRow(SHARED));
+      publicMeeting.mockReturnValue(respondWith({ ...SHARED, registrant_count: 3 }));
+
+      context.refreshGuestTotal();
+      vi.advanceTimersByTime(1000);
+      expect(publicMeeting).toHaveBeenCalledTimes(3);
+      expect(context.meeting().registrant_count).toBe(3);
+
+      respondWith({ ...SHARED, registrant_count: 4, roster_hosts: [HOST], can_view_guests: false }).subscribe(opening$);
+      expect(context.meeting().registrant_count).toBe(3);
+      expect(context.meeting().roster_hosts).toEqual([HOST]);
+      expect(context.canViewGuests()).toBe(false);
+    });
+
+    it('still takes a slow opening read when the reads after a guest change fail', () => {
+      vi.useFakeTimers();
+      const opening$ = new Subject<PublicMeetingResponse>();
+      publicMeeting$ = opening$;
+      const context = create(buildRow(SHARED));
+      publicMeeting.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+
+      context.refreshGuestTotal();
+      vi.advanceTimersByTime(1000);
+      respondWith({ ...SHARED, registrant_count: 4, roster_hosts: [HOST], can_view_guests: true }).subscribe(opening$);
+
+      expect(context.meeting().registrant_count).toBe(4);
+      expect(context.meeting().roster_hosts).toEqual([HOST]);
+    });
+
+    it('still takes a slow opening read after a recent save when the reads after a guest change fail', () => {
+      vi.useFakeTimers();
+      lastSave = { mode: 'edit', meetingUid: 'mtg-1' };
+      const opening$ = new Subject<PublicMeetingResponse>();
+      publicMeeting$ = opening$;
+      const context = create(buildRow(SHARED));
+      publicMeeting.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+
+      context.refreshGuestTotal();
+      vi.advanceTimersByTime(1000);
+      respondWith({ ...SHARED, registrant_count: 4, roster_hosts: [HOST], can_view_guests: true }).subscribe(opening$);
+      vi.advanceTimersByTime(5000);
+
+      expect(context.meeting().registrant_count).toBe(4);
+      expect(context.meeting().roster_hosts).toEqual([HOST]);
+      // The opening read and the change's two, with no delayed one.
+      expect(publicMeeting).toHaveBeenCalledTimes(3);
     });
 
     it('keeps the earlier facts when a refreshed read returns fewer of them', () => {
