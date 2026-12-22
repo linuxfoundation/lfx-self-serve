@@ -7,6 +7,7 @@ import {
   INVITE_TOKEN_QUERY_PARAM,
   MEETING_PASSWORD_QUERY_PARAMS,
 } from '../constants/credential-redaction.constants';
+import { EVENT_REGISTER_DISCOUNT_CODE_PARAM } from '../constants/event-service-registration.constants';
 import { isInviteLandingPath, isMentorshipMentorInvitePath } from './url.utils';
 
 const RETURN_TO_QUERY_PARAM = 'returnTo';
@@ -273,7 +274,59 @@ function redactSearchTextUrl(url: string, base: string, depth = 0): string {
   }
 }
 
+// The register page takes `?code=` to pre-fill a discount code (#6555). Scoped to that page: `/callback?code=` is the sign-in exchange.
+const REGISTER_PAGE_PATH_PATTERN = /^\/events\/[^/]+\/register\/?$/i;
+
+/** `pathname` as the Angular router matches it: matrix parameters dropped, each segment percent-decoded. */
+function routedPath(pathname: string): string {
+  return pathname
+    .split('/')
+    .map((segment) => {
+      const bare = segment.split(';')[0];
+      try {
+        // An encoded slash stays inside its segment, as the router keeps it.
+        return decodeURIComponent(bare).replace(/\//g, '%2F');
+      } catch {
+        return bare;
+      }
+    })
+    .join('/');
+}
+
+/**
+ * Returns `url` with the register page's discount `code` query param replaced by a marker, or unchanged otherwise. A nested URL (the login
+ * redirect's `returnTo`, for one) is followed up to {@link CREDENTIAL_REDACTION_MAX_URL_DEPTH} levels and a deeper one loses its query.
+ */
+export function redactDiscountCode(url: string, base?: string): string {
+  return redactDiscountCodeAt(url, base, 0);
+}
+
+function redactDiscountCodeAt(url: string, base: string | undefined, depth: number): string {
+  try {
+    const parsed = new URL(url, base);
+    const isRegisterPage = REGISTER_PAGE_PATH_PATTERN.test(routedPath(parsed.pathname));
+    const redacted = redactQueryValues(parsed, (key, value) => {
+      if (isRegisterPage && key.toLowerCase() === EVENT_REGISTER_DISCOUNT_CODE_PARAM) {
+        return CREDENTIAL_REDACTION_MARKER;
+      }
+      if (isNestedUrlWithQuery(value)) {
+        return changedOrNull(value, (nested) =>
+          depth < CREDENTIAL_REDACTION_MAX_URL_DEPTH ? redactDiscountCodeAt(nested, parsed.origin, depth + 1) : withoutQuery(nested)
+        );
+      }
+      return null;
+    });
+    if (!redacted) {
+      return url;
+    }
+    return url.startsWith('/') ? `${parsed.pathname}${parsed.search}${parsed.hash}` : parsed.toString();
+  } catch {
+    return withoutQuery(url);
+  }
+}
+
 /** Returns a URL fit for request logs or browser telemetry, with credentials and typed search text redacted. */
 export function redactLoggedUrl(url: string, base: string): string {
-  return redactSearchTextUrl(redactWalletPassToken(redactMeetingPassword(redactInviteToken(url, base), base), base), base);
+  const withoutCredentials = redactWalletPassToken(redactMeetingPassword(redactInviteToken(url, base), base), base);
+  return redactSearchTextUrl(redactDiscountCode(withoutCredentials, base), base);
 }

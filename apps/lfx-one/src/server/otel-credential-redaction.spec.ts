@@ -23,6 +23,16 @@ describe('otel.mjs invite-token redaction', () => {
     expect(redactCredentialUrl(url)).toBe(expected);
   });
 
+  it('redacts the discount code of the register page, returnTo included, and no other code', () => {
+    expect(redactCredentialUrl('/events/test-summit/register?code=SECRET&x=1')).toBe('/events/test-summit/register?code=redacted&x=1');
+    expect(redactCredentialUrl('/events/test-summit/register/?CODE=SECRET')).not.toContain('SECRET');
+    expect(redactCredentialUrl(`/login?returnTo=${encodeURIComponent('/events/test-summit/register?code=SECRET')}`)).not.toContain('SECRET');
+    expect(redactCredentialUrl('/callback?code=keep&state=s')).toBe('/callback?code=keep&state=s');
+    expect(redactCredentialUrl('/events/test-summit/%72egister?code=SECRET')).not.toContain('SECRET');
+    expect(redactCredentialUrl('/events/test-summit/register;source=email?code=SECRET')).not.toContain('SECRET');
+    expect(redactCredentialUrl('/events/test%2Fsummit/register?code=SECRET')).not.toContain('SECRET');
+  });
+
   it('redacts an invite URL carried in returnTo', () => {
     const redacted = redactCredentialUrl(`/login?returnTo=${encodeURIComponent('/mentorship/mentor/invites?token=SUPER.SECRET')}`);
 

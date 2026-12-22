@@ -3,7 +3,14 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const service = vi.hoisted(() => ({ getPageState: vi.fn(), register: vi.fn(), getStatus: vi.fn(), cancel: vi.fn(), eventSiteUrl: vi.fn() }));
+const service = vi.hoisted(() => ({
+  getPageState: vi.fn(),
+  register: vi.fn(),
+  getStatus: vi.fn(),
+  cancel: vi.fn(),
+  eventSiteUrl: vi.fn(),
+  checkDiscount: vi.fn(),
+}));
 vi.mock('../services/event-service-registration.service', () => ({
   EventServiceRegistrationService: class {
     public getPageState = service.getPageState;
@@ -11,15 +18,23 @@ vi.mock('../services/event-service-registration.service', () => ({
     public getStatus = service.getStatus;
     public cancel = service.cancel;
     public eventSiteUrl = service.eventSiteUrl;
+    public checkDiscount = service.checkDiscount;
   },
 }));
-const flag = vi.hoisted(() => ({ enabled: true }));
-vi.mock('../services/launchdarkly-server.service', () => ({ LaunchDarklyServerService: { getInstance: () => ({ isFlagEnabled: async () => flag.enabled }) } }));
+const flag = vi.hoisted(() => ({ enabled: true, discounts: true }));
+vi.mock('../services/launchdarkly-server.service', () => ({
+  LaunchDarklyServerService: {
+    getInstance: () => ({
+      isFlagEnabled: async (_req: unknown, key: string) => (key === 'event-registration-discounts' ? flag.discounts : flag.enabled),
+    }),
+  },
+}));
 vi.mock('../services/logger.service', () => ({
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }));
 
 import { MicroserviceError } from '../errors';
+import { logger } from '../services/logger.service';
 import { EventServiceRegistrationController } from './event-service-registration.controller';
 
 const KEY = '0b9f6a1e-4c1d-4e0a-9d7e-111111111111';
@@ -42,6 +57,78 @@ describe('EventServiceRegistrationController', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     flag.enabled = true;
+    flag.discounts = true;
+  });
+
+  describe('discount codes (#6555)', () => {
+    const checkBody = { registrationTypeId: 't', admissionItemId: 'a', discountCode: ' LFXSECRET99 ' };
+    const submitBody = { registrationTypeId: 't', admissionItemId: 'a', formRevision: 'r', answers: [], discountCode: 'LFXSECRET99' };
+    const logged = () => JSON.stringify(Object.values(logger).flatMap((fn) => vi.mocked(fn).mock.calls.map((args: unknown[]) => args.slice(1))));
+
+    it('setup tells the page whether the person has the discounts flag', async () => {
+      service.getPageState.mockResolvedValue({ kind: 'form', form: {} });
+      const on = call();
+      await controller.getSetup(on.req, on.res as never, on.next);
+      expect(on.res.json).toHaveBeenCalledWith({ kind: 'form', form: {}, discountCodes: true });
+      flag.discounts = false;
+      const off = call();
+      await controller.getSetup(off.req, off.res as never, off.next);
+      expect(off.res.json).toHaveBeenCalledWith({ kind: 'form', form: {}, discountCodes: false });
+    });
+
+    it('proxies a check with the trimmed code and never logs it', async () => {
+      service.checkDiscount.mockResolvedValueOnce({ valid: true, route: 'native' });
+      const { req, res, next } = call({ body: checkBody });
+      await controller.checkDiscount(req, res as never, next);
+      expect(service.checkDiscount).toHaveBeenCalledWith(req, 'summit', { registrationTypeId: 't', admissionItemId: 'a', discountCode: 'LFXSECRET99' });
+      expect(res.json).toHaveBeenCalledWith({ valid: true, route: 'native' });
+      expect(logged()).not.toContain('LFXSECRET99');
+    });
+
+    it('without the flag a check is 404 and the event service is not asked', async () => {
+      flag.discounts = false;
+      const { req, res, next } = call({ body: checkBody });
+      await controller.checkDiscount(req, res as never, next);
+      expect(service.checkDiscount).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404 }));
+    });
+
+    it('forwards the code on submit with the flag, and strips it without', async () => {
+      service.register.mockResolvedValue({ registration_uid: 'r', status: 'confirmed', next_action: 'none' });
+      const on = call({ body: submitBody });
+      await controller.register(on.req, on.res as never, on.next);
+      expect(service.register.mock.calls[0][3]).toMatchObject({ discountCode: 'LFXSECRET99' });
+      flag.discounts = false;
+      const off = call({ body: submitBody });
+      await controller.register(off.req, off.res as never, off.next);
+      expect(service.register.mock.calls[1][3]).not.toHaveProperty('discountCode');
+      expect(logged()).not.toContain('LFXSECRET99');
+    });
+
+    it('refuses a code over the length limit without echoing it', async () => {
+      const { req, res, next } = call({ body: { ...checkBody, discountCode: 'S'.repeat(65) } });
+      await controller.checkDiscount(req, res as never, next);
+      expect(service.checkDiscount).not.toHaveBeenCalled();
+      expect(res.json).not.toHaveBeenCalled();
+      expect(JSON.stringify(next.mock.calls)).not.toContain('S'.repeat(65));
+    });
+
+    it.each([
+      [400, 'invalid_request'],
+      [409, 'registration_unavailable'],
+      [429, 'rate_limited'],
+      [503, 'upstream_unavailable'],
+    ])('passes a %i check refusal through with its code and no upstream message', async (statusCode, code) => {
+      service.checkDiscount.mockRejectedValueOnce(
+        new MicroserviceError('upstream text', statusCode, code.toUpperCase(), { errorBody: { code, message: 'upstream text' } })
+      );
+      const { req, res, next } = call({ body: checkBody });
+      await controller.checkDiscount(req, res as never, next);
+      expect(res.status).toHaveBeenCalledWith(statusCode);
+      const body = res.json.mock.calls[0][0];
+      expect(body.code).toBe(code);
+      expect(JSON.stringify(body)).not.toContain('upstream text');
+    });
   });
 
   it('status is not gated on the flag: the event service answers the owner of the registration only', async () => {
@@ -226,7 +313,7 @@ describe('EventServiceRegistrationController', () => {
       service.getPageState.mockResolvedValueOnce(form);
       let c = call({ impersonating: true });
       await controller.getSetup(c.req, c.res as never, c.next);
-      expect(c.res.json).toHaveBeenCalledWith(form);
+      expect(c.res.json).toHaveBeenCalledWith({ ...form, discountCodes: true });
 
       service.getStatus.mockResolvedValueOnce({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'CONF-1' });
       c = call({ params: { registrationUid: 'r1' } });

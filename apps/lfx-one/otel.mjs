@@ -58,6 +58,27 @@ export function isUpstreamPeopleSearch(url) {
   );
 }
 
+// The register page's `?code=` pre-fills a discount code (#6555). Mirrors REGISTER_PAGE_PATH_PATTERN in
+// packages/shared/src/utils/credential-redaction.utils.ts.
+const REGISTER_PAGE_PATH_PATTERN = /^\/events\/[^/]+\/register\/?$/i;
+
+// `pathname` as the Angular router matches it: matrix parameters dropped, each segment percent-decoded. Mirrors routedPath in
+// packages/shared/src/utils/credential-redaction.utils.ts.
+function routedPath(pathname) {
+  return pathname
+    .split('/')
+    .map((segment) => {
+      const bare = segment.split(';')[0];
+      try {
+        // An encoded slash stays inside its segment, as the router keeps it.
+        return decodeURIComponent(bare).replace(/\//g, '%2F');
+      } catch {
+        return bare;
+      }
+    })
+    .join('/');
+}
+
 /**
  * Redacts invite credentials and people-search terms from inbound span URLs,
  * including nested URLs. A URL nested more than {@link MAX_RETURN_TO_DEPTH} levels deep loses its query string.
@@ -74,7 +95,11 @@ function redactCredentialUrlAt(rawUrl, depth) {
     let redacted = false;
     // Walk every entry rather than get/set by key, so each value of a repeated key is redacted and kept in place.
     const entries = [...url.searchParams].map(([key, value]) => {
-      if ((isCredentialPath && key === 'token') || (PEOPLE_SEARCH_PATH.test(path) && (key === 'name' || key === 'tags'))) {
+      if (
+        (isCredentialPath && key === 'token') ||
+        (PEOPLE_SEARCH_PATH.test(path) && (key === 'name' || key === 'tags')) ||
+        (REGISTER_PAGE_PATH_PATTERN.test(routedPath(url.pathname)) && key.toLowerCase() === 'code')
+      ) {
         redacted = true;
         return [key, 'redacted'];
       }
@@ -93,7 +118,7 @@ function redactCredentialUrlAt(rawUrl, depth) {
     url.search = new URLSearchParams(entries).toString();
     return `${url.pathname}${url.search}`;
   } catch {
-    return rawUrl.includes('token') ? rawUrl.split('?')[0] : rawUrl;
+    return rawUrl.includes('token') || rawUrl.includes('/register') ? rawUrl.split('?')[0] : rawUrl;
   }
 }
 

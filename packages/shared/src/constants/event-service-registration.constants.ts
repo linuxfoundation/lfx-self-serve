@@ -93,3 +93,17 @@ export const EVENT_REGISTER_SUBMIT_AGAIN_MESSAGES: Record<string, string> = {
 export const EVENT_REGISTER_ATTRIBUTION_MAX_ENTRIES = 20;
 export const EVENT_REGISTER_ATTRIBUTION_MAX_KEY_LENGTH = 40;
 export const EVENT_REGISTER_ATTRIBUTION_MAX_VALUE_LENGTH = 200;
+
+/** Longest discount code the event service accepts. */
+export const EVENT_REGISTER_DISCOUNT_CODE_MAX_LENGTH = 64;
+
+/** The query parameter of the register link that pre-fills the discount code. */
+export const EVENT_REGISTER_DISCOUNT_CODE_PARAM = 'code';
+
+export const EVENT_REGISTER_DISCOUNT_INVALID_MESSAGE = "That code isn't valid for this ticket.";
+export const EVENT_REGISTER_DISCOUNT_RATE_LIMITED_MESSAGE = 'Too many tries, wait a minute.';
+export const EVENT_REGISTER_DISCOUNT_UNAVAILABLE_MESSAGE = 'Registration is unavailable right now';
+export const EVENT_REGISTER_DISCOUNT_FREE_TICKET_MESSAGE = 'This ticket is already free.';
+
+/** How long a confirmation with a code waits before saying the code is still being applied (the service's discount steps and Cvent's order total lag). */
+export const EVENT_REGISTER_DISCOUNT_SETTLE_NOTICE_MS = 15_000;

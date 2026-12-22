@@ -1,8 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { isPlatformBrowser, Location } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, PLATFORM_ID, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -22,6 +23,9 @@ import {
   EVENT_REGISTER_CONSENT_KEY,
   EVENT_REGISTER_CONSENT_REQUIRED_MESSAGE,
   EVENT_REGISTER_CONTACT_FIELDS,
+  EVENT_REGISTER_DISCOUNT_CODE_PARAM,
+  EVENT_REGISTER_DISCOUNT_SETTLE_NOTICE_MS,
+  EVENT_REGISTER_DISCOUNT_UNAVAILABLE_MESSAGE,
   EVENT_REGISTER_POLL_FAST_MS,
   EVENT_REGISTER_POLL_FAST_WINDOW_MS,
   EVENT_REGISTER_POLL_SLOW_MS,
@@ -32,6 +36,7 @@ import {
   US_STATES,
 } from '@lfx-one/shared/constants';
 import {
+  EventRegisterDiscountView,
   EventRegisterPageState,
   EventRegisterPageView,
   EventServiceAnswer,
@@ -41,22 +46,29 @@ import {
   EventServiceRegistrationStatus,
 } from '@lfx-one/shared/interfaces';
 import { mergeRegistrationTracking, toSafeHttpsUrl } from '@lfx-one/shared/utils';
-import { distinctUntilChanged, firstValueFrom, map } from 'rxjs';
+import { distinctUntilChanged, filter, firstValueFrom, map, skip } from 'rxjs';
+
+import { DiscountCodeComponent } from './components/discount-code/discount-code.component';
+import { EventRegisterDiscountService } from './event-register-discount.service';
 
 /**
  * Native registration page. Everything goes through the BFF to lfx-v2-event-service: setup (settings, "already registered", form),
- * submit (one Idempotency-Key per attempt, reused on retry) and a status poll. Paid tickets are not registered here: the page shows the price and
- * sends the person to the service's Cvent link. Answers, contact details and the confirmation number are never logged or sent to analytics.
+ * submit (one Idempotency-Key per attempt, reused on retry) and a status poll. A paid ticket is registered here only with a discount code that
+ * brings it to zero; otherwise the page shows the price and sends the person to the service's Cvent link. Answers, contact details and the confirmation number are never logged or sent to analytics.
  */
 @Component({
   selector: 'lfx-event-register',
-  imports: [CheckboxComponent, InputTextComponent, QrCodeComponent, RadioButtonComponent, RouterLink, TextareaComponent],
+  imports: [CheckboxComponent, DiscountCodeComponent, InputTextComponent, QrCodeComponent, RadioButtonComponent, RouterLink, TextareaComponent],
+  providers: [EventRegisterDiscountService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './event-register.component.html',
 })
 export class EventRegisterComponent {
   private readonly http = inject(HttpClient);
   private readonly route = inject(ActivatedRoute);
+  private readonly location = inject(Location);
+  private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
+  protected readonly discount = inject(EventRegisterDiscountService);
   private readonly destroyed = signal(false);
 
   /** The event the page is for. Follows the route: Angular reuses this component when only `:slug` changes. */
@@ -116,6 +128,20 @@ export class EventRegisterComponent {
     return this.ticketOptions().find((o) => o.key === id)?.ticket ?? null;
   });
   protected readonly isPaidTicket = computed(() => this.selectedTicket()?.registration === 'cvent');
+  /** The code to submit: set only when the service says it brings the selected ticket to zero. */
+  private readonly coveringCode = computed(() => this.discount.codeFor(this.selectedTicket()));
+  /** A paid ticket is registered for here only with a code that brings it to zero. */
+  protected readonly needsPayment = computed(() => this.isPaidTicket() && !this.coveringCode());
+  protected readonly showDiscount = computed(() => this.discount.enabled() && (this.form()?.tickets ?? []).some((t) => t.registration === 'cvent'));
+  protected readonly discountView = computed<EventRegisterDiscountView>(() =>
+    this.discount.view(
+      this.selectedTicket(),
+      (fee) => this.formatFee(fee),
+      (url) => this.withTracking(url) ?? this.paidHandoffUrl()
+    )
+  );
+  /** The confirmation is of a registration with a code, and whether it has waited long enough to say the code is still being applied. */
+  protected readonly applyingCode = signal(false);
   protected readonly singleTicket = computed(() => (this.ticketOptions().length === 1 ? this.ticketOptions()[0] : null));
   /** Everything the question markup reads, built once per form or validation pass instead of calling methods during change detection. */
   protected readonly questionViews = computed(() =>
@@ -173,7 +199,13 @@ export class EventRegisterComponent {
   private readonly attribution = this.readAttribution();
   /** One per attempt: reused when the same submission is retried, replaced when the person edits or the service rejected the attempt. */
   private idempotencyKey: string | null = null;
+  /** The code the key above was first sent with: the service refuses a key repeated with another one. */
+  private idempotencyCode: string | null = null;
   private contactSeeded = false;
+  /** A discount check saying the form changed reloads it once per applied code, so a check that keeps saying so cannot loop. */
+  private reloadedForDiscount = false;
+  /** A new link code arrived while the form was not editable: it is checked when the form returns. */
+  private lateLinkCode = false;
   /** Bumped each time the page opens an event; a response or poll that belongs to an earlier one is dropped. */
   private generation = 0;
 
@@ -186,8 +218,12 @@ export class EventRegisterComponent {
       if (this.view() === 'submitting') {
         return;
       }
+      const ticketChanged = this.selectedTicketId() !== this.ticketGroup.controls.ticket.value;
       this.selectedTicketId.set(this.ticketGroup.controls.ticket.value);
       this.idempotencyKey = null;
+      if (ticketChanged) {
+        void this.checkDiscount();
+      }
     });
     // Re-read the slug from the route params so a reused component (`/events/a/register` -> `/events/b/register`) loads the new event.
     this.route.paramMap
@@ -197,6 +233,26 @@ export class EventRegisterComponent {
         takeUntilDestroyed(destroyRef)
       )
       .subscribe((slug) => this.openEvent(slug));
+    // A new `?code=` on the event already open. One that comes with another event is read by `openEvent`: the router publishes query
+    // parameters before path parameters, and the snapshot already names the new event.
+    this.route.queryParamMap
+      .pipe(
+        map((params) => params.get(EVENT_REGISTER_DISCOUNT_CODE_PARAM)),
+        distinctUntilChanged(),
+        skip(1),
+        filter((code) => !!code && this.route.snapshot.paramMap.get('slug') === this.slug()),
+        takeUntilDestroyed(destroyRef)
+      )
+      .subscribe(() => {
+        this.reloadedForDiscount = false;
+        this.discount.forget();
+        this.discount.prefill(this.takeLinkCode());
+        if (this.view() === 'form') {
+          void this.checkDiscount();
+        } else {
+          this.lateLinkCode = true;
+        }
+      });
   }
 
   /** The service keys a ticket by the registration type AND admission item pair; an admission item alone is not unique. */
@@ -282,10 +338,21 @@ export class EventRegisterComponent {
     this.openEvent(this.slug());
   }
 
+  protected applyDiscount(): void {
+    if (this.view() !== 'form') {
+      return;
+    }
+    this.errorMessage.set(null);
+    this.reloadedForDiscount = false;
+    this.discount.apply();
+    void this.checkDiscount();
+  }
+
   protected async submit(): Promise<void> {
     const form = this.form();
     const ticket = this.selectedTicket();
-    if (this.view() !== 'form' || this.cooldown() || this.locked() || !form || !ticket || ticket.registration !== 'native') {
+    const discountCode = this.coveringCode();
+    if (this.view() !== 'form' || this.cooldown() || this.locked() || !form || !ticket || (ticket.registration !== 'native' && !discountCode)) {
       return;
     }
     const problems = this.validate(form);
@@ -297,6 +364,10 @@ export class EventRegisterComponent {
     }
     this.errorMessage.set(null);
     this.setView('submitting');
+    if (discountCode !== this.idempotencyCode) {
+      this.idempotencyKey = null;
+      this.idempotencyCode = discountCode;
+    }
     this.idempotencyKey ??= crypto.randomUUID();
 
     const answers: EventServiceAnswer[] = form.questions
@@ -329,6 +400,7 @@ export class EventRegisterComponent {
             answers,
             contact,
             ...(Object.keys(attribution).length > 0 ? { attribution } : {}),
+            ...(discountCode ? { discountCode } : {}),
           },
           { headers: { 'Idempotency-Key': this.idempotencyKey } }
         )
@@ -336,21 +408,52 @@ export class EventRegisterComponent {
       if (generation !== this.generation) {
         return; // the page moved to another event while this was on the wire
       }
-      await this.follow(result);
+      await this.follow(result, !!discountCode);
     } catch (error) {
       if (generation === this.generation) {
-        this.handleSubmitError(error);
+        this.handleSubmitError(error, !!discountCode);
       }
     }
   }
 
   private feeLabel(ticket: EventServiceFormTicket): string {
-    if (ticket.fee.amount_minor === 0) {
-      return 'Free';
-    }
-    const format = new Intl.NumberFormat('en-US', { style: 'currency', currency: ticket.fee.currency });
+    return ticket.fee.amount_minor === 0 ? 'Free' : this.formatFee(ticket.fee);
+  }
+
+  private formatFee(fee: EventServiceFormTicket['fee']): string {
+    const format = new Intl.NumberFormat('en-US', { style: 'currency', currency: fee.currency });
     const digits = format.resolvedOptions().maximumFractionDigits ?? 2;
-    return format.format(ticket.fee.amount_minor / 10 ** digits);
+    return format.format(fee.amount_minor / 10 ** digits);
+  }
+
+  /** Checks the applied code against the selected ticket; a form that changed underneath is reloaded. */
+  private async checkDiscount(): Promise<void> {
+    const generation = this.generation;
+    const ticket = this.selectedTicket();
+    const answer = await this.discount.check(ticket);
+    // A late answer never pulls the page out of a submission, or speaks for a ticket the person has left.
+    const stillWanted = (): boolean => this.view() === 'form' && this.selectedTicket() === ticket;
+    if (answer === 'form_changed' && generation === this.generation && stillWanted() && !this.reloadedForDiscount) {
+      this.reloadedForDiscount = true;
+      this.errorMessage.set('The event form changed. Please review your answers and submit again.');
+      await this.reloadFormKeepingAnswers(stillWanted);
+    }
+  }
+
+  /**
+   * The register link's `?code=`, taken out of the address bar as soon as it is read, so it is not copied, shared or recorded with the page.
+   * The server render leaves the URL alone.
+   */
+  private takeLinkCode(): string | null {
+    const code = this.route.snapshot.queryParamMap.get(EVENT_REGISTER_DISCOUNT_CODE_PARAM);
+    if (code !== null && this.isBrowser) {
+      const [path, query = ''] = this.location.path().split('?');
+      const params = new URLSearchParams(query);
+      params.delete(EVENT_REGISTER_DISCOUNT_CODE_PARAM);
+      // The router keeps its navigation id in the history state.
+      this.location.replaceState(path, params.toString(), this.location.getState());
+    }
+    return code;
   }
 
   /** Enabling or disabling the whole form is what blocks edits while a submit is in flight. */
@@ -362,6 +465,10 @@ export class EventRegisterComponent {
       this.registration.disable({ emitEvent: false });
     } else {
       this.registration.enable({ emitEvent: false });
+    }
+    if (view === 'form' && this.lateLinkCode) {
+      this.lateLinkCode = false;
+      void this.checkDiscount();
     }
   }
 
@@ -385,6 +492,13 @@ export class EventRegisterComponent {
     this.cancelling.set(false);
     this.cancelNotice.set(null);
     this.idempotencyKey = null;
+    this.idempotencyCode = null;
+    this.applyingCode.set(false);
+    this.reloadedForDiscount = false;
+    this.lateLinkCode = false;
+    this.discount.reset(slug);
+    // The form has not arrived yet, so the code is checked when it does.
+    this.discount.prefill(this.takeLinkCode());
     this.setView('loading');
     void this.load(this.generation);
   }
@@ -418,8 +532,11 @@ export class EventRegisterComponent {
         this.setView('unavailable');
         return;
       case 'form': {
+        this.discount.enabled.set(state.discountCodes === true);
+        this.discount.forget();
         this.applyForm(state.form);
         this.setView('form');
+        void this.checkDiscount();
         return;
       }
     }
@@ -503,12 +620,13 @@ export class EventRegisterComponent {
   }
 
   /** 200 confirmed ends here; anything else polls the status until confirmed, rejected or the schedule runs out. */
-  private async follow(initial: EventServiceRegistrationStatus): Promise<void> {
+  private async follow(initial: EventServiceRegistrationStatus, withCode: boolean): Promise<void> {
     let status = initial;
     const started = Date.now();
     // The poll belongs to the event it started on: it stops, silently, as soon as the page opens another.
     const generation = this.generation;
     const slug = this.slug();
+    this.applyingCode.set(false);
     this.setView(this.isFinal(status) ? 'confirmed' : 'confirming');
     while (!this.destroyed() && generation === this.generation) {
       // confirmed with next_action check_status means a cancellation is still pending, and the POST response can omit confirmation_number
@@ -529,6 +647,7 @@ export class EventRegisterComponent {
         return;
       }
       const elapsed = Date.now() - started;
+      this.applyingCode.set(withCode && elapsed >= EVENT_REGISTER_DISCOUNT_SETTLE_NOTICE_MS);
       if (elapsed >= EVENT_REGISTER_POLL_TOTAL_MS) {
         this.onPollTimeout(status);
         return;
@@ -652,7 +771,7 @@ export class EventRegisterComponent {
     setTimeout(() => this.cooldown.set(false), Math.min(Math.max(seconds, 1), 300) * 1000);
   }
 
-  private handleSubmitError(error: unknown): void {
+  private handleSubmitError(error: unknown, withCode: boolean): void {
     const http = error instanceof HttpErrorResponse ? error : null;
     const body = http?.error && typeof http.error === 'object' ? (http.error as Record<string, unknown>) : {};
     const code = typeof body['code'] === 'string' ? body['code'] : '';
@@ -675,6 +794,12 @@ export class EventRegisterComponent {
       );
       return;
     }
+    // With a code, both can be about the code, and a 400 can as well be about an answer: ask again and let the answer say.
+    if (withCode && (code === 'invalid_request' || code === 'registration_unavailable')) {
+      this.idempotencyKey = null;
+      void this.recheckDiscount(error, code);
+      return;
+    }
     this.errorMessage.set(this.messageFor(error));
     if (http?.status === 429) {
       this.startCooldown(this.retryAfterSeconds(http.headers.get('Retry-After')));
@@ -684,15 +809,28 @@ export class EventRegisterComponent {
     this.setView(terminal ? 'error' : 'form');
   }
 
-  private async reloadFormKeepingAnswers(): Promise<void> {
+  /** After a refused submit with a code. If the code still brings the ticket to zero, the refusal was about something else. */
+  private async recheckDiscount(error: unknown, code: string): Promise<void> {
+    this.errorMessage.set(null);
+    this.setView('form');
+    const generation = this.generation;
+    this.discount.forget();
+    await this.checkDiscount();
+    if (generation !== this.generation || (this.discount.enabled() && !this.coveringCode())) {
+      return; // the box says why
+    }
+    this.errorMessage.set(code === 'registration_unavailable' ? EVENT_REGISTER_DISCOUNT_UNAVAILABLE_MESSAGE : this.messageFor(error));
+  }
+
+  private async reloadFormKeepingAnswers(stillWanted: () => boolean = () => true): Promise<void> {
     const generation = this.generation;
     try {
       const state = await firstValueFrom(this.http.get<EventRegisterPageState>(`/api/events/${encodeURIComponent(this.slug())}/register/setup`));
-      if (generation === this.generation) {
+      if (generation === this.generation && stillWanted()) {
         this.applyState(state);
       }
     } catch (error) {
-      if (generation !== this.generation) {
+      if (generation !== this.generation || !stillWanted()) {
         return;
       }
       // Keep the filled form and the old revision: the person can submit again, which re-reads the form server-side.

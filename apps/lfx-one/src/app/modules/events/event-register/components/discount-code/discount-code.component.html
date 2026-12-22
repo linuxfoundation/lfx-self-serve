@@ -1,0 +1,80 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-3" data-testid="event-register-discount">
+  @if (discount.open()) {
+    <form class="flex flex-col gap-1" (submit)="$event.preventDefault(); applyRequested.emit()" novalidate>
+      <label class="text-sm text-gray-700" for="event-register-discount-code">Discount code</label>
+      <div class="flex gap-2">
+        <div class="min-w-0 flex-1">
+          <lfx-input-text
+            [form]="discount.form"
+            control="code"
+            inputId="event-register-discount-code"
+            autocomplete="off"
+            [maxlength]="maxLength"
+            [readonly]="submitting()"
+            dataTest="event-register-discount-input" />
+        </div>
+        <button
+          type="submit"
+          class="shrink-0 rounded border border-gray-300 px-4 py-2 text-sm font-medium text-gray-900 disabled:opacity-50"
+          [disabled]="submitting() || discount.cooldown()"
+          data-testid="event-register-discount-apply">
+          Apply
+        </button>
+      </div>
+    </form>
+  } @else {
+    <button type="button" class="w-fit text-sm text-blue-600 hover:underline" (click)="discount.open.set(true)" data-testid="event-register-discount-open">
+      Have a code?
+    </button>
+  }
+
+  @let state = view();
+  @switch (state.kind) {
+    @case ('checking') {
+      <p class="text-sm text-gray-600" role="status">Checking your code…</p>
+    }
+    @case ('free_ticket') {
+      <p class="text-sm text-gray-600" role="status" data-testid="event-register-discount-free-ticket">{{ state.text }}</p>
+    }
+    @case ('free_with_code') {
+      <p class="text-sm text-emerald-700" role="status" data-testid="event-register-discount-free">
+        <s class="text-gray-500">{{ state.before }}</s> → Free with code
+      </p>
+    }
+    @case ('pay_on_cvent') {
+      <div class="flex flex-col gap-3" data-testid="event-register-discount-cvent">
+        <p class="text-sm text-gray-700" role="status">This code leaves {{ state.due }} to pay. Finish on Cvent</p>
+        <div class="flex flex-wrap items-center gap-3">
+          <span class="break-all font-mono text-sm font-medium text-gray-900" data-testid="event-register-discount-code">{{ state.code }}</span>
+          <button type="button" class="text-sm text-blue-600 hover:underline" (click)="copy(state.code)" data-testid="event-register-discount-copy">
+            {{ copiedCode() === state.code ? 'Copied' : 'Copy code' }}
+          </button>
+          <span class="sr-only" role="status">{{ copiedCode() === state.code ? 'Code copied' : '' }}</span>
+        </div>
+        @if (state.url; as url) {
+          <a
+            [href]="url"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex w-fit rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white"
+            data-testid="event-register-discount-continue"
+            >Finish on Cvent</a
+          >
+        } @else {
+          <p class="text-sm text-red-700" role="alert">The payment page is not available right now. Please try again later.</p>
+        }
+      </div>
+    }
+    @case ('message') {
+      <p class="text-sm text-red-700" role="alert" data-testid="event-register-discount-message">{{ state.text }}</p>
+      @if (state.fallbackUrl; as url) {
+        <a [href]="url" target="_blank" rel="noopener noreferrer" class="text-sm text-blue-600 hover:underline" data-testid="event-register-discount-fallback"
+          >Register on the event site</a
+        >
+      }
+    }
+  }
+</div>
