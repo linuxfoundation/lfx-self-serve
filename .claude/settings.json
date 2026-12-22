@@ -5,7 +5,15 @@
     "sessionUrl": false
   },
   "permissions": {
-    "deny": ["Read(.env)", "Read(.env.local)", "Read(.env.development.local)", "Read(.env.test.local)", "Read(.env.production.local)"],
+    "deny": [
+      "Read(.env)",
+      "Read(.env.local)",
+      "Read(.env.dev)",
+      "Read(.env.development.local)",
+      "Read(.env.test.local)",
+      "Read(.env.production.local)",
+      "Read(.env.bak.*)"
+    ],
     "ask": ["Bash(gh pr merge *)"]
   },
   "hooks": {

@@ -22,7 +22,7 @@ paths:
 
 - **E2E tests use dual architecture** — both content-based (`*.spec.ts`) and structural (`*-robust.spec.ts`) tests
 - **Always add `data-testid` attributes** when creating new components for reliable test targeting
-- **Run the narrowest test that covers the change while you work, and the wider suite once at the end** — a single spec file first (commands in the `/verify` skill), then `yarn test:server` or `yarn test:app` for the half you touched. Don't rerun a suite that already passed on unchanged code
+- **Run the narrowest test that covers the change while you work, and the wider suite once at the end** — a single spec file first (commands in the `/verify` skill), then `yarn test:server` or `yarn test:app` for the half you touched. CI does not run Playwright, so also run the affected e2e specs for a user-visible or major change. Don't rerun a suite that already passed on unchanged code
 - **Confirm a new test can fail** — break the code it covers and see it go red (`docs/architecture/testing/unit-testing.md` § "Verifying a test actually binds")
 - **Use `data-testid` naming convention** — `[section]-[component]-[element]` for hierarchical structure
 - **Test responsive behavior** — validate mobile, tablet, and desktop viewports appropriately

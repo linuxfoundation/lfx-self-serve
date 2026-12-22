@@ -70,6 +70,6 @@ Discover SSR benefits, build optimizations, and performance strategies.
 
 ## 🔗 Quick Links
 
-- [Getting Started Guide](../../../AGENTS.md#quick-start)
+- [Getting Started Guide](../../../README.md#development)
 - [Component Development Checklist](./component-architecture.md#development-checklist)
 - [Styling Guidelines](./styling-system.md#styling-guidelines)

@@ -23,7 +23,7 @@ Run from the repo root. On a clean checkout, first run `yarn workspace @lfx-one/
 
 The app half compiles the Angular project first, even for one spec, and needs CI's heap size. Without `NODE_OPTIONS=--max-old-space-size=8192` it can fail with `The expression evaluated to a falsy value: (compilation)`, which is not a problem in your code. Allow a minute or two.
 
-Run the one-file form while you work and the whole half once at the end. CI runs everything, so don't repeat a suite that already passed on the same code.
+Run the one-file form while you work and the whole half once at the end. Don't repeat a suite that already passed on the same code. CI runs the unit suites but not Playwright, so run the affected e2e specs yourself for a user-visible or major change (section 3).
 
 For a bug fix, write the failing test first and watch it fail for the reported reason. For any new test, break the code it covers and confirm it goes red.
 

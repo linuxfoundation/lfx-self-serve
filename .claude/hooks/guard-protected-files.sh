@@ -25,15 +25,18 @@ fi
 FILE_PATH="${FILE_PATH#./}"
 
 # Also handle absolute paths by stripping the repo root. Resolve it from the file, not the
-# working directory, so an edit in another worktree of this repo is still recognised. The marker
-# check keeps same-named files in unrelated repos (AGENTS.md, package.json) from matching.
-REPO_ROOT=""
+# working directory, so an edit in another worktree of this repo is still recognised. Start at the
+# nearest existing directory, because a new file's folder may not exist yet. The marker check skips
+# same-named files in unrelated repos (AGENTS.md, package.json).
 if [[ "$FILE_PATH" == /* ]]; then
-  REPO_ROOT=$(git -C "$(dirname "$FILE_PATH")" rev-parse --show-toplevel 2>/dev/null || true)
-  [ -f "$REPO_ROOT/.claude/hooks/guard-protected-files.sh" ] || REPO_ROOT=""
-fi
-if [ -n "$REPO_ROOT" ] && [[ "$FILE_PATH" == "$REPO_ROOT"/* ]]; then
-  FILE_PATH="${FILE_PATH#$REPO_ROOT/}"
+  DIR=$(dirname "$FILE_PATH")
+  while [ ! -d "$DIR" ]; do DIR=$(dirname "$DIR"); done
+  REPO_ROOT=$(git -C "$DIR" rev-parse --show-toplevel 2>/dev/null || true)
+  if [ -z "$REPO_ROOT" ] || [ ! -f "$REPO_ROOT/.claude/hooks/guard-protected-files.sh" ]; then
+    exit 0
+  fi
+  # git resolves symlinks in the root, so take the repo-relative path from git as well.
+  FILE_PATH="$(git -C "$DIR" rev-parse --show-prefix)${FILE_PATH#"${DIR%/}"/}"
 fi
 
 # Helper: warn about a protected file (allows the edit to proceed)

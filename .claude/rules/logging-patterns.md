@@ -23,7 +23,7 @@ Full API, examples and Pino configuration: `docs/architecture/backend/logging-mo
 
 `startOperation` and `success` pick their own level: reads log at DEBUG, writes log one INFO line on success, infrastructure logs at INFO.
 
-- **INFO** in a service: significant business operations worth seeing in production (V1 to V2 transformations, enrichment, multi-step orchestration). Log it only when the work actually happens, not on every call.
+- **INFO** in a service: significant business operations worth seeing in production (V1 to V2 transformations, enrichment, multi-step orchestration). Log it only when the work actually happens, not on every call: an enrichment step logs its count only when it enriched something.
 - **DEBUG**: step-by-step tracing, lookups and simple fetches.
 - **WARN**: recoverable problems, such as returning `null` or an empty array after a failure. `apiErrorHandler` logs validation errors at WARN.
   - Exception: if a caller can trigger a service fallback with invalid input (e.g. a malformed query param), log at DEBUG, so external input can't flood WARN (#1938). This does not apply to `ServiceValidationError`.

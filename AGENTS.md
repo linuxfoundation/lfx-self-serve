@@ -60,8 +60,6 @@ Path-scoped rules in `.claude/rules/` load when you open a matching file. If you
 - Guard browser-only APIs with `isPlatformBrowser`.
 - Never nest ternaries. Stack vertically with `flex + flex-col + gap-*`, not `space-y-*`.
 - When you fully replace a component, delete the old file and create the new one. Otherwise edit in place.
-- **User-facing copy says "company", never "organization" or "Org Lens"**, foundations, universities and LF itself included. Glossary: `.claude/rules/copy-terminology.md`.
-- When a feature affects personas differently, say so explicitly.
 
 ### Server and auth
 

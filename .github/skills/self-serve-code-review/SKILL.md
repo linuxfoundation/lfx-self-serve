@@ -35,9 +35,9 @@ documented source in any standards finding. Read the parts relevant to the diff
 before judging, every run, because the standards belong to the repo and move with
 it. They live in:
 
-- **`AGENTS.md`** — the source-of-truth order, the domain language (PCC, ED,
-  Admin Mode, personas, L2), commit/PR conventions, and the global "what NOT to
-  do" list.
+- **`AGENTS.md`** — the domain language (PCC, ED, Admin Mode, personas, L2),
+  the code, server and auth conventions, commit/PR conventions, and the review
+  protocol.
 - **`.claude/rules/`** — `component-organization.md` (Angular signal structure,
   `model()` vs `WritableSignal`, the DELETE→CREATE rule for full component
   replacements), `logging-patterns.md` (the Pino `LoggerService`, operation

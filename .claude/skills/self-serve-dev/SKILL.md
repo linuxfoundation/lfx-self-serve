@@ -18,7 +18,7 @@ You are helping a contributor build within the LFX One codebase. This skill hand
 
 **Important:** You are integrating features within existing architecture — not making architectural decisions. If the work requires changes to routing, auth, middleware, or infrastructure, flag it for a code owner.
 
-Scale the steps to the task. A bug fix or small change with a clear request needs Steps 1, 7 and 8 plus whatever reading the change calls for; the full sequence is for new features.
+Scale the steps to the task. A bug fix or small change with a clear request needs Step 1, "Modifying Existing Features" in Step 2, and Steps 7 to 9, plus whatever reading the change calls for; the full sequence is for new features.
 
 Run `yarn check-types` after multi-file changes. Stop and ask if the request conflicts with `AGENTS.md` or `.claude/rules/`.
 
