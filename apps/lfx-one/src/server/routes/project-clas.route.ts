@@ -6,8 +6,10 @@ import { Router } from 'express';
 import { ProjectClasController } from '../controllers/project-clas.controller';
 import {
   blockProjectClaWritesDuringImpersonation,
+  requireIclaInvalidationReason,
   requireProjectClaFlag,
   requireProjectClaGroup,
+  requireProjectClaLfStaff,
   requireProjectClaScope,
 } from '../middleware/require-project-cla-scope.middleware';
 
@@ -43,6 +45,19 @@ router.put('/cla-groups/:claGroupId/gitlab/repositories', requireProjectClaGroup
 router.get('/cla-groups/:claGroupId/gerrit/instances', requireProjectClaGroup, (req, res, next) => projectClasController.listGerritInstances(req, res, next));
 router.delete('/cla-groups/:claGroupId/gerrit/instances/:gerritId', requireProjectClaGroup, (req, res, next) =>
   projectClasController.unlinkGerritInstance(req, res, next)
+);
+router.get('/cla-groups/:claGroupId/icla/signatures', requireProjectClaGroup, (req, res, next) => projectClasController.listIclaSignatures(req, res, next));
+router.get('/cla-groups/:claGroupId/icla/signatures/:signatureId/document', requireProjectClaLfStaff, requireProjectClaGroup, (req, res, next) =>
+  projectClasController.getIclaSignedDocument(req, res, next)
+);
+router.put('/cla-groups/:claGroupId/icla/users/:userId/invalidate', requireIclaInvalidationReason, requireProjectClaGroup, (req, res, next) =>
+  projectClasController.invalidateIcla(req, res, next)
+);
+router.get('/cla-groups/:claGroupId/icla/pdfs', requireProjectClaLfStaff, requireProjectClaGroup, (req, res, next) =>
+  projectClasController.getIclaSignedPdfs(req, res, next)
+);
+router.get('/cla-groups/:claGroupId/icla/csv', requireProjectClaLfStaff, requireProjectClaGroup, (req, res, next) =>
+  projectClasController.getIclaSignaturesCsv(req, res, next)
 );
 
 export default router;
