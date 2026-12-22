@@ -1121,6 +1121,61 @@ describe('EventRegisterComponent', () => {
       expect(element('event-register-submit')).not.toBeNull();
     });
 
+    it('asks for the reload again when the first one was discarded', async () => {
+      const page = await openPaid({ code: 'x' }, [paid('a'), paid('b')]);
+      await answer({ valid: false, reason: 'not_needed', route: 'native', price_before: usd(0), price_after: usd(0) });
+      const discarded = http.expectOne(SETUP);
+      page.ticketGroup.controls['ticket'].setValue('rt:b');
+      await settle();
+      await answer(owes);
+      discarded.flush({ kind: 'form', form: baseForm(), discountCodes: true });
+      await settle();
+      page.ticketGroup.controls['ticket'].setValue('rt:a');
+      await settle();
+      http.expectOne(SETUP).flush({ kind: 'form', form: baseForm(), discountCodes: true });
+      await settle();
+      expect(element('event-register-submit')).not.toBeNull();
+    });
+
+    it('reloads for the ticket picked while an earlier reload was in flight', async () => {
+      const page = await openPaid({ code: 'x' }, [paid('a'), paid('b')]);
+      const changed = { valid: false, reason: 'not_needed', route: 'native', price_before: usd(0), price_after: usd(0) } as const;
+      await answer(changed);
+      const discarded = http.expectOne(SETUP);
+      page.ticketGroup.controls['ticket'].setValue('rt:b');
+      await settle();
+      await answer(changed);
+      discarded.flush({ kind: 'form', form: baseForm(), discountCodes: true });
+      await settle();
+      // The ticket now selected gets its reload, from its cached answer.
+      http.expectOne(SETUP).flush({ kind: 'form', form: baseForm(), discountCodes: true });
+      await settle();
+      expect(element('event-register-submit')).not.toBeNull();
+    });
+
+    it("keeps a later code's reload in place when an earlier code's reload fails", async () => {
+      const query: Record<string, string> = { code: 'x' };
+      await openPaid(query);
+      const changed = { valid: false, reason: 'not_needed', route: 'native', price_before: usd(0), price_after: usd(0) } as const;
+      await answer(changed);
+      const earlier = http.expectOne(SETUP);
+      query['code'] = 'late'; // the router updates the snapshot before it publishes
+      query$.next({ get: () => 'late' });
+      await settle();
+      const second = http.expectOne(CHECK);
+      expect(second.request.body.discountCode).toBe('LATE');
+      second.flush(changed);
+      await settle();
+      const later = http.expectOne(SETUP);
+      earlier.flush({}, { status: 503, statusText: 'Service Unavailable' });
+      await settle();
+      later.flush({ kind: 'form', form: baseForm({ tickets: [paid('a')] }), discountCodes: true });
+      await settle();
+      await answer(changed);
+      // The later code already had its one reload.
+      http.expectNone(SETUP);
+    });
+
     it('says a free ticket needs no code, without checking', async () => {
       const native = { ...paid('f', 0), registration: 'native' as const };
       await openPaid({ code: 'x' }, [native, paid('a')] as never);
