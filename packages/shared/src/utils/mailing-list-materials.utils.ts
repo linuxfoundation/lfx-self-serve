@@ -1,7 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { GroupsIOMessageQueryResult, MailingListMaterialsWindow } from '../interfaces/my-document.interface';
+import { MAILING_LIST_ARTIFACT_IMPORT_END, MAILING_LIST_ARTIFACT_IMPORT_START } from '../constants/mailing-list-materials.constants';
+import type {
+  GroupsIOArtifactQueryResult,
+  GroupsIOMessageQueryResult,
+  MailingListArtifactMatch,
+  MailingListMaterialsWindow,
+} from '../interfaces/my-document.interface';
 
 /** How far before an occurrence the window reaches when the series has no earlier occurrence on record (60 days). */
 export const MAILING_LIST_MATERIALS_LOOKBACK_MS = 60 * 24 * 60 * 60 * 1000;
@@ -38,6 +44,45 @@ export function isInMailingListMaterialsWindow(arrivalIso: string | undefined, w
   }
   const ms = Date.parse(arrivalIso);
   return !Number.isNaN(ms) && ms > window.from && ms <= window.to;
+}
+
+/**
+ * The email that puts an artifact in a window, or null when none does.
+ *
+ * An artifact records the first time it was emailed (`created_at`) and the latest (`last_posted_at`), and counts for a
+ * window holding either, so something sent again shows with the meeting it was first sent for and the one it was most
+ * recently sent for. When the window holds both, the latest is the one reported. Sends in between are not recorded on
+ * the artifact.
+ *
+ * An imported artifact's `created_at` is when it was imported, not when it was sent, so only `last_posted_at` counts,
+ * and without one its date is unknown. It is recognized by a `created_at` in the first import, or later than the latest
+ * send.
+ */
+export function matchMailingListArtifact(
+  artifact: Pick<GroupsIOArtifactQueryResult, 'created_at' | 'last_posted_at'>,
+  window: MailingListMaterialsWindow
+): MailingListArtifactMatch | null {
+  const { created_at: createdAt, last_posted_at: lastPosted } = artifact;
+  if (lastPosted && isInMailingListMaterialsWindow(lastPosted, window)) {
+    return { received_at: lastPosted, latest_send: true };
+  }
+  const created = Date.parse(createdAt);
+  const imported =
+    (created >= Date.parse(MAILING_LIST_ARTIFACT_IMPORT_START) && created < Date.parse(MAILING_LIST_ARTIFACT_IMPORT_END)) ||
+    (!!lastPosted && created > Date.parse(lastPosted));
+  return !imported && isInMailingListMaterialsWindow(createdAt, window) ? { received_at: createdAt, latest_send: false } : null;
+}
+
+/**
+ * At most `limit` of the entries: files before links, so links repeated in signatures cannot crowd out documents, and
+ * within each the most recent first. The result is in the order received.
+ */
+export function capMailingListMaterials<T extends { type?: string; received_at: string }>(entries: readonly T[], limit: number): T[] {
+  const rank = (entry: T): number => (entry.type === 'link' ? 1 : 0);
+  return [...entries]
+    .sort((a, b) => rank(a) - rank(b) || Date.parse(b.received_at) - Date.parse(a.received_at))
+    .slice(0, limit)
+    .sort((a, b) => Date.parse(a.received_at) - Date.parse(b.received_at));
 }
 
 /**

@@ -1814,7 +1814,8 @@ export class MeetingController {
 
       logger.success(req, 'get_meeting_mailing_list_materials', startTime, {
         meeting_id: uid,
-        material_count: materials.length,
+        material_count: materials.materials.length,
+        omitted_count: materials.omitted_count,
       });
 
       res.status(200).json(materials);

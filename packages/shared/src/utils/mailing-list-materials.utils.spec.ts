@@ -5,9 +5,11 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildGroupsIoMessageUrl,
+  capMailingListMaterials,
   getMailingListMaterialsWindow,
   isInMailingListMaterialsWindow,
   MAILING_LIST_MATERIALS_LOOKBACK_MS,
+  matchMailingListArtifact,
   toHttpUrl,
 } from './mailing-list-materials.utils';
 
@@ -91,5 +93,57 @@ describe('toHttpUrl', () => {
     expect(toHttpUrl('')).toBeUndefined();
     expect(toHttpUrl(undefined)).toBeUndefined();
     expect(toHttpUrl(null)).toBeUndefined();
+  });
+});
+
+describe('matchMailingListArtifact', () => {
+  const window = { from: at('2026-11-18T17:00:00Z'), to: at('2026-12-16T17:00:00Z') };
+  const before = '2026-10-01T09:00:00Z';
+  const inside = '2026-12-01T09:00:00Z';
+  const after = '2027-01-05T09:00:00Z';
+
+  it('matches the first send, also when it was sent again later', () => {
+    expect(matchMailingListArtifact({ created_at: inside, last_posted_at: after }, window)).toEqual({ received_at: inside, latest_send: false });
+  });
+
+  it('matches the latest send of something first sent earlier', () => {
+    expect(matchMailingListArtifact({ created_at: before, last_posted_at: inside }, window)).toEqual({ received_at: inside, latest_send: true });
+  });
+
+  it('reports the latest send when the window holds both', () => {
+    const resent = '2026-12-10T09:00:00Z';
+    expect(matchMailingListArtifact({ created_at: inside, last_posted_at: resent }, window)).toEqual({ received_at: resent, latest_send: true });
+  });
+
+  it('ignores a created time later than the latest send, which is when the artifact was imported', () => {
+    expect(matchMailingListArtifact({ created_at: inside, last_posted_at: before }, window)).toBeNull();
+  });
+
+  it('matches neither when both sends are outside', () => {
+    expect(matchMailingListArtifact({ created_at: before, last_posted_at: after }, window)).toBeNull();
+  });
+
+  it('ignores the created time of an imported artifact', () => {
+    const april = { from: at('2026-04-01T00:00:00Z'), to: at('2026-04-30T00:00:00Z') };
+    const imported = '2026-04-20T12:00:00Z';
+
+    expect(matchMailingListArtifact({ created_at: imported, last_posted_at: '2019-03-01T00:00:00Z' }, april)).toBeNull();
+    expect(matchMailingListArtifact({ created_at: imported }, april)).toBeNull();
+    expect(matchMailingListArtifact({ created_at: imported, last_posted_at: '2026-04-02T00:00:00Z' }, april)).toEqual({
+      received_at: '2026-04-02T00:00:00Z',
+      latest_send: true,
+    });
+  });
+});
+
+describe('capMailingListMaterials', () => {
+  const entry = (type: string, day: number) => ({ type, received_at: `2026-12-${String(day).padStart(2, '0')}T00:00:00Z` });
+
+  it('keeps files ahead of newer links, the most recent first, and returns them in the order received', () => {
+    const entries = [entry('link', 20), entry('file', 1), entry('file', 3), entry('file', 2), entry('link', 4)];
+
+    expect(capMailingListMaterials(entries, 3)).toEqual([entry('file', 1), entry('file', 2), entry('file', 3)]);
+    expect(capMailingListMaterials(entries, 4)).toEqual([entry('file', 1), entry('file', 2), entry('file', 3), entry('link', 20)]);
+    expect(capMailingListMaterials(entries, 2)).toEqual([entry('file', 2), entry('file', 3)]);
   });
 });

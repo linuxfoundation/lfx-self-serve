@@ -37,7 +37,7 @@ import {
   ITXCreatePastMeetingParticipantRequest,
   ITXPastMeetingParticipantResult,
   ITXUpdatePastMeetingParticipantRequest,
-  MailingListMeetingMaterial,
+  MailingListMeetingMaterials,
   Meeting,
   MeetingAttachment,
   MeetingAttachmentChangeInput,
@@ -970,22 +970,22 @@ export class MeetingService {
    * Files emailed to a governing board's mailing lists that belong to one occurrence of a meeting. Read-only. Any failure
    * is an empty list: the section is supplementary, so a broken lookup must not disturb the meeting's own materials.
    */
-  public getMeetingMailingListMaterials(meetingId: string, occurrenceId?: string): Observable<MailingListMeetingMaterial[]> {
+  public getMeetingMailingListMaterials(meetingId: string, occurrenceId?: string): Observable<MailingListMeetingMaterials> {
     return this.http
-      .get<MailingListMeetingMaterial[]>(`/api/meetings/${encodeURIComponent(meetingId)}/mailing-list-materials`, {
+      .get<MailingListMeetingMaterials>(`/api/meetings/${encodeURIComponent(meetingId)}/mailing-list-materials`, {
         params: occurrenceId ? { occurrence_id: occurrenceId } : {},
       })
       .pipe(
         take(1),
-        catchError(() => of([] as MailingListMeetingMaterial[]))
+        catchError(() => of({ materials: [], omitted_count: 0 } as MailingListMeetingMaterials))
       );
   }
 
   /** Files emailed to a governing board's mailing lists that belong to a past meeting. Read-only; any failure is an empty list. */
-  public getPastMeetingMailingListMaterials(pastMeetingUid: string): Observable<MailingListMeetingMaterial[]> {
-    return this.http.get<MailingListMeetingMaterial[]>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/mailing-list-materials`).pipe(
+  public getPastMeetingMailingListMaterials(pastMeetingUid: string): Observable<MailingListMeetingMaterials> {
+    return this.http.get<MailingListMeetingMaterials>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/mailing-list-materials`).pipe(
       take(1),
-      catchError(() => of([] as MailingListMeetingMaterial[]))
+      catchError(() => of({ materials: [], omitted_count: 0 } as MailingListMeetingMaterials))
     );
   }
 

@@ -84,8 +84,8 @@ describe('MeetingDetailsAgendaComponent', () => {
     tab = signal('agenda');
     getMeetingAttachments = vi.fn(() => of([FILE, LINK]));
     getPastMeetingAttachments = vi.fn(() => of([] as PastMeetingAttachment[]));
-    getMeetingMailingListMaterials = vi.fn(() => of([]));
-    getPastMeetingMailingListMaterials = vi.fn(() => of([]));
+    getMeetingMailingListMaterials = vi.fn(() => of({ materials: [], omitted_count: 0 }));
+    getPastMeetingMailingListMaterials = vi.fn(() => of({ materials: [], omitted_count: 0 }));
     getMeetingAttachmentDownloadUrl = vi.fn(() => of({ download_url: 'https://files.example/deck' }));
     getPastMeetingAttachmentDownloadUrl = vi.fn(() => of({ download_url: 'https://files.example/past' }));
     edit = vi.fn();
@@ -235,7 +235,10 @@ describe('MeetingDetailsAgendaComponent', () => {
 
   it('does not say there are no materials when the only files are the ones emailed to the mailing list', async () => {
     getMeetingMailingListMaterials.mockReturnValue(
-      of([{ artifact_id: 'a1', name: 'board-deck.pdf', type: 'file', url: 'https://lists.example/dl/a1', received_at: '2026-12-11T09:00:00Z' }])
+      of({
+        materials: [{ artifact_id: 'a1', name: 'board-deck.pdf', type: 'file', url: 'https://lists.example/dl/a1', received_at: '2026-12-11T09:00:00Z' }],
+        omitted_count: 0,
+      })
     );
     occurrence.set(OCCURRENCE);
     await render();
@@ -246,7 +249,10 @@ describe('MeetingDetailsAgendaComponent', () => {
 
   it('keeps Edit Materials for organizers when the only materials are the mailed files', async () => {
     getMeetingMailingListMaterials.mockReturnValue(
-      of([{ artifact_id: 'a1', name: 'board-deck.pdf', type: 'file', url: 'https://lists.example/dl/a1', received_at: '2026-12-11T09:00:00Z' }])
+      of({
+        materials: [{ artifact_id: 'a1', name: 'board-deck.pdf', type: 'file', url: 'https://lists.example/dl/a1', received_at: '2026-12-11T09:00:00Z' }],
+        omitted_count: 0,
+      })
     );
     organizer.set(true);
     occurrence.set(OCCURRENCE);

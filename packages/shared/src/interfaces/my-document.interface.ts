@@ -102,9 +102,23 @@ export interface MailingListMeetingMaterial {
   media_type?: string;
   /** Title of the mailing list it was sent to. */
   mailing_list_name?: string;
-  /** When LFX received it (RFC3339), the time the window rule used. */
+  /** When it was emailed (RFC3339), the time the window rule used. */
   received_at: string;
   email?: MailingListMaterialEmail;
+}
+
+/** The materials of one meeting occurrence, and how many more were left out by the display limit. */
+export interface MailingListMeetingMaterials {
+  materials: MailingListMeetingMaterial[];
+  omitted_count: number;
+}
+
+/** Which of an artifact's emails put it in a meeting's window. */
+export interface MailingListArtifactMatch {
+  /** When that email was received (RFC3339). */
+  received_at: string;
+  /** Whether it is the latest send of the artifact rather than its first. */
+  latest_send: boolean;
 }
 
 /** Raw shape returned by query service for `v1_meeting_registrant` resource type */
