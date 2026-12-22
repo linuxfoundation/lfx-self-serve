@@ -119,6 +119,7 @@ export class ProjectIclaSignaturesComponent {
     const projectUid = this.projectUid();
     const claGroupId = this.claGroupId();
     const dialogRef = this.dialogService.open(ProjectIclaInvalidateDialogComponent, {
+      // No PrimeNG header — the dialog body renders its own heading and Cancel.
       showHeader: false,
       modal: true,
       dismissableMask: true,

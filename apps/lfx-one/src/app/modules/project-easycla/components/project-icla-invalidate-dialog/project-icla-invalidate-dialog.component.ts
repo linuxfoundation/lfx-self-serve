@@ -13,10 +13,8 @@ import { TextareaComponent } from '@components/textarea/textarea.component';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
 
 /**
- * Confirmation and reason for invalidating one contributor's ICLA (#6713).
- *
- * Closes with a `ProjectIclaInvalidateDialogResult` on confirm and `null` on cancel or dismiss. The
- * list owns the request, so a dismissed dialog cannot leave a write half-done.
+ * Closes with the reason on confirm and `null` on cancel or dismiss. The list owns the request,
+ * so a dismissed dialog cannot leave a write half-done.
  */
 @Component({
   selector: 'lfx-project-icla-invalidate-dialog',
