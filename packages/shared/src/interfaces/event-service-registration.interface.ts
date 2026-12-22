@@ -65,6 +65,28 @@ export interface EventServiceRegisterRequest {
   answers: EventServiceAnswer[];
   contact?: EventServiceContactDetails;
   attribution?: Record<string, string>;
+  /** A discount code the person entered. Only a code that brings a paid ticket to zero is registered for here. Never logged. */
+  discount_code?: string;
+}
+
+/** `POST /events/{event_uid}/registration-discount-check` body. The code travels in the body, never the URL. */
+export interface EventServiceDiscountCheckRequest {
+  registration_type_id: string;
+  admission_item_id: string;
+  discount_code: string;
+}
+
+export type EventServiceDiscountReason = 'unknown_code' | 'inactive' | 'not_applicable' | 'auto_applied' | 'not_needed' | 'price_unknown';
+
+/** Whether a code applies to a ticket and what it costs before and after. `route` says where the person registers. */
+export interface EventServiceDiscountCheckResult {
+  valid: boolean;
+  reason?: EventServiceDiscountReason;
+  price_before: EventServiceFormTicket['fee'];
+  price_after: EventServiceFormTicket['fee'];
+  route: 'native' | 'cvent';
+  fallback_url?: string;
+  fallback_code?: string;
 }
 
 export type EventServiceRegistrationState =
@@ -95,7 +117,7 @@ export type EventRegisterPageView = 'loading' | 'form' | 'submitting' | 'confirm
 
 /** What the BFF tells the register page about an event: one of these, never a Cvent shape. */
 export type EventRegisterPageState =
-  | { kind: 'form'; form: EventServiceRegistrationForm }
+  | { kind: 'form'; form: EventServiceRegistrationForm; discountCodes?: boolean }
   | { kind: 'registered'; ticketName?: string; eventName: string; confirmationNumber: string; registrationUid?: string; canCancel?: boolean }
   | { kind: 'unavailable'; fallbackUrl?: string };
 
@@ -107,7 +129,24 @@ export interface EventRegisterSubmitRequest {
   answers: EventServiceAnswer[];
   contact?: EventServiceContactDetails;
   attribution?: Record<string, string>;
+  /** Forwarded only for a person with the discount codes flag. */
+  discountCode?: string;
 }
+
+/** The page's discount check body. */
+export interface EventRegisterDiscountCheckRequest {
+  registrationTypeId: string;
+  admissionItemId: string;
+  discountCode: string;
+}
+
+/** What the discount code box currently says about the selected ticket. */
+export type EventRegisterDiscountView =
+  | { kind: 'none' }
+  | { kind: 'checking' }
+  | { kind: 'free_with_code'; before: string }
+  | { kind: 'pay_on_cvent'; due: string; url: string | null; code: string }
+  | { kind: 'message'; text: string; fallbackUrl: string | null };
 
 /** One "Your details" field on the register page. */
 export interface EventRegisterContactField {

@@ -3,8 +3,11 @@
 
 import { EVENT_SERVICE_REGISTRATION_OPERATION, EVENT_SERVICE_REGISTRATION_SERVICE } from '@lfx-one/shared/constants';
 import {
+  EventRegisterDiscountCheckRequest,
   EventRegisterPageState,
   EventRegisterSubmitRequest,
+  EventServiceDiscountCheckRequest,
+  EventServiceDiscountCheckResult,
   EventServiceRegisterRequest,
   EventServiceRegistrationForm,
   EventServiceRegistrationResponse,
@@ -102,10 +105,22 @@ export class EventServiceRegistrationService {
       answers: input.answers,
       ...(input.contact ? { contact: input.contact } : {}),
       ...(input.attribution ? { attribution: input.attribution } : {}),
+      ...(input.discountCode ? { discount_code: input.discountCode } : {}),
     };
     return this.call<EventServiceRegistrationStatus>(req, `/events/${encodeURIComponent(eventUid)}/registrations`, 'POST', body, {
       'Idempotency-Key': idempotencyKey,
     });
+  }
+
+  /** Whether a code applies to a ticket, and its price. Writes nothing; the service rate limits it per person. */
+  public async checkDiscount(req: Request, slug: string, input: EventRegisterDiscountCheckRequest): Promise<EventServiceDiscountCheckResult> {
+    const eventUid = await this.eventUid(req, slug);
+    const body: EventServiceDiscountCheckRequest = {
+      registration_type_id: input.registrationTypeId,
+      admission_item_id: input.admissionItemId,
+      discount_code: input.discountCode,
+    };
+    return this.call<EventServiceDiscountCheckResult>(req, `/events/${encodeURIComponent(eventUid)}/registration-discount-check`, 'POST', body);
   }
 
   public async getStatus(req: Request, registrationUid: string): Promise<EventServiceRegistrationStatus> {

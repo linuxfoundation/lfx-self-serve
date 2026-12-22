@@ -242,4 +242,23 @@ describe('EventServiceRegistrationService', () => {
     const { service } = make({}, { notServed: undefined }, { eventUrl: null, registrationUrl: 'https://warehouse.example/reg' });
     expect(await service.getPageState(req, 's')).toEqual({ kind: 'unavailable', fallbackUrl: 'https://warehouse.example/reg' });
   });
+
+  it('checks a discount with the code in the body, never the path', async () => {
+    const result = { valid: true, route: 'native' };
+    const { service, proxyRequest } = make({ '/events/uid-1/registration-discount-check': result });
+    expect(await service.checkDiscount(req, 'summit', { registrationTypeId: 't', admissionItemId: 'a', discountCode: 'SECRET' })).toBe(result);
+    const [, , path, method, , body] = proxyRequest.mock.calls[0] as unknown[];
+    expect([path, method]).toEqual(['/events/uid-1/registration-discount-check', 'POST']);
+    expect(body).toEqual({ registration_type_id: 't', admission_item_id: 'a', discount_code: 'SECRET' });
+  });
+
+  it('sends discount_code on create only when there is one', async () => {
+    const { service, proxyRequest } = make({ '/events/uid-1/registrations': { registration_uid: 'r' } });
+    const input = { registrationTypeId: 't', admissionItemId: 'a', formRevision: 'r', answers: [] };
+    await service.register(req, 'summit', 'key', input);
+    await service.register(req, 'summit', 'key', { ...input, discountCode: 'SECRET' });
+    const bodies = proxyRequest.mock.calls.map((c) => (c as unknown[])[5]);
+    expect(bodies[0]).not.toHaveProperty('discount_code');
+    expect(bodies[1]).toMatchObject({ discount_code: 'SECRET' });
+  });
 });

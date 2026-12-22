@@ -4,7 +4,14 @@
 import { describe, expect, it } from 'vitest';
 
 import { CREDENTIAL_REDACTION_MAX_URL_DEPTH, MEETING_PASSWORD_QUERY_PARAMS } from '../constants/credential-redaction.constants';
-import { redactInviteToken, redactLoggedUrl, redactMeetingPassword, redactMeetingPasswordInText, redactWalletPassToken } from './credential-redaction.utils';
+import {
+  redactDiscountCode,
+  redactInviteToken,
+  redactLoggedUrl,
+  redactMeetingPassword,
+  redactMeetingPasswordInText,
+  redactWalletPassToken,
+} from './credential-redaction.utils';
 
 /** `inner` carried as a percent-encoded `returnTo` `levels` times, as nested redirects carry a URL. */
 function nested(inner: string, levels: number): string {
@@ -378,5 +385,16 @@ describe('redactLoggedUrl', () => {
     expect(redactLoggedUrl('/invite?token=SUPER_SECRET', 'http://localhost')).toBe('/invite?token=redacted');
     expect(redactLoggedUrl('/meetings/m-1?password=SUPER_SECRET&tab=a', 'http://localhost')).toBe('/meetings/m-1?password=redacted&tab=a');
     expect(redactLoggedUrl('/meetings/m-1?tab=a', 'http://localhost')).toBe('/meetings/m-1?tab=a');
+  });
+});
+
+describe('redactDiscountCode', () => {
+  it('redacts the code on the register page only, returnTo included', () => {
+    expect(redactDiscountCode('/events/test-summit/register?code=SECRET&utm_source=x', 'http://localhost')).toBe(
+      '/events/test-summit/register?code=redacted&utm_source=x'
+    );
+    expect(redactDiscountCode('/events/test-summit/register/?CODE=SECRET', 'http://localhost')).not.toContain('SECRET');
+    expect(redactLoggedUrl(nested('/events/test-summit/register?code=SECRET', 2), 'http://localhost')).not.toContain('SECRET');
+    expect(redactDiscountCode('/callback?code=keep&state=s', 'http://localhost')).toBe('/callback?code=keep&state=s');
   });
 });

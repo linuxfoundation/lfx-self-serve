@@ -4,7 +4,8 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { FormGroup } from '@angular/forms';
-import { TestBed } from '@angular/core/testing';
+import { Location } from '@angular/common';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
 import { EventServiceFormQuestion, EventServiceRegistrationForm } from '@lfx-one/shared/interfaces';
@@ -83,6 +84,8 @@ describe('EventRegisterComponent', () => {
   let slug$: BehaviorSubject<{ get: (key: string) => string | null }>;
   const params = (slug: string) => ({ get: (key: string) => (key === 'slug' ? slug : null) });
 
+  let fixture: ComponentFixture<EventRegisterComponent>;
+
   function create(query: Record<string, string> = {}): Page {
     slug$ = new BehaviorSubject(params('summit'));
     TestBed.configureTestingModule({
@@ -105,7 +108,8 @@ describe('EventRegisterComponent', () => {
       ],
     });
     http = TestBed.inject(HttpTestingController);
-    return TestBed.createComponent(EventRegisterComponent).componentInstance as unknown as Page;
+    fixture = TestBed.createComponent(EventRegisterComponent);
+    return fixture.componentInstance as unknown as Page;
   }
 
   async function open(form: EventServiceRegistrationForm): Promise<Page> {
@@ -887,6 +891,189 @@ describe('EventRegisterComponent', () => {
         await page.cancelRegistration();
         http.expectNone(CANCEL);
       }
+    });
+  });
+
+  describe('discount codes (#6555)', () => {
+    const CHECK = '/api/events/summit/register/discount-check';
+    const paid = (id: string, amount = 1000) => ({
+      registration_type_id: 'rt',
+      admission_item_id: id,
+      name: `Pass ${id}`,
+      fee: { amount_minor: amount, currency: 'USD' },
+      registration: 'cvent' as const,
+      registration_url: 'https://cvent.example/register',
+    });
+    const usd = (cents: number) => ({ amount_minor: cents, currency: 'USD' });
+    const free = { valid: true, route: 'native' as const, price_before: usd(1000), price_after: usd(0) };
+    const owes = {
+      valid: true,
+      route: 'cvent' as const,
+      price_before: usd(1000),
+      price_after: usd(500),
+      fallback_url: 'https://cvent.example/code',
+      fallback_code: 'HALF',
+    };
+
+    const element = (testId: string): HTMLElement | null => {
+      fixture.detectChanges();
+      return (fixture.nativeElement as HTMLElement).querySelector(`[data-testid="${testId}"]`);
+    };
+    const text = (testId: string): string => element(testId)?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+
+    async function openPaid(query: Record<string, string> = {}, tickets = [paid('a')], discountCodes = true): Promise<Page> {
+      const page = create(query);
+      http.expectOne(SETUP).flush({ kind: 'form', form: baseForm({ tickets }), discountCodes });
+      await settle();
+      return page;
+    }
+
+    async function typeCode(code: string): Promise<void> {
+      element('event-register-discount-open')?.click();
+      fixture.detectChanges();
+      const input = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>('#event-register-discount-code') as HTMLInputElement;
+      input.value = code;
+      input.dispatchEvent(new Event('input'));
+      element('event-register-discount-apply')?.click();
+      await settle();
+    }
+
+    async function answer(body: object, options?: { status: number; statusText: string; headers?: Record<string, string> }): Promise<void> {
+      http.expectOne(CHECK).flush(body, options);
+      await settle();
+    }
+
+    it('shows no box without the flag, and never checks a code from the link', async () => {
+      await openPaid({ code: 'lfxtest100' }, [paid('a')], false);
+      expect(element('event-register-discount')).toBeNull();
+      expect(element('event-register-paid-continue')).not.toBeNull();
+      http.expectNone(CHECK);
+    });
+
+    it('opens the input from "Have a code?", and a $0 code turns the paid ticket into the form with the price struck through', async () => {
+      const page = await openPaid();
+      expect(element('event-register-discount-input')).toBeNull();
+      expect(element('event-register-submit')).toBeNull();
+
+      await typeCode(' lfxtest100 ');
+      const request = http.expectOne(CHECK);
+      expect(request.request.body).toEqual({ registrationTypeId: 'rt', admissionItemId: 'a', discountCode: 'LFXTEST100' });
+      request.flush(free);
+      await settle();
+
+      expect(text('event-register-discount-free')).toBe('$10.00 → Free with code');
+      expect(element('event-register-paid')).toBeNull();
+      const submit = page.submit();
+      await settle();
+      const post = http.expectOne(SUBMIT);
+      expect(post.request.body.discountCode).toBe('LFXTEST100');
+      post.flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' });
+      await submit;
+      expect(page.view()).toBe('confirmed');
+    });
+
+    it('applies ?code= on load and takes it out of the address bar', async () => {
+      const replace = vi.spyOn(Location.prototype, 'replaceState');
+      vi.spyOn(Location.prototype, 'path').mockReturnValue('/events/summit/register?code=lfxtest100&utm_source=x');
+      await openPaid({ code: 'lfxtest100' });
+      expect(replace).toHaveBeenCalledWith('/events/summit/register', 'utm_source=x');
+      const request = http.expectOne(CHECK);
+      expect(request.request.body.discountCode).toBe('LFXTEST100');
+      request.flush(free);
+      vi.restoreAllMocks();
+    });
+
+    it('sends a code that leaves money owed to Cvent with the code to copy, and submits nothing', async () => {
+      const page = await openPaid({ code: 'half' });
+      await answer(owes);
+
+      expect(text('event-register-discount-cvent')).toContain('This code leaves $5.00 to pay. Finish on Cvent');
+      expect(text('event-register-discount-code')).toBe('HALF');
+      expect(element('event-register-discount-continue')?.getAttribute('href')).toContain('https://cvent.example/code?utm_source=');
+      expect(element('event-register-discount-copy')).not.toBeNull();
+      expect(element('event-register-paid')).toBeNull();
+      await page.submit();
+      http.expectNone(SUBMIT);
+    });
+
+    it('says an invalid code is not valid and keeps the paid handoff', async () => {
+      await openPaid({ code: 'nope' });
+      await answer({ valid: false, reason: 'unknown_code', route: 'cvent', price_before: usd(1000), price_after: usd(1000) });
+      expect(text('event-register-discount-message')).toBe("That code isn't valid for this ticket.");
+      expect(element('event-register-paid-continue')).not.toBeNull();
+    });
+
+    it('says to wait when rate limited and holds Apply', async () => {
+      await openPaid({ code: 'x' });
+      await answer({ code: 'rate_limited' }, { status: 429, statusText: 'Too Many Requests', headers: { 'Retry-After': '12' } });
+      expect(text('event-register-discount-message')).toBe('Too many tries, wait a minute.');
+      expect((element('event-register-discount-apply') as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it('says registration is unavailable with the Cvent link when the code cannot be checked', async () => {
+      await openPaid({ code: 'x' });
+      await answer({ code: 'upstream_unavailable' }, { status: 503, statusText: 'Service Unavailable' });
+      expect(text('event-register-discount-message')).toBe('Registration is unavailable right now');
+      expect(element('event-register-discount-fallback')?.getAttribute('href')).toContain('https://cvent.example/register');
+    });
+
+    it('hides the box when the check answers 404', async () => {
+      await openPaid({ code: 'x' });
+      await answer({}, { status: 404, statusText: 'Not Found' });
+      expect(element('event-register-discount')).toBeNull();
+      expect(element('event-register-paid-continue')).not.toBeNull();
+    });
+
+    it('checks another ticket with the same code, once each', async () => {
+      const page = await openPaid({ code: 'x' }, [paid('a'), paid('b', 2000)]);
+      await answer(free);
+      page.ticketGroup.controls['ticket'].setValue('rt:b');
+      await settle();
+      expect(element('event-register-discount-free')).toBeNull();
+      await answer({ ...owes, price_before: usd(2000) });
+      page.ticketGroup.controls['ticket'].setValue('rt:a');
+      await settle();
+      http.expectNone(CHECK);
+      expect(element('event-register-discount-free')).not.toBeNull();
+    });
+
+    it('asks about the code again when a submit with it is refused, and lets that answer speak', async () => {
+      const page = await openPaid({ code: 'x' });
+      await answer(free);
+      const submit = page.submit();
+      await settle();
+      http.expectOne(SUBMIT).flush({ code: 'registration_unavailable' }, { status: 409, statusText: 'Conflict' });
+      await submit;
+      await settle();
+      await answer(owes);
+      expect(page.view()).toBe('form');
+      expect(element('event-register-discount-cvent')).not.toBeNull();
+      expect(page.errorMessage()).toBeNull();
+    });
+
+    it('says the code is being applied after 15 s and never shows success before the service confirms', async () => {
+      const page = await openPaid({ code: 'x' });
+      await answer(free);
+      vi.useFakeTimers();
+
+      const submit = page.submit();
+      await vi.advanceTimersByTimeAsync(0);
+      const pending = { registration_uid: 'r1', status: 'awaiting_confirmation', next_action: 'check_status' };
+      http.expectOne(SUBMIT).flush(pending, { status: 202, statusText: 'Accepted' });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(element('event-register-applying-code')).toBeNull();
+      for (let i = 0; i < 8; i++) {
+        await vi.advanceTimersByTimeAsync(2000);
+        http.expectOne('/api/events/summit/register/status/r1').flush(pending);
+      }
+      await vi.advanceTimersByTimeAsync(0);
+      expect(text('event-register-applying-code')).toContain('Applying your code…');
+      expect(page.view()).toBe('confirming');
+
+      await vi.advanceTimersByTimeAsync(2000);
+      http.expectOne('/api/events/summit/register/status/r1').flush({ ...pending, status: 'confirmed', next_action: 'none', confirmation_number: 'N9' });
+      await submit;
+      expect(page.view()).toBe('confirmed');
     });
   });
 });

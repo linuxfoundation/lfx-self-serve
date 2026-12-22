@@ -4,14 +4,21 @@
 import {
   EVENT_REGISTER_CANCEL_REFUSAL_CODES,
   EVENT_REGISTER_DEFAULT_ERROR_MESSAGE,
+  EVENT_REGISTER_DISCOUNT_CODE_MAX_LENGTH,
   EVENT_REGISTER_ERROR_MESSAGES,
   EVENT_REGISTER_IDEMPOTENCY_KEY_PATTERN,
   EVENT_REGISTER_PASS_THROUGH_FIELDS,
+  EVENT_REGISTRATION_DISCOUNTS_FLAG,
   EVENT_REGISTRATION_FLAG,
   EVENT_REGISTER_REGISTRATION_UID_PATTERN,
   SHARE_KIT_SLUG_PATTERN,
 } from '@lfx-one/shared/constants';
-import { EventRegisterPageState, EventRegisterSubmitRequest, EventServiceRegistrationStatus } from '@lfx-one/shared/interfaces';
+import {
+  EventRegisterDiscountCheckRequest,
+  EventRegisterPageState,
+  EventRegisterSubmitRequest,
+  EventServiceRegistrationStatus,
+} from '@lfx-one/shared/interfaces';
 import { NextFunction, Request, Response } from 'express';
 
 import { AuthenticationError, MicroserviceError, ResourceNotFoundError, ServiceValidationError } from '../errors';
@@ -41,7 +48,9 @@ export class EventServiceRegistrationController {
         logger.success(req, 'event_register_setup', startTime, {});
         return;
       }
-      res.json(this.forViewer(req, await this.service.getPageState(req, slug)));
+      const state = await this.service.getPageState(req, slug);
+      const withDiscounts = state.kind === 'form' ? { ...state, discountCodes: await this.areDiscountsOffered(req) } : state;
+      res.json(this.forViewer(req, withDiscounts));
       logger.success(req, 'event_register_setup', startTime, {});
     } catch (error) {
       this.fail(req, res, next, error, 'event_register_setup', startTime);
@@ -65,11 +74,43 @@ export class EventServiceRegistrationController {
           operation: 'event_register_submit',
         });
       }
-      const status = await this.service.register(req, slug, key, body as EventRegisterSubmitRequest);
+      // The code is forwarded only for a person with the discounts flag: hiding the box in the page is not the enforcement (#6555).
+      const { discountCode: submittedCode, ...rest } = body as EventRegisterSubmitRequest;
+      const discountCode = submittedCode && (await this.areDiscountsOffered(req)) ? this.discountCode(submittedCode, 'event_register_submit') : undefined;
+      const status = await this.service.register(req, slug, key, { ...rest, ...(discountCode ? { discountCode } : {}) });
       res.status(status.status === 'confirmed' ? 200 : 202).json(status);
-      logger.success(req, 'event_register_submit', startTime, { status: status.status });
+      logger.success(req, 'event_register_submit', startTime, { status: status.status, has_discount_code: !!discountCode });
     } catch (error) {
       this.fail(req, res, next, error, 'event_register_submit', startTime);
+    }
+  }
+
+  /** POST /api/events/:slug/register/discount-check. The code is in the body and is never logged. */
+  public async checkDiscount(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'event_register_discount_check', {});
+    this.noStore(res);
+    try {
+      const slug = this.slug(req, 'event_register_discount_check');
+      await this.requireOffered(req, 'event_register_discount_check');
+      // A person without the flag gets the same answer as an event with discounts off, and the event service is not asked.
+      if (!(await this.areDiscountsOffered(req))) {
+        throw new ResourceNotFoundError('Discount code', undefined, { operation: 'event_register_discount_check', service: 'event_registration' });
+      }
+      const body = (req.body ?? {}) as Partial<EventRegisterDiscountCheckRequest>;
+      if (!body.registrationTypeId || !body.admissionItemId || !body.discountCode) {
+        throw ServiceValidationError.forField('body', 'registrationTypeId, admissionItemId and discountCode are required', {
+          operation: 'event_register_discount_check',
+        });
+      }
+      const result = await this.service.checkDiscount(req, slug, {
+        registrationTypeId: body.registrationTypeId,
+        admissionItemId: body.admissionItemId,
+        discountCode: this.discountCode(body.discountCode, 'event_register_discount_check'),
+      });
+      res.json(result);
+      logger.success(req, 'event_register_discount_check', startTime, { valid: result.valid, route: result.route });
+    } catch (error) {
+      this.fail(req, res, next, error, 'event_register_discount_check', startTime);
     }
   }
 
@@ -158,6 +199,20 @@ export class EventServiceRegistrationController {
     if (!(await this.isOffered(req))) {
       throw new ResourceNotFoundError('Registration', undefined, { operation, service: 'event_registration' });
     }
+  }
+
+  /** The `event-registration-discounts` user flag. Fails closed. */
+  private async areDiscountsOffered(req: Request): Promise<boolean> {
+    return this.flags.isFlagEnabled(req, EVENT_REGISTRATION_DISCOUNTS_FLAG, false);
+  }
+
+  /** The refusal names the field only, never the code. */
+  private discountCode(value: unknown, operation: string): string {
+    const code = typeof value === 'string' ? value.trim() : '';
+    if (!code || code.length > EVENT_REGISTER_DISCOUNT_CODE_MAX_LENGTH) {
+      throw ServiceValidationError.forField('discountCode', 'A valid discount code is required', { operation });
+    }
+    return code;
   }
 
   /** The proxy drops the service's Cache-Control: no-store; these bodies carry prefill or a check-in credential. */

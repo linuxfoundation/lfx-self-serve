@@ -36,6 +36,7 @@ vi.mock('../controllers/event-service-registration.controller', () => ({
   EventServiceRegistrationController: class {
     public getSetup = registrationHandler;
     public register = registrationHandler;
+    public checkDiscount = registrationHandler;
     public getStatus = registrationHandler;
     public cancel = registrationHandler;
   },
