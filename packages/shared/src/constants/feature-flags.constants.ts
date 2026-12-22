@@ -10,6 +10,7 @@ export const WG_ENGAGEMENT_METRICS_FLAG = 'wg-engagement-metrics';
  * b2b_org is the authorization boundary.
  */
 export const CF_ORG_DONATIONS_FLAG = 'cf-org-donations';
+export const ORG_LENS_AUDIT_LOG_FLAG = 'org-lens-audit-log';
 /**
  * Dark-launch gate for the Projects and Foundation lens **Mentorship Programs** sidebar entries (lfx-mentorship#398).
  * Default false. **Sidebar only**: the `/project/mentorship` and `/foundation/mentorship` routes stay reachable by URL, the
