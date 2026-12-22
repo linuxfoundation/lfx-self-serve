@@ -1257,6 +1257,32 @@ describe('EventRegisterComponent', () => {
       expect(one('event-register-consents')).toBeNull();
     });
 
+    it('groups the address fields apart from the personal ones, with both address lines full width', async () => {
+      await openWith(baseForm());
+      const group = (id: string): HTMLElement => one(`event-register-contact-group-${id}`) as HTMLElement;
+      const wide = (key: string): boolean => !!host().querySelector(`#contact-${key}`)?.closest('.md\\:col-span-2');
+
+      expect(group('personal').querySelector('#contact-first_name')).not.toBeNull();
+      expect(group('personal').querySelector('#contact-address1')).toBeNull();
+      expect(group('address').querySelector('#contact-address1')).not.toBeNull();
+      expect(group('address').querySelector('#contact-city')).not.toBeNull();
+      expect(group('address').previousElementSibling?.textContent?.trim()).toBe('Address');
+      expect([wide('address1'), wide('address2'), wide('city'), wide('first_name')]).toEqual([true, true, false, false]);
+    });
+
+    it('is wide while the form shows and narrow in the other states', async () => {
+      const page = create();
+      const section = (): DOMTokenList => (one('event-register') as HTMLElement).classList;
+      fixture.detectChanges();
+      expect([section().contains('max-w-xl'), section().contains('max-w-3xl')]).toEqual([true, false]);
+
+      http.expectOne(SETUP).flush({ kind: 'form', form: baseForm() });
+      await settle();
+      fixture.detectChanges();
+      expect(page.view()).toBe('form');
+      expect([section().contains('max-w-xl'), section().contains('max-w-3xl')]).toEqual([false, true]);
+    });
+
     it('says a prefilled field came from the profile until the person changes it, and never on an empty one', async () => {
       const page = await openWith(baseForm({ contact: { first_name: 'Ada', company: 'Acme' } }));
       expect(one('event-register-profile-hint-first_name')?.textContent?.trim()).toBe('From your LFX profile');

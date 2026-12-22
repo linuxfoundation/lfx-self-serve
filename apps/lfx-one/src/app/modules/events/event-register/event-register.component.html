@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <section
-  class="mx-auto flex flex-col gap-6 px-4 py-8 sm:px-6 [&_lfx-checkbox>div]:items-start [&_lfx-radio-button>div]:items-start [&_p-checkbox]:shrink-0 [&_p-radiobutton]:shrink-0"
+  class="mx-auto flex flex-col gap-6 px-4 py-8 sm:px-6"
   [class.max-w-3xl]="showsForm()"
   [class.max-w-xl]="!showsForm()"
   data-testid="event-register"
@@ -136,7 +136,13 @@
                       <!-- The label's ::after covers this row, so a click anywhere on it picks the ticket; the code box sits below it. -->
                       <div class="relative flex min-h-[44px] items-start gap-3 p-[16px]">
                         @if (ticketOptions().length > 1) {
-                          <lfx-radio-button [form]="ticketGroup" control="ticket" name="ticket" [value]="option.key" [inputId]="'ticket-' + $index" />
+                          <lfx-radio-button
+                            [alignTop]="true"
+                            [form]="ticketGroup"
+                            control="ticket"
+                            name="ticket"
+                            [value]="option.key"
+                            [inputId]="'ticket-' + $index" />
                           <label
                             class="flex min-w-0 flex-1 cursor-pointer flex-wrap justify-between gap-x-3 text-sm font-medium leading-5 text-gray-900 after:absolute after:inset-0"
                             [for]="'ticket-' + $index">
@@ -274,6 +280,7 @@
                               @for (choice of view.choices; track choice.text) {
                                 @if (view.question.type === 'SingleChoice') {
                                   <lfx-radio-button
+                                    [alignTop]="true"
                                     [form]="answersGroup"
                                     [control]="view.key"
                                     [name]="view.key"
@@ -282,6 +289,7 @@
                                     [inputId]="choice.key" />
                                 } @else {
                                   <lfx-checkbox
+                                    [alignTop]="true"
                                     [form]="answersGroup"
                                     [control]="choice.key"
                                     [label]="choice.text"
@@ -319,6 +327,7 @@
                     <div class="flex flex-col gap-1" data-testid="event-register-consent">
                       <div [class.text-red-700]="consent.invalid">
                         <lfx-checkbox
+                          [alignTop]="true"
                           [form]="consentGroup"
                           control="agree"
                           inputId="event-register-consent-agree"
