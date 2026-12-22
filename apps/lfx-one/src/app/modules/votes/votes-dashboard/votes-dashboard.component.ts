@@ -626,9 +626,13 @@ export class VotesDashboardComponent {
 
   /** Opens a tab on the votes the banner counted (#7445): search and Voting Type, which the votes summary ignores, are cleared; Group stays. */
   private openTabFromNextStep(tab: VotesListTab): void {
+    const wasPastFirstPage = this.currentFirst() > 0;
+    const previousFilters = this.filters();
     this.votesToolbar()?.resetSearch();
     this.onRedesignTabChange(tab);
     this.onRedesignFiltersChange({ search: '', pollType: null });
+    // With the tab already open and nothing to clear, the filters keep their value and the list would keep the later page's rows.
+    if (wasPastFirstPage && this.filters() === previousFilters) this.fetch$.next();
   }
 
   /** Query clauses for the list and its total. Several redesign groups go out as `filtersOr` clauses (#6971); one stays a `filters` clause. */

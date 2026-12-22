@@ -108,7 +108,10 @@ export const VOTE_NEXT_STEP_COPY = {
 /** A closed vote's results stay on a manager's next-step banner for this many days after it closed (#7445), as a rolling window. */
 export const VOTE_RESULTS_READY_DAYS = 7;
 
-/** How many recently closed votes the next-step banner names, and asks outcomes for (#7445). */
+/**
+ * How many recently closed votes the next-step banner names, and asks outcomes for (#7445). The banner's sentence is written
+ * for two names, so changing this also means changing `resultsDetailParts` in the banner component.
+ */
 export const VOTE_NEXT_STEP_NAMED_RESULTS = 2;
 
 /** A vote awaiting the viewer's ballot reads as New for this many hours after it was created (#6220). */
@@ -193,8 +196,9 @@ export const VOTE_LIST_OUTCOME_STATE = {
  * Server verdict classification of a closed vote's list outcome (#6221): Passed or Did not pass for a single-question Majority
  * Yes/No vote; for a single-question Majority vote with other choices, Decided when a choice wins and Did not pass otherwise;
  * Decided for every other method and for multi-question votes. `GET /api/votes/outcomes` sends the first three on `final`
- * entries and keeps them for the API, but the votes-list rows don't render the tag (#7338): they show only the tally, and
- * derive Results pending from a `held` entry. `PENDING` is never sent; it names that held state for the type.
+ * entries. The next-step banner words the tag after a closed vote's name (#7445, `VOTE_NEXT_STEP_OUTCOME_TEXT`); the votes-list
+ * rows don't render it (#7338): they show only the tally, and derive Results pending from a `held` entry. `PENDING` is never
+ * sent; it names that held state for the type.
  */
 export const VOTE_LIST_OUTCOME_TAG = {
   PASSED: 'passed',

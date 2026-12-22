@@ -848,6 +848,47 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
         expect(read('filters')).toMatchObject({ status: tab, search: '', pollType: null, groups: ['Alpha Group'] });
       });
 
+      it.each([
+        ['onNextStepReviewDrafts', 'disabled'],
+        ['onNextStepSeeResults', 'ended'],
+      ])('%s reloads the first page when the %s tab is already open on a later one', async (handler, tab) => {
+        const list = vi.fn(() => of({ data: [vote('managed', 1)], page_token: 'page-2-cursor' }));
+        voteService['getVotesByProjectPaginated'] = list;
+        canWrite.set(true);
+        await management();
+        call('onRedesignTabChange', tab);
+        await settle();
+        call('onPageChange', { first: 10, rows: 10 });
+        await settle();
+        expect((list.mock.lastCall as unknown[] | undefined)?.[2]).toBe('page-2-cursor');
+        list.mockClear();
+
+        call(handler, null);
+        await settle();
+
+        expect(read<number>('currentFirst')).toBe(0);
+        expect(list).toHaveBeenCalledTimes(1);
+        const [, , cursor, , filters] = list.mock.lastCall as unknown as unknown[];
+        expect(cursor).toBeUndefined();
+        expect(filters).toContain(`status:${tab}`);
+      });
+
+      it('requests the list once when Review drafts leaves a later page of another tab', async () => {
+        const list = vi.fn(() => of({ data: [vote('managed', 1)], page_token: 'page-2-cursor' }));
+        voteService['getVotesByProjectPaginated'] = list;
+        canWrite.set(true);
+        await management();
+        call('onPageChange', { first: 10, rows: 10 });
+        await settle();
+        list.mockClear();
+
+        call('onNextStepReviewDrafts');
+        await settle();
+
+        expect(list).toHaveBeenCalledTimes(1);
+        expect((list.mock.lastCall as unknown as unknown[])[2]).toBeUndefined();
+      });
+
       it("opens the vote's results when only one vote closed, leaving the list alone", async () => {
         const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
         canWrite.set(true);

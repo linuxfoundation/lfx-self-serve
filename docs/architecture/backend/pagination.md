@@ -159,8 +159,9 @@ apply: while `closing_soon_unmanaged` is above 0 nothing after closing soon is s
 `closing_soon_unknown_counts` is above 0 only all quiet is held back. Drafts need write access to the project in scope, like
 the Drafts tab, so a writer of a group only goes on to results. The page re-applies the 7-day window on its minute clock, and
 adds a vote closed on the page to the results before the index lists it, when it belongs to the summary's project and Group.
-While results show, the browser asks `GET /api/votes/outcomes` for the one or two named votes, once per summary read and never
-again for a final outcome; a held, unavailable or failed outcome leaves the vote named without one.
+While results show, the browser asks `GET /api/votes/outcomes` for the one or two named votes, once per summary read and set of
+named votes (a vote closed on the page can change that set without a new summary), and never again for a final outcome; a held,
+unavailable or failed outcome leaves the vote named without one.
 
 The redesigned page requests the summary only for vote managers in scope (project writers or writers of a group in
 scope, the same rule as the Lowest turnout sort), with its Group selection sent as repeated `group` params; other
