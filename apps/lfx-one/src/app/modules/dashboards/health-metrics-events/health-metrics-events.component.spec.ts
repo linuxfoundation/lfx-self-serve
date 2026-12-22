@@ -254,6 +254,28 @@ describe('HealthMetricsEventsComponent', () => {
     expect(nav.querySelector('[role="tooltip"]')).toBeNull();
   });
 
+  it('hides the forecast section and its sub-nav item for a completed year, and brings them back for year to date', async () => {
+    await setup();
+    const chrome = TestBed.inject(HealthMetricsChromeService);
+    const forecastSection = (): HTMLElement => fixture.nativeElement.querySelector('[data-testid="events-section-forecast"]');
+    const forecastItem = (): HTMLElement | null => fixture.nativeElement.querySelector('[data-testid="events-sub-nav-forecast"]');
+
+    chrome.selectedRange.set('COMPLETED_YEAR');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(forecastSection().classList).toContain('hidden');
+    expect(forecastSection().classList).not.toContain('flex');
+    expect(forecastItem()).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="events-sub-nav-past"]')).not.toBeNull();
+
+    chrome.selectedRange.set('YTD');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(forecastSection().classList).toContain('flex');
+    expect(forecastSection().classList).not.toContain('hidden');
+    expect(forecastItem()).not.toBeNull();
+  });
+
   it('shows the note the forecast reports on its sub-nav item', async () => {
     await setup();
     await sectionsReport('2 will miss goal');
