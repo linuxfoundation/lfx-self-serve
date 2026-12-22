@@ -8,6 +8,7 @@ import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup } from '@angular/forms';
 import {
   PROJECT_CLA_ERROR_MESSAGES,
+  PROJECT_ICLA_LOADING_PAGE,
   PROJECT_ICLA_SEARCH_DEBOUNCE_MS,
   PROJECT_ICLA_SEARCH_TERM_MAX_LENGTH,
   PROJECT_ICLA_SIGNATURE_ERRORS,
@@ -15,12 +16,14 @@ import {
 } from '@lfx-one/shared/constants';
 import type {
   ProjectClaDownloadLink,
+  ProjectIclaFirstPage,
   ProjectIclaInvalidateDialogResult,
   ProjectIclaSignature,
   ProjectIclaSignaturePage,
+  ProjectIclaSignatureRow,
   ProjectIclaSignaturesStatus,
 } from '@lfx-one/shared/interfaces';
-import { iclaSignatureHandle, isHttpsUrl, withIclaInvalidated } from '@lfx-one/shared/utils';
+import { iclaSignatureHandle, isHttpsUrl } from '@lfx-one/shared/utils';
 import { ButtonComponent } from '@components/button/button.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
 import { TagComponent } from '@components/tag/tag.component';
@@ -32,14 +35,6 @@ import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { catchError, combineLatest, debounceTime, distinctUntilChanged, map, Observable, of, startWith, Subscription, switchMap, take } from 'rxjs';
 
 import { ProjectIclaInvalidateDialogComponent } from '../project-icla-invalidate-dialog/project-icla-invalidate-dialog.component';
-
-interface IclaFirstPage {
-  status: ProjectIclaSignaturesStatus;
-  signatures: ProjectIclaSignature[];
-  nextKey: string | null;
-}
-
-const LOADING_PAGE: IclaFirstPage = { status: 'loading', signatures: [], nextKey: null };
 
 @Component({
   selector: 'lfx-project-icla-signatures',
@@ -63,7 +58,6 @@ export class ProjectIclaSignaturesComponent {
 
   protected readonly copy = PROJECT_ICLA_SIGNATURES_COPY;
   protected readonly searchMaxLength = PROJECT_ICLA_SEARCH_TERM_MAX_LENGTH;
-  protected readonly handle = iclaSignatureHandle;
   protected readonly searchForm = new FormGroup({ search: new FormControl('', { nonNullable: true }) });
 
   protected readonly status = signal<ProjectIclaSignaturesStatus>('loading');
@@ -72,11 +66,16 @@ export class ProjectIclaSignaturesComponent {
   protected readonly searchTerm = signal('');
   protected readonly loadingMore = signal(false);
   protected readonly loadMoreFailed = signal(false);
-  protected readonly invalidatingUserId = signal<string | null>(null);
   protected readonly downloading = signal<string | null>(null);
   private readonly reload = signal(0);
 
   protected readonly canInvalidate = computed((): boolean => this.status() === 'ready' && !this.userService.impersonating());
+  protected readonly invalidationsInFlight = computed((): ReadonlySet<string> => this.projectEasycla.iclaInvalidationsInFlight(this.claGroupId()));
+  protected readonly rows = computed((): ProjectIclaSignatureRow[] =>
+    this.projectEasycla
+      .withIclaInvalidations(this.claGroupId(), this.signatures())
+      .map((signature): ProjectIclaSignatureRow => ({ signature, handle: iclaSignatureHandle(signature) }))
+  );
   protected readonly csvUrl = computed((): string => this.projectEasycla.iclaCsvUrl(this.projectUid(), this.claGroupId()));
 
   private loadMore$: Subscription | null = null;
@@ -113,7 +112,7 @@ export class ProjectIclaSignaturesComponent {
   }
 
   protected onInvalidate(signature: ProjectIclaSignature): void {
-    if (!this.canInvalidate() || signature.status !== 'active' || this.invalidatingUserId() !== null) return;
+    if (!this.canInvalidate() || signature.status !== 'active' || this.invalidationsInFlight().size > 0) return;
 
     this.invalidateDialog?.close();
     const projectUid = this.projectUid();
@@ -148,19 +147,15 @@ export class ProjectIclaSignaturesComponent {
   }
 
   private runInvalidate(projectUid: string, claGroupId: string, userId: string, reason: string): void {
-    this.invalidatingUserId.set(userId);
     this.projectEasycla
       .invalidateIcla(projectUid, claGroupId, userId, reason)
       // No takeUntilDestroyed: a confirmed invalidation reports its result even if the user leaves the tab.
       .pipe(take(1))
       .subscribe({
         next: () => {
-          this.invalidatingUserId.set(null);
-          this.signatures.update((rows) => withIclaInvalidated(rows, userId, reason, new Date().toISOString()));
           this.messageService.add({ severity: 'success', summary: this.copy.invalidate, detail: this.copy.invalidatedToast });
         },
         error: (error: unknown) => {
-          this.invalidatingUserId.set(null);
           this.messageService.add({ severity: 'error', summary: this.copy.invalidate, detail: invalidateFailureCopy(error) });
         },
       });
@@ -169,14 +164,19 @@ export class ProjectIclaSignaturesComponent {
   /**
    * The download links point at another origin, where the `download` attribute is ignored, so the file opens in
    * a new tab. The tab is opened during the click, before the link is fetched, so a popup blocker allows it.
+   * The request outlives the component, so leaving the tab still fills or closes that blank tab.
    */
   private openDownload(key: string, request: () => Observable<ProjectClaDownloadLink>): void {
     if (!this.isBrowser || !this.isLfStaff() || this.downloading() !== null) return;
     const tab = window.open('', '_blank');
-    if (tab) tab.opener = null;
+    if (!tab) {
+      this.downloadFailed(null);
+      return;
+    }
+    tab.opener = null;
     this.downloading.set(key);
     request()
-      .pipe(take(1), takeUntilDestroyed(this.destroyRef))
+      .pipe(take(1))
       .subscribe({
         next: ({ url }) => {
           this.downloading.set(null);
@@ -184,7 +184,7 @@ export class ProjectIclaSignaturesComponent {
             this.downloadFailed(tab);
             return;
           }
-          if (tab && !tab.closed) tab.location.href = url;
+          if (!tab.closed) tab.location.href = url;
           else window.open(url, '_blank', 'noopener');
         },
         error: () => {
@@ -213,8 +213,9 @@ export class ProjectIclaSignaturesComponent {
           this.loadMore$?.unsubscribe();
           this.loadingMore.set(false);
           this.loadMoreFailed.set(false);
+          this.nextKey.set(null);
           this.searchTerm.set(searchTerm);
-          if (!this.isBrowser || !iclaEnabled) return of(LOADING_PAGE);
+          if (!this.isBrowser || !iclaEnabled) return of(PROJECT_ICLA_LOADING_PAGE);
           return this.loadFirstPage(projectUid, claGroupId, searchTerm);
         }),
         takeUntilDestroyed(this.destroyRef)
@@ -226,26 +227,27 @@ export class ProjectIclaSignaturesComponent {
       });
   }
 
-  private loadFirstPage(projectUid: string, claGroupId: string, searchTerm: string): Observable<IclaFirstPage> {
+  private loadFirstPage(projectUid: string, claGroupId: string, searchTerm: string): Observable<ProjectIclaFirstPage> {
     // Rows already on screen stay while a search runs; the first load and a retry show the spinner.
     const keepRows = this.status() === 'ready';
     const page$ = this.projectEasycla.getAccess(projectUid).pipe(
       switchMap(
-        (access): Observable<IclaFirstPage> =>
+        (access): Observable<ProjectIclaFirstPage> =>
           access.permissions.projectSignaturesView !== true
-            ? of<IclaFirstPage>({ ...LOADING_PAGE, status: 'no-access' })
+            ? of<ProjectIclaFirstPage>({ ...PROJECT_ICLA_LOADING_PAGE, status: 'no-access' })
             : this.projectEasycla
                 .listIclaSignatures(projectUid, claGroupId, { searchTerm: searchTerm || undefined })
-                .pipe(map((page: ProjectIclaSignaturePage): IclaFirstPage => ({ status: 'ready', signatures: page.signatures, nextKey: page.nextKey })))
+                .pipe(map((page: ProjectIclaSignaturePage): ProjectIclaFirstPage => ({ status: 'ready', signatures: page.signatures, nextKey: page.nextKey })))
       ),
       catchError((error: unknown) => {
         const httpError = error instanceof HttpErrorResponse ? error : null;
-        if (httpError?.status === 403) return of<IclaFirstPage>({ ...LOADING_PAGE, status: 'no-access' });
-        console.error('Failed to load ICLA signatures:', httpError?.status ?? 'unknown', httpError?.message ?? String(error));
-        return of<IclaFirstPage>({ ...LOADING_PAGE, status: 'unavailable' });
+        if (httpError?.status === 403) return of<ProjectIclaFirstPage>({ ...PROJECT_ICLA_LOADING_PAGE, status: 'no-access' });
+        // Status only: the error message carries the request URL, and with it the search term.
+        console.error('Failed to load ICLA signatures:', httpError?.status ?? 'unknown');
+        return of<ProjectIclaFirstPage>({ ...PROJECT_ICLA_LOADING_PAGE, status: 'unavailable' });
       })
     );
-    return keepRows ? page$ : page$.pipe(startWith(LOADING_PAGE));
+    return keepRows ? page$ : page$.pipe(startWith(PROJECT_ICLA_LOADING_PAGE));
   }
 }
 

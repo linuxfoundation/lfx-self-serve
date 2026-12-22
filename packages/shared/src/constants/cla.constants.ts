@@ -10,6 +10,7 @@ import type {
   ProjectClaGroupDetailPageState,
   ProjectClaPermissionKey,
   ProjectEasyclaPageState,
+  ProjectIclaFirstPage,
   ProjectGithubOrganizationsState,
   ProjectGerritInstancesState,
   ProjectGitlabGroupsState,
@@ -1499,6 +1500,8 @@ export const PROJECT_ICLA_SIGNATURE_ERRORS = {
   invalidateRejected: 'This ICLA could not be invalidated. It may already be invalidated.',
   staffOnly: 'Signed CLA downloads are available to LF staff only.',
 } as const;
+
+export const PROJECT_ICLA_LOADING_PAGE: ProjectIclaFirstPage = { status: 'loading', signatures: [], nextKey: null };
 
 /** Wait after the last keystroke before the ICLA search asks the server. */
 export const PROJECT_ICLA_SEARCH_DEBOUNCE_MS = 300;

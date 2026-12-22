@@ -36,7 +36,8 @@ export class ProjectIclaInvalidateDialogComponent {
   protected readonly form = new FormGroup({ reason: new FormControl('', { nonNullable: true }) });
   private readonly reasonText = toSignal(this.form.controls.reason.valueChanges, { initialValue: '' });
   protected readonly reason = computed((): string | null => iclaInvalidationReasonFrom(this.reasonText()));
-  protected readonly reasonLength = computed((): number => [...this.reasonText()].length);
+  // UTF-16 units, as the field's maxlength counts; the shared validator counts code points, so it accepts anything the field does.
+  protected readonly reasonLength = computed((): number => this.reasonText().length);
   protected readonly showTooShort = computed((): boolean => this.reasonText().trim() !== '' && this.reason() === null);
 
   protected onConfirm(): void {

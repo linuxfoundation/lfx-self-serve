@@ -1778,6 +1778,26 @@ export interface ProjectClaDownloadLink {
 
 export type ProjectIclaSignaturesStatus = 'loading' | 'no-access' | 'unavailable' | 'ready';
 
+/** The Signatures tab's first page of a search, or the state shown instead of one. */
+export interface ProjectIclaFirstPage {
+  status: ProjectIclaSignaturesStatus;
+  signatures: ProjectIclaSignature[];
+  nextKey: string | null;
+}
+
+/** A row of the Signatures table, with the display values computed once rather than per render. */
+export interface ProjectIclaSignatureRow {
+  signature: ProjectIclaSignature;
+  handle: string;
+}
+
+/** An invalidation confirmed in this session, applied over list pages that EasyCLA may not have caught up with. */
+export interface ProjectIclaInvalidation {
+  userId: string;
+  reason: string;
+  invalidatedAt: string;
+}
+
 export interface ProjectIclaInvalidateDialogData {
   signature: ProjectIclaSignature;
 }

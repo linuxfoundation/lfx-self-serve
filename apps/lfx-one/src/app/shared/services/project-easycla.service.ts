@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { isPlatformBrowser } from '@angular/common';
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient } from '@angular/common/http';
 import { computed, inject, Injectable, PLATFORM_ID, Signal, signal, WritableSignal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { PROJECT_CLA_ACCESS_CACHE_MS, PROJECT_LENS_CLA_M4_ENABLED_DEFAULT, PROJECT_LENS_CLA_M4_ENABLED_FLAG } from '@lfx-one/shared/constants';
@@ -24,10 +24,28 @@ import type {
   ProjectGitlabGroupList,
   ProjectGitlabRepositoriesEnforce,
   ProjectIclaInvalidate,
+  ProjectIclaInvalidation,
+  ProjectIclaSignature,
   ProjectIclaSignaturePage,
   ProjectIclaSignatureQuery,
 } from '@lfx-one/shared/interfaces';
-import { catchError, combineLatest, defer, distinctUntilChanged, finalize, map, Observable, of, shareReplay, startWith, switchMap, throwError } from 'rxjs';
+import { withIclaInvalidated } from '@lfx-one/shared/utils';
+import { strictHttpParams } from '@shared/utils/http-params.utils';
+import {
+  catchError,
+  combineLatest,
+  defer,
+  distinctUntilChanged,
+  finalize,
+  map,
+  Observable,
+  of,
+  shareReplay,
+  startWith,
+  switchMap,
+  tap,
+  throwError,
+} from 'rxjs';
 
 import { FeatureFlagService } from './feature-flag.service';
 import { ProjectContextService } from './project-context.service';
@@ -47,6 +65,10 @@ export class ProjectEasyclaService {
   private readonly gerritWritesSettled = signal(0);
   public readonly gerritWriteInFlight = computed((): boolean => this.gerritWritesPending() > 0);
   public readonly gerritWriteRevision = this.gerritWritesSettled.asReadonly();
+  // ICLA invalidations outlive the Signatures tab, so a remounted list still shows them and waits for one in flight.
+  private readonly iclaInvalidationsPending = signal<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
+  private readonly noIclaInvalidationsInFlight: ReadonlySet<string> = new Set();
+  private readonly iclaInvalidations = signal<ReadonlyMap<string, readonly ProjectIclaInvalidation[]>>(new Map());
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly accessByProject = new Map<string, ProjectClaCachedAccess>();
   private readonly accessVersion = signal(0);
@@ -211,7 +233,7 @@ export class ProjectEasyclaService {
   }
 
   public listIclaSignatures(projectUid: string, claGroupId: string, query: ProjectIclaSignatureQuery): Observable<ProjectIclaSignaturePage> {
-    let params = new HttpParams();
+    let params = strictHttpParams();
     if (query.searchTerm) params = params.set('searchTerm', query.searchTerm);
     if (query.nextKey) params = params.set('nextKey', query.nextKey);
     return this.http.get<ProjectIclaSignaturePage>(`${this.iclaUrl(projectUid, claGroupId)}/signatures`, { params });
@@ -219,7 +241,29 @@ export class ProjectEasyclaService {
 
   public invalidateIcla(projectUid: string, claGroupId: string, userId: string, reason: string): Observable<void> {
     const body: ProjectIclaInvalidate = { reason };
-    return this.http.put<void>(`${this.iclaUrl(projectUid, claGroupId)}/users/${encodeURIComponent(userId)}/invalidate`, body);
+    return defer(() => {
+      this.iclaInvalidationsPending.update((pending) => this.withSetEntry(pending, claGroupId, userId, true));
+      return this.http.put<void>(`${this.iclaUrl(projectUid, claGroupId)}/users/${encodeURIComponent(userId)}/invalidate`, body).pipe(
+        tap(() => {
+          const invalidation: ProjectIclaInvalidation = { userId, reason, invalidatedAt: new Date().toISOString() };
+          this.iclaInvalidations.update((byGroup) => new Map(byGroup).set(claGroupId, [...(byGroup.get(claGroupId) ?? []), invalidation]));
+        }),
+        finalize(() => this.iclaInvalidationsPending.update((pending) => this.withSetEntry(pending, claGroupId, userId, false)))
+      );
+    });
+  }
+
+  /** User ids whose invalidation in this CLA Group is still in flight. */
+  public iclaInvalidationsInFlight(claGroupId: string): ReadonlySet<string> {
+    return this.iclaInvalidationsPending().get(claGroupId) ?? this.noIclaInvalidationsInFlight;
+  }
+
+  /** Applies the invalidations confirmed in this session, which a list page loaded earlier or from a lagging read may not show yet. */
+  public withIclaInvalidations(claGroupId: string, signatures: ProjectIclaSignature[]): ProjectIclaSignature[] {
+    return (this.iclaInvalidations().get(claGroupId) ?? []).reduce(
+      (rows, { userId, reason, invalidatedAt }) => withIclaInvalidated(rows, userId, reason, invalidatedAt),
+      signatures
+    );
   }
 
   public getIclaSignedDocument(projectUid: string, claGroupId: string, signatureId: string): Observable<ProjectClaDownloadLink> {
@@ -293,6 +337,21 @@ export class ProjectEasyclaService {
     const next = new Map(counts);
     const count = (counts.get(key) ?? 0) + delta;
     if (count > 0) next.set(key, count);
+    else next.delete(key);
+    return next;
+  }
+
+  private withSetEntry(
+    byKey: ReadonlyMap<string, ReadonlySet<string>>,
+    key: string,
+    value: string,
+    present: boolean
+  ): ReadonlyMap<string, ReadonlySet<string>> {
+    const values = new Set(byKey.get(key));
+    if (present) values.add(value);
+    else values.delete(value);
+    const next = new Map(byKey);
+    if (values.size > 0) next.set(key, values);
     else next.delete(key);
     return next;
   }

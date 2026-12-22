@@ -246,7 +246,7 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
     await render();
 
     const labels = Array.from(harness.routeNativeElement?.querySelectorAll('button') ?? []).map((button) => button.textContent?.replace(/\s+/g, ' ').trim());
-    expect(labels).toEqual(['Projects 2', 'Template', 'Repositories']);
+    expect(labels).toEqual(['Projects 2', 'Template', 'Repositories', 'Signatures']);
   });
 
   it('opens the Repositories tab with the project’s GitHub organizations, and keeps it in the address (#6711)', async () => {

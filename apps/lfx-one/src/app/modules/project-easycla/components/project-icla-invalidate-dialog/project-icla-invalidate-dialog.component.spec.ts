@@ -126,4 +126,29 @@ describe('ProjectIclaInvalidateDialogComponent (#6713)', () => {
       PROJECT_ICLA_INVALIDATE_DIALOG_COPY.emailNotice
     );
   });
+
+  it('counts the reason the way the field limit does, so the counter reaches the limit when the field stops', async () => {
+    TestBed.configureTestingModule({ providers: providers(SIGNATURE) });
+    const fixture = TestBed.createComponent(ProjectIclaInvalidateDialogComponent);
+    fixture.detectChanges();
+    const element: HTMLElement = fixture.nativeElement;
+    const reason = element.querySelector<HTMLTextAreaElement>('#project-icla-invalidate-dialog-reason');
+
+    reason!.value = 'Signed twice 😀';
+    reason!.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(element.querySelector('[data-testid="project-icla-invalidate-dialog-count"]')?.textContent?.trim()).toBe('15/500');
+  });
+
+  it('keeps the dialog out of Session Replay', () => {
+    TestBed.configureTestingModule({ providers: providers(SIGNATURE) });
+    const fixture = TestBed.createComponent(ProjectIclaInvalidateDialogComponent);
+    fixture.detectChanges();
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="project-icla-invalidate-dialog"]')?.getAttribute('data-dd-privacy')).toBe(
+      'mask'
+    );
+  });
 });

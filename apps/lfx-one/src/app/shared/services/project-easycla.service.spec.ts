@@ -7,7 +7,7 @@ import { PLATFORM_ID, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { PROJECT_CLA_PERMISSION_CHECKS, PROJECT_LENS_CLA_M4_ENABLED_FLAG } from '@lfx-one/shared/constants';
 import { ProjectStage } from '@lfx-one/shared/enums';
-import type { ProjectClaAccess, ProjectClaPermissions } from '@lfx-one/shared/interfaces';
+import type { ProjectClaAccess, ProjectClaPermissions, ProjectIclaSignature } from '@lfx-one/shared/interfaces';
 import { concat, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -185,6 +185,39 @@ describe('ProjectEasyclaService', () => {
       const request = http.expectOne(`${ICLA_URL}/users/user%2F1/invalidate`).request;
       expect(request.method).toBe('PUT');
       expect(request.body).toEqual({ reason: 'Covered by the company CCLA' });
+    });
+
+    it('keeps a plus-addressed search term intact on the wire', () => {
+      const service = setUp();
+      service.listIclaSignatures('project/1 a', 'group/1', { searchTerm: 'jane+cla@example.org' }).subscribe();
+
+      expect(http.expectOne((req) => req.url === `${ICLA_URL}/signatures`).request.urlWithParams).toContain('searchTerm=jane%2Bcla%40example.org');
+    });
+
+    it('counts an invalidation as in flight until it settles, then applies it to later pages', () => {
+      const service = setUp();
+      const listed = { signatureId: 'sig-1', userId: 'user/1', status: 'active' } as ProjectIclaSignature;
+
+      service.invalidateIcla('project/1 a', 'group/1', 'user/1', 'Covered by the company CCLA').subscribe();
+      expect([...service.iclaInvalidationsInFlight('group/1')]).toEqual(['user/1']);
+      expect(service.withIclaInvalidations('group/1', [listed])[0].status).toBe('active');
+
+      http.expectOne(`${ICLA_URL}/users/user%2F1/invalidate`).flush(null);
+
+      expect(service.iclaInvalidationsInFlight('group/1').size).toBe(0);
+      expect(service.withIclaInvalidations('group/1', [listed])[0]).toMatchObject({ status: 'invalidated', invalidationReason: 'Covered by the company CCLA' });
+      expect(service.withIclaInvalidations('group/2', [listed])[0]).toBe(listed);
+    });
+
+    it('records nothing when the invalidation fails', () => {
+      const service = setUp();
+      const listed = { signatureId: 'sig-1', userId: 'user/1', status: 'active' } as ProjectIclaSignature;
+
+      service.invalidateIcla('project/1 a', 'group/1', 'user/1', 'Covered by the company CCLA').subscribe({ error: () => undefined });
+      http.expectOne(`${ICLA_URL}/users/user%2F1/invalidate`).flush({}, { status: 400, statusText: 'Bad Request' });
+
+      expect(service.iclaInvalidationsInFlight('group/1').size).toBe(0);
+      expect(service.withIclaInvalidations('group/1', [listed])[0]).toBe(listed);
     });
 
     it('builds the download routes with each segment encoded', () => {

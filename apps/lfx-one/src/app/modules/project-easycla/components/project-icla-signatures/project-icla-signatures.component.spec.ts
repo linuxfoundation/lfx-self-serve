@@ -11,12 +11,19 @@ import {
   PROJECT_ICLA_SIGNATURE_ERRORS,
   PROJECT_ICLA_SIGNATURES_COPY,
 } from '@lfx-one/shared/constants';
-import type { ProjectClaAccess, ProjectClaPermissions, ProjectIclaSignature, ProjectIclaSignaturePage } from '@lfx-one/shared/interfaces';
+import type {
+  ProjectClaAccess,
+  ProjectClaPermissions,
+  ProjectIclaInvalidation,
+  ProjectIclaSignature,
+  ProjectIclaSignaturePage,
+} from '@lfx-one/shared/interfaces';
+import { withIclaInvalidated } from '@lfx-one/shared/utils';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { UserService } from '@services/user.service';
 import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
-import { of, Subject, throwError } from 'rxjs';
+import { of, Subject, tap, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { invalidateFailureCopy, ProjectIclaSignaturesComponent } from './project-icla-signatures.component';
@@ -30,14 +37,14 @@ class StateOnlyIclaSignaturesComponent extends ProjectIclaSignaturesComponent {
   public get view() {
     return {
       status: this.status(),
-      rows: this.signatures().map((row) => row.signatureId),
+      rows: this.rows().map((row) => row.signature.signatureId),
       nextKey: this.nextKey(),
       loadMoreFailed: this.loadMoreFailed(),
       canInvalidate: this.canInvalidate(),
     };
   }
   public statusOf(signatureId: string): ProjectIclaSignature | undefined {
-    return this.signatures().find((row) => row.signatureId === signatureId);
+    return this.rows().find((row) => row.signature.signatureId === signatureId)?.signature;
   }
   public search(value: string): void {
     this.searchForm.controls.search.setValue(value);
@@ -105,11 +112,18 @@ describe('ProjectIclaSignaturesComponent (#6713)', () => {
   let addMessage: ReturnType<typeof vi.fn>;
   let dialogClose: Subject<unknown>;
   const impersonating = signal(false);
+  const invalidations = signal<ProjectIclaInvalidation[]>([]);
+  const inFlight = signal<ReadonlySet<string>>(new Set());
 
   beforeEach(() => {
     getAccess = vi.fn(() => of(access(true)));
     listIclaSignatures = vi.fn(() => of(page([row('a'), row('b')], 'sig-b')));
-    invalidateIcla = vi.fn(() => of(undefined));
+    invalidations.set([]);
+    inFlight.set(new Set());
+    // Stands in for the service's record of confirmed invalidations, which outlives the component.
+    invalidateIcla = vi.fn((_projectUid: string, _claGroupId: string, userId: string, reason: string) =>
+      of(undefined).pipe(tap(() => invalidations.update((list) => [...list, { userId, reason, invalidatedAt: '2026-05-01T00:00:00Z' }])))
+    );
     getIclaSignedPdfs = vi.fn(() => of({ url: 'https://files.example.org/icla.zip' }));
     dialogClose = new Subject();
     openDialog = vi.fn(() => ({ onClose: dialogClose.asObservable(), close: vi.fn() }));
@@ -120,7 +134,17 @@ describe('ProjectIclaSignaturesComponent (#6713)', () => {
       providers: [
         {
           provide: ProjectEasyclaService,
-          useValue: { getAccess, listIclaSignatures, invalidateIcla, getIclaSignedPdfs, getIclaSignedDocument: vi.fn(), iclaCsvUrl: () => '/csv' },
+          useValue: {
+            getAccess,
+            listIclaSignatures,
+            invalidateIcla,
+            getIclaSignedPdfs,
+            getIclaSignedDocument: vi.fn(),
+            iclaCsvUrl: () => '/csv',
+            iclaInvalidationsInFlight: () => inFlight(),
+            withIclaInvalidations: (_claGroupId: string, rows: ProjectIclaSignature[]) =>
+              invalidations().reduce((list, { userId, reason, invalidatedAt }) => withIclaInvalidated(list, userId, reason, invalidatedAt), rows),
+          },
         },
         { provide: UserService, useValue: { impersonating } },
         { provide: DialogService, useValue: { open: openDialog, dialogComponentRefMap: new Map() } },
@@ -144,11 +168,13 @@ describe('ProjectIclaSignaturesComponent (#6713)', () => {
   }
 
   describe('state', () => {
-    const create = (overrides: { iclaEnabled?: boolean; isLfStaff?: boolean } = {}): StateOnlyIclaSignaturesComponent => {
+    const createFixture = (overrides: { iclaEnabled?: boolean; isLfStaff?: boolean } = {}): ComponentFixture<StateOnlyIclaSignaturesComponent> => {
       const fixture = TestBed.createComponent(StateOnlyIclaSignaturesComponent);
       setInputs(fixture, overrides);
-      return fixture.componentInstance;
+      return fixture;
     };
+    const create = (overrides: { iclaEnabled?: boolean; isLfStaff?: boolean } = {}): StateOnlyIclaSignaturesComponent =>
+      createFixture(overrides).componentInstance;
 
     it('loads the first page with no search term', () => {
       const list = create();
@@ -175,6 +201,20 @@ describe('ProjectIclaSignaturesComponent (#6713)', () => {
       listIclaSignatures.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 502 })));
 
       expect(create().view).toMatchObject({ status: 'unavailable', rows: [] });
+    });
+
+    it('logs a failed search by status only, so the search term stays out of the console', () => {
+      vi.useFakeTimers();
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const list = create();
+      listIclaSignatures.mockReturnValue(
+        throwError(() => new HttpErrorResponse({ status: 502, url: '/api/signatures?searchTerm=contributor-z%40example.org' }))
+      );
+
+      list.search('contributor-z@example.org');
+      vi.advanceTimersByTime(PROJECT_ICLA_SEARCH_DEBOUNCE_MS);
+
+      expect(consoleError).toHaveBeenCalledWith('Failed to load ICLA signatures:', 502);
     });
 
     it('does not ask EasyCLA when the CLA Group has no Individual CLA', () => {
@@ -226,6 +266,35 @@ describe('ProjectIclaSignaturesComponent (#6713)', () => {
       stale.next(page([row('old')], null));
 
       expect(list.view.rows).toEqual(['sig-z']);
+    });
+
+    it('drops the previous search’s next key while the new first page loads', () => {
+      vi.useFakeTimers();
+      const list = create();
+      listIclaSignatures.mockReturnValue(new Subject<ProjectIclaSignaturePage>().asObservable());
+
+      list.search('contributor-z');
+      vi.advanceTimersByTime(PROJECT_ICLA_SEARCH_DEBOUNCE_MS);
+      listIclaSignatures.mockClear();
+      list.more();
+
+      expect(list.view.nextKey).toBeNull();
+      expect(listIclaSignatures).not.toHaveBeenCalled();
+    });
+
+    it('keeps a confirmed invalidation over a list that was loaded before it, or after the tab is reopened', () => {
+      invalidations.set([{ userId: 'user-a', reason: 'Covered by the company CCLA', invalidatedAt: '2026-05-01T00:00:00Z' }]);
+
+      expect(create().statusOf('sig-a')).toMatchObject({ status: 'invalidated', invalidationReason: 'Covered by the company CCLA' });
+    });
+
+    it('does not open another invalidation while one is still in flight', () => {
+      inFlight.set(new Set(['user-b']));
+      const list = create();
+
+      list.invalidate(row('a'));
+
+      expect(openDialog).not.toHaveBeenCalled();
     });
 
     it('invalidates with the reason from the dialog, marks the row in place and confirms the email', () => {
@@ -291,6 +360,30 @@ describe('ProjectIclaSignaturesComponent (#6713)', () => {
 
       expect(tab.opener).toBeNull();
       expect(tab.location.href).toBe('https://files.example.org/icla.zip');
+    });
+
+    it('still fills the new tab when the list is left before the link arrives', () => {
+      const tab = { opener: {}, closed: false, location: { href: '' }, close: vi.fn() };
+      vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
+      const link = new Subject<{ url: string }>();
+      getIclaSignedPdfs.mockReturnValue(link.asObservable());
+      const fixture = createFixture({ isLfStaff: true });
+
+      fixture.componentInstance.downloadPdfs();
+      fixture.destroy();
+      link.next({ url: 'https://files.example.org/icla.zip' });
+
+      expect(tab.location.href).toBe('https://files.example.org/icla.zip');
+    });
+
+    it('says so, without fetching the link, when the browser blocks the new tab', () => {
+      vi.spyOn(window, 'open').mockReturnValue(null);
+      const list = create({ isLfStaff: true });
+
+      list.downloadPdfs();
+
+      expect(getIclaSignedPdfs).not.toHaveBeenCalled();
+      expect(addMessage).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: PROJECT_ICLA_SIGNATURES_COPY.downloadFailed }));
     });
 
     it('does not fetch a download for someone who is not LF staff', () => {
@@ -378,6 +471,29 @@ describe('ProjectIclaSignaturesComponent (#6713)', () => {
       const element = await render();
 
       expect(byTestId(element, 'project-icla-signatures-empty')?.textContent).toContain(PROJECT_ICLA_SIGNATURES_COPY.empty);
+    });
+
+    it('offers Load more, not the empty state, when a page is empty but EasyCLA has more', async () => {
+      listIclaSignatures.mockReturnValue(of(page([], 'sig-z')));
+
+      const element = await render();
+
+      expect(byTestId(element, 'project-icla-signatures-load-more')).not.toBeNull();
+      expect(byTestId(element, 'project-icla-signatures-empty')).toBeNull();
+    });
+
+    it('shows a date-only signed date as that calendar day in every timezone', async () => {
+      listIclaSignatures.mockReturnValue(of(page([row('a', { signedOn: '2026-03-02' })])));
+
+      const element = await render();
+
+      expect(byTestId(element, 'project-icla-signature-sig-a')?.textContent).toContain('Mar 2, 2026');
+    });
+
+    it('keeps the list out of Session Replay', async () => {
+      const element = await render();
+
+      expect(byTestId(element, 'project-icla-signatures')?.getAttribute('data-dd-privacy')).toBe('mask');
     });
 
     it('says when the CLA Group has no Individual CLA', async () => {
