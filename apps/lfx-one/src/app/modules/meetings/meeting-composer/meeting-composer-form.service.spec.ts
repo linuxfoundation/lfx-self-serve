@@ -23,6 +23,7 @@ import type {
   MeetingOccurrence,
   MeetingRegistrant,
   MeetingRegistrantWithState,
+  PastMeeting,
   PendingAttachment,
   PresignAttachmentResponse,
 } from '@lfx-one/shared/interfaces';
@@ -3826,5 +3827,92 @@ describe('MeetingComposerFormService — saved committee uids', () => {
     service.initialize({ mode: 'create', projectUid: 'project-1' });
 
     expect(service.savedCommitteeUids()).toEqual([]);
+  });
+});
+
+describe('MeetingComposerFormService — duplicating a past meeting', () => {
+  // What the upstream past-meeting converter returns: no recurrence, AI-summary or YouTube settings.
+  const PAST = {
+    id: 'past-1',
+    meeting_id: 'meeting-1',
+    occurrence_id: 'occ-1',
+    title: 'Weekly sync',
+    organizer: true,
+    start_time: '2026-03-02T15:00:00Z',
+    timezone: 'UTC',
+    duration: 60,
+  } as unknown as PastMeeting;
+
+  const LIVE = {
+    id: 'meeting-1',
+    title: 'Weekly sync',
+    organizer: true,
+    start_time: '2026-03-02T15:00:00Z',
+    timezone: 'UTC',
+    duration: 60,
+    recurrence: { type: 2, repeat_interval: 1, weekly_days: '2', end_times: 10 },
+    recording_enabled: true,
+    youtube_upload_enabled: true,
+    ai_summary_enabled: true,
+    require_ai_summary_approval: true,
+  } as unknown as Meeting;
+
+  function setup(getMeeting: ReturnType<typeof vi.fn>, past: PastMeeting = PAST): MeetingComposerFormService {
+    TestBed.configureTestingModule({
+      providers: [
+        MeetingComposerFormService,
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: CommitteeService, useValue: {} },
+        { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
+        {
+          provide: MeetingService,
+          useValue: {
+            getPastMeetingById: vi.fn().mockReturnValue(of(past)),
+            getMeeting,
+            getMeetingAttachments: vi.fn().mockReturnValue(of([])),
+            getMeetingRegistrants: vi.fn().mockReturnValue(of([])),
+          },
+        },
+      ],
+    });
+
+    const service = TestBed.inject(MeetingComposerFormService);
+    service.initialize({ mode: 'duplicate', sourcePastMeetingUid: 'past-1' });
+    return service;
+  }
+
+  it('restores recurrence, AI-summary and YouTube settings from the live meeting', () => {
+    const getMeeting = vi.fn().mockReturnValue(of(LIVE));
+    const service = setup(getMeeting);
+
+    expect(getMeeting).toHaveBeenCalledWith('meeting-1');
+    expect(service.form().get('isRecurring')?.value).toBe(true);
+    expect(service.form().get('zoom_ai_enabled')?.value).toBe(true);
+    expect(service.form().get('require_ai_summary_approval')?.value).toBe(true);
+    expect(service.form().get('youtube_upload_enabled')?.value).toBe(true);
+    expect(service.duplicateSettingsUnverified()).toBe(false);
+  });
+
+  it('opens with the settings off and says so when the live meeting cannot be read', () => {
+    const service = setup(vi.fn().mockReturnValue(throwError(() => new Error('not found'))));
+
+    expect(service.meetingLoadFailed()).toBe(false);
+    expect(service.form().get('isRecurring')?.value).toBe(false);
+    expect(service.duplicateSettingsUnverified()).toBe(true);
+  });
+
+  it('says so, without a lookup, when the past record has no meeting_id', () => {
+    const getMeeting = vi.fn();
+    const service = setup(getMeeting, { ...PAST, meeting_id: '' } as PastMeeting);
+
+    expect(getMeeting).not.toHaveBeenCalled();
+    expect(service.duplicateSettingsUnverified()).toBe(true);
+  });
+
+  it('does not raise the notice for a live-meeting duplicate', () => {
+    const service = setup(vi.fn().mockReturnValue(of(LIVE)));
+    service.initialize({ mode: 'duplicate', meetingUid: 'meeting-1' });
+
+    expect(service.duplicateSettingsUnverified()).toBe(false);
   });
 });
