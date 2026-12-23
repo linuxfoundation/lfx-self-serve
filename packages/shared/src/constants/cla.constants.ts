@@ -1543,6 +1543,16 @@ export const PROJECT_ICLA_SIGNATURES_COPY = {
   invalidatedToast: 'Signature invalidated. The contributor was emailed.',
 } as const;
 
+export const PROJECT_CCLA_SIGNATURES_PAGE_SIZE = 25;
+
+export const PROJECT_CCLA_SEARCH_TERM_MAX_LENGTH = 100;
+
+export const PROJECT_CCLA_NEXT_KEY_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/;
+
+export const PROJECT_CCLA_NEXT_KEY_MAX_LENGTH = 2048;
+
+export const PROJECT_CCLA_CONTRIBUTORS_MAX = 1000;
+
 export const PROJECT_ICLA_INVALIDATE_DIALOG_COPY = {
   title: 'Invalidate Record',
   prompt: 'Are you sure you want to invalidate the following record?',
