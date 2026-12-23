@@ -44,7 +44,7 @@
     }
     @case ('pay_on_cvent') {
       <div class="flex flex-col gap-3" data-testid="event-register-discount-cvent">
-        <p class="text-sm text-gray-700" role="status">This code leaves {{ state.due }} to pay. Copy the code, then continue on Cvent from the last step.</p>
+        <p class="text-sm text-gray-700" role="status">This code leaves {{ state.due }} to pay. Continue on Cvent from the last step.</p>
         <div class="flex flex-wrap items-center gap-3">
           <span class="break-all font-mono text-sm font-medium text-gray-900" data-testid="event-register-discount-code">{{ state.code }}</span>
           <button type="button" class="text-sm text-blue-600 hover:underline" (click)="copy(state.code)" data-testid="event-register-discount-copy">

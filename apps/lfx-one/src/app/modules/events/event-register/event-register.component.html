@@ -273,11 +273,11 @@
               @if (needsPayment()) {
                 @if (summary().owesAfterCode) {
                   <p class="m-0 text-[12px] leading-[18px] text-ui-neutral-500" data-testid="event-register-summary-code-note">
-                    Enter the code on the event's registration site. Details and answers entered here are not sent to it.
+                    Your discount code, details and answers are not sent to the event's registration site.
                   </p>
                 } @else {
                   <p class="m-0 text-[12px] leading-[18px] text-ui-neutral-500" data-testid="event-register-paid">
-                    This ticket is paid. Payment is completed on the event's registration site. Details and answers entered here are not sent to it.
+                    This ticket is paid. Details and answers entered here are not sent to the event's registration site.
                   </p>
                 }
               }
@@ -319,7 +319,7 @@
           </div>
           @if (step() === 2 && needsPayment() && discountView().kind !== 'checking' && !handoffUrl()) {
             <p class="m-0 text-sm text-red-700" role="alert" data-testid="event-register-paid-unavailable">
-              The payment page is not available right now. Please try again later.
+              The event's registration site is not available right now. Please try again later.
             </p>
           }
         </form>

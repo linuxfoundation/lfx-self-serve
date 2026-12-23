@@ -974,6 +974,7 @@ describe('EventRegisterComponent', () => {
       expect(element('event-register-discount')).toBeNull();
       lastStep();
       expect(element('event-register-paid-continue')).not.toBeNull();
+      expect(text('event-register-paid')).toBe("This ticket is paid. Details and answers entered here are not sent to the event's registration site.");
       http.expectNone(CHECK);
     });
 
@@ -1016,12 +1017,13 @@ describe('EventRegisterComponent', () => {
       const page = await openPaid({ code: 'half' });
       await answer(owes);
 
-      expect(text('event-register-discount-cvent')).toContain('This code leaves $5.00 to pay. Copy the code, then continue on Cvent from the last step.');
+      expect(text('event-register-discount-cvent')).toContain('This code leaves $5.00 to pay. Continue on Cvent from the last step.');
       expect(text('event-register-discount-code')).toBe('HALF');
       expect(element('event-register-discount-copy')).not.toBeNull();
       lastStep();
       expect(href('event-register-discount-continue')).toContain('https://cvent.example/code?utm_source=');
       expect(element('event-register-paid')).toBeNull();
+      expect(text('event-register-summary-code-note')).toBe("Your discount code, details and answers are not sent to the event's registration site.");
       await page.submit();
       http.expectNone(SUBMIT);
     });
