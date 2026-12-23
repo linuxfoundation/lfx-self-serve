@@ -254,9 +254,15 @@ export class AddMemberDialogComponent {
   public readonly directAddRequiresSingleEmail = computed(() => this.organizationRequiredForDirectAdd() && this.categorized().toInvite.length > 1);
   /** True when this list goes to the Import members preview instead of one request per address. */
   public readonly handsOffToImport: Signal<boolean> = this.initHandsOffToImport();
-  /** A retained import report would be shown instead of the list, so it has to be dismissed first. */
+  /** A retained run, running or finished, would be shown instead of the list, so it blocks the hand-off. */
   public readonly importReportBlocks: Signal<boolean> = computed(
     () => this.handsOffToImport() && !!this.committee?.uid && !!this.importService.getRun(this.committee.uid)
+  );
+  /** Says what to do about the blocking run: a running import has nothing to dismiss yet. */
+  public readonly importBlockedNote: Signal<string> = computed(() =>
+    this.importReportBlocks() && this.importService.getRun(this.committee!.uid)?.status === 'importing'
+      ? 'An import is still running for this group. Wait for it to finish, then dismiss its report on the Members tab.'
+      : 'This group has an import report. Dismiss it on the Members tab first.'
   );
   /** Blocks submit while an import is in flight — otherwise submitting closes the dialog,
    * destroying the import's subscription and silently dropping the selected meeting's
@@ -537,7 +543,10 @@ export class AddMemberDialogComponent {
     complete(undefined);
   }
 
-  /** Closes only once the import preview is open, so a failed read keeps the typed list. */
+  /**
+   * Closes only once the preview's data is read, so a failed read keeps the typed list. The preview opens after this
+   * dialog is destroyed, so this dialog's leave animation can't release the preview's scroll lock.
+   */
   private handOffToImport(committeeId: string, role: string | null): void {
     const names: NonNullable<MemberImportPastePrefill['names']> = {};
     for (const { email, first_name, last_name } of this.memberNamesForm.getRawValue()) {
@@ -552,16 +561,22 @@ export class AddMemberDialogComponent {
     };
 
     this.importDialogService
-      .openWithPastedList({ ...this.committee!, uid: committeeId }, prefill)
+      .preparePastedList({ ...this.committee!, uid: committeeId }, prefill)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (opened) => {
-          this.submitting.set(false);
-          if (opened) {
-            this.dialogRef.close(false);
+        next: (data) => {
+          if (!data) {
+            this.submitting.set(false);
+            this.warnImportNotOpened('This group already has an import open or a report to dismiss on the Members tab.');
             return;
           }
-          this.warnImportNotOpened('This group already has an import open or a report to dismiss on the Members tab.');
+          // Deliberately outlives this component: onDestroy fires as it goes.
+          this.dialogRef.onDestroy.pipe(take(1)).subscribe(() => {
+            if (!this.importDialogService.openNew(data)) {
+              this.warnImportNotOpened('Your list was not carried over. Open Import members and paste it again.');
+            }
+          });
+          this.dialogRef.close(false);
         },
         error: (error: HttpErrorResponse) => {
           this.submitting.set(false);

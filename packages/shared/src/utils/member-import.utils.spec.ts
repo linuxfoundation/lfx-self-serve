@@ -14,7 +14,7 @@ import {
 } from '../constants/member-import.constants';
 import { CommitteeMemberAppointedBy, CommitteeMemberRole, CommitteeMemberVotingStatus } from '../enums/committee-member.enum';
 import type { CommitteeMember, CommitteeMemberBulkCreateRowResult } from '../interfaces/member.interface';
-import type { MemberImportCells, MemberImportGroupRules, MemberImportRow } from '../interfaces/member-import.interface';
+import type { MemberImportCells, MemberImportGroupRules, MemberImportPastePrefill, MemberImportRow } from '../interfaces/member-import.interface';
 import { rowsToCsv } from './file.utils';
 import {
   applyMemberImportPastePrefill,
@@ -914,7 +914,7 @@ describe('parsePastedMembers', () => {
 describe('applyMemberImportPastePrefill', () => {
   const email = 'ops@example.com';
   const prefill = { text: email, names: { [email]: { first_name: 'Pre', last_name: 'Filled' } }, role: 'Chair' };
-  const apply = (pasted: string, given = prefill) => applyMemberImportPastePrefill(parsePastedMembers(pasted).records, given)[0];
+  const apply = (pasted: string, given: MemberImportPastePrefill = prefill) => applyMemberImportPastePrefill(parsePastedMembers(pasted).records, given)[0];
 
   it.each([
     ['a row with no name', email, { email, first_name: 'Pre', last_name: 'Filled', role: 'Chair' }],
@@ -922,6 +922,11 @@ describe('applyMemberImportPastePrefill', () => {
     ['an address that was not handed over', 'later@example.com', { email: 'later@example.com' }],
   ])('fills only the blank cells of %s', (_label, pasted, cells) => {
     expect(apply(pasted).cells).toEqual(cells);
+  });
+
+  it.each([`(${email})`, `"${email}"`, `<${email}>`])('matches a name Add Member keyed as %s', (key) => {
+    const given = { ...prefill, text: key, names: { [key]: { first_name: 'Pre', last_name: 'Filled' } } };
+    expect(apply(key, given).cells).toEqual({ email, first_name: 'Pre', last_name: 'Filled', role: 'Chair' });
   });
 
   it('labels a filled name as typed, and no name when the prefill is blank', () => {

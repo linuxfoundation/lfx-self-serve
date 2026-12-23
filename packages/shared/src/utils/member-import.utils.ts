@@ -391,12 +391,18 @@ export function applyMemberNameLookup(records: MemberImportRecord[], results: Co
   });
 }
 
-/** Fill the blank cells of pasted rows with what Add Member already knew; anything in the pasted text wins (#7154). */
+/**
+ * Fill the blank cells of pasted rows with what Add Member already knew; anything in the pasted text wins (#7154). Add Member
+ * can key a name by a still-wrapped address, so each key is read the same way the text is.
+ */
 export function applyMemberImportPastePrefill(records: MemberImportRecord[], prefill: MemberImportPastePrefill): MemberImportRecord[] {
   const handedOver = new Set(parsePastedMembers(prefill.text).records.map(({ cells }) => cells.email));
+  const namesByEmail = new Map(
+    Object.entries(prefill.names ?? {}).map(([key, names]) => [parsePastedMembers(key).records[0]?.cells.email ?? key.toLowerCase(), names])
+  );
   return records.map((record) => {
     const cells = { ...record.cells };
-    const names = prefill.names?.[(cells.email ?? '').toLowerCase()];
+    const names = namesByEmail.get((cells.email ?? '').toLowerCase());
     let named = false;
     for (const column of ['first_name', 'last_name'] as const) {
       const value = names?.[column].trim();

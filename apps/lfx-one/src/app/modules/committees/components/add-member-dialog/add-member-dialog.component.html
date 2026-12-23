@@ -198,7 +198,7 @@
       </p>
       @if (importReportBlocks()) {
         <p class="text-sm text-amber-700" role="alert" data-testid="add-member-import-report-blocks">
-          This group has an import report. Dismiss it on the Members tab first.
+          {{ importBlockedNote() }}
         </p>
       }
     } @else if (isDirectAdd() && !collectOnly && memberNamesForm.length > 0) {
