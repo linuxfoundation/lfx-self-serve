@@ -77,6 +77,7 @@ import {
   isUnresolvableParticipantName,
   isBatchRegistrantOperationResponse,
   isVoteCalendarEventPast,
+  describeGuestsWithoutGroup,
   mergeBatchRegistrantResponses,
   organizerDisplayName,
   normalizeIndexedMeetingAiSummary,
@@ -2168,6 +2169,51 @@ describe('mergeBatchRegistrantResponses', () => {
     expect(merged.failures.map((item) => item.input)).toEqual(['reg-4', 'reg-5', 'reg-6']);
     expect(merged.failures[0].error.message).toBe('Forbidden');
     expect(merged.summary).toEqual({ total: 6, successful: 3, failed: 3 });
+  });
+
+  it('concatenates without_group across chunks and leaves it off when no chunk reports one', () => {
+    const guest = (email: string) => ({ email, committee_uid: 'c-1', committee_name: 'TSC' });
+    const empty = { successes: [], failures: [], summary: { total: 0, successful: 0, failed: 0 } };
+
+    const merged = mergeBatchRegistrantResponses<string>([
+      { ...empty, without_group: [guest('a@x.org')] },
+      empty,
+      { ...empty, without_group: [guest('b@x.org')] },
+    ]);
+    expect(merged.without_group?.map((g) => g.email)).toEqual(['a@x.org', 'b@x.org']);
+
+    expect('without_group' in mergeBatchRegistrantResponses<string>([empty, empty])).toBe(false);
+  });
+});
+
+describe('describeGuestsWithoutGroup', () => {
+  const guest = (email: string, uid = 'c-1', name?: string) => ({
+    email,
+    committee_uid: uid,
+    ...(name !== undefined || uid === 'c-1' ? { committee_name: name ?? 'TSC' } : {}),
+  });
+
+  it('returns null when there is nothing to report', () => {
+    expect(describeGuestsWithoutGroup(undefined)).toBeNull();
+    expect(describeGuestsWithoutGroup([])).toBeNull();
+  });
+
+  it('names the group and its guests', () => {
+    const message = describeGuestsWithoutGroup([guest('a@x.org'), guest('b@x.org')]);
+    expect(message).toContain('(TSC: a@x.org, b@x.org)');
+    expect(message).toContain('direct guests');
+  });
+
+  it('lists each group separately and falls back to a generic name', () => {
+    const message = describeGuestsWithoutGroup([guest('a@x.org'), guest('b@x.org', 'c-2', undefined)]);
+    expect(message).toContain('TSC: a@x.org; a group: b@x.org');
+  });
+
+  it('truncates a long guest list to a count and does not repeat an email', () => {
+    const emails = Array.from({ length: 8 }, (_, i) => `g${i}@x.org`);
+    const message = describeGuestsWithoutGroup([...emails.map((e) => guest(e)), guest('g0@x.org')]);
+    expect(message).toContain('g0@x.org, g1@x.org, g2@x.org, g3@x.org, g4@x.org and 3 more');
+    expect(message).not.toContain('g5@x.org');
   });
 });
 

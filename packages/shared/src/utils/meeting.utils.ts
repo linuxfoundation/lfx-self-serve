@@ -26,6 +26,7 @@ import { PollStatus } from '../enums/poll.enum';
 import { filterStaleRsvps, isSameOccurrenceId, selectApplicableRsvp, selectPreviousRsvp } from './rsvp-calculator.util';
 import type {
   BatchRegistrantOperationResponse,
+  GuestWithoutGroup,
   BuildMeetingOccurrenceRouteOptions,
   CalendarColor,
   CardSelectorOption,
@@ -1924,9 +1925,42 @@ export function mergeBatchRegistrantResponses<T>(responses: BatchRegistrantOpera
         successful: merged.summary.successful + response.summary.successful,
         failed: merged.summary.failed + response.summary.failed,
       },
+      // Only present once a chunk reports one, so a batch without any keeps the exact shape it had before.
+      ...(merged.without_group || response.without_group ? { without_group: [...(merged.without_group ?? []), ...(response.without_group ?? [])] } : {}),
     }),
     { successes: [], failures: [], summary: { total: 0, successful: 0, failed: 0 } }
   );
+}
+
+/** How many guests the group notice names before it falls back to a count. */
+const GUESTS_WITHOUT_GROUP_NAMED_LIMIT = 5;
+
+/**
+ * The organizer-facing sentence for guests who were added without their group link.
+ * @description Names each group and its guests (up to `GUESTS_WITHOUT_GROUP_NAMED_LIMIT` per group, then a count),
+ * and says the guests are on the meeting as direct guests. Returns null when there is nothing to report.
+ */
+export function describeGuestsWithoutGroup(guests: GuestWithoutGroup[] | undefined): string | null {
+  if (!guests || guests.length === 0) {
+    return null;
+  }
+
+  const byGroup = new Map<string, { name: string; emails: string[] }>();
+  for (const guest of guests) {
+    const entry = byGroup.get(guest.committee_uid) ?? { name: guest.committee_name?.trim() || 'a group', emails: [] };
+    if (!entry.emails.includes(guest.email)) {
+      entry.emails.push(guest.email);
+    }
+    byGroup.set(guest.committee_uid, entry);
+  }
+
+  const parts = [...byGroup.values()].map(({ name, emails }) => {
+    const named = emails.slice(0, GUESTS_WITHOUT_GROUP_NAMED_LIMIT).join(', ');
+    const rest = emails.length - GUESTS_WITHOUT_GROUP_NAMED_LIMIT;
+    return `${name}: ${rest > 0 ? `${named} and ${rest} more` : named}`;
+  });
+
+  return `Added to the meeting as direct guests, without being linked to their group (${parts.join('; ')}). They still receive the invitation, but will not show under the group.`;
 }
 
 /**

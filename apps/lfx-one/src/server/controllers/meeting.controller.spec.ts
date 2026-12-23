@@ -489,6 +489,101 @@ describe('MeetingController', () => {
       expect(forwarded).not.toHaveProperty('committee_uid');
     });
 
+    // PCC-1745: the strip above used to be silent — the organizer saw "added" and had no way to know
+    // the guest was not linked to the group they picked. The response now names those guests.
+    describe('guests added without their group (PCC-1745)', () => {
+      beforeEach(() => {
+        meetingSvc.getMeetingById.mockResolvedValue({ project_uid: 'proj-1', committees: [{ uid: V2_COMMITTEE_UID, name: 'Security WG' }] });
+      });
+
+      it('reports guests whose group has no v1 counterpart and logs the occurrence', async () => {
+        resolveCommitteeV2UidMappingsMock.mockResolvedValue({ resolved: new Map(), confirmedUnresolved: new Set([V2_COMMITTEE_UID]) });
+        const res = buildRes();
+        const req = buildReq({
+          body: [
+            { email: 'a@example.com', committee_uid: V2_COMMITTEE_UID },
+            { email: 'b@example.com', committee_uid: V2_COMMITTEE_UID },
+            { email: 'c@example.com' },
+          ],
+        });
+
+        await controller.addMeetingRegistrants(req, res, next);
+
+        expect(res.status).toHaveBeenCalledWith(201);
+        expect(res.json).toHaveBeenCalledWith(
+          expect.objectContaining({
+            without_group: [
+              { email: 'a@example.com', committee_uid: V2_COMMITTEE_UID, committee_name: 'Security WG' },
+              { email: 'b@example.com', committee_uid: V2_COMMITTEE_UID, committee_name: 'Security WG' },
+            ],
+          })
+        );
+        expect(logger.warning).toHaveBeenCalledWith(
+          req,
+          'add_meeting_registrants',
+          'Guests added without their group',
+          expect.objectContaining({
+            project_uid: 'proj-1',
+            guest_count: 2,
+            no_v1_mapping_count: 2,
+            not_in_meeting_count: 0,
+            group_uids: [V2_COMMITTEE_UID],
+          })
+        );
+      });
+
+      it('reports a guest picked from a group that is not on the meeting, without logging the client UID', async () => {
+        const res = buildRes();
+        const req = buildReq({ body: [{ email: 'a@example.com', committee_uid: 'cmte-v2-someone-elses' }] });
+
+        await controller.addMeetingRegistrants(req, res, next);
+
+        expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ without_group: [{ email: 'a@example.com', committee_uid: 'cmte-v2-someone-elses' }] }));
+        expect(logger.warning).toHaveBeenCalledWith(
+          req,
+          'add_meeting_registrants',
+          'Guests added without their group',
+          expect.objectContaining({ not_in_meeting_count: 1, no_v1_mapping_count: 0, group_uids: [] })
+        );
+      });
+
+      it('does not report a guest whose add failed, since that row is already in failures', async () => {
+        resolveCommitteeV2UidMappingsMock.mockResolvedValue({ resolved: new Map(), confirmedUnresolved: new Set([V2_COMMITTEE_UID]) });
+        meetingSvc.addMeetingRegistrant.mockImplementation((_req: Request, registrant: { email: string }) =>
+          registrant.email === 'a@example.com' ? Promise.reject(new Error('duplicate')) : Promise.resolve(registrant)
+        );
+        const res = buildRes();
+        const req = buildReq({
+          body: [
+            { email: 'a@example.com', committee_uid: V2_COMMITTEE_UID },
+            { email: 'b@example.com', committee_uid: V2_COMMITTEE_UID },
+          ],
+        });
+
+        await controller.addMeetingRegistrants(req, res, next);
+
+        expect(res.json).toHaveBeenCalledWith(
+          expect.objectContaining({ without_group: [{ email: 'b@example.com', committee_uid: V2_COMMITTEE_UID, committee_name: 'Security WG' }] })
+        );
+      });
+
+      it('leaves without_group off when every group guest kept their group, and for a null committee_uid', async () => {
+        resolveCommitteeV2UidMappingsMock.mockResolvedValue({ resolved: new Map([[V2_COMMITTEE_UID, V1_COMMITTEE_SFID]]), confirmedUnresolved: new Set() });
+        const res = buildRes();
+        const req = buildReq({
+          body: [
+            { email: 'a@example.com', committee_uid: V2_COMMITTEE_UID },
+            { email: 'b@example.com', committee_uid: null },
+          ],
+        });
+
+        await controller.addMeetingRegistrants(req, res, next);
+
+        expect(res.json).toHaveBeenCalledWith(expect.not.objectContaining({ without_group: expect.anything() }));
+        expect(logger.warning).not.toHaveBeenCalledWith(req, 'add_meeting_registrants', 'Guests added without their group', expect.anything());
+      });
+    });
+
     it('skips the mapping lookup entirely for directly-added guests', async () => {
       const req = buildReq({ body: [{ email: 'a@example.com' }] });
 

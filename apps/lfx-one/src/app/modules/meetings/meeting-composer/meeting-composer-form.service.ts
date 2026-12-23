@@ -64,6 +64,7 @@ import {
 } from '@lfx-one/shared/interfaces';
 import {
   combineDateTime,
+  describeGuestsWithoutGroup,
   detectBrowserTimezoneOption,
   formatShortDateInTimezone,
   formatTo12HourInTimezone,
@@ -2894,6 +2895,7 @@ export class MeetingComposerFormService {
             type: 'add' as const,
             success: response.summary.successful,
             failed: response.summary.failed,
+            ...(response.without_group?.length ? { withoutGroup: response.without_group } : {}),
           })),
           catchError((error: unknown) => {
             console.error('Error inviting guests:', error);
@@ -3063,6 +3065,8 @@ export class MeetingComposerFormService {
     registrants: MeetingRegistrantOperationResult[],
     wasEditMode: boolean
   ): void {
+    this.reportGuestsWithoutGroup(registrants);
+
     const failures = this.describeDependentFailures(attachments, registrants);
 
     if (!failures) {
@@ -3088,6 +3092,8 @@ export class MeetingComposerFormService {
     registrants: MeetingRegistrantOperationResult[],
     wasEditMode: boolean
   ): void {
+    this.reportGuestsWithoutGroup(registrants);
+
     const failures = this.describeDependentFailures(attachments, registrants);
 
     if (!failures) {
@@ -3099,6 +3105,20 @@ export class MeetingComposerFormService {
       summary: 'Partially saved',
       detail: `The meeting you ${wasEditMode ? 'updated' : 'created'} saved, but ${failures} did not. Your current draft is unaffected.`,
     });
+  }
+
+  /**
+   * Tells the organizer which guests were added without the group they were picked from (PCC-1745).
+   * @description Runs ahead of the failure reporters' early return, because a save where every guest was added
+   * has no failures to report yet still needs this notice. It names guests and groups only, not the form, so
+   * it is the same for a save whose composer has since moved on.
+   */
+  private reportGuestsWithoutGroup(registrants: MeetingRegistrantOperationResult[]): void {
+    const detail = describeGuestsWithoutGroup(registrants.flatMap((result) => result.withoutGroup ?? []));
+
+    if (detail) {
+      this.messageService.add({ severity: 'warn', summary: 'Guests not linked to their group', detail, life: 10000 });
+    }
   }
 
   /**
