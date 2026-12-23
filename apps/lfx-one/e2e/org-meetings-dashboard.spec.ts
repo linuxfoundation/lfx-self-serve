@@ -64,6 +64,25 @@ const MOCK_SPEND_BREAKDOWN = {
   byRole: [{ label: 'Participant', pct: 100, count: 2000 }],
 };
 
+const MOCK_FOUNDATIONS = {
+  accountId: MOCK_ACCOUNT_ID,
+  accountName: SYNTHETIC_ORG_LEGAL_NAME,
+  membership: { available: true },
+  statStrip: {
+    foundations: { total: 0, breakdown: {} },
+    projects: { total: 0, leading: 0, contributing: 0, participating: 0, silent: 0 },
+    meetingsThisWeek: { total: 12, board: 0, technical: 6, marketing: 0, workingGroup: 0, other: 6 },
+  },
+  rows: ['one', 'two', 'three', 'four', 'five', 'six'].map((slug) => ({
+    foundationId: slug,
+    foundationSlug: slug,
+    foundationName: `Foundation ${slug}`,
+    foundationLogoUrl: null,
+    meetingsThisWeek: { total: 2, board: 0, technical: 1, marketing: 0, workingGroup: 0, other: 1 },
+    projects: [],
+  })),
+};
+
 function mockInfluenceRow(project: string, projectSlug: string, deltaLabel = '+6%', deltaDirection = 'up'): unknown {
   return {
     project,
@@ -103,6 +122,7 @@ async function stubOrgLensContext(page: Page, options: { hasAccess?: boolean; sp
   const hasAccess = options.hasAccess ?? true;
 
   await page.route('**/api/orgs/*/lens/meetings/kpi*', (route) => fulfillJson(route, MOCK_KPI_SUMMARY));
+  await page.route('**/api/orgs/*/lens/foundations-and-projects*', (route) => fulfillJson(route, MOCK_FOUNDATIONS));
   await page.route('**/api/orgs/*/lens/meetings/spend*', (route) => fulfillJson(route, options.spend ?? MOCK_SPEND_BREAKDOWN));
   await page.route('**/api/orgs/*/lens/meetings/influence*', (route) => fulfillJson(route, options.influence ?? MOCK_INFLUENCE_ROWS));
 
@@ -190,6 +210,31 @@ test.describe('Org Meetings insights (6a redesign)', () => {
     await expect(page.getByTestId('org-spend-bar-by-meeting-type')).toBeVisible();
     await expect(page.getByTestId('org-spend-bar-by-role')).toBeVisible();
     await expect(spend).toContainText('CNCF');
+  });
+
+  test("shows this week's meetings and opens the full foundation list in a panel", async ({ page }) => {
+    await stubOrgLensContext(page);
+    await gotoOrgMeetingsPage(page);
+
+    const section = page.getByTestId('org-meetings-this-week');
+    await expect(section.getByTestId('org-meetings-this-week-total')).toHaveText('12');
+    await expect(section.getByRole('listitem')).toHaveCount(5);
+
+    await section.getByTestId('org-meetings-this-week-view-all').click();
+    await expect(page.getByTestId('tile-panel-total')).toHaveText('12');
+    await expect(page.getByTestId('meetings-panel-list').getByRole('listitem')).toHaveCount(6);
+    await expect(page.getByTestId('tile-panel-footer-link')).toHaveCount(0);
+  });
+
+  test('shows the coverage note on hover over the spend title only', async ({ page }) => {
+    await stubOrgLensContext(page);
+    await gotoOrgMeetingsPage(page);
+
+    const note = page.getByTestId('ui-tooltip').filter({ hasText: 'Percentages are shares of meeting attendance' });
+    await expect(page.getByTestId('org-meetings-spend-breakdown-heading')).toBeVisible();
+    await expect(note).toHaveCount(0);
+    await page.getByTestId('org-meetings-spend-breakdown-heading').hover();
+    await expect(note).toBeVisible();
   });
 
   test('renders the influence table with all rows collapsed by default', async ({ page }) => {
