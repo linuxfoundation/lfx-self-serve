@@ -41,6 +41,7 @@ import {
   EVENT_REGISTER_FOR_OTHER,
   EVENT_REGISTER_INVALID_FIELDS_MESSAGE,
   EVENT_REGISTER_ON_BEHALF_INVALID_MESSAGE,
+  EVENT_REGISTER_ON_BEHALF_SELF_HINT,
   EVENT_REGISTER_ON_BEHALF_UNCONFIRMED_MESSAGE,
   EVENT_REGISTER_POLL_FAST_MS,
   EVENT_REGISTER_POLL_FAST_WINDOW_MS,
@@ -168,6 +169,8 @@ export class EventRegisterComponent {
   protected readonly attendeeGroup = new FormGroup<Record<string, FormControl<string>>>(
     Object.fromEntries(['email', ...EVENT_REGISTER_CONTACT_FIELDS.map((f) => f.key)].map((key) => [key, new FormControl<string>('', { nonNullable: true })]))
   );
+  /** The details on screen, and the only ones submitted. */
+  protected readonly activeContact = computed(() => (this.mode() === 'other' ? this.attendeeGroup : this.contactGroup));
   protected readonly modeGroup = new FormGroup({ mode: new FormControl<EventRegisterMode>('self', { nonNullable: true }) });
   protected readonly answersGroup: FormGroup = new FormGroup({});
   /** The one confirmation box that stands for every required consent on the form: ticking it agrees to each. */
@@ -424,11 +427,6 @@ export class EventRegisterComponent {
   /** From the cancelled view: the page starts over for the same event, which shows the form when registration is open. */
   protected registerAgain(): void {
     this.openEvent(this.slug());
-  }
-
-  /** The details on screen, and the only ones submitted. */
-  protected activeContact(): FormGroup<Record<string, FormControl<string>>> {
-    return this.mode() === 'other' ? this.attendeeGroup : this.contactGroup;
   }
 
   /** From "You're registered": the form again, for someone else only. */
@@ -908,7 +906,8 @@ export class EventRegisterComponent {
       // confirmed with next_action check_status means a cancellation is still pending, and the POST response can omit confirmation_number
       // (a confirmed idempotent retry too): keep polling until the status carries it.
       if (this.isFinal(status)) {
-        this.confirmationNumber.set(status.confirmation_number ?? null);
+        // Never kept for someone else: it is their check-in credential.
+        this.confirmationNumber.set(this.mode() === 'other' ? null : (status.confirmation_number ?? null));
         this.setView('confirmed');
         if (this.mode() === 'self') {
           void this.offerCancel(generation);
@@ -949,8 +948,9 @@ export class EventRegisterComponent {
         // 401/403/404 will not get better by waiting (expired session, not this person's attempt): stop and say so.
         // Anything else is transient: keep waiting on the same schedule.
         if (error instanceof HttpErrorResponse && [401, 403, 404].includes(error.status)) {
+          const whose = this.mode() === 'other' ? 'the' : 'your';
           this.errorMessage.set(
-            error.status === 401 ? 'Your session expired. Please sign in again to check your registration.' : 'We could not check this registration.'
+            error.status === 401 ? `Your session expired. Please sign in again to check ${whose} registration.` : 'We could not check this registration.'
           );
           this.setView('error');
           return;
@@ -1026,7 +1026,8 @@ export class EventRegisterComponent {
       return;
     }
     if (action === 'retry_later') {
-      this.errorMessage.set('We could not confirm whether your registration went through. Please try again later.');
+      const whose = this.mode() === 'other' ? 'the' : 'your';
+      this.errorMessage.set(`We could not confirm whether ${whose} registration went through. Please try again later.`);
       this.locked.set(true);
     } else if (action === 'submit_again') {
       this.errorMessage.set(
@@ -1117,7 +1118,9 @@ export class EventRegisterComponent {
       return true;
     }
     if (code === 'invalid_request') {
-      this.errorMessage.set(EVENT_REGISTER_ON_BEHALF_INVALID_MESSAGE);
+      this.errorMessage.set(
+        this.otherOnly() ? EVENT_REGISTER_ON_BEHALF_INVALID_MESSAGE : `${EVENT_REGISTER_ON_BEHALF_INVALID_MESSAGE} ${EVENT_REGISTER_ON_BEHALF_SELF_HINT}`
+      );
       this.setView('form');
       return true;
     }

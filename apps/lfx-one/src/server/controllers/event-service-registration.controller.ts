@@ -160,8 +160,8 @@ export class EventServiceRegistrationController {
     const startTime = logger.startOperation(req, 'event_register_status', {});
     this.noStore(res);
     try {
-      // Not gated on the flag: the event service answers the owner of that registration only, and a flag read that fails mid-poll must not stop a
-      // registration that already went through from being confirmed.
+      // Not gated on the flag: the event service answers only the owner of that registration, or whoever made the attempt for them (without the
+      // confirmation number, #7006), and a flag read that fails mid-poll must not stop a registration that already went through from being confirmed.
       const uid = String(req.params['registrationUid'] ?? '');
       if (!EVENT_REGISTER_REGISTRATION_UID_PATTERN.test(uid)) {
         throw ServiceValidationError.forField('registrationUid', 'Invalid registration id', { operation: 'event_register_status' });

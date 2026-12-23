@@ -122,7 +122,7 @@ export class EventServiceRegistrationService {
 
   /**
    * Registers someone else, named by email (#7006). The single seam to the event service's on-behalf create: the attendee owns the
-   * registration, and the caller is never given its confirmation number.
+   * registration. Its confirmation number is dropped here; the status read the caller polls afterwards has none either (the event service's rule).
    */
   public async registerOnBehalf(
     req: Request,

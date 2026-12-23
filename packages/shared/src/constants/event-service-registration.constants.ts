@@ -128,5 +128,7 @@ export const EVENT_REGISTER_EMAIL_PATTERN = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/;
 export const EVENT_REGISTER_EMAIL_INVALID_MESSAGE = 'Enter a valid email address.';
 export const EVENT_REGISTER_ATTENDEE_NOT_FOUND_MESSAGE = "We couldn't find an LFX account for that email.";
 export const EVENT_REGISTER_ALREADY_REGISTERED_MESSAGE = "They're already registered for this event.";
-export const EVENT_REGISTER_ON_BEHALF_INVALID_MESSAGE = 'Please check their details and try again. To register yourself, choose Myself.';
+export const EVENT_REGISTER_ON_BEHALF_INVALID_MESSAGE = 'Please check their details and try again.';
+/** Added while "Myself" is on offer: the service refuses the caller's own email here. */
+export const EVENT_REGISTER_ON_BEHALF_SELF_HINT = 'To register yourself, choose Myself.';
 export const EVENT_REGISTER_ON_BEHALF_UNCONFIRMED_MESSAGE = "We could not confirm the registration yet. They'll get a confirmation email once it goes through.";

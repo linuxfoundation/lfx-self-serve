@@ -1796,5 +1796,91 @@ describe('EventRegisterComponent', () => {
       expect(one('event-register-mode')).toBeNull();
       expect(one('event-register-attendee-email')).not.toBeNull();
     });
+
+    const paidTicket = {
+      registration_type_id: 'rt',
+      admission_item_id: 'paid',
+      name: 'Corporate',
+      fee: { amount_minor: 1000, currency: 'USD' },
+      registration: 'cvent' as const,
+      registration_url: 'https://cvent.example/register',
+    };
+
+    it('polls a pending registration until confirmed, keeping no confirmation number', async () => {
+      const page = await openOther();
+      vi.useFakeTimers();
+      someoneElse(page);
+      const pending = page.submit();
+      await vi.advanceTimersByTimeAsync(0);
+      http.expectOne(ON_BEHALF).flush({ registration_uid: 'r1', status: 'awaiting_confirmation', next_action: 'check_status' });
+      await vi.advanceTimersByTimeAsync(2000);
+      http.expectOne('/api/events/summit/register/status/r1').flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none' });
+      await pending;
+      expect(page.view()).toBe('confirmed');
+      expect(page.confirmationNumber()).toBeNull();
+    });
+
+    it('says the email will follow when polling runs out', async () => {
+      const page = await openOther();
+      vi.useFakeTimers();
+      someoneElse(page);
+      const pending = page.submit();
+      await vi.advanceTimersByTimeAsync(0);
+      http.expectOne(ON_BEHALF).flush({ registration_uid: 'r1', status: 'awaiting_confirmation', next_action: 'check_status' });
+      for (let elapsed = 0; elapsed <= 310_000; elapsed += 2000) {
+        await vi.advanceTimersByTimeAsync(2000);
+        for (const poll of http.match('/api/events/summit/register/status/r1')) {
+          poll.flush({ registration_uid: 'r1', status: 'awaiting_confirmation', next_action: 'check_status' });
+        }
+      }
+      await pending;
+      expect(page.view()).toBe('error');
+      expect(page.errorMessage()).toContain("They'll get a confirmation email");
+    });
+
+    it('speaks of them on a use_fallback outcome', async () => {
+      const page = await openOther();
+      const { pending, request } = await submitOther(page);
+      request.flush({ registration_uid: 'r1', status: 'rejected', next_action: 'use_fallback', error_code: 'already_registered' });
+      await pending;
+      expect(page.errorMessage()).toBe("They're already registered for this event.");
+    });
+
+    it('suggests Myself on invalid_request only while that choice is offered', async () => {
+      const page = await openOther();
+      const { pending, request } = await submitOther(page);
+      request.flush({ code: 'invalid_request' }, { status: 400, statusText: 'Bad Request' });
+      await pending;
+      expect(page.view()).toBe('form');
+      expect(page.errorMessage()).toBe('Please check their details and try again. To register yourself, choose Myself.');
+
+      page.registerSomeoneElse();
+      http.expectOne(`${SETUP}?for=other`).flush({ kind: 'form', form: baseForm(), registerOthers: true });
+      await settle();
+      const again = await submitOther(page);
+      again.request.flush({ code: 'invalid_request' }, { status: 400, statusText: 'Bad Request' });
+      await again.pending;
+      expect(page.errorMessage()).toBe('Please check their details and try again.');
+    });
+
+    it('does not call a paid ticket unavailable while its code is being checked', async () => {
+      const page = create({ code: 'all' }) as OtherPage;
+      http.expectOne(SETUP).flush({ kind: 'form', form: baseForm({ tickets: [paidTicket] }), registerOthers: true, discountCodes: true });
+      await settle();
+      someoneElse(page);
+      page.goToStep(2);
+      fixture.detectChanges();
+      expect(one('event-register-other-paid')).toBeNull();
+      expect(one('event-register-other-checking')).not.toBeNull();
+      http.expectOne('/api/events/summit/register/discount-check').flush({
+        valid: true,
+        route: 'native',
+        price_before: { amount_minor: 1000, currency: 'USD' },
+        price_after: { amount_minor: 0, currency: 'USD' },
+      });
+      await settle();
+      fixture.detectChanges();
+      expect(one('event-register-submit')).not.toBeNull();
+    });
   });
 });

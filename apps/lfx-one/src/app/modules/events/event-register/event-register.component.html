@@ -237,11 +237,21 @@
               }
               <!-- STRIPE_PAYMENT_STEP (#7025): paid checkout inside LFX lands here in a separate PR. No payment code in this component. -->
               @if (needsPayment() && mode() === 'other') {
-                <p class="m-0 text-sm text-red-700" role="alert" data-testid="event-register-other-paid">
-                  {{ unavailableMessage }}
-                </p>
-                @if (handoffUrl(); as url) {
-                  <a [href]="url" target="_blank" rel="noopener noreferrer" class="w-fit text-sm text-blue-600 hover:underline">Register on the event site</a>
+                <!-- A code still being checked may make the ticket free, and a failed check already says why above. -->
+                @if (discount.kind !== 'checking' && discount.kind !== 'message') {
+                  <p class="m-0 text-sm text-red-700" role="alert" data-testid="event-register-other-paid">
+                    {{ unavailableMessage }}
+                  </p>
+                  @if (handoffUrl(); as url) {
+                    <a
+                      [href]="url"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="w-fit text-sm text-blue-600 hover:underline"
+                      data-testid="event-register-other-paid-link"
+                      >Register on the event site</a
+                    >
+                  }
                 }
               } @else if (needsPayment()) {
                 @if (summary().owesAfterCode) {
@@ -281,6 +291,9 @@
               >
             } @else if (mode() === 'other') {
               <!-- A paid ticket for someone else ends on Cvent's own "Someone Else" path, linked in the summary. -->
+              @if (discountView().kind === 'checking') {
+                <lfx-ui-button class="max-[640px]:block" [disabled]="true" data-testid="event-register-other-checking">Register</lfx-ui-button>
+              }
             } @else if (discountView().kind === 'checking') {
               <lfx-ui-button class="max-[640px]:block" [disabled]="true" data-testid="event-register-checking">Continue on Cvent</lfx-ui-button>
             } @else if (handoffUrl(); as url) {
@@ -408,9 +421,15 @@
         @if (applyingCode()) {
           <p class="text-sm text-gray-700" role="status" data-testid="event-register-applying-code">Applying your code… This can take a few minutes.</p>
         }
-        <p class="text-sm text-gray-600" data-testid="event-register-confirming">
-          This usually takes under a minute. This page checks for about five minutes; if it has not confirmed by then, reload it or come back later.
-        </p>
+        @if (mode() === 'other') {
+          <p class="text-sm text-gray-600" data-testid="event-register-other-confirming">
+            This usually takes under a minute. Keep this page open; they'll get a confirmation email once it goes through.
+          </p>
+        } @else {
+          <p class="text-sm text-gray-600" data-testid="event-register-confirming">
+            This usually takes under a minute. This page checks for about five minutes; if it has not confirmed by then, reload it or come back later.
+          </p>
+        }
         @if (errorMessage()) {
           <p class="text-sm text-gray-700" role="status">{{ errorMessage() }}</p>
         }
