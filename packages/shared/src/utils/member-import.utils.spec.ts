@@ -864,6 +864,24 @@ describe('parsePastedMembers', () => {
     expect(parsePastedMembers(`('${address('ops')}')`).records[0].cells.email).toBe(address('ops'));
   });
 
+  it.each([
+    ['quotes around parentheses', `'(${address('ops')})'`],
+    ['parentheses around quotes', `("'${address('ops')}'")`],
+    ['square brackets inside quotes', `"[${address('ops')}]".`],
+    ['doubled angle brackets', `<<${address('ops')}>>`],
+    ['quotes inside angle brackets', `<'${address('ops')}'>`],
+    ['every kind at once', `'<[("${address('ops')}")]>',`],
+  ])('unwraps %s', (_label, pasted) => {
+    const result = parsePastedMembers(pasted);
+
+    expect(result.records.map(({ cells }) => cells.email)).toEqual([address('ops')]);
+    expect(result.invalid).toEqual([]);
+  });
+
+  it('keeps a lone leading apostrophe inside wrappers', () => {
+    expect(parsePastedMembers(`("'${address('ops')}")`).records[0].cells.email).toBe(`'${address('ops')}`);
+  });
+
   it('keeps the pasted spelling for the lookup while the address is written lowercased', () => {
     const [record] = parsePastedMembers(address('ops').toUpperCase()).records;
 

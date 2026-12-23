@@ -1155,6 +1155,14 @@ describe('CommitteeController.lookupCommitteeMemberNames (#7154)', () => {
     expect(res.json).not.toHaveBeenCalled();
   });
 
+  it('trims each address before looking it up', async () => {
+    const { req, res, next } = buildNamesReqRes({ emails: [`  ${EMAILS[0]}  `, `\t${EMAILS[1]}\n`] });
+
+    await controller.lookupCommitteeMemberNames(req, res, next);
+
+    expect(lookupNamesMock).toHaveBeenCalledWith(req, EMAILS);
+  });
+
   it('answers with the found names and logs counts only', async () => {
     const { logger } = await import('../services/logger.service');
     const { req, res, next } = buildNamesReqRes({ emails: EMAILS });
