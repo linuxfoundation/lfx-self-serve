@@ -467,11 +467,22 @@ export const HEALTH_METRICS_OVERVIEW_EVENT_PACE = {
   low: HEALTH_METRICS_OVERVIEW_EVENT_STATUS.action,
 } as const;
 
-/** The design's thresholds for a past event's registrations against its goal: at or above the first green, the second amber, else red. */
-export const HEALTH_METRICS_OVERVIEW_EVENT_GOAL_SHARES = { onTrack: 1, atRisk: 0.8 } as const;
+/** A past year's events take the same three tones under the outcome's words, as the Events tab's Past events table has them. */
+export const HEALTH_METRICS_OVERVIEW_EVENT_PAST_STATUS = {
+  onTrack: { ...HEALTH_METRICS_OVERVIEW_EVENT_STATUS.onTrack, label: 'Goal reached' },
+  atRisk: { ...HEALTH_METRICS_OVERVIEW_EVENT_STATUS.atRisk, label: 'Just missed' },
+  action: { ...HEALTH_METRICS_OVERVIEW_EVENT_STATUS.action, label: 'Goal missed' },
+} as const;
 
 /** The status legend beside the event list; the registrations bar's fill carries the same three tones. */
 export const HEALTH_METRICS_OVERVIEW_EVENT_LEGEND = Object.entries(HEALTH_METRICS_OVERVIEW_EVENT_STATUS).map(([key, status]) => ({
+  key,
+  label: status.label,
+  dotClass: status.fillClass,
+}));
+
+/** The legend in a past year, under the outcome's words. */
+export const HEALTH_METRICS_OVERVIEW_EVENT_PAST_LEGEND = Object.entries(HEALTH_METRICS_OVERVIEW_EVENT_PAST_STATUS).map(([key, status]) => ({
   key,
   label: status.label,
   dotClass: status.fillClass,

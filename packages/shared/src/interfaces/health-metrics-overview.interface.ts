@@ -525,6 +525,15 @@ export interface HealthMetricsOverviewEventsView {
   listTitle: string;
   listInfo: string;
   rows: HealthMetricsOverviewEventRowView[];
+  /** The status legend: the upcoming names this year, the outcome's words in a past year. */
+  legend: HealthMetricsOverviewEventLegendItem[];
+}
+
+/** One status in the events legend: its dot's fill and its words. */
+export interface HealthMetricsOverviewEventLegendItem {
+  key: string;
+  label: string;
+  dotClass: string;
 }
 
 /** One program bar; `widthPct` is relative to the largest program. */

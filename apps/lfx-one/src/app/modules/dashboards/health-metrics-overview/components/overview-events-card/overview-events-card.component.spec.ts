@@ -76,7 +76,8 @@ const EVENTS: HealthMetricsOverviewEvents = {
   upcoming: Array.from({ length: 7 }, (_, index) => event(`u${index}`)),
   past: [
     event('p1', { compScore: null, registrationsGoal: 300, registrations: 320, totalProposals: 96, acceptedTalks: 38, ranges: ['COMPLETED_YEAR'] }),
-    event('p2', { compScore: null, registrationsGoal: 300, registrations: 250, ranges: ['COMPLETED_YEAR'] }),
+    // 87% of its goal: just missed, past the 85% line.
+    event('p2', { compScore: null, registrationsGoal: 300, registrations: 260, ranges: ['COMPLETED_YEAR'] }),
   ],
   truncated: false,
 };
@@ -364,6 +365,7 @@ describe('OverviewEventsCardComponent', () => {
     expect(rows()).toHaveLength(2);
     expect(query('overview-events-row-p1-registrations-bar')?.className).toContain('bg-emerald-500');
     expect(query('overview-events-row-p2-registrations-bar')?.className).toContain('bg-amber-400');
+    expect(text('overview-events-legend')).toBe('Goal reachedJust missedGoal missed');
     expect(squashed('overview-events-row-p1-talks-ring')).toBe('38Received:96');
     expect(query('overview-events-row-p1-talks-ring')?.querySelector('[data-testid="ui-gauge-arc"]')?.getAttribute('class')).toContain('stroke-ui-success-600');
 
