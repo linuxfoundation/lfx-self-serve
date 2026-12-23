@@ -23,8 +23,6 @@ import { EventCompanyCodesService } from '../services/event-company-codes.servic
 import { LaunchDarklyServerService } from '../services/launchdarkly-server.service';
 import { logger } from '../services/logger.service';
 
-// The HTTP client names itself on an upstream answer or a transport failure; the proxy names the service.
-
 /**
  * Company codes in the event workspace (#7720): `/api/foundations/:foundationSlug/events/:eventId/company-codes`.
  * A code is never logged: log lines carry the operation and status only, and an upstream error is never logged whole.

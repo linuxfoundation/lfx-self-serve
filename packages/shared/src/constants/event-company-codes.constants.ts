@@ -26,7 +26,10 @@ export const EVENT_COMPANY_CODE_ERROR_MESSAGES: Record<number, string> = {
   503: "We couldn't reach the registration system. Try again shortly.",
 };
 
-/** `MicroserviceError.service` values that mean the event service answered; anything else is not mapped to company code copy. */
+/**
+ * `MicroserviceError.service` values that mean the event service answered (the HTTP client names itself on an upstream
+ * answer or a transport failure; the proxy names the service). Anything else is not mapped to company code copy.
+ */
 export const EVENT_COMPANY_CODE_ERROR_SOURCES: readonly string[] = ['api_client_service', EVENT_SERVICE_REGISTRATION_SERVICE];
 
 /** Log operation and error `service` name for company codes. */
