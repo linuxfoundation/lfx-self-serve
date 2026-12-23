@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 import { provideHttpClient } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting, TestRequest } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { EventsService } from './events.service';
 
@@ -39,5 +39,48 @@ describe('EventsService.getMyPass', () => {
     const req = http.expectOne((r) => r.url === '/api/events/sczbp3/my-pass');
     expect(req.request.params.has('eventId')).toBe(false);
     req.flush({});
+  });
+});
+
+describe('EventsService.searchCompanies', () => {
+  let service: EventsService;
+  let http: HttpTestingController;
+  const items = [{ uid: '001000000000000AAA', name: 'Acme Motors' }];
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({ providers: [EventsService, provideHttpClient(), provideHttpClientTesting()] });
+    service = TestBed.inject(EventsService);
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    http.verify();
+    vi.restoreAllMocks();
+  });
+
+  function search(): { result: unknown; request: TestRequest } {
+    const out: { result: unknown; request: TestRequest } = { result: undefined, request: undefined as never };
+    service.searchCompanies('acme').subscribe((value) => (out.result = value));
+    out.request = http.expectOne((r) => r.url === '/api/nav/org-items' && r.params.get('name') === 'acme');
+    return out;
+  }
+
+  it('returns the matching companies', () => {
+    const out = search();
+    out.request.flush({ items, upstream_failed: false });
+    expect(out.result).toEqual(items);
+  });
+
+  it('returns null when the endpoint reports an outage with no items', () => {
+    const out = search();
+    out.request.flush({ items: [], upstream_failed: true });
+    expect(out.result).toBeNull();
+  });
+
+  it('returns null on an HTTP error', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const out = search();
+    out.request.flush('', { status: 500, statusText: 'Server Error' });
+    expect(out.result).toBeNull();
   });
 });

@@ -77,14 +77,7 @@
     </div>
 
     <div class="flex flex-col gap-1">
-      <lfx-calendar
-        data-testid="company-code-expires"
-        [form]="form"
-        control="expiresOn"
-        inputId="company-code-expires"
-        label="Expiry date"
-        appendTo="body"
-        [minDate]="today" />
+      <lfx-calendar data-testid="company-code-expires" [form]="form" control="expiresOn" inputId="company-code-expires" label="Expiry date" appendTo="body" />
       @if (form.controls.expiresOn.touched && form.controls.expiresOn.invalid) {
         <p class="m-0 text-xs text-red-600" data-testid="company-code-expires-error">Pick the last day the code works.</p>
       }

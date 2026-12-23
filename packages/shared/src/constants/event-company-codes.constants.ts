@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import type { EventCompanyCodeMethod } from '../interfaces/event-company-codes.interface';
+import { EVENT_SERVICE_REGISTRATION_SERVICE } from './event-service-registration.constants';
 
 /**
  * LaunchDarkly flag (boolean, default off) for issuing company codes from the event workspace (#7720). The BFF
@@ -24,6 +25,9 @@ export const EVENT_COMPANY_CODE_ERROR_MESSAGES: Record<number, string> = {
   502: "We couldn't reach the registration system. Try again shortly.",
   503: "We couldn't reach the registration system. Try again shortly.",
 };
+
+/** `MicroserviceError.service` values that mean the event service answered; anything else is not mapped to company code copy. */
+export const EVENT_COMPANY_CODE_ERROR_SOURCES: readonly string[] = ['api_client_service', EVENT_SERVICE_REGISTRATION_SERVICE];
 
 export const EVENT_COMPANY_CODE_DEFAULT_ERROR_MESSAGE = "We couldn't reach the registration system. Try again shortly.";
 

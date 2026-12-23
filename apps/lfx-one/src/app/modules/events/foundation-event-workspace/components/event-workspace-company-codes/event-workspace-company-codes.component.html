@@ -13,7 +13,7 @@
             <span class="flex flex-wrap gap-x-3 gap-y-1 text-sm text-gray-500 sm:shrink-0">
               <span>
                 @if (row.method === 'percent') {
-                  {{ row.value | number }}% off
+                  {{ row.value | number: '1.0-20' }}% off
                 } @else {
                   {{ row.value | currency: row.currency }} off
                 }

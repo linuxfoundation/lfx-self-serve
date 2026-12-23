@@ -6,8 +6,8 @@ import {
   EVENT_COMPANY_CODE_ERROR_MESSAGES,
   EVENT_COMPANY_CODE_MAX_NAME_LENGTH,
   EVENT_COMPANY_CODES_FLAG,
+  EVENT_COMPANY_CODE_ERROR_SOURCES,
   EVENT_REGISTER_IDEMPOTENCY_KEY_PATTERN,
-  EVENT_SERVICE_REGISTRATION_SERVICE,
   EVENT_WORKSPACE_EVENT_ID_PATTERN,
   HEALTH_METRICS_PROJECT_SLUG_PATTERN,
   ORG_ACCOUNT_ID_PATTERN,
@@ -23,7 +23,6 @@ import { LaunchDarklyServerService } from '../services/launchdarkly-server.servi
 import { logger } from '../services/logger.service';
 
 // The HTTP client names itself on an upstream answer or a transport failure; the proxy names the service.
-const EVENT_SERVICE_ERROR_SOURCES = ['api_client_service', EVENT_SERVICE_REGISTRATION_SERVICE];
 
 /**
  * Company codes in the event workspace (#7720): `/api/foundations/:foundationSlug/events/:eventId/company-codes`.
@@ -131,7 +130,7 @@ export class EventCompanyCodesController {
   private fail(req: Request, res: Response, next: NextFunction, error: unknown, operation: string): void {
     if (
       !(error instanceof MicroserviceError) ||
-      !EVENT_SERVICE_ERROR_SOURCES.includes(error.service ?? '') ||
+      !EVENT_COMPANY_CODE_ERROR_SOURCES.includes(error.service ?? '') ||
       error.statusCode < 400 ||
       error.statusCode >= 600
     ) {

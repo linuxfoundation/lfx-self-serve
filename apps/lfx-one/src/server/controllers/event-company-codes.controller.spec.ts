@@ -37,7 +37,7 @@ function upstream(status: number, code: string, retryAfter?: string): Microservi
 
 /** Every argument of every log call, as one string. */
 function logged(): string {
-  return JSON.stringify(Object.values(logger).flatMap((fn) => vi.mocked(fn).mock.calls.map((args) => args.slice(1))));
+  return JSON.stringify(Object.values(logger).flatMap((fn) => vi.mocked(fn).mock.calls.map((args: unknown[]) => args.slice(1))));
 }
 
 describe('EventCompanyCodesController', () => {

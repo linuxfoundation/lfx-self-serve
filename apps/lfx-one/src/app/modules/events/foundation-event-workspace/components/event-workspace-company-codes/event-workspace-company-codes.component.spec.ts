@@ -55,6 +55,12 @@ describe('EventWorkspaceCompanyCodesComponent', () => {
     expect(row).toContain('Expires Mar 31, 2027');
   });
 
+  it('shows a percentage as issued, without rounding it', async () => {
+    events.getCompanyCodes.mockReturnValue(of({ codes: [{ ...ROW, value: 99.9999 }] }));
+    const element = await render();
+    expect(element.textContent).toContain('99.9999% off');
+  });
+
   it('reads the list again after the issue dialog closes', async () => {
     events.getCompanyCodes.mockReturnValue(of({ codes: [] }));
     const element = await render();

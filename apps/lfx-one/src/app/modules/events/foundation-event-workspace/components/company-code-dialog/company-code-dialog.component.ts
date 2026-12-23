@@ -60,7 +60,6 @@ export class CompanyCodeDialogComponent {
   protected readonly methodOptions = EVENT_COMPANY_CODE_METHOD_OPTIONS;
   protected readonly maxCapacity = EVENT_COMPANY_CODE_MAX_CAPACITY;
   protected readonly minSearchLength = ORG_CATALOGUE_SEARCH_MIN_CHARS;
-  protected readonly today = new Date();
 
   protected readonly form = new FormGroup(
     {
