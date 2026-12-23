@@ -211,3 +211,10 @@ export const ORG_LENS_INFLUENCE_DOT_CLASS: Record<'Leading' | 'Contributing' | '
 
 /** Names that stand in for a missing one; a seat holder whose name parts are all one of these has no real name. */
 export const ORG_LENS_PLACEHOLDER_SEAT_NAME = /^(unknown|unknown member|n\/a|none|null|-|—)$/i;
+
+/**
+ * Seats on a foundation's own TAC or TOC, as a Snowflake predicate over `ORG_PEOPLE_COMMITTEE_MEMBERSHIP` (and its CDP
+ * twin). `PROJECT_ID = FOUNDATION_ID` leaves out subproject committees, as the board seat count does.
+ */
+export const ORG_LENS_TAC_TOC_SEAT_FILTER =
+  "PROJECT_ID = FOUNDATION_ID AND COMMITTEE_TYPE IN ('Technical Oversight Committee/Technical Advisory Committee', 'Technical Oversight Committee', 'Technical Advisory Committee')";

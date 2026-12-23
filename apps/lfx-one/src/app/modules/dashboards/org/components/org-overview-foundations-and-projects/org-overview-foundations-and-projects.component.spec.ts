@@ -55,7 +55,7 @@ function response(projects: OrgLensFoundationProject[]): OrgLensFoundationsAndPr
         membershipTierDisplayName: 'Platinum Membership',
         projectCount: projects.length,
         badges: { orgRole: 'Member', votingStatus: 'Voting', governanceParticipation: 'Active', governanceAttendancePct: 1 },
-        governanceSeats: { boardMember: true, committeeMember: false },
+        governanceSeats: { boardMember: true, committeeMember: false, tacTocMember: false },
         projects,
       },
     ],
@@ -173,7 +173,7 @@ describe('OrgOverviewFoundationsAndProjectsComponent all employee view columns',
 
   afterEach(() => employeeView.set(false));
 
-  it('replaces Company Role, Voting Status and Governance Participation with Board Member and Committee Member', async () => {
+  it('replaces Governance, Voting Status and Governance Participation with Board Member and Committee Member', async () => {
     employeeView.set(true);
     const fixture = await render([project('k8s')]);
 
@@ -181,10 +181,10 @@ describe('OrgOverviewFoundationsAndProjectsComponent all employee view columns',
     expect(fixture.nativeElement.querySelector('caption')?.textContent).toContain('each active foundation’s own committees, excluding subprojects');
   });
 
-  it('keeps the role, voting and governance columns outside the all employee view', async () => {
+  it('keeps the governance, voting and participation columns outside the all employee view', async () => {
     const fixture = await render([project('k8s')]);
 
-    expect(headers(fixture)).toEqual(['Foundation', 'Company Role', 'Voting Status', 'Governance Participation']);
+    expect(headers(fixture)).toEqual(['Foundation', 'Governance', 'Voting Status', 'Governance Participation']);
     expect(fixture.nativeElement.querySelector('caption')).toBeNull();
   });
 });
@@ -242,13 +242,13 @@ describe('OrgOverviewFoundationsAndProjectsComponent for a company with no linke
   }
   let cdpTrack: ReturnType<typeof vi.fn>;
 
-  it('shows the default 0 with a "Not available" tag on the Foundations tile and on the Company Role and Voting Status headers', async () => {
+  it('shows the default 0 with a "Not available" tag on the Foundations tile and on the Voting Status header, not on Governance', async () => {
     const el = await renderCdp();
     const tile = el.querySelector('[data-testid="org-overview-foundations-and-projects-stat-strip-tile-foundations"]');
 
     expect(tile?.querySelector('[data-testid$="-foundations-total"]')?.textContent?.trim()).toBe('0');
     expect(tile?.textContent).toContain('Not available');
-    expect(el.querySelector('[data-testid="org-overview-foundations-and-projects-company-role-header"]')?.textContent).toContain('Not available');
+    expect(el.querySelector('[data-testid="org-overview-foundations-and-projects-governance-header"]')?.textContent?.trim()).toBe('Governance');
     expect(el.querySelector('[data-testid="org-overview-foundations-and-projects-voting-status-header"]')?.textContent).toContain('Not available');
     expect(el.textContent).not.toMatch(/non-member/i);
   });
