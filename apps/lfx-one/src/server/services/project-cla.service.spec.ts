@@ -1930,7 +1930,7 @@ describe('ProjectClaService', () => {
     };
     const groupWith = (sfids: string[], overrides: Partial<EasyClaGroupSummary> = {}): EasyClaGroupSummary => ({
       ...SUMMARY,
-      project_list: sfids.map((project_sfid) => ({ project_sfid })),
+      project_list: sfids.map((sfid) => ({ project_sfid: sfid })),
       ...overrides,
     });
 

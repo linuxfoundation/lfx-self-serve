@@ -505,6 +505,11 @@ function toProjectClaActivityCsvRow(row: EasyClaEvent, withClaGroup: boolean): s
   return withClaGroup ? [...cells, trimmedText(row.EventCLAGroupName)] : cells;
 }
 
+function projectClaActivityCsvName(projectSfid: string, scope: ProjectClaActivityScope, summaries: readonly EasyClaGroupSummary[]): string {
+  if (scope === 'foundation') return trimmedText(summaries.find((group) => group.foundation_sfid === projectSfid)?.foundation_name);
+  return summaries.length === 1 ? trimmedText(summaries[0].cla_group_name) : '';
+}
+
 export function projectClaActivityCsv(rows: readonly EasyClaEvent[], scope: ProjectClaActivityScope): Buffer {
   const withClaGroup = scope === 'foundation';
   const header = withClaGroup ? [...PROJECT_CLA_ACTIVITY_CSV_HEADER, PROJECT_CLA_ACTIVITY_CSV_CLA_GROUP_COLUMN] : [...PROJECT_CLA_ACTIVITY_CSV_HEADER];
@@ -1191,13 +1196,7 @@ export class ProjectClaService {
     const summaries = await this.listClaGroupSummaries(req, projectSfid);
     const scope = projectClaActivityScope(projectSfid, summaries);
     const rows = await this.fetchAllEvents(req, operation, this.eventsUrl(scope, projectSfid));
-    const name =
-      scope === 'foundation'
-        ? trimmedText(summaries.find((group) => group.foundation_sfid === projectSfid)?.foundation_name)
-        : summaries.length === 1
-          ? trimmedText(summaries[0].cla_group_name)
-          : '';
-    return { csv: projectClaActivityCsv(rows, scope), name };
+    return { csv: projectClaActivityCsv(rows, scope), name: projectClaActivityCsvName(projectSfid, scope, summaries) };
   }
 
   public async getClaGroupActivityCsv(req: Request, projectSfid: string, summary: EasyClaGroupSummary): Promise<Buffer> {
