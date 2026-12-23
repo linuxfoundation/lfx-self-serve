@@ -13,7 +13,7 @@ import { ResourceNotFoundError } from '../errors';
 import { EventCompanyCodesService } from './event-company-codes.service';
 
 const req = {} as never;
-const query = { foundationSlug: 'acme', eventId: 'evt-1' };
+const query = { foundationSlug: 'acme', eventId: 'evt 1' };
 const input = { companyUid: '0014100000Te2QKAAZ', companyName: 'Example Corp', method: 'percent' as const, value: 50, capacity: 2, expiresOn: '2027-03-31' };
 const upstreamCode = {
   uid: 'c1',
@@ -37,15 +37,15 @@ const service = new EventCompanyCodesService(proxy, resolver, health as never, w
 describe('EventCompanyCodesService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    health.getRevenue.mockResolvedValue({ events: [{ eventId: 'evt-1', eventName: 'Acme Con 2027', isPastEvent: false }] });
-    warehouse.execute.mockResolvedValue({ rows: [{ EVENT_ID: 'evt-1', EVENT_URL: 'https://events.linuxfoundation.org/acme-con/' }] });
-    resolver.resolveDetailed.mockResolvedValue({ kind: 'found', value: { eventUid: 'uid 1' } });
+    health.getRevenue.mockResolvedValue({ events: [{ eventId: 'evt 1', eventName: 'Acme Con 2027', isPastEvent: false }] });
+    warehouse.execute.mockResolvedValue({ rows: [{ EVENT_ID: 'evt 1', EVENT_URL: 'https://events.linuxfoundation.org/acme-con/' }] });
+    resolver.resolveDetailed.mockResolvedValue({ kind: 'found', value: { eventUid: 'evt 1' } });
   });
 
   it('lists without the code or its hint', async () => {
     proxy.proxyRequest.mockResolvedValue({ codes: [upstreamCode] });
     const rows = await service.list(req, query);
-    expect(proxy.proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_EVENT_SERVICE', '/events/uid%201/company-codes', 'GET');
+    expect(proxy.proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_EVENT_SERVICE', '/events/evt%201/company-codes', 'GET');
     expect(rows).toEqual([
       { uid: 'c1', companyName: 'Example Corp', method: 'percent', value: 50, currency: '', capacity: 2, used: 1, expiresOn: '2027-03-31' },
     ]);
@@ -58,7 +58,7 @@ describe('EventCompanyCodesService', () => {
     expect(proxy.proxyRequest).toHaveBeenCalledWith(
       req,
       'LFX_V2_EVENT_SERVICE',
-      '/events/uid%201/company-codes',
+      '/events/evt%201/company-codes',
       'POST',
       undefined,
       {
@@ -77,12 +77,13 @@ describe('EventCompanyCodesService', () => {
 
   it.each([
     ["another foundation's event", () => health.getRevenue.mockResolvedValue({ events: [] })],
-    ['a past event', () => health.getRevenue.mockResolvedValue({ events: [{ eventId: 'evt-1', eventName: 'x', isPastEvent: true }] })],
+    ['a past event', () => health.getRevenue.mockResolvedValue({ events: [{ eventId: 'evt 1', eventName: 'x', isPastEvent: true }] })],
     ['an event with no page', () => warehouse.execute.mockResolvedValue({ rows: [{ EVENT_URL: null }] })],
     [
       'a slug another event still ahead has',
       () => warehouse.execute.mockResolvedValue({ rows: [{ EVENT_ID: 'evt-2', EVENT_URL: 'https://events.linuxfoundation.org/acme-con/' }] }),
     ],
+    ['a slug the service resolves to another edition', () => resolver.resolveDetailed.mockResolvedValue({ kind: 'found', value: { eventUid: 'evt-0' } })],
     ['an event the service does not serve', () => resolver.resolveDetailed.mockResolvedValue({ kind: 'not_served' })],
   ])('answers 404 for %s and never asks for codes', async (_name, arrange) => {
     arrange();

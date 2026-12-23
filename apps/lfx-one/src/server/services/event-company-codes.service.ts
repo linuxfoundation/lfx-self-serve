@@ -106,6 +106,10 @@ export class EventCompanyCodesService {
     if (resolution.kind !== 'found') {
       throw this.notFound(req, eventId, 'not served by the event service');
     }
+    // The service keys events by LFX event ID. A slug alias can still name an earlier edition, whose codes these are not.
+    if (resolution.value.eventUid !== eventId) {
+      throw this.notFound(req, eventId, 'page slug resolves to another event');
+    }
     return { eventUid: resolution.value.eventUid, slug, name: event.eventName.slice(0, EVENT_COMPANY_CODE_MAX_NAME_LENGTH) };
   }
 
