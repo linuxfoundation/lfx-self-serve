@@ -31,6 +31,12 @@ const {
   getIclaSignedDocument,
   getIclaSignedPdfsZip,
   getIclaSignaturesCsv,
+  listCclaSignatures,
+  listCclaContributors,
+  getCclaSignedDocument,
+  getCclaSignedPdfsZip,
+  getCclaSignaturesCsv,
+  getCclaContributorsCsv,
   requireLfStaff,
   isImpersonating,
   getEffectiveUsername,
@@ -60,6 +66,12 @@ const {
   getIclaSignedDocument: vi.fn(),
   getIclaSignedPdfsZip: vi.fn(),
   getIclaSignaturesCsv: vi.fn(),
+  listCclaSignatures: vi.fn(),
+  listCclaContributors: vi.fn(),
+  getCclaSignedDocument: vi.fn(),
+  getCclaSignedPdfsZip: vi.fn(),
+  getCclaSignaturesCsv: vi.fn(),
+  getCclaContributorsCsv: vi.fn(),
   requireLfStaff: vi.fn(),
   isImpersonating: vi.fn(),
   getEffectiveUsername: vi.fn(),
@@ -92,6 +104,12 @@ vi.mock('../services/project-cla.service', () => ({
     public getIclaSignedDocument = getIclaSignedDocument;
     public getIclaSignedPdfsZip = getIclaSignedPdfsZip;
     public getIclaSignaturesCsv = getIclaSignaturesCsv;
+    public listCclaSignatures = listCclaSignatures;
+    public listCclaContributors = listCclaContributors;
+    public getCclaSignedDocument = getCclaSignedDocument;
+    public getCclaSignedPdfsZip = getCclaSignedPdfsZip;
+    public getCclaSignaturesCsv = getCclaSignaturesCsv;
+    public getCclaContributorsCsv = getCclaContributorsCsv;
     public requireLfStaff = requireLfStaff;
   },
 }));
@@ -110,6 +128,8 @@ vi.mock('../services/logger.service', () => ({
 
 import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_PERMISSION_CHECKS, PROJECT_LENS_CLA_M4_ENABLED_FLAG } from '@lfx-one/shared/constants';
 import type {
+  ProjectCclaContributor,
+  ProjectCclaSignature,
   ProjectClaAccess,
   ProjectClaGroup,
   ProjectClaGroupDetail,
@@ -244,6 +264,27 @@ const ICLA_SIGNATURE: ProjectIclaSignature = {
   invalidationReason: null,
 };
 
+const CCLA_SIGNATURE_ID = '00000000-0000-4000-8000-0000000000e2';
+const COMPANY_ID = '00000000-0000-4000-8000-0000000000f1';
+const CCLA_NEXT_KEY = 'eyJzaWduYXR1cmVfaWQiOnsiUyI6ImFiYyJ9fQ==';
+const CCLA_SIGNATURE: ProjectCclaSignature = {
+  signatureId: CCLA_SIGNATURE_ID,
+  companyId: COMPANY_ID,
+  companyName: 'Example Corp',
+  signedOn: '2026-05-02T09:10:00Z',
+  managers: [{ name: 'Sample Manager', lfUsername: 'manager', email: 'manager@example.org' }],
+  approvalCriteria: [{ kind: 'domain', value: 'example.org' }],
+};
+const CCLA_CONTRIBUTOR: ProjectCclaContributor = {
+  signatureId: '00000000-0000-4000-8000-0000000000e3',
+  name: 'Sample Contributor',
+  lfUsername: 'contributor',
+  githubUsername: 'contributor-gh',
+  gitlabUsername: '',
+  email: 'contributor@example.org',
+  signedOn: '2026-05-04T11:00:00Z',
+};
+
 describe('project lens EasyCLA routes (#6709)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -274,6 +315,12 @@ describe('project lens EasyCLA routes (#6709)', () => {
     getIclaSignedDocument.mockResolvedValue({ url: 'https://files.example.org/icla-signed.pdf' });
     getIclaSignedPdfsZip.mockResolvedValue({ url: 'https://files.example.org/icla.zip' });
     getIclaSignaturesCsv.mockResolvedValue(Buffer.from('name,email\n'));
+    listCclaSignatures.mockResolvedValue({ signatures: [CCLA_SIGNATURE], nextKey: null });
+    listCclaContributors.mockResolvedValue({ contributors: [CCLA_CONTRIBUTOR], truncated: false });
+    getCclaSignedDocument.mockResolvedValue({ url: 'https://files.example.org/ccla-signed.pdf' });
+    getCclaSignedPdfsZip.mockResolvedValue({ url: 'https://files.example.org/ccla.zip' });
+    getCclaSignaturesCsv.mockResolvedValue(Buffer.from('company\n'));
+    getCclaContributorsCsv.mockResolvedValue(Buffer.from('name,email\n'));
     requireLfStaff.mockResolvedValue(undefined);
   });
 
@@ -773,6 +820,124 @@ describe('project lens EasyCLA routes (#6709)', () => {
       expect(getIclaSignedDocument).not.toHaveBeenCalled();
       expect(getIclaSignedPdfsZip).not.toHaveBeenCalled();
       expect(getIclaSignaturesCsv).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('CCLA signatures (#7760)', () => {
+    const SIGNATURES = `/cla-groups/${GROUP_ID}/ccla/signatures`;
+    const CONTRIBUTORS = `/cla-groups/${GROUP_ID}/ccla/companies/${COMPANY_ID}/contributors`;
+
+    it('lists a page of CCLA signatures with the next key', async () => {
+      listCclaSignatures.mockResolvedValue({ signatures: [CCLA_SIGNATURE], nextKey: CCLA_NEXT_KEY });
+
+      const { status, body } = await call(SIGNATURES);
+
+      expect(status).toBe(200);
+      expect(body).toEqual({ projectUid: PROJECT_UID, claGroupId: GROUP_ID, signatures: [CCLA_SIGNATURE], nextKey: CCLA_NEXT_KEY });
+      expect(listCclaSignatures).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, GROUP_ID, {});
+    });
+
+    it('passes a trimmed search term and a base64 next key through, + and / intact', async () => {
+      await call(`${SIGNATURES}?searchTerm=${encodeURIComponent('  Example Corp ')}&nextKey=${encodeURIComponent('ab+cd/ef==')}`);
+
+      expect(listCclaSignatures).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, GROUP_ID, { searchTerm: 'Example Corp', nextKey: 'ab+cd/ef==' });
+    });
+
+    it.each([
+      ['a next key that is not base64', '?nextKey=not%20base64'],
+      ['a next key over 2048 characters', `?nextKey=${'a'.repeat(2049)}`],
+      ['a repeated next key', '?nextKey=abc&nextKey=def'],
+      ['a repeated search term', '?searchTerm=a&searchTerm=b'],
+      ['a search term over 100 characters', `?searchTerm=${'a'.repeat(101)}`],
+    ])('rejects %s without asking EasyCLA', async (_label, query) => {
+      const { status } = await call(`${SIGNATURES}${query}`);
+
+      expect(status).toBe(400);
+      expect(listCclaSignatures).not.toHaveBeenCalled();
+    });
+
+    it('refuses a CCLA route on a CLA Group outside the project', async () => {
+      const { status } = await call(`/cla-groups/${OTHER_GROUP_ID}/ccla/signatures`);
+
+      expect(status).toBe(404);
+      expect(listCclaSignatures).not.toHaveBeenCalled();
+    });
+
+    it("lists a company's approved contributors", async () => {
+      const { status, body } = await call(CONTRIBUTORS);
+
+      expect(status).toBe(200);
+      expect(body).toEqual({ projectUid: PROJECT_UID, claGroupId: GROUP_ID, companyId: COMPANY_ID, contributors: [CCLA_CONTRIBUTOR], truncated: false });
+      expect(listCclaContributors).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, GROUP_ID, COMPANY_ID);
+    });
+
+    it('rejects a company id that is not a UUID without asking EasyCLA', async () => {
+      const { status } = await call(`/cla-groups/${GROUP_ID}/ccla/companies/not-a-uuid/contributors`);
+
+      expect(status).toBe(400);
+      expect(listCclaContributors).not.toHaveBeenCalled();
+    });
+
+    it('relays a 403 from the service rather than an empty list', async () => {
+      listCclaContributors.mockRejectedValue(new MicroserviceError('forbidden', 403, PROJECT_CLA_ERROR_CODES.forbidden, {}));
+
+      const { status } = await call(CONTRIBUTORS);
+
+      expect(status).toBe(403);
+    });
+
+    it("returns a signed CCLA's download link", async () => {
+      const { status, body } = await call(`${SIGNATURES}/${CCLA_SIGNATURE_ID}/document`);
+
+      expect(status).toBe(200);
+      expect(body).toEqual({ url: 'https://files.example.org/ccla-signed.pdf' });
+      expect(getCclaSignedDocument).toHaveBeenCalledWith(expect.anything(), GROUP_ID, CCLA_SIGNATURE_ID);
+    });
+
+    it("returns the signed CCLA PDFs zip link for the route's CLA Group", async () => {
+      const { status, body } = await call(`/cla-groups/${GROUP_ID}/ccla/pdfs`);
+
+      expect(status).toBe(200);
+      expect(body).toEqual({ url: 'https://files.example.org/ccla.zip' });
+      expect(getCclaSignedPdfsZip).toHaveBeenCalledWith(expect.anything(), GROUP_ID);
+    });
+
+    it.each([
+      [`/cla-groups/${GROUP_ID}/ccla/csv`, 'Synthetic CLA Group CCLA signatures.csv', 'company\n'],
+      [`${CONTRIBUTORS}/csv`, 'Synthetic CLA Group CCLA contributors.csv', 'name,email\n'],
+    ])('serves %s as an attachment named after the CLA Group', async (path, fileName, text) => {
+      const response = await fetch(`${origin}/api/projects/${PROJECT_UID}/easycla${path}`);
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toContain('text/csv');
+      expect(response.headers.get('content-disposition')).toContain(`filename="${fileName}"`);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      expect(await response.text()).toBe(text);
+    });
+
+    it.each([
+      ['the signed document', `${SIGNATURES}/${CCLA_SIGNATURE_ID}/document`],
+      ['the signed PDFs zip', `/cla-groups/${GROUP_ID}/ccla/pdfs`],
+      ['the CSV export', `/cla-groups/${GROUP_ID}/ccla/csv`],
+      ['the contributors CSV', `${CONTRIBUTORS}/csv`],
+    ])('answers 403 for %s to a caller who is not LF staff, before the CLA Group lookup', async (_label, path) => {
+      requireLfStaff.mockRejectedValue(new MicroserviceError('staff only', 403, PROJECT_CLA_ERROR_CODES.forbidden, {}));
+
+      const { status } = await call(path);
+
+      expect(status).toBe(403);
+      expect(listClaGroupSummaries).not.toHaveBeenCalled();
+      expect(getCclaSignedDocument).not.toHaveBeenCalled();
+      expect(getCclaSignedPdfsZip).not.toHaveBeenCalled();
+      expect(getCclaSignaturesCsv).not.toHaveBeenCalled();
+      expect(getCclaContributorsCsv).not.toHaveBeenCalled();
+    });
+
+    it('does not ask for the LF staff role on the list or the contributors', async () => {
+      requireLfStaff.mockRejectedValue(new MicroserviceError('staff only', 403, PROJECT_CLA_ERROR_CODES.forbidden, {}));
+
+      expect((await call(SIGNATURES)).status).toBe(200);
+      expect((await call(CONTRIBUTORS)).status).toBe(200);
     });
   });
 

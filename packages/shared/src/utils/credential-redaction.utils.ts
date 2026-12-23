@@ -243,6 +243,7 @@ function redactWalletPassTokenAt(url: string, base: string | undefined, depth: n
 const SEARCH_TEXT_PARAMS: readonly { path: RegExp; params: readonly string[] }[] = [
   { path: /^\/api\/search\/users\/?$/i, params: ['name', 'tags'] },
   { path: /^\/api\/projects\/[^/]+\/easycla\/cla-groups\/[^/]+\/icla\/signatures\/?$/i, params: ['searchTerm'] },
+  { path: /^\/api\/projects\/[^/]+\/easycla\/cla-groups\/[^/]+\/ccla\/signatures\/?$/i, params: ['searchTerm'] },
   { path: /^\/api\/campaigns\/(?:meta|reddit)\/targeting-search\/?$/i, params: ['query'] },
   { path: /^\/api\/campaigns\/(?:google|linkedin)\/geo-targets\/?$/i, params: ['q'] },
   { path: /^\/api\/campaigns\/linkedin\/targeting-entities\/?$/i, params: ['q'] },

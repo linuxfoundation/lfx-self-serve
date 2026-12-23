@@ -883,6 +883,40 @@ export interface EasyClaIclaSignatureList {
 export interface EasyClaSignatureRecord {
   signatureID?: string;
   projectID?: string;
+  signatureType?: string;
+}
+
+export interface EasyClaSignatureAclUser {
+  username?: string;
+  lfUsername?: string;
+  lfEmail?: string;
+}
+
+export interface EasyClaCclaSignature {
+  signatureID?: string;
+  signatureType?: string;
+  signatureSigned?: boolean;
+  signatureApproved?: boolean;
+  signatureReferenceID?: string;
+  signatureReferenceName?: string;
+  companyName?: string;
+  signingEntityName?: string;
+  signedOn?: string;
+  userDocusignDateSigned?: string;
+  signatureCreated?: string;
+  signatureACL?: EasyClaSignatureAclUser[] | null;
+  emailApprovalList?: string[] | null;
+  domainApprovalList?: string[] | null;
+  githubUsernameApprovalList?: string[] | null;
+  githubOrgApprovalList?: string[] | null;
+  gitlabUsernameApprovalList?: string[] | null;
+  gitlabOrgApprovalList?: string[] | null;
+}
+
+export interface EasyClaCclaSignatureList {
+  lastKeyScanned?: string;
+  resultCount?: number;
+  signatures?: EasyClaCclaSignature[] | null;
 }
 
 export interface EasyClaUrlObject {
