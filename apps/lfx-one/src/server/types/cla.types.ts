@@ -919,24 +919,6 @@ export interface EasyClaCclaSignatureList {
   signatures?: EasyClaCclaSignature[] | null;
 }
 
-export interface EasyClaCorporateContributor {
-  signatureID?: string;
-  name?: string;
-  linux_foundation_id?: string;
-  github_id?: string;
-  gitlab_id?: string;
-  email?: string;
-  timestamp?: string;
-  userDocusignDateSigned?: string;
-  signatureSigned?: boolean;
-  signatureApproved?: boolean;
-}
-
-export interface EasyClaCorporateContributorList {
-  nextKey?: string;
-  list?: EasyClaCorporateContributor[] | null;
-}
-
 export interface EasyClaUrlObject {
   url?: string;
 }

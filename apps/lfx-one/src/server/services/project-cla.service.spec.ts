@@ -1637,9 +1637,20 @@ describe('ProjectClaService', () => {
         ).toMatchObject({ companyName: 'Example Corp', signedOn: '2026-05-01T00:00:00Z' });
       });
 
-      it('drops ACL entries that are not objects or carry neither a name nor an e-mail', () => {
-        const row = { ...CCLA_ROW, signatureACL: ['manager', null, {}, { lfEmail: 'manager@example.org' }] } as unknown as typeof CCLA_ROW;
-        expect(toProjectCclaSignature(row).managers).toEqual([{ name: '', lfUsername: '', email: 'manager@example.org' }]);
+      it('drops ACL entries that are not objects or carry neither a name nor an e-mail', async () => {
+        gatewayFetch.mockResolvedValue({ signatures: [{ ...CCLA_ROW, signatureACL: ['manager', null, {}, { lfEmail: 'manager@example.org' }] }] });
+
+        const page = await service.listCclaSignatures(req(), PROJECT_SFID, CLA_GROUP_ID, {});
+
+        expect(page.signatures[0].managers).toEqual([{ name: '', lfUsername: '', email: 'manager@example.org' }]);
+      });
+
+      it('reads a field of the wrong type as empty rather than failing the page', async () => {
+        gatewayFetch.mockResolvedValue({ signatures: [{ ...CCLA_ROW, signingEntityName: 7, signedOn: { at: 'x' } }] });
+
+        const page = await service.listCclaSignatures(req(), PROJECT_SFID, CLA_GROUP_ID, {});
+
+        expect(page.signatures[0]).toMatchObject({ companyName: 'Example Corp', signedOn: '' });
       });
     });
 
@@ -1667,14 +1678,17 @@ describe('ProjectClaService', () => {
         expect(page.nextKey).toBe(NEXT_KEY);
       });
 
-      it('leaves out rows without a signature id, rows that are not CCLAs, and unsigned or unapproved rows', async () => {
+      it('leaves out rows without a signature id, rows that are not CCLAs, and rows not marked signed and approved', async () => {
         gatewayFetch.mockResolvedValue({
           signatures: [
             CCLA_ROW,
             { ...CCLA_ROW, signatureID: '' },
             { ...CCLA_ROW, signatureType: 'cla' },
+            { ...CCLA_ROW, signatureType: undefined },
             { ...CCLA_ROW, signatureSigned: false },
             { ...CCLA_ROW, signatureApproved: false },
+            { ...CCLA_ROW, signatureSigned: undefined },
+            { ...CCLA_ROW, signatureApproved: undefined },
           ],
         });
 
@@ -1735,6 +1749,14 @@ describe('ProjectClaService', () => {
           ],
           truncated: false,
         });
+      });
+
+      it('reads a contributor field of the wrong type as empty rather than failing the list', async () => {
+        gatewayFetch.mockResolvedValue({ list: [{ ...CONTRIBUTOR_ROW, name: 7, email: ['contributor@example.org'] }] });
+
+        const result = await service.listCclaContributors(req(), PROJECT_SFID, CLA_GROUP_ID, COMPANY_ID);
+
+        expect(result.contributors[0]).toMatchObject({ name: '', email: '', lfUsername: 'contributor' });
       });
 
       it('flags the list as truncated when EasyCLA has another page', async () => {

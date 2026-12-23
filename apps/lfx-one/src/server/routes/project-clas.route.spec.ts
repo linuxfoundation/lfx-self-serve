@@ -904,7 +904,7 @@ describe('project lens EasyCLA routes (#6709)', () => {
 
     it.each([
       [`/cla-groups/${GROUP_ID}/ccla/csv`, 'Synthetic CLA Group CCLA signatures.csv', 'company\n'],
-      [`${CONTRIBUTORS}/csv`, 'Synthetic CLA Group CCLA approved contributors.csv', 'name,email\n'],
+      [`${CONTRIBUTORS}/csv`, 'Synthetic CLA Group CCLA contributors.csv', 'name,email\n'],
     ])('serves %s as an attachment named after the CLA Group', async (path, fileName, text) => {
       const response = await fetch(`${origin}/api/projects/${PROJECT_UID}/easycla${path}`);
 

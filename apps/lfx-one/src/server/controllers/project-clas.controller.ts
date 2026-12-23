@@ -682,7 +682,7 @@ export class ProjectClasController {
       const companyId = uuidParamFrom(req.params['companyId'], 'companyId', operation);
       const csv = await this.projectClaService.getCclaContributorsCsv(req, claGroupId, companyId);
 
-      this.sendCsv(res, csv, cclaCsvFileName(summary.cla_group_name, 'CCLA approved contributors'));
+      this.sendCsv(res, csv, cclaCsvFileName(summary.cla_group_name, 'CCLA contributors'));
       logger.success(req, operation, startTime, { project_uid: req.params['projectUid'], cla_group_id: claGroupId, company_id: companyId, bytes: csv.length });
     } catch (error: unknown) {
       next(error);

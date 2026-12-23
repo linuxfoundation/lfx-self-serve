@@ -376,10 +376,10 @@ function toProjectCclaManager(user: EasyClaSignatureAclUser): ProjectCclaManager
 export function toProjectCclaSignature(row: EasyClaCclaSignature): ProjectCclaSignature {
   const acl: unknown[] = Array.isArray(row.signatureACL) ? row.signatureACL : [];
   return {
-    signatureId: row.signatureID ?? '',
-    companyId: row.signatureReferenceID ?? '',
-    companyName: (row.signingEntityName || row.companyName || row.signatureReferenceName || '').trim(),
-    signedOn: row.signedOn || row.userDocusignDateSigned || row.signatureCreated || '',
+    signatureId: trimmedText(row.signatureID),
+    companyId: trimmedText(row.signatureReferenceID),
+    companyName: trimmedText(row.signingEntityName) || trimmedText(row.companyName) || trimmedText(row.signatureReferenceName),
+    signedOn: trimmedText(row.signedOn) || trimmedText(row.userDocusignDateSigned) || trimmedText(row.signatureCreated),
     managers: acl
       .filter((user): user is EasyClaSignatureAclUser => isRecord(user))
       .map(toProjectCclaManager)
@@ -396,7 +396,7 @@ export function toProjectCclaSignature(row: EasyClaCclaSignature): ProjectCclaSi
 }
 
 function isActiveCcla(row: EasyClaCclaSignature): boolean {
-  return (row.signatureType === undefined || row.signatureType === 'ccla') && row.signatureSigned !== false && row.signatureApproved !== false;
+  return row.signatureType === 'ccla' && row.signatureSigned === true && row.signatureApproved === true;
 }
 
 function isWellFormedCclaSignatureList(upstream: unknown): upstream is EasyClaCclaSignatureList {
@@ -411,13 +411,13 @@ function isWellFormedCclaSignatureList(upstream: unknown): upstream is EasyClaCc
 
 export function toProjectCclaContributor(row: EasyClaCorporateContributor): ProjectCclaContributor {
   return {
-    signatureId: row.signatureID ?? '',
-    name: row.name?.trim() ?? '',
-    lfUsername: row.linux_foundation_id?.trim() ?? '',
-    githubUsername: row.github_id?.trim() ?? '',
-    gitlabUsername: row.gitlab_id?.trim() ?? '',
-    email: row.email?.trim() ?? '',
-    signedOn: row.userDocusignDateSigned || row.timestamp || '',
+    signatureId: trimmedText(row.signatureID),
+    name: trimmedText(row.name),
+    lfUsername: trimmedText(row.linux_foundation_id),
+    githubUsername: trimmedText(row.github_id),
+    gitlabUsername: trimmedText(row.gitlab_id),
+    email: trimmedText(row.email),
+    signedOn: trimmedText(row.userDocusignDateSigned) || trimmedText(row.timestamp),
   };
 }
 
