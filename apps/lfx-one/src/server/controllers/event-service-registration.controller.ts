@@ -5,7 +5,10 @@ import {
   EVENT_REGISTER_CANCEL_REFUSAL_CODES,
   EVENT_REGISTER_DEFAULT_ERROR_MESSAGE,
   EVENT_REGISTER_DISCOUNT_CODE_MAX_LENGTH,
+  EVENT_REGISTER_EMAIL_MAX_LENGTH,
+  EVENT_REGISTER_EMAIL_PATTERN,
   EVENT_REGISTER_ERROR_MESSAGES,
+  EVENT_REGISTER_FOR_OTHER,
   EVENT_REGISTER_IDEMPOTENCY_KEY_PATTERN,
   EVENT_REGISTER_PASS_THROUGH_FIELDS,
   EVENT_REGISTRATION_DISCOUNTS_FLAG,
@@ -15,13 +18,14 @@ import {
 } from '@lfx-one/shared/constants';
 import {
   EventRegisterDiscountCheckRequest,
+  EventRegisterOnBehalfRequest,
   EventRegisterPageState,
   EventRegisterSubmitRequest,
   EventServiceRegistrationStatus,
 } from '@lfx-one/shared/interfaces';
 import { NextFunction, Request, Response } from 'express';
 
-import { AuthenticationError, MicroserviceError, ResourceNotFoundError, ServiceValidationError } from '../errors';
+import { AuthenticationError, AuthorizationError, MicroserviceError, ResourceNotFoundError, ServiceValidationError } from '../errors';
 import { LaunchDarklyServerService } from '../services/launchdarkly-server.service';
 import { logger } from '../services/logger.service';
 import { EventServiceRegistrationService } from '../services/event-service-registration.service';
@@ -48,8 +52,10 @@ export class EventServiceRegistrationController {
         logger.success(req, 'event_register_setup', startTime, {});
         return;
       }
-      const state = await this.service.getPageState(req, slug);
-      const withDiscounts = state.kind === 'form' ? { ...state, discountCodes: await this.areDiscountsOffered(req) } : state;
+      const state = await this.service.getPageState(req, slug, req.query['for'] === EVENT_REGISTER_FOR_OTHER);
+      // Past the flag check above, so the page may offer "Someone else" (#7006).
+      const offered = state.kind === 'unavailable' ? state : { ...state, registerOthers: true };
+      const withDiscounts = offered.kind === 'form' ? { ...offered, discountCodes: await this.areDiscountsOffered(req) } : offered;
       res.json(this.forViewer(req, withDiscounts));
       logger.success(req, 'event_register_setup', startTime, {});
     } catch (error) {
@@ -82,6 +88,41 @@ export class EventServiceRegistrationController {
       logger.success(req, 'event_register_submit', startTime, { status: status.status, has_discount_code: !!discountCode });
     } catch (error) {
       this.fail(req, res, next, error, 'event_register_submit', startTime);
+    }
+  }
+
+  /**
+   * POST /api/events/:slug/register/on-behalf (#7006). Without the `event-registration` flag it is 403 and the event service is never asked.
+   * The attendee's email, details and answers are never logged: not in a refusal here, and not from the event service's error either.
+   */
+  public async registerOnBehalf(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'event_register_on_behalf';
+    const startTime = logger.startOperation(req, operation, {});
+    this.noStore(res);
+    let slug = '';
+    try {
+      slug = this.slug(req, operation);
+      if (!(await this.isOffered(req))) {
+        throw new AuthorizationError('You cannot register other people here.', { operation, service: 'event_registration', code: 'not_allowed' });
+      }
+      const key = req.header('Idempotency-Key') ?? '';
+      if (!EVENT_REGISTER_IDEMPOTENCY_KEY_PATTERN.test(key)) {
+        throw ServiceValidationError.forField('Idempotency-Key', 'A valid Idempotency-Key header is required', { operation });
+      }
+      const input = this.onBehalfInput(req, operation);
+      const { discountCode: submittedCode, ...rest } = input;
+      const discountCode = submittedCode && (await this.areDiscountsOffered(req)) ? this.discountCode(submittedCode, operation) : undefined;
+      const status = await this.service.registerOnBehalf(req, slug, key, { ...rest, ...(discountCode ? { discountCode } : {}) });
+      res.status(status.status === 'confirmed' ? 200 : 202).json(status);
+      logger.success(req, operation, startTime, { status: status.status, has_discount_code: !!discountCode });
+    } catch (error) {
+      if (!(error instanceof MicroserviceError)) {
+        next(error);
+        return;
+      }
+      // Not `this.fail`: it logs the whole error, and an upstream validation message can quote the email.
+      logger.warning(req, operation, 'Registering someone else was refused', { status: error.statusCode, code: error.errorBody?.code });
+      this.sendRefusal(res, next, error, await this.fallbackLink(req, slug, error));
     }
   }
 
@@ -172,6 +213,33 @@ export class EventServiceRegistrationController {
     return url ? { fallback_url: url } : {};
   }
 
+  /** The required fields of a registration for someone else. A refusal names the field only, never what was typed. */
+  private onBehalfInput(req: Request, operation: string): EventRegisterOnBehalfRequest {
+    const body = (req.body ?? {}) as Partial<EventRegisterOnBehalfRequest>;
+    if (!body.registrationTypeId || !body.admissionItemId || !body.formRevision || !Array.isArray(body.answers)) {
+      throw ServiceValidationError.forField('body', 'registrationTypeId, admissionItemId, formRevision and answers are required', { operation });
+    }
+    const email = typeof body.attendeeEmail === 'string' ? body.attendeeEmail.trim() : '';
+    if (email.length > EVENT_REGISTER_EMAIL_MAX_LENGTH || !EVENT_REGISTER_EMAIL_PATTERN.test(email)) {
+      throw ServiceValidationError.forField('attendeeEmail', 'A valid attendee email is required', { operation });
+    }
+    const contact = body.contact;
+    if (!contact || ![contact.first_name, contact.last_name].every((name) => typeof name === 'string' && name.trim() !== '')) {
+      throw ServiceValidationError.forField('contact', "The attendee's first and last name are required", { operation });
+    }
+    return { ...(body as EventRegisterOnBehalfRequest), attendeeEmail: email };
+  }
+
+  /** A refusal that ends on Cvent gets the event's own page when the service sent no link. */
+  private async fallbackLink(req: Request, slug: string, error: MicroserviceError): Promise<Record<string, unknown>> {
+    const code = String(error.errorBody?.code ?? '');
+    if (!['not_allowed', 'registration_unavailable'].includes(code) || typeof error.errorBody?.fallback_url === 'string') {
+      return {};
+    }
+    const url = await this.service.eventSiteUrl(req, slug);
+    return url ? { fallback_url: url } : {};
+  }
+
   /**
    * Backstop behind `blockDuringImpersonation` on the routes: a confirmation number is a check-in credential, so an impersonated response never carries
    * one (nor the QR data the page derives from it), even if a route were ever left unguarded.
@@ -243,6 +311,15 @@ export class EventServiceRegistrationController {
   ): void {
     if (error instanceof MicroserviceError && error.statusCode >= 400 && error.statusCode < 600) {
       logger.error(req, operation, startTime, error, { status: error.statusCode });
+      this.sendRefusal(res, next, error, extra);
+      return;
+    }
+    next(error);
+  }
+
+  /** The service's stable fields and a client-safe message; a status outside 4xx/5xx goes to the error handler. */
+  private sendRefusal(res: Response, next: NextFunction, error: MicroserviceError, extra: Record<string, unknown>): void {
+    if (error.statusCode >= 400 && error.statusCode < 600) {
       const body: Record<string, unknown> = {};
       const upstream = (error.errorBody ?? {}) as Record<string, unknown>;
       for (const field of EVENT_REGISTER_PASS_THROUGH_FIELDS) {

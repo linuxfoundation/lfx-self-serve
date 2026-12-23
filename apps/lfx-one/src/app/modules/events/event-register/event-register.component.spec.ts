@@ -1628,4 +1628,173 @@ describe('EventRegisterComponent', () => {
       expect(page.step()).toBe(0);
     });
   });
+
+  describe('register someone else (#7006)', () => {
+    const ON_BEHALF = '/api/events/summit/register/on-behalf';
+    const EMAIL = 'attendee@acme-motors.example';
+
+    interface OtherPage extends Page {
+      mode: () => string;
+      attendeeGroup: FormGroup;
+      modeGroup: FormGroup;
+      registerSomeoneElse: () => void;
+      registerAnother: () => void;
+    }
+
+    const withQuestions = baseForm({ questions: [text('diet'), consent('coc', 'Code of Conduct', true)] });
+    const one = (testId: string): HTMLElement | null => (fixture.nativeElement as HTMLElement).querySelector(`[data-testid="${testId}"]`);
+
+    async function openOther(registerOthers = true, form = baseForm(), type: typeof EventRegisterComponent = StateOnlyRegisterComponent): Promise<OtherPage> {
+      const page = create({}, type) as OtherPage;
+      http.expectOne(SETUP).flush({ kind: 'form', form, registerOthers });
+      await settle();
+      return page;
+    }
+
+    function someoneElse(page: OtherPage): void {
+      page.modeGroup.controls['mode'].setValue('other');
+      page.attendeeGroup.patchValue({ email: ` ${EMAIL} `, first_name: 'Sam', last_name: 'Rivera' });
+    }
+
+    async function submitOther(page: OtherPage) {
+      someoneElse(page);
+      const pending = page.submit();
+      await settle();
+      return { pending, request: http.expectOne(ON_BEHALF) };
+    }
+
+    it('shows the choice on step two, and nothing prefilled for someone else', async () => {
+      const page = await openOther(true, baseForm(), EventRegisterComponent);
+      page.goToStep(1);
+      fixture.detectChanges();
+      expect(one('event-register-mode')).not.toBeNull();
+      expect(one('event-register-attendee-email')).toBeNull();
+
+      one('event-register-mode-other')?.querySelector('input')?.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(page.mode()).toBe('other');
+      expect(one('event-register-attendee-email')).not.toBeNull();
+      const values = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll<HTMLInputElement>('[data-testid="event-register-content"] input'))
+        .filter((input) => input.type !== 'radio')
+        .map((input) => input.value);
+      expect(values.length).toBeGreaterThan(5);
+      expect(values.every((value) => value === '')).toBe(true);
+      expect(one('event-register-contact')?.textContent).not.toContain('From your LFX profile');
+    });
+
+    it('hides the choice when the setup does not offer it', async () => {
+      const page = await openOther(false, baseForm(), EventRegisterComponent);
+      page.goToStep(1);
+      fixture.detectChanges();
+      expect(one('event-register-contact')).not.toBeNull();
+      expect(one('event-register-mode')).toBeNull();
+    });
+
+    it('keeps the caller’s details apart, and drops answers and consents when who it is for changes', async () => {
+      const page = await openOther(true, withQuestions);
+      page.answersGroup.controls['q0'].setValue('Vegan');
+      page.consentGroup.controls['agree'].setValue(true);
+
+      page.modeGroup.controls['mode'].setValue('other');
+      expect(page.answersGroup.controls['q0'].value).toBeFalsy();
+      expect(page.consentGroup.controls['agree'].value).toBe(false);
+      expect(page.attendeeGroup.getRawValue()).toMatchObject({ first_name: '', company: '', address1: '' });
+
+      page.modeGroup.controls['mode'].setValue('self');
+      expect(page.contactGroup.controls['first_name'].value).toBe('Jane');
+    });
+
+    it('asks for a valid email before sending anything', async () => {
+      const page = await openOther();
+      someoneElse(page);
+      page.attendeeGroup.controls['email'].setValue('not-an-email');
+      await page.submit();
+      expect(page.step()).toBe(1);
+      expect(page.fieldErrors().has('email')).toBe(true);
+    });
+
+    it('sends only the attendee’s details, finishes without a confirmation number and never offers cancel', async () => {
+      const page = await openOther(true, baseForm(), EventRegisterComponent);
+      const { pending, request } = await submitOther(page);
+      expect(request.request.body.attendeeEmail).toBe(EMAIL);
+      expect(request.request.body.contact).toEqual({ first_name: 'Sam', last_name: 'Rivera' });
+      request.flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none' });
+      await pending;
+      fixture.detectChanges();
+
+      expect(page.view()).toBe('confirmed');
+      expect(fixture.nativeElement.textContent).toContain("We've emailed Sam their confirmation.");
+      expect(fixture.nativeElement.textContent).not.toContain(EMAIL);
+      http.expectNone((r) => r.url.includes('/register/setup'));
+
+      page.registerAnother();
+      http.expectOne(`${SETUP}?for=other`).flush({ kind: 'form', form: baseForm({ contact: undefined }), registerOthers: true });
+      await settle();
+      expect(page.view()).toBe('form');
+      expect(page.mode()).toBe('other');
+      expect(page.attendeeGroup.getRawValue()).toMatchObject({ email: '', first_name: '' });
+    });
+
+    it('shows attendee_not_found on the email field', async () => {
+      const page = await openOther();
+      const { pending, request } = await submitOther(page);
+      request.flush({ code: 'attendee_not_found' }, { status: 404, statusText: 'Not Found' });
+      await pending;
+      expect(page.view()).toBe('form');
+      expect(page.step()).toBe(1);
+      expect(page.errorMessage()).toBe("We couldn't find an LFX account for that email.");
+      expect(page.fieldMessages()['email']).toBe("We couldn't find an LFX account for that email.");
+    });
+
+    it.each([
+      [409, 'already_registered', "They're already registered for this event."],
+      [409, 'registration_unavailable', 'upstream message'],
+      [403, 'not_allowed', 'upstream message'],
+    ])('ends on %i %s', async (status, code, message) => {
+      const page = await openOther();
+      const { pending, request } = await submitOther(page);
+      request.flush({ code, error: 'upstream message', fallback_url: 'https://cvent.example/e' }, { status, statusText: 'x' });
+      await pending;
+      expect(page.view()).toBe('error');
+      expect(page.errorMessage()).toBe(message);
+      expect(page.fallbackUrl()).toContain('https://cvent.example/e');
+    });
+
+    it('offers no payment hand-off button for a paid ticket', async () => {
+      const paid = {
+        registration_type_id: 'rt',
+        admission_item_id: 'paid',
+        name: 'Corporate',
+        fee: { amount_minor: 1000, currency: 'USD' },
+        registration: 'cvent' as const,
+        registration_url: 'https://cvent.example/register',
+      };
+      const page = await openOther(true, baseForm({ tickets: [paid] }), EventRegisterComponent);
+      someoneElse(page);
+      page.goToStep(2);
+      fixture.detectChanges();
+      expect(one('event-register-submit')).toBeNull();
+      expect(one('event-register-paid-continue')).toBeNull();
+      expect(one('event-register-other-paid')?.textContent).toContain('Registration is unavailable right now');
+    });
+
+    it('offers someone else from "You’re registered", with no choice of Myself', async () => {
+      const page = create({}) as OtherPage;
+      http.expectOne(SETUP).flush({ kind: 'registered', eventName: 'Summit', confirmationNumber: 'N1', registerOthers: true });
+      await settle();
+      fixture.detectChanges();
+      expect(one('event-register-someone-else')).not.toBeNull();
+
+      one('event-register-someone-else')?.click();
+      http.expectOne(`${SETUP}?for=other`).flush({ kind: 'form', form: baseForm({ contact: undefined }), registerOthers: true });
+      await settle();
+      page.goToStep(1);
+      fixture.detectChanges();
+      expect(page.mode()).toBe('other');
+      expect(one('event-register-mode')).toBeNull();
+      expect(one('event-register-attendee-email')).not.toBeNull();
+    });
+  });
 });
