@@ -361,6 +361,13 @@ describe('campaign search URL redaction', () => {
     );
   });
 
+  it.each([
+    ['/api/projects/a1b2c3/easycla/activity'],
+    ['/api/projects/a1b2c3/easycla/cla-groups/9f8e7d6c-5b4a-4321-8fed-cba987654321/activity'],
+  ])('redacts the Project Lens activity search term on %s, keeping the next key', (path) => {
+    expect(redactLoggedUrl(`${path}?searchTerm=contributor%40example.org&nextKey=k1`, 'http://localhost')).toBe(`${path}?searchTerm=redacted&nextKey=k1`);
+  });
+
   it('leaves searchTerm on other Project Lens routes untouched', () => {
     expect(redactLoggedUrl('/api/projects/a1b2c3/easycla/cla-groups?searchTerm=keep', 'http://localhost')).toBe(
       '/api/projects/a1b2c3/easycla/cla-groups?searchTerm=keep'

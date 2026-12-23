@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 // Without OTEL_EXPORTER_OTLP_ENDPOINT the module only logs that tracing is disabled, so importing it here is side-effect free.
 const {
   CCLA_SIGNATURE_SEARCH_UPSTREAM_PATH_PATTERN,
+  CLA_EVENTS_SEARCH_UPSTREAM_PATH_PATTERN,
   CVENT_CONTACT_SEARCH_UPSTREAM_PATH_PATTERN,
   ICLA_SIGNATURE_SEARCH_UPSTREAM_PATH_PATTERN,
   MENTOR_CANDIDATES_UPSTREAM_PATH_PATTERN,
@@ -16,6 +17,7 @@ const {
   isUpstreamPeopleSearch,
   isUpstreamIclaSignatureSearch,
   isUpstreamCclaSignatureSearch,
+  isUpstreamClaEventsSearch,
 } = await import('../../otel.mjs');
 
 describe('otel.mjs invite-token redaction', () => {
@@ -199,6 +201,35 @@ describe('otel.mjs invite-token redaction', () => {
       expect(service).toContain('`${claServiceBaseUrl(SERVICE)}/v4/signatures/project/${encodeURIComponent(claGroupId)}`');
       expect(CCLA_SIGNATURE_SEARCH_UPSTREAM_PATH_PATTERN.test(`/v4/signatures/project/${GROUP}`)).toBe(true);
       expect(otel).toMatch(/ignoreRequestHook:[\s\S]*?isUpstreamCclaSignatureSearch\(url\)/);
+    });
+  });
+
+  describe('Project Lens activity search spans (#7769)', () => {
+    const GROUP = '00000000-0000-4000-8000-0000000000c1';
+
+    it.each([['/api/projects/p1/easycla/activity'], [`/api/projects/p1/easycla/cla-groups/${GROUP}/activity`]])(
+      'redacts the search term from the inbound span URL of %s and keeps the next key',
+      (path) => {
+        expect(redactCredentialUrl(`${path}?searchTerm=a%40example.org&nextKey=k1`)).toBe(`${path}?searchTerm=redacted&nextKey=k1`);
+      }
+    );
+
+    it('suppresses the outgoing EasyCLA span only when it carries a search term', () => {
+      const base = 'https://api-gw.example.org/cla-service';
+      expect(isUpstreamClaEventsSearch(new URL(`${base}/v4/events/foundation/a0900000000FounAAA?pageSize=25&searchTerm=Example`))).toBe(true);
+      expect(isUpstreamClaEventsSearch(new URL(`${base}/v4/events/project/a0900000000TestAAA?pageSize=25&searchTerm=Example`))).toBe(true);
+      expect(isUpstreamClaEventsSearch(new URL(`${base}/v4/events/project/a0900000000TestAAA?pageSize=25`))).toBe(false);
+      expect(isUpstreamClaEventsSearch(new URL(`${base}/v4/events/project/a0900000000TestAAA/csv?searchTerm=a`))).toBe(false);
+    });
+
+    it('matches the path ProjectClaService requests, inside ignoreRequestHook', () => {
+      const service = readFileSync(new URL('./services/project-cla.service.ts', import.meta.url), 'utf8');
+      const otel = readFileSync(new URL('../../otel.mjs', import.meta.url), 'utf8');
+
+      expect(service).toContain("`${claServiceBaseUrl(SERVICE)}/v4/events/${scope === 'foundation' ? 'foundation' : 'project'}/${encodeURIComponent(sfid)}`");
+      expect(service).toContain('`${url}?${params.toString()}`');
+      expect(CLA_EVENTS_SEARCH_UPSTREAM_PATH_PATTERN.test('/v4/events/foundation/a0900000000FounAAA')).toBe(true);
+      expect(otel).toMatch(/ignoreRequestHook:[\s\S]*?isUpstreamClaEventsSearch\(url\)/);
     });
   });
 
