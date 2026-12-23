@@ -422,7 +422,7 @@ export class EventRegisterComponent {
 
   /**
    * A combobox's list is an overlay on <body>, outside the page's Session Replay mask, and it holds the profile's company and whatever is
-   * typed: it is masked, and its row clicks renamed, each time it opens.
+   * typed: it is hidden, and its row clicks renamed, each time it opens.
    */
   protected maskPickerList(open: boolean, key: string, name: string): void {
     if (!open) {
@@ -432,7 +432,7 @@ export class EventRegisterComponent {
       () => {
         const listId = this.host.querySelector(`[data-testid="event-register-contact-${key}"] input`)?.getAttribute('aria-controls');
         const panel = listId ? document.getElementById(listId)?.closest('.ui-combobox-panel') : null;
-        panel?.setAttribute('data-dd-privacy', 'mask');
+        panel?.setAttribute('data-dd-privacy', 'hidden');
         panel?.setAttribute('data-dd-action-name', name);
       },
       { injector: this.injector }

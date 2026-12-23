@@ -1581,7 +1581,7 @@ describe('EventRegisterComponent', () => {
       expect(page.errorMessage()).toBe(message);
     });
 
-    it('masks a picker list, which opens outside the page, from Session Replay', async () => {
+    it('hides a picker list, which opens outside the page, from Session Replay', async () => {
       await openWith(baseForm());
       click('event-register-next');
       for (const [key, name] of [
@@ -1592,7 +1592,7 @@ describe('EventRegisterComponent', () => {
         fixture.detectChanges();
         await fixture.whenStable();
         const panel = document.getElementById(field(key).getAttribute('aria-controls') as string)?.closest('.ui-combobox-panel');
-        expect(panel?.getAttribute('data-dd-privacy')).toBe('mask');
+        expect(panel?.getAttribute('data-dd-privacy')).toBe('hidden');
         expect(panel?.getAttribute('data-dd-action-name')).toBe(name);
         field(key).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
         fixture.detectChanges();
