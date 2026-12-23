@@ -254,6 +254,21 @@
                   <dd class="m-0 font-medium text-ui-neutral-900" data-testid="event-register-summary-total">{{ summary().total }}</dd>
                 </div>
               </dl>
+              <!-- The code box is on the first step, and a check can fail after the person has left it. -->
+              @let discount = discountView();
+              @if (discount.kind === 'message') {
+                <p class="m-0 text-sm text-red-700" role="alert" data-testid="event-register-summary-discount-message">{{ discount.text }}</p>
+                @if (discount.fallbackUrl; as url) {
+                  <a
+                    [href]="url"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="w-fit text-sm text-blue-600 hover:underline"
+                    data-testid="event-register-summary-discount-fallback"
+                    >Register on the event site</a
+                  >
+                }
+              }
               <!-- STRIPE_PAYMENT_STEP (#7025): paid checkout inside LFX lands here in a separate PR. No payment code in this component. -->
               @if (needsPayment()) {
                 @if (summary().owesAfterCode) {

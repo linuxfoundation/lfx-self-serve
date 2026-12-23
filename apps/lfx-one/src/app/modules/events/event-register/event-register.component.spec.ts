@@ -1048,6 +1048,14 @@ describe('EventRegisterComponent', () => {
       expect(element('event-register-discount-fallback')?.getAttribute('href')).toContain('https://cvent.example/register');
     });
 
+    it('says why on the last step when a check fails after the person has left the first', async () => {
+      await openPaid({ code: 'x' });
+      lastStep();
+      await answer({ code: 'upstream_unavailable' }, { status: 503, statusText: 'Service Unavailable' });
+      expect(text('event-register-summary-discount-message')).toBe('Registration is unavailable right now');
+      expect(element('event-register-summary-discount-fallback')?.getAttribute('href')).toContain('https://cvent.example/register');
+    });
+
     it('hides the box when the check answers 404', async () => {
       await openPaid({ code: 'x' });
       await answer({}, { status: 404, statusText: 'Not Found' });
