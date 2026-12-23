@@ -918,7 +918,6 @@ describe('applyMemberImportPastePrefill', () => {
 
   it.each([
     ['a row with no name', email, { email, first_name: 'Pre', last_name: 'Filled', role: 'Chair' }],
-    ['a row with a pasted display name', `Pasted Name <${email}>`, { email, first_name: 'Pre', last_name: 'Filled', role: 'Chair' }],
     ['an address that was not handed over', 'later@example.com', { email: 'later@example.com' }],
   ])('applies what Add Member knew to %s', (_label, pasted, cells) => {
     expect(apply(pasted).cells).toEqual(cells);
@@ -928,6 +927,19 @@ describe('applyMemberImportPastePrefill', () => {
   it.each([`<${email}>`, `"${email}"`, `(${email})`, `'(${email.toUpperCase()})'`])('finds a name keyed as %s', (key) => {
     const given = { ...prefill, text: key, names: { [key]: { first_name: 'Pre', last_name: 'Filled' } } };
     expect(apply(key, given).cells).toEqual({ email, first_name: 'Pre', last_name: 'Filled', role: 'Chair' });
+  });
+
+  it('replaces a display name handed over in the text with the one reviewed in Add Member', () => {
+    const text = `Pasted Name <${email}>`;
+    expect(apply(text, { ...prefill, text }).cells).toEqual({ email, first_name: 'Pre', last_name: 'Filled', role: 'Chair' });
+  });
+
+  // Preview again runs the prefill over the edited list, so a correction made there has to stick.
+  it.each([
+    ['a name written beside a handed-over address', email, `New Name <${email}>`],
+    ['a changed name', `Pasted Name <${email}>`, `New Name <${email}>`],
+  ])('keeps %s on a later preview', (_label, text, edited) => {
+    expect(apply(edited, { ...prefill, text }).cells).toMatchObject({ first_name: 'New', last_name: 'Name' });
   });
 
   it('labels a filled name as typed, and no name when the prefill is blank', () => {
