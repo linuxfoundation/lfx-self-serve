@@ -4,7 +4,7 @@ description: The sections and cards on the Home, Foundation and Projects dashboa
 audience: [all]
 product_area: Dashboards
 tags: [dashboard, home, me, foundation, project, recent progress, foundation health, quick links, staff, roles, pending actions, meetings]
-last_updated: 2026-12-17
+last_updated: 2026-12-22
 intercom_collection: Dashboards
 ---
 
@@ -83,7 +83,7 @@ The block shows:
 
 Some parts depend on who you are:
 
-- The formation team sees a company list under the block, and **Edit formation stage and legal entity** when they can also edit the project. The same drawer sets which committee and mailing list the company list reads.
+- The formation team sees a company list under the block, and **Edit formation stage and legal entity** when they can also edit the project. The same drawer sets which committee and mailing list the company list reads. They also see **Edit licensing and governance**, for the project's licenses, contribution agreement, governance document and repositories.
 - People who can read the project's settings see a people card on the right. If you can edit the project, it has an **Invite** button.
 
 ## Recent Progress

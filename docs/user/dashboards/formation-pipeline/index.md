@@ -4,7 +4,7 @@ description: See every project the formation team is bringing into The Linux Fou
 audience: [all]
 product_area: Dashboards
 tags: [formation, pipeline, formations, stages, draft, exploratory, engaged, on hold, archived, formation lead, foundation, csv, export]
-last_updated: 2026-12-14
+last_updated: 2026-12-22
 intercom_collection: Dashboards
 ---
 
@@ -82,6 +82,17 @@ Formation team members who can edit the project set the markers from the project
 The companies table reads the markers from the project's search index, so it can take a short while after you save before it shows the new source. Reload the page to see it.
 
 Search by company, filter by where a company was found or by LF membership, and use **Export CSV** to download the rows you are looking at (company names and counts only). Only formation team members see this section; everyone else sees the page without it.
+
+## Licensing and governance
+
+Formation team members who can edit a project set its licensing and governance from the project dashboard. In the **Project in formation** block, select **Edit licensing and governance**. You can set:
+
+- **Software license**, **Specification license**, **Documentation license** and **Data license**, each picked from a list.
+- **Contribution agreement needed** (**Yes**, **No** or **Not Defined**) and the **Contribution agreement URL**.
+- **Governance document URL**.
+- **This project has code repositories**, which is selected unless someone has turned it off.
+
+**Not set**, or an empty address, clears a field. Addresses must start with `http://` or `https://`. Select **Save changes** to save them together. If someone else saved these fields after you opened the drawer, nothing is changed: select **Reload latest** and make your edit again.
 
 ## On a phone
 
