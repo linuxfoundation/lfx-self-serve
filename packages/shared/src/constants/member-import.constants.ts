@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import type { TagSeverity } from '../interfaces/components.interface';
-import type { MemberImportFieldDefinition, MemberImportRowStatus } from '../interfaces/member-import.interface';
+import type { MemberImportFieldDefinition, MemberImportNameSource, MemberImportRowStatus } from '../interfaces/member-import.interface';
 import { APPOINTED_BY_OPTIONS, MEMBER_FORM_VOTING_STATUSES, MEMBER_ROLES } from './committees.constants';
 
 /** Largest member import CSV accepted, checked before the file is read. */
@@ -10,6 +10,37 @@ export const MEMBER_IMPORT_MAX_FILE_BYTES = 5 * 1024 * 1024;
 
 /** Most nonblank data records one import accepts (client workload bound, not an upstream limit). */
 export const MEMBER_IMPORT_MAX_RECORDS = 500;
+
+/** Most distinct email addresses one "Paste emails" import accepts (#7154). */
+export const MEMBER_IMPORT_PASTE_MAX_EMAILS = 1_000;
+
+/** Longest pasted text read, so a runaway paste cannot stall parsing. */
+export const MEMBER_IMPORT_PASTE_MAX_CHARS = 200_000;
+
+/** Emails per name-lookup request; a paste is looked up in sequential chunks of this size. */
+export const MEMBER_NAME_LOOKUP_MAX_EMAILS = 50;
+
+/** LF account lookups in flight per name-lookup request. Each one is an `email_to_username` and a `user_metadata.read`. */
+export const MEMBER_NAME_LOOKUP_ACCOUNT_CONCURRENCY = 5;
+
+/** Time budget for the LF account lookups of one request; addresses not reached are left for the manager to name. */
+export const MEMBER_NAME_LOOKUP_ACCOUNT_BUDGET_MS = 8_000;
+
+/** Addresses per query-service search inside one request, keeping the query string short. */
+export const MEMBER_NAME_LOOKUP_QUERY_BATCH_SIZE = 25;
+
+/** Pages read per search before giving up on the rest of the matches. */
+export const MEMBER_NAME_LOOKUP_QUERY_MAX_PAGES = 5;
+
+/** Per-user budget for the name-lookup route: one full 1,000-email paste is 20 requests. */
+export const MEMBER_NAME_LOOKUP_RATE_LIMIT_WINDOW_MS = 60 * 1000;
+export const MEMBER_NAME_LOOKUP_RATE_LIMIT_MAX = 30;
+
+/** Upstream `MaxLength` for a member's first or last name. */
+export const MEMBER_IMPORT_NAME_MAX_LENGTH = 100;
+
+/** File name of the "rows missing names" download of a pasted list. */
+export const MEMBER_IMPORT_MISSING_NAMES_FILENAME = 'member-import-rows-missing-names.csv';
 
 export const MEMBER_IMPORT_TEMPLATE_FILENAME = 'member-import-template.csv';
 
@@ -90,6 +121,13 @@ export const MEMBER_IMPORT_FIELDS: readonly MemberImportFieldDefinition[] = [
 
 /** Derive voting-only validation from the same metadata used by the template. */
 export const MEMBER_IMPORT_VOTING_COLUMNS = MEMBER_IMPORT_FIELDS.filter(({ votingOnly }) => votingOnly).map(({ column }) => column);
+
+/** Where a pasted row's name came from, as shown in the preview. */
+export const MEMBER_IMPORT_NAME_SOURCE_LABELS: Readonly<Record<MemberImportNameSource, string>> = {
+  typed: 'Typed',
+  account: 'LF account',
+  existing_record: 'Existing record',
+};
 
 /** Tag label and severity for each import row status. */
 export const MEMBER_IMPORT_STATUS_DISPLAY: Readonly<Record<MemberImportRowStatus, { label: string; severity: TagSeverity }>> = {

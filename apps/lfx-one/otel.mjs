@@ -56,13 +56,17 @@ export function isUpstreamIclaSignatureSearch(url) {
 // Only `name` and the `email:` / `username:` tags hold a typed term. Other `tags` values (e.g. `committee_uid:<uuid>` on the roster read) carry no
 // personal data, so those requests keep their outbound span.
 const PEOPLE_SEARCH_TAG = /^(email|username):/i;
+// The registrant name lookup for a pasted member list matches addresses with `filters_or` (#7154).
+const PEOPLE_EMAIL_FILTER = /^(email|case_insensitive_email):/i;
 
 export function isUpstreamPeopleSearch(url) {
   const type = url.searchParams.get('type');
   return (
     /\/query\/resources\/?$/.test(url.pathname) &&
     (type === 'committee_member' || type === 'v1_meeting_registrant') &&
-    (url.searchParams.has('name') || url.searchParams.getAll('tags').some((tag) => PEOPLE_SEARCH_TAG.test(tag)))
+    (url.searchParams.has('name') ||
+      url.searchParams.getAll('tags').some((tag) => PEOPLE_SEARCH_TAG.test(tag)) ||
+      url.searchParams.getAll('filters_or').some((filter) => PEOPLE_EMAIL_FILTER.test(filter)))
   );
 }
 

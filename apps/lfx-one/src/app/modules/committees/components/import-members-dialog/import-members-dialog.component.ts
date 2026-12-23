@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import { isPlatformBrowser } from '@angular/common';
-import { afterNextRender, Component, computed, ElementRef, inject, Injector, PLATFORM_ID, Signal, signal, viewChild } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, PLATFORM_ID, Signal, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { ButtonComponent } from '@components/button/button.component';
@@ -11,23 +12,33 @@ import { FileUploadComponent } from '@components/file-upload/file-upload.compone
 import { FilterPillsComponent } from '@components/filter-pills/filter-pills.component';
 import { TableComponent } from '@components/table/table.component';
 import { TagComponent } from '@components/tag/tag.component';
+import { TextareaComponent } from '@components/textarea/textarea.component';
 import {
   MEMBER_IMPORT_INVALID_ROWS_FILENAME,
   MEMBER_IMPORT_MAX_FILE_BYTES,
   MEMBER_IMPORT_MAX_PAUSES,
   MEMBER_IMPORT_MAX_RECORDS,
+  MEMBER_IMPORT_MISSING_NAMES_FILENAME,
+  MEMBER_IMPORT_NAME_MAX_LENGTH,
+  MEMBER_IMPORT_NAME_SOURCE_LABELS,
   MEMBER_IMPORT_PAGE_SIZE,
+  MEMBER_IMPORT_PASTE_MAX_CHARS,
+  MEMBER_IMPORT_PASTE_MAX_EMAILS,
   MEMBER_IMPORT_STATUS_DISPLAY,
   MEMBER_IMPORT_TEMPLATE_FILENAME,
+  MEMBER_NAME_LOOKUP_MAX_EMAILS,
 } from '@lfx-one/shared/constants';
 import {
   CommitteeInvite,
+  CommitteeMemberNameLookupResponse,
   FilterPillColor,
   FilterPillOption,
   MemberImportDialogData,
   MemberImportDialogPhase,
   MemberImportFieldGuide,
   MemberImportGroupRules,
+  MemberImportNameColumn,
+  MemberImportRecord,
   MemberImportRow,
   MemberImportRowStatus,
   MemberImportRowView,
@@ -36,22 +47,26 @@ import {
   StagedCommitteeMemberRequest,
 } from '@lfx-one/shared/interfaces';
 import {
+  applyMemberNameLookup,
   buildMemberImportInvalidRowsCsv,
   committeeRequiresOrganization,
   decodeMemberImportFile,
   downloadCsv,
   getMemberImportFieldGuide,
   getMemberImportTemplateHeaders,
+  hasMemberNames,
   isMemberImportRowRetryable,
   parseMemberImportCsv,
+  parsePastedMembers,
   prepareMemberImportRows,
 } from '@lfx-one/shared/utils';
 import { CommitteeMemberImportService } from '@services/committee-member-import.service';
+import { CommitteeService } from '@services/committee.service';
 import { UiSpinnerComponent } from '@shared/uikit/spinner/spinner.component';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { FileSelectEvent } from 'primeng/fileupload';
 import { TablePageEvent } from 'primeng/table';
-import { pairwise } from 'rxjs';
+import { catchError, concatMap, from, of, pairwise, Subscription, takeWhile } from 'rxjs';
 
 /**
  * Import members into an existing group from a CSV (GH-3849).
@@ -68,6 +83,10 @@ import { pairwise } from 'rxjs';
  * validated against, instead of a new preview, and closes if that run is gone. Stop
  * import is separate. An inline spinner stays active through automatic recovery; processed counts
  * come only from results. Never resolves organizations, creates invitations, or changes permissions.
+ * In paste mode (#7154) a pasted email list takes the place of the file: names are looked up once per
+ * paste for the addresses that lack one, rows still missing a name take first and last name inline, and
+ * the rows then go through the same preview and write path. A group not created yet has no writer grant
+ * to check, so it gets no lookup.
  * In collect-only mode, confirmation returns validated member requests to the create or edit wizard
  * instead of writing them; the wizard saves them with Done or Update Group.
  */
@@ -81,6 +100,7 @@ import { pairwise } from 'rxjs';
     FilterPillsComponent,
     TableComponent,
     TagComponent,
+    TextareaComponent,
     UiSpinnerComponent,
   ],
   templateUrl: './import-members-dialog.component.html',
@@ -89,6 +109,8 @@ import { pairwise } from 'rxjs';
 })
 export class ImportMembersDialogComponent {
   private readonly importService = inject(CommitteeMemberImportService);
+  private readonly committeeService = inject(CommitteeService);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly dialogRef = inject(DynamicDialogRef);
   private readonly config = inject(DynamicDialogConfig);
   private readonly injector = inject(Injector);
@@ -103,6 +125,10 @@ export class ImportMembersDialogComponent {
   private readonly committeeUid: string = this.data.committee.uid;
   public readonly committeeName: string = this.data.committee.name;
   public readonly collectOnly = !!this.data.collectOnly;
+  public readonly pasteMode = this.data.inputMode === 'paste';
+  public readonly maxPastedEmails = MEMBER_IMPORT_PASTE_MAX_EMAILS;
+  public readonly maxPastedChars = MEMBER_IMPORT_PASTE_MAX_CHARS;
+  public readonly nameMaxLength = MEMBER_IMPORT_NAME_MAX_LENGTH;
   /** A retained run keeps the rules its rows were validated against; only a new preview uses the group's current rules. */
   public readonly rules: MemberImportGroupRules = this.initRules();
   public readonly fieldGuide: MemberImportFieldGuide[] = getMemberImportFieldGuide(this.rules);
@@ -117,6 +143,14 @@ export class ImportMembersDialogComponent {
   public readonly form = new FormGroup({
     send_notification: new FormControl<boolean>(false, { nonNullable: true }),
   });
+  public readonly pasteForm = new FormGroup({
+    emails: new FormControl<string>('', { nonNullable: true }),
+  });
+  /** True while names are being looked up; rows can't be edited or imported until it ends. */
+  public readonly lookingUp = signal(false);
+  /** Pasted rows that lacked a name after the lookup; their inputs stay once filled. */
+  private readonly nameInputRows = signal<ReadonlySet<number>>(new Set());
+  private lookup?: Subscription;
 
   public fileName = signal<string | null>(null);
   public fileErrors = signal<string[]>([]);
@@ -171,7 +205,8 @@ export class ImportMembersDialogComponent {
   public readonly conflictCount = computed(() => this.rows().filter((row) => row.conflict).length);
   public readonly cleanupWarningCount = computed(() => this.rows().filter((row) => row.cleanupWarning).length);
   public readonly canImport = computed(
-    () => !this.closing() && this.phase() === 'preview' && this.readyCount() > 0 && this.importService.viewerSubject() === this.viewerSubject
+    () =>
+      !this.closing() && !this.lookingUp() && this.phase() === 'preview' && this.readyCount() > 0 && this.importService.viewerSubject() === this.viewerSubject
   );
   public readonly canRetry = computed(() => !this.closing() && this.phase() === 'results' && this.retryableCount() > 0);
   public readonly retryDeadlineLabel = computed(() => {
@@ -202,6 +237,11 @@ export class ImportMembersDialogComponent {
     this.initRunLoss();
   }
 
+  /** Table row identity, so typing a name doesn't rebuild the row and drop focus. */
+  public trackRow(_index: number, view: MemberImportRowView): number {
+    return view.row.rowNumber;
+  }
+
   public downloadTemplate(): void {
     if (!isPlatformBrowser(this.platformId)) {
       return;
@@ -209,12 +249,53 @@ export class ImportMembersDialogComponent {
     downloadCsv(MEMBER_IMPORT_TEMPLATE_FILENAME, [getMemberImportTemplateHeaders(this.rules)]);
   }
 
+  /** Reads the pasted list into preview rows, then looks up the missing names. Replaces any earlier preview. */
+  public previewPaste(): void {
+    if (!this.pasteMode || !this.canChooseFile()) {
+      return;
+    }
+    this.resetPreview();
+    const { records, invalid, duplicates } = parsePastedMembers(this.pasteForm.controls.emails.value);
+    if (records.length === 0) {
+      this.fileErrors.set(['No email addresses found. Paste one or more addresses.']);
+      return;
+    }
+    if (records.length > MEMBER_IMPORT_PASTE_MAX_EMAILS) {
+      this.fileErrors.set([`The list has more than ${MEMBER_IMPORT_PASTE_MAX_EMAILS} addresses. Paste it in smaller parts.`]);
+      return;
+    }
+    const notices: string[] = [];
+    if (invalid.length > 0) {
+      notices.push(`Left out ${invalid.length} ${invalid.length === 1 ? 'entry that is' : 'entries that are'} not an email address: ${invalid.join(', ')}`);
+    }
+    if (duplicates.length > 0) {
+      notices.push(`Listed once: ${duplicates.length} repeated ${duplicates.length === 1 ? 'address' : 'addresses'}.`);
+    }
+    this.fileNotices.set(notices);
+    this.setPreviewRecords(records);
+    this.previewPhase.set('preview');
+    this.lookUpNames(records);
+  }
+
+  public onNameInput(rowNumber: number, column: MemberImportNameColumn, event: Event): void {
+    if (this.closing() || this.phase() !== 'preview') {
+      return;
+    }
+    const value = (event.target as HTMLInputElement).value.trim();
+    this.setPreviewRecords(
+      this.toRecords(this.previewRows()).map((record) =>
+        record.rowNumber === rowNumber ? { ...record, cells: { ...record.cells, [column]: value }, nameSource: 'typed' } : record
+      )
+    );
+  }
+
   /** Invalid rows with their original values and problems, to fix and import again. */
   public downloadInvalidRows(): void {
     if (!isPlatformBrowser(this.platformId)) {
       return;
     }
-    downloadCsv(MEMBER_IMPORT_INVALID_ROWS_FILENAME, buildMemberImportInvalidRowsCsv(this.rows(), this.rules));
+    const fileName = this.pasteMode ? MEMBER_IMPORT_MISSING_NAMES_FILENAME : MEMBER_IMPORT_INVALID_ROWS_FILENAME;
+    downloadCsv(fileName, buildMemberImportInvalidRowsCsv(this.rows(), this.rules));
   }
 
   public onStatusFilterChange(filter: string): void {
@@ -270,13 +351,7 @@ export class ImportMembersDialogComponent {
       return;
     }
     // Removing the retained occurrence releases the next duplicate, keeping original source row numbers.
-    this.previewRows.update((rows) =>
-      prepareMemberImportRows(
-        rows.filter((row) => row.rowNumber !== rowNumber).map(({ rowNumber, cells }) => ({ rowNumber, cells })),
-        this.rules,
-        this.existingMemberEmails
-      )
-    );
+    this.setPreviewRecords(this.toRecords(this.previewRows()).filter((record) => record.rowNumber !== rowNumber));
   }
 
   public startImport(): void {
@@ -409,6 +484,8 @@ export class ImportMembersDialogComponent {
           name: [cells.first_name, cells.last_name].filter(Boolean).join(' '),
           organization: cells.organization_name ?? '',
           governance: [cells.role, cells.voting_status].filter(Boolean).join(' · '),
+          nameSourceLabel: row.nameSource ? MEMBER_IMPORT_NAME_SOURCE_LABELS[row.nameSource] : '',
+          nameEditable: this.phase() === 'preview' && !this.lookingUp() && row.status !== 'skipped' && this.nameInputRows().has(row.rowNumber),
           statusLabel: display.label,
           statusSeverity: display.severity,
           details: this.fieldGuide.flatMap(({ column }) => (cells[column] ? [{ column, value: cells[column] }] : [])),
@@ -429,7 +506,7 @@ export class ImportMembersDialogComponent {
   private initActiveStatusFilter(): Signal<MemberImportStatusFilter> {
     return computed(() => {
       const filter = this.statusFilter();
-      return filter === 'all' || this.rows().some((row) => row.status === filter) ? filter : 'all';
+      return filter === 'all' || this.rows().some((row) => this.matchesFilter(row, filter)) ? filter : 'all';
     });
   }
 
@@ -452,7 +529,7 @@ export class ImportMembersDialogComponent {
   private initFilteredRowViews(): Signal<MemberImportRowView[]> {
     return computed(() => {
       const filter = this.activeStatusFilter();
-      return filter === 'all' ? this.rowViews() : this.rowViews().filter((view) => view.row.status === filter);
+      return filter === 'all' ? this.rowViews() : this.rowViews().filter((view) => this.matchesFilter(view.row, filter));
     });
   }
 
@@ -543,7 +620,8 @@ export class ImportMembersDialogComponent {
       switch (this.phase()) {
         case 'preview': {
           const notices = this.fileNotices().length > 0 ? ` ${this.fileNotices().join(' ')}` : '';
-          return `${this.readyCount()} ready, ${this.invalidCount()} invalid, ${this.skippedCount()} skipped.${notices}`;
+          const looking = this.lookingUp() ? ' Looking up names…' : '';
+          return `${this.readyCount()} ready, ${this.invalidCount()} invalid, ${this.skippedCount()} skipped.${looking}${notices}`;
         }
         case 'importing':
           if (this.stopping()) {
@@ -556,9 +634,86 @@ export class ImportMembersDialogComponent {
           return `${this.addedCount()} added, ${this.skippedCount()} skipped, ${this.failedCount()} failed${unknown}${notSubmitted}.`;
         }
         default:
-          return this.fileErrors().length > 0 ? 'The file could not be imported. See the errors below.' : '';
+          if (this.fileErrors().length === 0) return '';
+          return `The ${this.pasteMode ? 'list could not be previewed' : 'file could not be imported'}. See the errors below.`;
       }
     });
+  }
+
+  /** A row keeps its place under Invalid while its name is being typed, so the input doesn't vanish mid-word. */
+  private matchesFilter(row: MemberImportRow, filter: MemberImportStatusFilter): boolean {
+    return row.status === filter || (filter === 'invalid' && row.status === 'ready' && this.nameInputRows().has(row.rowNumber));
+  }
+
+  private toRecords(rows: MemberImportRow[]): MemberImportRecord[] {
+    return rows.map(({ rowNumber, cells, nameSource }) => ({ rowNumber, cells, ...(nameSource && { nameSource }) }));
+  }
+
+  private setPreviewRecords(records: MemberImportRecord[]): void {
+    this.previewRows.set(prepareMemberImportRows(records, this.rules, this.existingMemberEmails));
+  }
+
+  private resetPreview(): void {
+    this.lookup?.unsubscribe();
+    this.lookingUp.set(false);
+    this.nameInputRows.set(new Set());
+    this.previewRows.set([]);
+    this.previewPhase.set('select');
+    this.fileErrors.set([]);
+    this.fileNotices.set([]);
+    this.statusFilter.set('all');
+    this.tableFirst.set(0);
+  }
+
+  /** One pass over the addresses still missing a name, in sequential chunks. A failure only means more names to type. */
+  private lookUpNames(records: MemberImportRecord[]): void {
+    const emails = records
+      .filter(({ cells }) => !hasMemberNames(cells) && !this.existingMemberEmails.has(cells.email ?? ''))
+      .map(({ cells }) => cells.email ?? '');
+    if (emails.length === 0 || !this.committeeUid) {
+      this.finishLookup();
+      return;
+    }
+    const chunks: string[][] = [];
+    for (let start = 0; start < emails.length; start += MEMBER_NAME_LOOKUP_MAX_EMAILS) {
+      chunks.push(emails.slice(start, start + MEMBER_NAME_LOOKUP_MAX_EMAILS));
+    }
+
+    let unanswered = emails.length;
+    this.lookingUp.set(true);
+    this.lookup = from(chunks)
+      .pipe(
+        concatMap((chunk) =>
+          this.committeeService.lookupMemberNames(this.committeeUid, chunk).pipe(
+            concatMap((response) => of({ chunk, response })),
+            // Status only: the addresses must not reach the console, which is shipped to CloudWatch.
+            catchError((error: unknown) => {
+              console.error('Member name lookup failed', { status: error instanceof HttpErrorResponse ? error.status : 0 });
+              return of<{ chunk: string[]; response: CommitteeMemberNameLookupResponse | null }>({ chunk, response: null });
+            })
+          )
+        ),
+        // Later chunks would fail the same way, so the first failure ends the pass.
+        takeWhile(({ response }) => response !== null),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: ({ chunk, response }) => {
+          unanswered -= chunk.length;
+          this.setPreviewRecords(applyMemberNameLookup(this.toRecords(this.previewRows()), response?.results ?? []));
+        },
+        complete: () => {
+          if (unanswered > 0) {
+            this.fileNotices.update((notices) => [...notices, `Couldn't look up names for ${unanswered} addresses. Type them below.`]);
+          }
+          this.finishLookup();
+        },
+      });
+  }
+
+  private finishLookup(): void {
+    this.nameInputRows.set(new Set(this.previewRows().flatMap((row) => (row.status === 'invalid' ? [row.rowNumber] : []))));
+    this.lookingUp.set(false);
   }
 
   /** Problem statuses read red and added rows green; the rest keep the default pill style. */
@@ -591,6 +746,7 @@ export class ImportMembersDialogComponent {
       return;
     }
     this.closing.set(true);
+    this.lookup?.unsubscribe();
     this.form.controls.send_notification.disable();
     this.previewRows.set([]);
     this.previewPhase.set('select');

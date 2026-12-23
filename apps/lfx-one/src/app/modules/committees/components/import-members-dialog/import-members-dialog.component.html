@@ -4,19 +4,67 @@
 <div class="flex flex-col gap-4" data-testid="import-members-dialog">
   <p class="sr-only" aria-live="polite" aria-atomic="true" data-testid="import-members-status">{{ statusMessage() }}</p>
 
-  @if (phase() === 'select' || phase() === 'preview') {
+  @if (pasteMode && (phase() === 'select' || phase() === 'preview')) {
+    <section class="flex flex-col gap-3" data-testid="import-members-paste">
+      @if (rules.requiresOrganization) {
+        <p class="text-sm text-gray-600" data-testid="import-members-paste-unavailable">
+          {{ committeeName }} needs a company for each member, which a pasted list can't carry. Use Import CSV instead.
+        </p>
+      } @else {
+        <p class="text-sm text-gray-600">
+          @if (collectOnly) {
+            Members stay pending in the form until you select Done (when creating) or Update Group (when editing).
+          } @else {
+            Members are added directly.
+          }
+          Notification emails go out only if you tick the box below.
+        </p>
+        <div class="flex flex-col gap-1">
+          <label for="import-members-paste-emails" class="text-sm font-medium text-gray-700">Email addresses</label>
+          <lfx-textarea
+            [form]="pasteForm"
+            control="emails"
+            inputId="import-members-paste-emails"
+            [rows]="6"
+            [maxlength]="maxPastedChars"
+            styleClass="w-full"
+            placeholder="name@example.com, Name <name@example.com>"
+            ariaDescribedBy="import-members-paste-hint"
+            dataTest="import-members-paste-input" />
+          <p id="import-members-paste-hint" class="text-xs text-gray-500">
+            Up to {{ maxPastedEmails }} addresses, separated by commas, semicolons, spaces or new lines. We fill in names we can find.
+          </p>
+        </div>
+        <div>
+          <lfx-button
+            [label]="rows().length > 0 ? 'Preview again' : 'Preview'"
+            icon="fa-light fa-list-check"
+            size="small"
+            severity="secondary"
+            [outlined]="true"
+            [disabled]="busy()"
+            (onClick)="previewPaste()"
+            data-testid="import-members-paste-preview-btn">
+          </lfx-button>
+        </div>
+      }
+    </section>
+  }
+
+  @if (!pasteMode && (phase() === 'select' || phase() === 'preview')) {
     <section class="flex flex-col gap-3" aria-labelledby="import-members-format-title" data-testid="import-members-guidance">
       <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
         <div class="flex flex-col gap-1">
           <h3 id="import-members-format-title" class="text-sm font-semibold text-gray-900">CSV format for {{ committeeName }}</h3>
           <p class="text-sm text-gray-600">
             One member per row, up to {{ maxRecords }} rows and {{ maxFileMegabytes }} MB. Column names can be in any order and capitalization; columns the
-            import doesn't use are ignored. No invitations are created.
+            import doesn't use are ignored.
             @if (collectOnly) {
               Members stay pending in the form until you select Done (when creating) or Update Group (when editing).
             } @else {
-              People are added to the group directly.
+              Members are added directly.
             }
+            Notification emails go out only if you tick the box below.
           </p>
         </div>
         <lfx-button
@@ -78,7 +126,13 @@
 
   @if (fileErrors().length > 0) {
     <div role="alert" class="flex flex-col gap-1 rounded-lg border border-red-200 bg-red-50 p-3" data-testid="import-members-file-errors">
-      <p class="text-sm font-medium text-red-700">This file can't be imported. Fix it and choose it again.</p>
+      <p class="text-sm font-medium text-red-700">
+        @if (pasteMode) {
+          This list can't be previewed.
+        } @else {
+          This file can't be imported. Fix it and choose it again.
+        }
+      </p>
       <ul class="flex max-h-40 list-disc flex-col gap-1 overflow-y-auto pl-5 text-sm text-red-700">
         @for (error of fileErrors(); track $index) {
           <li>{{ error }}</li>
@@ -91,7 +145,7 @@
     <div class="flex flex-col gap-1 rounded-lg border border-amber-200 bg-amber-50 p-3" data-testid="import-members-file-notices">
       <ul class="flex list-disc flex-col gap-1 pl-5 text-sm text-amber-800">
         @for (notice of fileNotices(); track $index) {
-          <li>{{ notice }}</li>
+          <li class="break-all">{{ notice }}</li>
         }
       </ul>
     </div>
@@ -105,7 +159,17 @@
         (filterChange)="onStatusFilterChange($event)"
         data-testid="import-members-status-filter" />
 
-      @if (phase() === 'preview' && invalidCount() > 0) {
+      @if (lookingUp()) {
+        <p class="flex items-center gap-2 text-sm text-gray-600" data-testid="import-members-looking-up">
+          <lfx-ui-spinner [size]="14" tone="current" aria-hidden="true" />
+          Looking up names…
+        </p>
+      } @else if (pasteMode && phase() === 'preview' && invalidCount() > 0) {
+        <p class="text-sm text-red-700" data-testid="import-members-invalid-help">
+          {{ invalidCount() }} {{ invalidCount() === 1 ? 'row needs' : 'rows need' }} a first and last name. Type them below; rows left without both are not
+          added.
+        </p>
+      } @else if (phase() === 'preview' && invalidCount() > 0) {
         <p class="text-sm text-red-700" data-testid="import-members-invalid-help">
           {{ invalidCount() }} invalid {{ invalidCount() === 1 ? 'row' : 'rows' }} will be skipped. Download them to fix and import them later, or remove them
           below. In downloads, keep the lfx_import_encoding column and any lfx-text: safety prefixes; they are restored automatically on import.
@@ -171,10 +235,10 @@
           Rows the service rejected as invalid need a corrected file.
         </p>
       }
-      @if ((phase() === 'preview' || phase() === 'results') && invalidCount() > 0) {
+      @if ((phase() === 'preview' || phase() === 'results') && invalidCount() > 0 && !lookingUp()) {
         <div>
           <lfx-button
-            label="Download invalid rows"
+            [label]="pasteMode ? 'Download rows missing names' : 'Download invalid rows'"
             icon="fa-light fa-file-arrow-down"
             size="small"
             severity="secondary"
@@ -199,6 +263,7 @@
       [first]="tableFirst()"
       (onPage)="onTablePage($event)"
       styleClass="p-datatable-sm"
+      [rowTrackBy]="trackRow"
       data-testid="import-members-table">
       <ng-template #header>
         <tr>
@@ -234,7 +299,35 @@
               }
             </div>
           </td>
-          <td class="align-top text-sm text-gray-900">{{ view.name || '—' }}</td>
+          <td class="align-top text-sm text-gray-900">
+            <div class="flex flex-col gap-1">
+              @if (view.nameEditable) {
+                <input
+                  type="text"
+                  class="w-full min-w-24 rounded-md border border-gray-300 px-2 py-1 text-sm"
+                  placeholder="First name"
+                  [attr.aria-label]="'First name for ' + view.row.email"
+                  [attr.maxlength]="nameMaxLength"
+                  [value]="view.row.cells.first_name ?? ''"
+                  (input)="onNameInput(view.row.rowNumber, 'first_name', $event)"
+                  [attr.data-testid]="'import-members-first-name-' + view.row.rowNumber" />
+                <input
+                  type="text"
+                  class="w-full min-w-24 rounded-md border border-gray-300 px-2 py-1 text-sm"
+                  placeholder="Last name"
+                  [attr.aria-label]="'Last name for ' + view.row.email"
+                  [attr.maxlength]="nameMaxLength"
+                  [value]="view.row.cells.last_name ?? ''"
+                  (input)="onNameInput(view.row.rowNumber, 'last_name', $event)"
+                  [attr.data-testid]="'import-members-last-name-' + view.row.rowNumber" />
+              } @else {
+                <span>{{ view.name || '—' }}</span>
+              }
+              @if (view.nameSourceLabel) {
+                <span class="text-xs text-gray-500" [attr.data-testid]="'import-members-name-source-' + view.row.rowNumber">{{ view.nameSourceLabel }}</span>
+              }
+            </div>
+          </td>
           <td class="align-top text-sm text-gray-900">{{ view.organization || '—' }}</td>
           <td class="align-top text-sm text-gray-900">{{ view.governance || '—' }}</td>
           <td class="align-top">
@@ -271,18 +364,18 @@
         </tr>
       </ng-template>
     </lfx-table>
+  }
 
-    @if (phase() !== 'select') {
-      <div class="flex flex-col gap-1">
-        <lfx-checkbox
-          [form]="form"
-          control="send_notification"
-          inputId="import-members-send-notification"
-          label="Send notification emails to added members"
-          data-testid="import-members-send-notification" />
-        <p class="text-xs text-gray-500">Off by default, like Add Member.</p>
-      </div>
-    }
+  @if (!pasteMode || !rules.requiresOrganization) {
+    <div class="flex flex-col gap-1">
+      <lfx-checkbox
+        [form]="form"
+        control="send_notification"
+        inputId="import-members-send-notification"
+        label="Send notification emails to added members"
+        data-testid="import-members-send-notification" />
+      <p class="text-xs text-gray-500">Off by default.</p>
+    </div>
   }
 
   <div class="flex flex-col-reverse gap-2 border-t border-gray-100 pt-3 sm:flex-row sm:justify-end">

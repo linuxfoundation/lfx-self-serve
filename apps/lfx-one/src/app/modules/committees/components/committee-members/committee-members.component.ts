@@ -51,6 +51,7 @@ import {
   FilterPillOption,
   JoinMode,
   MemberImportDialogData,
+  MemberImportInputMode,
   MemberImportRunSummary,
   TagSeverity,
 } from '@lfx-one/shared/interfaces';
@@ -480,7 +481,7 @@ export class CommitteeMembersComponent implements OnInit {
    * instead of starting another (#5731). Otherwise loads complete snapshots and opens a new preview,
    * which pins this committee; the roster refreshes when an attempt settles, not when the dialog closes.
    */
-  public openImportMembersDialog(): void {
+  public openImportMembersDialog(inputMode: MemberImportInputMode = 'csv'): void {
     const committee = this.committee();
     if (committee?.uid && this.importSummary()) {
       this.importDialogService.openRun(committee.uid);
@@ -513,7 +514,7 @@ export class CommitteeMembersComponent implements OnInit {
       .subscribe({
         next: ({ members, invites }) => {
           if (this.committee()?.uid === committeeUid && this.canManageMembers()) {
-            const data: MemberImportDialogData = { committee, existingMembers: members, existingInvites: invites };
+            const data: MemberImportDialogData = { committee, existingMembers: members, existingInvites: invites, inputMode };
             this.importDialogService.openNew(data);
           }
         },

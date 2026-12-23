@@ -19,27 +19,27 @@ import { CommitteeMemberRole, CommitteeMemberStatus } from '@lfx-one/shared/enum
 import {
   AcceptCommitteeInviteRequest,
   ApiRequestOptions,
+  ApproveCommitteeJoinApplicationRequest,
+  AuditUserProfile,
   Committee,
   CommitteeCreateData,
   CommitteeDocument,
+  CommitteeDocumentQueryResult,
   CommitteeInvite,
   CommitteeInviteAccountReconcileResponse,
   CommitteeJoinApplication,
+  CommitteeMailingListRef,
   CommitteeMember,
   CommitteeMemberBulkCreateResult,
   CommitteeOrganizationReference,
   CommitteeSettingsData,
   CommitteeUpdateData,
   CommitteeUser,
-  AuditUserProfile,
-  CommitteeDocumentQueryResult,
-  CommitteeMailingListRef,
   CreateCommitteeDocumentRequest,
   CreateCommitteeInviteRequest,
   CreateCommitteeJoinApplicationRequest,
-  ApproveCommitteeJoinApplicationRequest,
-  RejectCommitteeJoinApplicationRequest,
   CreateCommitteeMemberRequest,
+  DirectoryLookupOptions,
   GroupsIOMailingList,
   ManagedPendingApplication,
   MyCommittee,
@@ -51,6 +51,7 @@ import {
   ProjectSettings,
   QueryServiceCountResponse,
   QueryServiceResponse,
+  RejectCommitteeJoinApplicationRequest,
   UpdateDocumentRequest,
   UploadCommitteeDocumentRequest,
   UpstreamDocumentRecord,
@@ -1026,17 +1027,21 @@ export class CommitteeService {
    * @returns the row, or `null` on an explicit directory miss
    * @throws MicroserviceError 503 when the directory answer is lost, 502 on an unusable reply
    */
-  public async lookupMemberAccountByEmail(req: Request, email: string): Promise<UserSearchResult | null> {
+  public async lookupMemberAccountByEmail(req: Request, email: string, options: DirectoryLookupOptions = {}): Promise<UserSearchResult | null> {
     const normalizedEmail = email.trim().toLowerCase();
 
-    logger.debug(req, 'lookup_member_account_by_email', 'Looking up LF account by exact email', { email: maskEmailForLogs(normalizedEmail) });
+    if (!options.quiet) {
+      logger.debug(req, 'lookup_member_account_by_email', 'Looking up LF account by exact email', { email: maskEmailForLogs(normalizedEmail) });
+    }
 
     let userInfo: Awaited<ReturnType<ProjectService['getUserInfoWithNameParts']>>;
     try {
-      userInfo = await this.projectService.getUserInfoWithNameParts(req, normalizedEmail);
+      userInfo = await this.projectService.getUserInfoWithNameParts(req, normalizedEmail, options);
     } catch (error) {
       if (error instanceof ResourceNotFoundError) {
-        logger.debug(req, 'lookup_member_account_by_email', 'No LF account matches the email', { email: maskEmailForLogs(normalizedEmail) });
+        if (!options.quiet) {
+          logger.debug(req, 'lookup_member_account_by_email', 'No LF account matches the email', { email: maskEmailForLogs(normalizedEmail) });
+        }
         return null;
       }
       throw error;
@@ -1047,7 +1052,9 @@ export class CommitteeService {
     const displayName = userInfo.name === userInfo.username ? null : userInfo.name;
     const [firstName, lastName] = userInfo.given_name || userInfo.family_name ? [userInfo.given_name, userInfo.family_name] : splitDisplayName(displayName);
 
-    logger.debug(req, 'lookup_member_account_by_email', 'Found LF account for the email', { email: maskEmailForLogs(normalizedEmail) });
+    if (!options.quiet) {
+      logger.debug(req, 'lookup_member_account_by_email', 'Found LF account for the email', { email: maskEmailForLogs(normalizedEmail) });
+    }
 
     return {
       uid: userInfo.username,

@@ -10,6 +10,7 @@ import {
   MEMBER_IMPORT_FIELDS,
   MEMBER_IMPORT_HTTP_URL_PATTERN,
   MEMBER_IMPORT_MAX_RECORDS,
+  MEMBER_IMPORT_NAME_MAX_LENGTH,
   MEMBER_IMPORT_PAUSE_DELAYS_MS,
   MEMBER_IMPORT_RECOVERY_ENCODING,
   MEMBER_IMPORT_RETRY_AFTER_DEFAULT_MS,
@@ -21,6 +22,7 @@ import {
 import { LINKEDIN_PROFILE_PATTERN } from '../constants/validation.constants';
 import type { CommitteeMemberBulkCreateRowResult, CreateCommitteeMemberRequest } from '../interfaces/member.interface';
 import type {
+  CommitteeMemberNameLookupResult,
   MemberImportCells,
   MemberImportColumn,
   MemberImportDecodedFile,
@@ -28,10 +30,12 @@ import type {
   MemberImportFieldGuide,
   MemberImportGroupRules,
   MemberImportParseResult,
+  MemberImportPasteResult,
   MemberImportRecord,
   MemberImportRow,
   MemberImportValidationIssue,
 } from '../interfaces/member-import.interface';
+import { segmentNamedEmailText } from './email.utils';
 import { buildCommitteeOrganizationPayload } from './invitation.utils';
 
 const COLUMN_BY_HEADER_KEY = new Map<string, MemberImportColumn>(MEMBER_IMPORT_COLUMNS.map((column) => [headerKey(column), column]));
@@ -183,7 +187,7 @@ export function validateMemberImportRow(cells: MemberImportCells, rules: MemberI
     if (!value(column).trim()) {
       add(column, `${label} is required.`);
     } else {
-      checkLength(value(column), 100, column, label, add);
+      checkLength(value(column), MEMBER_IMPORT_NAME_MAX_LENGTH, column, label, add);
     }
   }
   checkLength(value('job_title'), 200, 'job_title', 'Job title', add);
@@ -286,10 +290,10 @@ export function prepareMemberImportRows(
 ): MemberImportRow[] {
   const firstRowByEmail = new Map<string, number>();
 
-  return records.map(({ rowNumber, cells }): MemberImportRow => {
+  return records.map(({ rowNumber, cells, nameSource }): MemberImportRow => {
     const email = cells.email ?? '';
     const normalizedEmail = email.toLowerCase();
-    const base = { rowNumber, email, normalizedEmail, cells };
+    const base = { rowNumber, email, normalizedEmail, cells, ...(nameSource && { nameSource }) };
 
     if (normalizedEmail && existingMemberEmails.has(normalizedEmail)) {
       firstRowByEmail.set(normalizedEmail, firstRowByEmail.get(normalizedEmail) ?? rowNumber);
@@ -310,6 +314,98 @@ export function prepareMemberImportRows(
     }
     return { ...base, cells: withCanonicalValues(cells), status: 'ready', issues, payload: buildMemberImportPayload(cells) };
   });
+}
+
+/**
+ * Read a pasted email list (#7154): commas, semicolons, spaces and new lines separate entries, and `Name <email>` keeps its
+ * name as typed by the manager. Addresses are lowercased and de-duplicated; a later repeat only contributes a name the first
+ * occurrence lacked. Rows are numbered from 1 in paste order.
+ */
+export function parsePastedMembers(raw: string | null | undefined): MemberImportPasteResult {
+  const byEmail = new Map<string, MemberImportRecord>();
+  const invalid: string[] = [];
+  const duplicates = new Set<string>();
+
+  const add = (address: string, name: string): void => {
+    const email = address.toLowerCase();
+    if (!MEMBER_IMPORT_EMAIL_PATTERN.test(email)) {
+      invalid.push(address);
+      return;
+    }
+    const names = splitPastedName(name);
+    const existing = byEmail.get(email);
+    if (existing) {
+      duplicates.add(email);
+      if (!existing.nameSource && Object.keys(names).length > 0) {
+        byEmail.set(email, { ...existing, cells: { email, ...names }, nameSource: 'typed' });
+      }
+      return;
+    }
+    byEmail.set(email, { rowNumber: byEmail.size + 1, cells: { email, ...names }, ...(Object.keys(names).length > 0 && { nameSource: 'typed' }) });
+  };
+
+  for (const segment of segmentNamedEmailText(raw)) {
+    if ('email' in segment) {
+      add(segment.email, segment.name);
+      continue;
+    }
+    for (const token of segment.text.split(/[\s,;]+/)) {
+      const address = token.replace(/^["'([]+|["')\].:]+$/g, '');
+      if (address) {
+        add(address, '');
+      }
+    }
+  }
+
+  return { records: [...byEmail.values()], invalid, duplicates: [...duplicates] };
+}
+
+/**
+ * Fill pasted rows from the name lookup. A typed name always wins: the lookup only fills a column that is still blank, and a
+ * row with any typed part keeps the `typed` source.
+ */
+export function applyMemberNameLookup(records: MemberImportRecord[], results: CommitteeMemberNameLookupResult[]): MemberImportRecord[] {
+  const byEmail = new Map(results.map((result) => [result.email.toLowerCase(), result]));
+  return records.map((record) => {
+    const found = byEmail.get((record.cells.email ?? '').toLowerCase());
+    if (!found?.first_name.trim() || !found.last_name.trim() || (record.cells.first_name && record.cells.last_name)) {
+      return record;
+    }
+    return {
+      ...record,
+      cells: {
+        ...record.cells,
+        first_name: record.cells.first_name || found.first_name.trim(),
+        last_name: record.cells.last_name || found.last_name.trim(),
+      },
+      nameSource: record.nameSource ?? found.source,
+    };
+  });
+}
+
+/** True when both names are present, so the row can be written. Names are never invented (#6055). */
+export function hasMemberNames(member: { first_name?: string | null; last_name?: string | null } | null | undefined): boolean {
+  return !!member?.first_name?.trim() && !!member.last_name?.trim();
+}
+
+/** `First Rest Of Name`, or `Last, First`. A single word is a first name only; an address is never a name. */
+function splitPastedName(name: string): Pick<MemberImportCells, 'first_name' | 'last_name'> {
+  const cleaned = name.trim();
+  if (!cleaned || cleaned.includes('@')) {
+    return {};
+  }
+  const comma = cleaned.indexOf(',');
+  let first: string;
+  let last: string;
+  if (comma >= 0) {
+    last = cleaned.slice(0, comma).trim();
+    first = cleaned.slice(comma + 1).trim();
+  } else {
+    const [head, ...rest] = cleaned.split(/\s+/);
+    first = head;
+    last = rest.join(' ');
+  }
+  return { ...(first && { first_name: first }), ...(last && { last_name: last }) };
 }
 
 /**

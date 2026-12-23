@@ -95,6 +95,15 @@
             (click)="openImportMembersDialog()"
             data-testid="group-members-import" />
           <lfx-ui-button
+            variant="secondary"
+            icon="fa-light fa-paste"
+            iconOnly
+            ariaLabel="Paste emails"
+            lfxUiTooltip="Paste emails"
+            [disabled]="importDisabled() || !!importSummary()"
+            (click)="openImportMembersDialog('paste')"
+            data-testid="group-members-paste" />
+          <lfx-ui-button
             variant="secondary-accent"
             icon="fa-light fa-plus"
             iconOnly

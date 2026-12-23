@@ -22,7 +22,7 @@ import {
   MemberImportSettlement,
   MemberImportStagedRunInput,
 } from '@lfx-one/shared/interfaces';
-import { classifyMemberImportBulkResult, getMemberImportRetryDelayMs, isMemberImportRowRetryable } from '@lfx-one/shared/utils';
+import { classifyMemberImportBulkResult, getMemberImportRetryDelayMs, hasMemberNames, isMemberImportRowRetryable } from '@lfx-one/shared/utils';
 import { extractErrorMessage } from '@shared/utils/http-error.utils';
 import { MessageService } from 'primeng/api';
 import {
@@ -501,8 +501,9 @@ export class CommitteeMemberImportService {
         return EMPTY;
       }
       if (run.origin === 'wizard') this.wizardRetryDeadlines.delete(ref.committeeUid);
-      const sendable = rows.filter((row) => row.payload);
-      const missing = rows.filter((row) => !row.payload);
+      // Both names are required before a member is written (#6055).
+      const sendable = rows.filter((row) => hasMemberNames(row.payload));
+      const missing = rows.filter((row) => !hasMemberNames(row.payload));
       this.patchRows(ref, missing, { status: 'failed', reason: 'Not sent: missing member data.', retryable: false });
       this.addSettled(ref, missing.length);
       if (sendable.length === 0) {

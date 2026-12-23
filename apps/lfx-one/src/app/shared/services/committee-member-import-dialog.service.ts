@@ -181,7 +181,7 @@ export class CommitteeMemberImportDialogService {
   private open(data: MemberImportDialogData): void {
     const committeeUid = data.committee.uid;
     const dialogRef = this.dialogService.open(ImportMembersDialogComponent, {
-      header: 'Import Members from CSV',
+      header: data.inputMode === 'paste' ? 'Add Members from Pasted Emails' : 'Import Members from CSV',
       width: '960px',
       breakpoints: { '1024px': '95vw' },
       modal: true,

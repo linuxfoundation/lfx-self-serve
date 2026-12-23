@@ -126,6 +126,12 @@ describe('AddMemberDialogComponent member names', () => {
     return { fixture, component: fixture.componentInstance, committeeService, meetingService, close, message };
   }
 
+  it('sends notification emails by default', async () => {
+    const { component } = await setup();
+
+    expect(component.form.get('send_notification')!.value).toBe(true);
+  });
+
   it.each([
     ['', ''],
     ['', 'Last'],
@@ -155,8 +161,8 @@ describe('AddMemberDialogComponent member names', () => {
     expect(fixture.nativeElement.querySelector('[data-testid="add-member-submit"] button').disabled).toBe(false);
     component.onSubmit();
     expect(committeeService.createCommitteeMember.mock.calls).toEqual([
-      ['committee-1', { email: 'first.last@example.com', first_name: 'First', last_name: 'Last' }, { skipNotification: true }],
-      ['committee-1', { email: 'second.member@example.com', first_name: 'Second', last_name: 'Member' }, { skipNotification: true }],
+      ['committee-1', { email: 'first.last@example.com', first_name: 'First', last_name: 'Last' }, { skipNotification: false }],
+      ['committee-1', { email: 'second.member@example.com', first_name: 'Second', last_name: 'Member' }, { skipNotification: false }],
     ]);
     expect(committeeService.revokeCommitteeInvite).toHaveBeenCalledWith('committee-1', 'invite-1');
     // The only pending invite matched a submitted member, so there is no other invite to check (#7277).

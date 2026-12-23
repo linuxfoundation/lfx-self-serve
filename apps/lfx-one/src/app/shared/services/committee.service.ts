@@ -17,6 +17,7 @@ import {
   CommitteeJoinApplication,
   CommitteeMember,
   CommitteeMemberAccountLookupResponse,
+  CommitteeMemberNameLookupResponse,
   CommitteeMemberBulkCreateResult,
   CommitteeOrganizationReference,
   CommitteeSettingsData,
@@ -280,6 +281,16 @@ export class CommitteeService {
       take(1),
       tap(() => this.evictCommitteeDetailCache(committeeId))
     );
+  }
+
+  /**
+   * Names for a pasted email list (#7154), at most `MEMBER_NAME_LOOKUP_MAX_EMAILS` addresses per call. Only the group's
+   * writers get an answer. The addresses go in the POST body so they stay out of URLs and access logs.
+   */
+  public lookupMemberNames(committeeId: string, emails: string[]): Observable<CommitteeMemberNameLookupResponse> {
+    return this.http
+      .post<CommitteeMemberNameLookupResponse>(`/api/committees/${encodeURIComponent(committeeId)}/members/name-lookup`, { emails })
+      .pipe(take(1));
   }
 
   /**

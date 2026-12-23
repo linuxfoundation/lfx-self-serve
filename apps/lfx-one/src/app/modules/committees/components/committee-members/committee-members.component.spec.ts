@@ -145,7 +145,11 @@ describe('CommitteeMembersComponent add-people actions', () => {
     const actions = query('members-toolbar-actions');
     expect(toolbar).not.toBeNull();
     expect(actions?.parentElement).toBe(toolbar);
-    expect(Array.from(actions!.children).map((child) => child.getAttribute('data-testid'))).toEqual(['add-member-btn', 'import-members-csv-btn']);
+    expect(Array.from(actions!.children).map((child) => child.getAttribute('data-testid'))).toEqual([
+      'add-member-btn',
+      'import-members-csv-btn',
+      'import-members-paste-btn',
+    ]);
     for (const testId of ['add-member-btn', 'import-members-csv-btn']) {
       expect(fixture.nativeElement.querySelectorAll(`[data-testid="${testId}"]`)).toHaveLength(1);
       expect(query(testId)?.closest('[data-testid="members-search-filters"]')).toBeNull();
@@ -210,7 +214,12 @@ describe('CommitteeMembersComponent add-people actions', () => {
     it('opens a new preview through the shared opener with the complete group snapshot', () => {
       query('import-members-csv-btn')?.querySelector('button')?.click();
 
-      expect(importDialog.openNew).toHaveBeenCalledExactlyOnceWith({ committee: WRITER_GROUP, existingMembers: MEMBERS, existingInvites: INVITES });
+      expect(importDialog.openNew).toHaveBeenCalledExactlyOnceWith({
+        committee: WRITER_GROUP,
+        existingMembers: MEMBERS,
+        existingInvites: INVITES,
+        inputMode: 'csv',
+      });
       expect(importDialog.openRun).not.toHaveBeenCalled();
       expect(dialogService.open).not.toHaveBeenCalled();
     });
@@ -237,7 +246,12 @@ describe('CommitteeMembersComponent add-people actions', () => {
 
       expect(button.disabled).toBe(false);
       button.click();
-      expect(importDialog.openNew).toHaveBeenCalledExactlyOnceWith({ committee: component.committee(), existingMembers: members, existingInvites: invites });
+      expect(importDialog.openNew).toHaveBeenCalledExactlyOnceWith({
+        committee: component.committee(),
+        existingMembers: members,
+        existingInvites: invites,
+        inputMode: 'csv',
+      });
     });
 
     describe('retained import', () => {
@@ -515,7 +529,7 @@ describe('CommitteeMembersComponent add-people actions', () => {
       expect(importDialog.openNew).not.toHaveBeenCalled();
       invites.next(INVITES);
       invites.complete();
-      expect(importDialog.openNew.mock.calls[0][0]).toEqual({ committee: WRITER_GROUP, existingMembers: MEMBERS, existingInvites: INVITES });
+      expect(importDialog.openNew.mock.calls[0][0]).toEqual({ committee: WRITER_GROUP, existingMembers: MEMBERS, existingInvites: INVITES, inputMode: 'csv' });
       expect(component.importSnapshotsLoading()).toBe(false);
     });
 

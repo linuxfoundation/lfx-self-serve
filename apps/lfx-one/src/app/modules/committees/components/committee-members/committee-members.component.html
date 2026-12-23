@@ -128,6 +128,16 @@
                 (onClick)="openImportMembersDialog()"
                 data-testid="import-members-csv-btn">
               </lfx-button>
+              <lfx-button
+                icon="fa-light fa-paste"
+                label="Paste emails"
+                size="small"
+                severity="secondary"
+                [outlined]="true"
+                [disabled]="!!importSummary() || !membersReady() || membersError() || membersLoading() || invitesLoading() || importSnapshotsLoading()"
+                (onClick)="openImportMembersDialog('paste')"
+                data-testid="import-members-paste-btn">
+              </lfx-button>
             </div>
           }
         </div>

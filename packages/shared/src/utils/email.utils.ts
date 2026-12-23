@@ -203,18 +203,26 @@ export function parseEmailList(raw: string | null | undefined): EmailListParseRe
  * split on commas, semicolons and whitespace, keeping the tokens with an `@`. Tokens are not validated or de-duplicated here.
  */
 export function parseNamedEmailList(raw: string | null | undefined): NamedEmailAddress[] {
+  return segmentNamedEmailText(raw).flatMap((segment) => ('email' in segment ? [segment] : bareAddresses(segment.text)));
+}
+
+/**
+ * Split pasted text into its `Name <email>` entries and the text between them, in order, for callers that also report the tokens
+ * {@link parseNamedEmailList} drops.
+ */
+export function segmentNamedEmailText(raw: string | null | undefined): (NamedEmailAddress | { text: string })[] {
   const text = raw ?? '';
-  const found: NamedEmailAddress[] = [];
+  const segments: (NamedEmailAddress | { text: string })[] = [];
   let cursor = 0;
 
   for (const match of text.matchAll(/<([^<>\s]{1,320})>/g)) {
     const { rest, name } = splitTrailingName(text.slice(cursor, match.index));
-    found.push(...bareAddresses(rest), { name, email: match[1] });
+    segments.push({ text: rest }, { name, email: match[1] });
     cursor = match.index + match[0].length;
   }
 
-  found.push(...bareAddresses(text.slice(cursor)));
-  return found;
+  segments.push({ text: text.slice(cursor) });
+  return segments;
 }
 
 /** Splits the display name off the end of the text before a `<email>`: a quoted name whole, else back to a separator or a bare address. */

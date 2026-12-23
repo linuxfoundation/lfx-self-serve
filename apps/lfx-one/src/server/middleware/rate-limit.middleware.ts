@@ -10,6 +10,8 @@ import {
   COMMITTEE_INVITE_ACCOUNT_RECONCILE_RATE_LIMIT_WINDOW_MS,
   COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_MAX,
   COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_WINDOW_MS,
+  MEMBER_NAME_LOOKUP_RATE_LIMIT_MAX,
+  MEMBER_NAME_LOOKUP_RATE_LIMIT_WINDOW_MS,
   ORG_SEARCH_CREATE_ORG_RATE_LIMIT_MAX,
   ORG_SEARCH_CREATE_ORG_RATE_LIMIT_WINDOW_MS,
   EMAIL_SEND_CODE_RATE_LIMIT_WINDOW_MS,
@@ -440,6 +442,20 @@ export const orgSearchCdpPartialRateLimiter = rateLimit({
 export const committeeMemberAccountLookupRateLimiter = rateLimit({
   windowMs: COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_WINDOW_MS,
   max: COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  statusCode: 429,
+  message: { error: 'Too many lookups. Please wait a moment and try again.', code: 'RATE_LIMITED' },
+  keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
+});
+
+/**
+ * Rate limiter for the pasted-email name lookup (`POST /api/committees/:id/members/name-lookup`, #7154). One call can
+ * resolve up to `MEMBER_NAME_LOOKUP_MAX_EMAILS` addresses, so it is throttled per signed-in user, per pod.
+ */
+export const committeeMemberNameLookupRateLimiter = rateLimit({
+  windowMs: MEMBER_NAME_LOOKUP_RATE_LIMIT_WINDOW_MS,
+  max: MEMBER_NAME_LOOKUP_RATE_LIMIT_MAX,
   standardHeaders: true,
   legacyHeaders: false,
   statusCode: 429,
