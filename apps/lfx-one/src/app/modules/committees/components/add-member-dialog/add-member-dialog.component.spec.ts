@@ -1188,6 +1188,8 @@ describe('AddMemberDialogComponent no company (#7730)', () => {
         { provide: CommitteeService, useValue: committeeService },
         { provide: MeetingService, useValue: {} },
         { provide: SearchService, useValue: { searchUsers: vi.fn(() => of([])) } },
+        { provide: CommitteeMemberImportDialogService, useValue: {} },
+        { provide: CommitteeMemberImportService, useValue: { getRun: () => undefined } },
         { provide: OrganizationService, useValue: { searchOrganizations: vi.fn(() => of([])), registerSessionOrg: vi.fn(), resolveOrganization: vi.fn() } },
         { provide: DynamicDialogRef, useValue: { close: vi.fn() } },
         {
