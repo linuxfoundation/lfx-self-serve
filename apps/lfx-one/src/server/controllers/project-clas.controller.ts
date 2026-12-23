@@ -5,9 +5,13 @@ import {
   GITHUB_REPOSITORY_ENFORCE_MAX,
   GITHUB_REPOSITORY_ID_PATTERN,
   GITLAB_GROUP_PATH_MAX_LENGTH,
+  PROJECT_CCLA_SEARCH_TERM_MAX_LENGTH,
   PROJECT_ICLA_SEARCH_TERM_MAX_LENGTH,
 } from '@lfx-one/shared/constants';
 import type {
+  ProjectCclaContributorList,
+  ProjectCclaSignaturePage,
+  ProjectCclaSignatureQuery,
   ProjectClaDownloadLink,
   ProjectClaGroupDetail,
   ProjectClaGroupList,
@@ -22,7 +26,7 @@ import type {
   ProjectIclaSignaturePage,
   ProjectIclaSignatureQuery,
 } from '@lfx-one/shared/interfaces';
-import { gitlabGroupPathFromUrl, isUuid, isValidGithubOrgName } from '@lfx-one/shared/utils';
+import { gitlabGroupPathFromUrl, isCclaNextKey, isUuid, isValidGithubOrgName } from '@lfx-one/shared/utils';
 import type { NextFunction, Request, Response } from 'express';
 
 import type { EasyClaGroupSummary } from '../types/cla.types';
@@ -121,6 +125,32 @@ function iclaSignatureQueryFrom(query: Request['query'], operation: string): Pro
 function iclaCsvFileName(claGroupName: string | undefined): string {
   const name = (claGroupName ?? '').trim();
   return name ? `${name} ICLA signatures.csv` : 'ICLA signatures.csv';
+}
+
+function cclaSignatureQueryFrom(query: Request['query'], operation: string): ProjectCclaSignatureQuery {
+  const rawSearch = query['searchTerm'] ?? '';
+  const rawNextKey = query['nextKey'] ?? '';
+  if (typeof rawSearch !== 'string') {
+    throw ServiceValidationError.forField('searchTerm', 'searchTerm must be given once', { operation });
+  }
+  if (typeof rawNextKey !== 'string') {
+    throw ServiceValidationError.forField('nextKey', 'nextKey must be given once', { operation });
+  }
+
+  const searchTerm = rawSearch.trim();
+  if ([...searchTerm].length > PROJECT_CCLA_SEARCH_TERM_MAX_LENGTH) {
+    throw ServiceValidationError.forField('searchTerm', `searchTerm must be at most ${PROJECT_CCLA_SEARCH_TERM_MAX_LENGTH} characters`, { operation });
+  }
+  if (rawNextKey && !isCclaNextKey(rawNextKey)) {
+    throw ServiceValidationError.forField('nextKey', 'Invalid nextKey format', { operation });
+  }
+
+  return { ...(searchTerm ? { searchTerm } : {}), ...(rawNextKey ? { nextKey: rawNextKey } : {}) };
+}
+
+function cclaCsvFileName(claGroupName: string | undefined, suffix: string): string {
+  const name = (claGroupName ?? '').trim();
+  return name ? `${name} ${suffix}.csv` : `${suffix}.csv`;
 }
 
 export class ProjectClasController {
@@ -539,6 +569,126 @@ export class ProjectClasController {
     }
   }
 
+  public async listCclaSignatures(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'list_project_ccla_signatures';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const projectUid = req.params['projectUid'] as string;
+      const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
+      const claGroupId = (res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary).cla_group_id ?? '';
+      const query = cclaSignatureQueryFrom(req.query, operation);
+
+      const page = await this.projectClaService.listCclaSignatures(req, projectSfid, claGroupId, query);
+      const body: ProjectCclaSignaturePage = { projectUid, claGroupId, ...page };
+
+      logger.success(req, operation, startTime, {
+        project_uid: projectUid,
+        cla_group_id: claGroupId,
+        searched: query.searchTerm !== undefined,
+        signature_count: page.signatures.length,
+        has_more: page.nextKey !== null,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(body);
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async listCclaContributors(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'list_project_ccla_contributors';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const projectUid = req.params['projectUid'] as string;
+      const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
+      const claGroupId = (res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary).cla_group_id ?? '';
+      const companyId = uuidParamFrom(req.params['companyId'], 'companyId', operation);
+
+      const result = await this.projectClaService.listCclaContributors(req, projectSfid, claGroupId, companyId);
+      const body: ProjectCclaContributorList = { projectUid, claGroupId, companyId, ...result };
+
+      logger.success(req, operation, startTime, {
+        project_uid: projectUid,
+        cla_group_id: claGroupId,
+        company_id: companyId,
+        contributor_count: result.contributors.length,
+        truncated: result.truncated,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(body);
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async getCclaSignedDocument(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_project_ccla_signed_document';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const signatureId = uuidParamFrom(req.params['signatureId'], 'signatureId', operation);
+      const claGroupId = (res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary).cla_group_id ?? '';
+      const link: ProjectClaDownloadLink = await this.projectClaService.getCclaSignedDocument(req, claGroupId, signatureId);
+
+      logger.success(req, operation, startTime, { project_uid: req.params['projectUid'], cla_group_id: claGroupId, signature_id: signatureId });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(link);
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async getCclaSignedPdfs(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_project_ccla_signed_pdfs';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const claGroupId = (res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary).cla_group_id ?? '';
+      const link: ProjectClaDownloadLink = await this.projectClaService.getCclaSignedPdfsZip(req, claGroupId);
+
+      logger.success(req, operation, startTime, { project_uid: req.params['projectUid'], cla_group_id: claGroupId });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(link);
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async getCclaSignaturesCsv(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_project_ccla_signatures_csv';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const summary = res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary;
+      const claGroupId = summary.cla_group_id ?? '';
+      const csv = await this.projectClaService.getCclaSignaturesCsv(req, claGroupId);
+
+      this.sendCsv(res, csv, cclaCsvFileName(summary.cla_group_name, 'CCLA signatures'));
+      logger.success(req, operation, startTime, { project_uid: req.params['projectUid'], cla_group_id: claGroupId, bytes: csv.length });
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async getCclaContributorsCsv(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_project_ccla_contributors_csv';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const summary = res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary;
+      const claGroupId = summary.cla_group_id ?? '';
+      const companyId = uuidParamFrom(req.params['companyId'], 'companyId', operation);
+      const csv = await this.projectClaService.getCclaContributorsCsv(req, claGroupId, companyId);
+
+      this.sendCsv(res, csv, cclaCsvFileName(summary.cla_group_name, 'CCLA contributors'));
+      logger.success(req, operation, startTime, { project_uid: req.params['projectUid'], cla_group_id: claGroupId, company_id: companyId, bytes: csv.length });
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
   public async getClaGroup(req: Request, res: Response, next: NextFunction): Promise<void> {
     const startTime = logger.startOperation(req, 'get_project_cla_group');
 
@@ -556,5 +706,13 @@ export class ProjectClasController {
     } catch (error: unknown) {
       next(error);
     }
+  }
+
+  private sendCsv(res: Response, csv: Buffer, fileName: string): void {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', contentDispositionAttachment(fileName));
+    res.setHeader('Content-Length', csv.length);
+    res.send(csv);
   }
 }

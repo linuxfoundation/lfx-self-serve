@@ -1808,6 +1808,56 @@ export interface ProjectIclaInvalidateDialogResult {
   reason: string;
 }
 
+export interface ProjectCclaManager {
+  name: string;
+  lfUsername: string;
+  email: string;
+}
+
+export interface ProjectCclaApprovalCriterion {
+  kind: OrgClaApprovalCriteriaKind;
+  value: string;
+}
+
+export interface ProjectCclaSignature {
+  signatureId: string;
+  companyId: string;
+  companyName: string;
+  signedOn: string;
+  managers: ProjectCclaManager[];
+  approvalCriteria: ProjectCclaApprovalCriterion[];
+}
+
+export interface ProjectCclaSignaturePage {
+  projectUid: string;
+  claGroupId: string;
+  signatures: ProjectCclaSignature[];
+  nextKey: string | null;
+}
+
+export interface ProjectCclaSignatureQuery {
+  searchTerm?: string;
+  nextKey?: string;
+}
+
+export interface ProjectCclaContributor {
+  signatureId: string;
+  name: string;
+  lfUsername: string;
+  githubUsername: string;
+  gitlabUsername: string;
+  email: string;
+  signedOn: string;
+}
+
+export interface ProjectCclaContributorList {
+  projectUid: string;
+  claGroupId: string;
+  companyId: string;
+  contributors: ProjectCclaContributor[];
+  truncated: boolean;
+}
+
 export type ProjectClaPermissionKey =
   | 'claGroupView'
   | 'claGroupCreate'

@@ -59,5 +59,21 @@ router.get('/cla-groups/:claGroupId/icla/pdfs', requireProjectClaLfStaff, requir
 router.get('/cla-groups/:claGroupId/icla/csv', requireProjectClaLfStaff, requireProjectClaGroup, (req, res, next) =>
   projectClasController.getIclaSignaturesCsv(req, res, next)
 );
+router.get('/cla-groups/:claGroupId/ccla/signatures', requireProjectClaGroup, (req, res, next) => projectClasController.listCclaSignatures(req, res, next));
+router.get('/cla-groups/:claGroupId/ccla/signatures/:signatureId/document', requireProjectClaLfStaff, requireProjectClaGroup, (req, res, next) =>
+  projectClasController.getCclaSignedDocument(req, res, next)
+);
+router.get('/cla-groups/:claGroupId/ccla/companies/:companyId/contributors', requireProjectClaGroup, (req, res, next) =>
+  projectClasController.listCclaContributors(req, res, next)
+);
+router.get('/cla-groups/:claGroupId/ccla/companies/:companyId/contributors/csv', requireProjectClaLfStaff, requireProjectClaGroup, (req, res, next) =>
+  projectClasController.getCclaContributorsCsv(req, res, next)
+);
+router.get('/cla-groups/:claGroupId/ccla/pdfs', requireProjectClaLfStaff, requireProjectClaGroup, (req, res, next) =>
+  projectClasController.getCclaSignedPdfs(req, res, next)
+);
+router.get('/cla-groups/:claGroupId/ccla/csv', requireProjectClaLfStaff, requireProjectClaGroup, (req, res, next) =>
+  projectClasController.getCclaSignaturesCsv(req, res, next)
+);
 
 export default router;
