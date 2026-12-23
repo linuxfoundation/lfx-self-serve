@@ -8,6 +8,7 @@ import {
   buildHealthMetricsEventsAtAGlanceView,
   buildHealthMetricsEventsOrganizationRowView,
   buildHealthMetricsEventsForecastNote,
+  buildHealthMetricsEventsForecastLegend,
   buildHealthMetricsEventsForecastRowViews,
   buildHealthMetricsEventsForecastView,
   buildHealthMetricsEventsGeographyView,
@@ -73,9 +74,7 @@ function pastEvent(overrides: Partial<HealthMetricsEventsPastEvent> = {}): Healt
     eventStartDate: '2026-03-10',
     registrations: 900,
     goal: 1000,
-    goalMet: false,
     revenueUsd: 125000,
-    paceStatus: 'needs_attention',
     ranges: ['YTD'],
     city: 'Springfield',
     isVirtual: false,
@@ -294,8 +293,8 @@ describe('forecast table helpers', () => {
       return [row.fillClass, row.paceLabel];
     };
 
-    expect(pace({ goal: 700 })).toEqual(['bg-red-400', 'Needs action']);
-    expect(pace({ goal: 550 })).toEqual(['bg-amber-400', 'Needs attention']);
+    expect(pace({ goal: 700 })).toEqual(['bg-red-400', 'Action required']);
+    expect(pace({ goal: 550 })).toEqual(['bg-amber-400', 'At risk']);
     expect(pace({ goal: 500 })).toEqual(['bg-emerald-500', 'On track']);
     expect(pace({ goal: 550, forecastAvg: null, forecastHigh: null })).toEqual(['bg-gray-400', 'No forecast']);
   });
@@ -329,33 +328,56 @@ describe('forecast table helpers', () => {
   });
 });
 
+describe('buildHealthMetricsEventsForecastLegend', () => {
+  const labels = (events: HealthMetricsEventsForecastEvent[]) => buildHealthMetricsEventsForecastLegend(events).map((item) => item.label);
+
+  it('lists the three statuses in the Overview order, with their bar fills', () => {
+    expect(buildHealthMetricsEventsForecastLegend([event()])).toEqual([
+      { key: 'onTrack', label: 'On track', dotClass: 'bg-emerald-500' },
+      { key: 'atRisk', label: 'At risk', dotClass: 'bg-amber-400' },
+      { key: 'action', label: 'Action required', dotClass: 'bg-red-400' },
+    ]);
+  });
+
+  it('adds No forecast only when a listed event has a goal but no forecast yet', () => {
+    expect(labels([event(), event({ eventId: 'evt-2', forecastAvg: null, forecastHigh: null })])).toEqual([
+      'On track',
+      'At risk',
+      'Action required',
+      'No forecast',
+    ]);
+    expect(labels([event(), event({ eventId: 'evt-2', goal: null, forecastAvg: null, forecastHigh: null })])).toEqual([
+      'On track',
+      'At risk',
+      'Action required',
+    ]);
+  });
+
+  it('is empty when no listed event has a goal, as no bar is drawn', () => {
+    expect(labels([event({ goal: null }), event({ eventId: 'evt-2', goal: 0 })])).toEqual([]);
+    expect(labels([])).toEqual([]);
+  });
+});
+
 describe('resolveHealthMetricsEventsPastStatus', () => {
-  it('splits a miss on the pace band at close', () => {
-    expect(resolveHealthMetricsEventsPastStatus(pastEvent({ goalMet: true, paceStatus: 'healthy' }))).toBe('hit');
-    expect(resolveHealthMetricsEventsPastStatus(pastEvent())).toBe('near-miss');
-    expect(resolveHealthMetricsEventsPastStatus(pastEvent({ paceStatus: 'needs_action' }))).toBe('missed');
+  it.each([
+    [1200, 'hit'],
+    [1000, 'hit'],
+    [999, 'near-miss'],
+    [850, 'near-miss'],
+    [849, 'missed'],
+    [0, 'missed'],
+  ] as const)('reads %i registrations against a goal of 1,000 as %s', (registrations, expected) => {
+    expect(resolveHealthMetricsEventsPastStatus(pastEvent({ registrations }))).toBe(expected);
   });
 
-  it('reads no goal as no goal, never as a miss', () => {
-    expect(resolveHealthMetricsEventsPastStatus(pastEvent({ goal: null, goalMet: null, paceStatus: null }))).toBe('no-goal');
+  it.each([null, 0, -5])('reads a goal of %s as no goal, never as a hit or a miss', (goal) => {
+    expect(resolveHealthMetricsEventsPastStatus(pastEvent({ goal, registrations: 120 }))).toBe('no-goal');
+    expect(resolveHealthMetricsEventsPastStatus(pastEvent({ goal, registrations: null }))).toBe('no-goal');
   });
 
-  it.each([0, -5])('reads a goal of %i as no goal, never as a hit', (goal) => {
-    expect(resolveHealthMetricsEventsPastStatus(pastEvent({ goal, registrations: 120, goalMet: null }))).toBe('no-goal');
-  });
-
-  it('falls back to final registrations when the outcome is not flagged', () => {
-    expect(resolveHealthMetricsEventsPastStatus(pastEvent({ goal: 100, registrations: 120, goalMet: null }))).toBe('hit');
-    expect(resolveHealthMetricsEventsPastStatus(pastEvent({ goal: 100, registrations: 80, goalMet: null, paceStatus: 'needs_action' }))).toBe('missed');
-    expect(resolveHealthMetricsEventsPastStatus(pastEvent({ goal: 100, registrations: 80, goalMet: null, paceStatus: 'needs_attention' }))).toBe('near-miss');
-  });
-
-  it('reads final registrations landing exactly on the goal as a hit', () => {
-    expect(resolveHealthMetricsEventsPastStatus(pastEvent({ goal: 100, registrations: 100, goalMet: null }))).toBe('hit');
-  });
-
-  it('reads an unflagged outcome with no final registrations as unmeasured, never a miss', () => {
-    expect(resolveHealthMetricsEventsPastStatus(pastEvent({ goal: 100, registrations: null, goalMet: null }))).toBe('unmeasured');
+  it('reads a goal with no final registrations as unmeasured, never a miss', () => {
+    expect(resolveHealthMetricsEventsPastStatus(pastEvent({ registrations: null }))).toBe('unmeasured');
   });
 });
 
@@ -366,8 +388,8 @@ describe('buildHealthMetricsEventsPastView', () => {
       { range: 'COMPLETED_YEAR', eventCount: 1, registrations: 300 },
     ],
     events: [
-      pastEvent({ eventId: 'hit', goalMet: true, registrations: 1200, paceStatus: 'healthy' }),
-      pastEvent({ eventId: 'no-goal', goal: null, goalMet: null, paceStatus: null, registrations: 300, ranges: ['YTD', 'COMPLETED_YEAR'] }),
+      pastEvent({ eventId: 'hit', registrations: 1200 }),
+      pastEvent({ eventId: 'no-goal', goal: null, registrations: 300, ranges: ['YTD', 'COMPLETED_YEAR'] }),
     ],
   };
 
@@ -381,11 +403,11 @@ describe('buildHealthMetricsEventsPastView', () => {
     expect(view.rows.map((row) => row.eventId)).toEqual(['hit', 'no-goal']);
   });
 
-  it('counts a fallback hit, and leaves an unmeasured outcome and an unset goal out of Goal reached', () => {
+  it('counts a hit, and leaves an unmeasured outcome and an unset goal out of Goal reached', () => {
     const events = [
-      pastEvent({ eventId: 'fallback', goalMet: null, registrations: 1000 }),
-      pastEvent({ eventId: 'missed', goalMet: false }),
-      pastEvent({ eventId: 'unmeasured', goalMet: null, registrations: null }),
+      pastEvent({ eventId: 'hit', registrations: 1000 }),
+      pastEvent({ eventId: 'missed', registrations: 500 }),
+      pastEvent({ eventId: 'unmeasured', registrations: null }),
       pastEvent({ eventId: 'unset', goal: null }),
     ];
 
@@ -416,10 +438,10 @@ describe('buildHealthMetricsEventsPastView', () => {
   });
 
   it.each([
-    [{ goalMet: true }, 'Goal reached', 'success'],
-    [{ goalMet: false, paceStatus: 'needs_action' }, 'Goal missed', 'danger'],
+    [{ registrations: 1000 }, 'Goal reached', 'success'],
+    [{ registrations: 849 }, 'Goal missed', 'danger'],
     [{ goal: null }, 'No goal set', 'neutral'],
-    [{ goalMet: null, registrations: null }, 'Not tracked', 'neutral'],
+    [{ registrations: null }, 'Not tracked', 'neutral'],
   ])('labels %o as a %s pill', (overrides, label, tone) => {
     const [row] = buildHealthMetricsEventsPastView({ periods: past.periods, events: [pastEvent(overrides)] }, 'YTD').rows;
 

@@ -35,6 +35,13 @@ export interface HealthMetricsEventsSubNavItem extends HealthMetricsL2SubNavItem
  */
 export type HealthMetricsEventStatus = 'onTrack' | 'atRisk' | 'action';
 
+/** One status legend entry: its dot's fill and its words. */
+export interface HealthMetricsEventLegendItem {
+  key: string;
+  label: string;
+  dotClass: string;
+}
+
 /** One upcoming event's pace; see `resolveHealthMetricsEventsForecastStatus` for the rule. */
 export type HealthMetricsEventsForecastStatus = 'on-track' | 'at-risk' | 'action' | 'no-goal' | 'no-data';
 
@@ -145,7 +152,7 @@ export interface HealthMetricsEventsForecastRowView {
   /** Registrations over goal, 0–100. */
   pct: number;
   fillClass: string;
-  /** The fill's meaning for a screen reader, e.g. "Needs action"; empty with no goal, which draws no bar. */
+  /** The fill's meaning for a screen reader, e.g. "Action required"; empty with no goal, which draws no bar. */
   paceLabel: string;
   /** Each sortable column's value, matching what its cell shows, so the whole list sorts before a page is cut. */
   sortValues: Record<HealthMetricsEventsForecastSortKey, HealthMetricsSortValue>;
@@ -168,12 +175,8 @@ export interface HealthMetricsEventsPastEvent {
   registrations: number | null;
   /** `null` when no goal is set. */
   goal: number | null;
-  /** `null` when no goal is set, or when the view has not flagged the outcome. */
-  goalMet: boolean | null;
   /** `0` is a measured result; only `null` is not available. */
   revenueUsd: number | null;
-  /** The model's pace band at close: `healthy`, `needs_attention` or `needs_action`. */
-  paceStatus: string | null;
   /** The periods this event closed in. */
   ranges: HealthMetricsL2Range[];
   /** `null` when unknown, or when the city only says the event is online. */

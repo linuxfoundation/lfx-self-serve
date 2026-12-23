@@ -4,7 +4,7 @@
 import { lfxColors } from './colors.constants';
 import { buildHealthMetricsYearOptions } from './dashboard-metrics.constants';
 import { HEALTH_METRICS_BASE_PATH } from './health-metrics-engagement.constants';
-import { HEALTH_METRICS_EVENTS_PAST_STATUSES } from './health-metrics-events.constants';
+import { HEALTH_METRICS_EVENTS_FORECAST_PACES, HEALTH_METRICS_EVENTS_PAST_STATUSES } from './health-metrics-events.constants';
 
 import type { HealthMetricsYearOption } from '../interfaces/dashboard-metric.interface';
 import type { HealthMetricsBlankCopy, HealthMetricsBlankTile, HealthMetricsL2Range } from '../interfaces/health-metrics-l2.interface';
@@ -454,11 +454,14 @@ export const HEALTH_METRICS_OVERVIEW_CHART_TIP_ROOM_PX = 292;
 export const HEALTH_METRICS_OVERVIEW_CHART_TIP_WIDTH_PX = 280;
 export const HEALTH_METRICS_OVERVIEW_CHART_TIP_EDGE_PX = 8;
 
-/** The three event statuses: the label the legend shows and a screen reader hears, and the bar fill that shows it. */
+/**
+ * The three event statuses: the label the legend shows and a screen reader hears, in the Events tab's words, and the
+ * bar fill that shows it.
+ */
 export const HEALTH_METRICS_OVERVIEW_EVENT_STATUS = {
-  onTrack: { label: 'On track', fillClass: HEALTH_METRICS_OVERVIEW_FILL_CLASSES.high, level: 'high' },
-  atRisk: { label: 'At risk', fillClass: HEALTH_METRICS_OVERVIEW_FILL_CLASSES.medium, level: 'mid' },
-  action: { label: 'Action required', fillClass: HEALTH_METRICS_OVERVIEW_FILL_CLASSES.low, level: 'low' },
+  onTrack: { label: HEALTH_METRICS_EVENTS_FORECAST_PACES.onTrack.label, fillClass: HEALTH_METRICS_OVERVIEW_FILL_CLASSES.high, level: 'high' },
+  atRisk: { label: HEALTH_METRICS_EVENTS_FORECAST_PACES.atRisk.label, fillClass: HEALTH_METRICS_OVERVIEW_FILL_CLASSES.medium, level: 'mid' },
+  action: { label: HEALTH_METRICS_EVENTS_FORECAST_PACES.action.label, fillClass: HEALTH_METRICS_OVERVIEW_FILL_CLASSES.low, level: 'low' },
 } as const;
 
 /** An upcoming event's `comp_score` → its status; an unknown or empty score keeps the neutral blue, with no status. */
