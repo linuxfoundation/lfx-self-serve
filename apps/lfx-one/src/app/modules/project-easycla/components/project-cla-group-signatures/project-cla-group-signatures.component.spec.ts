@@ -4,6 +4,7 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormGroup } from '@angular/forms';
+import { By } from '@angular/platform-browser';
 import { SelectButtonComponent } from '@components/select-button/select-button.component';
 import { beforeEach, describe, expect, it } from 'vitest';
 
@@ -71,7 +72,7 @@ describe('ProjectClaGroupSignaturesComponent (#6714)', () => {
   it('shows Signed CCLAs when chosen', () => {
     const fixture = render(true, true);
 
-    (fixture.componentInstance as unknown as { typeForm: { controls: { type: { setValue(value: string): void } } } }).typeForm.controls.type.setValue('ccla');
+    fixture.debugElement.query(By.directive(SelectButtonStub)).injector.get(SelectButtonStub).form().controls['type'].setValue('ccla');
     fixture.detectChanges();
 
     expect(shown(fixture)).toEqual({ icla: false, ccla: true, switch: true });

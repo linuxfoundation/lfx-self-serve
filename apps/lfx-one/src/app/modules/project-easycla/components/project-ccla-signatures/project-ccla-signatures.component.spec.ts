@@ -33,6 +33,7 @@ class StateOnlyCclaSignaturesComponent extends ProjectCclaSignaturesComponent {
       nextKey: this.nextKey(),
       loadMoreFailed: this.loadMoreFailed(),
       expanded: this.expanded(),
+      searching: this.searching(),
     };
   }
   public contributorsOf(companyId: string) {
@@ -201,12 +202,14 @@ describe('ProjectCclaSignaturesComponent (#6714)', () => {
     });
 
     it('keeps the loaded rows and offers Load more again when the next page fails', () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
       const list = create();
       listCclaSignatures.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 502 })));
 
       list.more();
 
       expect(list.view).toMatchObject({ status: 'ready', rows: ['sig-a', 'sig-b'], nextKey: 'key-b', loadMoreFailed: true });
+      expect(consoleError).toHaveBeenCalledWith('Failed to load more CCLA signatures:', 502);
     });
 
     it('starts a search from its first page after the typing pause, closing any open row', () => {
@@ -222,14 +225,31 @@ describe('ProjectCclaSignaturesComponent (#6714)', () => {
       expect(list.view).toMatchObject({ rows: ['sig-z'], nextKey: null, expanded: null });
     });
 
+    it('marks a search from an empty list as running until its first page arrives', () => {
+      vi.useFakeTimers();
+      listCclaSignatures.mockReturnValue(of(page([])));
+      const list = create();
+      const results = new Subject<ProjectCclaSignaturePage>();
+      listCclaSignatures.mockReturnValue(results);
+
+      list.search('Example Corp');
+      vi.advanceTimersByTime(PROJECT_ICLA_SEARCH_DEBOUNCE_MS);
+
+      expect(list.view).toMatchObject({ status: 'ready', rows: [], searching: true });
+
+      results.next(page([signature('z')]));
+
+      expect(list.view).toMatchObject({ status: 'ready', rows: ['sig-z'], searching: false });
+    });
+
     it('opens one row panel at a time and closes it on a second click', () => {
       const list = create();
 
       list.open(signature('a'), 'managers');
-      expect(list.view.expanded).toEqual({ signatureId: 'sig-a', panel: 'managers' });
+      expect(list.view.expanded).toEqual({ signatureId: 'sig-a', companyId: 'company-a', panel: 'managers' });
 
       list.open(signature('b'), 'criteria');
-      expect(list.view.expanded).toEqual({ signatureId: 'sig-b', panel: 'criteria' });
+      expect(list.view.expanded).toEqual({ signatureId: 'sig-b', companyId: 'company-b', panel: 'criteria' });
 
       list.open(signature('b'), 'criteria');
       expect(list.view.expanded).toBeNull();
@@ -249,6 +269,7 @@ describe('ProjectCclaSignaturesComponent (#6714)', () => {
     });
 
     it('reads a 403 as no access and a failure as unavailable, and retries on request', () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
       const list = create();
       listCclaContributors.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 403 })));
       list.open(signature('a'), 'contributors');
@@ -257,6 +278,7 @@ describe('ProjectCclaSignaturesComponent (#6714)', () => {
       listCclaContributors.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 502 })));
       list.retryList('company-a');
       expect(list.contributorsOf('company-a')).toEqual({ status: 'unavailable' });
+      expect(consoleError).toHaveBeenCalledWith('Failed to load CCLA contributors:', 502);
 
       list.retryList('company-a');
       expect(list.contributorsOf('company-a')).toMatchObject({ status: 'ready' });
@@ -367,6 +389,16 @@ describe('ProjectCclaSignaturesComponent (#6714)', () => {
       expect(byTestId(element, 'project-ccla-managers-toggle-sig-a')?.querySelector('button')?.getAttribute('aria-expanded')).toBe('true');
     });
 
+    it("names each row's panel toggles after its company", async () => {
+      const element = await render();
+      const ariaLabel = (id: string): string | null | undefined => byTestId(element, id)?.querySelector('button')?.getAttribute('aria-label');
+
+      expect(ariaLabel('project-ccla-managers-toggle-sig-a')).toBe('View all: CLA Managers of Company a');
+      expect(ariaLabel('project-ccla-managers-toggle-sig-b')).toBe('View all: CLA Managers of Company b');
+      expect(ariaLabel('project-ccla-criteria-toggle-sig-a')).toBe('View criteria: Approval criteria of Company a');
+      expect(ariaLabel('project-ccla-contributors-toggle-sig-a')).toBe('View list: Approved contributors of Company a');
+    });
+
     it('offers no Email link for a manager whose address is missing or unsafe', async () => {
       listCclaSignatures.mockReturnValue(
         of(
@@ -415,8 +447,31 @@ describe('ProjectCclaSignaturesComponent (#6714)', () => {
       const element = await click(fixture, 'project-ccla-contributors-toggle-sig-a');
 
       expect(byTestId(element, 'project-ccla-contributors-table')?.textContent).toContain('contributor-a@example.org');
-      expect(byTestId(element, 'project-ccla-contributors-truncated')).not.toBeNull();
+      expect(byTestId(element, 'project-ccla-contributors-truncated')?.textContent).toContain(PROJECT_CCLA_SIGNATURES_COPY.contributorsTruncated);
+      expect(byTestId(element, 'project-ccla-contributors-truncated')?.textContent).not.toContain(PROJECT_CCLA_SIGNATURES_COPY.contributorsTruncatedExport);
       expect(byTestId(element, 'project-ccla-contributors-csv')).toBeNull();
+    });
+
+    it('points LF staff at the contributors CSV when the list is truncated', async () => {
+      listCclaContributors.mockReturnValue(of(contributorList([contributor('a')], true)));
+      const fixture = await renderFixture({ isLfStaff: true });
+
+      const element = await click(fixture, 'project-ccla-contributors-toggle-sig-a');
+
+      expect(byTestId(element, 'project-ccla-contributors-truncated')?.textContent?.trim()).toBe(
+        `${PROJECT_CCLA_SIGNATURES_COPY.contributorsTruncated} ${PROJECT_CCLA_SIGNATURES_COPY.contributorsTruncatedExport}`
+      );
+      expect(byTestId(element, 'project-ccla-contributors-csv')).not.toBeNull();
+    });
+
+    it('says the list is incomplete, not empty, when a truncated read kept no approved contributors', async () => {
+      listCclaContributors.mockReturnValue(of(contributorList([], true)));
+      const fixture = await renderFixture();
+
+      const element = await click(fixture, 'project-ccla-contributors-toggle-sig-a');
+
+      expect(byTestId(element, 'project-ccla-contributors-empty')).toBeNull();
+      expect(byTestId(element, 'project-ccla-contributors-truncated')?.textContent?.trim()).toBe(PROJECT_CCLA_SIGNATURES_COPY.contributorsTruncated);
     });
 
     it('says when a company has no approved contributors', async () => {

@@ -1852,6 +1852,11 @@ export interface ProjectCclaContributor {
 
 export type ProjectClaSignatureType = 'icla' | 'ccla';
 
+export interface ProjectClaSignatureTypeOption {
+  label: string;
+  value: ProjectClaSignatureType;
+}
+
 export interface ProjectCclaFirstPage {
   status: ProjectIclaSignaturesStatus;
   signatures: ProjectCclaSignature[];
@@ -1862,6 +1867,7 @@ export type ProjectCclaPanel = 'managers' | 'criteria' | 'contributors';
 
 export interface ProjectCclaExpandedRow {
   signatureId: string;
+  companyId: string;
   panel: ProjectCclaPanel;
 }
 

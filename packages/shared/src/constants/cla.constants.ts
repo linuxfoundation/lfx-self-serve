@@ -11,6 +11,7 @@ import type {
   ProjectClaPermissionKey,
   ProjectEasyclaPageState,
   ProjectCclaFirstPage,
+  ProjectClaSignatureTypeOption,
   ProjectIclaFirstPage,
   ProjectGithubOrganizationsState,
   ProjectGerritInstancesState,
@@ -1562,6 +1563,11 @@ export const PROJECT_CLA_SIGNATURE_TYPE_COPY = {
   ccla: 'Signed CCLAs',
 } as const;
 
+export const PROJECT_CLA_SIGNATURE_TYPE_OPTIONS: ProjectClaSignatureTypeOption[] = [
+  { label: PROJECT_CLA_SIGNATURE_TYPE_COPY.icla, value: 'icla' },
+  { label: PROJECT_CLA_SIGNATURE_TYPE_COPY.ccla, value: 'ccla' },
+];
+
 export const PROJECT_CCLA_SIGNATURES_COPY = {
   heading: 'Corporate CLAs',
   hint: 'Companies that signed the Corporate CLA for this CLA Group.',
@@ -1593,6 +1599,9 @@ export const PROJECT_CCLA_SIGNATURES_COPY = {
   viewCriteria: 'View criteria',
   viewContributors: 'View list',
   minimize: 'Minimize',
+  managersOf: 'CLA Managers of',
+  criteriaOf: 'Approval criteria of',
+  contributorsOf: 'Approved contributors of',
   managersHeading: 'CLA Managers',
   noManagers: 'This company has no CLA Manager.',
   nameColumn: 'Name',
@@ -1607,7 +1616,8 @@ export const PROJECT_CCLA_SIGNATURES_COPY = {
   contributorsLoading: 'Loading approved contributors',
   contributorsFailed: 'Approved contributors could not be loaded.',
   noContributors: 'No approved contributors.',
-  contributorsTruncated: `Showing the first ${PROJECT_CCLA_CONTRIBUTORS_MAX} approved contributors. Export the CSV for the full list.`,
+  contributorsTruncated: 'This company has more contributors than one read returns, so some approved contributors may be missing here.',
+  contributorsTruncatedExport: 'Export the CSV to see every signed contributor.',
   contributorsCsv: 'Export as CSV',
   idColumn: 'ID',
   downloadPdf: 'Download signed CCLA',

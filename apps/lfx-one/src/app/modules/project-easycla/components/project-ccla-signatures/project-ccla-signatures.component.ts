@@ -3,7 +3,7 @@
 
 import { isPlatformBrowser } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, PLATFORM_ID, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, PLATFORM_ID, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup } from '@angular/forms';
 import {
@@ -56,6 +56,7 @@ export class ProjectCclaSignaturesComponent {
   protected readonly signatures = signal<ProjectCclaSignature[]>([]);
   protected readonly nextKey = signal<string | null>(null);
   protected readonly searchTerm = signal('');
+  protected readonly searching = signal(false);
   protected readonly loadingMore = signal(false);
   protected readonly loadMoreFailed = signal(false);
   protected readonly downloading = signal<string | null>(null);
@@ -63,16 +64,10 @@ export class ProjectCclaSignaturesComponent {
   protected readonly contributors = signal<ReadonlyMap<string, ProjectCclaContributorsState>>(new Map());
   private readonly reload = signal(0);
 
-  protected readonly rows = computed((): ProjectCclaSignatureRow[] =>
-    this.signatures().map(
-      (signature): ProjectCclaSignatureRow => ({
-        signature,
-        signedOnLabel: formatClaSignedOn(signature.signedOn),
-        managers: signature.managers.map((manager) => ({ manager, mailto: cclaManagerMailto(manager.email) })),
-        criteria: signature.approvalCriteria.map((criterion) => ({ label: orgClaApprovalCriteriaLabel(criterion.kind), value: criterion.value })),
-        contributorsCsvUrl: this.projectEasycla.cclaContributorsCsvUrl(this.projectUid(), this.claGroupId(), signature.companyId),
-      })
-    )
+  protected readonly rows: Signal<ProjectCclaSignatureRow[]> = this.initRows();
+  protected readonly openContributors: Signal<ProjectCclaContributorsState | undefined> = this.initOpenContributors();
+  protected readonly truncatedNotice = computed((): string =>
+    this.isLfStaff() ? `${this.copy.contributorsTruncated} ${this.copy.contributorsTruncatedExport}` : this.copy.contributorsTruncated
   );
   protected readonly csvUrl = computed((): string => this.projectEasycla.cclaCsvUrl(this.projectUid(), this.claGroupId()));
 
@@ -94,7 +89,7 @@ export class ProjectCclaSignaturesComponent {
       this.expanded.set(null);
       return;
     }
-    this.expanded.set({ signatureId: signature.signatureId, panel });
+    this.expanded.set({ signatureId: signature.signatureId, companyId: signature.companyId, panel });
     if (panel === 'contributors') this.loadContributors(signature.companyId);
   }
 
@@ -115,7 +110,8 @@ export class ProjectCclaSignaturesComponent {
           this.signatures.update((rows) => [...rows, ...page.signatures.filter((row) => !rows.some((existing) => existing.signatureId === row.signatureId))]);
           this.nextKey.set(page.nextKey);
         },
-        error: () => {
+        error: (error: unknown) => {
+          console.error('Failed to load more CCLA signatures:', error instanceof HttpErrorResponse ? error.status : 'unknown');
           this.loadingMore.set(false);
           this.loadMoreFailed.set(true);
         },
@@ -148,6 +144,7 @@ export class ProjectCclaSignaturesComponent {
       },
       error: (error: unknown) => {
         const status = error instanceof HttpErrorResponse ? error.status : 0;
+        console.error('Failed to load CCLA contributors:', status || 'unknown');
         this.setContributors(companyId, { status: status === 403 ? 'no-access' : 'unavailable' });
       },
     });
@@ -183,7 +180,8 @@ export class ProjectCclaSignaturesComponent {
         if (!tab.closed) tab.location.href = url;
         else window.open(url, '_blank', 'noopener');
       },
-      error: () => {
+      error: (error: unknown) => {
+        console.error('Failed to prepare CCLA download:', error instanceof HttpErrorResponse ? error.status : 'unknown');
         this.downloading.set(null);
         this.downloadFailed(tab);
       },
@@ -213,11 +211,13 @@ export class ProjectCclaSignaturesComponent {
           this.dropContributors();
           this.searchTerm.set(searchTerm);
           if (!this.isBrowser || !cclaEnabled) return of(PROJECT_CCLA_LOADING_PAGE);
+          this.searching.set(this.status() === 'ready');
           return this.loadFirstPage(projectUid, claGroupId, searchTerm);
         }),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe((page) => {
+        this.searching.set(false);
         this.status.set(page.status);
         this.signatures.set(page.signatures);
         this.nextKey.set(page.nextKey);
@@ -243,5 +243,26 @@ export class ProjectCclaSignaturesComponent {
       })
     );
     return keepRows ? page$ : page$.pipe(startWith(PROJECT_CCLA_LOADING_PAGE));
+  }
+
+  private initRows(): Signal<ProjectCclaSignatureRow[]> {
+    return computed((): ProjectCclaSignatureRow[] =>
+      this.signatures().map(
+        (signature): ProjectCclaSignatureRow => ({
+          signature,
+          signedOnLabel: formatClaSignedOn(signature.signedOn),
+          managers: signature.managers.map((manager) => ({ manager, mailto: cclaManagerMailto(manager.email) })),
+          criteria: signature.approvalCriteria.map((criterion) => ({ label: orgClaApprovalCriteriaLabel(criterion.kind), value: criterion.value })),
+          contributorsCsvUrl: this.projectEasycla.cclaContributorsCsvUrl(this.projectUid(), this.claGroupId(), signature.companyId),
+        })
+      )
+    );
+  }
+
+  private initOpenContributors(): Signal<ProjectCclaContributorsState | undefined> {
+    return computed((): ProjectCclaContributorsState | undefined => {
+      const open = this.expanded();
+      return open?.panel === 'contributors' ? this.contributors().get(open.companyId) : undefined;
+    });
   }
 }
