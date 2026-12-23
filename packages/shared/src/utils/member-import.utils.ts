@@ -406,7 +406,12 @@ export function normalizePastedEmail(value: string): string {
  */
 export function applyMemberImportPastePrefill(records: MemberImportRecord[], prefill: MemberImportPastePrefill): MemberImportRecord[] {
   const handedOver = new Map(parsePastedMembers(prefill.text).records.map(({ cells }) => [cells.email, cells]));
-  const namesByEmail = new Map(Object.entries(prefill.names ?? {}).map(([key, names]) => [normalizePastedEmail(key), names]));
+  // Reversed so the first of two spellings of one address wins, as it does in the parser.
+  const namesByEmail = new Map(
+    Object.entries(prefill.names ?? {})
+      .reverse()
+      .map(([key, names]) => [normalizePastedEmail(key), names])
+  );
   return records.map((record) => {
     const cells = { ...record.cells };
     const names = namesByEmail.get(normalizePastedEmail(cells.email ?? ''));

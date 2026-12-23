@@ -942,6 +942,13 @@ describe('applyMemberImportPastePrefill', () => {
     expect(apply(edited, { ...prefill, text }).cells).toMatchObject({ first_name: 'New', last_name: 'Name' });
   });
 
+  // Add Member can list one address twice, bare and wrapped; the preview keeps the first, so its name goes with it.
+  it('takes the first name reviewed when two spellings are one address', () => {
+    const names = { [email]: { first_name: 'First', last_name: 'Entry' }, [`<${email}>`]: { first_name: 'Later', last_name: 'Entry' } };
+    const text = `${email}\n<${email}>`;
+    expect(apply(text, { ...prefill, text, names }).cells).toMatchObject({ first_name: 'First', last_name: 'Entry' });
+  });
+
   it('labels a filled name as typed, and no name when the prefill is blank', () => {
     expect(apply(email).nameSource).toBe('typed');
     expect(apply(email, { ...prefill, names: { [email]: { first_name: ' ', last_name: '' } } }).nameSource).toBeUndefined();
