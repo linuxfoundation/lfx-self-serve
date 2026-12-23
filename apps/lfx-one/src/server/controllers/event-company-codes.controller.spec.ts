@@ -89,7 +89,7 @@ describe('EventCompanyCodesController', () => {
   });
 
   it.each([
-    [400, 'invalid_request', 'Check the discount, number of uses and date.'],
+    [400, 'invalid_request', "Check the expiry date: it can't be earlier than today in the event's time zone. Also check the discount and number of uses."],
     [403, 'impersonation_not_allowed', "You don't have permission to issue codes for this event."],
     [404, 'not_found', "Company codes aren't available for this event."],
     [409, 'idempotency_conflict', 'This code was already requested with different details.'],

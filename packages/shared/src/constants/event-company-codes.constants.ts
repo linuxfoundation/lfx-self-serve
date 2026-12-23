@@ -17,7 +17,7 @@ export const EVENT_COMPANY_CODE_MAX_NAME_LENGTH = 200;
 
 /** UI copy per status, from lfx-v2-event-service#145. */
 export const EVENT_COMPANY_CODE_ERROR_MESSAGES: Record<number, string> = {
-  400: 'Check the discount, number of uses and date.',
+  400: "Check the expiry date: it can't be earlier than today in the event's time zone. Also check the discount and number of uses.",
   403: "You don't have permission to issue codes for this event.",
   404: "Company codes aren't available for this event.",
   409: 'This code was already requested with different details.',
