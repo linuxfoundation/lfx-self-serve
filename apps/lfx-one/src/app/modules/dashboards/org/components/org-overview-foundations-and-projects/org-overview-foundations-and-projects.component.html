@@ -108,7 +108,21 @@
                               [attr.data-testid]="'org-overview-foundations-and-projects-row-' + (row.foundationSlug || row.foundationId) + '-detail-caption'">
                               Projects involved ({{ row.projects.length }})
                             </th>
-                            <th class="py-2 font-medium" data-testid="org-overview-foundations-and-projects-technical-influence-header">Technical influence</th>
+                            <th class="py-2 font-medium">
+                              <span class="inline-flex items-center gap-1" data-testid="org-overview-foundations-and-projects-technical-influence-header">
+                                Technical influence
+                                <button
+                                  type="button"
+                                  class="inline-flex items-center rounded bg-transparent p-0 text-gray-400 hover:text-gray-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                                  aria-label="What technical influence means"
+                                  [pTooltip]="technicalInfluenceDefinition"
+                                  tooltipPosition="top"
+                                  tooltipEvent="both"
+                                  data-testid="org-overview-foundations-and-projects-technical-influence-info">
+                                  <i class="fa-light fa-circle-info" aria-hidden="true"></i>
+                                </button>
+                              </span>
+                            </th>
                             <th class="py-2 font-medium text-right">
                               <span class="inline-flex items-center justify-end gap-1" data-testid="org-overview-foundations-and-projects-maintainers-header">
                                 Maintainers
@@ -193,7 +207,14 @@
                               <td
                                 class="py-2 text-gray-700"
                                 [attr.data-testid]="'org-overview-foundations-and-projects-project-' + project.projectId + '-technical-influence'">
-                                {{ project.technicalInfluence }}
+                                <span class="inline-flex items-center gap-2">
+                                  <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" class="shrink-0">
+                                    @for (bar of influenceBars[project.technicalInfluence ?? 'Silent']; track bar.x) {
+                                      <rect [attr.x]="bar.x" [attr.y]="bar.y" [attr.width]="bar.w" [attr.height]="bar.h" rx="1" [class]="bar.colorClass"></rect>
+                                    }
+                                  </svg>
+                                  {{ project.technicalInfluence }}
+                                </span>
                               </td>
                               <!-- LF maintainer roles only: a non-LF project, or roles that are unavailable (null), show a dash, not a misleading zero. -->
                               <td

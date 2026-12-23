@@ -212,3 +212,7 @@ export const ORG_LENS_PROJECT_ROW_COLUMNS_SQL = `
   HEALTH_SECURITY_V2,
   HEALTH_DEVELOPMENT_V2,
   DESCRIPTION`;
+
+/** The hover on the Company Overview's per-project Technical influence column. */
+export const ORG_OVERVIEW_TECHNICAL_INFLUENCE_DEFINITION =
+  "Technical influence: your company's share of this project's code work (maintainer roles, contributors, commits and pull requests opened). Levels from highest to lowest: Leading, Contributing, Participating, Silent.";

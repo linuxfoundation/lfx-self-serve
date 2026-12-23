@@ -149,6 +149,9 @@ describe('OrgOverviewFoundationsAndProjectsComponent project table headers (lfx-
     expect(headers.slice(0, 3)).toEqual(['Projects involved (1)', 'Technical influence', 'Maintainers']);
     expect(el.querySelector(`[data-testid="${prefix}-project-k8s-technical-influence"]`)?.textContent?.trim()).toBe('Contributing');
     expect(table.querySelector('.rounded-full')).toBeNull();
+    // Contributing: three of the four bars filled, as on the Projects page.
+    const bars = Array.from(el.querySelectorAll(`[data-testid="${prefix}-project-k8s-technical-influence"] rect`));
+    expect(bars.map((bar) => bar.getAttribute('class'))).toEqual(['fill-blue-500', 'fill-blue-500', 'fill-blue-500', 'fill-blue-200']);
   });
 
   it('titles the count columns and explains each one on hover', async () => {
@@ -162,6 +165,7 @@ describe('OrgOverviewFoundationsAndProjectsComponent project table headers (lfx-
     expect(header('contributors')).toBe('Contributors');
     expect(header('collaborators')).toBe('Collaborators');
     expect(definition('maintainers')).not.toContain('team members');
+    expect(definition('technical-influence')).toContain('code work');
     expect(definition('contributors')).toBe(ORG_OVERVIEW_PROJECT_CONTRIBUTORS_DEFINITION);
     expect(definition('collaborators')).toBe(ORG_OVERVIEW_PROJECT_COLLABORATORS_DEFINITION);
   });
