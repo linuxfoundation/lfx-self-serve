@@ -85,6 +85,7 @@
                       freeText
                       [error]="field.error"
                       [formControl]="contactGroup.controls[field.key]"
+                      (openChange)="maskPickerList($event, 'company', 'Company')"
                       data-testid="event-register-contact-company">
                       @for (company of companyOptions(); track company) {
                         <lfx-ui-option [value]="company" [label]="company" />
@@ -114,6 +115,7 @@
                         emptyText="No countries match"
                         [error]="field.error"
                         [formControl]="contactGroup.controls[field.key]"
+                        (openChange)="maskPickerList($event, 'country_code', 'Country')"
                         data-testid="event-register-contact-country_code">
                         @for (country of countryOptions(); track country.value) {
                           <lfx-ui-option [value]="country.value" [label]="country.label" />
@@ -143,14 +145,14 @@
                             [label]="view.question.text"
                             [required]="view.question.required"
                             [error]="view.invalid ? view.errorText : ''"
-                            [formControl]="answerControl(view.key)" />
+                            [formControl]="view.control" />
                         }
                         @case ('OpenEndedTextCommentBox') {
                           <lfx-ui-textarea
                             [label]="view.question.text"
                             [required]="view.question.required"
                             [error]="view.invalid ? view.errorText : ''"
-                            [formControl]="answerControl(view.key)" />
+                            [formControl]="view.control" />
                         }
                         @default {
                           <fieldset

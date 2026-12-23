@@ -3,7 +3,7 @@
 
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { signal } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { FormGroup } from '@angular/forms';
 import { Location } from '@angular/common';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -13,6 +13,7 @@ import { EventServiceFormQuestion, EventServiceRegistrationForm } from '@lfx-one
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { UserService } from '../../../shared/services/user.service';
+import { EventRegisterDiscountService } from './event-register-discount.service';
 import { EventRegisterComponent } from './event-register.component';
 
 const SETUP = '/api/events/summit/register/setup';
@@ -76,6 +77,10 @@ interface Page {
   goToStep: (index: number) => void;
 }
 
+/** The real class with no view, for tests that only read state (`.claude/rules/unit-test-cost.md`). */
+@Component({ selector: 'lfx-event-register', template: '', providers: [EventRegisterDiscountService] })
+class StateOnlyRegisterComponent extends EventRegisterComponent {}
+
 async function settle(): Promise<void> {
   for (let i = 0; i < 5; i++) {
     await Promise.resolve();
@@ -92,7 +97,7 @@ describe('EventRegisterComponent', () => {
 
   let fixture: ComponentFixture<EventRegisterComponent>;
 
-  function create(query: Record<string, string> = {}): Page {
+  function create(query: Record<string, string> = {}, type: typeof EventRegisterComponent = EventRegisterComponent): Page {
     slug$ = new BehaviorSubject(params('summit'));
     TestBed.configureTestingModule({
       providers: [
@@ -119,7 +124,7 @@ describe('EventRegisterComponent', () => {
       ],
     });
     http = TestBed.inject(HttpTestingController);
-    fixture = TestBed.createComponent(EventRegisterComponent);
+    fixture = TestBed.createComponent(type);
     return fixture.componentInstance as unknown as Page;
   }
 
@@ -1451,8 +1456,15 @@ describe('EventRegisterComponent', () => {
       http.expectNone(SUBMIT);
     });
 
+    async function openState(form: EventServiceRegistrationForm): Promise<Page> {
+      const page = create({}, StateOnlyRegisterComponent);
+      http.expectOne(SETUP).flush({ kind: 'form', form });
+      await settle();
+      return page;
+    }
+
     it('goes back to the earliest step with a problem when submit finds one', async () => {
-      const page = await openWith(baseForm());
+      const page = await openState(baseForm());
       page.goToStep(2);
       page.contactGroup.controls['first_name'].setValue('');
       await page.submit();
@@ -1539,8 +1551,68 @@ describe('EventRegisterComponent', () => {
       expect(link?.getAttribute('href')).toContain('https://cvent.example/code?utm_source=');
     });
 
+    it('drops the field message on going back, and keeps it when submit moved the person', async () => {
+      const page = await openState(baseForm({ contact: { last_name: 'Doe' } }));
+      page.goToStep(1);
+      page.next();
+      expect(page.errorMessage()).toBe('Please complete or shorten the highlighted fields.');
+      page.goToStep(0);
+      expect(page.errorMessage()).toBeNull();
+
+      page.goToStep(2);
+      await page.submit();
+      expect(page.step()).toBe(1);
+      expect(page.errorMessage()).toBe('Please complete or shorten the highlighted fields.');
+    });
+
+    it('keeps saying why Register is locked after going back and forth', async () => {
+      const page = await openState(baseForm());
+      page.goToStep(2);
+      const submit = page.submit();
+      await settle();
+      http.expectOne(SUBMIT).flush({ registration_uid: 'r1', status: 'rejected', next_action: 'retry_later' });
+      await submit;
+      const message = page.errorMessage();
+      expect(page.locked()).toBe(true);
+
+      page.goToStep(1);
+      page.next();
+      expect(page.step()).toBe(2);
+      expect(page.errorMessage()).toBe(message);
+    });
+
+    it('masks a picker list, which opens outside the page, from Session Replay', async () => {
+      await openWith(baseForm());
+      click('event-register-next');
+      for (const [key, name] of [
+        ['company', 'Company'],
+        ['country_code', 'Country'],
+      ]) {
+        field(key).dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+        fixture.detectChanges();
+        await fixture.whenStable();
+        const panel = document.getElementById(field(key).getAttribute('aria-controls') as string)?.closest('.ui-combobox-panel');
+        expect(panel?.getAttribute('data-dd-privacy')).toBe('mask');
+        expect(panel?.getAttribute('data-dd-action-name')).toBe(name);
+        field(key).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        fixture.detectChanges();
+      }
+    });
+
+    it('lets an optional country be taken back', async () => {
+      const page = await openWith(baseForm({ contact: { first_name: 'Ada', last_name: 'Example', country_code: 'FR' } }));
+      click('event-register-next');
+      field('country_code').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+      fixture.detectChanges();
+      Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'))
+        .find((option) => option.textContent?.trim() === 'None')
+        ?.click();
+      fixture.detectChanges();
+      expect(page.contactGroup.controls['country_code'].value).toBe('');
+    });
+
     it('starts at the first step again for another event', async () => {
-      const page = await openWith(baseForm());
+      const page = await openState(baseForm());
       page.goToStep(2);
       slug$.next(params('other'));
       http.expectOne('/api/events/other/register/setup').flush({ kind: 'form', form: baseForm() });

@@ -31,6 +31,7 @@ import {
   EVENT_REGISTER_DISCOUNT_CODE_PARAM,
   EVENT_REGISTER_DISCOUNT_SETTLE_NOTICE_MS,
   EVENT_REGISTER_DISCOUNT_UNAVAILABLE_MESSAGE,
+  EVENT_REGISTER_INVALID_FIELDS_MESSAGE,
   EVENT_REGISTER_POLL_FAST_MS,
   EVENT_REGISTER_POLL_FAST_WINDOW_MS,
   EVENT_REGISTER_POLL_SLOW_MS,
@@ -187,6 +188,8 @@ export class EventRegisterComponent {
         trackId: `${this.formVersion()}:${question.id}`,
         index,
         key: this.qKey(index),
+        // For the text questions; `applyForm` rebuilds the controls before it sets the form.
+        control: this.answersGroup.controls[this.qKey(index)] as FormControl<string>,
         label: `${question.text}${question.required ? ' *' : ''}`,
         choices: question.choices.map((choice, j) => ({ text: choice.text, key: this.choiceKey(index, j) })),
         link: toSafeHttpsUrl(question.link)?.toString() ?? null,
@@ -308,11 +311,6 @@ export class EventRegisterComponent {
     return `${ticket.registration_type_id}:${ticket.admission_item_id}`;
   }
 
-  /** The control behind a text question; its name is rebuilt with the form, so the template reads it by key. */
-  protected answerControl(key: string): FormControl<string> {
-    return this.answersGroup.controls[key] as FormControl<string>;
-  }
-
   protected clearChoice(index: number): void {
     if (this.view() === 'submitting') {
       return; // a plain button is not covered by disabling the form
@@ -412,17 +410,43 @@ export class EventRegisterComponent {
     this.fieldMessages.set(problems);
     if (Object.keys(problems).length > 0) {
       this.contactGroup.markAllAsTouched();
-      this.errorMessage.set('Please complete or shorten the highlighted fields.');
+      this.errorMessage.set(EVENT_REGISTER_INVALID_FIELDS_MESSAGE);
       return;
     }
-    this.errorMessage.set(null);
+    // While Register is held back (locked, or cooling down) the message saying why must outlast a trip back and forth.
+    if (!this.locked() && !this.cooldown()) {
+      this.errorMessage.set(null);
+    }
     this.goToStep(step + 1);
+  }
+
+  /**
+   * A combobox's list is an overlay on <body>, outside the page's Session Replay mask, and it holds the profile's company and whatever is
+   * typed: it is masked, and its row clicks renamed, each time it opens.
+   */
+  protected maskPickerList(open: boolean, key: string, name: string): void {
+    if (!open) {
+      return;
+    }
+    afterNextRender(
+      () => {
+        const listId = this.host.querySelector(`[data-testid="event-register-contact-${key}"] input`)?.getAttribute('aria-controls');
+        const panel = listId ? document.getElementById(listId)?.closest('.ui-combobox-panel') : null;
+        panel?.setAttribute('data-dd-privacy', 'mask');
+        panel?.setAttribute('data-dd-action-name', name);
+      },
+      { injector: this.injector }
+    );
   }
 
   /** Shows a step and moves focus to its first card's heading. */
   protected goToStep(index: number): void {
     if (this.view() !== 'form' || index < 0 || index >= this.steps.length || index === this.step()) {
       return;
+    }
+    // It speaks of fields on the step being left.
+    if (this.errorMessage() === EVENT_REGISTER_INVALID_FIELDS_MESSAGE) {
+      this.errorMessage.set(null);
     }
     this.step.set(index);
     afterNextRender(() => this.focusStepHeading(), { injector: this.injector });
@@ -449,9 +473,9 @@ export class EventRegisterComponent {
     this.fieldErrors.set(new Set(Object.keys(problems)));
     this.fieldMessages.set(problems);
     if (Object.keys(problems).length > 0) {
-      this.errorMessage.set('Please complete or shorten the highlighted fields.');
       // A reloaded form can leave a problem on a step already passed: show the first one that has any.
       this.goToStep(Math.min(...Object.keys(problems).map((key) => this.stepOf(key))));
+      this.errorMessage.set(EVENT_REGISTER_INVALID_FIELDS_MESSAGE);
       return;
     }
     this.errorMessage.set(null);
@@ -530,14 +554,19 @@ export class EventRegisterComponent {
     return computed(() => {
       const current = this.contactValues()['country_code'] ?? '';
       const options = COUNTRIES.map((country) => ({ value: country.value as string, label: country.label as string }));
-      if (!current || options.some((option) => option.value === current)) {
+      if (!current) {
         return options;
+      }
+      // The field has no clear button and the country is optional, so a picked one can be taken back.
+      const none = { value: '', label: 'None' };
+      if (options.some((option) => option.value === current)) {
+        return [none, ...options];
       }
       const code = current.trim().toUpperCase();
       const match = options.find((option) => option.value === code);
       return match
-        ? options.map((option) => (option === match ? { value: current, label: option.label } : option))
-        : [{ value: current, label: current }, ...options];
+        ? [none, ...options.map((option) => (option === match ? { value: current, label: option.label } : option))]
+        : [none, { value: current, label: current }, ...options];
     });
   }
 

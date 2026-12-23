@@ -58,7 +58,7 @@ export const EVENT_REGISTER_CONTACT_FIELDS: EventRegisterContactField[] = [
   { key: 'city', label: 'City', max: 40 },
   { key: 'region_code', label: 'State or region code (US state, e.g. TX)', max: 3 },
   { key: 'postal_code', label: 'Postal code', max: 25 },
-  { key: 'country_code', label: 'Country code (2 letters, e.g. US)', max: 2 },
+  { key: 'country_code', label: 'Country', max: 2 },
 ];
 
 /** The contact fields the register page shows in its "Address and contact" card, in the order shown. */
@@ -84,6 +84,8 @@ export const EVENT_REGISTER_CANCEL_REFUSAL_CODES: readonly string[] = ['cancel_i
 
 /** Field key of the register form's one confirmation box, which stands for every required consent on the form. */
 export const EVENT_REGISTER_CONSENT_KEY = 'consent';
+/** Shown under the form when a field on it needs a correction. */
+export const EVENT_REGISTER_INVALID_FIELDS_MESSAGE = 'Please complete or shorten the highlighted fields.';
 export const EVENT_REGISTER_CONSENT_REQUIRED_MESSAGE = "Please agree to the event's terms to register.";
 
 /** Text for a submit_again outcome, by the service's error_code. */
