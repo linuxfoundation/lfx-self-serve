@@ -1,18 +1,21 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { isPlatformBrowser, Location } from '@angular/common';
+import { isPlatformBrowser, Location, NgTemplateOutlet } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, PLATFORM_ID, signal } from '@angular/core';
+import { afterNextRender, ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, Injector, PLATFORM_ID, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormControl, FormGroup } from '@angular/forms';
+import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { AccountCardComponent } from '@app/shared/components/account-card/account-card.component';
 import { CheckboxComponent } from '@app/shared/components/checkbox/checkbox.component';
-import { InputTextComponent } from '@app/shared/components/input-text/input-text.component';
 import { QrCodeComponent } from '@app/shared/components/qr-code/qr-code.component';
 import { RadioButtonComponent } from '@app/shared/components/radio-button/radio-button.component';
-import { TextareaComponent } from '@app/shared/components/textarea/textarea.component';
+import { UiButtonComponent } from '@app/shared/uikit/button/button.component';
+import { UiComboboxComponent } from '@app/shared/uikit/combobox/combobox.component';
+import { UiInputComponent } from '@app/shared/uikit/input/input.component';
+import { UiOptionComponent } from '@app/shared/uikit/select/option.component';
+import { UiTextareaComponent } from '@app/shared/uikit/textarea/textarea.component';
 import {
   COUNTRIES,
   EVENT_REGISTER_ADDRESS_FIELD_KEYS,
@@ -28,10 +31,12 @@ import {
   EVENT_REGISTER_DISCOUNT_CODE_PARAM,
   EVENT_REGISTER_DISCOUNT_SETTLE_NOTICE_MS,
   EVENT_REGISTER_DISCOUNT_UNAVAILABLE_MESSAGE,
+  EVENT_REGISTER_INVALID_FIELDS_MESSAGE,
   EVENT_REGISTER_POLL_FAST_MS,
   EVENT_REGISTER_POLL_FAST_WINDOW_MS,
   EVENT_REGISTER_POLL_SLOW_MS,
   EVENT_REGISTER_POLL_TOTAL_MS,
+  EVENT_REGISTER_STEPS,
   EVENT_REGISTER_SUBMIT_AGAIN_MESSAGES,
   EVENT_REGISTER_TRACKING_KEY,
   EVENT_REGISTER_USE_FALLBACK_MESSAGES,
@@ -51,6 +56,7 @@ import { mergeRegistrationTracking, toSafeHttpsUrl } from '@lfx-one/shared/utils
 import { distinctUntilChanged, filter, firstValueFrom, map, skip } from 'rxjs';
 
 import { DiscountCodeComponent } from './components/discount-code/discount-code.component';
+import { RegisterFrameComponent } from './components/register-frame/register-frame.component';
 import { EventRegisterDiscountService } from './event-register-discount.service';
 
 /**
@@ -64,11 +70,17 @@ import { EventRegisterDiscountService } from './event-register-discount.service'
     AccountCardComponent,
     CheckboxComponent,
     DiscountCodeComponent,
-    InputTextComponent,
+    NgTemplateOutlet,
     QrCodeComponent,
     RadioButtonComponent,
+    ReactiveFormsModule,
+    RegisterFrameComponent,
     RouterLink,
-    TextareaComponent,
+    UiButtonComponent,
+    UiComboboxComponent,
+    UiInputComponent,
+    UiOptionComponent,
+    UiTextareaComponent,
   ],
   providers: [EventRegisterDiscountService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -81,11 +93,16 @@ export class EventRegisterComponent {
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   protected readonly discount = inject(EventRegisterDiscountService);
   private readonly destroyed = signal(false);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  private readonly injector = inject(Injector);
 
   /** The event the page is for. Follows the route: Angular reuses this component when only `:slug` changes. */
   protected readonly slug = signal('');
   protected readonly view = signal<EventRegisterPageView>('loading');
   protected readonly form = signal<EventServiceRegistrationForm | null>(null);
+  protected readonly steps = EVENT_REGISTER_STEPS;
+  /** Index into `steps` of the form step on screen. Kept across a form reload; another event starts at the first one. */
+  protected readonly step = signal(0);
   /** Bumped whenever the answer controls are rebuilt, so wrappers bound to the removed controls are recreated rather than reused. */
   protected readonly formVersion = signal(0);
   protected readonly selectedTicketId = signal('');
@@ -107,7 +124,7 @@ export class EventRegisterComponent {
   protected readonly cancelling = signal(false);
   /** What happened to a cancellation that did not end in the cancelled view: still being confirmed, or refused. */
   protected readonly cancelNotice = signal<string | null>(null);
-  /** The contact values the setup filled in from the LFX profile, and what the fields hold now: a field says it came from the profile while the two match. */
+  /** The contact values the setup filled in from the LFX profile, and what the fields hold now. */
   private readonly profileContact = signal<Record<string, string>>({});
   private readonly contactValues = signal<Record<string, string>>({});
 
@@ -136,10 +153,14 @@ export class EventRegisterComponent {
   protected readonly ticketOptions = computed(() =>
     (this.form()?.tickets ?? []).map((ticket) => ({ key: this.ticketKey(ticket), price: this.feeLabel(ticket), ticket }))
   );
-  /** The form view (submitting included) is the one laid out as a card; the other states stay a narrow column. */
+  /** The form view (submitting included) is the one laid out in the page frame; the other states stay a narrow column. */
   protected readonly showsForm = computed(() => ['form', 'submitting'].includes(this.view()) && !!this.form());
-  /** "Your details", in its two groups. */
-  protected readonly contactGroups = this.initContactGroups();
+  /** The fields of the "Your details" card and of the "Address and contact" card. */
+  protected readonly contactCards = this.initContactCards();
+  protected readonly detailsSubtitle = computed(() => (Object.values(this.profileContact()).some(Boolean) ? 'From your LFX profile.' : ''));
+  /** The one company suggestion is the profile's; any other can be typed. */
+  protected readonly companyOptions = computed(() => [this.profileContact()['company']?.trim() ?? ''].filter(Boolean));
+  protected readonly countryOptions = this.initCountryOptions();
   protected readonly selectedTicket = computed<EventServiceFormTicket | null>(() => {
     const id = this.selectedTicketId();
     return this.ticketOptions().find((o) => o.key === id)?.ticket ?? null;
@@ -167,6 +188,8 @@ export class EventRegisterComponent {
         trackId: `${this.formVersion()}:${question.id}`,
         index,
         key: this.qKey(index),
+        // For the text questions; `applyForm` rebuilds the controls before it sets the form.
+        control: this.answersGroup.controls[this.qKey(index)] as FormControl<string>,
         label: `${question.text}${question.required ? ' *' : ''}`,
         choices: question.choices.map((choice, j) => ({ text: choice.text, key: this.choiceKey(index, j) })),
         link: toSafeHttpsUrl(question.link)?.toString() ?? null,
@@ -211,6 +234,14 @@ export class EventRegisterComponent {
       return null;
     }
   });
+
+  /** Where "Continue on Cvent" goes: the code's own page when it leaves money to pay, else the ticket's. */
+  protected readonly handoffUrl = computed<string | null>(() => {
+    const view = this.discountView();
+    return view.kind === 'pay_on_cvent' ? view.url : this.paidHandoffUrl();
+  });
+  /** The Summary card: the chosen ticket, the code that counts towards it and what is left to pay. */
+  protected readonly summary = this.initSummary();
 
   private readonly attribution = this.readAttribution();
   /** One per attempt: reused when the same submission is retried, replaced when the person edits or the service rejected the attempt. */
@@ -358,6 +389,69 @@ export class EventRegisterComponent {
     this.openEvent(this.slug());
   }
 
+  /** Enter or the step's primary button: the next step, or registering on the last one. */
+  protected advance(): void {
+    if (this.step() < this.steps.length - 1) {
+      this.next();
+      return;
+    }
+    void this.submit();
+  }
+
+  /** Moves on only when this step's own fields are fine; the other steps are checked when they are left, and all of them on submit. */
+  protected next(): void {
+    const form = this.form();
+    const step = this.step();
+    if (this.view() !== 'form' || !form || step >= this.steps.length - 1) {
+      return;
+    }
+    const problems = Object.fromEntries(Object.entries(this.validate(form)).filter(([key]) => this.stepOf(key) === step));
+    this.fieldErrors.set(new Set(Object.keys(problems)));
+    this.fieldMessages.set(problems);
+    if (Object.keys(problems).length > 0) {
+      this.contactGroup.markAllAsTouched();
+      this.errorMessage.set(EVENT_REGISTER_INVALID_FIELDS_MESSAGE);
+      return;
+    }
+    // While Register is held back (locked, or cooling down) the message saying why must outlast a trip back and forth.
+    if (!this.locked() && !this.cooldown()) {
+      this.errorMessage.set(null);
+    }
+    this.goToStep(step + 1);
+  }
+
+  /**
+   * A combobox's list is an overlay on <body>, outside the page's Session Replay mask, and it holds the profile's company and whatever is
+   * typed: it is hidden, and its row clicks renamed, each time it opens.
+   */
+  protected maskPickerList(open: boolean, key: string, name: string): void {
+    if (!open) {
+      return;
+    }
+    afterNextRender(
+      () => {
+        const listId = this.host.querySelector(`[data-testid="event-register-contact-${key}"] input`)?.getAttribute('aria-controls');
+        const panel = listId ? document.getElementById(listId)?.closest('.ui-combobox-panel') : null;
+        panel?.setAttribute('data-dd-privacy', 'hidden');
+        panel?.setAttribute('data-dd-action-name', name);
+      },
+      { injector: this.injector }
+    );
+  }
+
+  /** Shows a step and moves focus to its first card's heading. */
+  protected goToStep(index: number): void {
+    if (this.view() !== 'form' || index < 0 || index >= this.steps.length || index === this.step()) {
+      return;
+    }
+    // It speaks of fields on the step being left.
+    if (this.errorMessage() === EVENT_REGISTER_INVALID_FIELDS_MESSAGE) {
+      this.errorMessage.set(null);
+    }
+    this.step.set(index);
+    afterNextRender(() => this.focusStepHeading(), { injector: this.injector });
+  }
+
   protected applyDiscount(): void {
     if (this.view() !== 'form') {
       return;
@@ -379,7 +473,9 @@ export class EventRegisterComponent {
     this.fieldErrors.set(new Set(Object.keys(problems)));
     this.fieldMessages.set(problems);
     if (Object.keys(problems).length > 0) {
-      this.errorMessage.set('Please complete or shorten the highlighted fields.');
+      // A reloaded form can leave a problem on a step already passed: show the first one that has any.
+      this.goToStep(Math.min(...Object.keys(problems).map((key) => this.stepOf(key))));
+      this.errorMessage.set(EVENT_REGISTER_INVALID_FIELDS_MESSAGE);
       return;
     }
     this.errorMessage.set(null);
@@ -436,21 +532,72 @@ export class EventRegisterComponent {
     }
   }
 
-  private initContactGroups() {
+  private initContactCards() {
     return computed(() => {
-      const profile = this.profileContact();
-      const values = this.contactValues();
-      const fields = EVENT_REGISTER_CONTACT_FIELDS.map((field) => {
-        const invalid = this.fieldErrors().has(field.key);
-        const fromProfile = !!profile[field.key] && values[field.key] === profile[field.key];
-        const describedBy = [fromProfile ? `contact-profile-${field.key}` : '', invalid ? `contact-error-${field.key}` : ''].filter(Boolean).join(' ');
-        return { ...field, invalid, fromProfile, describedBy: describedBy || null, wide: field.key === 'address1' || field.key === 'address2' };
-      });
-      return [
-        { id: 'personal', heading: '', fields: fields.filter((f) => !EVENT_REGISTER_ADDRESS_FIELD_KEYS.includes(f.key)) },
-        { id: 'address', heading: 'Address', fields: fields.filter((f) => EVENT_REGISTER_ADDRESS_FIELD_KEYS.includes(f.key)) },
-      ];
+      const fields = EVENT_REGISTER_CONTACT_FIELDS.map((field) => ({
+        ...field,
+        error: this.fieldErrors().has(field.key) ? (this.fieldMessages()[field.key] ?? '') : '',
+        wide: field.key === 'address1' || field.key === 'address2',
+      }));
+      return {
+        details: fields.filter((f) => !EVENT_REGISTER_ADDRESS_FIELD_KEYS.includes(f.key)),
+        address: EVENT_REGISTER_ADDRESS_FIELD_KEYS.flatMap((key) => fields.filter((f) => f.key === key)),
+      };
     });
+  }
+
+  /**
+   * The countries by name, valued by their 2-letter code. A prefilled value that is not exactly a code (lowercase, or unknown) gets an option of its
+   * own, so the field shows what will be sent rather than looking empty.
+   */
+  private initCountryOptions() {
+    return computed(() => {
+      const current = this.contactValues()['country_code'] ?? '';
+      const options = COUNTRIES.map((country) => ({ value: country.value as string, label: country.label as string }));
+      if (!current) {
+        return options;
+      }
+      // The field has no clear button and the country is optional, so a picked one can be taken back.
+      const none = { value: '', label: 'None' };
+      if (options.some((option) => option.value === current)) {
+        return [none, ...options];
+      }
+      const code = current.trim().toUpperCase();
+      const match = options.find((option) => option.value === code);
+      return match
+        ? [none, ...options.map((option) => (option === match ? { value: current, label: option.label } : option))]
+        : [none, { value: current, label: current }, ...options];
+    });
+  }
+
+  private initSummary() {
+    return computed(() => {
+      const ticket = this.selectedTicket();
+      const view = this.discountView();
+      const owed = view.kind === 'pay_on_cvent' ? view : null;
+      let total = 'Free';
+      if (ticket && this.needsPayment()) {
+        total = owed?.due ?? this.formatFee(ticket.fee);
+      }
+      return { ticket: ticket?.name ?? '', code: owed?.code ?? this.coveringCode(), total, owesAfterCode: !!owed };
+    });
+  }
+
+  /** The step a validation problem is on: contact fields are on "Your details", answers and the consent box on the last one. */
+  private stepOf(key: string): number {
+    return EVENT_REGISTER_CONTACT_FIELDS.some((field) => field.key === key) ? 1 : 2;
+  }
+
+  private focusStepHeading(): void {
+    const heading = this.host.querySelector<HTMLElement>('[data-testid="event-register-content"] h2');
+    if (!heading) {
+      return;
+    }
+    // The card's heading is not focusable by itself; only a step change moves focus to it.
+    heading.setAttribute('tabindex', '-1');
+    // To the top first: the sticky header would cover a heading merely scrolled into view.
+    document.documentElement.scrollTop = 0;
+    heading.focus({ preventScroll: true });
   }
 
   private feeLabel(ticket: EventServiceFormTicket): string {
@@ -521,6 +668,7 @@ export class EventRegisterComponent {
     this.generation += 1;
     this.slug.set(slug);
     this.form.set(null);
+    this.step.set(0);
     this.selectedTicketId.set('');
     this.cooldown.set(false);
     this.locked.set(false);

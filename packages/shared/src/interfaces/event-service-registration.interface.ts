@@ -160,3 +160,11 @@ export interface EventRegisterContactField {
   /** Maximum length, as the event service enforces it. */
   max: number;
 }
+
+/** One step of the register page's three-step form (#7745). */
+export interface EventRegisterStep {
+  id: 'ticket' | 'details' | 'questions';
+  label: string;
+  /** Font Awesome class string shown before the label in the step nav. */
+  icon: string;
+}

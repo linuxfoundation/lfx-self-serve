@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
-import { InputTextComponent } from '@app/shared/components/input-text/input-text.component';
+import { ReactiveFormsModule } from '@angular/forms';
+import { UiInputComponent } from '@app/shared/uikit/input/input.component';
 import { EVENT_REGISTER_DISCOUNT_CODE_MAX_LENGTH } from '@lfx-one/shared/constants';
 import { EventRegisterDiscountView } from '@lfx-one/shared/interfaces';
 
@@ -11,7 +12,7 @@ import { EventRegisterDiscountService } from '../../event-register-discount.serv
 /** The discount code box of the register page's Ticket step (#6555): the link, the input and what the code does to the price. */
 @Component({
   selector: 'lfx-event-register-discount-code',
-  imports: [InputTextComponent],
+  imports: [ReactiveFormsModule, UiInputComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './discount-code.component.html',
 })

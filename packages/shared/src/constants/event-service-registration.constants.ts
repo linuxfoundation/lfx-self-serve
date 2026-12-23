@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { EventRegisterContactField } from '../interfaces/event-service-registration.interface';
+import { EventRegisterContactField, EventRegisterStep } from '../interfaces/event-service-registration.interface';
 
 /** Event service the native registration flow talks to (a `MicroserviceUrls` key) and the log operation name. */
 export const EVENT_SERVICE_REGISTRATION_SERVICE = 'LFX_V2_EVENT_SERVICE';
@@ -58,11 +58,11 @@ export const EVENT_REGISTER_CONTACT_FIELDS: EventRegisterContactField[] = [
   { key: 'city', label: 'City', max: 40 },
   { key: 'region_code', label: 'State or region code (US state, e.g. TX)', max: 3 },
   { key: 'postal_code', label: 'Postal code', max: 25 },
-  { key: 'country_code', label: 'Country code (2 letters, e.g. US)', max: 2 },
+  { key: 'country_code', label: 'Country', max: 2 },
 ];
 
-/** The contact fields the register page groups under "Address". */
-export const EVENT_REGISTER_ADDRESS_FIELD_KEYS: string[] = ['address1', 'address2', 'city', 'region_code', 'postal_code', 'country_code'];
+/** The contact fields the register page shows in its "Address and contact" card, in the order shown. */
+export const EVENT_REGISTER_ADDRESS_FIELD_KEYS: string[] = ['country_code', 'region_code', 'city', 'postal_code', 'address1', 'address2'];
 
 /** Text for a use_fallback outcome, by the service's error_code. */
 export const EVENT_REGISTER_USE_FALLBACK_MESSAGES: Record<string, string> = {
@@ -84,6 +84,8 @@ export const EVENT_REGISTER_CANCEL_REFUSAL_CODES: readonly string[] = ['cancel_i
 
 /** Field key of the register form's one confirmation box, which stands for every required consent on the form. */
 export const EVENT_REGISTER_CONSENT_KEY = 'consent';
+/** Shown under the form when a field on it needs a correction. */
+export const EVENT_REGISTER_INVALID_FIELDS_MESSAGE = 'Please complete or shorten the highlighted fields.';
 export const EVENT_REGISTER_CONSENT_REQUIRED_MESSAGE = "Please agree to the event's terms to register.";
 
 /** Text for a submit_again outcome, by the service's error_code. */
@@ -110,3 +112,10 @@ export const EVENT_REGISTER_DISCOUNT_FREE_TICKET_MESSAGE = 'This ticket is alrea
 
 /** How long a confirmation with a code waits before saying the code is still being applied (the service's discount steps and Cvent's order total lag). */
 export const EVENT_REGISTER_DISCOUNT_SETTLE_NOTICE_MS = 15_000;
+
+/** The register page's steps, in order (#7745). */
+export const EVENT_REGISTER_STEPS: readonly EventRegisterStep[] = [
+  { id: 'ticket', label: 'Ticket', icon: 'fa-light fa-ticket' },
+  { id: 'details', label: 'Your details', icon: 'fa-light fa-user' },
+  { id: 'questions', label: 'Questions and consents', icon: 'fa-light fa-clipboard-check' },
+];
