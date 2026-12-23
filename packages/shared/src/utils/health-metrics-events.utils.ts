@@ -6,6 +6,7 @@ import {
   HEALTH_METRICS_EVENTS_AT_A_GLANCE_COMPANIES_TIP,
   HEALTH_METRICS_EVENTS_CHART_BAR_WIDTH_PX,
   HEALTH_METRICS_EVENTS_FORECAST_PACES,
+  HEALTH_METRICS_EVENTS_FORECAST_STATUS_BY_EVENT_STATUS,
   HEALTH_METRICS_EVENTS_FORECAST_STALE_GOAL_RATIO,
   HEALTH_METRICS_EVENTS_FORECAST_WITHHELD_GOAL_RATIO,
   HEALTH_METRICS_EVENTS_GEOGRAPHY_HOME_CODE,
@@ -41,6 +42,7 @@ import {
 import { HEALTH_METRICS_NON_MEMBERS_ORGS_MAX_SEARCH_LENGTH, HEALTH_METRICS_NON_MEMBERS_QUERY_PARAMS } from '../constants/health-metrics-non-members.constants';
 import { HEALTH_METRICS_TABLE_DASH } from '../constants/health-metrics-table.constants';
 import { formatIsoDateLabel } from './date-time.utils';
+import { hasHealthMetricsEventsGoal, resolveHealthMetricsEventForecastStatus } from './health-metrics-event-status.utils';
 import { buildHealthMetricsColumnChart, formatHealthMetricsChartCompact } from './health-metrics-column-chart.utils';
 import { formatHealthMetricsPercent, healthMetricsShownPercent } from './health-metrics-table.utils';
 import { formatHealthMetricsCountryFlag } from './health-metrics-world-map.utils';
@@ -156,11 +158,6 @@ function buildHealthMetricsEventsOrganizationLink(organization: HealthMetricsEve
   };
 }
 
-/** A registration goal of zero or less is no goal set; every registration-goal check reads it through here. */
-export function hasHealthMetricsEventsGoal(goal: number | null): goal is number {
-  return goal !== null && goal > 0;
-}
-
 /** True when goal and forecast differ by an order of magnitude or more — a data-entry problem, not a pace. */
 export function isHealthMetricsEventsForecastGoalSuspect(event: HealthMetricsEventsForecastEvent): boolean {
   if (!hasHealthMetricsEventsGoal(event.goal) || event.forecastAvg === null) return false;
@@ -178,10 +175,10 @@ export function resolveHealthMetricsEventsForecastStatus(event: HealthMetricsEve
   if (event.forecastAvg === null) return 'no-data';
   if (!hasHealthMetricsEventsGoal(event.goal)) return 'no-goal';
   if (isHealthMetricsEventsForecastGoalSuspect(event)) return 'no-data';
-  if (event.forecastHigh !== null && event.forecastHigh < event.goal) return 'action';
-  if (event.forecastAvg < event.goal) return 'at-risk';
 
-  return 'on-track';
+  const status = resolveHealthMetricsEventForecastStatus(event.goal, event.forecastAvg, event.forecastHigh);
+  // The guards above leave a goal and a forecast, so the shared rule always gives a status here.
+  return status === null || status === 'none' ? 'no-data' : HEALTH_METRICS_EVENTS_FORECAST_STATUS_BY_EVENT_STATUS[status];
 }
 
 /** The verdict note under the metrics row. A goal 3× under the forecast reads as stale, not as success. */
@@ -795,10 +792,7 @@ function glanceChange(fraction: number | null, unit: 'pct' | 'pp'): Pick<HealthM
  * note and sort withhold the pace. An event with no forecast has no verdict, so its bar is gray.
  */
 function forecastPace(event: HealthMetricsEventsForecastEvent, goal: number | null): keyof typeof HEALTH_METRICS_EVENTS_FORECAST_PACES {
-  if (goal === null || event.forecastAvg === null) return 'none';
-  if (event.forecastHigh !== null && event.forecastHigh < goal) return 'action';
-
-  return event.forecastAvg < goal ? 'atRisk' : 'onTrack';
+  return resolveHealthMetricsEventForecastStatus(goal, event.forecastAvg, event.forecastHigh) ?? 'none';
 }
 
 /** The verdict's copy as note parts, with its key figure in bold. */

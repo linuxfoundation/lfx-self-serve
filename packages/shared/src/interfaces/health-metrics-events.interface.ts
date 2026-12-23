@@ -29,6 +29,12 @@ export interface HealthMetricsEventsSubNavItem extends HealthMetricsL2SubNavItem
   key: HealthMetricsEventsSectionKey;
 }
 
+/**
+ * An event's status: an upcoming event's forecast against its goal, or a started event's registrations against it. See
+ * `health-metrics-event-status.utils.ts` for both rules.
+ */
+export type HealthMetricsEventStatus = 'onTrack' | 'atRisk' | 'action';
+
 /** One upcoming event's pace; see `resolveHealthMetricsEventsForecastStatus` for the rule. */
 export type HealthMetricsEventsForecastStatus = 'on-track' | 'at-risk' | 'action' | 'no-goal' | 'no-data';
 

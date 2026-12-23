@@ -19,7 +19,6 @@ import {
   formatHealthMetricsEventsSpeakerProposalsSubtitle,
   buildHealthMetricsEventsSponsorshipView,
   buildHealthMetricsEventsSubNavItems,
-  hasHealthMetricsEventsGoal,
   formatHealthMetricsEventsPlaceLabel,
   pickHealthMetricsEventsForecastFormat,
   resolveHealthMetricsEventsForecastStatus,
@@ -435,15 +434,6 @@ describe('buildHealthMetricsEventsPastView', () => {
 
   it('keeps $0 revenue as a measured result', () => {
     expect(buildHealthMetricsEventsPastView({ periods: past.periods, events: [pastEvent({ revenueUsd: 0 })] }, 'YTD').rows[0].revenueLabel).toBe('$0');
-  });
-});
-
-describe('hasHealthMetricsEventsGoal', () => {
-  it('treats only a positive goal as set', () => {
-    expect(hasHealthMetricsEventsGoal(450)).toBe(true);
-    expect(hasHealthMetricsEventsGoal(0)).toBe(false);
-    expect(hasHealthMetricsEventsGoal(-5)).toBe(false);
-    expect(hasHealthMetricsEventsGoal(null)).toBe(false);
   });
 });
 

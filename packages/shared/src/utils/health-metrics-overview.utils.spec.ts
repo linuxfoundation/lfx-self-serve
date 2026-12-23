@@ -654,14 +654,30 @@ describe('buildHealthMetricsOverviewEventsView', () => {
     });
   });
 
-  it('turns a past event under 80% of its goal red', () => {
-    const missed = { ...events, past: [event({ compScore: null, registrations: 799, ranges: ['COMPLETED_YEAR'] })] };
+  it("reads a past event's registrations against its goal at 100% and 85%, in the outcome's words", () => {
+    const status = (registrations: number) =>
+      buildHealthMetricsOverviewEventsView(
+        glance,
+        sponsorship,
+        { ...events, past: [event({ compScore: null, registrations, ranges: ['COMPLETED_YEAR'] })] },
+        'COMPLETED_YEAR'
+      ).rows[0].registrations;
 
-    expect(buildHealthMetricsOverviewEventsView(glance, sponsorship, missed, 'COMPLETED_YEAR').rows[0].registrations).toMatchObject({
-      barClass: 'bg-red-400',
-      statusLabel: 'Action required',
-      lineClass: 'border-l-red-400',
-    });
+    expect([1000, 999, 850, 849].map((registrations) => [registrations, status(registrations).barClass, status(registrations).statusLabel])).toEqual([
+      [1000, 'bg-emerald-500', 'Goal reached'],
+      [999, 'bg-amber-400', 'Just missed'],
+      [850, 'bg-amber-400', 'Just missed'],
+      [849, 'bg-red-400', 'Goal missed'],
+    ]);
+    expect(status(849).lineClass).toBe('border-l-red-400');
+  });
+
+  it("labels the legend with the upcoming statuses this year and the outcome's words in a past year", () => {
+    const labels = (range: 'YTD' | 'COMPLETED_YEAR') =>
+      buildHealthMetricsOverviewEventsView(glance, sponsorship, events, range).legend.map((item) => item.label);
+
+    expect(labels('YTD')).toEqual(['On track', 'At risk', 'Action required']);
+    expect(labels('COMPLETED_YEAR')).toEqual(['Goal reached', 'Just missed', 'Goal missed']);
   });
 
   it('leaves a past event with no registration count grey and without a status, never missed', () => {

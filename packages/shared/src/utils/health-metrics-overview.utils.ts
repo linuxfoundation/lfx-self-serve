@@ -6,10 +6,11 @@ import {
   HEALTH_METRICS_OVERVIEW_BLANK_COPY,
   HEALTH_METRICS_OVERVIEW_BOARD_GOOD_ATTENDANCE,
   HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_FADE_PX,
-  HEALTH_METRICS_OVERVIEW_EVENT_GOAL_SHARES,
   HEALTH_METRICS_OVERVIEW_EVENT_LINE_CLASSES,
   HEALTH_METRICS_OVERVIEW_EVENT_PACE,
-  HEALTH_METRICS_OVERVIEW_EVENT_STATUS,
+  HEALTH_METRICS_OVERVIEW_EVENT_LEGEND,
+  HEALTH_METRICS_OVERVIEW_EVENT_PAST_LEGEND,
+  HEALTH_METRICS_OVERVIEW_EVENT_PAST_STATUS,
   HEALTH_METRICS_OVERVIEW_EVENTS_INFO,
   HEALTH_METRICS_OVERVIEW_EXPLORE_LINKS,
   HEALTH_METRICS_OVERVIEW_FILL_CLASSES,
@@ -30,6 +31,7 @@ import { HEALTH_METRICS_EVENTS_SNAPSHOT_PERIODS } from '../constants/health-metr
 import { HEALTH_METRICS_L2_RANGES } from '../constants/health-metrics-l2.constants';
 import { HEALTH_METRICS_MEMBERS_RESERVED_TIERS } from '../constants/health-metrics-members.constants';
 import { formatIsoDateLabel, parseIsoDateAsUtcMidnight } from './date-time.utils';
+import { hasHealthMetricsEventsGoal, resolveHealthMetricsEventGoalStatus } from './health-metrics-event-status.utils';
 import { formatHealthMetricsPercent, resolveHealthMetricsMembersTier } from './health-metrics-table.utils';
 import { getHealthMetricsTrainingDeliveryTypeLabel } from './health-metrics-training.utils';
 import { formatCurrency, formatNumber } from './number.utils';
@@ -362,6 +364,7 @@ export function buildHealthMetricsOverviewEventsView(
     listTitle: isYtd ? 'Upcoming events' : 'Past events',
     listInfo: isYtd ? HEALTH_METRICS_OVERVIEW_EVENTS_INFO.upcoming : HEALTH_METRICS_OVERVIEW_EVENTS_INFO.past,
     rows: listed.map((event) => buildEventRow(event, !isYtd)),
+    legend: isYtd ? HEALTH_METRICS_OVERVIEW_EVENT_LEGEND : HEALTH_METRICS_OVERVIEW_EVENT_PAST_LEGEND,
   };
 }
 
@@ -1321,7 +1324,7 @@ function compactRegistrations(countLabel: string, sideLabel: string, sideValue: 
 function buildRegistrationsBar(event: HealthMetricsOverviewEvent, isPast: boolean): HealthMetricsOverviewEventRegistrationsView {
   const goal = event.registrationsGoal;
   const countLabel = formatCount(event.registrations);
-  if (goal === null || goal <= 0) {
+  if (!hasHealthMetricsEventsGoal(goal)) {
     return {
       countLabel,
       sideLabel: 'No goal set',
@@ -1354,7 +1357,7 @@ function buildRegistrationsBar(event: HealthMetricsOverviewEvent, isPast: boolea
   }
 
   const share = event.registrations / goal;
-  const status = statusFields(isPast ? goalShareStatus(share) : paceStatus(event.compScore));
+  const status = statusFields(isPast ? pastGoalStatus(event.registrations, goal) : paceStatus(event.compScore));
   return { ...side, widthPct: clampPct(share * 100), ...status, lineClass: eventLineClass(status.gauge) };
 }
 
@@ -1365,16 +1368,15 @@ function statusFields(
   return { barClass: status.fillClass, statusLabel: status.label, gauge: { ...ACCENT_GAUGE, tone: 'level', level: status.level } };
 }
 
+function pastGoalStatus(registrations: number, goal: number): HealthMetricsOverviewEventStatus | null {
+  const status = resolveHealthMetricsEventGoalStatus(registrations, goal);
+  return status ? HEALTH_METRICS_OVERVIEW_EVENT_PAST_STATUS[status] : null;
+}
+
 function paceStatus(compScore: string | null): HealthMetricsOverviewEventStatus | null {
   return compScore && compScore in HEALTH_METRICS_OVERVIEW_EVENT_PACE
     ? HEALTH_METRICS_OVERVIEW_EVENT_PACE[compScore as keyof typeof HEALTH_METRICS_OVERVIEW_EVENT_PACE]
     : null;
-}
-
-function goalShareStatus(share: number): HealthMetricsOverviewEventStatus {
-  if (share >= HEALTH_METRICS_OVERVIEW_EVENT_GOAL_SHARES.onTrack) return HEALTH_METRICS_OVERVIEW_EVENT_STATUS.onTrack;
-  if (share >= HEALTH_METRICS_OVERVIEW_EVENT_GOAL_SHARES.atRisk) return HEALTH_METRICS_OVERVIEW_EVENT_STATUS.atRisk;
-  return HEALTH_METRICS_OVERVIEW_EVENT_STATUS.action;
 }
 
 /** Diamond, Platinum, Gold and Silver first, in that order, as the membership breakdown leads; the rest keep the view's rank. */

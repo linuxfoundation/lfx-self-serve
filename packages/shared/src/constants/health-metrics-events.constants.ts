@@ -6,10 +6,12 @@ import { lfxColors } from './colors.constants';
 import { HEALTH_METRICS_COUNTRY_NAME_EXTRAS } from './health-metrics-world-map.constants';
 import { HEALTH_METRICS_L2_EMPTY_SOURCES } from './health-metrics-l2.constants';
 import type {
+  HealthMetricsEventStatus,
   HealthMetricsEventsAtAGlance,
   HealthMetricsEventsAtAGlanceSortKey,
   HealthMetricsEventsForecast,
   HealthMetricsEventsForecastCurve,
+  HealthMetricsEventsForecastStatus,
   HealthMetricsEventsForecastSortKey,
   HealthMetricsEventsGeography,
   HealthMetricsEventsOrganizations,
@@ -147,6 +149,19 @@ export const HEALTH_METRICS_EVENTS_QUERY_PARAMS = {
   orgSearch: 'orgSearch',
   orgPage: 'orgPage',
 } as const satisfies Record<string, keyof HealthMetricsEventsQueryParams>;
+
+/**
+ * A started event's registrations as a share of its goal: at or above `reached` it is on track (a past event reached its
+ * goal), at or above `nearMiss` at risk (just missed), below that action required (missed).
+ */
+export const HEALTH_METRICS_EVENT_GOAL_SHARES = { reached: 1, nearMiss: 0.85 } as const;
+
+/** The shared event status under the forecast card's own status names. */
+export const HEALTH_METRICS_EVENTS_FORECAST_STATUS_BY_EVENT_STATUS: Readonly<Record<HealthMetricsEventStatus, HealthMetricsEventsForecastStatus>> = {
+  onTrack: 'on-track',
+  atRisk: 'at-risk',
+  action: 'action',
+};
 
 /**
  * The goal bar by the forecast against the goal (EVT-01): its fill, gray with no forecast, and the words a screen reader
