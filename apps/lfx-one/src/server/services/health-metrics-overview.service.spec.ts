@@ -351,7 +351,7 @@ describe('HealthMetricsOverviewService.getEvents', () => {
     expect(sql(index)).toContain('AND f.is_all_projects = TRUE');
     expect(sql(index)).toContain(HEALTH_METRICS_FORECAST_ROW_PER_EVENT);
     expect(sql(index)).toContain('LEFT JOIN forecast fc ON fc.event_id = r.event_id');
-    expect(sql(index)).toContain('COALESCE(fc.forecast_goal, r.event_registrations_goal) AS registrations_goal');
+    expect(sql(index)).toContain('CASE WHEN fc.event_id IS NULL THEN r.event_registrations_goal ELSE fc.forecast_goal END AS registrations_goal');
   });
 
   it('reads past events newest first from the past-events view, joining the registrations view on event and foundation', async () => {
