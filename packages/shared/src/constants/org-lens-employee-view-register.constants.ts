@@ -108,7 +108,7 @@ export const ORG_LENS_EMPLOYEE_VIEW_REGISTER: readonly OrgLensEmployeeViewRegist
     verdict: 'company-level',
     enforcement: 'by-construction',
     status: 'enforced',
-    note: "The company's membership role and tier on a foundation, not a person's role. `governanceSeats` is a yes or no for whether the company holds a board seat and a committee seat there; the all employee view shows it in place of the badges and names no seat holder. `meetingsThisWeek` is the foundation's meeting counts by type, an aggregate.",
+    note: "The company's membership role and tier on a foundation, not a person's role. `governanceSeats` is a yes or no for whether the company holds a board seat, a committee seat and a TAC or TOC seat there; it names no seat holder. `meetingsThisWeek` is the foundation's meeting counts by type, an aggregate.",
   },
   {
     id: 'overview.governance-panel.seat-holders',

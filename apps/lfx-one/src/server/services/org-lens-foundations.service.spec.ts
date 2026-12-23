@@ -71,16 +71,32 @@ describe('OrgLensFoundationsService maintainer roles (lfx-self-serve#4482)', () 
     expect(mainBinds).toEqual(['acc-1']);
   });
 
+  it("reads TAC/TOC seats from the foundation's own committees, bound to the account", async () => {
+    execute.mockImplementation(async (sql: string) => {
+      if (sql.includes('ORG_MAINTAINER_ROLES')) return { rows: [] };
+      if (sql.includes('ORG_PEOPLE_COMMITTEE_MEMBERSHIP')) return { rows: [{ FOUNDATION_ID: 'cncf' }] };
+      return { rows: [projectRow('lf-project', true)] };
+    });
+
+    const response = await new OrgLensFoundationsService().getFoundationsAndProjects('acc-1');
+
+    expect(response.rows[0]?.governanceSeats.tacTocMember).toBe(true);
+    const [sql, binds] = execute.mock.calls.find(([statement]) => String(statement).includes('ORG_PEOPLE_COMMITTEE_MEMBERSHIP'))!;
+    expect(sql).toContain('PROJECT_ID = FOUNDATION_ID');
+    expect(sql).toContain("'Technical Oversight Committee/Technical Advisory Committee'");
+    expect(binds).toEqual(['acc-1']);
+  });
+
   it('reports only whether the company holds a board seat and a committee seat on each foundation, as yes or no', async () => {
     execute.mockImplementation(async (sql: string) =>
-      sql.includes('ORG_MAINTAINER_ROLES')
+      sql.includes('ORG_MAINTAINER_ROLES') || sql.includes('ORG_PEOPLE_COMMITTEE_MEMBERSHIP')
         ? { rows: [] }
         : { rows: [{ ...projectRow('lf-project', true), BOARD_MEMBER_SEAT_COUNT: 2, COMMITTEE_MEMBER_SEAT_COUNT: 0 }] }
     );
 
     const response = await new OrgLensFoundationsService().getFoundationsAndProjects('acc-1');
 
-    expect(response.rows[0]?.governanceSeats).toEqual({ boardMember: true, committeeMember: false });
+    expect(response.rows[0]?.governanceSeats).toEqual({ boardMember: true, committeeMember: false, tacTocMember: false });
     expect(response.statStrip).not.toHaveProperty('governanceRoles');
   });
 
