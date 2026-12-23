@@ -15,7 +15,7 @@ import { MeetingService } from '@services/meeting.service';
 import { UserService } from '@services/user.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
-import { catchError, distinctUntilChanged, map, of, startWith, switchMap } from 'rxjs';
+import { catchError, distinctUntilChanged, map, of, startWith, switchMap, timer } from 'rxjs';
 
 import { MeetingsHomeEditService } from '../../../../services/meetings-home-edit.service';
 import { MeetingAttendeeGridComponent } from '../../../meeting-attendee-grid/meeting-attendee-grid.component';
@@ -49,6 +49,12 @@ export class MeetingDetailsRsvpComponent {
   );
   /** After Guests opens, the count the tab shows, else the server total, as the tab badge and join page count (#7473). */
   protected readonly openedTotal: Signal<number | null> = computed(() => this.context.guestCount() ?? this.context.meeting().registrant_count ?? null);
+  /** The placeholder stands in for the invited total until Guests opens (#7451). */
+  protected readonly totalLoading: Signal<boolean> = computed(
+    () => !this.context.guestsRequested() && this.context.canViewGuests() && this.context.guestTotalLoading()
+  );
+  /** Whether the status region names the loading total; turns true a moment after the placeholder shows. */
+  protected readonly announceTotalLoading: Signal<boolean> = this.initAnnounceTotalLoading();
   /** The divider above the card's content, never left alone when nothing follows it. */
   protected readonly showDivider: Signal<boolean> = computed(() => {
     if (this.context.organizer() || !this.context.guestsRequested()) return true;
@@ -59,6 +65,12 @@ export class MeetingDetailsRsvpComponent {
   protected invitePeople(): void {
     // As Edit Meeting at its Guests step: the drawer stays open under the scope question and closes once the editor opens.
     this.editService.edit(this.context.shownRow(), 'guests', this.hostRef);
+  }
+
+  private initAnnounceTotalLoading(): Signal<boolean> {
+    // Screen readers speak a change to a region they already know, and the total is often loading when the card first renders.
+    const announce$ = toObservable(this.totalLoading).pipe(switchMap((loading) => (loading ? timer(100).pipe(map(() => true)) : of(false))));
+    return toSignal(announce$, { initialValue: false });
   }
 
   private initRoster(): Signal<MeetingRegistrant[] | null | undefined> {
