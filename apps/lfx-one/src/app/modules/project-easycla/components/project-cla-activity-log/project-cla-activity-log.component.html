@@ -1,0 +1,130 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section
+  class="flex flex-col gap-4"
+  aria-labelledby="project-cla-activity-log-heading"
+  data-dd-privacy="mask"
+  data-dd-action-name="Project EasyCLA activity log"
+  data-testid="project-cla-activity-log">
+  <h2 id="project-cla-activity-log-heading" class="flex items-center gap-2 text-base font-semibold text-gray-900">
+    <i class="fa-light fa-list-timeline" aria-hidden="true"></i>
+    {{ copy.heading }}
+  </h2>
+
+  @switch (status()) {
+    @case ('loading') {
+      <div class="flex justify-center py-8" role="status" aria-live="polite" data-testid="project-cla-activity-log-loading">
+        <div class="h-7 w-7 shrink-0 rounded-full border-2 border-blue-200 border-t-blue-500 animate-spin" aria-hidden="true"></div>
+        <span class="sr-only">{{ copy.loading }}</span>
+      </div>
+    }
+    @case ('no-access') {
+      <p class="text-sm text-gray-500" data-testid="project-cla-activity-log-no-access">{{ copy.noViewAccess }}</p>
+    }
+    @case ('unavailable') {
+      <div class="flex flex-wrap items-center gap-3" role="alert" data-testid="project-cla-activity-log-unavailable">
+        <p class="text-sm text-gray-700">{{ copy.loadFailed }}</p>
+        <lfx-button
+          [label]="copy.retry"
+          icon="fa-light fa-arrow-rotate-right"
+          size="small"
+          [outlined]="true"
+          (onClick)="retry()"
+          data-testid="project-cla-activity-log-retry" />
+      </div>
+    }
+    @case ('ready') {
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="w-full max-w-sm">
+          <lfx-input-text
+            [form]="searchForm"
+            control="search"
+            type="search"
+            icon="fa-light fa-magnifying-glass"
+            size="small"
+            autocomplete="off"
+            [placeholder]="copy.searchPlaceholder"
+            [ariaLabel]="copy.searchLabel"
+            [maxlength]="searchMaxLength"
+            dataTest="project-cla-activity-log-search" />
+        </div>
+        @if (isLfStaff()) {
+          <a
+            [href]="csvUrl()"
+            download
+            class="inline-flex items-center gap-2 rounded-md border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
+            data-testid="project-cla-activity-log-export-csv">
+            <i class="fa-light fa-file-csv" aria-hidden="true"></i>
+            {{ copy.exportCsv }}
+          </a>
+        }
+      </div>
+
+      @let rowList = rows();
+      @if (rowList.length > 0) {
+        <div class="overflow-x-auto rounded-xl border border-gray-200 bg-white">
+          <table class="w-full text-left text-sm" data-testid="project-cla-activity-log-table">
+            <thead class="bg-gray-50 text-xs font-medium uppercase tracking-wide text-gray-500">
+              <tr>
+                <th scope="col" class="px-4 py-2 whitespace-nowrap">{{ copy.whenColumn }}</th>
+                <th scope="col" class="px-4 py-2">{{ copy.activityColumn }}</th>
+                <th scope="col" class="px-4 py-2">{{ copy.actorColumn }}</th>
+                <th scope="col" class="px-4 py-2">{{ copy.companyColumn }}</th>
+                <th scope="col" class="px-4 py-2">{{ copy.projectColumn }}</th>
+                @if (showClaGroup()) {
+                  <th scope="col" class="px-4 py-2" data-testid="project-cla-activity-log-cla-group-column">{{ copy.claGroupColumn }}</th>
+                }
+              </tr>
+            </thead>
+            <tbody>
+              @for (row of rowList; track row.entry.id) {
+                <tr class="border-t border-gray-100 align-top" data-testid="project-cla-activity-log-row">
+                  <td class="px-4 py-2 whitespace-nowrap text-gray-500">{{ row.whenLabel }}</td>
+                  <!-- EasyCLA's summary is display copy: plain text, never parsed or linked. -->
+                  <td class="px-4 py-2 text-gray-900">{{ row.summary }}</td>
+                  <td class="px-4 py-2 text-gray-700">{{ row.actor }}</td>
+                  <td class="px-4 py-2 text-gray-700">{{ row.companyName }}</td>
+                  <td class="px-4 py-2 text-gray-700">{{ row.projectName }}</td>
+                  @if (showClaGroup()) {
+                    <td class="px-4 py-2 text-gray-700">{{ row.claGroupName }}</td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else if (searching()) {
+        <div class="flex justify-center py-8" role="status" aria-live="polite" data-testid="project-cla-activity-log-searching">
+          <div class="h-7 w-7 shrink-0 rounded-full border-2 border-blue-200 border-t-blue-500 animate-spin" aria-hidden="true"></div>
+          <span class="sr-only">{{ copy.loading }}</span>
+        </div>
+      } @else if (!nextKey() && searchTerm()) {
+        <div class="flex flex-col gap-1 rounded-xl border border-gray-200 bg-white p-6 text-center" data-testid="project-cla-activity-log-no-matches">
+          <p class="text-sm font-medium text-gray-900">{{ copy.noMatches }}</p>
+          <p class="text-sm text-gray-500">{{ copy.noMatchesDetail }}</p>
+        </div>
+      } @else if (!nextKey()) {
+        <div class="flex flex-col gap-1 rounded-xl border border-gray-200 bg-white p-6 text-center" data-testid="project-cla-activity-log-empty">
+          <p class="text-sm font-medium text-gray-900">{{ copy.empty }}</p>
+          <p class="text-sm text-gray-500">{{ copy.emptyDetail }}</p>
+        </div>
+      }
+
+      @if (nextKey()) {
+        <div class="flex flex-col items-center gap-2">
+          <lfx-button
+            [label]="copy.loadMore"
+            size="small"
+            [outlined]="true"
+            [loading]="loadingMore()"
+            (onClick)="loadMore()"
+            data-testid="project-cla-activity-log-load-more" />
+          @if (loadMoreFailed()) {
+            <p class="m-0 text-sm text-gray-700" role="alert" data-testid="project-cla-activity-log-load-more-failed">{{ copy.loadMoreFailed }}</p>
+          }
+        </div>
+      }
+    }
+  }
+</section>
