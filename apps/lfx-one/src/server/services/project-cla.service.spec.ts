@@ -1938,7 +1938,9 @@ describe('ProjectClaService', () => {
       gatewayFetch.mockImplementation(async (_req: Request, url: string) => {
         if (url.includes('/cla-groups')) return { list: groups };
         if (pages.length === 0) throw new Error(`unexpected request ${url}`);
-        return pages.shift();
+        const page = pages.shift();
+        if (page instanceof Error) throw page;
+        return page;
       });
     }
 
@@ -2158,6 +2160,22 @@ describe('ProjectClaService', () => {
 
         await expect(service.getClaGroupActivityCsv(req(), PROJECT_SFID, groupWith([PROJECT_SFID]))).rejects.toMatchObject({ statusCode: 502 });
         expect(eventCalls()).toHaveLength(20);
+      });
+
+      it.each([
+        ['getClaGroupActivityCsv', () => service.getClaGroupActivityCsv(req(), PROJECT_SFID, groupWith([PROJECT_SFID]))],
+        ['getProjectActivityCsv', () => service.getProjectActivityCsv(req(), PROJECT_SFID)],
+      ])('%s answers 502 rather than a partial CSV when EasyCLA fails a later page', async (_name, call) => {
+        isLfStaff.mockResolvedValue(true);
+        upstream([groupWith([PROJECT_SFID], { foundation_sfid: 'a0900000000FounAAA' })], { Events: [EVENT], NextKey: 'page-2' }, upstreamError(500));
+
+        await expect(call()).rejects.toMatchObject({
+          statusCode: 502,
+          code: PROJECT_CLA_ERROR_CODES.unavailable,
+          clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+        });
+        expect(eventCalls()).toHaveLength(2);
+        expect(eventCalls()[1].searchParams.get('nextKey')).toBe('page-2');
       });
 
       it('answers 502 on a malformed page rather than a partial CSV', async () => {
