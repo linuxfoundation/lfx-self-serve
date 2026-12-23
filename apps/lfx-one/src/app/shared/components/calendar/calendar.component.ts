@@ -12,6 +12,9 @@ import { DatePickerModule } from 'primeng/datepicker';
   styleUrls: ['./calendar.component.scss'],
 })
 export class CalendarComponent {
+  private readonly renderer = inject(Renderer2);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+
   public form = input.required<FormGroup>();
   public control = input.required<string>();
 
@@ -36,9 +39,6 @@ export class CalendarComponent {
 
   // Events
   public readonly onSelect = output<any>();
-
-  private readonly renderer = inject(Renderer2);
-  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   public constructor() {
     // p-datepicker takes neither aria attribute for its native input, so both are set on it after render, as in lfx-autocomplete.
