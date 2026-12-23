@@ -171,7 +171,10 @@ describe('ProjectClaAccessService', () => {
       answer({ [`foundation_events:view_all:project:${PROJECT_SFID}`]: true }, { Permissions: [] });
       await expect(service.canViewEvents(req, PROJECT_SFID)).resolves.toBe(true);
 
-      answer({ [`foundation_events:view_all:project:${PROJECT_SFID}`]: false, [`project_signatures:view_all:project:${PROJECT_SFID}`]: true }, { Permissions: [] });
+      answer(
+        { [`foundation_events:view_all:project:${PROJECT_SFID}`]: false, [`project_signatures:view_all:project:${PROJECT_SFID}`]: true },
+        { Permissions: [] }
+      );
       await expect(service.canViewEvents(req, PROJECT_SFID)).resolves.toBe(false);
     });
 

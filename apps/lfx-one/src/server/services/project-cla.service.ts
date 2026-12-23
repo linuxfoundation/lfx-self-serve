@@ -1237,12 +1237,7 @@ export class ProjectClaService {
     return `${claServiceBaseUrl(SERVICE)}/v4/events/${scope === 'foundation' ? 'foundation' : 'project'}/${encodeURIComponent(sfid)}`;
   }
 
-  private async fetchEventsPage(
-    req: Request,
-    operation: string,
-    url: string,
-    params: URLSearchParams
-  ): Promise<EasyClaEventList & { Events: EasyClaEvent[] }> {
+  private async fetchEventsPage(req: Request, operation: string, url: string, params: URLSearchParams): Promise<EasyClaEventList & { Events: EasyClaEvent[] }> {
     let upstream: unknown;
     try {
       upstream = await gatewayFetch<unknown>(req, `${url}?${params.toString()}`, {
@@ -1290,7 +1285,11 @@ export class ProjectClaService {
     return rows;
   }
 
-  private toActivityPage(req: Request, operation: string, upstream: EasyClaEventList & { Events: EasyClaEvent[] }): Pick<ProjectClaActivityPage, 'entries' | 'nextKey'> {
+  private toActivityPage(
+    req: Request,
+    operation: string,
+    upstream: EasyClaEventList & { Events: EasyClaEvent[] }
+  ): Pick<ProjectClaActivityPage, 'entries' | 'nextKey'> {
     const entries: ProjectClaActivityEntry[] = [];
     for (const row of upstream.Events) {
       const entry = toProjectClaActivityEntry(row);

@@ -138,7 +138,12 @@ vi.mock('../services/logger.service', () => ({
   logger: { info: vi.fn(), warning: vi.fn(), error: vi.fn(), debug: vi.fn(), startOperation: vi.fn(() => 0), success: vi.fn() },
 }));
 
-import { PROJECT_CLA_ACTIVITY_ERRORS, PROJECT_CLA_ERROR_CODES, PROJECT_CLA_PERMISSION_CHECKS, PROJECT_LENS_CLA_M4_ENABLED_FLAG } from '@lfx-one/shared/constants';
+import {
+  PROJECT_CLA_ACTIVITY_ERRORS,
+  PROJECT_CLA_ERROR_CODES,
+  PROJECT_CLA_PERMISSION_CHECKS,
+  PROJECT_LENS_CLA_M4_ENABLED_FLAG,
+} from '@lfx-one/shared/constants';
 import type {
   ProjectCclaContributor,
   ProjectCclaSignature,
