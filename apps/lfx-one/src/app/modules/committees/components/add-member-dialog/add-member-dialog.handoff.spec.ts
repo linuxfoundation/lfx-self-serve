@@ -77,10 +77,12 @@ describe('Add Member hand-off to Import members: body scroll lock (#7154)', () =
     const { opened } = await handOff();
 
     await vi.waitFor(() => expect(opened).toHaveBeenCalledTimes(2));
-    await vi.waitFor(() => expect(document.querySelectorAll('.p-dialog')).toHaveLength(1));
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    // Add Member's element goes only once its leave animation has ended, which is when it releases the lock.
+    await vi.waitFor(() => {
+      expect(document.querySelector('lfx-add-member-dialog')).toBeNull();
+      expect(document.querySelector('.p-dialog lfx-import-preview-stub')).not.toBeNull();
+    });
 
-    expect(document.body.textContent).toContain('preview');
     expect(document.body.classList).toContain('p-overflow-hidden');
   });
 
