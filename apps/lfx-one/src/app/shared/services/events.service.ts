@@ -7,7 +7,12 @@ import { HttpClient, HttpParams, HttpResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import {
   EventsResponse,
+  EventCompanyCodeIssued,
+  EventCompanyCodeList,
+  EventCompanyCodeRequest,
   EventWorkspace,
+  OrgItem,
+  OrgItemsResponse,
   GetCertificateParams,
   GetEventOrganizationsParams,
   GetEventRequestsParams,
@@ -37,7 +42,7 @@ import {
   VisaRequestApplicationResponse,
   VisaRequestsResponse,
 } from '@lfx-one/shared/interfaces';
-import { Observable } from 'rxjs';
+import { catchError, map, Observable, of } from 'rxjs';
 
 @Injectable({
   providedIn: 'root',
@@ -48,6 +53,26 @@ export class EventsService {
   /** Foundation lens event workspace (#6720): one event's pacing, sponsorship and after-event numbers, read-only. */
   public getEventWorkspace(foundationSlug: string, eventId: string): Observable<EventWorkspace> {
     return this.http.get<EventWorkspace>(`/api/foundations/${encodeURIComponent(foundationSlug)}/events/${encodeURIComponent(eventId)}/workspace`);
+  }
+
+  /** Company codes issued for one workspace event (#7720). Any error means the caller is not offered the panel. */
+  public getCompanyCodes(foundationSlug: string, eventId: string): Observable<EventCompanyCodeList> {
+    return this.http.get<EventCompanyCodeList>(this.companyCodesUrl(foundationSlug, eventId));
+  }
+
+  /** Issues a code. The answer holds the code: keep it in memory only. Reuse the key to recover a lost answer. */
+  public createCompanyCode(foundationSlug: string, eventId: string, body: EventCompanyCodeRequest, idempotencyKey: string): Observable<EventCompanyCodeIssued> {
+    return this.http.post<EventCompanyCodeIssued>(this.companyCodesUrl(foundationSlug, eventId), body, {
+      headers: { 'Idempotency-Key': idempotencyKey },
+    });
+  }
+
+  /** Companies (`b2b_org`) matching a name, for the company code picker. A failed search reads as no match. */
+  public searchCompanies(name: string): Observable<OrgItem[]> {
+    return this.http.get<OrgItemsResponse>('/api/nav/org-items', { params: { name } }).pipe(
+      map((response) => response.items),
+      catchError(() => of([]))
+    );
   }
 
   /** The signed-in user's wallet pass for one event; 404 when the pass is not offered or they are not registered (#6561). */
@@ -289,5 +314,9 @@ export class EventsService {
     if (params.range) httpParams = httpParams.set('range', params.range);
     if (params.company) httpParams = httpParams.set('company', params.company);
     return httpParams;
+  }
+
+  private companyCodesUrl(foundationSlug: string, eventId: string): string {
+    return `/api/foundations/${encodeURIComponent(foundationSlug)}/events/${encodeURIComponent(eventId)}/company-codes`;
   }
 }

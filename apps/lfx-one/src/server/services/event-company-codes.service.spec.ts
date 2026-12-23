@@ -1,0 +1,88 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('./event-uid-resolver.service', () => ({ EventUidResolver: class {} }));
+vi.mock('./health-metrics-events.service', () => ({ HealthMetricsEventsService: class {} }));
+vi.mock('./microservice-proxy.service', () => ({ MicroserviceProxyService: class {} }));
+vi.mock('./snowflake.service', () => ({ SnowflakeService: { getInstance: () => ({}) } }));
+
+import { ResourceNotFoundError } from '../errors';
+import { EventCompanyCodesService } from './event-company-codes.service';
+
+const req = {} as never;
+const query = { foundationSlug: 'acme', eventId: 'evt-1' };
+const input = { companyUid: '0014100000Te2QKAAZ', companyName: 'Example Corp', method: 'percent' as const, value: 50, capacity: 2, expiresOn: '2027-03-31' };
+const upstreamCode = {
+  uid: 'c1',
+  company_name: 'Example Corp',
+  method: 'percent',
+  value: 50,
+  currency: '',
+  capacity: 2,
+  used: 1,
+  expires_on: '2027-03-31',
+  code: 'LFX-SECRETSECRET1',
+  code_hint: 'RET1',
+};
+
+const proxy = { proxyRequest: vi.fn() };
+const resolver = { resolveDetailed: vi.fn() };
+const health = { getRevenue: vi.fn() };
+const warehouse = { execute: vi.fn() };
+const service = new EventCompanyCodesService(proxy, resolver, health as never, warehouse as never);
+
+describe('EventCompanyCodesService', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    health.getRevenue.mockResolvedValue({ events: [{ eventId: 'evt-1', eventName: 'Acme Con 2027', isPastEvent: false }] });
+    warehouse.execute.mockResolvedValue({ rows: [{ EVENT_URL: 'https://events.linuxfoundation.org/acme-con/' }] });
+    resolver.resolveDetailed.mockResolvedValue({ kind: 'found', value: { eventUid: 'uid 1' } });
+  });
+
+  it('lists without the code or its hint', async () => {
+    proxy.proxyRequest.mockResolvedValue({ codes: [upstreamCode] });
+    const rows = await service.list(req, query);
+    expect(proxy.proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_EVENT_SERVICE', '/events/uid%201/company-codes', 'GET');
+    expect(rows).toEqual([
+      { uid: 'c1', companyName: 'Example Corp', method: 'percent', value: 50, currency: '', capacity: 2, used: 1, expiresOn: '2027-03-31' },
+    ]);
+    expect(JSON.stringify(rows)).not.toContain('SECRET');
+  });
+
+  it("creates with the server's own event slug and name and the caller's key", async () => {
+    proxy.proxyRequest.mockResolvedValue(upstreamCode);
+    await expect(service.create(req, query, 'key-1234567890abcdef', input)).resolves.toEqual({ companyName: 'Example Corp', code: 'LFX-SECRETSECRET1' });
+    expect(proxy.proxyRequest).toHaveBeenCalledWith(
+      req,
+      'LFX_V2_EVENT_SERVICE',
+      '/events/uid%201/company-codes',
+      'POST',
+      undefined,
+      {
+        company_uid: input.companyUid,
+        company_name: 'Example Corp',
+        event_slug: 'acme-con',
+        event_name: 'Acme Con 2027',
+        method: 'percent',
+        value: 50,
+        capacity: 2,
+        expires_on: '2027-03-31',
+      },
+      { 'Idempotency-Key': 'key-1234567890abcdef' }
+    );
+  });
+
+  it.each([
+    ["another foundation's event", () => health.getRevenue.mockResolvedValue({ events: [] })],
+    ['a past event', () => health.getRevenue.mockResolvedValue({ events: [{ eventId: 'evt-1', eventName: 'x', isPastEvent: true }] })],
+    ['an event with no page', () => warehouse.execute.mockResolvedValue({ rows: [{ EVENT_URL: null }] })],
+    ['an event the service does not serve', () => resolver.resolveDetailed.mockResolvedValue({ kind: 'not_served' })],
+  ])('answers 404 for %s and never asks for codes', async (_name, arrange) => {
+    arrange();
+    await expect(service.list(req, query)).rejects.toBeInstanceOf(ResourceNotFoundError);
+    await expect(service.create(req, query, 'key-1234567890abcdef', input)).rejects.toBeInstanceOf(ResourceNotFoundError);
+    expect(proxy.proxyRequest).not.toHaveBeenCalled();
+  });
+});

@@ -94,6 +94,10 @@
               </p>
             }
           </lfx-event-workspace-panel>
+
+          @if (!ws.event.isPastEvent) {
+            <lfx-event-workspace-company-codes class="empty:hidden md:col-span-2" [foundationSlug]="foundationSlug()" [eventId]="ws.event.eventId" />
+          }
         </div>
 
         <p class="m-0 text-xs text-gray-500" data-testid="event-workspace-as-of">Numbers as of {{ ws.asOf | date: 'medium' }}</p>

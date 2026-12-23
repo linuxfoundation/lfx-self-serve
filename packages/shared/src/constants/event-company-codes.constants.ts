@@ -1,0 +1,35 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import type { EventCompanyCodeMethod } from '../interfaces/event-company-codes.interface';
+
+/**
+ * LaunchDarkly flag (boolean, default off) for issuing company codes from the event workspace (#7720). The BFF
+ * evaluates it by LFID username and every company code route answers 404 without it.
+ */
+export const EVENT_COMPANY_CODES_FLAG = 'event-company-codes';
+
+/** The event service's limits for a company code (`design/design.go`, `create-company-code`). */
+export const EVENT_COMPANY_CODE_MAX_CAPACITY = 32767;
+export const EVENT_COMPANY_CODE_MAX_AMOUNT = 1_000_000;
+export const EVENT_COMPANY_CODE_MAX_NAME_LENGTH = 200;
+/** A company's `b2b_org` uid: its 18-character Salesforce account id. */
+export const EVENT_COMPANY_CODE_COMPANY_UID_PATTERN = /^[A-Za-z0-9]{18}$/;
+
+/** UI copy per status, from lfx-v2-event-service#145. */
+export const EVENT_COMPANY_CODE_ERROR_MESSAGES: Record<number, string> = {
+  400: 'Check the discount, number of uses and date.',
+  403: "You don't have permission to issue codes for this event.",
+  404: "Company codes aren't available for this event.",
+  409: 'This code was already requested with different details.',
+  429: 'Too many tries. Wait a minute and try again.',
+  502: "We couldn't reach the registration system. Try again shortly.",
+  503: "We couldn't reach the registration system. Try again shortly.",
+};
+
+export const EVENT_COMPANY_CODE_DEFAULT_ERROR_MESSAGE = "We couldn't reach the registration system. Try again shortly.";
+
+export const EVENT_COMPANY_CODE_METHOD_OPTIONS: { label: string; value: EventCompanyCodeMethod }[] = [
+  { label: 'Percent', value: 'percent' },
+  { label: 'Amount', value: 'amount' },
+];
