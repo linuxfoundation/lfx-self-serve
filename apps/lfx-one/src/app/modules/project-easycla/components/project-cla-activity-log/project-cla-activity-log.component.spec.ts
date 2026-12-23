@@ -277,6 +277,34 @@ describe('ProjectClaActivityLogComponent (#6715)', () => {
       expect(byTestId(element, 'project-cla-activity-log-load-more')).toBeNull();
     });
 
+    it.each([
+      ['over the rows already loaded', [entry('a'), entry('b')], 2],
+      ['in place of the empty message', [], 0],
+    ])('shows search progress %s until the results arrive', async (_label, firstRows, rowsWhileSearching) => {
+      vi.useFakeTimers();
+      listActivity.mockReturnValue(of(page(firstRows)));
+      const fixture = TestBed.createComponent(ProjectClaActivityLogComponent);
+      setInputs(fixture);
+      const element = fixture.nativeElement as HTMLElement;
+      const results = new Subject<ProjectClaActivityPage>();
+      listActivity.mockReturnValue(results);
+
+      fixture.componentInstance['searchForm'].controls.search.setValue('Example');
+      vi.advanceTimersByTime(PROJECT_ICLA_SEARCH_DEBOUNCE_MS);
+      fixture.detectChanges();
+
+      expect(byTestId(element, 'project-cla-activity-log-searching')?.getAttribute('role')).toBe('status');
+      expect(cells(element)).toHaveLength(rowsWhileSearching);
+      expect(byTestId(element, 'project-cla-activity-log-empty')).toBeNull();
+      expect(byTestId(element, 'project-cla-activity-log-no-matches')).toBeNull();
+
+      results.next(page([entry('z')]));
+      fixture.detectChanges();
+
+      expect(byTestId(element, 'project-cla-activity-log-searching')).toBeNull();
+      expect(cells(element)).toHaveLength(1);
+    });
+
     it('offers Load more while EasyCLA has another page', async () => {
       expect(byTestId(await render(), 'project-cla-activity-log-load-more')).not.toBeNull();
     });
