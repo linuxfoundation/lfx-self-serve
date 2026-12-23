@@ -143,10 +143,11 @@
             aria-labelledby="project-cla-group-detail-tab-signatures"
             data-testid="project-cla-group-detail-panel-signatures">
             @if (project(); as activeProject) {
-              <lfx-project-icla-signatures
+              <lfx-project-cla-group-signatures
                 [projectUid]="activeProject.uid"
                 [claGroupId]="view.group.claGroupId"
                 [iclaEnabled]="view.group.iclaEnabled"
+                [cclaEnabled]="view.group.cclaEnabled"
                 [isLfStaff]="view.isLfStaff" />
             }
           </div>
