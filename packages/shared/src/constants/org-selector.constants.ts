@@ -88,10 +88,11 @@ export const ORG_ROLE_GRANTS_REFRESH_PARAM = 'refresh';
  * routed through the same `catchError` as any other failure, so it reports `lookupOutcome: 'failed'`
  * and renders `could-not-load` with its Retry — never a stale verdict released as if it were fresh.
  *
- * Sized well above the server's own internal budgets for this endpoint (the employer-affiliation
- * enrichment alone is `ORG_AFFILIATION_LOOKUP_TIMEOUT_MS`, 5s, and the staff, CLA-manager and
- * employee-view lookups run alongside it), so a slow-but-successful answer is never turned into an
- * outage; it exists only to put a ceiling on a hang.
+ * A judgement call, not a guarantee. It clears the employer-affiliation enrichment's own budget
+ * (`ORG_AFFILIATION_LOOKUP_TIMEOUT_MS`, 5s), but the roster reads that run before it have no budget
+ * that tight: each falls back to the API client's 30s default. A response that would have succeeded
+ * after 15s is therefore cut off here and shown as `could-not-load`, and the caller's Retry asks
+ * again. The figure has not been checked against the endpoint's measured p99.
  */
 export const ORG_ROLE_GRANTS_LOOKUP_TIMEOUT_MS = 15000;
 

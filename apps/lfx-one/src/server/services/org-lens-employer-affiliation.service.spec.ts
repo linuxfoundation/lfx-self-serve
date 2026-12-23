@@ -406,6 +406,14 @@ describe('OrgLensEmployerAffiliationService', () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
+  // Dropping the non-ASCII letters would leave a fragment (DENA, CLOUD) that can match another company.
+  it.each(['Ödena', '架空 Cloud'])('never queries a fragment of the mixed-script name %s', async (name) => {
+    getWorkExperiencesForKnownUser.mockResolvedValue([experience(name)]);
+
+    await expect(service.getEmployerAffiliation(REQ, 'lfid')).resolves.toEqual({ employerName: name, membership: 'unresolved' });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it('still asks about the resolvable employers alongside a non-Latin one', async () => {
     getWorkExperiencesForKnownUser.mockResolvedValue([experience('架空会社'), experience('Beta Coastal')]);
     execute.mockResolvedValue(rows({ ACCOUNT_ID: 'acc-bc', ACCOUNT_NAME: 'Beta Coastal', IS_MEMBER: true }));

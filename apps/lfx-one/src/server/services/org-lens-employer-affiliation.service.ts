@@ -24,6 +24,15 @@ import { withEmployerAffiliationCache } from './valkey.service';
  * the two must stay in step, or a match silently fails and a member company reads as a non-member.
  */
 function employerMatchKey(name: string): string {
+  // A letter or digit outside ASCII is not transliterated, it is dropped, so what survives is a
+  // fragment of the name standing in for the whole of it: a CJK word followed by "Cloud" reduces to
+  // CLOUD, and "Ödena" to DENA. Either can land on an unrelated account and answer a confident `non-member` about a
+  // company nobody checked. There is no key that honestly represents such a name here, so it gets
+  // none: an empty key is never queried and leaves the employer unchecked, which answers
+  // `unresolved`. Reduced recall in the one direction that renders no claim.
+  if (/(?![A-Za-z0-9])[\p{L}\p{N}]/u.test(name)) {
+    return '';
+  }
   const words = name
     .toUpperCase()
     // Dots, commas, apostrophes and slashes join what they sit between, so "S.A." and the Nordic
@@ -41,7 +50,16 @@ function employerMatchKey(name: string): string {
   return words.join('');
 }
 
-/** The SQL twin of {@link employerMatchKey}, applied to an account-name column. */
+/**
+ * The SQL twin of {@link employerMatchKey}, applied to an account-name column.
+ *
+ * It has no counterpart to that function's non-ASCII guard: an account name is not reduced here to
+ * decide whether to ask, only to label rows the question already selected, and dropping such accounts
+ * from the candidate set would turn a true match on a name like "Acme Inc™" into a `non-member`
+ * verdict. The residual — a non-ASCII account name whose fragment collides with an ASCII caller key —
+ * is one more case of the conflation #4381 tracks, and the size-1 rule below catches it whenever both
+ * accounts are returned.
+ */
 function matchKeyExpression(column: string): string {
   const words = `REGEXP_REPLACE(REGEXP_REPLACE(UPPER(${column}), '[.,''/]+', ''), '[^A-Z0-9 ]+', ' ')`;
   return `REGEXP_REPLACE(REGEXP_REPLACE(TRIM(${words}), ' +(${LEGAL_FORM_SUFFIXES.join('|')})$', ''), ' +', '')`;

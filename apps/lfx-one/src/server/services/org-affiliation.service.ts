@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  MAX_CURRENT_EMPLOYERS,
   ORG_AFFILIATION_EMPLOYER_MEMBERSHIP_UNKNOWN,
   ORG_AFFILIATION_LOOKUP_TIMEOUT_MS,
   ORG_AFFILIATION_NO_EMPLOYER,
@@ -9,9 +10,6 @@ import {
   ORG_AFFILIATION_UNKNOWN,
 } from '@lfx-one/shared/constants';
 import type { OrgLensAffiliationVerdict, RoleGrantsResponse } from '@lfx-one/shared/interfaces';
-// Deep import, never the `utils` barrel: that barrel statically pulls in `@angular/forms`, which
-// throws at import time in a plain Node runtime (docs/architecture/shared/package-architecture.md, GH-2381).
-import { currentEmployerFromWorkExperiences } from '@lfx-one/shared/utils/invitation.utils';
 import type { Request } from 'express';
 
 import { withLookupDeadline } from '../helpers/lookup-deadline.helper';
@@ -100,39 +98,55 @@ export class OrgAffiliationService {
    */
   private async resolve(req: Request, username: string): Promise<OrgLensAffiliationVerdict> {
     const experiences = await this.cdp.getWorkExperiencesForKnownUser(req, username);
-    // Only ongoing employment counts. `currentEmployerFromWorkExperiences` falls back to the most
-    // recent *past* job when every entry has an end date — right for the invitation flow it was
-    // written for, wrong here: this copy tells the reader to ask an administrator at the company,
-    // which is no help to someone who left it. A caller with only former employers holds no
+    // Only ongoing employment counts: this copy tells the reader to ask an administrator at the
+    // company, which is no help to someone who left it. A caller with only former employers holds no
     // affiliation for our purposes and keeps the unchanged copy.
-    const employer = currentEmployerFromWorkExperiences(experiences.filter((entry) => !entry.endDate));
-    if (!employer) {
+    const current = experiences.filter((entry) => !entry.endDate);
+    if (current.length === 0) {
       return ORG_AFFILIATION_NO_EMPLOYER;
     }
-    if (!employer.id) {
-      logger.debug(req, ORG_AFFILIATION_OPERATION, 'Current employer has no CDP organization id; employer membership is unknown');
-      return ORG_AFFILIATION_EMPLOYER_MEMBERSHIP_UNKNOWN;
-    }
 
+    // Every current employer, not the first: a board or foundation role listed above a day job at a
+    // member company would otherwise hide the membership and send the caller to add an affiliation
+    // they already have. An entry with no crowd.dev id cannot be checked, and neither can one past
+    // the cap, so both leave the answer short of "not a member".
+    const ids = [...new Set(current.map((entry) => entry.organizationId ?? '').filter(Boolean))];
+    const checkedIds = ids.slice(0, MAX_CURRENT_EMPLOYERS);
+    const everyEmployerHasId = current.every((entry) => !!entry.organizationId) && ids.length === checkedIds.length;
+    const memberships = await Promise.all(checkedIds.map((id) => this.lookupMembership(req, id)));
+
+    // A member employer settles it, whatever happened to the others.
+    if (memberships.includes(true)) {
+      return { hasEmployer: true, employerIsMember: true, lookup: 'ok' };
+    }
+    if (everyEmployerHasId && memberships.every((isMember) => isMember === false)) {
+      return { hasEmployer: true, employerIsMember: false, lookup: 'ok' };
+    }
+    logger.debug(req, ORG_AFFILIATION_OPERATION, 'No member employer found and not every current employer could be checked; membership is unknown', {
+      current_employer_count: current.length,
+      checked_count: checkedIds.length,
+    });
+    return ORG_AFFILIATION_EMPLOYER_MEMBERSHIP_UNKNOWN;
+  }
+
+  /** One employer's membership, or `null` when it could not be established. Never throws. */
+  private async lookupMembership(req: Request, cdevOrgId: string): Promise<boolean | null> {
     try {
-      const account = await this.organizations.getOrgLensAccountContextByCdevOrgId(employer.id);
-      if (!account) {
-        // A miss is NOT proof of non-membership (PR #4318 review). `ORG_LENS_ACCOUNT_CONTEXT` is
-        // account-grain: its upstream keeps one representative crowd.dev org per Salesforce account
-        // (`_silver_dim_cdev_org_to_account_id`, `account_rank = 1`), so an employer that is a
-        // company's second mapped org is absent from the view even though its account IS a member.
-        // Saying "not a member" there would assert something we cannot know, so this answers unknown
-        // and the caller keeps today's copy. Closing the gap needs an org-keyed consumer view over
-        // `_silver_dim_cdev_org_to_account_id_all`, which has no platinum consumer view yet.
-        logger.debug(req, ORG_AFFILIATION_OPERATION, 'Employer not found in the account-grain mapping; membership is unknown, not absent');
-        return ORG_AFFILIATION_EMPLOYER_MEMBERSHIP_UNKNOWN;
-      }
-      return { hasEmployer: true, employerIsMember: account.isMember === true, lookup: 'ok' };
+      const account = await this.organizations.getOrgLensAccountContextByCdevOrgId(cdevOrgId);
+      // A miss is NOT proof of non-membership (PR #4318 review). `ORG_LENS_ACCOUNT_CONTEXT` is
+      // account-grain: its upstream keeps one representative crowd.dev org per Salesforce account
+      // (`_silver_dim_cdev_org_to_account_id`, `account_rank = 1`), so an employer that is a
+      // company's second mapped org is absent from the view even though its account IS a member.
+      // Saying "not a member" there would assert something we cannot know, so this answers unknown
+      // and the caller keeps today's copy. Closing the gap needs an org-keyed consumer view over
+      // `_silver_dim_cdev_org_to_account_id_all`, which has no platinum consumer view yet.
+      return account ? account.isMember === true : null;
     } catch (error) {
-      // The employer is already known, so report that much: `ORG_AFFILIATION_UNKNOWN` would log `hasEmployer: false`
-      // for a caller whose employer we had in hand, which misreads as "no affiliation" during triage.
+      // Caught per employer so one failed read cannot hide a member found by another, and so the
+      // employer already in hand is still reported: `ORG_AFFILIATION_UNKNOWN` would log
+      // `hasEmployer: false`, which misreads as "no affiliation" during triage.
       logger.warning(req, ORG_AFFILIATION_OPERATION, 'Employer membership lookup failed; reporting membership as unknown', { err: error });
-      return ORG_AFFILIATION_EMPLOYER_MEMBERSHIP_UNKNOWN;
+      return null;
     }
   }
 }
