@@ -212,6 +212,17 @@ describe('ProjectCclaSignaturesComponent (#6714)', () => {
       expect(consoleError).toHaveBeenCalledWith('Failed to load more CCLA signatures:', 502);
     });
 
+    it('drops a pending Load more when the component is destroyed', () => {
+      const fixture = createFixture();
+      const nextPage = new Subject<ProjectCclaSignaturePage>();
+      listCclaSignatures.mockReturnValue(nextPage);
+
+      fixture.componentInstance.more();
+      fixture.destroy();
+
+      expect(nextPage.observed).toBe(false);
+    });
+
     it('starts a search from its first page after the typing pause, closing any open row', () => {
       vi.useFakeTimers();
       const list = create();

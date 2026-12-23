@@ -104,6 +104,7 @@ export class ProjectCclaSignaturesComponent {
     this.loadMoreFailed.set(false);
     this.loadMore$ = this.projectEasycla
       .listCclaSignatures(this.projectUid(), this.claGroupId(), { searchTerm: this.searchTerm() || undefined, nextKey })
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (page) => {
           this.loadingMore.set(false);
