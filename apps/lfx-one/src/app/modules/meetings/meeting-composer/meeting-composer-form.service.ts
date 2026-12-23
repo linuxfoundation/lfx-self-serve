@@ -1119,9 +1119,10 @@ export class MeetingComposerFormService {
           detail = `An earlier meeting could not be ${pastVerb}. Your current draft is unaffected.`;
         } else if (isZoomExpiry) {
           detail = apiDetail || ZOOM_EXPIRY_MESSAGE;
-        } else {
-          // Any other refusal that names its reason (a time zone change that would discard later changes, a
-          // recurrence that doesn't match the start date): retrying the same change would only fail again (PCC-1700).
+        } else if (wasEditMode) {
+          // Any other refusal on an edit that names its reason (a time zone change that would discard later
+          // changes, a recurrence that doesn't match the start date): retrying the same change would only fail
+          // again (PCC-1700). A create keeps the generic line, as before.
           detail = this.saveFailureDetail(error, detail);
         }
         this.messageService.add({ severity: 'error', summary: 'Error', detail });
