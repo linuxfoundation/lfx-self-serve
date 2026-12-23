@@ -189,7 +189,17 @@
       </div>
     </div>
 
-    @if (isDirectAdd() && !collectOnly && memberNamesForm.length > 0) {
+    @if (handsOffToImport()) {
+      <p class="rounded-md bg-blue-50 px-3 py-2 text-sm text-blue-800" role="status" data-testid="add-member-import-handoff">
+        For this many people, review them in Import members: we fill in the names we can find, and you type the rest. Notification emails are off there unless
+        you tick the box.
+      </p>
+      @if (importReportBlocks()) {
+        <p class="text-sm text-amber-700" role="alert" data-testid="add-member-import-report-blocks">
+          This group has an import report. Dismiss it on the Members tab first.
+        </p>
+      }
+    } @else if (isDirectAdd() && !collectOnly && memberNamesForm.length > 0) {
       <div class="flex flex-col gap-3" data-testid="add-member-names">
         <p class="text-xs text-gray-500">
           Review each person's first and last name before adding them. Names from search or a meeting are filled in when available.
@@ -319,14 +329,19 @@
       </div>
     }
 
-    @if (isDirectAdd()) {
+    @if (isDirectAdd() && !handsOffToImport()) {
       <lfx-checkbox [form]="form" control="send_notification" label="Send notification email" data-testid="add-member-send-notification"></lfx-checkbox>
     }
   </div>
 
   <!-- ── Footer ───────────────────────────────────────────────────────────────── -->
   <div class="flex flex-col gap-3 pt-6 mt-1 border-t border-gray-100">
-    @if (isDirectAdd()) {
+    @if (handsOffToImport()) {
+      <p class="text-xs text-gray-500 flex items-center gap-1.5" data-testid="add-member-footer-hint">
+        <i class="fa-light fa-list-check flex-none" aria-hidden="true"></i>
+        <span>Nothing is added until you confirm in the next step.</span>
+      </p>
+    } @else if (isDirectAdd()) {
       <p class="text-xs text-gray-500 flex items-center gap-1.5" data-testid="add-member-footer-hint">
         <i class="fa-light fa-user-plus flex-none" aria-hidden="true"></i>
         <span

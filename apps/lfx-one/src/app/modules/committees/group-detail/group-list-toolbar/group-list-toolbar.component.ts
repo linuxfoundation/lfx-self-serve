@@ -23,7 +23,7 @@ import { UiSwitchComponent } from '@shared/uikit/switch/switch.component';
  * - `filters`: an `<ng-template>` with the filter fields; null hides the button. Apply each change at once.
  *   `filterCount` badges the button and shows Reset Filters, which emits `filtersReset`. `chips` emit `chipRemoved` with their key.
  * - Icon actions: project `lfx-ui-button`s in an `<ng-container toolbarActions>`, `iconOnly` and a tooltip. The main Add/Create one is
- *   `secondary-accent`, the others `secondary`; Import CSV uses `fa-light fa-file-arrow-up`.
+ *   `secondary-accent`, the others `secondary`; Import members uses `fa-light fa-file-arrow-up`.
  */
 @Component({
   selector: 'lfx-group-list-toolbar',

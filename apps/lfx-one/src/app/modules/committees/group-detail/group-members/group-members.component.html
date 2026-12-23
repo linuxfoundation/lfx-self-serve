@@ -21,7 +21,7 @@
 } @else {
   @if (membersError()) {
     <lfx-ui-note variant="error" data-testid="group-members-load-error">
-      We couldn't load the complete member list. Add Member and Import CSV are unavailable until loading succeeds. Retry the load; if the loading limit is
+      We couldn't load the complete member list. Add Member and Import members are unavailable until loading succeeds. Retry the load; if the loading limit is
       reached again, contact support.
       <lfx-ui-button note-action size="small" variant="secondary" [disabled]="membersLoading()" (click)="retryMembers.emit()" data-testid="group-members-retry"
         >Retry</lfx-ui-button
@@ -94,15 +94,6 @@
             [disabled]="importDisabled()"
             (click)="openImportMembersDialog()"
             data-testid="group-members-import" />
-          <lfx-ui-button
-            variant="secondary"
-            icon="fa-light fa-paste"
-            iconOnly
-            ariaLabel="Paste emails"
-            lfxUiTooltip="Paste emails"
-            [disabled]="importDisabled() || !!importSummary()"
-            (click)="openImportMembersDialog('paste')"
-            data-testid="group-members-paste" />
           <lfx-ui-button
             variant="secondary-accent"
             icon="fa-light fa-plus"

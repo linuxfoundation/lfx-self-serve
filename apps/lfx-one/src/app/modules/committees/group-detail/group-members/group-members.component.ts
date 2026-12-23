@@ -161,7 +161,7 @@ export class GroupMembersComponent extends CommitteeMembersComponent {
   protected readonly isFiltered: Signal<boolean> = computed(
     () => this.memberFilterChip() !== 'all' || !!this.searchTerm() || !!this.roleFilter() || !!this.votingStatusFilter() || !!this.organizationFilter()
   );
-  protected readonly importTooltip: Signal<string> = computed(() => (this.importSummary() ? this.importButtonLabel() : 'Import CSV'));
+  protected readonly importTooltip: Signal<string> = computed(() => (this.importSummary() ? this.importButtonLabel() : 'Import members'));
   protected readonly addDisabled: Signal<boolean> = computed(() => !this.membersReady() || this.membersLoading() || this.membersError());
   protected readonly importDisabled: Signal<boolean> = computed(
     () => !this.importSummary() && (this.addDisabled() || this.invitesLoading() || this.importSnapshotsLoading())

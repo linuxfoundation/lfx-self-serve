@@ -23,7 +23,6 @@ import {
   CreateCommitteeInviteRequest,
   CreateCommitteeMemberRequest,
   MemberImportDialogData,
-  MemberImportInputMode,
   MemberPendingChanges,
   StagedCommitteeMemberRequest,
   SucceededMemberOperations,
@@ -262,7 +261,7 @@ export class CommitteeMembersManagerComponent implements OnInit {
    * or Update Group (edit wizard) writes them. The create wizard reaches this step only after the
    * group exists, so both flows have a resolved group to validate and dedupe against.
    */
-  public openImportMembersDialog(inputMode: MemberImportInputMode = 'csv'): void {
+  public openImportMembersDialog(): void {
     const committee = this.committee();
     const committeeId = this.committeeId();
     // The route identifier can be a vanity slug; pin its resolved UUID separately for API calls.
@@ -284,7 +283,7 @@ export class CommitteeMembersManagerComponent implements OnInit {
       .subscribe({
         next: (invites) => {
           this.loadingImportInvites.set(false);
-          this.openCollectImportDialog(committeeId, committeeUid, invites, inputMode);
+          this.openCollectImportDialog(committeeId, committeeUid, invites);
         },
         error: (error: { status?: number }) => {
           console.error('Failed to load invitations for CSV import', { status: error.status });
@@ -497,7 +496,7 @@ export class CommitteeMembersManagerComponent implements OnInit {
     this.emitMemberUpdates();
   }
 
-  private openCollectImportDialog(committeeId: string, committeeUid: string, invites: CommitteeInvite[], inputMode: MemberImportInputMode): void {
+  private openCollectImportDialog(committeeId: string, committeeUid: string, invites: CommitteeInvite[]): void {
     const committee = this.committee();
     if (committee?.uid !== committeeUid || this.committeeId() !== committeeId || this.mutationsDisabled()) {
       return;
@@ -507,10 +506,9 @@ export class CommitteeMembersManagerComponent implements OnInit {
       existingMembers: this.membersWithState(),
       existingInvites: invites,
       collectOnly: true,
-      inputMode,
     };
     const dialogRef = this.dialogService.open(ImportMembersDialogComponent, {
-      header: inputMode === 'paste' ? 'Add Members from Pasted Emails' : 'Import Members',
+      header: 'Import members',
       width: '960px',
       breakpoints: { '1024px': '95vw' },
       modal: true,

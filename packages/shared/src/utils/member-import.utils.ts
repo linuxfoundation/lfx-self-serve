@@ -30,6 +30,7 @@ import type {
   MemberImportFieldGuide,
   MemberImportGroupRules,
   MemberImportParseResult,
+  MemberImportPastePrefill,
   MemberImportPasteResult,
   MemberImportRecord,
   MemberImportRow,
@@ -387,6 +388,28 @@ export function applyMemberNameLookup(records: MemberImportRecord[], results: Co
       },
       nameSource: record.nameSource ?? found.source,
     };
+  });
+}
+
+/** Fill the blank cells of pasted rows with what Add Member already knew; anything in the pasted text wins (#7154). */
+export function applyMemberImportPastePrefill(records: MemberImportRecord[], prefill: MemberImportPastePrefill): MemberImportRecord[] {
+  return records.map((record) => {
+    const cells = { ...record.cells };
+    const names = prefill.names?.[(cells.email ?? '').toLowerCase()];
+    let named = false;
+    for (const column of ['first_name', 'last_name'] as const) {
+      const value = names?.[column].trim();
+      if (!cells[column] && value) {
+        cells[column] = value;
+        named = true;
+      }
+    }
+    if (prefill.role) cells.role = cells.role || prefill.role;
+    if (prefill.organization) {
+      cells.organization_name = cells.organization_name || prefill.organization.name;
+      cells.organization_website = cells.organization_website || prefill.organization.website;
+    }
+    return { ...record, cells, ...(named && { nameSource: record.nameSource ?? 'typed' }) };
   });
 }
 

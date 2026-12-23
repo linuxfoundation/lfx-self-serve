@@ -40,16 +40,6 @@
         data-testid="import-members-csv-btn"
         (onClick)="openImportMembersDialog()">
       </lfx-button>
-      <lfx-button
-        size="small"
-        label="Paste emails"
-        icon="fa-light fa-paste"
-        severity="secondary"
-        [outlined]="true"
-        [disabled]="mutationsDisabled()"
-        data-testid="import-members-paste-btn"
-        (onClick)="openImportMembersDialog('paste')">
-      </lfx-button>
     </div>
     @if (canAddSelf()) {
       <lfx-button

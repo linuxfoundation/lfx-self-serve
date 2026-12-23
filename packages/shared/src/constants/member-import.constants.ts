@@ -11,6 +11,15 @@ export const MEMBER_IMPORT_MAX_FILE_BYTES = 5 * 1024 * 1024;
 /** Most nonblank data records one import accepts (client workload bound, not an upstream limit). */
 export const MEMBER_IMPORT_MAX_RECORDS = 500;
 
+/** Most addresses Add Member adds one request each; a longer list goes to the Import members preview (#7154). */
+export const ADD_MEMBER_DIRECT_ADD_MAX_EMAILS = 5;
+
+/** The two ways the Import members dialog takes its rows. */
+export const MEMBER_IMPORT_INPUT_TABS = [
+  { value: 'csv', label: 'Upload CSV' },
+  { value: 'paste', label: 'Paste emails' },
+] as const;
+
 /** Most distinct email addresses one "Paste emails" import accepts (#7154). */
 export const MEMBER_IMPORT_PASTE_MAX_EMAILS = 1_000;
 
