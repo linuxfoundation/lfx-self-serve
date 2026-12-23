@@ -1239,6 +1239,36 @@ export interface BatchRegistrantOperationResponse<T = unknown> {
     successful: number;
     failed: number;
   };
+  /**
+   * Guests added successfully but without the link to the group they were picked from.
+   * @description Present only on a registrant create that had such guests. The meeting's committee link could not be
+   * made (the group is not attached to the meeting, or has no v1 counterpart upstream), so each guest was added as a
+   * direct guest. The organizer needs to be told, because re-saving the meeting does not restore the link (PCC-1745).
+   */
+  without_group?: GuestWithoutGroup[];
+}
+
+/**
+ * A guest added to a meeting without the group link they were picked with
+ */
+export interface GuestWithoutGroup {
+  /** Email of the guest as sent in the request */
+  email: string;
+  /** v2 UID of the group the guest was picked from */
+  committee_uid: string;
+  /** Name of the group, when the meeting carries it */
+  committee_name?: string;
+}
+
+/**
+ * A guest the BFF stripped the group link from before the create, with the position and the reason.
+ * @description Server-side working shape behind `GuestWithoutGroup`; `index` lines it up with the batch results.
+ */
+export interface RegistrantWithoutGroup extends GuestWithoutGroup {
+  /** Position of the guest in the registrants sent upstream */
+  index: number;
+  /** `no_v1_mapping`: the group is on the meeting but has no v1 counterpart. `not_in_meeting`: the UID is not one of the meeting's groups. */
+  reason: 'no_v1_mapping' | 'not_in_meeting';
 }
 
 /**
@@ -2628,6 +2658,8 @@ export interface MeetingRegistrantOperationResult {
   type: 'add' | 'update' | 'delete';
   success: number;
   failed: number;
+  /** Guests added without their group link; only set on an `add` where the server reported some (PCC-1745). */
+  withoutGroup?: GuestWithoutGroup[];
 }
 
 /** Aggregated outcome of the attachment deletions, file uploads, and link creations run on submit. */
