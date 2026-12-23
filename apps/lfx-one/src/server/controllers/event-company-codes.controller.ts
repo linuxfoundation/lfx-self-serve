@@ -6,6 +6,7 @@ import {
   EVENT_COMPANY_CODE_ERROR_MESSAGES,
   EVENT_COMPANY_CODE_MAX_NAME_LENGTH,
   EVENT_COMPANY_CODES_FLAG,
+  EVENT_COMPANY_CODES_OPERATION,
   EVENT_COMPANY_CODE_ERROR_SOURCES,
   EVENT_REGISTER_IDEMPOTENCY_KEY_PATTERN,
   EVENT_WORKSPACE_EVENT_ID_PATTERN,
@@ -42,7 +43,7 @@ export class EventCompanyCodesController {
     res.setHeader('Cache-Control', 'no-store');
     try {
       if (!(await this.flags.isFlagEnabled(req, EVENT_COMPANY_CODES_FLAG, false))) {
-        next(new ResourceNotFoundError('Company codes', undefined, { operation: 'event_company_codes', service: 'event_company_codes' }));
+        next(new ResourceNotFoundError('Company codes', undefined, { operation: EVENT_COMPANY_CODES_OPERATION, service: EVENT_COMPANY_CODES_OPERATION }));
         return;
       }
       next();

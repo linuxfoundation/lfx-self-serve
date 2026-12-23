@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { EVENT_COMPANY_CODE_MAX_NAME_LENGTH, EVENT_SERVICE_REGISTRATION_SERVICE } from '@lfx-one/shared/constants';
+import { EVENT_COMPANY_CODE_MAX_NAME_LENGTH, EVENT_SERVICE_REGISTRATION_SERVICE, EVENT_COMPANY_CODES_OPERATION } from '@lfx-one/shared/constants';
 import type {
   EventCompanyCodeEvent,
   EventCompanyCodeIssued,
@@ -21,8 +21,6 @@ import { HealthMetricsEventsService } from './health-metrics-events.service';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 import { SnowflakeService } from './snowflake.service';
-
-const OPERATION = 'event_company_codes';
 
 /**
  * Company codes through lfx-v2-event-service (#7720). Every call carries the signed-in person's token; who may issue is
@@ -127,7 +125,7 @@ export class EventCompanyCodesService {
   }
 
   private notFound(req: Request, eventId: string, reason: string): ResourceNotFoundError {
-    logger.debug(req, OPERATION, 'No company codes for this event', { event_id: eventId, reason });
-    return new ResourceNotFoundError('Company codes', eventId, { operation: OPERATION, service: 'event_company_codes' });
+    logger.debug(req, EVENT_COMPANY_CODES_OPERATION, 'No company codes for this event', { event_id: eventId, reason });
+    return new ResourceNotFoundError('Company codes', eventId, { operation: EVENT_COMPANY_CODES_OPERATION, service: EVENT_COMPANY_CODES_OPERATION });
   }
 }

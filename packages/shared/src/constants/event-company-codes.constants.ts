@@ -29,6 +29,9 @@ export const EVENT_COMPANY_CODE_ERROR_MESSAGES: Record<number, string> = {
 /** `MicroserviceError.service` values that mean the event service answered; anything else is not mapped to company code copy. */
 export const EVENT_COMPANY_CODE_ERROR_SOURCES: readonly string[] = ['api_client_service', EVENT_SERVICE_REGISTRATION_SERVICE];
 
+/** Log operation and error `service` name for company codes. */
+export const EVENT_COMPANY_CODES_OPERATION = 'event_company_codes';
+
 export const EVENT_COMPANY_CODE_DEFAULT_ERROR_MESSAGE = "We couldn't reach the registration system. Try again shortly.";
 
 export const EVENT_COMPANY_CODE_METHOD_OPTIONS: { label: string; value: EventCompanyCodeMethod }[] = [
