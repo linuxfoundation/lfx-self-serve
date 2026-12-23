@@ -2651,6 +2651,25 @@ describe('MeetingComposerFormService — single-occurrence edit', () => {
     expect(service.submitting()).toBe(false);
   });
 
+  it('shows the reason a 4xx occurrence failure gives, and the generic line when it gives none', () => {
+    const service = openOccurrence(SECOND.occurrence_id);
+    service.setDuration(45);
+    updateOccurrence.mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 400, error: { error: 'That time is outside the series.', code: 'BAD_REQUEST' } }))
+    );
+
+    service.submit().subscribe();
+
+    expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: 'That time is outside the series.' }));
+
+    messageAdd.mockClear();
+    updateOccurrence.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 502 })));
+
+    service.submit().subscribe();
+
+    expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: 'Failed to update occurrence. Please try again.' }));
+  });
+
   it('refuses to clear an agenda the occurrence already has', () => {
     const service = openOccurrence(SECOND.occurrence_id);
 
@@ -3524,6 +3543,44 @@ describe('MeetingComposerFormService — save conflict', () => {
     service.submit().subscribe();
 
     expect(service.saveConflict()).toBe(false);
+    expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: 'Failed to update meeting. Please try again.' }));
+  });
+
+  // PCC-1700: a refused save (a 4xx) names its reason in the body, and the organizer can act on it, so
+  // the toast shows that reason instead of "try again" -- retrying the same change just fails again.
+  it('shows the reason a 4xx edit failure gives instead of the generic line', () => {
+    service.initialize({ mode: 'edit', projectUid: 'project-1' });
+    service.meetingId.set('meeting-1');
+    service.form().patchValue({ title: 'Composer meeting', meeting_type: 'Technical' });
+    const reason = 'The time zone cannot be changed because it would discard later changed occurrences.';
+    updateMeeting.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 400, error: { error: reason, code: 'BAD_REQUEST' } })));
+
+    service.submit().subscribe();
+
+    expect(service.saveConflict()).toBe(false);
+    expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', summary: 'Error', detail: reason }));
+    expect(service.submitting()).toBe(false);
+  });
+
+  it('keeps the generic line for a 4xx edit failure with no usable reason', () => {
+    service.initialize({ mode: 'edit', projectUid: 'project-1' });
+    service.meetingId.set('meeting-1');
+    service.form().patchValue({ title: 'Composer meeting', meeting_type: 'Technical' });
+    updateMeeting.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 400 })));
+
+    service.submit().subscribe();
+
+    expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: 'Failed to update meeting. Please try again.' }));
+  });
+
+  it('keeps the generic line for a 5xx edit failure even when the body has a message', () => {
+    service.initialize({ mode: 'edit', projectUid: 'project-1' });
+    service.meetingId.set('meeting-1');
+    service.form().patchValue({ title: 'Composer meeting', meeting_type: 'Technical' });
+    updateMeeting.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500, error: { error: 'upstream exploded', code: 'INTERNAL_ERROR' } })));
+
+    service.submit().subscribe();
+
     expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: 'Failed to update meeting. Please try again.' }));
   });
 
