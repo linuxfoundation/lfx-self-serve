@@ -159,6 +159,17 @@ describe('OrgAffiliationService.getRoleGrantAffiliation', () => {
     });
   });
 
+  it('answers member without waiting for a sibling read that never settles', async () => {
+    const { svc, organizations } = service({ experiences: [...experience('org-first'), ...experience('org-second')] });
+    organizations.getOrgLensAccountContextByCdevOrgId.mockImplementation((id: string) =>
+      id === 'org-first' ? new Promise(() => undefined) : Promise.resolve({ isMember: true })
+    );
+
+    await expect(svc.getRoleGrantAffiliation(req(), grants())).resolves.toEqual({
+      affiliation: { hasEmployer: true, employerIsMember: true, lookup: 'ok' },
+    });
+  });
+
   it('does not report a non-member while another current employer is unchecked', async () => {
     const { svc } = service({ experiences: [...experience(CDEV_ORG), ...experience(undefined)], account: { isMember: false } });
 

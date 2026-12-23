@@ -24,13 +24,14 @@ import { withEmployerAffiliationCache } from './valkey.service';
  * the two must stay in step, or a match silently fails and a member company reads as a non-member.
  */
 function employerMatchKey(name: string): string {
+  // Marks are included so a decomposed accent ("O" + U+0308) is caught like the composed letter.
   // A letter or digit outside ASCII is not transliterated, it is dropped, so what survives is a
   // fragment of the name standing in for the whole of it: a CJK word followed by "Cloud" reduces to
   // CLOUD, and "Ödena" to DENA. Either can land on an unrelated account and answer a confident `non-member` about a
   // company nobody checked. There is no key that honestly represents such a name here, so it gets
   // none: an empty key is never queried and leaves the employer unchecked, which answers
   // `unresolved`. Reduced recall in the one direction that renders no claim.
-  if (/(?![A-Za-z0-9])[\p{L}\p{N}]/u.test(name)) {
+  if (/(?![A-Za-z0-9])[\p{L}\p{N}\p{M}]/u.test(name)) {
     return '';
   }
   const words = name
@@ -53,8 +54,8 @@ function employerMatchKey(name: string): string {
 /**
  * The SQL twin of {@link employerMatchKey}, applied to an account-name column.
  *
- * It has no counterpart to that function's non-ASCII guard: an account name is not reduced here to
- * decide whether to ask, only to label rows the question already selected, and dropping such accounts
+ * It has no counterpart to that function's non-ASCII guard: each row carries the key this computed,
+ * and rows are grouped by it rather than re-reduced in TypeScript. Dropping such accounts
  * from the candidate set would turn a true match on a name like "Acme Inc™" into a `non-member`
  * verdict. The residual — a non-ASCII account name whose fragment collides with an ASCII caller key —
  * is one more case of the conflation #4381 tracks, and the size-1 rule below catches it whenever both
@@ -178,7 +179,9 @@ export class OrgLensEmployerAffiliationService {
     // answer — an unknown wearing a falsy value, not a membership nobody holds.
     const verdictlessKeys = new Set<string>();
     for (const row of rows) {
-      const key = employerMatchKey(row.ACCOUNT_NAME);
+      // The key SQL selected the row on. Re-reducing the name here would apply the profile-side
+      // non-ASCII guard and file a colliding account under '', hiding the ambiguity.
+      const key = row.MATCH_KEY;
       const accounts = accountsByKey.get(key) ?? new Set<string>();
       accounts.add(row.ACCOUNT_ID);
       accountsByKey.set(key, accounts);
@@ -195,7 +198,7 @@ export class OrgLensEmployerAffiliationService {
     // — "ask an admin, likely your OSPO" — about a company that may not be theirs and may have no lens
     // for anyone to administer. #4225's id route answers the same question without name ambiguity and
     // is read first, so withholding here defers to it rather than stranding a real member employee.
-    const member = rows.find((row) => row.IS_MEMBER === true && accountsByKey.get(employerMatchKey(row.ACCOUNT_NAME))?.size === 1) ?? null;
+    const member = rows.find((row) => row.IS_MEMBER === true && accountsByKey.get(row.MATCH_KEY)?.size === 1) ?? null;
     // "Non-member" may only be stated once every current employer has actually been checked, against
     // exactly one account the model has a verdict for. A name with no queryable key, or one past the
     // `IN` cap, was never asked about; a queried name that matched nothing means the match failed
@@ -219,7 +222,7 @@ export class OrgLensEmployerAffiliationService {
     // their own sentence, and a field that means the profile name on one answer and the Salesforce
     // name on another is a contract the next consumer cannot rely on. The member row is mapped back
     // through the key it was found by.
-    const memberKey = member ? employerMatchKey(member.ACCOUNT_NAME) : null;
+    const memberKey = member?.MATCH_KEY;
     const employerName = (memberKey && employerNames.find((name) => employerMatchKey(name) === memberKey)) || employerNames[0];
 
     logger.debug(req, 'get_employer_affiliation', 'Resolved employer membership', {
@@ -298,7 +301,8 @@ export class OrgLensEmployerAffiliationService {
       SELECT DISTINCT
         c.ACCOUNT_ID AS ACCOUNT_ID,
         c.ACCOUNT_NAME AS ACCOUNT_NAME,
-        c.IS_MEMBER AS IS_MEMBER
+        c.IS_MEMBER AS IS_MEMBER,
+        ${matchKeyExpression('c.ACCOUNT_NAME')} AS MATCH_KEY
       FROM ${schema}.ORG_LENS_ACCOUNT_CONTEXT c
       WHERE ${matchKeyExpression('c.ACCOUNT_NAME')} IN (${placeholders})
       ORDER BY IS_MEMBER DESC NULLS LAST

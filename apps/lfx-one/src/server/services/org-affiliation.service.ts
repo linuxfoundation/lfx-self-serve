@@ -113,12 +113,23 @@ export class OrgAffiliationService {
     const ids = [...new Set(current.map((entry) => entry.organizationId ?? '').filter(Boolean))];
     const checkedIds = ids.slice(0, MAX_CURRENT_EMPLOYERS);
     const everyEmployerHasId = current.every((entry) => !!entry.organizationId) && ids.length === checkedIds.length;
-    const memberships = await Promise.all(checkedIds.map((id) => this.lookupMembership(req, id)));
+    const lookups = checkedIds.map((id) => this.lookupMembership(req, id));
 
-    // A member employer settles it, whatever happened to the others.
-    if (memberships.includes(true)) {
+    // A member employer settles it the moment it is known. Waiting for the rest would let one slow
+    // read run out the lookup deadline and take the established membership with it. Only "not a
+    // member" and "unknown" need every answer.
+    const anyMember = await Promise.any(
+      lookups.map(async (lookup) => {
+        if ((await lookup) !== true) {
+          throw new Error('not a member');
+        }
+        return true;
+      })
+    ).catch(() => false);
+    if (anyMember) {
       return { hasEmployer: true, employerIsMember: true, lookup: 'ok' };
     }
+    const memberships = await Promise.all(lookups);
     if (everyEmployerHasId && memberships.every((isMember) => isMember === false)) {
       return { hasEmployer: true, employerIsMember: false, lookup: 'ok' };
     }

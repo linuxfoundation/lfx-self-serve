@@ -10,6 +10,8 @@
 export interface OrgLensEmployerMembershipWarehouseRow {
   ACCOUNT_ID: string;
   ACCOUNT_NAME: string;
+  /** The account name reduced by the SQL match-key expression — what the row was selected on. */
+  MATCH_KEY: string;
   /**
    * dbt's modeled membership verdict for the account; `null` when the model has no verdict.
    *

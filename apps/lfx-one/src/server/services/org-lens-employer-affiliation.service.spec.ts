@@ -53,7 +53,18 @@ function experience(organization: string, endDate?: string): WorkExperienceEntry
 }
 
 function rows(...values: { ACCOUNT_ID: string; ACCOUNT_NAME: string; IS_MEMBER: boolean | null }[]): { rows: typeof values } {
-  return { rows: values };
+  // MATCH_KEY as the SQL computes it: non-ASCII letters are dropped, not guarded.
+  return {
+    rows: values.map((row) => ({
+      ...row,
+      MATCH_KEY: row.ACCOUNT_NAME.toUpperCase()
+        .replace(/[.,'/]+/g, '')
+        .replace(/[^A-Z0-9 ]+/g, ' ')
+        .trim()
+        .replace(/ +(LTD|LLC|INC|GMBH|CORP)$/, '')
+        .replace(/ +/g, ''),
+    })),
+  };
 }
 
 describe('OrgLensEmployerAffiliationService', () => {
@@ -407,11 +418,20 @@ describe('OrgLensEmployerAffiliationService', () => {
   });
 
   // Dropping the non-ASCII letters would leave a fragment (DENA, CLOUD) that can match another company.
-  it.each(['Ödena', '架空 Cloud'])('never queries a fragment of the mixed-script name %s', async (name) => {
+  it.each(['Ödena', 'Ödena'.normalize('NFD'), '架空 Cloud'])('never queries a fragment of the mixed-script name %s', async (name) => {
     getWorkExperiencesForKnownUser.mockResolvedValue([experience(name)]);
 
     await expect(service.getEmployerAffiliation(REQ, 'lfid')).resolves.toEqual({ employerName: name, membership: 'unresolved' });
     expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('counts a non-ASCII account that collides with the key, answering unresolved', async () => {
+    getWorkExperiencesForKnownUser.mockResolvedValue([experience('Dena')]);
+    execute.mockResolvedValue(
+      rows({ ACCOUNT_ID: 'acc-1', ACCOUNT_NAME: 'Dena Ltd', IS_MEMBER: false }, { ACCOUNT_ID: 'acc-2', ACCOUNT_NAME: 'Ödena Ltd', IS_MEMBER: false })
+    );
+
+    await expect(service.getEmployerAffiliation(REQ, 'lfid')).resolves.toMatchObject({ membership: 'unresolved' });
   });
 
   it('still asks about the resolvable employers alongside a non-Latin one', async () => {
