@@ -4,7 +4,7 @@ description: What each card on the Company lens Dashboard (the Company Overview)
 audience: [all]
 product_area: Company
 tags: [company, org, org-lens, dashboard, overview, involvement, foundations, projects, governance, meetings, roll-up, company-family]
-last_updated: 2026-12-18
+last_updated: 2026-12-23
 intercom_collection: Company
 ---
 
@@ -81,15 +81,16 @@ The foundations table lists one row per foundation the selected company is invol
 
 ### How do I see the projects inside a foundation?
 
-Select the arrow at the start of a foundation's row to expand it. The expanded row lists **Projects Involved (N)**, with one line per project:
+Select the arrow at the start of a foundation's row to expand it. The expanded row shows a table with one line per project:
 
-| Column                       | What it shows                                                                                                                                                                                                                                                                              |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Project**                  | The project's name, with a colored dot for the company's influence: dark green for **Leading**, blue for **Contributing**, amber for **Participating** and gray for **Silent**                                                                                                             |
-| **LF maintainer roles**      | Maintainer roles the company's people hold on the project over the past 2 years, with people marked as team members left out. Only LF projects are counted. A dash (**—**) means the project is not an LF project, or its maintainer roles cannot be read right now; it does not mean zero |
-| **Contributors**             | The company's people who contributed to the project                                                                                                                                                                                                                                        |
-| **Collaborators**            | The company's people who collaborated on the project                                                                                                                                                                                                                                       |
-| **Commits (last 12 months)** | Commits the company's people authored in the last 12 months, on any branch, including pull-request commits not yet merged. Each commit is counted once, and bots are left out                                                                                                              |
+| Column                       | What it shows                                                                                                                                                                                                                                 |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Projects involved (N)**    | The project's name. **N** is the number of projects listed                                                                                                                                                                                    |
+| **Technical influence**      | The company's influence on the project through code activity, such as commits and pull requests: **Leading**, **Contributing**, **Participating** or **Silent**                                                                               |
+| **Maintainers**              | Maintainer roles the company's people hold on the project over the past 2 years. Only LF projects are counted. A dash (**—**) means the project is not an LF project, or its maintainer roles cannot be read right now; it does not mean zero |
+| **Contributors**             | The company's people with at least one code contribution (commit, pull request, review or comment) on the project in the past 12 months                                                                                                       |
+| **Collaborators**            | The company's people with collaboration activity on the project in the past 12 months, such as issues, discussions, documentation, chat or mailing-list messages. A person can be counted as both a contributor and a collaborator            |
+| **Commits (last 12 months)** | Commits the company's people authored in the last 12 months, on any branch, including pull-request commits not yet merged. Each commit is counted once, and bots are left out                                                                 |
 
 If the company has no active projects in that foundation, the expanded row says **No projects from this foundation are currently active for your org.**
 
