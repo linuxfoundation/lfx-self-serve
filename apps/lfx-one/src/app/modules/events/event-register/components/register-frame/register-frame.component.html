@@ -1,0 +1,73 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Exact [Npx] design values throughout, copied from account-layout: rem undershoots at the 14px root. -->
+<div class="min-h-full bg-white">
+  <div
+    class="mx-auto flex w-full max-w-[1200px] flex-col gap-[20px] px-[40px] pb-[56px] pt-[28px] max-[860px]:overflow-x-clip max-[860px]:px-[20px] max-[640px]:pt-[20px]">
+    <!-- Sticky page header; its negative margins cancel the padding above so it spans the column. -->
+    <div
+      #header
+      class="sticky z-10 -mx-[40px] -mt-[28px] flex flex-col gap-[4px] bg-white px-[40px] pb-[18px] pt-[28px] max-[860px]:-mx-[20px] max-[860px]:px-[20px] max-[860px]:pb-[20px] max-[640px]:-mt-[20px] max-[640px]:pt-[20px]"
+      [style.top.px]="headerTopPx()"
+      data-testid="event-register-header">
+      <div class="flex flex-row items-start justify-between gap-[16px]">
+        <div class="flex min-w-0 flex-col gap-[4px]">
+          <h1 class="m-0 font-display text-[24px] font-light leading-[1.2] text-gray-900">Register</h1>
+          <p class="m-0 text-[12px] leading-[16px] text-gray-500">Complete your details to register for this event.</p>
+        </div>
+        <lfx-ui-button class="shrink-0" variant="secondary" link="/events" data-testid="event-register-exit">Cancel</lfx-ui-button>
+      </div>
+      <!-- At 860px and below the nav is hidden, so the header says where the form is. -->
+      <p class="m-0 mt-[8px] hidden text-[13px] font-medium leading-[18px] text-gray-700 max-[860px]:block" data-testid="event-register-step-count">
+        Step {{ current() + 1 }} of {{ steps().length }} · {{ steps()[current()].label }}
+      </p>
+      <span
+        class="pointer-events-none absolute bottom-0 left-[40px] right-[40px] h-px bg-gray-200 max-[860px]:left-[20px] max-[860px]:right-[20px]"
+        aria-hidden="true"></span>
+      <span
+        class="pointer-events-none absolute inset-x-0 top-full h-[32px] bg-gradient-to-b from-white via-white/85 via-35% to-white/0 transition-opacity duration-200 motion-reduce:transition-none"
+        [class.opacity-0]="!scrolled()"
+        aria-hidden="true"></span>
+    </div>
+
+    <div class="flex flex-row items-start gap-[24px] max-[860px]:mt-[12px] max-[860px]:flex-col max-[860px]:items-stretch">
+      <nav
+        class="min-w-0 flex-[0_0_240px] self-stretch pr-[20px] shadow-[inset_-1px_0_0] shadow-gray-200 max-[860px]:hidden"
+        aria-label="Registration steps"
+        data-testid="event-register-nav">
+        <div class="sticky flex flex-col gap-[2px]" [style.top.px]="navTopPx()">
+          <span class="px-[10px] pb-[4px] pt-[12px] text-[11px] font-semibold uppercase leading-[16px] tracking-[.08em] text-gray-600">Registration</span>
+          @for (step of steps(); track step.id; let index = $index) {
+            <button
+              type="button"
+              class="flex h-[32px] w-full flex-row items-center gap-[9px] rounded-[6px] border-0 bg-transparent px-[10px] text-left text-[13px] leading-[18px] text-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              [class.!bg-gray-100]="index === current()"
+              [class.font-medium]="index === current()"
+              [class.!text-gray-900]="index === current()"
+              [class.hover:bg-gray-50]="index < current()"
+              [class.cursor-default]="index >= current()"
+              [class.!text-gray-400]="index > current()"
+              [disabled]="index > current() || (locked() && index !== current())"
+              [attr.aria-current]="index === current() ? 'step' : null"
+              (click)="index < current() && stepSelected.emit(index)"
+              [attr.data-testid]="'event-register-nav-' + step.id">
+              @if (index < current()) {
+                <i class="fa-light fa-check w-[16px] text-center text-[13px] text-gray-500" aria-hidden="true"></i>
+                <span class="sr-only">Completed:</span>
+              } @else {
+                <i class="w-[16px] text-center text-[13px] text-gray-500 {{ step.icon }}" aria-hidden="true"></i>
+              }
+              <span class="min-w-0 truncate">{{ step.label }}</span>
+            </button>
+          }
+        </div>
+      </nav>
+
+      <!-- The 20px on top is where Account & Settings pages start: their router outlet takes one gap above the page. -->
+      <div class="flex min-w-0 flex-1 flex-col gap-[20px] pt-[20px] max-[860px]:w-full" data-testid="event-register-content">
+        <ng-content />
+      </div>
+    </div>
+  </div>
+</div>

@@ -4,21 +4,19 @@
 <div class="flex flex-col gap-3" data-testid="event-register-discount">
   @if (discount.open()) {
     <form class="flex flex-col gap-1" (submit)="$event.preventDefault(); applyRequested.emit()" novalidate>
-      <label class="text-sm text-gray-700" for="event-register-discount-code">Discount code</label>
-      <div class="flex gap-2">
-        <div class="min-w-0 flex-1">
-          <lfx-input-text
-            [form]="discount.form"
-            control="code"
-            inputId="event-register-discount-code"
+      <div class="flex items-end gap-[8px]">
+        <div class="min-w-0 flex-1 [&_label.label-13]:font-medium [&_label.label-13]:text-ui-neutral-900">
+          <lfx-ui-input
+            label="Discount code"
             autocomplete="off"
+            [formControl]="discount.form.controls.code"
             [maxlength]="maxLength"
             [readonly]="submitting()"
-            dataTest="event-register-discount-input" />
+            data-testid="event-register-discount-input" />
         </div>
         <button
           type="submit"
-          class="shrink-0 rounded border border-gray-300 px-4 py-2 text-sm font-medium text-gray-900 disabled:opacity-50"
+          class="h-[40px] shrink-0 rounded-ui-sm border border-gray-300 bg-white px-[16px] text-sm font-medium text-gray-900 disabled:opacity-50"
           [disabled]="submitting() || discount.cooldown()"
           data-testid="event-register-discount-apply">
           Apply
@@ -54,18 +52,6 @@
           </button>
           <span class="sr-only" role="status">{{ copiedCode() === state.code ? 'Code copied' : '' }}</span>
         </div>
-        @if (state.url; as url) {
-          <a
-            [href]="url"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="inline-flex w-fit rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white"
-            data-testid="event-register-discount-continue"
-            >Finish on Cvent</a
-          >
-        } @else {
-          <p class="text-sm text-red-700" role="alert">The payment page is not available right now. Please try again later.</p>
-        }
       </div>
     }
     @case ('message') {
