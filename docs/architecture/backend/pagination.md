@@ -295,6 +295,16 @@ It is left out after an incomplete response scan, because an unread page may hol
 when no submitted row has a time, and in Admin Mode, which never exposes submission times.
 Pseudo-anonymous votes still return it, because it is the viewer's own data.
 
+A vote also carries `response_can_change: true` (#7280) when the viewer's submitted ballot is
+confirmed as still changeable: a current row of theirs has its own id and a `vote_status` of exactly
+`responded`, and the live vote has `allow_vote_change: true`, an active status and an `end_time`
+still ahead. It is absent, never `false`, when the ballot is locked or any of that is unknown, after
+an incomplete response scan and in Admin Mode; an upstream value is never forwarded. It comes from
+the response rows and vote details this endpoint already reads, so it adds no upstream request. It
+does not check live committee membership: until a committee removal reaches the index, the list can
+still offer the change. The ballot drawer therefore stays the final check, reading the viewer's own
+ballot and ITX's `can_change_vote` before it unlocks anything.
+
 The Me-lens status tabs show unavailable counts unless `complete` is explicitly true; a
 partial feed with no usable rows is not a confirmed zero. Filtering or switching status tabs
 does not change completeness. Refresh fetches a new feed and restores counts on complete success.

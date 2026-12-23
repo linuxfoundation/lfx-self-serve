@@ -149,6 +149,24 @@ export function canChangeSubmittedBallot({ canChangeVote, allowVoteChange, statu
   return allowVoteChange !== false && submitted && !voterRemoved && normalizePollStatus(status) === PollStatus.ACTIVE;
 }
 
+/**
+ * True when the vote itself still accepts changes to a submitted ballot (#7280): changes explicitly allowed, active, and before its deadline.
+ * @description Stricter than {@link isVoteChangeAllowed}: a missing setting or an unparseable deadline is unknown, so it never counts as open.
+ */
+export function isVoteOpenForBallotChange(vote: Pick<Vote, 'allow_vote_change' | 'status' | 'end_time'>, nowMs: number): boolean {
+  if (vote.allow_vote_change !== true || normalizePollStatus(vote.status) !== PollStatus.ACTIVE) return false;
+  const endMs = Date.parse(vote.end_time);
+  return Number.isFinite(endMs) && endMs > nowMs;
+}
+
+/**
+ * True when a My Votes row may offer Change vote (#7280): the server confirmed the viewer's ballot (`response_can_change`) and the vote is
+ * still open for changes at `nowMs`. The ballot drawer rechecks ITX's `can_change_vote` before unlocking anything.
+ */
+export function isVoteBallotChangeable(vote: Vote, nowMs: number): boolean {
+  return isVoteBallotReviewable(vote) && vote.response_can_change === true && isVoteOpenForBallotChange(vote, nowMs);
+}
+
 /** Matches the personal summary's status/response semantics at a shared time snapshot. */
 export function matchesMyVotesQuickFilter(vote: Vote, filter: MyVotesQuickFilter, nowMs: number): boolean {
   if (filter === 'closing-soon') return isVoteClosingSoon(vote, nowMs);
