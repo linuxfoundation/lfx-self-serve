@@ -49,6 +49,26 @@ export const VALKEY_CACHE = {
   ORG_ACCESS_LIST_NAMESPACE: 'org-access-list:v1',
 
   /**
+   * Domain + schema-version segment for the employer name-key -> account lookup behind the
+   * `affiliated-non-member` empty state (#4314). Deliberately NOT principal-bound: the entry answers
+   * "which accounts does this set of name keys resolve to", which depends on the keys alone and
+   * carries no caller identity — the key is a hash of the key set, and the value is account id, name
+   * and dbt's `IS_MEMBER`. The caller's own employer spelling never enters either. One entry is
+   * therefore shared by every employee of the same company, which is the point: the query cannot
+   * prune (the match key is computed over the column) so it scans, and the alternative is that scan
+   * on every grant-less page load.
+   */
+  ORG_EMPLOYER_AFFILIATION_NAMESPACE: 'org-employer-affiliation:v1',
+
+  /**
+   * TTL for the employer name-key lookup. Short for a company-grain fact, because the claim it feeds
+   * is a definitive "not a member" shown to that company's own employee: five minutes bounds how long
+   * a company that has just joined keeps being described as a non-member, while still collapsing the
+   * repeat loads this exists for.
+   */
+  ORG_EMPLOYER_AFFILIATION_TTL_SECONDS: 300,
+
+  /**
    * Domain + schema-version segment for the per-user org People directory cache. Each entry is keyed by
    * one scope — `roster` (the unranged ORG_PEOPLE_ALL roster the reassign pickers read) or
    * `{range}:{projectScope}` — placed before the principal, so the redacted key and the cache family stay

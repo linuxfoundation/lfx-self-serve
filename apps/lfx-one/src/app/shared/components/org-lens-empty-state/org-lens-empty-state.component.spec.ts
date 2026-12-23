@@ -212,6 +212,39 @@ describe('OrgLensEmptyStateComponent', () => {
     }
   });
 
+  // #4314 — the caller's own employer, which is not an addressed organization and so is named.
+  it("interpolates the caller's employer into the non-member state and offers only the affiliation CTA", () => {
+    const fixture = render('affiliated-non-member', { employerName: 'Delta Harbour' });
+
+    expect(byTestId(fixture, 'title')?.textContent?.trim()).toBe('We could not find a Linux Foundation membership for your employer');
+    expect(byTestId(fixture, 'description')?.textContent).toContain('You are affiliated with Delta Harbour');
+    expect(byTestId(fixture, 'primary')?.textContent).toContain('Update employer affiliation');
+    expect(byTestId(fixture, 'contact-support')).toBeNull();
+  });
+
+  it('falls back to a generic noun when the employer name is missing, rather than leaving the token visible', () => {
+    const text = (render('affiliated-non-member', {}).nativeElement as HTMLElement).textContent ?? '';
+
+    expect(text).toContain('You are affiliated with your employer');
+    expect(text).not.toContain('{employerName}');
+  });
+
+  // `String.replace` reads `$&`, `` $` ``, `$'` and `$1` out of a replacement *string*, and these
+  // values come from outside the component. A callback inserts them verbatim.
+  it('inserts a value containing a dollar sequence literally', () => {
+    const fixture = render('affiliated-non-member', { employerName: "Acme $& $' $1 Partners" });
+
+    expect(byTestId(fixture, 'description')?.textContent).toContain("You are affiliated with Acme $& $' $1 Partners");
+  });
+
+  // One pass over the template: a token inside an inserted value is part of the value, not a token.
+  it('does not reinterpret a brace token inside the employer name', () => {
+    const fixture = render('affiliated-non-member', { employerName: 'Example {noun} Labs' });
+
+    expect(byTestId(fixture, 'description')?.textContent).toContain('You are affiliated with Example {noun} Labs');
+    expect(byTestId(fixture, 'description')?.textContent).not.toContain('Example records Labs');
+  });
+
   it('interpolates the company name, noun and period for a held section', () => {
     const fixture = render('section-empty', { orgName: 'Acme Corp', noun: 'meetings', period: 'the last 30 days' });
 
@@ -235,22 +268,33 @@ describe('OrgLensEmptyStateComponent', () => {
   // FR-002: the reason opens with what Company Lens is on the states a first-time visitor
   // can reach — and nowhere else.
   // The states a caller can reach before ever seeing Company Lens open with what it is (FR-002); #2961 adds
-  // the contractor who has no grant, #4225 the employee of a member org who was never granted access.
-  // That one says it in the product's own words ("the Company section of LFX Self-Serve"), so it
-  // is asserted on its own sentence rather than the two older phrasings.
-  it('opens the reason with the product sentence only on the first-visit states', () => {
-    const firstVisit: OrgLensEmptyStateName[] = ['no-organization', 'no-access', 'contractor-no-grant', 'affiliated-no-grant'];
+  // the contractor who has no grant, #4225 the employee of a member org who was never granted access,
+  // #4314 the employee of a company with no membership. The last two say it in the product's own words
+  // ("the Company section of LFX Self-Serve"), so there are two approved openings, and a state that is not
+  // first-visit must carry neither. The list of other states is derived, never counted: a count turns every
+  // new state added elsewhere into a failure here.
+  it('opens the reason with a first-visit sentence only on the first-visit states', () => {
+    const firstVisit: OrgLensEmptyStateName[] = ['no-organization', 'no-access', 'contractor-no-grant', 'affiliated-no-grant', 'affiliated-non-member'];
+    const openings = ['Company Lens shows', 'The "Company" section of LFX Self-Serve shows'];
+
     expect(byTestId(render('no-organization'), 'description')?.textContent).toContain('Company Lens shows how a company shows up in open source');
     expect(byTestId(render('no-access'), 'description')?.textContent).toContain("Company Lens shows a company's open source footprint");
     expect(byTestId(render('contractor-no-grant'), 'description')?.textContent).toContain("Company Lens shows a company's open source footprint");
     expect(byTestId(render('affiliated-no-grant'), 'description')?.textContent).toContain(
       'The "Company" section of LFX Self-Serve shows how your company is involved with LF projects'
     );
+    expect(byTestId(render('affiliated-non-member', { employerName: 'Acme Corp' }), 'description')?.textContent).toContain(
+      'The "Company" section of LFX Self-Serve shows how a company is involved with LF projects'
+    );
+
     const others = (Object.keys(ORG_LENS_EMPTY_STATE_COPY) as OrgLensEmptyStateName[]).filter((name) => !firstVisit.includes(name));
-    expect(others).toHaveLength(14);
+    expect(others.length).toBeGreaterThan(0);
     for (const name of others) {
       const fixture = render(name, { orgList: ORG_LIST, filterActive: true });
-      expect(byTestId(fixture, 'description')?.textContent, name).not.toContain('Company Lens shows');
+      const description = byTestId(fixture, 'description')?.textContent ?? '';
+      for (const opening of openings) {
+        expect(description, `${name} / ${opening}`).not.toContain(opening);
+      }
       fixture.destroy();
     }
   });
