@@ -25,6 +25,7 @@ import type {
   SurveyStatusInput,
 } from '../interfaces/survey.interface';
 import { escapeHtml } from './html-utils';
+import { getPersonCompanyName } from './invitation.utils';
 
 /**
  * Sentinel value the API uses on `response_status` to signal that responses
@@ -295,7 +296,7 @@ export function renderSurveyEmailForRecipient(survey: Survey, item: SurveyRespon
     ProjectName: item.project?.name || committee?.project_name || context.projectName || '',
     CommitteeName: committee?.committee_name ?? '',
     CommitteeType: survey.committee_category ?? '',
-    OrganizationName: item.organization?.name ?? '',
+    OrganizationName: getPersonCompanyName(item.organization?.name) ?? '',
     MembershipTier: item.membership_tier ?? '',
     SurveyLink: surveyLink,
     CutoffDate: formatSurveyCutoffDate(survey.survey_cutoff_date),
@@ -362,7 +363,7 @@ export function buildSurveyResponsesCsvRows(survey: Survey, rows: readonly Surve
     return [
       `${row.first_name ?? ''} ${row.last_name ?? ''}`.trim() || row.username || '',
       row.email ?? '',
-      row.organization?.name ?? '',
+      getPersonCompanyName(row.organization?.name) ?? '',
       [committee?.project_name, committee?.committee_name].filter(Boolean).join(' | '),
       row.role ?? '',
       row.response_status ?? '',

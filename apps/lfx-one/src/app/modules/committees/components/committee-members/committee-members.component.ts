@@ -5,6 +5,7 @@ import { DatePipe, NgTemplateOutlet, TitleCasePipe } from '@angular/common';
 import { HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Component, computed, DestroyRef, inject, input, linkedSignal, OnInit, output, signal, Signal } from '@angular/core';
 import { CompanyNamePipe } from '@pipes/company-name.pipe';
+import { SafeUrlPipe } from '@pipes/safe-url.pipe';
 import { FullNamePipe } from '@pipes/full-name.pipe';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
@@ -123,6 +124,7 @@ import { waitForMemberCount } from '../../utils/committee-member-poll.util';
     CardTabsBarComponent,
     FilterPillsComponent,
     CompanyNamePipe,
+    SafeUrlPipe,
     FullNamePipe,
     MenuComponent,
     ButtonComponent,
