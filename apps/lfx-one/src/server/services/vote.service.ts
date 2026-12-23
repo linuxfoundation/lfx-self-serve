@@ -1354,8 +1354,8 @@ export class VoteService {
       if (id && submittedAt !== undefined) responseSubmittedAtByVote.set(id, submittedAt);
     }
 
-    // Votes with a ballot ITX would let the viewer change (#7280): an exactly `responded` current row with its own id, as getMyVoteBallot
-    // requires. A row that only counts as submitted through its timestamp or `ended` status is not confirmed.
+    // Votes whose ballot the list can confirm as changeable (#7280): an exactly `responded` current row with its own id. Stricter than
+    // getMyVoteBallot, which also accepts a row that counts as submitted through its timestamp or `ended` status; those stay unconfirmed.
     const respondedBallotVotes = new Set<string>();
     for (const r of eligibleResponses) {
       const id = getParentVoteId(r);
