@@ -59,7 +59,7 @@ The panel lists only the groups you can manage, including access you have throug
 
 Guests added through a group show a **via {group name}** label in the list, so you can tell them apart from people you added directly.
 
-If a group can't be linked to the meeting when you save, its guests are still invited, but as direct guests. A **Guests not linked to their group** warning names the guests and the group. They receive the invitation but won't show under the group.
+If a group can't be linked to the meeting when you save, its guests are still invited, but as direct guests. A **Guests not linked to their group** warning names the guests and the group. They receive the invitation but won't show under the group, and saving the meeting again doesn't link them. If you need them under the group, contact support.
 
 Wait for every selected group's members to load before saving invitation changes. If a group's members fail to load, the groups panel explains that they have not been added as guests and offers **Try again**. Saving stays disabled until loading succeeds; changing the group selection or voting-status filter waits for successful reconciliation too. An unchanged saved selection does not require opening **Invite guests** just to save an unrelated meeting edit.
 
