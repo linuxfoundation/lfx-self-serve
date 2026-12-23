@@ -6,6 +6,8 @@ import {
   PROJECT_CLA_ERROR_CODES,
   PROJECT_CLA_ERROR_MESSAGES,
   PROJECT_GERRIT_INSTANCE_COPY,
+  PROJECT_CCLA_CONTRIBUTORS_CSV_HEADER,
+  PROJECT_CCLA_CONTRIBUTORS_CSV_MAX_PAGES,
   PROJECT_CCLA_CONTRIBUTORS_MAX,
   PROJECT_CCLA_SIGNATURES_PAGE_SIZE,
   PROJECT_GITLAB_GROUP_COPY,
@@ -46,6 +48,7 @@ import {
   isHttpsUrl,
   isSameClaGroup,
   isSameGitlabGroupPath,
+  rowsToCsv,
   toGitlabInstallUrl,
 } from '@lfx-one/shared/utils';
 import type { Request } from 'express';
@@ -419,6 +422,25 @@ export function toProjectCclaContributor(row: EasyClaCorporateContributor): Proj
     email: trimmedText(row.email),
     signedOn: trimmedText(row.userDocusignDateSigned) || trimmedText(row.timestamp),
   };
+}
+
+function isApprovedCclaContributor(row: EasyClaCorporateContributor): boolean {
+  return row.signatureSigned === true && row.signatureApproved !== false;
+}
+
+function incompleteContributorsCsv(operation: string, reason: string): MicroserviceError {
+  return new MicroserviceError(`Failed to export project CCLA contributors: ${reason}`, 502, PROJECT_CLA_ERROR_CODES.unavailable, {
+    operation,
+    service: SERVICE,
+    clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+  });
+}
+
+function approvedCclaContributors(rows: EasyClaCorporateContributor[]): ProjectCclaContributor[] {
+  return rows
+    .filter(isApprovedCclaContributor)
+    .map(toProjectCclaContributor)
+    .filter((contributor) => contributor.signatureId !== '');
 }
 
 function isWellFormedCorporateContributorList(upstream: unknown): upstream is EasyClaCorporateContributorList {
@@ -995,35 +1017,8 @@ export class ProjectClaService {
       throw acsForbidden(operation, 'Failed to fetch project CCLA contributors: ACS does not allow viewing project signatures');
     }
 
-    const params = new URLSearchParams({ companyID: companyId, pageSize: String(PROJECT_CCLA_CONTRIBUTORS_MAX) });
-    let upstream: unknown;
-    try {
-      upstream = await gatewayFetch<unknown>(req, `${this.claGroupUrl(claGroupId)}/corporate-contributors?${params.toString()}`, {
-        operation,
-        service: SERVICE,
-        errorMessage: 'Failed to fetch project CCLA contributors',
-        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
-        redactResponseBodyFromLogs: true,
-        bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
-        bypassCache: true,
-      });
-    } catch (error: unknown) {
-      throw toProjectClaError(error, operation);
-    }
-
-    if (!isWellFormedCorporateContributorList(upstream)) {
-      throw new MicroserviceError('Failed to fetch project CCLA contributors: malformed response from upstream', 502, PROJECT_CLA_ERROR_CODES.unavailable, {
-        operation,
-        service: SERVICE,
-        clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
-      });
-    }
-
-    const contributors = (upstream.list ?? [])
-      .filter((row) => row.signatureSigned === true && row.signatureApproved === true)
-      .map(toProjectCclaContributor)
-      .filter((contributor) => contributor.signatureId !== '');
-    return { contributors, truncated: !!upstream.nextKey };
+    const upstream = await this.fetchCclaContributorPage(req, operation, claGroupId, companyId);
+    return { contributors: approvedCclaContributors(upstream.list ?? []), truncated: !!upstream.nextKey };
   }
 
   public async getCclaSignedDocument(req: Request, claGroupId: string, signatureId: string): Promise<ProjectClaDownloadLink> {
@@ -1053,12 +1048,34 @@ export class ProjectClaService {
   public async getCclaContributorsCsv(req: Request, claGroupId: string, companyId: string): Promise<Buffer> {
     const operation = 'get_project_ccla_contributors_csv';
     await this.requireLfStaff(req, operation);
-    return this.fetchCsv(
-      req,
-      operation,
-      'Failed to export project CCLA contributors',
-      `${this.signaturesProjectUrl(claGroupId)}/company/${encodeURIComponent(companyId)}/employee/csv`
-    );
+
+    const rows: EasyClaCorporateContributor[] = [];
+    let nextKey: string | undefined;
+    for (let page = 0; ; page++) {
+      if (page === PROJECT_CCLA_CONTRIBUTORS_CSV_MAX_PAGES) {
+        throw incompleteContributorsCsv(operation, 'too many pages from upstream');
+      }
+      const upstream = await this.fetchCclaContributorPage(req, operation, claGroupId, companyId, nextKey);
+      rows.push(...(upstream.list ?? []));
+      if (!upstream.nextKey) break;
+      if (upstream.nextKey === nextKey) {
+        throw incompleteContributorsCsv(operation, 'upstream repeated its next key');
+      }
+      nextKey = upstream.nextKey;
+    }
+
+    const csv = rowsToCsv([
+      PROJECT_CCLA_CONTRIBUTORS_CSV_HEADER,
+      ...approvedCclaContributors(rows).map((contributor) => [
+        contributor.name,
+        contributor.lfUsername,
+        contributor.githubUsername,
+        contributor.gitlabUsername,
+        contributor.email,
+        contributor.signedOn,
+      ]),
+    ]);
+    return Buffer.from(`\ufeff${csv}`, 'utf8');
   }
 
   public async requireLfStaff(req: Request, operation: string): Promise<void> {
@@ -1069,6 +1086,40 @@ export class ProjectClaService {
         clientMessage: PROJECT_ICLA_SIGNATURE_ERRORS.staffOnly,
       });
     }
+  }
+
+  private async fetchCclaContributorPage(
+    req: Request,
+    operation: string,
+    claGroupId: string,
+    companyId: string,
+    nextKey?: string
+  ): Promise<EasyClaCorporateContributorList> {
+    const params = new URLSearchParams({ companyID: companyId, pageSize: String(PROJECT_CCLA_CONTRIBUTORS_MAX) });
+    if (nextKey) params.set('nextKey', nextKey);
+    let upstream: unknown;
+    try {
+      upstream = await gatewayFetch<unknown>(req, `${this.claGroupUrl(claGroupId)}/corporate-contributors?${params.toString()}`, {
+        operation,
+        service: SERVICE,
+        errorMessage: 'Failed to fetch project CCLA contributors',
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+        bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
+        bypassCache: true,
+      });
+    } catch (error: unknown) {
+      throw toProjectClaError(error, operation);
+    }
+
+    if (!isWellFormedCorporateContributorList(upstream)) {
+      throw new MicroserviceError('Failed to fetch project CCLA contributors: malformed response from upstream', 502, PROJECT_CLA_ERROR_CODES.unavailable, {
+        operation,
+        service: SERVICE,
+        clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+      });
+    }
+    return upstream;
   }
 
   private async findOwnedGitlabGroup(req: Request, projectSfid: string, groupId: number, operation: string): Promise<ProjectGitlabGroup> {

@@ -1555,6 +1555,10 @@ export const PROJECT_CCLA_NEXT_KEY_MAX_LENGTH = 2048;
 
 export const PROJECT_CCLA_CONTRIBUTORS_MAX = 1000;
 
+export const PROJECT_CCLA_CONTRIBUTORS_CSV_MAX_PAGES = 100;
+
+export const PROJECT_CCLA_CONTRIBUTORS_CSV_HEADER = ['Name', 'LF Username', 'GitHub Username', 'GitLab Username', 'Email', 'Date Signed'] as const;
+
 export const PROJECT_CCLA_LOADING_PAGE: ProjectCclaFirstPage = { status: 'loading', signatures: [], nextKey: null };
 
 export const PROJECT_CLA_SIGNATURE_TYPE_COPY = {
