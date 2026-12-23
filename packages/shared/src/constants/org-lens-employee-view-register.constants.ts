@@ -686,6 +686,8 @@ export const ORG_LENS_EMPLOYEE_VIEW_ENDPOINTS: readonly OrgLensEmployeeViewEndpo
   { method: 'GET', path: '/:p/lens/edit-check', page: 'navigation', treatment: 'counts' },
   { method: 'GET', path: '/:p/lens/employees', page: 'hidden', treatment: 'blocked' },
   { method: 'GET', path: '/:p/lens/events', page: 'events', treatment: 'counts' },
+  { method: 'GET', path: '/:p/lens/events/company-codes', page: 'events', treatment: 'blocked' },
+  { method: 'GET', path: '/:p/lens/events/company-codes/:p/code', page: 'events', treatment: 'blocked' },
   { method: 'GET', path: '/:p/lens/events/:p/attendees', page: 'events', treatment: 'blocked' },
   { method: 'GET', path: '/:p/lens/events/:p/speakers', page: 'events', treatment: 'blocked' },
   { method: 'GET', path: '/:p/lens/events/foundations', page: 'events', treatment: 'counts' },

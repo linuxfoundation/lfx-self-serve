@@ -5,7 +5,8 @@ import type { EventCompanyCodeMethod } from '../interfaces/event-company-codes.i
 import { EVENT_SERVICE_REGISTRATION_SERVICE } from './event-service-registration.constants';
 
 /**
- * LaunchDarkly flag (boolean, default off) for issuing company codes from the event workspace (#7720). The BFF
+ * LaunchDarkly flag (boolean, default off) for company codes: issuing them from the event workspace (#7720) and the
+ * company admins' view (#7721). The BFF
  * evaluates it by LFID username and every company code route answers 404 without it.
  */
 export const EVENT_COMPANY_CODES_FLAG = 'event-company-codes';
@@ -41,3 +42,9 @@ export const EVENT_COMPANY_CODE_METHOD_OPTIONS: { label: string; value: EventCom
   { label: 'Percent', value: 'percent' },
   { label: 'Amount', value: 'amount' },
 ];
+
+/** Company view copy (#7721). */
+export const ORG_COMPANY_CODES_EMPTY_MESSAGE = 'Your company has no event codes yet.';
+export const ORG_COMPANY_CODES_LIST_ERROR_MESSAGE = "We couldn't load your codes. Try again.";
+export const ORG_COMPANY_CODE_UNAVAILABLE_MESSAGE = "This code isn't available to you.";
+export const ORG_COMPANY_CODE_COPY_FAILED_MESSAGE = "We couldn't copy it. Select the text below and copy it yourself.";

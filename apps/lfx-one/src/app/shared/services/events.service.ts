@@ -25,6 +25,8 @@ import {
   MyEventsResponse,
   MyPassResponse,
   OrgEventAttendeesDrawerResponse,
+  OrgCompanyCodeList,
+  OrgCompanyCodeReveal,
   OrgEventFoundationsResponse,
   OrgEventSpeakersResponse,
   OrgEventsResponse,
@@ -237,6 +239,16 @@ export class EventsService {
   /** Adds a company to organization-service from the Company field and returns it for selection. */
   public createOrganization(payload: OrgCreateRequest): Observable<OrgSearchResult> {
     return this.http.post<OrgSearchResult>('/api/events/create-organization', payload);
+  }
+
+  /** A company's event codes, for its admins (#7721). The list never holds a code. */
+  public getOrgCompanyCodes(orgUid: string): Observable<OrgCompanyCodeList> {
+    return this.http.get<OrgCompanyCodeList>(`/api/orgs/${encodeURIComponent(orgUid)}/lens/events/company-codes`);
+  }
+
+  /** Reveals one code. Keep it out of logs, storage, analytics and the address bar. */
+  public getOrgCompanyCode(orgUid: string, codeUid: string): Observable<OrgCompanyCodeReveal> {
+    return this.http.get<OrgCompanyCodeReveal>(`/api/orgs/${encodeURIComponent(orgUid)}/lens/events/company-codes/${encodeURIComponent(codeUid)}/code`);
   }
 
   public getOrgEventsSummary(
