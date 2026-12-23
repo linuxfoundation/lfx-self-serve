@@ -6,12 +6,20 @@ import {
   PROJECT_CLA_ERROR_CODES,
   PROJECT_CLA_ERROR_MESSAGES,
   PROJECT_GERRIT_INSTANCE_COPY,
+  PROJECT_CCLA_CONTRIBUTORS_MAX,
+  PROJECT_CCLA_SIGNATURES_PAGE_SIZE,
   PROJECT_GITLAB_GROUP_COPY,
   PROJECT_ICLA_SIGNATURE_ERRORS,
   PROJECT_ICLA_SIGNATURES_PAGE_SIZE,
   SALESFORCE_ID_PATTERN,
 } from '@lfx-one/shared/constants';
 import type {
+  ProjectCclaContributor,
+  ProjectCclaContributorList,
+  ProjectCclaManager,
+  ProjectCclaSignature,
+  ProjectCclaSignaturePage,
+  ProjectCclaSignatureQuery,
   ProjectClaDownloadLink,
   ProjectClaGroup,
   ProjectClaGroupDetail,
@@ -29,6 +37,7 @@ import type {
   ProjectIclaSignatureQuery,
 } from '@lfx-one/shared/interfaces';
 import {
+  cclaApprovalCriteriaFrom,
   githubOrgDisassociateBlock,
   githubRepoLockReason,
   gitlabGroupRejectionCopy,
@@ -42,6 +51,10 @@ import {
 import type { Request } from 'express';
 
 import type {
+  EasyClaCclaSignature,
+  EasyClaCclaSignatureList,
+  EasyClaCorporateContributor,
+  EasyClaCorporateContributorList,
   EasyClaGerrit,
   EasyClaGerritList,
   EasyClaGithubOrganization,
@@ -56,6 +69,7 @@ import type {
   EasyClaProjectGitlabOrganization,
   EasyClaProjectGitlabOrganizationList,
   EasyClaProjectGitlabRepository,
+  EasyClaSignatureAclUser,
   EasyClaSignatureRecord,
   EasyClaSignedDocument,
   EasyClaTemplate,
@@ -348,6 +362,70 @@ function isWellFormedIclaSignatureList(upstream: unknown): upstream is EasyClaIc
   const list = upstream['list'];
   const lastKey = upstream['lastKeyScanned'];
   return (list === undefined || list === null || (Array.isArray(list) && list.every(isRecord))) && (lastKey === undefined || typeof lastKey === 'string');
+}
+
+function trimmedText(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function toProjectCclaManager(user: EasyClaSignatureAclUser): ProjectCclaManager {
+  const lfUsername = trimmedText(user.lfUsername);
+  return { name: trimmedText(user.username) || lfUsername, lfUsername, email: trimmedText(user.lfEmail) };
+}
+
+export function toProjectCclaSignature(row: EasyClaCclaSignature): ProjectCclaSignature {
+  const acl: unknown[] = Array.isArray(row.signatureACL) ? row.signatureACL : [];
+  return {
+    signatureId: row.signatureID ?? '',
+    companyId: row.signatureReferenceID ?? '',
+    companyName: (row.signingEntityName || row.companyName || row.signatureReferenceName || '').trim(),
+    signedOn: row.signedOn || row.userDocusignDateSigned || row.signatureCreated || '',
+    managers: acl
+      .filter((user): user is EasyClaSignatureAclUser => isRecord(user))
+      .map(toProjectCclaManager)
+      .filter((manager) => manager.name !== '' || manager.email !== ''),
+    approvalCriteria: cclaApprovalCriteriaFrom({
+      domain: row.domainApprovalList,
+      email: row.emailApprovalList,
+      'github-org': row.githubOrgApprovalList,
+      'github-username': row.githubUsernameApprovalList,
+      'gitlab-group': row.gitlabOrgApprovalList,
+      'gitlab-username': row.gitlabUsernameApprovalList,
+    }),
+  };
+}
+
+function isActiveCcla(row: EasyClaCclaSignature): boolean {
+  return (row.signatureType === undefined || row.signatureType === 'ccla') && row.signatureSigned !== false && row.signatureApproved !== false;
+}
+
+function isWellFormedCclaSignatureList(upstream: unknown): upstream is EasyClaCclaSignatureList {
+  if (!isRecord(upstream)) return false;
+  const signatures = upstream['signatures'];
+  const lastKey = upstream['lastKeyScanned'];
+  return (
+    (signatures === undefined || signatures === null || (Array.isArray(signatures) && signatures.every(isRecord))) &&
+    (lastKey === undefined || typeof lastKey === 'string')
+  );
+}
+
+export function toProjectCclaContributor(row: EasyClaCorporateContributor): ProjectCclaContributor {
+  return {
+    signatureId: row.signatureID ?? '',
+    name: row.name?.trim() ?? '',
+    lfUsername: row.linux_foundation_id?.trim() ?? '',
+    githubUsername: row.github_id?.trim() ?? '',
+    gitlabUsername: row.gitlab_id?.trim() ?? '',
+    email: row.email?.trim() ?? '',
+    signedOn: row.userDocusignDateSigned || row.timestamp || '',
+  };
+}
+
+function isWellFormedCorporateContributorList(upstream: unknown): upstream is EasyClaCorporateContributorList {
+  if (!isRecord(upstream)) return false;
+  const list = upstream['list'];
+  const nextKey = upstream['nextKey'];
+  return (list === undefined || list === null || (Array.isArray(list) && list.every(isRecord))) && (nextKey === undefined || typeof nextKey === 'string');
 }
 
 function httpsDownloadUrl(url: unknown, operation: string): ProjectClaDownloadLink {
@@ -839,22 +917,7 @@ export class ProjectClaService {
   }
 
   public async getIclaSignedDocument(req: Request, claGroupId: string, signatureId: string): Promise<ProjectClaDownloadLink> {
-    const operation = 'get_project_icla_signed_document';
-    await this.requireLfStaff(req, operation);
-    const signature = await this.fetchDownload<EasyClaSignatureRecord>(
-      req,
-      operation,
-      `${claServiceBaseUrl(SERVICE)}/v4/signatures/id/${encodeURIComponent(signatureId)}`
-    );
-    if (!isSameClaGroup(signature?.projectID, claGroupId)) {
-      throw new ResourceNotFoundError('ICLA signature in this CLA Group', signatureId, { operation, service: SERVICE, code: PROJECT_CLA_ERROR_CODES.notFound });
-    }
-    const upstream = await this.fetchDownload<EasyClaSignedDocument>(
-      req,
-      operation,
-      `${claServiceBaseUrl(SERVICE)}/v4/signatures/${encodeURIComponent(signatureId)}/signed-document`
-    );
-    return httpsDownloadUrl(upstream?.signed_cla_url, operation);
+    return this.getSignedDocument(req, claGroupId, signatureId, 'get_project_icla_signed_document', 'ICLA signature in this CLA Group', () => true);
   }
 
   public async getIclaSignedPdfsZip(req: Request, claGroupId: string): Promise<ProjectClaDownloadLink> {
@@ -867,11 +930,36 @@ export class ProjectClaService {
   public async getIclaSignaturesCsv(req: Request, claGroupId: string): Promise<Buffer> {
     const operation = 'get_project_icla_signatures_csv';
     await this.requireLfStaff(req, operation);
+    return this.fetchCsv(req, operation, 'Failed to export project ICLA signatures', `${this.signaturesProjectUrl(claGroupId)}/icla/csv`);
+  }
+
+  public async listCclaSignatures(
+    req: Request,
+    projectSfid: string,
+    claGroupId: string,
+    query: ProjectCclaSignatureQuery
+  ): Promise<Pick<ProjectCclaSignaturePage, 'signatures' | 'nextKey'>> {
+    const operation = 'list_project_ccla_signatures';
+    if (!(await this.projectClaAccessService.canViewSignatures(req, projectSfid))) {
+      throw acsForbidden(operation, 'Failed to fetch project CCLA signatures: ACS does not allow viewing project signatures');
+    }
+
+    const params = new URLSearchParams({
+      signatureType: 'ccla',
+      claType: 'ccla',
+      signed: 'true',
+      approved: 'true',
+      pageSize: String(PROJECT_CCLA_SIGNATURES_PAGE_SIZE),
+    });
+    if (query.searchTerm) params.set('searchTerm', query.searchTerm);
+    if (query.nextKey) params.set('nextKey', query.nextKey);
+
+    let upstream: unknown;
     try {
-      return await gatewayFetchBinary(req, `${this.signaturesProjectUrl(claGroupId)}/icla/csv`, {
+      upstream = await gatewayFetch<unknown>(req, `${this.signaturesProjectUrl(claGroupId)}?${params.toString()}`, {
         operation,
         service: SERVICE,
-        errorMessage: 'Failed to export project ICLA signatures',
+        errorMessage: 'Failed to fetch project CCLA signatures',
         errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
         redactResponseBodyFromLogs: true,
         bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
@@ -880,6 +968,97 @@ export class ProjectClaService {
     } catch (error: unknown) {
       throw toProjectClaError(error, operation);
     }
+
+    if (!isWellFormedCclaSignatureList(upstream)) {
+      throw new MicroserviceError('Failed to fetch project CCLA signatures: malformed response from upstream', 502, PROJECT_CLA_ERROR_CODES.unavailable, {
+        operation,
+        service: SERVICE,
+        clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+      });
+    }
+
+    const signatures = (upstream.signatures ?? [])
+      .filter(isActiveCcla)
+      .map(toProjectCclaSignature)
+      .filter((signature) => signature.signatureId !== '');
+    return { signatures, nextKey: upstream.lastKeyScanned || null };
+  }
+
+  public async listCclaContributors(
+    req: Request,
+    projectSfid: string,
+    claGroupId: string,
+    companyId: string
+  ): Promise<Pick<ProjectCclaContributorList, 'contributors' | 'truncated'>> {
+    const operation = 'list_project_ccla_contributors';
+    if (!(await this.projectClaAccessService.canViewSignatures(req, projectSfid))) {
+      throw acsForbidden(operation, 'Failed to fetch project CCLA contributors: ACS does not allow viewing project signatures');
+    }
+
+    const params = new URLSearchParams({ companyID: companyId, pageSize: String(PROJECT_CCLA_CONTRIBUTORS_MAX) });
+    let upstream: unknown;
+    try {
+      upstream = await gatewayFetch<unknown>(req, `${this.claGroupUrl(claGroupId)}/corporate-contributors?${params.toString()}`, {
+        operation,
+        service: SERVICE,
+        errorMessage: 'Failed to fetch project CCLA contributors',
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+        bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
+        bypassCache: true,
+      });
+    } catch (error: unknown) {
+      throw toProjectClaError(error, operation);
+    }
+
+    if (!isWellFormedCorporateContributorList(upstream)) {
+      throw new MicroserviceError('Failed to fetch project CCLA contributors: malformed response from upstream', 502, PROJECT_CLA_ERROR_CODES.unavailable, {
+        operation,
+        service: SERVICE,
+        clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+      });
+    }
+
+    const contributors = (upstream.list ?? [])
+      .filter((row) => row.signatureSigned === true && row.signatureApproved === true)
+      .map(toProjectCclaContributor)
+      .filter((contributor) => contributor.signatureId !== '');
+    return { contributors, truncated: !!upstream.nextKey };
+  }
+
+  public async getCclaSignedDocument(req: Request, claGroupId: string, signatureId: string): Promise<ProjectClaDownloadLink> {
+    return this.getSignedDocument(
+      req,
+      claGroupId,
+      signatureId,
+      'get_project_ccla_signed_document',
+      'CCLA signature in this CLA Group',
+      (record) => record.signatureType === 'ccla'
+    );
+  }
+
+  public async getCclaSignedPdfsZip(req: Request, claGroupId: string): Promise<ProjectClaDownloadLink> {
+    const operation = 'get_project_ccla_signed_pdfs';
+    await this.requireLfStaff(req, operation);
+    const upstream = await this.fetchDownload<EasyClaUrlObject>(req, operation, `${this.signaturesProjectUrl(claGroupId)}/ccla/pdfs`);
+    return httpsDownloadUrl(upstream?.url, operation);
+  }
+
+  public async getCclaSignaturesCsv(req: Request, claGroupId: string): Promise<Buffer> {
+    const operation = 'get_project_ccla_signatures_csv';
+    await this.requireLfStaff(req, operation);
+    return this.fetchCsv(req, operation, 'Failed to export project CCLA signatures', `${this.signaturesProjectUrl(claGroupId)}/ccla/csv`);
+  }
+
+  public async getCclaContributorsCsv(req: Request, claGroupId: string, companyId: string): Promise<Buffer> {
+    const operation = 'get_project_ccla_contributors_csv';
+    await this.requireLfStaff(req, operation);
+    return this.fetchCsv(
+      req,
+      operation,
+      'Failed to export project CCLA contributors',
+      `${this.signaturesProjectUrl(claGroupId)}/company/${encodeURIComponent(companyId)}/employee/csv`
+    );
   }
 
   public async requireLfStaff(req: Request, operation: string): Promise<void> {
@@ -1008,6 +1187,47 @@ export class ProjectClaService {
 
   private githubOrganizationsUrl(projectSfid: string): string {
     return `${this.githubProjectUrl(projectSfid)}/organizations`;
+  }
+
+  private async getSignedDocument(
+    req: Request,
+    claGroupId: string,
+    signatureId: string,
+    operation: string,
+    resource: string,
+    isExpectedType: (record: EasyClaSignatureRecord) => boolean
+  ): Promise<ProjectClaDownloadLink> {
+    await this.requireLfStaff(req, operation);
+    const signature = await this.fetchDownload<EasyClaSignatureRecord>(
+      req,
+      operation,
+      `${claServiceBaseUrl(SERVICE)}/v4/signatures/id/${encodeURIComponent(signatureId)}`
+    );
+    if (!signature || !isSameClaGroup(signature.projectID, claGroupId) || !isExpectedType(signature)) {
+      throw new ResourceNotFoundError(resource, signatureId, { operation, service: SERVICE, code: PROJECT_CLA_ERROR_CODES.notFound });
+    }
+    const upstream = await this.fetchDownload<EasyClaSignedDocument>(
+      req,
+      operation,
+      `${claServiceBaseUrl(SERVICE)}/v4/signatures/${encodeURIComponent(signatureId)}/signed-document`
+    );
+    return httpsDownloadUrl(upstream?.signed_cla_url, operation);
+  }
+
+  private async fetchCsv(req: Request, operation: string, errorMessage: string, url: string): Promise<Buffer> {
+    try {
+      return await gatewayFetchBinary(req, url, {
+        operation,
+        service: SERVICE,
+        errorMessage,
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+        bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
+        bypassCache: true,
+      });
+    } catch (error: unknown) {
+      throw toProjectClaError(error, operation);
+    }
   }
 
   private async fetchDownload<T>(req: Request, operation: string, url: string): Promise<T | null> {
