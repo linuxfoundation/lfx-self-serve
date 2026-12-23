@@ -1850,6 +1850,59 @@ export interface ProjectCclaContributor {
   signedOn: string;
 }
 
+export type ProjectClaSignatureType = 'icla' | 'ccla';
+
+export interface ProjectClaSignatureTypeOption {
+  label: string;
+  value: ProjectClaSignatureType;
+}
+
+export interface ProjectCclaFirstPage {
+  status: ProjectIclaSignaturesStatus;
+  signatures: ProjectCclaSignature[];
+  nextKey: string | null;
+}
+
+export type ProjectCclaPanel = 'managers' | 'criteria' | 'contributors';
+
+export interface ProjectCclaExpandedRow {
+  signatureId: string;
+  companyId: string;
+  panel: ProjectCclaPanel;
+}
+
+export interface ProjectCclaManagerRow {
+  manager: ProjectCclaManager;
+  mailto: string | null;
+}
+
+export interface ProjectCclaCriterionRow {
+  label: string;
+  value: string;
+}
+
+export interface ProjectCclaSignatureRow {
+  signature: ProjectCclaSignature;
+  signedOnLabel: string;
+  managers: ProjectCclaManagerRow[];
+  criteria: ProjectCclaCriterionRow[];
+  contributorsCsvUrl: string;
+}
+
+export interface ProjectCclaContributorRow {
+  contributor: ProjectCclaContributor;
+  handle: string;
+  signedOnLabel: string;
+}
+
+export interface ProjectCclaReadyContributors {
+  status: 'ready';
+  contributors: ProjectCclaContributorRow[];
+  truncated: boolean;
+}
+
+export type ProjectCclaContributorsState = { status: 'loading' } | { status: 'no-access' } | { status: 'unavailable' } | ProjectCclaReadyContributors;
+
 export interface ProjectCclaContributorList {
   projectUid: string;
   claGroupId: string;

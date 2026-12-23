@@ -26,8 +26,8 @@ import { ProjectEasyclaService } from '@services/project-easycla.service';
 import type { MenuItem } from 'primeng/api';
 import { catchError, combineLatest, map, Observable, of, startWith, switchMap } from 'rxjs';
 
+import { ProjectClaGroupSignaturesComponent } from '../components/project-cla-group-signatures/project-cla-group-signatures.component';
 import { ProjectClaGroupTemplateComponent } from '../components/project-cla-group-template/project-cla-group-template.component';
-import { ProjectIclaSignaturesComponent } from '../components/project-icla-signatures/project-icla-signatures.component';
 import { ProjectRepositoriesComponent } from '../components/project-repositories/project-repositories.component';
 import { projectClaGroupDetailFailureState, projectNotActiveDetail } from '../project-easycla.utils';
 
@@ -37,8 +37,8 @@ import { projectClaGroupDetailFailureState, projectNotActiveDetail } from '../pr
     BreadcrumbComponent,
     EmptyStateComponent,
     TagComponent,
+    ProjectClaGroupSignaturesComponent,
     ProjectClaGroupTemplateComponent,
-    ProjectIclaSignaturesComponent,
     ProjectRepositoriesComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,

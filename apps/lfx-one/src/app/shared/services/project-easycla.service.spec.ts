@@ -158,6 +158,40 @@ describe('ProjectEasyclaService', () => {
     expect(http.expectOne('/api/projects/project%2F1%20a/easycla/cla-groups/group%2F1/gerrit/instances').request.method).toBe('GET');
   });
 
+  describe('CCLA signatures (#6714)', () => {
+    const CCLA_URL = '/api/projects/project%2F1%20a/easycla/cla-groups/group%2F1/ccla';
+
+    it('lists a page with the search term and a base64 next key, keeping its + and / on the wire', () => {
+      const service = setUp();
+      service.listCclaSignatures('project/1 a', 'group/1', { searchTerm: 'Example Corp', nextKey: 'ab+cd/ef==' }).subscribe();
+
+      const request = http.expectOne((req) => req.url === `${CCLA_URL}/signatures`).request;
+      expect(request.method).toBe('GET');
+      expect(request.urlWithParams).toContain('searchTerm=Example%20Corp');
+      expect(request.urlWithParams).toContain('nextKey=ab%2Bcd%2Fef%3D%3D');
+    });
+
+    it('sends no empty params for the first unsearched page', () => {
+      const service = setUp();
+      service.listCclaSignatures('project/1 a', 'group/1', {}).subscribe();
+
+      expect(http.expectOne((req) => req.url === `${CCLA_URL}/signatures`).request.params.keys()).toEqual([]);
+    });
+
+    it('reads the contributors of a company and builds the download addresses under the encoded ids', () => {
+      const service = setUp();
+      service.listCclaContributors('project/1 a', 'group/1', 'company/1').subscribe();
+      service.getCclaSignedDocument('project/1 a', 'group/1', 'sig/1').subscribe();
+      service.getCclaSignedPdfs('project/1 a', 'group/1').subscribe();
+
+      expect(http.expectOne(`${CCLA_URL}/companies/company%2F1/contributors`).request.method).toBe('GET');
+      expect(http.expectOne(`${CCLA_URL}/signatures/sig%2F1/document`).request.method).toBe('GET');
+      expect(http.expectOne(`${CCLA_URL}/pdfs`).request.method).toBe('GET');
+      expect(service.cclaCsvUrl('project/1 a', 'group/1')).toBe(`${CCLA_URL}/csv`);
+      expect(service.cclaContributorsCsvUrl('project/1 a', 'group/1', 'company/1')).toBe(`${CCLA_URL}/companies/company%2F1/contributors/csv`);
+    });
+  });
+
   describe('ICLA signatures (#6713)', () => {
     const ICLA_URL = '/api/projects/project%2F1%20a/easycla/cla-groups/group%2F1/icla';
 
