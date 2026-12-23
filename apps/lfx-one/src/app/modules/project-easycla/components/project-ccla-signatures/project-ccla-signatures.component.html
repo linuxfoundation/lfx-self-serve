@@ -249,8 +249,9 @@
                               }
                             </div>
                             @let contributorState = openContributors();
-                            @if (contributorState?.status === 'ready') {
-                              @if (contributorState.contributors.length > 0) {
+                            @let readyState = readyContributors();
+                            @if (readyState) {
+                              @if (readyState.contributors.length > 0) {
                                 <table
                                   class="w-full rounded-lg border border-gray-200 bg-white text-left text-sm"
                                   data-testid="project-ccla-contributors-table">
@@ -264,7 +265,7 @@
                                     </tr>
                                   </thead>
                                   <tbody>
-                                    @for (contributorRow of contributorState.contributors; track contributorRow.contributor.signatureId) {
+                                    @for (contributorRow of readyState.contributors; track contributorRow.contributor.signatureId) {
                                       <tr class="border-t border-gray-100">
                                         <td class="px-3 py-2 text-gray-900">{{ contributorRow.handle }}</td>
                                         <td class="px-3 py-2 text-gray-700">{{ contributorRow.contributor.lfUsername }}</td>
@@ -275,10 +276,10 @@
                                     }
                                   </tbody>
                                 </table>
-                              } @else if (!contributorState.truncated) {
+                              } @else if (!readyState.truncated) {
                                 <p class="m-0 text-sm text-gray-500" data-testid="project-ccla-contributors-empty">{{ copy.noContributors }}</p>
                               }
-                              @if (contributorState.truncated) {
+                              @if (readyState.truncated) {
                                 <p class="m-0 mt-2 text-xs text-gray-500" data-testid="project-ccla-contributors-truncated">
                                   {{ truncatedNotice() }}
                                 </p>

@@ -18,6 +18,7 @@ import type {
   ProjectCclaExpandedRow,
   ProjectCclaFirstPage,
   ProjectCclaPanel,
+  ProjectCclaReadyContributors,
   ProjectCclaSignature,
   ProjectCclaSignaturePage,
   ProjectCclaSignatureRow,
@@ -66,6 +67,7 @@ export class ProjectCclaSignaturesComponent {
 
   protected readonly rows: Signal<ProjectCclaSignatureRow[]> = this.initRows();
   protected readonly openContributors: Signal<ProjectCclaContributorsState | undefined> = this.initOpenContributors();
+  protected readonly readyContributors: Signal<ProjectCclaReadyContributors | null> = this.initReadyContributors();
   protected readonly truncatedNotice = computed((): string =>
     this.isLfStaff() ? `${this.copy.contributorsTruncated} ${this.copy.contributorsTruncatedExport}` : this.copy.contributorsTruncated
   );
@@ -264,6 +266,13 @@ export class ProjectCclaSignaturesComponent {
     return computed((): ProjectCclaContributorsState | undefined => {
       const open = this.expanded();
       return open?.panel === 'contributors' ? this.contributors().get(open.companyId) : undefined;
+    });
+  }
+
+  private initReadyContributors(): Signal<ProjectCclaReadyContributors | null> {
+    return computed((): ProjectCclaReadyContributors | null => {
+      const state = this.openContributors();
+      return state?.status === 'ready' ? state : null;
     });
   }
 }

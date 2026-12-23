@@ -1895,11 +1895,13 @@ export interface ProjectCclaContributorRow {
   signedOnLabel: string;
 }
 
-export type ProjectCclaContributorsState =
-  | { status: 'loading' }
-  | { status: 'no-access' }
-  | { status: 'unavailable' }
-  | { status: 'ready'; contributors: ProjectCclaContributorRow[]; truncated: boolean };
+export interface ProjectCclaReadyContributors {
+  status: 'ready';
+  contributors: ProjectCclaContributorRow[];
+  truncated: boolean;
+}
+
+export type ProjectCclaContributorsState = { status: 'loading' } | { status: 'no-access' } | { status: 'unavailable' } | ProjectCclaReadyContributors;
 
 export interface ProjectCclaContributorList {
   projectUid: string;
