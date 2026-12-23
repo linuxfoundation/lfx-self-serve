@@ -31,7 +31,7 @@ import { HEALTH_METRICS_EVENTS_SNAPSHOT_PERIODS } from '../constants/health-metr
 import { HEALTH_METRICS_L2_RANGES } from '../constants/health-metrics-l2.constants';
 import { HEALTH_METRICS_MEMBERS_RESERVED_TIERS } from '../constants/health-metrics-members.constants';
 import { formatIsoDateLabel, parseIsoDateAsUtcMidnight } from './date-time.utils';
-import { resolveHealthMetricsEventGoalStatus } from './health-metrics-event-status.utils';
+import { hasHealthMetricsEventsGoal, resolveHealthMetricsEventGoalStatus } from './health-metrics-event-status.utils';
 import { formatHealthMetricsPercent, resolveHealthMetricsMembersTier } from './health-metrics-table.utils';
 import { getHealthMetricsTrainingDeliveryTypeLabel } from './health-metrics-training.utils';
 import { formatCurrency, formatNumber } from './number.utils';
@@ -1324,7 +1324,7 @@ function compactRegistrations(countLabel: string, sideLabel: string, sideValue: 
 function buildRegistrationsBar(event: HealthMetricsOverviewEvent, isPast: boolean): HealthMetricsOverviewEventRegistrationsView {
   const goal = event.registrationsGoal;
   const countLabel = formatCount(event.registrations);
-  if (goal === null || goal <= 0) {
+  if (!hasHealthMetricsEventsGoal(goal)) {
     return {
       countLabel,
       sideLabel: 'No goal set',
@@ -1357,9 +1357,7 @@ function buildRegistrationsBar(event: HealthMetricsOverviewEvent, isPast: boolea
   }
 
   const share = event.registrations / goal;
-  const status = statusFields(
-    isPast ? HEALTH_METRICS_OVERVIEW_EVENT_PAST_STATUS[resolveHealthMetricsEventGoalStatus(event.registrations, goal)] : paceStatus(event.compScore)
-  );
+  const status = statusFields(isPast ? pastGoalStatus(event.registrations, goal) : paceStatus(event.compScore));
   return { ...side, widthPct: clampPct(share * 100), ...status, lineClass: eventLineClass(status.gauge) };
 }
 
@@ -1368,6 +1366,11 @@ function statusFields(
 ): Pick<HealthMetricsOverviewEventRegistrationsView, 'barClass' | 'statusLabel' | 'gauge'> {
   if (!status) return { barClass: HEALTH_METRICS_OVERVIEW_FILL_CLASSES.blue, statusLabel: null, gauge: ACCENT_GAUGE };
   return { barClass: status.fillClass, statusLabel: status.label, gauge: { ...ACCENT_GAUGE, tone: 'level', level: status.level } };
+}
+
+function pastGoalStatus(registrations: number, goal: number): HealthMetricsOverviewEventStatus | null {
+  const status = resolveHealthMetricsEventGoalStatus(registrations, goal);
+  return status ? HEALTH_METRICS_OVERVIEW_EVENT_PAST_STATUS[status] : null;
 }
 
 function paceStatus(compScore: string | null): HealthMetricsOverviewEventStatus | null {

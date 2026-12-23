@@ -42,7 +42,7 @@ import {
 import { HEALTH_METRICS_NON_MEMBERS_ORGS_MAX_SEARCH_LENGTH, HEALTH_METRICS_NON_MEMBERS_QUERY_PARAMS } from '../constants/health-metrics-non-members.constants';
 import { HEALTH_METRICS_TABLE_DASH } from '../constants/health-metrics-table.constants';
 import { formatIsoDateLabel } from './date-time.utils';
-import { resolveHealthMetricsEventForecastStatus } from './health-metrics-event-status.utils';
+import { hasHealthMetricsEventsGoal, resolveHealthMetricsEventForecastStatus } from './health-metrics-event-status.utils';
 import { buildHealthMetricsColumnChart, formatHealthMetricsChartCompact } from './health-metrics-column-chart.utils';
 import { formatHealthMetricsPercent, healthMetricsShownPercent } from './health-metrics-table.utils';
 import { formatHealthMetricsCountryFlag } from './health-metrics-world-map.utils';
@@ -156,11 +156,6 @@ function buildHealthMetricsEventsOrganizationLink(organization: HealthMetricsEve
       [HEALTH_METRICS_NON_MEMBERS_QUERY_PARAMS.orgsPage]: null,
     },
   };
-}
-
-/** A registration goal of zero or less is no goal set; every registration-goal check reads it through here. */
-export function hasHealthMetricsEventsGoal(goal: number | null): goal is number {
-  return goal !== null && goal > 0;
 }
 
 /** True when goal and forecast differ by an order of magnitude or more — a data-entry problem, not a pace. */

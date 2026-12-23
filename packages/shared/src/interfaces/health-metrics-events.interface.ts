@@ -30,8 +30,8 @@ export interface HealthMetricsEventsSubNavItem extends HealthMetricsL2SubNavItem
 }
 
 /**
- * The one status every event view shows: an upcoming event's forecast against its goal, or a started event's registrations
- * against it. See `health-metrics-event-status.utils.ts` for both rules.
+ * An event's status: an upcoming event's forecast against its goal, or a started event's registrations against it. See
+ * `health-metrics-event-status.utils.ts` for both rules.
  */
 export type HealthMetricsEventStatus = 'onTrack' | 'atRisk' | 'action';
 

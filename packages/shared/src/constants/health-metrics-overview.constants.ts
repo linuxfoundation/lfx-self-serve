@@ -4,6 +4,7 @@
 import { lfxColors } from './colors.constants';
 import { buildHealthMetricsYearOptions } from './dashboard-metrics.constants';
 import { HEALTH_METRICS_BASE_PATH } from './health-metrics-engagement.constants';
+import { HEALTH_METRICS_EVENTS_PAST_STATUSES } from './health-metrics-events.constants';
 
 import type { HealthMetricsYearOption } from '../interfaces/dashboard-metric.interface';
 import type { HealthMetricsBlankCopy, HealthMetricsBlankTile, HealthMetricsL2Range } from '../interfaces/health-metrics-l2.interface';
@@ -467,11 +468,11 @@ export const HEALTH_METRICS_OVERVIEW_EVENT_PACE = {
   low: HEALTH_METRICS_OVERVIEW_EVENT_STATUS.action,
 } as const;
 
-/** A past year's events take the same three tones under the outcome's words, as the Events tab's Past events table has them. */
+/** A past year's events take the same three tones under the Events tab's outcome labels. */
 export const HEALTH_METRICS_OVERVIEW_EVENT_PAST_STATUS = {
-  onTrack: { ...HEALTH_METRICS_OVERVIEW_EVENT_STATUS.onTrack, label: 'Goal reached' },
-  atRisk: { ...HEALTH_METRICS_OVERVIEW_EVENT_STATUS.atRisk, label: 'Just missed' },
-  action: { ...HEALTH_METRICS_OVERVIEW_EVENT_STATUS.action, label: 'Goal missed' },
+  onTrack: { ...HEALTH_METRICS_OVERVIEW_EVENT_STATUS.onTrack, label: HEALTH_METRICS_EVENTS_PAST_STATUSES.hit.label },
+  atRisk: { ...HEALTH_METRICS_OVERVIEW_EVENT_STATUS.atRisk, label: HEALTH_METRICS_EVENTS_PAST_STATUSES['near-miss'].label },
+  action: { ...HEALTH_METRICS_OVERVIEW_EVENT_STATUS.action, label: HEALTH_METRICS_EVENTS_PAST_STATUSES.missed.label },
 } as const;
 
 /** The status legend beside the event list; the registrations bar's fill carries the same three tones. */
