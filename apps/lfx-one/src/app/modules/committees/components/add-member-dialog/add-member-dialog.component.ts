@@ -502,7 +502,7 @@ export class AddMemberDialogComponent {
       }
 
       if (handOff) {
-        this.handOffToImport(committeeId!, role, organization);
+        this.handOffToImport(committeeId!, role);
         return;
       }
 
@@ -538,7 +538,7 @@ export class AddMemberDialogComponent {
   }
 
   /** Closes only once the import preview is open, so a failed read keeps the typed list. */
-  private handOffToImport(committeeId: string, role: string | null, organization: CommitteeOrganizationReference | null | undefined): void {
+  private handOffToImport(committeeId: string, role: string | null): void {
     const names: NonNullable<MemberImportPastePrefill['names']> = {};
     for (const { email, first_name, last_name } of this.memberNamesForm.getRawValue()) {
       if (first_name.trim() || last_name.trim()) {
@@ -549,7 +549,6 @@ export class AddMemberDialogComponent {
       text: this.form.controls.emails.value,
       names,
       ...(role && { role }),
-      ...(organization?.name && organization.website && { organization: { name: organization.name, website: organization.website } }),
     };
 
     this.importDialogService

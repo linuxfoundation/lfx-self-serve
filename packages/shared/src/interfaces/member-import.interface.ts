@@ -62,15 +62,17 @@ export interface MemberImportValidationIssue {
 /** How the import dialog takes its rows: an uploaded CSV or a pasted email list. */
 export type MemberImportInputMode = 'csv' | 'paste';
 
-/** What Add Member already knows about a list it hands to the import preview (#7154). Each value fills only a blank cell. */
+/**
+ * What Add Member already knows about a list it hands to the import preview (#7154). Each value fills only a blank cell.
+ * No company: a group that shows the company field is never handed off.
+ */
 export interface MemberImportPastePrefill {
   /** The email box as typed, so `Name <email>` entries keep their names. */
   text: string;
   /** Names already filled in for an address, keyed by the lowercased address. */
   names?: Record<string, { first_name: string; last_name: string }>;
+  /** Applies to the addresses in `text` only, not to ones pasted into the preview later. */
   role?: string;
-  /** Carried only as a pair: the preview has no use for a company without its website. */
-  organization?: { name: string; website: string };
 }
 
 /** One tab's preview, kept while the other tab is shown. */

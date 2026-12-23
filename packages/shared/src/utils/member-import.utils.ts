@@ -393,6 +393,7 @@ export function applyMemberNameLookup(records: MemberImportRecord[], results: Co
 
 /** Fill the blank cells of pasted rows with what Add Member already knew; anything in the pasted text wins (#7154). */
 export function applyMemberImportPastePrefill(records: MemberImportRecord[], prefill: MemberImportPastePrefill): MemberImportRecord[] {
+  const handedOver = new Set(parsePastedMembers(prefill.text).records.map(({ cells }) => cells.email));
   return records.map((record) => {
     const cells = { ...record.cells };
     const names = prefill.names?.[(cells.email ?? '').toLowerCase()];
@@ -404,11 +405,7 @@ export function applyMemberImportPastePrefill(records: MemberImportRecord[], pre
         named = true;
       }
     }
-    if (prefill.role) cells.role = cells.role || prefill.role;
-    if (prefill.organization) {
-      cells.organization_name = cells.organization_name || prefill.organization.name;
-      cells.organization_website = cells.organization_website || prefill.organization.website;
-    }
+    if (prefill.role && handedOver.has(cells.email)) cells.role = cells.role || prefill.role;
     return { ...record, cells, ...(named && { nameSource: record.nameSource ?? 'typed' }) };
   });
 }

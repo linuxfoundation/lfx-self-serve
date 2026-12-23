@@ -2062,7 +2062,6 @@ describe('ImportMembersDialogComponent', () => {
     });
 
     it('previews a list handed over from Add Member at once, filling only what the text left blank', async () => {
-      const lookup = new Subject<CommitteeMemberNameLookupResponse>();
       await setup(OPEN_GROUP, [], [], false, 'paste', {
         text: 'ada@example.com\nGrace Typed <grace@example.com>',
         names: {
@@ -2080,7 +2079,6 @@ describe('ImportMembersDialogComponent', () => {
       ]);
       expect(committeeService.lookupMemberNames).not.toHaveBeenCalled();
       expect(component.form.controls.send_notification.value).toBe(false);
-      lookup.complete();
     });
 
     it('keeps the paste labels when a pasted run is reopened', async () => {
