@@ -59,20 +59,37 @@
       <span class="text-sm font-medium text-gray-700">Discount</span>
       <lfx-select-button data-testid="company-code-method" [form]="form" control="method" [options]="methodOptions" />
       <label for="company-code-value-input" class="sr-only">Discount value</label>
-      <lfx-input-number data-testid="company-code-value-field" [form]="form" control="value" inputId="company-code-value-input" [min]="0" />
+      <lfx-input-number
+        data-testid="company-code-value-field"
+        [form]="form"
+        control="value"
+        inputId="company-code-value-input"
+        [min]="0"
+        [invalid]="form.controls.value.touched && form.hasError('discount')"
+        [describedBy]="form.controls.value.touched && form.hasError('discount') ? 'company-code-value-error' : null" />
       <p class="m-0 text-xs text-gray-500">
         {{ form.controls.method.value === 'amount' ? "An amount in the event's currency." : 'A percentage, up to 100.' }}
       </p>
       @if (form.controls.value.touched && form.hasError('discount')) {
-        <p class="m-0 text-xs text-red-600" data-testid="company-code-value-error">Enter a valid discount.</p>
+        <p id="company-code-value-error" class="m-0 text-xs text-red-600" role="alert" data-testid="company-code-value-error">Enter a valid discount.</p>
       }
     </div>
 
     <div class="flex flex-col gap-1">
       <label for="company-code-capacity" class="text-sm font-medium text-gray-700">Uses</label>
-      <lfx-input-number data-testid="company-code-capacity" [form]="form" control="capacity" inputId="company-code-capacity" [min]="1" [max]="maxCapacity" />
+      <lfx-input-number
+        data-testid="company-code-capacity"
+        [form]="form"
+        control="capacity"
+        inputId="company-code-capacity"
+        [min]="1"
+        [max]="maxCapacity"
+        [invalid]="form.controls.capacity.touched && form.controls.capacity.invalid"
+        [describedBy]="form.controls.capacity.touched && form.controls.capacity.invalid ? 'company-code-capacity-error' : null" />
       @if (form.controls.capacity.touched && form.controls.capacity.invalid) {
-        <p class="m-0 text-xs text-red-600" data-testid="company-code-capacity-error">Enter a whole number from 1 to {{ maxCapacity }}.</p>
+        <p id="company-code-capacity-error" class="m-0 text-xs text-red-600" role="alert" data-testid="company-code-capacity-error">
+          Enter a whole number from 1 to {{ maxCapacity }}.
+        </p>
       }
     </div>
 
