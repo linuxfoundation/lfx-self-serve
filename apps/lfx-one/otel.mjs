@@ -74,6 +74,9 @@ export function isUpstreamPeopleSearch(url) {
 // packages/shared/src/utils/credential-redaction.utils.ts.
 const REGISTER_PAGE_PATH_PATTERN = /^\/events\/[^/]+\/register\/?$/i;
 
+// The sign-in callback's `state` carries the page to return to, discount code included (#7722). Mirrors SIGN_IN_CALLBACK_PATH_PATTERN there.
+const SIGN_IN_CALLBACK_PATH_PATTERN = /^\/callback\/?$/i;
+
 // `pathname` as the Angular router matches it: matrix parameters dropped, each segment percent-decoded. Mirrors routedPath in
 // packages/shared/src/utils/credential-redaction.utils.ts.
 function routedPath(pathname) {
@@ -111,7 +114,8 @@ function redactCredentialUrlAt(rawUrl, depth) {
         (isCredentialPath && key === 'token') ||
         (PEOPLE_SEARCH_PATH.test(path) && (key === 'name' || key === 'tags')) ||
         (ICLA_SIGNATURE_SEARCH_PATH.test(path) && key === 'searchTerm') ||
-        (REGISTER_PAGE_PATH_PATTERN.test(routedPath(url.pathname)) && key.toLowerCase() === 'code')
+        (REGISTER_PAGE_PATH_PATTERN.test(routedPath(url.pathname)) && key.toLowerCase() === 'code') ||
+        (SIGN_IN_CALLBACK_PATH_PATTERN.test(path) && key === 'state')
       ) {
         redacted = true;
         return [key, 'redacted'];

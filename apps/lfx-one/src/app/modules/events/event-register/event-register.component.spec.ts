@@ -13,6 +13,7 @@ import { EventServiceFormQuestion, EventServiceRegistrationForm } from '@lfx-one
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { UserService } from '../../../shared/services/user.service';
+import { captureRegisterLinkCode } from '../../../shared/utils/register-link-code.util';
 import { EventRegisterDiscountService } from './event-register-discount.service';
 import { EventRegisterComponent } from './event-register.component';
 
@@ -1257,6 +1258,82 @@ describe('EventRegisterComponent', () => {
       expect(page.errorMessage()).toBeNull();
     });
 
+    it.each(['inactive', 'not_applicable', 'auto_applied'])('says a %s code is not valid, names no company and offers no copy', async (reason) => {
+      await openPaid({ code: 'acme' });
+      await answer({ valid: false, reason, route: 'cvent', price_before: usd(1000), price_after: usd(1000) });
+      expect(text('event-register-discount-message')).toBe("That code isn't valid for this ticket.");
+      expect(element('event-register-discount-copy')).toBeNull();
+      lastStep();
+      expect(element('event-register-discount-copy')).toBeNull();
+      expect(element('event-register-paid-continue')).not.toBeNull();
+    });
+
+    it('offers Copy on the last step, beside Continue on Cvent', async () => {
+      await openPaid({ code: 'half' });
+      await answer(owes);
+      lastStep();
+      expect(text('event-register-summary-code')).toContain('HALF');
+      expect(element('event-register-discount-copy')).not.toBeNull();
+    });
+
+    it.each([
+      ['the check could not run', { body: { code: 'upstream_unavailable' }, status: 503 }],
+      ['the price is unknown', { body: { valid: false, reason: 'price_unknown', route: 'cvent', fallback_url: 'https://cvent.example/x' }, status: 200 }],
+    ])('keeps the code with Copy beside the event site link when %s', async (_label, { body, status }) => {
+      await openPaid({ code: 'acme' });
+      await answer(body, status === 200 ? undefined : { status, statusText: 'Service Unavailable' });
+      expect(text('event-register-discount-code')).toBe('ACME');
+      expect(element('event-register-discount-copy')).not.toBeNull();
+      lastStep();
+      expect(element('event-register-summary-discount-fallback')).not.toBeNull();
+      expect(text('event-register-discount-code')).toBe('ACME');
+      expect(element('event-register-discount-copy')).not.toBeNull();
+    });
+
+    it('keeps the code with Copy beside Continue on Cvent when the check is rate limited', async () => {
+      await openPaid({ code: 'acme' });
+      await answer({ code: 'rate_limited' }, { status: 429, statusText: 'Too Many Requests', headers: { 'Retry-After': '12' } });
+      expect(text('event-register-discount-code')).toBe('ACME');
+      lastStep();
+      expect(element('event-register-paid-continue')).not.toBeNull();
+      expect(text('event-register-discount-code')).toBe('ACME');
+    });
+
+    it('offers no copy of a code the service refuses outright', async () => {
+      await openPaid({ code: 'acme' });
+      await answer({ code: 'invalid_request' }, { status: 400, statusText: 'Bad Request' });
+      expect(element('event-register-discount-copy')).toBeNull();
+      lastStep();
+      expect(element('event-register-discount-copy')).toBeNull();
+    });
+
+    it('keeps the code with Copy when a submit sends the person to the event site', async () => {
+      const page = await openPaid({ code: 'acme' });
+      await answer(free);
+      const submit = page.submit();
+      await settle();
+      http
+        .expectOne(SUBMIT)
+        .flush(
+          { code: 'registration_rejected', next_action: 'use_fallback', fallback_url: 'https://cvent.example/site' },
+          { status: 409, statusText: 'Conflict' }
+        );
+      await submit;
+      expect(page.view()).toBe('error');
+      expect(text('event-register-site-code')).toContain('ACME');
+      expect(element('event-register-discount-copy')).not.toBeNull();
+    });
+
+    it('applies the code taken from the link before the app started', async () => {
+      const replaceState = vi.fn();
+      const win = { location: { href: 'https://lfx.example.com/events/summit/register?code=half' }, history: { state: null, replaceState } };
+      captureRegisterLinkCode(win as unknown as Window);
+      await openPaid();
+      const request = http.expectOne(CHECK);
+      expect(request.request.body.discountCode).toBe('HALF');
+      request.flush(owes);
+    });
+
     it('says the code is being applied after 15 s and never shows success before the service confirms', async () => {
       const page = await openPaid({ code: 'x' });
       await answer(free);
@@ -1553,7 +1630,7 @@ describe('EventRegisterComponent', () => {
 
       expect(one('event-register-submit')).toBeNull();
       expect(one('event-register-summary-total')?.textContent?.trim()).toBe('$5.00');
-      expect(one('event-register-summary-code')?.textContent?.trim()).toBe('HALF');
+      expect(one('event-register-summary-code')?.textContent).toContain('HALF');
       const link = one('event-register-discount-continue')?.querySelector('a');
       expect(link?.textContent?.trim()).toBe('Continue on Cvent');
       expect(link?.getAttribute('href')).toContain('https://cvent.example/code?utm_source=');
