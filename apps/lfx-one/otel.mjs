@@ -53,6 +53,13 @@ export function isUpstreamIclaSignatureSearch(url) {
   return ICLA_SIGNATURE_SEARCH_UPSTREAM_PATH_PATTERN.test(url.pathname) && url.searchParams.has('searchTerm');
 }
 
+const CCLA_SIGNATURE_SEARCH_PATH = /^\/api\/projects\/[^/]+\/easycla\/cla-groups\/[^/]+\/ccla\/signatures\/?$/i;
+export const CCLA_SIGNATURE_SEARCH_UPSTREAM_PATH_PATTERN = /\/v4\/signatures\/project\/[^/]+\/?$/;
+
+export function isUpstreamCclaSignatureSearch(url) {
+  return CCLA_SIGNATURE_SEARCH_UPSTREAM_PATH_PATTERN.test(url.pathname) && url.searchParams.has('searchTerm');
+}
+
 // Only `name` and the `email:` / `username:` tags hold a typed term. Other `tags` values (e.g. `committee_uid:<uuid>` on the roster read) carry no
 // personal data, so those requests keep their outbound span.
 const PEOPLE_SEARCH_TAG = /^(email|username):/i;
@@ -114,6 +121,7 @@ function redactCredentialUrlAt(rawUrl, depth) {
         (isCredentialPath && key === 'token') ||
         (PEOPLE_SEARCH_PATH.test(path) && (key === 'name' || key === 'tags')) ||
         (ICLA_SIGNATURE_SEARCH_PATH.test(path) && key === 'searchTerm') ||
+        (CCLA_SIGNATURE_SEARCH_PATH.test(path) && key === 'searchTerm') ||
         (REGISTER_PAGE_PATH_PATTERN.test(routedPath(url.pathname)) && key.toLowerCase() === 'code') ||
         (SIGN_IN_CALLBACK_PATH_PATTERN.test(path) && key === 'state')
       ) {
@@ -356,7 +364,8 @@ if (!otlpEndpoint) {
               CVENT_CONTACT_SEARCH_UPSTREAM_PATH_PATTERN.test(url.pathname) ||
               // The query-service request URL carries the same search term as the inbound people search.
               isUpstreamPeopleSearch(url) ||
-              isUpstreamIclaSignatureSearch(url)
+              isUpstreamIclaSignatureSearch(url) ||
+              isUpstreamCclaSignatureSearch(url)
             );
           } catch {
             return false;
