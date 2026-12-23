@@ -1,7 +1,8 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<div class="flex flex-col gap-4" data-testid="import-members-dialog">
+<!-- Member emails and names are on screen throughout, so Session Replay masks the whole dialog. -->
+<div class="flex flex-col gap-4" data-dd-privacy="mask" data-testid="import-members-dialog">
   <p class="sr-only" aria-live="polite" aria-atomic="true" data-testid="import-members-status">{{ statusMessage() }}</p>
 
   @if (pasteMode && (phase() === 'select' || phase() === 'preview')) {
@@ -26,7 +27,6 @@
             control="emails"
             inputId="import-members-paste-emails"
             [rows]="6"
-            [maxlength]="maxPastedChars"
             styleClass="w-full"
             placeholder="name@example.com, Name <name@example.com>"
             ariaDescribedBy="import-members-paste-hint"
@@ -308,8 +308,9 @@
                   size="small"
                   styleClass="w-full min-w-24"
                   placeholder="First name"
-                  [ariaLabel]="'First name for ' + view.row.email"
+                  [ariaLabel]="'First name, row ' + view.row.rowNumber"
                   [maxlength]="nameMaxLength"
+                  data-dd-action-name="First name input"
                   [attr.data-testid]="'import-members-first-name-' + view.row.rowNumber" />
                 <lfx-input-text
                   [form]="view.nameForm"
@@ -317,8 +318,9 @@
                   size="small"
                   styleClass="w-full min-w-24"
                   placeholder="Last name"
-                  [ariaLabel]="'Last name for ' + view.row.email"
+                  [ariaLabel]="'Last name, row ' + view.row.rowNumber"
                   [maxlength]="nameMaxLength"
+                  data-dd-action-name="Last name input"
                   [attr.data-testid]="'import-members-last-name-' + view.row.rowNumber" />
               } @else {
                 <span>{{ view.name || '—' }}</span>

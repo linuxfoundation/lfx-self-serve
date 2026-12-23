@@ -857,6 +857,20 @@ describe('parsePastedMembers', () => {
     expect(parsePastedMembers('user@localhost').invalid).toEqual(['user@localhost']);
   });
 
+  it('keeps a leading apostrophe that is part of the address, and drops only a surrounding pair', () => {
+    const quoted = `'${address('ops')}`;
+
+    expect(parsePastedMembers(quoted).records[0].cells.email).toBe(quoted);
+    expect(parsePastedMembers(`('${address('ops')}')`).records[0].cells.email).toBe(address('ops'));
+  });
+
+  it('keeps the pasted spelling for the lookup while the address is written lowercased', () => {
+    const [record] = parsePastedMembers(address('ops').toUpperCase()).records;
+
+    expect(record.cells.email).toBe(address('ops'));
+    expect(record.pastedEmail).toBe(address('ops').toUpperCase());
+  });
+
   it('reports entries that are not addresses', () => {
     expect(parsePastedMembers(`nobody ${address('a')} x@`).invalid).toEqual(['nobody', 'x@']);
   });

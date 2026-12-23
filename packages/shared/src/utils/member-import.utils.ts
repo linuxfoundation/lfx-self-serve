@@ -343,7 +343,12 @@ export function parsePastedMembers(raw: string | null | undefined): MemberImport
       }
       return;
     }
-    byEmail.set(email, { rowNumber: byEmail.size + 1, cells: { email, ...names }, ...(Object.keys(names).length > 0 && { nameSource: 'typed' }) });
+    byEmail.set(email, {
+      rowNumber: byEmail.size + 1,
+      cells: { email, ...names },
+      ...(address !== email && { pastedEmail: address }),
+      ...(Object.keys(names).length > 0 && { nameSource: 'typed' }),
+    });
   };
 
   for (const segment of segmentNamedEmailText(raw)) {
@@ -352,7 +357,7 @@ export function parsePastedMembers(raw: string | null | undefined): MemberImport
       continue;
     }
     for (const token of segment.text.split(/[\s,;]+/)) {
-      const address = trimWrapping(token, '"\'([', '"\')].:');
+      const address = unquote(trimWrapping(token, '"([', '")].:'));
       if (address) {
         add(address, '');
       }
@@ -388,6 +393,11 @@ export function applyMemberNameLookup(records: MemberImportRecord[], results: Co
 /** True when both names are present, so the row can be written. Names are never invented (#6055). */
 export function hasMemberNames(member: { first_name?: string | null; last_name?: string | null } | null | undefined): boolean {
   return !!member?.first_name?.trim() && !!member.last_name?.trim();
+}
+
+/** Drop single quotes only as a pair around the whole entry: a lone leading apostrophe can be part of the address. */
+function unquote(value: string): string {
+  return value.startsWith("'") && value.endsWith("'") ? value.slice(1, -1) : value;
 }
 
 /** `First Rest Of Name`, or `Last, First`. A single word is a first name only; an address is never a name. */

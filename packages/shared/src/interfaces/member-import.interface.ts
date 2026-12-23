@@ -77,6 +77,8 @@ export interface MemberImportRecord {
   cells: MemberImportCells;
   /** Set on pasted rows that have a name; CSV rows never carry it. */
   nameSource?: MemberImportNameSource;
+  /** A pasted address as typed, when it differs from the lowercased one; the name lookup needs that spelling. */
+  pastedEmail?: string;
 }
 
 /** A pasted email list read into distinct addresses, with the names given as `Name <email>`. */

@@ -131,7 +131,6 @@ export class ImportMembersDialogComponent {
   public readonly collectOnly = !!this.data.collectOnly;
   public readonly pasteMode = this.data.inputMode === 'paste';
   public readonly maxPastedEmails = MEMBER_IMPORT_PASTE_MAX_EMAILS;
-  public readonly maxPastedChars = MEMBER_IMPORT_PASTE_MAX_CHARS;
   public readonly nameMaxLength = MEMBER_IMPORT_NAME_MAX_LENGTH;
   /** A retained run keeps the rules its rows were validated against; only a new preview uses the group's current rules. */
   public readonly rules: MemberImportGroupRules = this.initRules();
@@ -262,7 +261,13 @@ export class ImportMembersDialogComponent {
       return;
     }
     this.resetPreview();
-    const { records, invalid, duplicates } = parsePastedMembers(this.pasteForm.controls.emails.value);
+    const pasted = this.pasteForm.controls.emails.value;
+    if (pasted.length > MEMBER_IMPORT_PASTE_MAX_CHARS) {
+      this.fileErrors.set(['The pasted text is too long to read. Paste it in smaller parts.']);
+      return;
+    }
+
+    const { records, invalid, duplicates } = parsePastedMembers(pasted);
     if (records.length === 0) {
       this.fileErrors.set(['No email addresses found. Paste one or more addresses.']);
       return;
@@ -671,7 +676,7 @@ export class ImportMembersDialogComponent {
   private lookUpNames(records: MemberImportRecord[]): void {
     const emails = records
       .filter(({ cells }) => !hasMemberNames(cells) && !this.existingMemberEmails.has(cells.email ?? ''))
-      .map(({ cells }) => cells.email ?? '');
+      .map(({ cells, pastedEmail }) => pastedEmail ?? cells.email ?? '');
     if (emails.length === 0 || !this.committeeUid) {
       this.finishLookup();
       return;

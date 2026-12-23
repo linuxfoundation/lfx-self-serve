@@ -10,7 +10,12 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { MEMBER_IMPORT_BULK_CHUNK_SIZE, MEMBER_IMPORT_PASTE_MAX_EMAILS, MEMBER_NAME_LOOKUP_MAX_EMAILS } from '@lfx-one/shared/constants';
+import {
+  MEMBER_IMPORT_BULK_CHUNK_SIZE,
+  MEMBER_IMPORT_PASTE_MAX_CHARS,
+  MEMBER_IMPORT_PASTE_MAX_EMAILS,
+  MEMBER_NAME_LOOKUP_MAX_EMAILS,
+} from '@lfx-one/shared/constants';
 import {
   Committee,
   CommitteeInvite,
@@ -1967,6 +1972,19 @@ describe('ImportMembersDialogComponent', () => {
       expect(query('import-members-first-name-1')).not.toBeNull();
       expect(query('import-members-file-notices')?.textContent).toContain("Couldn't look up names for 1 addresses");
       expect(console.error).toHaveBeenCalledExactlyOnceWith('Member name lookup failed', { status: 429 });
+    });
+
+    it('looks up the pasted spelling, masks the dialog from Session Replay and refuses oversized text', async () => {
+      await setupPaste();
+      await paste('Ada@Example.com');
+
+      expect(committeeService.lookupMemberNames).toHaveBeenCalledExactlyOnceWith('committee-1', ['Ada@Example.com']);
+      expect(query('import-members-dialog')?.getAttribute('data-dd-privacy')).toBe('mask');
+      await answer(0);
+
+      await paste(' '.repeat(MEMBER_IMPORT_PASTE_MAX_CHARS + 1));
+
+      expect(component.fileErrors()[0]).toContain('too long');
     });
 
     it('accepts up to the paste cap and refuses more', async () => {
