@@ -46,12 +46,16 @@
         [minLength]="minSearchLength"
         [forceSelection]="true"
         [suggestions]="companies()"
+        [invalid]="form.controls.company.touched && form.controls.company.invalid"
+        [describedBy]="form.controls.company.touched && form.controls.company.invalid ? 'company-code-company-error' : undefined"
         (completeMethod)="search($event)" />
       @if (searchFailed()) {
         <p class="m-0 text-xs text-red-600" role="alert" data-testid="company-code-search-failed">Company search is unavailable. Try again shortly.</p>
       }
       @if (form.controls.company.touched && form.controls.company.invalid) {
-        <p class="m-0 text-xs text-red-600" data-testid="company-code-company-error">Pick a company from the list.</p>
+        <p id="company-code-company-error" class="m-0 text-xs text-red-600" role="alert" data-testid="company-code-company-error">
+          Pick a company from the list.
+        </p>
       }
     </div>
 
