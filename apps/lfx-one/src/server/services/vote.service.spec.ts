@@ -2151,6 +2151,7 @@ describe('VoteService', () => {
 
     it.each([
       Object.fromEntries(Array.from({ length: 21 }, (_, i) => [String(i), `committee_name:Synthetic Group ${i}`])),
+      Array.from({ length: 21 }, (_, i) => `committee_name:Synthetic Group ${i}`),
       [],
       ['committee_name:Synthetic Board', ' '],
       ['committee_name:'],
@@ -2159,12 +2160,22 @@ describe('VoteService', () => {
       ['Synthetic Board'],
       ['committee_name:Synthetic Board', 5],
       5,
-    ])('rejects a malformed filters_or before any upstream call (#6971): %j', async (filtersOr) => {
+    ])('rejects a malformed filters_or before any upstream call (#6971, #7736): %j', async (filtersOr) => {
       const query = { parent: `project:${PROJECT_UID}`, filters_or: filtersOr };
       await expect(service.getVotes(req, query, { includeProject: false })).rejects.toThrow(ServiceValidationError);
       await expect(service.getVotesCount(req, query)).rejects.toThrow(ServiceValidationError);
       expect(proxyRequest).not.toHaveBeenCalled();
       expect(fetchAllQueryResources).not.toHaveBeenCalled();
+    });
+
+    it('accepts up to 20 filters_or clauses on the list and count (#7736)', async () => {
+      const clauses = Array.from({ length: 20 }, (_, i) => `committee_name:Synthetic Group ${i}`);
+      drainPages();
+      proxyRequest.mockResolvedValueOnce({ resources: [] }).mockResolvedValueOnce({ count: 0 });
+      await service.getVotes(req, { parent: `project:${PROJECT_UID}`, filters_or: clauses }, { includeProject: false });
+      await service.getVotesCount(req, { parent: `project:${PROJECT_UID}`, filters_or: clauses });
+      expect(fetchAllQueryResources).toHaveBeenCalledTimes(1);
+      expect(proxyRequest).toHaveBeenCalledTimes(2);
     });
 
     it('filters before sorting/slicing and returns a full closing count from the same snapshot', async () => {
