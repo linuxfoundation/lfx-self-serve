@@ -1923,5 +1923,13 @@ describe('EventRegisterComponent', () => {
       fixture.detectChanges();
       expect(one('event-register-other-paid-link')?.getAttribute('href')).toContain('https://cvent.example/register');
     });
+
+    it('does not blame their details for an outage', async () => {
+      const page = await openOther();
+      const { pending, request } = await submitOther(page);
+      request.flush({ registration_uid: 'r1', status: 'rejected', next_action: 'submit_again', error_code: 'upstream_unavailable' });
+      await pending;
+      expect(page.errorMessage()).toBe('Registration is temporarily unavailable. Please try again.');
+    });
   });
 });

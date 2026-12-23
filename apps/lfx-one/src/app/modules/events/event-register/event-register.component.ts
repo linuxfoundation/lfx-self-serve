@@ -1030,12 +1030,13 @@ export class EventRegisterComponent {
       this.errorMessage.set(`We could not confirm whether ${whose} registration went through. Please try again later.`);
       this.locked.set(true);
     } else if (action === 'submit_again') {
-      // The service's texts speak to the person registering themselves.
-      this.errorMessage.set(
-        this.mode() === 'other'
-          ? 'The registration could not be completed. Please check their details and try again.'
-          : (EVENT_REGISTER_SUBMIT_AGAIN_MESSAGES[errorCode ?? ''] ?? 'Your registration could not be completed. Please check your answers and try again.')
-      );
+      let message =
+        EVENT_REGISTER_SUBMIT_AGAIN_MESSAGES[errorCode ?? ''] ?? 'Your registration could not be completed. Please check your answers and try again.';
+      // The outage text fits anyone; the others speak to the person registering themselves.
+      if (this.mode() === 'other' && errorCode !== 'upstream_unavailable') {
+        message = 'The registration could not be completed. Please check their details and try again.';
+      }
+      this.errorMessage.set(message);
     } else {
       // none / check_status / unknown: the service did not mark this retryable, so the page does not invite another attempt.
       this.errorMessage.set(`${this.mode() === 'other' ? 'The' : 'Your'} registration could not be completed.`);
