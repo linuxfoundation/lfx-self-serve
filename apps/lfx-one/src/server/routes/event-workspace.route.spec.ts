@@ -17,6 +17,8 @@ const getPersonas = vi.fn();
 const isFlagEnabled = vi.fn();
 const getWorkspace = vi.fn();
 const checkProjectWriter = vi.fn();
+const listCompanyCodes = vi.fn();
+const createCompanyCode = vi.fn();
 
 vi.mock('../utils/persona-helper', () => ({
   personaDetectionService: { getPersonas, checkProjectWriter },
@@ -27,6 +29,12 @@ vi.mock('../services/launchdarkly-server.service', () => ({
 vi.mock('../services/event-workspace.service', () => ({
   EventWorkspaceService: class {
     public getWorkspace = getWorkspace;
+  },
+}));
+vi.mock('../services/event-company-codes.service', () => ({
+  EventCompanyCodesService: class {
+    public list = listCompanyCodes;
+    public create = createCompanyCode;
   },
 }));
 vi.mock('../services/project.service', () => ({ ProjectService: class {} }));
@@ -69,6 +77,11 @@ let baseUrl: string;
 
 beforeAll(async () => {
   const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    req.impersonationActive = req.headers['x-test-impersonating'] === 'true';
+    next();
+  });
   app.use('/api/foundations', eventWorkspaceRouter);
   app.use(apiErrorHandler);
   await new Promise<void>((resolve) => {
@@ -146,5 +159,63 @@ describe('GET /api/foundations/:foundationSlug/events/:eventId/workspace', () =>
 
     expect(response.status).toBe(400);
     expect(getWorkspace).not.toHaveBeenCalled();
+  });
+});
+
+describe('/api/foundations/:foundationSlug/events/:eventId/company-codes (#7720)', () => {
+  const ask = (method: 'GET' | 'POST', headers: Record<string, string> = {}) =>
+    fetch(`${baseUrl}/api/foundations/acme/events/evt-1/company-codes`, { method, headers });
+  const untouched = () => {
+    expect(listCompanyCodes).not.toHaveBeenCalled();
+    expect(createCompanyCode).not.toHaveBeenCalled();
+  };
+
+  beforeEach(() => {
+    listCompanyCodes.mockResolvedValue([]);
+  });
+
+  it.each(['GET', 'POST'] as const)('answers %s with 404 without the flag, before the access guard', async (method) => {
+    isFlagEnabled.mockResolvedValue(false);
+    getPersonas.mockResolvedValue({ personas: ['contributor'], personaProjects: {}, isRootWriter: false, isLFStaff: false });
+
+    const response = await ask(method);
+
+    expect(response.status).toBe(404);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(getPersonas).not.toHaveBeenCalled();
+    untouched();
+  });
+
+  it.each(['GET', 'POST'] as const)('403s %s from a caller the workspace does not admit', async (method) => {
+    getPersonas.mockResolvedValue(edFor('other'));
+
+    expect((await ask(method)).status).toBe(403);
+    untouched();
+  });
+
+  it('403s a director of another foundation whose POST body names their own', async () => {
+    getPersonas.mockResolvedValue(edFor('other'));
+
+    const response = await fetch(`${baseUrl}/api/foundations/acme/events/evt-1/company-codes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ foundationSlug: 'other' }),
+    });
+
+    expect(response.status).toBe(403);
+    untouched();
+  });
+
+  it.each(['GET', 'POST'] as const)('403s %s from an impersonated session', async (method) => {
+    expect((await ask(method, { 'x-test-impersonating': 'true' })).status).toBe(403);
+    untouched();
+  });
+
+  it('lists for an ED of the foundation, uncacheable', async () => {
+    const response = await ask('GET');
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toEqual({ codes: [] });
   });
 });

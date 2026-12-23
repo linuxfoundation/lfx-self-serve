@@ -15,6 +15,7 @@ import { catchError, distinctUntilChanged, filter, map, of, switchMap, tap } fro
 
 import { UiSkeletonComponent } from '../../../shared/uikit/skeleton/skeleton.component';
 import { EventWorkspaceAfterEventComponent } from './components/event-workspace-after-event/event-workspace-after-event.component';
+import { EventWorkspaceCompanyCodesComponent } from './components/event-workspace-company-codes/event-workspace-company-codes.component';
 import { EventWorkspacePacingComponent } from './components/event-workspace-pacing/event-workspace-pacing.component';
 import { EventWorkspacePanelComponent } from './components/event-workspace-panel/event-workspace-panel.component';
 import { EventWorkspaceSponsorshipComponent } from './components/event-workspace-sponsorship/event-workspace-sponsorship.component';
@@ -33,6 +34,7 @@ import type { EventWorkspace, EventWorkspaceStatus } from '@lfx-one/shared/inter
     DecimalPipe,
     EmptyStateComponent,
     EventWorkspaceAfterEventComponent,
+    EventWorkspaceCompanyCodesComponent,
     EventWorkspacePacingComponent,
     EventWorkspacePanelComponent,
     EventWorkspaceSponsorshipComponent,
@@ -52,7 +54,7 @@ export class EventWorkspacePageComponent {
   protected readonly companyFloorNote = EVENT_WORKSPACE_COMPANY_FLOOR_NOTE;
 
   private readonly eventId = toSignal(this.route.paramMap.pipe(map((params) => params.get('eventId') ?? '')), { initialValue: '' });
-  private readonly foundationSlug = computed(() => this.projectContextService.selectedFoundation()?.slug ?? '');
+  protected readonly foundationSlug = computed(() => this.projectContextService.selectedFoundation()?.slug ?? '');
 
   private readonly routeQueryParams = toSignal(this.route.queryParams, { initialValue: {} });
 

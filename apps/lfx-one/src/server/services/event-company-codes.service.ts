@@ -1,0 +1,135 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { EVENT_COMPANY_CODE_MAX_NAME_LENGTH, EVENT_SERVICE_REGISTRATION_SERVICE, EVENT_COMPANY_CODES_OPERATION } from '@lfx-one/shared/constants';
+import type {
+  EventCompanyCodeEvent,
+  EventCompanyCodeIssued,
+  EventCompanyCodeRequest,
+  EventCompanyCodeRow,
+  EventServiceCompanyCode,
+  EventServiceCompanyCodeCreateRequest,
+  EventServiceCompanyCodeList,
+  EventWorkspaceQuery,
+} from '@lfx-one/shared/interfaces';
+import { extractEventSlugFromUrl } from '@lfx-one/shared/utils/event-registration-link.utils';
+import type { Request } from 'express';
+
+import { ResourceNotFoundError } from '../errors';
+import { EventUidResolver } from './event-uid-resolver.service';
+import { HealthMetricsEventsService } from './health-metrics-events.service';
+import { logger } from './logger.service';
+import { MicroserviceProxyService } from './microservice-proxy.service';
+import { SnowflakeService } from './snowflake.service';
+
+/**
+ * Company codes through lfx-v2-event-service (#7720). Every call carries the signed-in person's token; who may issue is
+ * the event service's answer, so nothing here checks a role. A code is in the service's answers: only `create` passes
+ * one on, and nothing here logs a body.
+ */
+export class EventCompanyCodesService {
+  public constructor(
+    private readonly proxy: Pick<MicroserviceProxyService, 'proxyRequest'> = new MicroserviceProxyService(),
+    private readonly resolver: Pick<EventUidResolver, 'resolveDetailed'> = new EventUidResolver(),
+    private readonly healthMetrics: Pick<HealthMetricsEventsService, 'getRevenue'> = new HealthMetricsEventsService(),
+    private readonly warehouse: Pick<SnowflakeService, 'execute'> = SnowflakeService.getInstance()
+  ) {}
+
+  public async list(req: Request, query: EventWorkspaceQuery): Promise<EventCompanyCodeRow[]> {
+    const event = await this.event(req, query);
+    const answer = await this.proxy.proxyRequest<EventServiceCompanyCodeList>(req, EVENT_SERVICE_REGISTRATION_SERVICE, this.path(event), 'GET');
+    return (answer?.codes ?? []).map((code) => this.toRow(code));
+  }
+
+  public async create(req: Request, query: EventWorkspaceQuery, idempotencyKey: string, input: EventCompanyCodeRequest): Promise<EventCompanyCodeIssued> {
+    const event = await this.event(req, query);
+    const body: EventServiceCompanyCodeCreateRequest = {
+      company_uid: input.companyUid,
+      company_name: input.companyName,
+      event_slug: event.slug,
+      event_name: event.name,
+      method: input.method,
+      value: input.value,
+      capacity: input.capacity,
+      expires_on: input.expiresOn,
+    };
+    const created = await this.proxy.proxyRequest<EventServiceCompanyCode>(req, EVENT_SERVICE_REGISTRATION_SERVICE, this.path(event), 'POST', undefined, body, {
+      'Idempotency-Key': idempotencyKey,
+    });
+    return { companyName: created.company_name, code: created.code };
+  }
+
+  /** Built field by field: the service's list carries every code, and none may reach the browser. */
+  private toRow(code: EventServiceCompanyCode): EventCompanyCodeRow {
+    return {
+      uid: code.uid,
+      companyName: code.company_name,
+      method: code.method,
+      value: code.value,
+      currency: code.currency,
+      capacity: code.capacity,
+      used: code.used,
+      expiresOn: code.expires_on,
+    };
+  }
+
+  private path(event: EventCompanyCodeEvent): string {
+    return `/events/${encodeURIComponent(event.eventUid)}/company-codes`;
+  }
+
+  /**
+   * The server's own record of the event: in the path foundation's event list (the check the workspace makes), still
+   * ahead, and known to the event service by its page slug. Event pages reuse a slug from one year to the next, so a
+   * past event is refused, and so is a slug that another event still ahead also has.
+   */
+  private async event(req: Request, { foundationSlug, eventId }: EventWorkspaceQuery): Promise<EventCompanyCodeEvent> {
+    const revenue = await this.healthMetrics.getRevenue(req, { foundationSlug });
+    const event = revenue.events.find((candidate) => candidate.eventId === eventId);
+    if (!event) {
+      throw this.notFound(req, eventId, 'not in the foundation');
+    }
+    if (event.isPastEvent) {
+      throw this.notFound(req, eventId, 'past event');
+    }
+    const { rows } = await this.warehouse.execute<{ EVENT_URL: string | null }>(
+      'SELECT EVENT_URL FROM ANALYTICS.SILVER_DIM.EVENTS WHERE EVENT_ID = ? LIMIT 1',
+      [eventId]
+    );
+    const slug = extractEventSlugFromUrl(rows[0]?.EVENT_URL);
+    if (!slug) {
+      throw this.notFound(req, eventId, 'no page slug');
+    }
+    if (await this.sharesSlug(slug, eventId)) {
+      throw this.notFound(req, eventId, 'page slug shared with another event still ahead');
+    }
+    const resolution = await this.resolver.resolveDetailed(req, slug);
+    if (resolution.kind !== 'found') {
+      throw this.notFound(req, eventId, 'not served by the event service');
+    }
+    // The service keys events by LFX event ID. A slug alias can still name an earlier edition, whose codes these are not.
+    if (resolution.value.eventUid !== eventId) {
+      throw this.notFound(req, eventId, 'page slug resolves to another event');
+    }
+    return { eventUid: resolution.value.eventUid, slug, name: event.eventName.slice(0, EVENT_COMPANY_CODE_MAX_NAME_LENGTH) };
+  }
+
+  /** The event service knows one event per slug, so a second edition still ahead could be given this one's codes. */
+  private async sharesSlug(slug: string, eventId: string): Promise<boolean> {
+    const { rows } = await this.warehouse.execute<{ EVENT_ID: string; EVENT_URL: string | null }>(
+      `
+      SELECT EVENT_ID, EVENT_URL
+      FROM ANALYTICS.SILVER_DIM.EVENTS
+      WHERE EVENT_STATUS IN ('Planned', 'Pending', 'Completed', 'Active')
+        AND RTRIM(REGEXP_REPLACE(LOWER(EVENT_URL), '[?#].*$', ''), '/') LIKE ?
+        AND COALESCE(EVENT_END_DATE, EVENT_START_DATE) >= CURRENT_DATE
+    `,
+      [`%/${slug}`]
+    );
+    return rows.some((row) => row.EVENT_ID !== eventId && extractEventSlugFromUrl(row.EVENT_URL) === slug);
+  }
+
+  private notFound(req: Request, eventId: string, reason: string): ResourceNotFoundError {
+    logger.debug(req, EVENT_COMPANY_CODES_OPERATION, 'No company codes for this event', { event_id: eventId, reason });
+    return new ResourceNotFoundError('Company codes', eventId, { operation: EVENT_COMPANY_CODES_OPERATION, service: EVENT_COMPANY_CODES_OPERATION });
+  }
+}
