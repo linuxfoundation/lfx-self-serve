@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { EVENTS_REGISTER_FALLBACK_PATH, SHARE_KIT_SLUG_PATTERN } from '@lfx-one/shared/constants';
+import { EVENT_REGISTER_DISCOUNT_CODE_PARAM, EVENTS_REGISTER_FALLBACK_PATH, SHARE_KIT_SLUG_PATTERN } from '@lfx-one/shared/constants';
 import { NextFunction, Request, Response } from 'express';
 
 import { EventsService } from '../services/events.service';
@@ -30,6 +30,12 @@ export function createEventsRegisterHandler(
       return;
     }
 
+    // The requests the register page makes before it takes `?code=` out of the address bar send no query in their Referer (#7722).
+    const incoming = new URL(req.originalUrl, 'http://localhost').searchParams;
+    if ([...incoming.keys()].some((key) => key.toLowerCase() === EVENT_REGISTER_DISCOUNT_CODE_PARAM)) {
+      res.setHeader('Referrer-Policy', 'strict-origin');
+    }
+
     try {
       // A person with the `event-registration` flag always opens the register page: it asks the event service about this event and shows the
       // "not available in LFX yet" fallback (with the Cvent link) when the event is not served. Everyone else gets the redirect rules below.
@@ -40,7 +46,6 @@ export function createEventsRegisterHandler(
       }
 
       const links = await events.getEventLinksBySlug(req, slug);
-      const incoming = new URL(req.originalUrl, 'http://localhost').searchParams;
       const registration = await resolver.resolve(
         req,
         { slug, eventUrl: links?.eventUrl ?? null, registrationUrl: links?.registrationUrl ?? null },

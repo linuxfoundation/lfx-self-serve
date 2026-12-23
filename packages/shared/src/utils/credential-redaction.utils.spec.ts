@@ -403,13 +403,19 @@ describe('redactLoggedUrl', () => {
 });
 
 describe('redactDiscountCode', () => {
+  it('redacts the sign-in callback state that carries the return page (#7722)', () => {
+    expect(redactDiscountCode('/callback?code=abc&state=SECRET', 'http://localhost')).toBe('/callback?code=abc&state=redacted');
+    expect(redactDiscountCode('/social/callback?state=keep', 'http://localhost')).toBe('/social/callback?state=keep');
+  });
+
   it('redacts the code on the register page only, returnTo included', () => {
     expect(redactDiscountCode('/events/test-summit/register?code=SECRET&utm_source=x', 'http://localhost')).toBe(
       '/events/test-summit/register?code=redacted&utm_source=x'
     );
     expect(redactDiscountCode('/events/test-summit/register/?CODE=SECRET', 'http://localhost')).not.toContain('SECRET');
     expect(redactLoggedUrl(nested('/events/test-summit/register?code=SECRET', 2), 'http://localhost')).not.toContain('SECRET');
-    expect(redactDiscountCode('/callback?code=keep&state=s', 'http://localhost')).toBe('/callback?code=keep&state=s');
+    expect(redactDiscountCode('/callback?code=keep&state=s', 'http://localhost')).toBe('/callback?code=keep&state=redacted');
+    expect(redactDiscountCode('/social/callback?state=keep', 'http://localhost')).toBe('/social/callback?state=keep');
     // The router matches these as the register page too.
     expect(redactDiscountCode('/events/test-summit/%72egister?code=SECRET', 'http://localhost')).not.toContain('SECRET');
     expect(redactDiscountCode('/events/test-summit/register;source=email?code=SECRET', 'http://localhost')).not.toContain('SECRET');
