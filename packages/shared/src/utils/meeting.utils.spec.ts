@@ -2176,11 +2176,11 @@ describe('mergeBatchRegistrantResponses', () => {
     const empty = { successes: [], failures: [], summary: { total: 0, successful: 0, failed: 0 } };
 
     const merged = mergeBatchRegistrantResponses<string>([
-      { ...empty, without_group: [guest('a@x.org')] },
+      { ...empty, without_group: [guest('a@example.com')] },
       empty,
-      { ...empty, without_group: [guest('b@x.org')] },
+      { ...empty, without_group: [guest('b@example.com')] },
     ]);
-    expect(merged.without_group?.map((g) => g.email)).toEqual(['a@x.org', 'b@x.org']);
+    expect(merged.without_group?.map((g) => g.email)).toEqual(['a@example.com', 'b@example.com']);
 
     expect('without_group' in mergeBatchRegistrantResponses<string>([empty, empty])).toBe(false);
   });
@@ -2199,21 +2199,21 @@ describe('describeGuestsWithoutGroup', () => {
   });
 
   it('names the group and its guests', () => {
-    const message = describeGuestsWithoutGroup([guest('a@x.org'), guest('b@x.org')]);
-    expect(message).toContain('(TSC: a@x.org, b@x.org)');
+    const message = describeGuestsWithoutGroup([guest('a@example.com'), guest('b@example.com')]);
+    expect(message).toContain('(TSC: a@example.com, b@example.com)');
     expect(message).toContain('direct guests');
   });
 
   it('lists each group separately and falls back to a generic name', () => {
-    const message = describeGuestsWithoutGroup([guest('a@x.org'), guest('b@x.org', 'c-2', undefined)]);
-    expect(message).toContain('TSC: a@x.org; a group: b@x.org');
+    const message = describeGuestsWithoutGroup([guest('a@example.com'), guest('b@example.com', 'c-2', undefined)]);
+    expect(message).toContain('TSC: a@example.com; a group: b@example.com');
   });
 
   it('truncates a long guest list to a count and does not repeat an email', () => {
-    const emails = Array.from({ length: 8 }, (_, i) => `g${i}@x.org`);
-    const message = describeGuestsWithoutGroup([...emails.map((e) => guest(e)), guest('g0@x.org')]);
-    expect(message).toContain('g0@x.org, g1@x.org, g2@x.org, g3@x.org, g4@x.org and 3 more');
-    expect(message).not.toContain('g5@x.org');
+    const emails = Array.from({ length: 8 }, (_, i) => `g${i}@example.com`);
+    const message = describeGuestsWithoutGroup([...emails.map((e) => guest(e)), guest('g0@example.com')]);
+    expect(message).toContain('g0@example.com, g1@example.com, g2@example.com, g3@example.com, g4@example.com and 3 more');
+    expect(message).not.toContain('g5@example.com');
   });
 });
 
