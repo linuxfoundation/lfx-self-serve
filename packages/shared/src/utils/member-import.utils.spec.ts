@@ -17,6 +17,7 @@ import type { CommitteeMember, CommitteeMemberBulkCreateRowResult } from '../int
 import type { MemberImportCells, MemberImportGroupRules, MemberImportRow } from '../interfaces/member-import.interface';
 import { rowsToCsv } from './file.utils';
 import {
+  applyMemberImportPastePrefill,
   applyMemberNameLookup,
   buildMemberImportInvalidRowsCsv,
   buildMemberImportPayload,
@@ -864,6 +865,24 @@ describe('parsePastedMembers', () => {
     expect(parsePastedMembers(`('${address('ops')}')`).records[0].cells.email).toBe(address('ops'));
   });
 
+  it.each([
+    ['quotes around parentheses', `'(${address('ops')})'`],
+    ['parentheses around quotes', `("'${address('ops')}'")`],
+    ['square brackets inside quotes', `"[${address('ops')}]".`],
+    ['doubled angle brackets', `<<${address('ops')}>>`],
+    ['quotes inside angle brackets', `<'${address('ops')}'>`],
+    ['every kind at once', `'<[("${address('ops')}")]>',`],
+  ])('unwraps %s', (_label, pasted) => {
+    const result = parsePastedMembers(pasted);
+
+    expect(result.records.map(({ cells }) => cells.email)).toEqual([address('ops')]);
+    expect(result.invalid).toEqual([]);
+  });
+
+  it('keeps a lone leading apostrophe inside wrappers', () => {
+    expect(parsePastedMembers(`("'${address('ops')}")`).records[0].cells.email).toBe(`'${address('ops')}`);
+  });
+
   it('keeps the pasted spelling for the lookup while the address is written lowercased', () => {
     const [record] = parsePastedMembers(address('ops').toUpperCase()).records;
 
@@ -889,6 +908,25 @@ describe('parsePastedMembers', () => {
     const result = parsePastedMembers(`${address('a')}\nAda Example <${address('a')}>`);
 
     expect(result.records).toEqual([{ rowNumber: 1, cells: { email: address('a'), first_name: 'Ada', last_name: 'Example' }, nameSource: 'typed' }]);
+  });
+});
+
+describe('applyMemberImportPastePrefill', () => {
+  const email = 'ops@example.com';
+  const prefill = { text: email, names: { [email]: { first_name: 'Pre', last_name: 'Filled' } }, role: 'Chair' };
+  const apply = (pasted: string, given = prefill) => applyMemberImportPastePrefill(parsePastedMembers(pasted).records, given)[0];
+
+  it.each([
+    ['a row with no name', email, { email, first_name: 'Pre', last_name: 'Filled', role: 'Chair' }],
+    ['a row with a typed first name', `Typed <${email}>`, { email, first_name: 'Typed', last_name: 'Filled', role: 'Chair' }],
+    ['an address that was not handed over', 'later@example.com', { email: 'later@example.com' }],
+  ])('fills only the blank cells of %s', (_label, pasted, cells) => {
+    expect(apply(pasted).cells).toEqual(cells);
+  });
+
+  it('labels a filled name as typed, and no name when the prefill is blank', () => {
+    expect(apply(email).nameSource).toBe('typed');
+    expect(apply(email, { ...prefill, names: { [email]: { first_name: ' ', last_name: '' } } }).nameSource).toBeUndefined();
   });
 });
 

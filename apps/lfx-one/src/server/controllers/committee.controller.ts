@@ -660,7 +660,11 @@ export class CommitteeController {
 
       await assertCommitteeWrite(req, id, 'lookup_committee_member_names');
 
-      const results = await this.committeeMemberNameLookupService.lookupNames(req, emails);
+      // The shape check trims before testing, so trim here too: a padded address would match no record.
+      const results = await this.committeeMemberNameLookupService.lookupNames(
+        req,
+        emails.map((email: string) => email.trim())
+      );
 
       logger.success(req, 'lookup_committee_member_names', startTime, { committee_id: id, requested: emails.length, found: results.length });
 

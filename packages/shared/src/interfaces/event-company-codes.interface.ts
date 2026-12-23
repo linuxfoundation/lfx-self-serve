@@ -31,13 +31,13 @@ export interface EventCompanyCodeList {
   codes: EventCompanyCodeRow[];
 }
 
-/** The create answer: the only place the code reaches the browser. Never log it, store it or send it to analytics. */
+/** The create answer, which carries the code to the issuer. Never log it, store it or send it to analytics. */
 export interface EventCompanyCodeIssued {
   companyName: string;
   code: string;
 }
 
-/** The event service's `CompanyCode` (`design/design.go`). `code` must not leave the BFF except on create. */
+/** The event service's `CompanyCode` (`design/design.go`). `code` leaves the BFF only on create and on a company admin's reveal. */
 export interface EventServiceCompanyCode {
   uid: string;
   company_name: string;
@@ -77,3 +77,48 @@ export interface CompanyCodeDialogData {
   foundationSlug: string;
   eventId: string;
 }
+
+/** The `company_event_code` index document (lfx-v2-event-service `internal/companycodes/publish.go`). It never holds the code. */
+export interface EventCompanyCodeDocument {
+  uid: string;
+  event_uid: string;
+  event_slug: string;
+  event_name: string;
+  company_uid: string;
+  method: EventCompanyCodeMethod;
+  value: number;
+  currency: string;
+  capacity: number;
+  used: number;
+  expires_on: string;
+  /** False once the code has expired or Cvent no longer offers it. */
+  active: boolean;
+  created_at: string;
+}
+
+/** One of a company's codes as its admins list it (#7721). It never carries the code itself. */
+export interface OrgCompanyCodeRow extends Omit<EventCompanyCodeRow, 'companyName'> {
+  eventName: string;
+  eventSlug: string;
+  active: boolean;
+}
+
+/** A row as the section draws it. */
+export interface OrgCompanyCodeViewRow extends OrgCompanyCodeRow {
+  /** Whether the event's slug can be put in a register link. */
+  hasLink: boolean;
+}
+
+export interface OrgCompanyCodeList {
+  codes: OrgCompanyCodeRow[];
+}
+
+/** One revealed code. Never log it, store it, put it in the address bar or send it to analytics. */
+export interface OrgCompanyCodeReveal {
+  code: string;
+}
+
+/** What the company codes section shows. `hidden` is a refusal: not an admin, or the feature is off. */
+export type OrgCompanyCodesState = { status: 'loading' | 'hidden' | 'error' } | { status: 'ready'; codes: OrgCompanyCodeViewRow[] };
+
+export type OrgCompanyCodeCopyKind = 'code' | 'link';

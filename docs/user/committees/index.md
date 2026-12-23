@@ -4,7 +4,7 @@ description: Find your groups, join or leave them, and create and manage project
 audience: [contributor, maintainer, board-member, executive-director]
 product_area: Committees
 tags: [committees, groups, governance, membership, management]
-last_updated: 2026-11-05
+last_updated: 2026-12-23
 intercom_collection: Committees
 ---
 
@@ -31,7 +31,7 @@ If your inventory is empty, there is no filter panel or reset action; invitation
 - Find the groups you belong to, and any invitations or applications that are waiting ([Groups](#groups))
 - Join an open group, apply to one, accept an invitation, or leave ([Join, Apply to, and Leave a Group](join-and-leave-a-group/))
 - Create a group with the four-step wizard ([Create a Group](create-committee/))
-- Edit a group, manage its members and import a CSV, and delete it ([Manage Groups](manage-committees/))
+- Edit a group, manage and import its members, and delete it ([Manage Groups](manage-committees/))
 - Read a group's Overview and About tabs ([Group Overview and About](group-overview-and-about/))
 - Change a group's join mode, visibility, mailing lists, chat channel, and features ([Group Settings](group-settings/))
 

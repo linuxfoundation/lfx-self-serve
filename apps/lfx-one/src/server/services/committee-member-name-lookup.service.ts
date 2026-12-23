@@ -105,12 +105,13 @@ export class CommitteeMemberNameLookupService {
 
   /** One result per requested address, from the most recently updated record that has both names. */
   private pickRecordNames(records: MemberNameRecord[], wanted: ReadonlySet<string>): CommitteeMemberNameLookupResult[] {
-    const best = new Map<string, MemberNamePair & { updatedAt: string }>();
+    const best = new Map<string, MemberNamePair & { updatedAt: number }>();
     for (const record of records) {
       const email = record.email?.trim().toLowerCase() ?? '';
       const names = this.usableNames(record.first_name, record.last_name);
       if (!wanted.has(email) || !names) continue;
-      const updatedAt = record.updated_at ?? record.modified_at ?? '';
+      // Compared as times: as strings, `12:00:00.12Z` sorts after the later `12:00:00.123Z`. A record without a time is the oldest.
+      const updatedAt = Date.parse(record.updated_at ?? record.modified_at ?? '') || 0;
       const current = best.get(email);
       if (!current || updatedAt > current.updatedAt) {
         best.set(email, { ...names, updatedAt });

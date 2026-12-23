@@ -62,6 +62,31 @@ export interface MemberImportValidationIssue {
 /** How the import dialog takes its rows: an uploaded CSV or a pasted email list. */
 export type MemberImportInputMode = 'csv' | 'paste';
 
+/**
+ * What Add Member already knows about a list it hands to the import preview (#7154). Each value fills only a blank cell.
+ * No company: a group that shows the company field is never handed off.
+ */
+export interface MemberImportPastePrefill {
+  /** The email box as typed, so `Name <email>` entries keep their names. */
+  text: string;
+  /** Names already filled in for an address, keyed by the lowercased address. */
+  names?: Record<string, { first_name: string; last_name: string }>;
+  /** Applies to the addresses in `text` only, not to ones pasted into the preview later. */
+  role?: string;
+}
+
+/** One tab's preview, kept while the other tab is shown. */
+export interface MemberImportTabDraft {
+  previewPhase: 'select' | 'preview';
+  previewRows: MemberImportRow[];
+  nameForms: ReadonlyMap<number, FormGroup<MemberImportNameControls>>;
+  fileName: string | null;
+  fileErrors: string[];
+  fileNotices: string[];
+  statusFilter: MemberImportStatusFilter;
+  tableFirst: number;
+}
+
 /** Where a pasted row's name came from. `typed` covers `Name <email>` in the paste and names typed in the preview. */
 export type MemberImportNameSource = 'typed' | 'account' | 'existing_record';
 
@@ -205,8 +230,10 @@ export interface MemberImportDialogData {
   existingInvites: CommitteeInvite[];
   /** Collect validated member requests for the create or edit wizard; close returns StagedCommitteeMemberRequest[] with notification/cleanup metadata, without writing. */
   collectOnly?: boolean;
-  /** `paste` takes a pasted email list instead of a CSV file; defaults to `csv`. */
+  /** The tab the dialog opens on: `csv` (the default) or `paste`. */
   inputMode?: MemberImportInputMode;
+  /** A list handed over from Add Member: the paste tab is filled with it and previewed at once. */
+  paste?: MemberImportPastePrefill;
   /**
    * Reattach to the group's retained run (#5731) without a file, snapshots or a write. The dialog closes
    * instead of offering a new preview once that run is no longer retained.
