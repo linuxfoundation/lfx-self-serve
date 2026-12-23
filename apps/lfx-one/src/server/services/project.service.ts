@@ -8123,7 +8123,7 @@ export class ProjectService {
     }
 
     if (data.type === 'folder') {
-      // X-Sync=true blocks until the upstream indexer ACKs the publish, preventing stale list reads.
+      // The project service ignores X-Sync (it is deprecated there), so a list read straight after can still miss the new folder.
       const folder = await this.microserviceProxy.proxyRequest<ProjectFolder>(
         req,
         'LFX_V2_SERVICE',
@@ -8239,7 +8239,7 @@ export class ProjectService {
       formData.append('folder_uid', uploadData.folder_uid);
     }
 
-    // X-Sync=true blocks until the upstream indexer ACKs the publish, preventing stale list reads.
+    // The project service ignores X-Sync (it is deprecated there), so a list read straight after can still miss the new file.
     const result = await this.microserviceProxy.proxyRequest<ProjectDocumentUpstreamResponse>(
       req,
       'LFX_V2_SERVICE',
