@@ -1163,6 +1163,7 @@ export const PROJECT_CLA_PAGE_COPY = {
   emptySubtitleSuffix:
     "doesn't require a CLA yet. Create a CLA Group to choose the CLA types and template, pick the projects it covers, and connect repositories.",
   claGroupsLabel: 'CLA Groups',
+  tabsLabel: 'EasyCLA sections',
 } as const;
 
 export const PROJECT_CLA_GROUP_CARD_COPY = {
@@ -1192,6 +1193,12 @@ export const PROJECT_CLA_DETAIL_TABS = [
   { id: 'template', label: 'Template' },
   { id: 'repositories', label: 'Repositories' },
   { id: 'signatures', label: 'Signatures' },
+  { id: 'activity', label: 'Activity Log' },
+] as const;
+
+export const PROJECT_CLA_PAGE_TABS = [
+  { id: 'cla-groups', label: 'CLA Groups' },
+  { id: 'activity', label: 'Activity Log' },
 ] as const;
 
 export const PROJECT_CLA_DETAIL_COPY = {

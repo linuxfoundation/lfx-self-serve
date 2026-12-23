@@ -70,7 +70,7 @@
           class="flex flex-wrap items-center gap-1 border-b border-gray-200"
           data-testid="project-cla-group-detail-tabs"
           (keydown)="onTabKeydown($event)">
-          @for (tab of tabs; track tab.id) {
+          @for (tab of tabs(); track tab.id) {
             <button
               type="button"
               role="tab"
@@ -149,6 +149,16 @@
                 [iclaEnabled]="view.group.iclaEnabled"
                 [cclaEnabled]="view.group.cclaEnabled"
                 [isLfStaff]="view.isLfStaff" />
+            }
+          </div>
+        } @else if (activeTab() === 'activity') {
+          <div
+            id="project-cla-group-detail-panel-activity"
+            role="tabpanel"
+            aria-labelledby="project-cla-group-detail-tab-activity"
+            data-testid="project-cla-group-detail-panel-activity">
+            @if (project(); as activeProject) {
+              <lfx-project-cla-activity-log [projectUid]="activeProject.uid" [claGroupId]="view.group.claGroupId" [isLfStaff]="view.isLfStaff" />
             }
           </div>
         } @else {

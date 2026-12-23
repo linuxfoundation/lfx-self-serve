@@ -16,6 +16,7 @@ import type {
   ORG_CLA_MANAGER_REFUSALS,
   ORG_CLA_PERMISSION_ACTIONS,
   PROJECT_CLA_DETAIL_TABS,
+  PROJECT_CLA_PAGE_TABS,
   PROJECT_REPOSITORIES_TABS,
 } from '../constants/cla.constants';
 import type { TagSeverity } from './components.interface';
@@ -1946,7 +1947,7 @@ export type ProjectEasyclaPageState =
   | { kind: 'no-access' }
   | { kind: 'unavailable' }
   | { kind: 'empty'; detail: string }
-  | { kind: 'ready'; claGroups: ProjectClaGroup[] };
+  | { kind: 'ready'; claGroups: ProjectClaGroup[]; canViewActivity: boolean; isLfStaff: boolean };
 
 export type ProjectClaDetailTab = (typeof PROJECT_CLA_DETAIL_TABS)[number]['id'];
 
@@ -1958,6 +1959,7 @@ export interface ProjectClaGroupDetailReadyState {
   kind: 'ready';
   group: ProjectClaGroupDetail;
   isLfStaff: boolean;
+  canViewActivity: boolean;
 }
 
 export type ProjectClaGroupDetailPageState =
@@ -2001,6 +2003,8 @@ export interface ProjectClaActivityPage {
   entries: ProjectClaActivityEntry[];
   nextKey: string | null;
 }
+
+export type ProjectEasyclaPageTab = (typeof PROJECT_CLA_PAGE_TABS)[number]['id'];
 
 /** An activity entry with its display text; an empty field reads as an em dash. */
 export interface ProjectClaActivityRow {
