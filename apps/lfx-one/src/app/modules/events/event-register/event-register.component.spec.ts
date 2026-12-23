@@ -1023,7 +1023,7 @@ describe('EventRegisterComponent', () => {
       lastStep();
       expect(href('event-register-discount-continue')).toContain('https://cvent.example/code?utm_source=');
       expect(element('event-register-paid')).toBeNull();
-      expect(text('event-register-summary-code-note')).toBe("Details and answers entered here are not sent to the event's registration site.");
+      expect(text('event-register-summary-code-note')).toBe("Your discount code, details and answers are not sent to the event's registration site.");
       await page.submit();
       http.expectNone(SUBMIT);
     });

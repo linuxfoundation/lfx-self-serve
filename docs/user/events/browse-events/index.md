@@ -63,7 +63,7 @@ On the **Recommended for you** card, select **Register in LFX** to register in t
 
 When nothing is left to pay, select **Register**. When the registration is confirmed you see a confirmation number and a QR code to use at check-in. If confirmation takes a moment, keep the page open or come back to it later.
 
-When something is left to pay, the last step shows **Continue on Cvent**, which opens the event's registration site in a new tab. The details and answers you entered in LFX are not sent to that site.
+When something is left to pay, the last step shows **Continue on Cvent**, which opens the event's registration site in a new tab. Your discount code and the details and answers you entered in LFX are not sent to that site.
 
 If you're already registered, the page shows your confirmation number instead of the steps. See [Cancel a registration](#cancel-a-registration). If an event can't be registered for in LFX yet, the page says **Registration in LFX isn't available for this event yet** and, when the event has one, links to its registration site.
 
