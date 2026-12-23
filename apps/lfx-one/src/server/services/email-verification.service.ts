@@ -7,6 +7,7 @@ import {
   AddAliasNatsResponse,
   Auth0Identity,
   EmailManagementData,
+  EmailUsernameLookup,
   LinkIdentityNatsResponse,
   ListIdentitiesNatsResponse,
   ResetPasswordLinkNatsResponse,
@@ -19,6 +20,9 @@ import { Request } from 'express';
 import { AuthenticationError, MicroserviceError } from '../errors';
 import { logger } from './logger.service';
 import { NatsService } from './nats.service';
+
+// Auth-service sends misses and provider errors in one envelope with no error code, so only these exact messages are a miss.
+const USER_NOT_FOUND_MESSAGES: ReadonlySet<unknown> = new Set(['user not found', 'not found', 'user not found by criteria']);
 
 /**
  * Service for email identity verification via NATS
@@ -191,6 +195,39 @@ export class EmailVerificationService {
         err: error,
       });
       return null;
+    }
+  }
+
+  /**
+   * Which username holds an address, telling a confirmed miss apart from a lookup that failed. Logs neither the address
+   * nor the provider's error text, which can carry private details.
+   */
+  public async lookupUsernameByEmail(req: Request, email: string): Promise<EmailUsernameLookup> {
+    const codec = this.natsService.getCodec();
+
+    try {
+      const response = await this.natsService.request(NatsSubjects.EMAIL_TO_USERNAME, codec.encode(email), {
+        timeout: NATS_CONFIG.REQUEST_TIMEOUT,
+      });
+      let reply = codec.decode(response.data).trim();
+
+      try {
+        const parsed = JSON.parse(reply);
+        if (typeof parsed === 'string') {
+          reply = parsed.trim();
+        } else if (typeof parsed === 'object' && parsed !== null && (parsed.success === false || parsed.error)) {
+          if (USER_NOT_FOUND_MESSAGES.has(parsed.error)) return { status: 'not_found' };
+          logger.warning(req, 'lookup_username_by_email', 'Email lookup returned an error');
+          return { status: 'failed' };
+        }
+      } catch {
+        // Not JSON: the reply is the raw username.
+      }
+
+      return reply ? { status: 'found', username: reply } : { status: 'failed' };
+    } catch (error) {
+      logger.warning(req, 'lookup_username_by_email', 'Email lookup request failed', { err: error });
+      return { status: 'failed' };
     }
   }
 

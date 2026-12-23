@@ -43,6 +43,7 @@ import type {
   OrgPersonCodeProjectCount,
   OrgPersonCodeProjectRow,
   OrgPersonCodeView,
+  OrgPersonAccountCompanyEmailRow,
   OrgPersonCompanyEmailRow,
   OrgProjectScope,
   OrgScopeFilter,
@@ -753,6 +754,21 @@ export class OrgLensPeopleService {
     };
   }
 
+  /**
+   * Every current person's company-affiliated addresses at this account, for the directory merge to recognize a live row
+   * under an address the person's stored row does not carry. Matching only: the addresses are never returned to a caller,
+   * cached or logged, and no username or access comes from them.
+   */
+  public async getCompanyEmailsForAccount(accountId: string): Promise<OrgPersonAccountCompanyEmailRow[]> {
+    const query = `
+      SELECT PERSON_KEY, EMAIL
+      FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_PEOPLE_COMPANY_EMAILS
+      WHERE ACCOUNT_ID = ?
+    `;
+    const result = await this.snowflakeService.execute<OrgPersonAccountCompanyEmailRow>(query, [accountId]);
+    return result.rows;
+  }
+
   /** The username on this account's roster row for a person key; null when the row carries none. */
   private async fetchUsernameByPersonKey(accountId: string, personKey: string): Promise<{ username: string | null }> {
     const query = `
@@ -1322,8 +1338,9 @@ export class OrgLensPeopleService {
    * every source of the extended view. Inclusion rules live in the warehouse models; this is a plain keyed read with
    * no cap, deduplicated and ordered by {@link toCompanyEmails}.
    *
-   * Keyed on identity only. Resolving a person from an address is prohibited: that direction contains
-   * false links and would attribute one person's addresses to another.
+   * Keyed on identity only. This read never resolves a person from an address: that direction contains
+   * false links and would attribute one person's addresses to another. The directory merge's row fold
+   * ({@link getCompanyEmailsForAccount}) is the one place an address is matched, and it returns none.
    */
   private async fetchCompanyEmails(accountId: string, personKey: string): Promise<OrgPersonCompanyEmailRow[]> {
     const query = `
@@ -1343,7 +1360,7 @@ export class OrgLensPeopleService {
    * As above, keyed on LF username for the governance surfaces (Board, Committee, Key Contacts, Access) when no roster
    * person carries it: resolves the username to its LF account (ORG_PEOPLE_LF_USERNAMES, every LF user, not only the
    * account's people), then reads that account's qualifying addresses at this organization (ORG_PEOPLE_LF_USER_COMPANY_EMAILS).
-   * Identity → address only: an address is never a lookup key. The HAVING guard fails closed if the username names more
+   * Identity → address only: an address is never a lookup key here. The HAVING guard fails closed if the username names more
    * than one account. No identity row is `unavailable` (`unconfirmed`); an identity row without an address is "none on
    * file" (`resolved`, empty).
    */

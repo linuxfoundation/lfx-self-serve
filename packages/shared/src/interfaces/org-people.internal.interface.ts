@@ -115,6 +115,15 @@ export interface OrgPersonCompanyEmailRow {
   ADDRESS_SOURCE: string | null;
 }
 
+/** One row of the account-wide read of `PLATINUM_LFX_ONE.ORG_PEOPLE_COMPANY_EMAILS`, which the directory merge matches rows on. */
+export interface OrgPersonAccountCompanyEmailRow {
+  PERSON_KEY: string | null;
+  EMAIL: string | null;
+}
+
+/** Which LF username holds an address. `not_found` is a confirmed miss; `failed` means the question was not answered. */
+export type EmailUsernameLookup = { status: 'found'; username: string } | { status: 'not_found' } | { status: 'failed' };
+
 /**
  * One row of `PLATINUM_LFX_ONE.ORG_PEOPLE_COMPANY_EMAIL_KEYS`: what the drawer's lookup answers for one identity at the
  * account. KEY_TYPE `person_key` (a roster person key holding an address), `lf_username` (the username's lookup finds an
