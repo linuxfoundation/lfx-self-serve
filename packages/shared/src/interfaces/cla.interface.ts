@@ -2001,3 +2001,21 @@ export interface ProjectClaActivityPage {
   entries: ProjectClaActivityEntry[];
   nextKey: string | null;
 }
+
+/** An activity entry with its display text; an empty field reads as an em dash. */
+export interface ProjectClaActivityRow {
+  entry: ProjectClaActivityEntry;
+  whenLabel: string;
+  actor: string;
+  summary: string;
+  companyName: string;
+  projectName: string;
+  claGroupName: string;
+}
+
+export interface ProjectClaActivityFirstPage {
+  status: ProjectIclaSignaturesStatus;
+  scope: ProjectClaActivityScope;
+  entries: ProjectClaActivityEntry[];
+  nextKey: string | null;
+}

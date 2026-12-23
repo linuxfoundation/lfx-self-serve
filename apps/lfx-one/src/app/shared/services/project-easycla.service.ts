@@ -12,6 +12,8 @@ import type {
   ProjectCclaSignaturePage,
   ProjectCclaSignatureQuery,
   ProjectClaAccess,
+  ProjectClaActivityPage,
+  ProjectClaActivityQuery,
   ProjectClaCachedAccess,
   ProjectClaDownloadLink,
   ProjectClaGroupDetail,
@@ -312,6 +314,23 @@ export class ProjectEasyclaService {
 
   public cclaContributorsCsvUrl(projectUid: string, claGroupId: string, companyId: string): string {
     return `${this.cclaContributorsUrl(projectUid, claGroupId, companyId)}/csv`;
+  }
+
+  /** `claGroupId` `null` reads the project page's log; a CLA Group id reads that group's. */
+  public listActivity(projectUid: string, claGroupId: string | null, query: ProjectClaActivityQuery): Observable<ProjectClaActivityPage> {
+    let params = strictHttpParams();
+    if (query.searchTerm) params = params.set('searchTerm', query.searchTerm);
+    if (query.nextKey) params = params.set('nextKey', query.nextKey);
+    return this.http.get<ProjectClaActivityPage>(this.activityUrl(projectUid, claGroupId), { params });
+  }
+
+  public activityCsvUrl(projectUid: string, claGroupId: string | null): string {
+    return `${this.activityUrl(projectUid, claGroupId)}/csv`;
+  }
+
+  private activityUrl(projectUid: string, claGroupId: string | null): string {
+    const project = `/api/projects/${encodeURIComponent(projectUid)}/easycla`;
+    return claGroupId ? `${project}/cla-groups/${encodeURIComponent(claGroupId)}/activity` : `${project}/activity`;
   }
 
   private cclaUrl(projectUid: string, claGroupId: string): string {

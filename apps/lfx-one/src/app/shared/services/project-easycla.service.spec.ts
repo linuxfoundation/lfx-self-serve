@@ -192,6 +192,29 @@ describe('ProjectEasyclaService', () => {
     });
   });
 
+  describe('activity log (#6715)', () => {
+    const PROJECT_URL = '/api/projects/project%2F1%20a/easycla';
+
+    it("reads the project page's log, then a CLA Group's, with the search term and a base64 next key kept intact", () => {
+      const service = setUp();
+      service.listActivity('project/1 a', null, { searchTerm: 'Example Corp', nextKey: 'ab+cd/ef==' }).subscribe();
+      service.listActivity('project/1 a', 'group/1', {}).subscribe();
+
+      const projectRequest = http.expectOne((req) => req.url === `${PROJECT_URL}/activity`).request;
+      expect(projectRequest.method).toBe('GET');
+      expect(projectRequest.urlWithParams).toContain('searchTerm=Example%20Corp');
+      expect(projectRequest.urlWithParams).toContain('nextKey=ab%2Bcd%2Fef%3D%3D');
+      expect(http.expectOne((req) => req.url === `${PROJECT_URL}/cla-groups/group%2F1/activity`).request.params.keys()).toEqual([]);
+    });
+
+    it('builds the CSV addresses under the encoded ids', () => {
+      const service = setUp();
+
+      expect(service.activityCsvUrl('project/1 a', null)).toBe(`${PROJECT_URL}/activity/csv`);
+      expect(service.activityCsvUrl('project/1 a', 'group/1')).toBe(`${PROJECT_URL}/cla-groups/group%2F1/activity/csv`);
+    });
+  });
+
   describe('ICLA signatures (#6713)', () => {
     const ICLA_URL = '/api/projects/project%2F1%20a/easycla/cla-groups/group%2F1/icla';
 
